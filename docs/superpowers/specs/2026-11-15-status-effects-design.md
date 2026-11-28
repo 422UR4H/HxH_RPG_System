@@ -611,7 +611,7 @@ Em chamas (On fire) · Suffocating — Afogando (Drowning), Estrangulado (Strang
   Charge = carrying capacity **and** momentum: charged blow and accumulating speed beyond
   Acceleration (the brute, like Uvogin, who does not brake instantly). Renaming `Push→Force` and
   `Carry→Charge` requires a migration like the weapons one (20261113) and back/front parity. The
-  mechanic of charged blow and charge attack belongs to the tests/actions task.
+  mechanic of charged blow and charge attack belongs to the tests/actions task. Force is always the damage skill (§16.7).
 
 ## 13. Reserved, on hold and provisional
 
@@ -880,6 +880,35 @@ automatic roll is costly in it — hence few rolls per round).
   the closing.
 - The history does not yet carry critical, "dies" or auto-fail; death shows in the history through
   the Dead status event.
+
+### 16.7 Owner — 2026-11-27 (phase 6: PRs #117 back / #119 front)
+
+- **Force is always the damage skill.** The master's swap (Force, Grab or "weapon only") is gone,
+  in the back and the front; `damageSkill` stays on the wire read-only. Old turns may say Grab or
+  None in the history. A future section of more complex master edits may bring back removing the
+  damage skill, another way. A firearm without Force is a TODO, together with damage types.
+- **End of battle** (§10) confirmed: the master moves the round from the contested turn to the free
+  turn. At that moment the server removes every **Open guard** — the first status removal done by
+  the system. With a turn open, the removal is saved at the closing.
+
+### 16.8 From the implementer — phase 6 (the owner was informed)
+
+- The new combat chapters do **not** enter the sheet's "?" panel (§12: it belongs to character
+  creation).
+- Examples that depend on mechanics that do not exist yet (Recovery with a bonus, Tenacity against
+  damage, the somersault) went to the "Para Desenvolvedores" footer; the others were written with
+  the master applying the status.
+- The master doc says the master chooses which players see a status (it already exists in the
+  server). Left out is what does not exist: one player perceiving a Hidden character and the others
+  not; revealing the history to a single player; the master's screen to apply statuses (TODO in the
+  footer).
+- The `Push→Force` / `Carry→Charge` rename is migration `20261127000000_rename_strength_skills`,
+  with the history rewritten only in the fields that store a skill name. After the merge, the local
+  dev database needs `make migrate-up`.
+- The "Na ficha" column and the sheet keep showing the English name (Force, Charge), like the other
+  skills.
+- Player texts say only what the game does today: the HP statuses show the number per round and
+  leave when the master removes them; the automatic HP loss is in the footer.
 
 ## 17. What comes next and shapes the model
 

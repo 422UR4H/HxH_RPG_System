@@ -591,7 +591,7 @@ Queimando — Em chamas · Asfixiando — Afogando, Estrangulado · Lesionado �
   empurrar, puxar, arrombar, pressionar. Carga = capacidade de carga **e** momentum: golpe
   carregado e acumular velocidade além da Aceleração (o bruto, como o Uvogin, que não freia num
   instante). Renomear `Push→Force` e `Carry→Charge` pede migração como a das armas (20261113) e
-  paridade back/front. A mecânica de golpe carregado e investida é da tarefa de testes/actions.
+  paridade back/front. A mecânica de golpe carregado e investida é da tarefa de testes/actions. Force é sempre a perícia do dano (§16.7).
 
 ## 13. Reservado, em espera e provisório
 
@@ -860,6 +860,34 @@ automática custa caro nela — por isso poucas rolagens por round).
   fechamento.
 - O histórico ainda não traz crítico, "morre" nem falha automática; a morte aparece no histórico
   pelo evento do status Morto.
+
+### 16.7 Do dono — 2026-11-27 (fase 6: PRs #117 back / #119 front)
+
+- **Force é sempre a perícia do dano.** Sai a troca pelo mestre (Force, Grab ou "só a arma"), no
+  back e no front; `damageSkill` segue no fio só para leitura. Turnos antigos podem dizer Grab ou
+  None no histórico. Uma futura seção de edições mais complexas do mestre pode trazer de volta
+  tirar a perícia do dano, de outro jeito. Arma de fogo sem Force é TODO, junto com os tipos de dano.
+- **Fim da batalha** (§10) confirmado: o mestre passa o round do turno disputado para o turno livre.
+  Nesse momento o servidor tira toda **Guarda aberta** — a primeira remoção de status feita pelo
+  sistema. Com um turno aberto, a remoção é gravada no fechamento.
+
+### 16.8 De quem implementou — fase 6 (o dono foi informado)
+
+- Os capítulos novos de combate **não** entram no painel "?" da ficha (§12: ele é da criação de
+  personagem).
+- Exemplos que dependem de mecânica que ainda não existe (Recuperação com bônus, Tenacidade contra o
+  dano, salto mortal) ficaram no rodapé "Para Desenvolvedores"; os outros foram escritos com o
+  mestre aplicando o status.
+- A doc do mestre diz que ele escolhe quais jogadores veem um status (já existe no servidor). Fica
+  de fora o que não existe: um jogador perceber um Escondido e os outros não; revelar o histórico a
+  um jogador só; a tela do mestre para aplicar status (TODO no rodapé).
+- A renomeação `Push→Force` / `Carry→Charge` é a migração `20261127000000_rename_strength_skills`,
+  com a reescrita do histórico só nos campos que guardam nome de perícia. Depois do merge, o banco
+  de dev local precisa de `make migrate-up`.
+- A coluna "Na ficha" e a ficha seguem mostrando o nome em inglês (Force, Charge), como as outras
+  perícias.
+- Os textos do jogador dizem só o que o jogo faz hoje: os status de Vida mostram o número por round
+  e saem quando o mestre os tira; a perda de Vida automática está no rodapé.
 
 ## 17. O que vem depois e molda o modelo
 
