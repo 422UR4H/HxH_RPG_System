@@ -1,5 +1,33 @@
 # Campaign API
 
+## GET /campaigns/{uuid} — Detalhar campanha
+
+**Auth:** JWT
+
+### Regra de acesso
+
+Passa quem satisfaz **qualquer** uma:
+
+1. é o master da campanha;
+2. a campanha é pública;
+3. tem uma ficha **aceita** na campanha (mesmo predicado das leituras de partida,
+   `ExistsSheetInCampaign`; submissão pendente não conta).
+
+"Privada" só tira a campanha da listagem pública; quem participa dela continua vendo e interagindo.
+A projeção segue o papel: master recebe a visão completa (inclui `pendingSheets`); qualquer outro
+recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `pendingSheets`).
+
+### Respostas
+
+| Status | Situação |
+|---|---|
+| 200 | Acesso permitido (ver regra acima) |
+| 400 | UUID inválido no path |
+| 401 | Sem JWT |
+| 403 | Campanha privada e o usuário não é master nem tem ficha na campanha |
+| 404 | Campanha não encontrada |
+| 500 | Erro interno |
+
 ## DELETE /campaigns/{uuid} — Deletar campanha
 
 **Auth:** JWT (master da campanha)

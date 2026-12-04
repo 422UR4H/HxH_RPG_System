@@ -16,13 +16,27 @@ type IGetCampaign interface {
 	) (*campaign.Campaign, error)
 }
 
-type GetCampaignUC struct {
-	repo IRepository
+// CampaignParticipationChecker é uma interface local (definida no consumidor),
+// satisfeita pelo repositório de fichas via structural typing. Mesmo predicado
+// que as leituras de partida usam: ter ficha aceita na campanha.
+type CampaignParticipationChecker interface {
+	ExistsSheetInCampaign(
+		ctx context.Context, playerUUID uuid.UUID, campaignUUID uuid.UUID,
+	) (bool, error)
 }
 
-func NewGetCampaignUC(repo IRepository) *GetCampaignUC {
+type GetCampaignUC struct {
+	repo                 IRepository
+	participationChecker CampaignParticipationChecker
+}
+
+func NewGetCampaignUC(
+	repo IRepository,
+	participationChecker CampaignParticipationChecker,
+) *GetCampaignUC {
 	return &GetCampaignUC{
-		repo: repo,
+		repo:                 repo,
+		participationChecker: participationChecker,
 	}
 }
 
@@ -37,8 +51,18 @@ func (uc *GetCampaignUC) GetCampaign(
 		return nil, err
 	}
 
+	// Privada só esconde da listagem pública: quem participa (mestre ou
+	// jogador com ficha na campanha) continua enxergando-a.
 	if campaign.MasterUUID != userUUID && !campaign.IsPublic {
-		return nil, auth.ErrInsufficientPermissions
+		ok, err := uc.participationChecker.ExistsSheetInCampaign(
+			ctx, userUUID, campaign.UUID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, auth.ErrInsufficientPermissions
+		}
 	}
 	return campaign, nil
 }
