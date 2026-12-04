@@ -12,6 +12,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/campaign"
 	authUC "github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	campaignUC "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -272,5 +273,57 @@ func TestGetCampaignHandler_PlayerSeesOwnPendingSheet(t *testing.T) {
 	}
 	if mySheet["uuid"] != sheetUUID.String() {
 		t.Errorf("got uuid %v, want %s", mySheet["uuid"], sheetUUID.String())
+	}
+}
+
+func TestGetCampaignHandler_PrivateCampaignMemberGetsPlayerProjection(t *testing.T) {
+	masterUUID := uuid.New()
+	playerUUID := uuid.New()
+	campaignUUID := uuid.New()
+	now := time.Now()
+
+	repo := &testutil.MockCampaignRepo{
+		GetCampaignFn: func(ctx context.Context, id uuid.UUID) (*campaignEntity.Campaign, error) {
+			return &campaignEntity.Campaign{
+				UUID:         id,
+				MasterUUID:   masterUUID,
+				Name:         "Private",
+				IsPublic:     false,
+				StoryStartAt: now,
+				CreatedAt:    now,
+				UpdatedAt:    now,
+			}, nil
+		},
+	}
+	sheets := &testutil.MockCharacterSheetRepo{
+		ExistsSheetInCampaignFn: func(ctx context.Context, p uuid.UUID, c uuid.UUID) (bool, error) {
+			return p == playerUUID && c == campaignUUID, nil
+		},
+	}
+	uc := campaignUC.NewGetCampaignUC(repo, sheets)
+
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{
+		Method: http.MethodGet,
+		Path:   "/campaigns/{uuid}",
+	}, campaign.GetCampaignHandler(uc, &mockListPlayerEnrollments{}))
+
+	ctx := context.WithValue(context.Background(), auth.UserIDKey, playerUUID)
+	resp := api.GetCtx(ctx, "/campaigns/"+campaignUUID.String())
+	if resp.Code != http.StatusOK {
+		t.Fatalf("got status %d, want 200. Body: %s", resp.Code, resp.Body.String())
+	}
+	var result map[string]any
+	if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := result["pendingSheets"]; ok {
+		t.Error("player projection must not include pendingSheets")
+	}
+
+	strangerCtx := context.WithValue(context.Background(), auth.UserIDKey, uuid.New())
+	resp = api.GetCtx(strangerCtx, "/campaigns/"+campaignUUID.String())
+	if resp.Code != http.StatusForbidden {
+		t.Fatalf("stranger got status %d, want 403", resp.Code)
 	}
 }

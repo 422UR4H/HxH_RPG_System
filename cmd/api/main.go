@@ -203,7 +203,7 @@ func main() {
 	}
 
 	createCampaignUC := campaign.NewCreateCampaignUC(campaignRepo, scenarioRepo)
-	getCampaignUC := campaign.NewGetCampaignUC(campaignRepo)
+	getCampaignUC := campaign.NewGetCampaignUC(campaignRepo, characterSheetRepo)
 	listCampaignsUC := campaign.NewListCampaignsUC(campaignRepo)
 	listPublicUpcomingCampaignsUC := campaign.NewListPublicUpcomingCampaignsUC(campaignRepo)
 	deleteCampaignUC := campaign.NewDeleteCampaignUC(campaignRepo)
