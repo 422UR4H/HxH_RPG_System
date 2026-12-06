@@ -26,7 +26,7 @@ type Params struct {
 }
 
 // Visibility é a lista de quem vê um efeito. Mode: "default" (padrão do tipo), "public"
-// (todos) ou "players" (PlayerIDs; vazio = só o mestre).
+// (todos), "owner" (o mestre e o dono do personagem) ou "players" (PlayerIDs; vazio = só o mestre).
 type Visibility struct {
 	Mode      string      `json:"mode"`
 	PlayerIDs []uuid.UUID `json:"playerIds,omitempty"`
@@ -79,6 +79,8 @@ func VisibilityOf(a *statuseffect.Audience) Visibility {
 		return Visibility{Mode: "default"}
 	case a.Everyone:
 		return Visibility{Mode: "public"}
+	case a.Owner:
+		return Visibility{Mode: "owner"}
 	}
 	return Visibility{Mode: "players", PlayerIDs: append([]uuid.UUID(nil), a.Players...)}
 }

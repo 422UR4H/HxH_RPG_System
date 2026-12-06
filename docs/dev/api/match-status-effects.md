@@ -206,7 +206,7 @@ qualquer personagem recusa, nenhum recebe.
 | `aptitude` | string | só em `weakened` | idem |
 | `params` | objeto | sim (pode ser `{}`) | [§4](#4-parâmetros-por-tipo) |
 | `alias` | string | não | até 60 caracteres depois de aparado; `""` = sem apelido |
-| `visibility` | objeto | não | ausente = padrão do tipo. Ver [§7](#visibilidade-lista-de-quem-vê). |
+| `visibility` | objeto | não | ausente = padrão do tipo; `{"mode":"owner"}` = o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
 | `actionId` | uuid | não | a action a que esta mudança pertence, no histórico: a **ação do turno aberto** ou **uma reação dele** (anexada, aberta ou sentada). Ausente = do turno (ou do round) como um todo. Sem turno aberto, ou um id que não é dele → `status_effect_invalid`. Os três comandos aceitam o mesmo campo. |
 
 **Efeito colateral — Inconsciente traz Caído.** Aplicar `unconscious` num personagem que ainda
@@ -656,9 +656,10 @@ enxerga o personagem agora, pela névoa).
 |---|---|---|
 | `default` | — | padrão do tipo (a tabela do [§3](#kind)) |
 | `public` | — | todos os jogadores |
+| `owner` | — | o mestre + o dono de cada personagem que recebe; num NPC, só o mestre; vale para qualquer tipo, os públicos inclusive. Guardado como flag (não vira lista de jogadores): a edição lê `owner` de volta |
 | `players` | lista de ids de **usuário** de jogadores da partida | só esses; **`[]` = só o mestre** |
 
-`playerIds` com `mode` diferente de `players` é `invalid_payload`. O mestre sempre vê tudo e
+`playerIds` com `mode` diferente de `players` (`owner` inclusive) é `invalid_payload`. O mestre sempre vê tudo e
 não entra em `playerIds` (recusado).
 
 **Regra do padrão** (sem lista, `mode: "default"`): kind **público** → todos. Kind
@@ -790,7 +791,7 @@ Visão de um **jogador** (sem `visibility`/`public`):
 | `.alias` | string | ausente = sem apelido |
 | `.appliedAt` | string | instante **real** RFC 3339 (pode ir para `new Date`) |
 | `.visibility` | objeto | **só o mestre**: `{ mode, playerIds? }` |
-| `.public` | bool | **só o mestre**: `true` se o efeito está **listado para todo jogador** (modo `public`, padrão do tipo público, ou a regra de mesa); `players: [x]` dá `false`. A visão (névoa) ainda se aplica a cada jogador por cima; é a "visão à parte" para o mestre mostrar um selo "público" |
+| `.public` | bool | **só o mestre**: `true` se o efeito está **listado para todo jogador** (modo `public`, padrão do tipo público, ou a regra de mesa); `players: [x]` e `owner` dão `false`. A visão (névoa) ainda se aplica a cada jogador por cima; é a "visão à parte" para o mestre mostrar um selo "público" |
 
 Exemplo de `params` por tipo na saída:
 

@@ -46,6 +46,7 @@ type paramsRow struct {
 // audienceRow: Players é ponteiro para que a lista vazia (só o mestre) seja gravada como [].
 type audienceRow struct {
 	Everyone bool         `json:"everyone,omitempty"`
+	Owner    bool         `json:"owner,omitempty"`
 	Players  *[]uuid.UUID `json:"players,omitempty"`
 }
 
@@ -100,8 +101,8 @@ func encodeAudience(a *statuseffect.Audience) ([]byte, error) {
 	if a == nil {
 		return nil, nil
 	}
-	row := audienceRow{Everyone: a.Everyone}
-	if !a.Everyone {
+	row := audienceRow{Everyone: a.Everyone, Owner: a.Owner}
+	if !a.Everyone && !a.Owner {
 		players := a.Players
 		if players == nil {
 			players = []uuid.UUID{}
@@ -119,8 +120,8 @@ func decodeAudience(raw []byte) (*statuseffect.Audience, error) {
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return nil, err
 	}
-	a := &statuseffect.Audience{Everyone: row.Everyone}
-	if !row.Everyone {
+	a := &statuseffect.Audience{Everyone: row.Everyone, Owner: row.Owner}
+	if !row.Everyone && !row.Owner {
 		a.Players = []uuid.UUID{}
 		if row.Players != nil {
 			a.Players = *row.Players

@@ -6,9 +6,12 @@ import (
 )
 
 // Audience é a lista de quem vê um efeito. Everyone = todos; Players vazio (nil ou não) =
-// só o mestre; já um *Audience nil no Effect é o padrão do tipo. O dono não entra implicitamente.
+// só o mestre; Owner = o mestre e o dono de cada personagem que carrega o efeito (num NPC, só
+// o mestre); já um *Audience nil no Effect é o padrão do tipo. O dono não entra implicitamente
+// nas outras formas. Owner não combina com Everyone nem com Players.
 type Audience struct {
 	Everyone bool
+	Owner    bool
 	Players  []uuid.UUID
 }
 
@@ -27,6 +30,9 @@ type Subject struct {
 // Validate recusa Everyone junto de jogadores, jogador repetido e uuid.Nil.
 // Lista vazia é válida: significa só o mestre.
 func (a Audience) Validate() error {
+	if a.Owner && (a.Everyone || len(a.Players) > 0) {
+		return errtext.Wrap(ErrInvalidAudience, "Escolha o dono do personagem ou outra forma de visibilidade, não as duas.")
+	}
 	if a.Everyone && len(a.Players) > 0 {
 		return errtext.Wrap(ErrInvalidAudience, "Escolha todos ou jogadores específicos, não os dois.")
 	}
@@ -50,6 +56,9 @@ func Listed(e Effect, v Viewer, s Subject, pcPublicByDefault bool) bool {
 		return true
 	}
 	if e.Audience != nil {
+		if e.Audience.Owner {
+			return !s.IsNPC && v.UserID == s.OwnerID
+		}
 		if e.Audience.Everyone {
 			return true
 		}

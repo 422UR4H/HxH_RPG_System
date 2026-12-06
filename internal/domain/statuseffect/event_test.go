@@ -175,3 +175,17 @@ func TestRevealLookupCovers(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveListingOwner(t *testing.T) {
+	owner := uuid.New()
+	e := statuseffect.Effect{Kind: statuseffect.KindProne, Audience: &statuseffect.Audience{Owner: true}}
+
+	pc := statuseffect.ResolveListing(e, statuseffect.Subject{OwnerID: owner}, false)
+	if pc.Everyone || pc.Owner || len(pc.Players) != 1 || pc.Players[0] != owner {
+		t.Fatalf("pc listing = %+v, want players [owner]", pc)
+	}
+	npc := statuseffect.ResolveListing(e, statuseffect.Subject{OwnerID: owner, IsNPC: true}, false)
+	if npc.Everyone || npc.Owner || npc.Players == nil || len(npc.Players) != 0 {
+		t.Fatalf("npc listing = %+v, want players []", npc)
+	}
+}

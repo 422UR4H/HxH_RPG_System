@@ -103,6 +103,7 @@ func TestVisibilityOf(t *testing.T) {
 	}{
 		{"default", nil, `{"mode":"default"}`},
 		{"public", &statuseffect.Audience{Everyone: true}, `{"mode":"public"}`},
+		{"owner", &statuseffect.Audience{Owner: true}, `{"mode":"owner"}`},
 		{"master only", &statuseffect.Audience{Players: []uuid.UUID{}}, `{"mode":"players"}`},
 		{"players", &statuseffect.Audience{Players: []uuid.UUID{p}}, `{"mode":"players","playerIds":["` + p.String() + `"]}`},
 	}

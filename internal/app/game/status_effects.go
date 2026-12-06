@@ -125,6 +125,8 @@ func audienceOf(v StatusEffectVisibilityPayload) (*statuseffect.Audience, error)
 		return nil, nil
 	case "public":
 		return &statuseffect.Audience{Everyone: true}, nil
+	case "owner":
+		return &statuseffect.Audience{Owner: true}, nil
 	case "players":
 		return &statuseffect.Audience{Players: append([]uuid.UUID{}, v.PlayerIDs...)}, nil
 	}

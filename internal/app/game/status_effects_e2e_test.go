@@ -934,3 +934,57 @@ func TestStatusEffectEditWithoutPointsLeavesUndefined(t *testing.T) {
 		t.Fatalf("master got %d error messages, want 0", got)
 	}
 }
+
+func TestApplyStatusEffectOwnerVisibility(t *testing.T) {
+	f := newStatusFixture(t)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String(), f.bystanderID.String(), f.npcID.String()},
+		"kind":         "prone",
+		"visibility":   map[string]any{"mode": "owner"},
+	})
+	awaitStatusCount(t, "master", mc, 3)
+	awaitStatusCount(t, "owner of the victim", pc, 1)
+	awaitStatusCount(t, "owner of the bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "owner of the victim", pc, 1)
+	assertStatusCount(t, "owner of the bystander", bc, 1)
+
+	if u := lastStatusUpdate(t, pc); u.CharacterID != f.victimID {
+		t.Fatalf("player received the list of %s, want the victim's", u.CharacterID)
+	}
+	if u := lastStatusUpdate(t, bc); u.CharacterID != f.bystanderID {
+		t.Fatalf("bystander received the list of %s, want their own", u.CharacterID)
+	}
+	assertKinds(t, "victim owner", lastStatusUpdate(t, pc).StatusEffects, "prone")
+	assertKinds(t, "bystander owner", lastStatusUpdate(t, bc).StatusEffects, "prone")
+
+	seen := map[uuid.UUID]game.StatusEffectsUpdatedPayload{}
+	for _, u := range statusUpdates(t, mc) {
+		seen[u.CharacterID] = u
+	}
+	for _, id := range []uuid.UUID{f.victimID, f.bystanderID, f.npcID} {
+		u, ok := seen[id]
+		if !ok || len(u.StatusEffects) != 1 {
+			t.Fatalf("master: no list with the effect for %s", id)
+		}
+		ef := u.StatusEffects[0]
+		if ef.Visibility == nil || ef.Visibility.Mode != "owner" || len(ef.Visibility.PlayerIDs) != 0 {
+			t.Fatalf("master: visibility = %+v, want mode owner", ef.Visibility)
+		}
+		if ef.Public == nil || *ef.Public {
+			t.Fatalf("master: public = %v, want false", ef.Public)
+		}
+	}
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String()},
+		"kind":         "airborne",
+		"visibility":   map[string]any{"mode": "owner", "playerIds": []string{f.playerUUID.String()}},
+	})
+	awaitErrorWithCode(t, mc, "invalid_payload", 2*time.Second)
+}
