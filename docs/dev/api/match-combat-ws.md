@@ -2766,6 +2766,11 @@ no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Ver §10.
 }
 ```
 
+`characterIds` (`string[]` de uuid) é **opcional** e só vem com `code: "status_effect_exists"`:
+todos os personagens do lote que já têm o efeito, na ordem do lote
+([`match-status-effects.md` §5](match-status-effects.md#5-cliente--servidor)). Em qualquer outro
+`code` a chave não existe.
+
 Catálogo completo em §7.
 
 ### `connection_replaced`

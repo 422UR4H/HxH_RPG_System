@@ -230,7 +230,7 @@ pode mais dar é refeita.
 | `invalid_payload` | JSON do `payload` malformado; `characterIds` vazio, com id nulo ou repetido; `sense`, `aptitude`, `level`, `faces[]`, `domains[]`, `injuries` (domínio ou nível) desconhecidos; `visibility.mode` desconhecido; **`visibility.playerIds` com `mode` diferente de `"players"`** |
 | `unknown_character` | um id não é ficha da sessão |
 | `status_effect_invalid` | `kind` desconhecido; **`kind: "dead"`** (`O Morto entra só pela regra.`); parâmetro ausente, fora da faixa ou **estranho ao tipo**; `sense` anulado com `disadvantage`/`penalty` (mesmo `false`/`0`); `controllerId` igual ao alvo ou fora da partida; `alias` longo; `visibility.playerIds` com o mestre, alguém fora da partida, repetido ou uuid nulo; `actionId` sem turno aberto ou fora dele |
-| `status_effect_exists` | um dos personagens já tem o `(kind, variante)` |
+| `status_effect_exists` | um ou mais personagens já têm o `(kind, variante)`. O `error` traz **`characterIds`**: todos os personagens do lote que já têm o `(kind, variante)`, na ordem do lote (a frase não muda). Qualquer outra recusa (controlador inválido, personagem desconhecido…) vence e para na primeira; o `error` dela não traz `characterIds` |
 | `game_error` | `"status effects are not available"` (servidor sem o caso de uso) e qualquer outra falha |
 
 ### `edit_status_effect`
@@ -935,7 +935,7 @@ não grava evento algum.
 | `invalid_payload` | frase em português que diz o que está errado (ex.: `Escolha ao menos um personagem.`) | ver [§5](#apply_status_effect) |
 | `unknown_character` | `Esse personagem não está na partida.` | id de ficha fora da sessão |
 | `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Os pontos do efeito precisam ser 1 ou mais.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `O controlador não pode ser o próprio personagem.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
-| `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)` |
+| `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)`; o `error` traz `characterIds` (todos do lote que já têm), único código com esse campo |
 | `status_effect_not_found` | `Esse efeito não está mais no personagem.` (relink: `Esse efeito não tem mudança neste turno.`) | edit/remove de id desconhecido; `relink` de efeito sem mudança neste turno |
 | `blocked_by_status` | `<nick> não pode <o que> porque está <estado>.` | `enqueue_action`, `attach_reaction` |
 | `restore_refused` | `A ação não voltou: <motivo>.` ou `A reação não voltou: <motivo>.` | `remove_status_effect` com `restoreCancelledActions`, uma por ação ou reação recusada, só ao mestre |

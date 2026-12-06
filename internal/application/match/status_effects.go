@@ -1,6 +1,7 @@
 package match
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -57,6 +58,17 @@ type StatusEffectsUC struct {
 func NewStatusEffectsUC() *StatusEffectsUC {
 	return &StatusEffectsUC{newID: uuid.New}
 }
+
+// StatusEffectExistsError é a recusa de aplicar um efeito que já existe: diz TODOS os
+// personagens do lote que já o têm (na ordem do lote). Cause é o primeiro erro do domínio,
+// que dá a frase; errors.Is(err, statuseffect.ErrAlreadyApplied) continua valendo.
+type StatusEffectExistsError struct {
+	CharacterIDs []uuid.UUID
+	Cause        error
+}
+
+func (e *StatusEffectExistsError) Error() string { return e.Cause.Error() }
+func (e *StatusEffectExistsError) Unwrap() error { return e.Cause }
 
 func invalidParams(msg string) error {
 	return errtext.Wrap(statuseffect.ErrInvalidParams, msg)
@@ -137,11 +149,21 @@ func (uc *StatusEffectsUC) Apply(
 	// Tudo ou nada: calcula o conjunto seguinte de cada ficha; só depois troca todos.
 	nexts := make([][]statuseffect.Effect, len(in.CharacterIDs))
 	var change StatusEffectChange
+	var existing []uuid.UUID
+	var existsCause error
 	for i, id := range in.CharacterIDs {
 		if err := checkController(s, id, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
 		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, in.Draft, uc.newID, now)
+		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
+			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
+			if existsCause == nil {
+				existsCause = err
+			}
+			existing = append(existing, id)
+			continue
+		}
 		if err != nil {
 			return StatusEffectChange{}, err
 		}
@@ -153,6 +175,9 @@ func (uc *StatusEffectsUC) Apply(
 				change.HiddenChanged = true
 			}
 		}
+	}
+	if len(existing) > 0 {
+		return StatusEffectChange{}, &StatusEffectExistsError{CharacterIDs: existing, Cause: existsCause}
 	}
 	for i, id := range in.CharacterIDs {
 		s.ReplaceStatusEffects(id, nexts[i])

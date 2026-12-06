@@ -355,6 +355,8 @@ func TestStatusEffects_MultiTargetAllOrNothing(t *testing.T) {
 	})
 	if ep := awaitErrorWithCode(t, mc, "status_effect_exists", 2*time.Second); ep.Message == "" {
 		t.Fatal("status_effect_exists with no message")
+	} else if len(ep.CharacterIDs) != 1 || ep.CharacterIDs[0] != f.victimID {
+		t.Fatalf("characterIds = %v, want [victim]", ep.CharacterIDs)
 	}
 	chatBarrier(t, master, mc, pc, bc)
 	assertStatusCount(t, "master", mc, 1)
@@ -987,4 +989,58 @@ func TestApplyStatusEffectOwnerVisibility(t *testing.T) {
 		"visibility":   map[string]any{"mode": "owner", "playerIds": []string{f.playerUUID.String()}},
 	})
 	awaitErrorWithCode(t, mc, "invalid_payload", 2*time.Second)
+}
+
+// status_effect_exists names, in batch order, every character that already has the effect;
+// any other error carries no characterIds key at all.
+func TestStatusEffects_ExistsNamesCharactersOnTheWire(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String(), f.victimID.String()},
+		"kind":         "paralyzed", "params": map[string]any{"points": 2},
+	})
+	awaitStatusCount(t, "master", mc, 2)
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String(), f.npcID.String(), f.victimID.String()},
+		"kind":         "paralyzed", "params": map[string]any{"points": 2},
+	})
+	awaitErrorWithCode(t, mc, "status_effect_exists", 2*time.Second)
+	var raw map[string]any
+	for _, m := range mc.snapshotMessages() {
+		if m.Type != game.MsgTypeError {
+			continue
+		}
+		if err := json.Unmarshal(m.Payload, &raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw["code"] != "status_effect_exists" || raw["message"] != "O personagem já está paralisado." {
+		t.Fatalf("payload = %v", raw)
+	}
+	ids, _ := raw["characterIds"].([]any)
+	if len(ids) != 2 || ids[0] != f.attackerID.String() || ids[1] != f.victimID.String() {
+		t.Fatalf("characterIds = %v, want [attacker victim]", ids)
+	}
+
+	// Outro erro: sem a chave.
+	sendApplyStatus(t, master, map[string]any{"characterIds": []string{uuid.NewString()}, "kind": "prone"})
+	awaitErrorWithCode(t, mc, "unknown_character", 2*time.Second)
+	chatBarrier(t, master, mc, pc, bc)
+	for _, m := range mc.snapshotMessages() {
+		if m.Type != game.MsgTypeError {
+			continue
+		}
+		var q map[string]any
+		_ = json.Unmarshal(m.Payload, &q)
+		if _, has := q["characterIds"]; has && q["code"] != "status_effect_exists" {
+			t.Errorf("error %v must not carry characterIds", q["code"])
+		}
+	}
 }

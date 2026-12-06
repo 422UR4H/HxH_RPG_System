@@ -87,6 +87,49 @@ func TestStatusEffectsUC(t *testing.T) {
 		}
 	})
 
+	t.Run("names every character of the batch that already has it", func(t *testing.T) {
+		f := newSESession(t)
+		paralyzed := statuseffect.Draft{Kind: statuseffect.KindParalyzed, Params: statuseffect.ParamsInput{Points: intPtr(2)}}
+		for _, id := range []uuid.UUID{f.pc1, f.npc} {
+			if _, err := uc.Apply(f.s, f.master, f.master,
+				appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{id}, Draft: paralyzed}, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1, f.pc2, f.npc}, Draft: paralyzed}, now)
+		var e *appmatch.StatusEffectExistsError
+		if !errors.As(err, &e) {
+			t.Fatalf("err = %v, want StatusEffectExistsError", err)
+		}
+		if !errors.Is(err, statuseffect.ErrAlreadyApplied) {
+			t.Error("must still unwrap to ErrAlreadyApplied")
+		}
+		if !reflect.DeepEqual(e.CharacterIDs, []uuid.UUID{f.pc1, f.npc}) {
+			t.Errorf("characterIds = %v, want [pc1 npc]", e.CharacterIDs)
+		}
+		if len(f.s.StatusEffectsOf(f.pc2)) != 0 {
+			t.Error("pc2 must stay untouched")
+		}
+	})
+
+	t.Run("an invalid controller wins over an existing effect", func(t *testing.T) {
+		f := newSESession(t)
+		stranger := uuid.New()
+		draft := statuseffect.Draft{Kind: statuseffect.KindControlled, Params: statuseffect.ParamsInput{ControllerID: &f.pc2}}
+		if _, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft}, now); err != nil {
+			t.Fatal(err)
+		}
+		draft.Params.ControllerID = &stranger
+		_, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft}, now)
+		var e *appmatch.StatusEffectExistsError
+		if errors.As(err, &e) || !errors.Is(err, statuseffect.ErrInvalidParams) {
+			t.Fatalf("err = %v, want status_effect_invalid", err)
+		}
+	})
+
 	t.Run("refuses a non-master", func(t *testing.T) {
 		f := newSESession(t)
 		_, err := uc.Apply(f.s, f.master, f.p1,

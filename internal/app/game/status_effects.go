@@ -200,6 +200,15 @@ func patchOf(p EditStatusEffectPayload) (statuseffect.Patch, error) {
 // ─── os três braços ─────────────────────────────────────────────────────────
 
 func (r *Room) refuseStatusEffect(client *Client, err error) {
+	var exists *appmatch.StatusEffectExistsError
+	if errors.As(err, &exists) {
+		client.SendMessage(NewServerMessage(MsgTypeError, ErrorPayload{
+			Code:         statusEffectErrorCode(err),
+			Message:      statusEffectErrorText(err),
+			CharacterIDs: exists.CharacterIDs,
+		}))
+		return
+	}
 	client.SendMessage(NewErrorMessage(statusEffectErrorCode(err), statusEffectErrorText(err)))
 }
 

@@ -178,6 +178,9 @@ type Message struct {
 type ErrorPayload struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// CharacterIDs só vem com status_effect_exists: todos os personagens do lote que já têm
+	// o efeito. Ausente em qualquer outro erro.
+	CharacterIDs []uuid.UUID `json:"characterIds,omitempty"`
 }
 
 type PlayerPayload struct {
