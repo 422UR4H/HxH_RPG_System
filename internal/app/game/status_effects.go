@@ -863,8 +863,9 @@ func actionErrorCode(err error) string {
 // actionErrorMessageLocked é o texto do erro de enqueue_action/attach_reaction para quem
 // mandou. Uma recusa por status nomeia só os tipos que o remetente pode ver — o mestre, todos;
 // um jogador, os da lista dele pela mesma regra da projeção (statuseffect.Listed); nenhum
-// visível vira "um efeito" (§9). O remetente é sempre o dono do personagem ou o mestre (a
-// sessão confere a posse antes), e o dono sempre enxerga o seu, então a visão não entra.
+// visível vira "Você não pode <o que> devido a um status desconhecido." (§9). O remetente é
+// sempre o dono do personagem ou o mestre (a sessão confere a posse antes), e o dono sempre
+// enxerga o seu, então a visão não entra.
 // O chamador segura r.mu (leitura basta).
 func (r *Room) actionErrorMessageLocked(err error, sender uuid.UUID) string {
 	var be *matchsession.StatusBlockError
