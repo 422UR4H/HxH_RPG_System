@@ -26,7 +26,7 @@ var foreignLabel = map[string]string{
 	"controllerId": "tem controlador",
 }
 
-// missingText é a frase de um campo exigido: "Informe os pontos do efeito."
+// missingText é a frase de um campo exigido: "Informe a penalidade do efeito."
 func missingText(field string) string {
 	if field == "hpPerRound" {
 		return "Informe quanto de vida o efeito tira por round."
@@ -39,7 +39,7 @@ func invalid(field string) error {
 	return errtext.Wrap(ErrInvalidParams, "Esse efeito não "+foreignLabel[field]+".")
 }
 
-// missing é o campo que o tipo exige e veio vazio ou fora da faixa: "Informe os pontos do efeito."
+// missing é o campo que o tipo exige e veio vazio ou fora da faixa: "Informe a penalidade do efeito."
 func missing(field string) error {
 	return errtext.Wrap(ErrInvalidParams, missingText(field))
 }
