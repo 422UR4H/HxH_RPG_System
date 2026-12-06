@@ -301,8 +301,14 @@ func (e *StatusBlockError) Error() string { return e.Message(e.Kinds) }
 func (e *StatusBlockError) Unwrap() error { return ErrBlockedByStatus }
 
 // Message é o texto da recusa nomeando só os tipos dados, na forma "Fulano não pode atacar
-// porque está paralisado e caído." (Kind.StatePhrase); sem nenhum, "por causa de um efeito".
+// porque está paralisado e caído." (Kind.StatePhrase). Sem nenhum tipo visível, fala com quem
+// enviou: "Você não pode atacar devido a um status desconhecido." — quem manda um enqueue_action
+// ou attach_reaction é sempre o dono ou o mestre, e o mestre vê todos os tipos; logo, sem tipo
+// visível, o remetente é o dono.
 func (e *StatusBlockError) Message(visible []statuseffect.Kind) string {
+	if len(visible) == 0 {
+		return fmt.Sprintf("Você não pode %s devido a um status desconhecido.", e.What)
+	}
 	return e.Sentence(visible) + "."
 }
 

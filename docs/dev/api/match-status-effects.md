@@ -576,8 +576,9 @@ quem enviou. Não muda nada na fila, nas barras nem nos dados.
 `esquivar por reflexo`, `usar a evasão`, `usar a defesa padrão`, `repelir`, `escapar`. **O estado
 nomeia só os `kind`s que o remetente pode ver**, em forma de estado (`paralisado`, `atônito`,
 `com a guarda aberta`…; vários: `preso, lento e caído`), nunca pelo valor do fio: o mestre vê
-todos; um jogador, os que a lista dele inclui. Se nenhum é visível a ele, a mensagem é
-`<nick> não pode <o que> por causa de um efeito.` — mas o "o que" continua dito. Não parseie a mensagem; mostre-a.
+todos; um jogador, os que a lista dele inclui. Se nenhum é visível a ele (só pode ser o dono),
+a mensagem fala com ele: `Você não pode <o que> devido a um status desconhecido.` — o "o que"
+continua dito. Não parseie a mensagem; mostre-a.
 
 Sai de `enqueue_action`, `attach_reaction` e `enqueue_action` com `reactToId`.
 

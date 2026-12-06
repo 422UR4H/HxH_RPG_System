@@ -469,8 +469,8 @@ func TestStatusBlockError(t *testing.T) {
 	if be.CharacterID != c || be.What != "agir" || len(be.Kinds) != 1 || be.Kinds[0] != statuseffect.KindStunned {
 		t.Fatalf("cause = %+v", be)
 	}
-	if got := be.Message(nil); strings.Contains(got, "Atordoado") || !strings.Contains(got, "por causa de um efeito") {
-		t.Fatalf("Message(nil) = %q, want the generic cause", got)
+	if got := be.Message(nil); strings.Contains(got, "Atordoado") || got != "Você não pode agir devido a um status desconhecido." {
+		t.Fatalf("Message(nil) = %q, want the unknown-status form", got)
 	}
 	// O texto é do usuário: o tipo sai com o nome da mesa, nunca o valor do fio.
 	if got, want := be.Error(), "O personagem não pode agir porque está atordoado."; got != want {
@@ -489,7 +489,7 @@ func TestStatusBlockError_MessageText(t *testing.T) {
 		{"one kind", "atacar", []statuseffect.Kind{statuseffect.KindParalyzed}, "Jogador29 não pode atacar porque está paralisado."},
 		{"two kinds", "se mover", []statuseffect.Kind{statuseffect.KindRestrained, statuseffect.KindProne}, "Jogador29 não pode se mover porque está preso e caído."},
 		{"three kinds", "se mover", []statuseffect.Kind{statuseffect.KindRestrained, statuseffect.KindSlowed, statuseffect.KindProne}, "Jogador29 não pode se mover porque está preso, lento e caído."},
-		{"none visible", "reagir", nil, "Jogador29 não pode reagir por causa de um efeito."},
+		{"none visible", "atacar", nil, "Você não pode atacar devido a um status desconhecido."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -498,5 +498,13 @@ func TestStatusBlockError_MessageText(t *testing.T) {
 				t.Errorf("Message = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Sentence(nil) segue com o texto antigo: só o restore_refused o usa, sempre com todos os tipos.
+func TestStatusBlockError_SentenceNoneVisibleUnchanged(t *testing.T) {
+	be := &matchsession.StatusBlockError{Character: "Gon", What: "atacar"}
+	if got, want := be.Sentence(nil), "Gon não pode atacar por causa de um efeito"; got != want {
+		t.Errorf("Sentence(nil) = %q, want %q", got, want)
 	}
 }

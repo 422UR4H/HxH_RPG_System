@@ -310,8 +310,8 @@ func TestStatusBlock_RefusalHidesWhatTheSenderCannotSee(t *testing.T) {
 
 	f.enqueueAttack(t, player)
 	e := awaitBlockedError(t, pc, "blocked_by_status")
-	if strings.Contains(e.Message, "paralisado") || !strings.Contains(e.Message, "por causa de um efeito") {
-		t.Errorf("owner's refusal = %q, want the generic cause and no kind", e.Message)
+	if e.Message != "Você não pode atacar devido a um status desconhecido." {
+		t.Errorf("owner's refusal = %q, want the unknown-status form", e.Message)
 	}
 
 	f.enqueueAttackAt(t, master, f.npcID, f.victimID)
