@@ -277,3 +277,35 @@ func TestNPCCardLiveAddNPC(t *testing.T) {
 	assertCardRightBefore(t, "player", pc, f, npcID, start, game.MsgTypeBarsUpdated)
 	assertNoCards(t, "master", mc)
 }
+
+// Um NPC que entra ao vivo já Escondido (efeito guardado na ficha) nunca ganha card de quem não o
+// percebe: os efeitos entram na sessão junto com ele, na mesma seção de escrita.
+func TestNPCCardLiveAddNPCArrivingHidden(t *testing.T) {
+	npcID := uuid.New()
+	store := &fakeStatusEffectStore{effects: map[uuid.UUID][]statuseffect.Effect{npcID: {{
+		ID: uuid.New(), CharacterID: npcID, Kind: statuseffect.KindHidden,
+		AppliedAt: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+	}}}}
+	uc := &recordingAddLiveNPC{sheet: newCombatSheet(t)}
+	f := newCombatFixture(t, withBystander, withStatusEffects, withAddLiveNPC(uc), withStatusEffectStore(store))
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendAddNPC(t, master, npcID)
+	if !mc.await(game.MsgTypeNPCAdded, 2*time.Second) {
+		t.Fatal("master: no npc_added")
+	}
+	// Um jogador que entra logo depois também não ganha o card.
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close() //nolint:errcheck
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("late player: no match_full_state")
+	}
+	chatBarrier(t, master, mc, bc, lc)
+	assertNoCards(t, "bystander", bc)
+	assertNoCards(t, "late player", lc)
+	assertNoCards(t, "player", pc)
+}

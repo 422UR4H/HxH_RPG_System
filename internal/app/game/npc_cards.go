@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/google/uuid"
 )
 
@@ -44,8 +45,10 @@ func (l *npcCardLedger) reset(catalog map[uuid.UUID]NPCCardPayload, hidden map[u
 
 // sendWith enfileira data e, logo antes, um npc_cards com todo NPC do catálogo que data cita,
 // ainda não enviado nesta conexão e não Escondido para o jogador. Tudo sob l.mu: dois envios
-// concorrentes não se intercalam entre o card e a mensagem que o pede.
-func (l *npcCardLedger) sendWith(data []byte, enqueue func([]byte)) {
+// concorrentes não se intercalam entre o card e a mensagem que o pede. enqueue diz se a
+// mensagem entrou na fila: um card que caiu (buffer cheio) não conta como enviado, e a próxima
+// mensagem que cita o NPC tenta de novo.
+func (l *npcCardLedger) sendWith(data []byte, enqueue func([]byte) bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var cards []NPCCardPayload
@@ -64,14 +67,13 @@ func (l *npcCardLedger) sendWith(data []byte, enqueue func([]byte)) {
 		card, err := json.Marshal(NewServerMessage(MsgTypeNPCCards, NPCCardsPayload{Cards: cards}))
 		if err != nil {
 			log.Printf("error marshaling npc_cards: %v", err)
-		} else {
+		} else if enqueue(card) {
 			for _, c := range cards {
 				l.sent[c.CharacterID] = true
 			}
-			enqueue(card)
 		}
 	}
-	enqueue(data)
+	_ = enqueue(data)
 }
 
 // refreshNPCCardsLocked refaz o catálogo de cards (todo NPC da sessão, com nome e avatar da
@@ -81,27 +83,9 @@ func (l *npcCardLedger) sendWith(data []byte, enqueue func([]byte)) {
 //
 // O chamador segura r.mu (leitura basta); cada livro tem a própria trava (r.mu → livro).
 func (r *Room) refreshNPCCardsLocked() {
-	catalog := make(map[uuid.UUID]NPCCardPayload)
+	var catalog map[uuid.UUID]NPCCardPayload
 	if r.session != nil {
-		for key, owner := range r.session.GetCharToPlayer() {
-			if owner != r.masterUUID {
-				continue
-			}
-			id, err := uuid.Parse(key)
-			if err != nil {
-				continue
-			}
-			card := NPCCardPayload{CharacterID: id, MasterUUID: r.masterUUID}
-			if cs, err := r.session.GetCharSheet(id); err == nil && cs != nil {
-				p := cs.GetProfile()
-				card.NickName = p.NickName
-				if p.AvatarURL != nil {
-					url := *p.AvatarURL
-					card.AvatarURL = &url
-				}
-			}
-			catalog[id] = card
-		}
+		catalog = npcCatalog(r.session.GetCharToPlayer(), r.masterUUID, r.session.GetCharSheet, r.logMissingNPCSheet)
 	}
 	for pid, c := range r.clients {
 		if c.npcCards == nil || pid == r.masterUUID {
@@ -118,4 +102,52 @@ func (r *Room) refreshNPCCardsLocked() {
 		}
 		c.npcCards.reset(catalog, hidden)
 	}
+}
+
+// npcCatalog monta o card de cada NPC (personagem cujo dono no charToPlayer é o mestre) a partir
+// da ficha: nickName e avatarUrl do perfil, masterUuid = o mestre. Um NPC sem ficha fica de fora
+// (missing é chamado com ele): um card sem nome daria um NPC sem nome na tela.
+func npcCatalog(
+	charToPlayer map[string]uuid.UUID, master uuid.UUID,
+	sheetOf func(uuid.UUID) (*csSheet.CharacterSheet, error), missing func(uuid.UUID),
+) map[uuid.UUID]NPCCardPayload {
+	catalog := make(map[uuid.UUID]NPCCardPayload)
+	for key, owner := range charToPlayer {
+		if owner != master {
+			continue
+		}
+		id, err := uuid.Parse(key)
+		if err != nil {
+			continue
+		}
+		cs, err := sheetOf(id)
+		if err != nil || cs == nil {
+			missing(id)
+			continue
+		}
+		p := cs.GetProfile()
+		card := NPCCardPayload{CharacterID: id, NickName: p.NickName, MasterUUID: master}
+		if p.AvatarURL != nil {
+			url := *p.AvatarURL
+			card.AvatarURL = &url
+		}
+		catalog[id] = card
+	}
+	return catalog
+}
+
+// logMissingNPCSheet registra, uma vez por NPC e por sala, que ele ficou sem card por
+// falta de ficha na sessão. npcCardsMissingLogged tem a própria trava (folha, depois de r.mu):
+// refreshNPCCardsLocked pode rodar com r.mu só para leitura.
+func (r *Room) logMissingNPCSheet(id uuid.UUID) {
+	r.npcCardsMissingMu.Lock()
+	defer r.npcCardsMissingMu.Unlock()
+	if r.npcCardsMissingLogged[id] {
+		return
+	}
+	if r.npcCardsMissingLogged == nil {
+		r.npcCardsMissingLogged = make(map[uuid.UUID]bool)
+	}
+	r.npcCardsMissingLogged[id] = true
+	log.Printf("npc_cards: o NPC %s da partida %s não tem ficha na sessão — fica sem card", id, r.matchUUID)
 }

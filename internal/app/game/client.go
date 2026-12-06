@@ -88,21 +88,25 @@ func (c *Client) sendData(data []byte) {
 		c.npcCards.sendWith(data, c.enqueue)
 		return
 	}
-	c.enqueue(data)
+	_ = c.enqueue(data)
 }
 
-// enqueue é o envio sem bloqueio: com o buffer cheio a mensagem cai, com log.
-func (c *Client) enqueue(data []byte) {
+// enqueue é o envio sem bloqueio: com o buffer cheio a mensagem cai, com log. Diz se a mensagem
+// entrou na fila.
+func (c *Client) enqueue(data []byte) bool {
 	select {
 	case <-c.done:
-		return // shutting down; nothing is draining send anymore
+		return false // shutting down; nothing is draining send anymore
 	default:
 	}
 	select {
 	case c.send <- data:
+		return true
 	case <-c.done:
+		return false
 	default:
 		log.Printf("client %s send buffer full, dropping message", c.userUUID)
+		return false
 	}
 }
 

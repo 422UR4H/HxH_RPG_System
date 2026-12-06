@@ -292,13 +292,14 @@ recarregar+salvar do `StartMatch` não chamam `persistClock` nem o checkpoint). 
 
 ## NPC ao vivo
 
-`enrollLiveNPC` (add_npc com sessão viva): sessão recebe o NPC, `npc_added` vai ao mestre,
-`loadLiveNPCStatusEffects` lê os efeitos (`ListBySheets`, sem trava; falha = NPC sem status, com
-log) e só então `syncSight()` manda barras e status. O `npc_added` (`sendToMaster`) e o `syncSight`
-seguinte correm na mesma goroutine e na mesma pista direta: o mestre recebe `npc_added` **antes**
-dos efeitos do NPC. A leitura usa
-`ReplaceStatusEffects`: um status aplicado por um segundo socket entre a inscrição e a leitura
-seria sobrescrito (desprezível).
+`enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha
+(`ListBySheets`, sem trava; falha = NPC sem status, com log) **antes** de o NPC entrar, e eles entram
+na sessão (`ReplaceStatusEffects`) na **mesma** seção de escrita do `AddNPC` — não há instante em
+que o NPC está no `charToPlayer` sem o Escondido dele (senão um jogador que se registrasse nesse
+meio ganharia o card do NPC, `npc_cards`, como se o visse). Depois `npc_added` vai ao mestre, os
+cards de NPC são refeitos (`refreshNPCCardsLocked`) e `syncSight()` manda barras e status. O
+`npc_added` (`sendToMaster`) e o `syncSight` seguinte correm na mesma goroutine e na mesma pista
+direta: o mestre recebe `npc_added` **antes** dos efeitos do NPC.
 
 ## Histórico: eventos, listas, revelações e âncoras
 

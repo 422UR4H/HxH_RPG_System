@@ -146,6 +146,10 @@ type Room struct {
 	// barsCacheMu guards playerBars. Its own lock, not mu: buildMatchFullState writes it while
 	// holding only mu's READ lock. Lock order: mu, then barsCacheMu — never the other way.
 	barsCacheMu sync.Mutex
+	// npcCardsMissingMu guarda npcCardsMissingLogged: os NPCs sem ficha na sessão já registrados
+	// no log (npc_cards.go), para o log sair uma vez por NPC. Trava folha, depois de mu.
+	npcCardsMissingMu     sync.Mutex
+	npcCardsMissingLogged map[uuid.UUID]bool
 	// playerBars is, per player, the bars view that player holds, as JSON with seq zero
 	// (barsViewKey). broadcastBars compares each player's new view against theirs and skips
 	// that player when nothing they may see changed (spec 2026-11-04 D1): a fresh seq with
