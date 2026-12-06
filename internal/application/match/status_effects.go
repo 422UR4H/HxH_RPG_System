@@ -102,14 +102,12 @@ func checkAudience(s *matchsession.MatchSession, masterUUID uuid.UUID, a *status
 	return nil
 }
 
-// checkController exige que quem controla seja um personagem da sessão e outro que o alvo.
+// checkController exige que quem controla seja um personagem da sessão.
 func checkController(s *matchsession.MatchSession, target uuid.UUID, controller *uuid.UUID) error {
 	if controller == nil {
 		return nil
 	}
-	if *controller == target {
-		return invalidParams("O controlador não pode ser o próprio personagem.")
-	}
+	// Controlar a si mesmo é permitido (decisão do dono 2026-12-06).
 	if _, err := s.GetCharSheet(*controller); err != nil {
 		return invalidParams("O controlador precisa ser um personagem da partida.")
 	}
