@@ -62,7 +62,7 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 | [`status_effects_updated`](#8-status_effects_updated) | **por destinatário**: o mestre sempre; cada jogador só dos personagens que enxerga e só do que a lista dele inclui |
 | `match_full_state.statusEffects` | quem conecta/reconecta — ver [§9](#9-reconexão) |
 | [`action_queued.statusNotes`](#statusnotes-em-action_queued) | só o mestre |
-| [`action_cancelled`](#action_cancelled-disparado-por-status) | o mestre + o dono da ação, quando um status derruba uma ação da fila |
+| [`action_cancelled`](#action_cancelled-disparado-por-status) | o mestre + o dono da ação, quando um status derruba uma ação da fila; leva `blockedBy` (o status que derrubou, filtrado por quem vê) |
 | [`action_restored`](#action_restored) | o mestre + o dono da ação, quando o desfazer no turno a devolve à fila |
 | [`reaction_restored`](#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito), quando o desfazer no turno devolve uma reação trocada |
 | [`error` `blocked_by_status`](#blocked_by_status) | quem tentou agir ou reagir |
@@ -554,8 +554,9 @@ deixa o HP no valor exato (−40 continua −40; o HP não é cortado no mínimo
   público), sem parâmetros, sem apelido. **Contém o Inconsciente** (bloqueia e falha igual), mas
   **não** traz o Caído. Não tem saída própria.
 - **Ordem no fechamento:** `character_hp_changed` (o HP que matou) → `action_cancelled` das ações
-  que o Morto tirou da fila → `status_effects_updated` com o `dead` (a quem vê o personagem) →
-  `turn_closed`. O evento de histórico do `dead` é gravado na transação do turno que o causou,
+  que o Morto tirou da fila (cada uma com `blockedBy: ["dead"]` ao mestre; ao dono só se ele vê o
+  `dead`, que é público por padrão) → `status_effects_updated` com o `dead` (a quem vê o
+  personagem) → `turn_closed`. O evento de histórico do `dead` é gravado na transação do turno que o causou,
   com esse turno como causa (`actionId`).
 - **Desfazer:** o mestre remove o `dead` ([`remove_status_effect` com `hp`](#desfazer-a-morte-remove_status_effect-com-hp)).
 - **A ficha só é marcada no fim da partida:** `deadAt` (em `character-sheet.md`) recebe o instante
@@ -603,11 +604,20 @@ Ao aplicar ou editar (e, para as sentadas, ao remover), na mesma operação:
 ### `action_cancelled` disparado por status
 
 Mesma mensagem do `cancel_action` (`{ "actionId": … }`), **um por ação** derrubada. Vai ao **mestre
-e ao dono da ação** (ação de NPC: só ao mestre), seguido de `bars_updated`. Chegando, o cliente
-tira a ação de `ownQueue`/fila como em qualquer cancelamento.
+e ao dono da ação** (ação de NPC: só ao mestre) — **nenhum outro jogador a recebe** —, seguido de
+`bars_updated`. Chegando, o cliente tira a ação de `ownQueue`/fila como em qualquer cancelamento.
+
+Quando o cancelamento vem de um status, a mensagem leva também **`blockedBy: string[]`**: os tipos
+(valores do fio, ex. `"stunned"`) dos status que recusaram a ação.
+
+- **Por destinatário:** o mestre recebe todos; o dono recebe só os que ele vê (mesma regra de
+  quem lista o efeito em `status_effects_updated`). Se não vê nenhum, a chave **não vai** no fio.
+- Um movimento empilhado que cai junto com a base leva os tipos da base.
+- Ausente no `cancel_action` (cancelamento de quem declarou).
+- Mesmo campo no caminho da morte (`["dead"]`).
 
 ```json
-{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333" } }
+{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333", "blockedBy": ["stunned"] } }
 ```
 
 ### `statusNotes` em `action_queued`

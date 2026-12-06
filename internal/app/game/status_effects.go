@@ -941,8 +941,8 @@ func (r *Room) dropRefusedByStatusLocked(
 		}
 		ws, ids := r.holdCancelledActionsLocked(matchsession.DroppedActions(drops), r.masterUUID)
 		writes = append(writes, ws...)
-		for _, id := range ids {
-			cancelled = append(cancelled, cancelledNotice{id: id, owner: owners[charID.String()]})
+		for i, id := range ids {
+			cancelled = append(cancelled, r.newCancelledNoticeLocked(id, charID, owners[charID.String()], drops[i].Kinds))
 		}
 	}
 	return writes, cancelled, turnTouched
@@ -974,9 +974,35 @@ func changedEffects(writes []statuseffect.Write) map[uuid.UUID][]uuid.UUID {
 	return out
 }
 
-// cancelledNotice é um action_cancelled a mandar: a action e o dono do personagem dela.
+// cancelledNotice é um action_cancelled a mandar: a action, o dono do personagem dela e os
+// tipos de status que a derrubaram (master: todos; ownerKinds: os que o dono vê).
 type cancelledNotice struct {
-	id, owner uuid.UUID
+	id, owner          uuid.UUID
+	master, ownerKinds []string
+}
+
+// newCancelledNoticeLocked monta o aviso filtrando os tipos pela lista de quem vê
+// (statuseffect.Listed) com os efeitos de agora do personagem. O chamador segura r.mu.
+func (r *Room) newCancelledNoticeLocked(id, charID, owner uuid.UUID, kinds []statuseffect.Kind) cancelledNotice {
+	n := cancelledNotice{id: id, owner: owner}
+	if len(kinds) == 0 {
+		return n
+	}
+	subject, pcPublic := r.statusSubjectLocked(charID)
+	viewer := statuseffect.Viewer{UserID: owner}
+	for _, k := range kinds {
+		n.master = append(n.master, string(k))
+		if owner == r.masterUUID || owner == uuid.Nil {
+			continue
+		}
+		for _, e := range r.session.StatusEffectsOf(charID) {
+			if e.Kind == k && statuseffect.Listed(e, viewer, subject, pcPublic) {
+				n.ownerKinds = append(n.ownerKinds, string(k))
+				break
+			}
+		}
+	}
+	return n
 }
 
 // announceStatusCancelled manda o action_cancelled de cada action que um status tirou da fila:
@@ -984,11 +1010,13 @@ type cancelledNotice struct {
 // pediu (aqui quem pediu é o mestre, e quem precisa saber é o dono). Fora do lock.
 func (r *Room) announceStatusCancelled(notices []cancelledNotice) {
 	for _, n := range notices {
-		msg := NewServerMessage(MsgTypeActionCancelled, ActionCancelledPayload{ActionID: n.id})
-		r.sendToMaster(msg)
+		r.sendToMaster(NewServerMessage(MsgTypeActionCancelled,
+			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.master}))
 		if n.owner == r.masterUUID || n.owner == uuid.Nil {
 			continue
 		}
+		msg := NewServerMessage(MsgTypeActionCancelled,
+			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.ownerKinds})
 		r.mu.RLock()
 		c, ok := r.clients[n.owner]
 		r.mu.RUnlock()
@@ -1090,10 +1118,11 @@ func (r *Room) recordDeathsLocked(
 		// Um cancelamento fecha a janela de fusão do relógio, como em holdCancelledActionsLocked.
 		r.clearClockMergeLocked()
 	}
-	for _, a := range acts {
+	for i, a := range acts {
 		// Com o turno dito, o registro fica retido para ele: nada a gravar agora.
 		r.holdCancelledActionInLocked(a, r.masterUUID, turnID, closedIn)
-		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owners[a.GetActorID().String()]})
+		out.cancelled = append(out.cancelled, r.newCancelledNoticeLocked(
+			a.GetID(), a.GetActorID(), owners[a.GetActorID().String()], drops[i].Kinds))
 	}
 	return out
 }

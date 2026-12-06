@@ -2,6 +2,7 @@ package matchsession_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -507,4 +508,35 @@ func TestStatusBlockError_SentenceNoneVisibleUnchanged(t *testing.T) {
 	if got, want := be.Sentence(nil), "Gon não pode atacar por causa de um efeito"; got != want {
 		t.Errorf("Sentence(nil) = %q, want %q", got, want)
 	}
+}
+
+func TestDropRefusedByStatus_Kinds(t *testing.T) {
+	t.Run("a dropped attack carries the kind that refused it", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		mustEnqueue(t, f.session, f.playerB, attackBy(f.b, f.c))
+		setEffects(f.session, f.b, kindOnly(f.b, statuseffect.KindStunned))
+		drops := f.session.DropRefusedByStatus(f.b)
+		if len(drops) != 1 || !reflect.DeepEqual(drops[0].Kinds, []statuseffect.Kind{statuseffect.KindStunned}) {
+			t.Fatalf("drops = %+v, want one with Kinds [stunned]", drops)
+		}
+	})
+
+	t.Run("a move stacked on a dropped base carries the base's kinds", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		base := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+		stacked := moveBy(f.b)
+		stacked.Move.StackedOn = base.GetID()
+		mustEnqueue(t, f.session, f.playerB, stacked)
+		setEffects(f.session, f.b, kindOnly(f.b, statuseffect.KindRestrained))
+		drops := f.session.DropRefusedByStatus(f.b)
+		if len(drops) != 2 {
+			t.Fatalf("drops = %d, want base and stacked", len(drops))
+		}
+		want := []statuseffect.Kind{statuseffect.KindRestrained}
+		for i, d := range drops {
+			if !reflect.DeepEqual(d.Kinds, want) {
+				t.Errorf("drop %d Kinds = %v, want %v", i, d.Kinds, want)
+			}
+		}
+	})
 }

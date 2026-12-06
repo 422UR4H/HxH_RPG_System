@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -190,6 +191,9 @@ func TestDeath(t *testing.T) {
 		}
 		if mc.count(game.MsgTypeActionCancelled) != 1 {
 			t.Fatalf("master: got %d action_cancelled, want 1", mc.count(game.MsgTypeActionCancelled))
+		}
+		if kinds, ok := blockedByOf(t, mc, cancelled[0].UUID); !ok || !reflect.DeepEqual(kinds, []string{"dead"}) {
+			t.Fatalf("master action_cancelled blockedBy = %v (present %v), want [dead]", kinds, ok)
 		}
 	})
 

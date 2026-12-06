@@ -254,6 +254,9 @@ type CancelActionPayload struct {
 // the queue is secret, the table only sees the public order change in bars_updated.
 type ActionCancelledPayload struct {
 	ActionID uuid.UUID `json:"actionId"`
+	// BlockedBy são os tipos de status que derrubaram a ação, só os que o destinatário vê;
+	// omitido no cancel_action e quando ele não vê nenhum.
+	BlockedBy []string `json:"blockedBy,omitempty"`
 }
 
 // ActionEnqueuedPayload acks the sender's own enqueue AND names the action.

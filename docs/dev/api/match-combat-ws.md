@@ -1351,7 +1351,8 @@ decide o que abre a seguir.
 quando `apply_status_effect`/`edit_status_effect` faz o personagem não poder mais declarar uma ação que já
 estava na fila, ela sai e o servidor manda este mesmo `action_cancelled` **ao mestre e ao dono da
 ação** (ação de NPC: só ao mestre), seguido de `bars_updated`. Fica registrada como cancelada
-**pelo mestre**.
+**pelo mestre**. Esse caso leva `blockedBy` (os status que derrubaram a ação, filtrados por quem
+vê; ausente no `cancel_action`) — ver o link acima.
 
 **Disparado por:** `cancel_action` aceito — **um por ação** cancelada: a pedida e cada
 [movimento empilhado](#movimentos-empilhados) que caiu com ela, em ordem de cadeia, todos antes do

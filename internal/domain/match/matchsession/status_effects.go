@@ -402,14 +402,21 @@ func (s *MatchSession) DropRefusedByStatus(charID uuid.UUID) []StatusDrop {
 func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]StatusDrop, []ReactionDrop) {
 	sum := s.StatusSummaryOf(charID)
 	seen := map[uuid.UUID]bool{}
+	kinds := map[uuid.UUID][]statuseffect.Kind{}
 	var removed []*action.Action
 	for _, a := range s.activeQueue.All() {
-		if a.GetActorID() != charID || seen[a.GetID()] || statusBlock(sum, a) == nil {
+		if a.GetActorID() != charID || seen[a.GetID()] {
+			continue
+		}
+		b := statusBlock(sum, a)
+		if b == nil {
 			continue
 		}
 		for _, c := range append([]*action.Action{a}, s.stackedAfter(a)...) {
 			if !seen[c.GetID()] {
 				seen[c.GetID()] = true
+				// O empilhado que sai com a base leva os tipos que recusaram a base.
+				kinds[c.GetID()] = b.kinds
 				removed = append(removed, c)
 			}
 		}
@@ -420,6 +427,7 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 	for _, a := range removed {
 		drops = append(drops, StatusDrop{
 			Action:     a,
+			Kinds:      slices.Clone(kinds[a.GetID()]),
 			arrival:    s.arrivals[a.GetID()],
 			baseQueued: a.Move != nil && a.Move.StackedOn != uuid.Nil && s.IsQueued(a.Move.StackedOn),
 			edits:      s.snapshotEdits(a),
@@ -442,7 +450,9 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 // saída descartou, e os valores derivados que a saída recalcula (derived). O ponteiro é o que
 // saiu da fila; depois da saída só o desfazer o segura.
 type StatusDrop struct {
-	Action     *action.Action
+	Action *action.Action
+	// Kinds são os tipos de status que recusaram a ação (a base, no caso de um empilhado).
+	Kinds      []statuseffect.Kind
 	arrival    uint64
 	baseQueued bool
 	edits      editSnapshot
