@@ -889,6 +889,77 @@ automática custa caro nela — por isso poucas rolagens por round).
 - Os textos do jogador dizem só o que o jogo faz hoje: os status de Vida mostram o número por round
   e saem quando o mestre os tira; a perda de Vida automática está no rodapé.
 
+### 16.9 Do dono — 2026-12-06 (lacunas de contrato)
+
+- **Recusa por status que o jogador não vê.** Quando todos os status que impedem a ação são
+  invisíveis para ele, a frase é `Você não pode <o que> devido a um status desconhecido.` (por
+  exemplo, `Você não pode atacar devido a um status desconhecido.`). Com ao menos um status visível,
+  vale a frase de hoje (`<apelido> não pode <o que> porque está <estado>.`), citando só os visíveis.
+- **`status_effect_exists` num lote diz quais personagens já têm o efeito**, como campo da resposta.
+- **Novo modo de visibilidade `"owner"`:** o mestre e o dono de cada personagem que recebe o efeito
+  (num NPC, só o mestre). Vale para todo tipo, inclusive os que são públicos por padrão.
+- **`points` é opcional** em `paralyzed`, `stupefied` e `stunned`. Sem ele, o valor fica "não
+  definido": o status não se recupera sozinho e continua impedindo até o mestre definir os pontos
+  ou tirar o status. A edição pode definir depois.
+- **`action_cancelled` causado por status diz a causa** (o tipo), e só a quem vê esse status.
+- **Participantes (REST).** O jogador recebe todos os personagens de jogador (nome, avatar e dono,
+  sem status) e nenhum NPC; o mestre recebe todos. Vale durante e depois da partida.
+- **Card de NPC (WS).** Nome, avatar e dono, só de NPC. Vai na primeira vez em que o jogador vê o
+  NPC, na reconexão e antes de qualquer mensagem que o cita (turno aberto, reação aberta,
+  resultado). Nunca vai a um jogador que não percebe um NPC Escondido (para ele segue "Desconhecido",
+  item 20). O card não põe o NPC na lista do jogador (a lista do front continua: os dele mais os
+  vistos nas barras).
+- **Histórico.** `GET /history` traz nome e avatar dos personagens dos eventos que aquele leitor já
+  pode ver.
+- **Controlar a si mesmo é permitido** (o pino do Shalnark nele próprio): `controlled` com
+  `controllerId` igual ao alvo vale. Quem já está controlado não pode ser controlado por outro: para
+  o mestre segue a recusa `status_effect_exists` (um `controlled` por personagem). Fica para depois,
+  fora deste PR: um JOGADOR que tenta controlar quem já está controlado não pode receber uma
+  resposta com cara de erro; quem age pelo personagem controlado (o jogador ou o mestre, o mestre
+  editando) vem com a mecânica de controle.
+
+### 16.10 De quem implementou — lacunas de contrato (o dono foi informado)
+
+- **L3:** o campo é uma lista, `error.characterIds`, com todos os personagens do lote que já têm o
+  `(tipo, variante)`; some em qualquer outro erro. O texto da mensagem não muda. Qualquer outra
+  recusa (controlador inválido, personagem desconhecido…) ainda vence e para na primeira.
+- **L5:** guardado como marca (`Audience.Owner`), não resolvido em lista de jogadores na hora de
+  aplicar, para a tela de edição do mestre reler `mode: "owner"`. `playerIds` junto com ele é
+  `invalid_payload` (regra que já existia). `public` é `false`. O histórico resolve como a regra
+  padrão: PJ → `[dono]`, NPC → `[]`.
+- **L7:** por dentro, `Params.Points == 0` quer dizer "não definido" (valor explícito continua ≥ 1;
+  `0` ou negativo enviado é recusado com `Os pontos do efeito precisam ser 1 ou mais.`). No fio,
+  `points` é omitido quando não definido. Como `edit_status_effect.params` troca o conjunto inteiro,
+  uma edição sem `points` agora deixa o valor não definido, em vez de ser recusada.
+- **L8:** campo `blockedBy: string[]` em `action_cancelled` (os tipos, valores do fio), filtrado por
+  destinatário com `statuseffect.Listed` (o mestre vê todos). Some quando o destinatário não vê
+  nenhum, e num `cancel_action`. Uma ação empilhada cancelada junto com a base leva os tipos da base.
+  O mesmo campo vale no caminho da morte (`dead`).
+- **Card de NPC:** mensagem nova `npc_cards` `{ cards: [{ characterId, nickName, avatarUrl?,
+  masterUuid }] }`. Só jogador recebe; o mestre nunca. O livro de cards mora na conexão de cada
+  jogador (reconectar começa vazio) e é ajustado no handler, antes do `Register`. Ele é conferido em
+  `Client.SendMessage`, sobre os bytes já serializados: se há um NPC citado que ainda não foi
+  enviado nesta conexão e que não está Escondido para o jogador, o card entra na fila logo antes da
+  mensagem, sob o mutex do próprio livro (nunca `r.mu`; a ordem é `r.mu` → mutex do livro). Isso
+  cobre toda mensagem que cita NPC, hoje e no futuro, com a ordem garantida (mesmo canal). A pista
+  de broadcast também passa pelo livro. O card só é marcado como enviado se de fato entrou na fila.
+  NPC sem ficha não recebe card (fica no log). A sala refaz o catálogo de cards e o conjunto de
+  Escondidos de cada livro sob `r.mu`.
+- **NPC que entra ao vivo já Escondido nunca vaza o card:** os efeitos dele são aplicados na mesma
+  seção de escrita da entrada.
+- **Histórico:** `characters` é um objeto `id → { nickName, avatarUrl? }`, sempre presente (`{}` se
+  vazio), com todo participante da partida cujo id aparece nas `scenes` já projetadas para aquele
+  leitor (calculado sobre a árvore serializada, como o livro do WS).
+- **Quem controla um `controlled`** (decisão do dono, 2026-12-06): o jogador que não percebe o
+  controlador (um Escondido para ele) recebe o efeito SEM `params.controllerId` no WS
+  (`status_effects_updated`, `match_full_state.statusEffects`) e sem card. O front diz só "Você
+  está sendo controlado."; com o id (e o nome, por card ou lista de participantes), "Você está sendo
+  controlado por Fulano." (texto do front, não do servidor).
+- **Pendência conhecida:** o histórico REST ainda traz o id e, por `characters`, o nome de um
+  controlador oculto (`TODO(status-history)` na projeção do histórico).
+- **Vazamento antigo, não corrigido:** `master_action_enqueued.targetIds`, mandado à mesa toda,
+  carrega o id de um NPC Escondido, embora nenhum card o acompanhe.
+
 ## 17. O que vem depois e molda o modelo
 
 Quem implementar qualquer fase precisa saber disto de saída, porque decide a forma dos dados.

@@ -290,6 +290,23 @@ toma `clockPersistMu` (`persistClosedTurn`, `flushStatusEffects`, `savePersisted
 recarregar+salvar do `StartMatch` não chamam `persistClock` nem o checkpoint). Nunca se segura
 `r.mu` durante I/O nem ao chamar `dispatchPerPlayer` (que toma `r.mu`).
 
+## Modo dono, pontos não definidos, `blockedBy` e cards de NPC
+
+Contrato: [`../api/match-status-effects.md`](../api/match-status-effects.md). Spec §16.9/§16.10.
+
+**`owner`** é uma marca em `Audience.Owner`, não uma lista resolvida: `Listed` entende que vale o
+dono do personagem (num NPC, ninguém além do mestre). O histórico a resolve como a regra padrão.
+
+**Pontos não definidos:** `Params.Points == 0`. O status não recupera e segue impedindo até o mestre
+definir ou remover; no fio, `points` some.
+
+**`blockedBy`** em `action_cancelled` lista os tipos que o destinatário vê (`Listed`); sem nenhum,
+o campo some e a recusa usa a frase "devido a um status desconhecido".
+
+**Cards de NPC** (`npc_cards`, `npc_cards.go`): o livro mora em cada `Client` de jogador e é
+conferido em `SendMessage`, sobre os bytes; o mutex dele é folha (`r.mu` → livro). O mestre nunca
+recebe. Um NPC Escondido para o jogador não gera card.
+
 ## NPC ao vivo
 
 `enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha

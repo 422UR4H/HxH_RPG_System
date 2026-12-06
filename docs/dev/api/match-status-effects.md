@@ -1,6 +1,6 @@
 # Match / Efeitos de status — Protocolo WebSocket
 
-**Status:** implementado (back, PR 1; rolagens e morte na fase 2). Contrato de handoff para o front. Cada nome, campo e código
+**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole). Contrato de handoff para o front. Cada nome, campo e código
 abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `sight.go`,
 `internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`,
 `sight_e2e_test.go`, `status_block_e2e_test.go`). **Se achar divergência, o bug é do contrato**:

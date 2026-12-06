@@ -455,6 +455,13 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: Handler do reveal
+  - code_path: internal/application/match/get_match_participants.go
+    dev_docs:
+      - path: docs/dev/api/match.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: possibly_affected
+    notes: Participantes (REST) — o jogador recebe só personagens de jogador (sem NPC); o mestre recebe todos
   - code_path: internal/application/match/get_match_history.go
     dev_docs:
       - path: docs/dev/api/match-history.md
