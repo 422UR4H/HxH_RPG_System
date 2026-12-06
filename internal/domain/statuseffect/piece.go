@@ -151,6 +151,7 @@ func restrict(r Reaction, rs Restriction) Piece {
 	return Piece{Kind: PieceReactionRestricted, Reaction: r, Restriction: rs}
 }
 
+// Points 0 = intensidade não definida: não se recupera sozinho (a Recuperação, quando existir, pula).
 func tenacityRecovery(points int) Piece {
 	return Piece{Kind: PieceRecovery, Test: TestRef{Skill: enum.Tenacity}, Points: points}
 }

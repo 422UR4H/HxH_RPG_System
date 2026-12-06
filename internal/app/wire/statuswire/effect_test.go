@@ -20,6 +20,10 @@ func TestFrom(t *testing.T) {
 		{"paralyzed", statuseffect.Effect{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{
 			Domains: []statuseffect.Domain{statuseffect.DomainAttack, statuseffect.DomainDodge}, Points: 3}},
 			`{"domains":["attack","dodge"],"points":3}`},
+		{"paralyzed without points omits the key", statuseffect.Effect{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{
+			Domains: []statuseffect.Domain{statuseffect.DomainAttack}}},
+			`{"domains":["attack"]}`},
+		{"stunned without points omits the key", statuseffect.Effect{Kind: statuseffect.KindStunned}, `{}`},
 		{"stupefied", statuseffect.Effect{Kind: statuseffect.KindStupefied, Params: statuseffect.Params{Points: 2}},
 			`{"points":2}`},
 		{"stunned", statuseffect.Effect{Kind: statuseffect.KindStunned, Params: statuseffect.Params{Points: 4}},

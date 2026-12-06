@@ -899,3 +899,38 @@ func TestStatusEffects_AFailedOutOfTurnWriteRidesTheMatchEnd(t *testing.T) {
 		t.Fatalf("store got %d write(s), want none — the pending write rides the match end", len(writes))
 	}
 }
+
+func TestStatusEffectEditWithoutPointsLeavesUndefined(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "stunned"})
+	awaitStatusCount(t, "master", mc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	first := lastStatusUpdate(t, mc).StatusEffects[0]
+	if first.Params.Points != nil {
+		t.Fatalf("applied without points: points = %d, want absent", *first.Params.Points)
+	}
+
+	// params {} sobre um efeito sem pontos é aceito (nada muda, logo nada é difundido).
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{}})
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{"points": 2}})
+	awaitStatusCount(t, "master", mc, 2)
+	if p := lastStatusUpdate(t, mc).StatusEffects[0].Params.Points; p == nil || *p != 2 {
+		t.Fatalf("edit with points 2: points = %v, want 2", p)
+	}
+
+	// Um edit que omite points volta a deixá-los não definidos.
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{}})
+	awaitStatusCount(t, "master", mc, 3)
+	if p := lastStatusUpdate(t, mc).StatusEffects[0].Params.Points; p != nil {
+		t.Fatalf("edit with empty params: points = %d, want absent", *p)
+	}
+	if got := mc.count(game.MsgTypeError); got != 0 {
+		t.Fatalf("master got %d error messages, want 0", got)
+	}
+}

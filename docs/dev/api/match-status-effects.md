@@ -40,6 +40,8 @@ O que o servidor **faz** com um efeito já nesta fase:
 
 O que **não** faz: nenhum dano por round, nenhuma recuperação, nenhum teste automático. Os
 parâmetros dessas peças (`hpPerRound`, `points`) são guardados e mostrados, mas ainda não pesam.
+`points` (a intensidade de Paralisado, Atônito e Atordoado) é **opcional**: ausente = não definida,
+o status não se recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
 Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 ## 2. Índice
@@ -142,9 +144,9 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 
 | `kind` | Campos de `params` | Obrigatório? | Padrão / regra |
 |---|---|---|---|
-| `paralyzed` | `domains` (lista), `points` (int) | `points` sim | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points` ≥ 1. |
-| `stupefied` | `points` | sim | ≥ 1 |
-| `stunned` | `points` | sim | ≥ 1 |
+| `paralyzed` | `domains` (lista), `points` (int) | não | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points`: ausente = **não definida** (o status não se recupera sozinho e segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1. |
+| `stupefied` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
+| `stunned` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `injured` | `injuries` (mapa `domínio → hurt\|disabled`) | sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. |
 | `slowed` | `penalty` (int) | sim | ≥ 1 |
 | `sense` | `level`, `disadvantage`, `penalty`, `faces` | `level` sim; `faces` só no Tato | veja abaixo |
@@ -251,7 +253,7 @@ mudam (remova e aplique outro).
 | Campo | Notas |
 |---|---|
 | `statusEffectId` | obrigatório (uuid não nulo; o servidor acha o personagem sozinho) |
-| `params` | **ausente = intocado; presente = substitui todos** (normalizado como na aplicação: reenvie o que é obrigatório). ⚠️ Campos com padrão voltam ao padrão se omitidos: um `paralyzed` editado só com `points` volta a travar os **quatro** domínios; por isso o exemplo reenvia `domains`. |
+| `params` | **ausente = intocado; presente = substitui todos** (normalizado como na aplicação: reenvie o que é obrigatório). ⚠️ Campos com padrão voltam ao padrão se omitidos: um `paralyzed` editado só com `points` volta a travar os **quatro** domínios; por isso o exemplo reenvia `domains`. Omitir `points` também o deixa **não definido** (não é recusado). |
 | `alias` | ausente = intocado; `""` limpa |
 | `visibility` | ausente = intocada; `{"mode":"default"}` volta ao padrão do tipo |
 | `actionId` | opcional; mesma regra de `apply_status_effect` |
@@ -736,6 +738,9 @@ com a lista que ele vê; o mestre sempre.
 }
 ```
 
+`params.points` (Paralisado, Atônito, Atordoado) **ausente = não definida**: o status não se
+recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
+
 **`turnActionId`** (só o mestre, omitido quando não há): a âncora da última mudança desse efeito
 ainda pendente no turno aberto — a ação ou a reação a que ela pertence. Chega quando muda
 (`apply`/`edit`/`remove` com `actionId`, a âncora que segue a reação, `relink_status_effect`), some
@@ -836,7 +841,7 @@ completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do
 Para o front não procurar. **Nada disto está no fio**:
 
 - **Testes automáticos** (resistência ao entrar, teste de equilíbrio do Tato, Recuperação,
-  Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points`, que só são
+  Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
   exibidos.
 - **Dano e Recuperação por round** (`hpPerRound`, `points`): guardados e mostrados, sem efeito.
   Tampouco existe um comando do mestre para **editar o HP** diretamente: o HP só muda pelo dano do
@@ -928,7 +933,7 @@ não grava evento algum.
 | `match_already_ended` | `A partida já terminou.` | partida encerrada |
 | `invalid_payload` | frase em português que diz o que está errado (ex.: `Escolha ao menos um personagem.`) | ver [§5](#apply_status_effect) |
 | `unknown_character` | `Esse personagem não está na partida.` | id de ficha fora da sessão |
-| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Informe os pontos do efeito.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `O controlador não pode ser o próprio personagem.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
+| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Os pontos do efeito precisam ser 1 ou mais.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `O controlador não pode ser o próprio personagem.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
 | `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)` |
 | `status_effect_not_found` | `Esse efeito não está mais no personagem.` (relink: `Esse efeito não tem mudança neste turno.`) | edit/remove de id desconhecido; `relink` de efeito sem mudança neste turno |
 | `blocked_by_status` | `<nick> não pode <o que> porque está <estado>.` | `enqueue_action`, `attach_reaction` |

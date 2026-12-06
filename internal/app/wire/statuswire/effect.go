@@ -83,6 +83,14 @@ func VisibilityOf(a *statuseffect.Audience) Visibility {
 	return Visibility{Mode: "players", PlayerIDs: append([]uuid.UUID(nil), a.Players...)}
 }
 
+// pointsOf omite a intensidade não definida (0).
+func pointsOf(v int) *int {
+	if v <= 0 {
+		return nil
+	}
+	return &v
+}
+
 // paramsOf põe no fio todo campo que o tipo possui, e só esses (tabela da Task 2). Um sentido
 // anulado não leva desvantagem nem penalidade.
 func paramsOf(e statuseffect.Effect) Params {
@@ -93,9 +101,9 @@ func paramsOf(e statuseffect.Effect) Params {
 	switch e.Kind {
 	case statuseffect.KindParalyzed:
 		out.Domains = domainsOf(p.Domains)
-		out.Points = intp(p.Points)
+		out.Points = pointsOf(p.Points)
 	case statuseffect.KindStupefied, statuseffect.KindStunned:
-		out.Points = intp(p.Points)
+		out.Points = pointsOf(p.Points)
 	case statuseffect.KindInjured:
 		out.Injuries = make(map[string]string, len(p.Injuries))
 		for d, l := range p.Injuries {
