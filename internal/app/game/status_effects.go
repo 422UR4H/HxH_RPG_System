@@ -995,6 +995,8 @@ func (r *Room) newCancelledNoticeLocked(id, charID, owner uuid.UUID, kinds []sta
 		if owner == r.masterUUID || owner == uuid.Nil {
 			continue
 		}
+		// Casa pelo tipo: dois efeitos do mesmo tipo só existem entre variantes de sense/weakened,
+		// que nunca bloqueiam.
 		for _, e := range r.session.StatusEffectsOf(charID) {
 			if e.Kind == k && statuseffect.Listed(e, viewer, subject, pcPublic) {
 				n.ownerKinds = append(n.ownerKinds, string(k))

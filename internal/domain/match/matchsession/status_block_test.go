@@ -523,20 +523,34 @@ func TestDropRefusedByStatus_Kinds(t *testing.T) {
 
 	t.Run("a move stacked on a dropped base carries the base's kinds", func(t *testing.T) {
 		f := newDefaultFixture(t)
-		base := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+		// A base com ataque + movimento cai pelo ataque travado; o movimento puro empilhado nela
+		// sozinho seria permitido e só sai por seguir a base.
+		base := attackBy(f.b, f.c)
+		base.Move = &action.Move{Category: enum.Dash, Position: [3]int{3, 3, 0}}
+		base = mustEnqueue(t, f.session, f.playerB, base)
 		stacked := moveBy(f.b)
 		stacked.Move.StackedOn = base.GetID()
-		mustEnqueue(t, f.session, f.playerB, stacked)
-		setEffects(f.session, f.b, kindOnly(f.b, statuseffect.KindRestrained))
+		stacked = mustEnqueue(t, f.session, f.playerB, stacked)
+
+		setEffects(f.session, f.b, paralyzedIn(f.b, statuseffect.DomainAttack))
 		drops := f.session.DropRefusedByStatus(f.b)
-		if len(drops) != 2 {
-			t.Fatalf("drops = %d, want base and stacked", len(drops))
+		if len(drops) != 2 || drops[1].Action.GetID() != stacked.GetID() {
+			t.Fatalf("drops = %v, want base then stacked", idsOf(matchsession.DroppedActions(drops)))
 		}
-		want := []statuseffect.Kind{statuseffect.KindRestrained}
+		want := []statuseffect.Kind{statuseffect.KindParalyzed}
 		for i, d := range drops {
 			if !reflect.DeepEqual(d.Kinds, want) {
 				t.Errorf("drop %d Kinds = %v, want %v", i, d.Kinds, want)
 			}
+		}
+	})
+
+	t.Run("the same pure move alone is not dropped by that status", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+		setEffects(f.session, f.b, paralyzedIn(f.b, statuseffect.DomainAttack))
+		if drops := f.session.DropRefusedByStatus(f.b); len(drops) != 0 {
+			t.Fatalf("a pure move was dropped by an attack lock: %v", idsOf(matchsession.DroppedActions(drops)))
 		}
 	})
 }
