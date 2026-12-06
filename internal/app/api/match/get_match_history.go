@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/apierr"
@@ -30,6 +31,38 @@ type GetMatchHistoryRequest struct {
 // the WebSocket path run.
 type GetMatchHistoryResponseBody struct {
 	Scenes []HistorySceneResponse `json:"scenes"`
+	// Characters é nome e avatar dos personagens que a árvore deste leitor já nomeia. Sempre
+	// presente — {} quando vazio.
+	Characters map[uuid.UUID]HistoryCharacterResponse `json:"characters"`
+}
+
+// HistoryCharacterResponse é o cartão de um personagem do histórico.
+type HistoryCharacterResponse struct {
+	NickName  string  `json:"nickName"`
+	AvatarURL *string `json:"avatarUrl,omitempty"`
+}
+
+// historyCharacters deriva um dicionário do que a árvore já projetada nomeia: serializa as
+// cenas e mantém o cartão de cada participante cujo id aparece nos bytes. Não filtra nada da
+// árvore — só dá nome e avatar aos ids que o leitor já recebe.
+func historyCharacters(
+	scenes []HistorySceneResponse, cards map[uuid.UUID]matchUC.HistoryCharacter,
+) map[uuid.UUID]HistoryCharacterResponse {
+	out := make(map[uuid.UUID]HistoryCharacterResponse)
+	if len(cards) == 0 {
+		return out
+	}
+	raw, err := json.Marshal(scenes)
+	if err != nil {
+		return out
+	}
+	tree := string(raw)
+	for id, c := range cards {
+		if strings.Contains(tree, id.String()) {
+			out[id] = HistoryCharacterResponse{NickName: c.NickName, AvatarURL: c.AvatarURL}
+		}
+	}
+	return out
 }
 
 type GetMatchHistoryResponse struct {
@@ -328,7 +361,9 @@ func GetMatchHistoryHandler(
 			scenes = append(scenes, toHistorySceneResponse(s))
 		}
 		return &GetMatchHistoryResponse{
-			Body: GetMatchHistoryResponseBody{Scenes: scenes},
+			Body: GetMatchHistoryResponseBody{
+				Scenes: scenes, Characters: historyCharacters(scenes, result.Characters),
+			},
 		}, nil
 	}
 }
