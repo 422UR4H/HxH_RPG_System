@@ -6,7 +6,7 @@
 
 ### Visibilidade
 
-Mesma regra de acesso de `GET /matches/{uuid}/participants`:
+Mesma regra de acesso de `GET /matches/{uuid}/participants` (quem pode abrir; o conteúdo da lista de participantes para o jogador, sem NPC, é outro assunto):
 
 - **Mestre da partida:** sempre vê.
 - **Partida pública:** qualquer usuário autenticado vê.

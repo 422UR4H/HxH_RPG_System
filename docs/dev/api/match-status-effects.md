@@ -871,8 +871,6 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Revelar a um jogador só**: a revelação do histórico é **para todos** (ver [§14](#14-histórico)); por jogador é futuro.
 - **Push no WebSocket depois de uma revelação**: não existe; o front relê o histórico.
 - **Endpoint de catálogo** de efeitos: não existe; nomes e sugestões são do front.
-- **Esconder o NPC no REST** de participantes (`GET` de participantes da partida): continua
-  listando o NPC; o front precisa lidar com isso até a fase dele.
 - **Configuração de mesa** `PlayerStatusEffectsPublic`: sem comando para ligar.
 - O servidor remove um efeito sozinho **só em um caso: a Guarda aberta no fim da batalha** (ver
   [Fim da batalha](#fim-da-batalha-guarda-aberta-sai) abaixo). Nenhum outro efeito sai sozinho (nem

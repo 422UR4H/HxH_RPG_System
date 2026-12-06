@@ -64,6 +64,18 @@ func (uc *GetMatchParticipantsUC) Get(
 		return nil, err
 	}
 
+	// O NPC é segredo do mestre: o jogador não o recebe pelo REST (nem durante
+	// nem depois da partida). Ele ganha o card do NPC pelo WS (npc_cards).
+	if !viewerIsMaster {
+		visible := make([]*matchEntity.Participant, 0, len(participants))
+		for _, p := range participants {
+			if p.Sheet.PlayerUUID != nil {
+				visible = append(visible, p)
+			}
+		}
+		participants = visible
+	}
+
 	return &GetMatchParticipantsResult{
 		Participants:   participants,
 		ViewerIsMaster: viewerIsMaster,
