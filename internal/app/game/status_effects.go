@@ -404,6 +404,9 @@ func (r *Room) settleStatusChangeLocked(
 	r.markSheetsUnwrittenLocked(out.hpChanged)
 	if change.HiddenChanged {
 		out.after = r.pieceSightLocked()
+		// Quem percebe cada NPC mudou: os cards de NPC seguem, antes de qualquer peça ou lista
+		// que a mudança manda (announceStatusChange, depois da trava).
+		r.refreshNPCCardsLocked()
 	}
 	out.flushNow = r.holdStatusEffectWritesLocked(change.Writes)
 	// O conjunto novo vale já para o que está pendente (decisão 8): na mesma seção crítica.
@@ -753,6 +756,13 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 			continue
 		}
 		w := statuswire.From(e)
+		// O jogador que não percebe o controlador só sabe que está sendo controlado (decisão
+		// do dono 2026-12-06): o controllerId de um Escondido para ele não sai. Quando o
+		// Escondido muda, o syncSight reprojeta todo personagem com efeitos e a lista nova sai.
+		if !isMaster && e.Kind == statuseffect.KindControlled && w.Params.ControllerID != nil &&
+			r.hiddenFromLocked(pid, *w.Params.ControllerID) {
+			w.Params.ControllerID = nil
+		}
 		if isMaster {
 			w.TurnActionID = r.pendingAnchorLocked(e.ID)
 			w.CancelledActionIDs, w.SwappedReactionIDs = r.cancelledActionIDsLocked(e.ID)

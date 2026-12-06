@@ -36,6 +36,10 @@ type Client struct {
 	// closeFrame é o quadro de fechamento que a WritePump escreve ao sair (CloseWith); nil é o
 	// fechamento sem código de sempre.
 	closeFrame []byte
+	// npcCards é o livro de cards de NPC desta conexão (npc_cards.go); nil para o mestre, que
+	// nunca recebe npc_cards. Posto pelo handler antes do Register (a entrega pelo canal
+	// register publica o campo ao Run) e nunca trocado depois.
+	npcCards *npcCardLedger
 }
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {
@@ -73,6 +77,22 @@ func (c *Client) SendMessage(msg Message) {
 		log.Printf("error marshaling message: %v", err)
 		return
 	}
+	c.sendData(data)
+}
+
+// sendData enfileira uma mensagem já serializada. Para um jogador, passa pelo livro de cards:
+// um NPC citado pela primeira vez nesta conexão ganha o npc_cards logo antes. Nunca toma r.mu
+// (é chamada com r.mu na mão em vários lugares); só a trava do livro, que é uma folha.
+func (c *Client) sendData(data []byte) {
+	if c.npcCards != nil {
+		c.npcCards.sendWith(data, c.enqueue)
+		return
+	}
+	c.enqueue(data)
+}
+
+// enqueue é o envio sem bloqueio: com o buffer cheio a mensagem cai, com log.
+func (c *Client) enqueue(data []byte) {
 	select {
 	case <-c.done:
 		return // shutting down; nothing is draining send anymore

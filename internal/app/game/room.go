@@ -327,6 +327,8 @@ func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
 	}
 	r.session = session
 	r.adoptSessionClockSource(session)
+	// Sessão nova: NPCs e Escondidos novos para os cards de NPC dos jogadores já na mesa.
+	r.refreshNPCCardsLocked()
 	wallSlice := make([]mapentity.WallSegment, 0, len(r.walls))
 	for _, w := range r.walls {
 		wallSlice = append(wallSlice, w)
@@ -462,6 +464,9 @@ func (r *Room) Run() {
 			r.mu.Lock()
 			r.clients[client.userUUID] = client
 			client.SetRoom(r)
+			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
+			// qualquer mensagem que lhe vá daqui em diante.
+			r.refreshNPCCardsLocked()
 			isMaster := r.IsMaster(client.userUUID)
 			if isMaster {
 				// Um socket novo do mestre nasce sem ponto de vista: o front reenvia o
@@ -599,11 +604,9 @@ func (r *Room) Run() {
 		case message := <-r.broadcast:
 			r.mu.RLock()
 			for _, client := range r.clients {
-				select {
-				case client.send <- message:
-				default:
-					log.Printf("dropping message for slow client %s", client.userUUID)
-				}
+				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
+				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
+				client.sendData(message)
 			}
 			r.mu.RUnlock()
 
@@ -809,6 +812,8 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	r.mu.Lock()
 	r.session = session
 	r.adoptSessionClockSource(session)
+	// Sessão nova: NPCs e Escondidos novos para os cards de NPC dos jogadores já na mesa.
+	r.refreshNPCCardsLocked()
 	// The players at the table hold no bars yet: whatever the cache says, the next snapshot
 	// goes to them (see the broadcastBars at the end of this function).
 	r.barsCacheMu.Lock()

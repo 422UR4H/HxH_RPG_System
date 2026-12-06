@@ -138,6 +138,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`master_action_enqueued`](#master_action_enqueued) | mesa inteira; **só o mestre** nas ações de peça |
 | [`master_action_recorded`](#master_action_recorded) | o mestre + quem pode ler o registro no histórico |
 | [`npc_added`](#npc_added) | **só o mestre** |
+| [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
 | [`match_full_state`](#match_full_state) | quem conecta/reconecta, enquanto há sessão viva |
@@ -2433,6 +2434,54 @@ publicar. `npc_added` ainda sai, como confirmação de que o roster no banco mud
 entra em combate quando a sala nascer (ver [`add_npc`](#add_npc)).
 
 **Disparado por:** [`add_npc`](#add_npc) aceito — com sessão viva ou não.
+
+### `npc_cards`
+
+**Direção:** servidor → cliente. **Destino:** **só jogador**, por conexão. O mestre **nunca** o
+recebe (ele tem as fichas por REST e o `npc_added`).
+
+```json
+{
+  "type": "npc_cards",
+  "payload": {
+    "cards": [
+      {
+        "characterId": "44444444-4444-4444-8444-444444444444",
+        "nickName": "Uvogin",
+        "avatarUrl": "https://…/avatar.png",
+        "masterUuid": "11111111-1111-4111-8111-111111111111"
+      }
+    ]
+  }
+}
+```
+
+O card de um NPC: nome (`nickName` do perfil da ficha), avatar (`avatarUrl`, **omitido** quando a
+ficha não tem) e dono (`masterUuid`, o mestre da partida). Só NPCs — personagens de jogador vêm
+da lista de participantes por REST. `cards` vem ordenado por `characterId` e tem ao menos um.
+
+**Quando chega:** **logo antes da primeira mensagem desta conexão que cita o NPC** — qualquer
+uma: peça (`piece_moved`, `map_full_state`), barras (`bars_updated`), status
+(`status_effects_updated`), turno (`turn_opened`), reação (`reaction_opened`), resultado
+(`resolution_updated`), estado completo (`match_full_state`), anotação de turno. A ordem é
+garantida: o card entra na fila da conexão imediatamente antes da mensagem que o pede, e
+mensagem nenhuma se mete entre os dois. Vários NPCs citados pela mesma mensagem vêm num
+`npc_cards` só. Cada NPC vai **uma vez por conexão**: a segunda mensagem que o cita não traz
+card de novo.
+
+**Nunca para quem não percebe um Escondido.** Um NPC Escondido para o jogador (ver
+[`match-status-effects.md`](match-status-effects.md) §7) não ganha card — nem quando uma
+mensagem reduzida (`actorHidden`) fala do turno dele: ele continua "Desconhecido". Quando o
+Escondido sai (ou a lista passa a incluí-lo), o card chega antes da próxima mensagem que o cita.
+
+**Não põe o NPC na lista.** O card só dá nome e rosto a um id; a lista de personagens do
+jogador continua sendo os dele mais os que ele vê nas barras. Guardar o card e usá-lo quando o
+id aparecer.
+
+**Reconexão recomeça:** o registro é por conexão. Uma conexão nova recebe os cards de novo, antes
+da primeira mensagem que cita cada NPC (em geral o `map_full_state` ou o `match_full_state`).
+
+**Disparado por:** nenhum comando — sai sozinho, antes da mensagem que precisa dele.
 
 ### `match_full_state`
 

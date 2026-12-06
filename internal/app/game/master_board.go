@@ -297,6 +297,11 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		// barras e status reacertados pela visão de cada um: na ordem inversa, numa partida sem
 		// tabuleiro, as barras de todos listariam o Escondido antes de os efeitos dele chegarem.
 		r.loadLiveNPCStatusEffects(session, sheetUUID)
+		// O card do NPC entra no catálogo dos jogadores só agora, com os efeitos já lidos (ele
+		// pode chegar Escondido), e antes do syncSight, que é a primeira mensagem a citá-lo.
+		r.mu.RLock()
+		r.refreshNPCCardsLocked()
+		r.mu.RUnlock()
 		r.syncSight()
 	}
 	return true

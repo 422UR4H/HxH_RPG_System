@@ -174,6 +174,15 @@ menos um dos dois precisa valer algo. Não existe "debilitado anulado".
 **Sobre `controlled`:** `controllerId` aponta um personagem (de jogador ou NPC); a UI para
 escolher quem controla é do front.
 
+**O controlador que o jogador não percebe não sai** (decisão do dono, 2026-12-06): para um
+jogador para quem o controlador está Escondido, o `controlled` chega **sem `params.controllerId`**
+(`params: {}`) em `status_effects_updated` e em `match_full_state.statusEffects` — ele só sabe
+que está sendo controlado ("Você está sendo controlado."). Quando passa a perceber o controlador
+(o Escondido sai ou a lista o inclui), a lista chega de novo, com o `controllerId`, e o
+[`npc_cards`](match-combat-ws.md#npc_cards) do controlador NPC vem antes dela; com o id e o nome,
+"Você está sendo controlado por Fulano." O mestre sempre recebe o `controllerId`. O histórico
+(`GET /history`) ainda não faz esse corte (pendência conhecida, ver `match-history.md`).
+
 **Sobre os padrões de `params` na entrada de edição:** `edit_status_effect.params` **substitui o
 conjunto inteiro** (não é um merge) e é normalizado do mesmo jeito: reenvie os campos
 obrigatórios.
@@ -909,6 +918,10 @@ Nesse instante o servidor tira **todo `openGuard`** da mesa, como o sistema. Só
 - **`npc_added` vai só ao mestre.** Um NPC chega aos jogadores como qualquer peça: pela névoa
   (`piece_moved`/`map_full_state`) e, se enxergado, por `bars_updated`. Jogadores nunca recebem
   `npc_added` (nem no lobby).
+- **Nome e avatar do NPC chegam por [`npc_cards`](match-combat-ws.md#npc_cards).** O jogador
+  recebe o card (nome, avatar, dono) de um NPC logo antes da primeira mensagem da conexão que o
+  cita, uma vez por conexão (a reconexão recomeça) — nunca de um NPC Escondido que ele não
+  percebe. O card não põe o NPC na lista do jogador.
 
 ## 12. Quando é gravado
 

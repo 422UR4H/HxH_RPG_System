@@ -753,6 +753,7 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 		out.Public, out.Revealed = &public, &revealed
 	} else {
 		out.Effect.Audience = nil
+		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
 	}
 	return out
 }
