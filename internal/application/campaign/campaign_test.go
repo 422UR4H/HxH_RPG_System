@@ -254,7 +254,7 @@ func TestGetCampaign(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			uc := campaign.NewGetCampaignUC(tt.mock)
+			uc := campaign.NewGetCampaignUC(tt.mock, &testutil.MockCharacterSheetRepo{})
 			result, err := uc.GetCampaign(context.Background(), tt.uuid, tt.userUUID)
 
 			if tt.wantErr != nil {
@@ -894,3 +894,67 @@ func TestUpdateCampaign_EmptyStringClearsAndAbsentKeeps(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 func boolPtr(b bool) *bool    { return &b }
+
+func TestGetCampaign_MemberAccess(t *testing.T) {
+	masterUUID := uuid.New()
+	userUUID := uuid.New()
+	campaignUUID := uuid.New()
+	checkerErr := errors.New("checker down")
+
+	tests := []struct {
+		name        string
+		userUUID    uuid.UUID
+		isPublic    bool
+		hasSheet    bool
+		checkerErr  error
+		wantErr     error
+		wantChecked bool
+	}{
+		{name: "master private skips checker", userUUID: masterUUID, wantChecked: false},
+		{name: "public skips checker", userUUID: userUUID, isPublic: true, wantChecked: false},
+		{name: "private with sheet in campaign is allowed", userUUID: userUUID, hasSheet: true, wantChecked: true},
+		{name: "private without sheet is forbidden", userUUID: userUUID, wantErr: auth.ErrInsufficientPermissions, wantChecked: true},
+		{name: "checker error is propagated", userUUID: userUUID, checkerErr: checkerErr, wantErr: checkerErr, wantChecked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &testutil.MockCampaignRepo{
+				GetCampaignFn: func(ctx context.Context, id uuid.UUID) (*campaignEntity.Campaign, error) {
+					return &campaignEntity.Campaign{
+						UUID: campaignUUID, MasterUUID: masterUUID, IsPublic: tt.isPublic,
+					}, nil
+				},
+			}
+			checked := false
+			checker := &testutil.MockCharacterSheetRepo{
+				ExistsSheetInCampaignFn: func(ctx context.Context, player uuid.UUID, camp uuid.UUID) (bool, error) {
+					checked = true
+					if player != tt.userUUID || camp != campaignUUID {
+						t.Errorf("checker called with unexpected args %v, %v", player, camp)
+					}
+					return tt.hasSheet, tt.checkerErr
+				},
+			}
+
+			uc := campaign.NewGetCampaignUC(repo, checker)
+			result, err := uc.GetCampaign(context.Background(), campaignUUID, tt.userUUID)
+
+			if checked != tt.wantChecked {
+				t.Errorf("checker consulted = %v, want %v", checked, tt.wantChecked)
+			}
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("expected error %v, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result == nil {
+				t.Fatal("expected non-nil campaign")
+			}
+		})
+	}
+}
