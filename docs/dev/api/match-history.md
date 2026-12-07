@@ -381,7 +381,7 @@ Objeto de topo, **sempre presente** (`{}` quando o histórico está vazio), `id 
 que a árvore **deste leitor** (já projetada) contém em qualquer lugar de `scenes`; um
 personagem que só aparece em algo cortado para ele (ex.: alvo Escondido) não entra. O mestre
 recebe todo id presente na sua árvore. Pendência conhecida: o `controllerId` de um efeito
-`controlled` cujo controlador é um NPC Escondido ainda vaza no histórico (e, agora, o nome via
+`controlled` cujo controlador é um personagem Escondido para o leitor ainda vaza no histórico (e, agora, o nome via
 `characters`).
 
 ### O que não é turno — `rounds[].events` e `turns[].masterActions`

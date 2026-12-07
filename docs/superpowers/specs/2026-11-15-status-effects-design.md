@@ -961,9 +961,10 @@ automatic roll is costly in it — hence few rolls per round).
   connection (a reconnection starts empty) and is set in the handler before `Register`. It is
   checked in `Client.SendMessage` on the marshaled bytes: any NPC id present, not yet sent on this
   connection and not Hidden for the player gets its card enqueued right before the message, under
-  the ledger's own mutex (never `r.mu`; order `r.mu` → ledger mutex). This covers every message that
-  names an NPC, now and in the future, with the order guaranteed (same channel). The broadcast lane
-  also goes through the ledger. A card is marked sent only when it was actually queued. An NPC whose
+  the ledger's own mutex (never `r.mu`; order `r.mu` → ledger mutex). This covers every message sent
+  through `SendMessage` and the broadcast lane, with the order guaranteed (same channel). The
+  direct `c.send <-` sites (kick, lobby_closed, player_joined/left, clock pause, match_ended) skip
+  the ledger; none carries a character id. A card is marked sent only when it was actually queued. An NPC whose
   sheet is missing gets no card (it is logged). The room refreshes each ledger's card catalog and
   hidden set under `r.mu`.
 - **A live `add_npc` arriving Hidden never has its card leaked:** its effects are applied in the same

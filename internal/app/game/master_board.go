@@ -271,7 +271,13 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// instante em que o NPC está no charToPlayer sem o Escondido dele — um registro de jogador
 	// nesse meio catalogaria o card como visível (npc_cards), e as barras de uma partida sem
 	// tabuleiro o listariam.
-	effects, effectsOK := r.readLiveNPCStatusEffects(sheetUUID)
+	// Falha na leitura = recusa (falha fechada): um NPC guardado como Escondido entraria
+	// catalogado como visível e o card dele vazaria. Reenviar o add_npc tenta de novo.
+	effects, effectsOK, readErr := r.readLiveNPCStatusEffects(sheetUUID)
+	if readErr != nil {
+		client.SendMessage(NewErrorMessage("game_error", "Não foi possível carregar os status do NPC. Tente de novo."))
+		return false
+	}
 	// Write lock: AddNPC writes the session's sheets, statuses and charToPlayer. With no
 	// session (the lobby) there is nothing live to inject into — the row just written is
 	// what InitMatchSessionUC will load when the match starts.
@@ -282,6 +288,11 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		addErr = session.AddNPC(sheetUUID, sheet, r.masterUUID)
 		if addErr == nil && effectsOK {
 			session.ReplaceStatusEffects(sheetUUID, effects)
+		}
+		// O card entra no catálogo na MESMA seção de escrita do AddNPC: um registro de jogador
+		// no meio não vê o NPC sem o Escondido dele.
+		if addErr == nil {
+			r.refreshNPCCardsLocked()
 		}
 	}
 	r.mu.Unlock()
@@ -303,11 +314,8 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// bars_updated que vem logo atrás: o mestre recebe os dois nessa ordem.
 	r.sendToMaster(NewServerMessage(MsgTypeNPCAdded, NPCAddedPayload{CharacterID: sheetUUID}))
 	if session != nil {
-		// Os efeitos já estão na sessão (acima); o card do NPC entra no catálogo dos jogadores
-		// antes do syncSight, que é a primeira mensagem a citá-lo.
-		r.mu.RLock()
-		r.refreshNPCCardsLocked()
-		r.mu.RUnlock()
+		// Efeitos e card do NPC já estão na sessão e no catálogo (acima); o syncSight é a
+		// primeira mensagem a citá-lo aos jogadores.
 		r.syncSight()
 	}
 	return true
@@ -316,19 +324,19 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 // readLiveNPCStatusEffects lê os efeitos de status guardados na ficha de um NPC que vai entrar
 // na sessão viva (o InitMatchSessionUC só lê os de quem já estava na partida). Não manda nada e
 // não toca a sessão: o enrollLiveNPC os põe nela junto do AddNPC, e o syncSight manda a cada um
-// as barras e a lista que ele vê. ok=false sem repositório ou com falha na leitura (no log): o
-// NPC joga sem status.
+// as barras e a lista que ele vê. ok=false sem repositório (o NPC entra sem status); com falha na
+// leitura devolve err (no log) e o chamador recusa o add_npc — falha fechada.
 //
 // O chamador NÃO segura r.mu (é I/O).
-func (r *Room) readLiveNPCStatusEffects(sheetUUID uuid.UUID) (effects []statuseffect.Effect, ok bool) {
+func (r *Room) readLiveNPCStatusEffects(sheetUUID uuid.UUID) (effects []statuseffect.Effect, ok bool, err error) {
 	if r.deps.StatusEffectRepo == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	byChar, err := r.deps.StatusEffectRepo.ListBySheets(context.Background(), []uuid.UUID{sheetUUID})
 	if err != nil {
-		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — ele joga sem status: %v",
+		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — o add_npc foi recusado: %v",
 			sheetUUID, r.matchUUID, err)
-		return nil, false
+		return nil, false, err
 	}
-	return byChar[sheetUUID], true
+	return byChar[sheetUUID], true, nil
 }

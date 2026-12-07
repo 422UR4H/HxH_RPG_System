@@ -941,8 +941,9 @@ automática custa caro nela — por isso poucas rolagens por round).
   `Client.SendMessage`, sobre os bytes já serializados: se há um NPC citado que ainda não foi
   enviado nesta conexão e que não está Escondido para o jogador, o card entra na fila logo antes da
   mensagem, sob o mutex do próprio livro (nunca `r.mu`; a ordem é `r.mu` → mutex do livro). Isso
-  cobre toda mensagem que cita NPC, hoje e no futuro, com a ordem garantida (mesmo canal). A pista
-  de broadcast também passa pelo livro. O card só é marcado como enviado se de fato entrou na fila.
+  cobre toda mensagem enviada por `SendMessage` e pela pista de broadcast, com a ordem garantida
+  (mesmo canal). Os pontos diretos `c.send <-` (kick, lobby_closed, player_joined/left, pausa do
+  relógio, match_ended) não passam pelo livro; nenhum carrega id de personagem. O card só é marcado como enviado se de fato entrou na fila.
   NPC sem ficha não recebe card (fica no log). A sala refaz o catálogo de cards e o conjunto de
   Escondidos de cada livro sob `r.mu`.
 - **NPC que entra ao vivo já Escondido nunca vaza o card:** os efeitos dele são aplicados na mesma

@@ -826,7 +826,7 @@ func TestStatusEffects_LiveNPCArrivesWithItsEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("a failed read leaves the NPC playing without statuses", func(t *testing.T) {
+	t.Run("a failed read refuses the add_npc to the master only", func(t *testing.T) {
 		store := &fakeStatusEffectStore{listErr: errors.New("connection reset")}
 		uc := &recordingAddLiveNPC{sheet: newCombatSheet(t)}
 		f := newCombatFixture(t, withAddLiveNPC(uc), withStatusEffectStore(store))
@@ -837,15 +837,20 @@ func TestStatusEffects_LiveNPCArrivesWithItsEffects(t *testing.T) {
 		pc := collectFrom(player)
 
 		sendAddNPC(t, master, npcID)
-		if !mc.await(game.MsgTypeNPCAdded, 2*time.Second) {
-			t.Fatal("npc_added never arrived")
+		if !mc.await(game.MsgTypeError, 2*time.Second) {
+			t.Fatal("the master never got an error")
 		}
 		chatBarrier(t, master, mc, pc)
-		assertStatusCount(t, "master", mc, 0)
-		if codes := errorCodes(t, mc); len(codes) != 0 {
-			t.Fatalf("master got errors %v, want none — the NPC is in", codes)
+		if n := mc.count(game.MsgTypeNPCAdded); n != 0 {
+			t.Fatalf("master got %d npc_added, want none — the NPC must not join", n)
 		}
-		applyProneAndWait(t, master, mc, npcID)
+		if codes := errorCodes(t, mc); len(codes) != 1 || codes[0] != "game_error" {
+			t.Fatalf("master error codes = %v, want [game_error]", codes)
+		}
+		if n := pc.count(game.MsgTypeError); n != 0 {
+			t.Fatalf("player got %d errors, want none", n)
+		}
+		assertNoCards(t, "player", pc)
 	})
 }
 

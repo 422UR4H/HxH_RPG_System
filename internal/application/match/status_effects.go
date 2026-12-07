@@ -103,7 +103,7 @@ func checkAudience(s *matchsession.MatchSession, masterUUID uuid.UUID, a *status
 }
 
 // checkController exige que quem controla seja um personagem da sessão.
-func checkController(s *matchsession.MatchSession, target uuid.UUID, controller *uuid.UUID) error {
+func checkController(s *matchsession.MatchSession, controller *uuid.UUID) error {
 	if controller == nil {
 		return nil
 	}
@@ -150,7 +150,7 @@ func (uc *StatusEffectsUC) Apply(
 	var existing []uuid.UUID
 	var existsCause error
 	for i, id := range in.CharacterIDs {
-		if err := checkController(s, id, in.Draft.Params.ControllerID); err != nil {
+		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
 		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, in.Draft, uc.newID, now)
@@ -202,7 +202,7 @@ func (uc *StatusEffectsUC) Edit(
 		}
 	}
 	if p.Params != nil {
-		if err := checkController(s, cur.CharacterID, p.Params.ControllerID); err != nil {
+		if err := checkController(s, p.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
 	}

@@ -1177,6 +1177,11 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
 Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
 
+**Falha ao ler os status do NPC (falha fechada):** se a leitura dos efeitos guardados na ficha
+falha, o NPC **não** entra: o mestre (só ele) recebe `error` `game_error` com "Não foi possível
+carregar os status do NPC. Tente de novo.", nenhum `npc_added` sai, e reenviar o `add_npc` tenta
+de novo. Assim um NPC guardado como Escondido nunca entra visível.
+
 **Sem sessão viva (partida ainda no lobby):** só a escrita no banco acontece. `npc_added`
 ainda sai, só para o mestre, mas não há barras para publicar — nenhum `bars_updated` é emitido. O
 NPC entra em jogo quando a sala nascer: `InitMatchSessionUC` o carrega do banco junto com o

@@ -301,7 +301,9 @@ dono do personagem (num NPC, ninguém além do mestre). O histórico a resolve c
 definir ou remover; no fio, `points` some.
 
 **`blockedBy`** em `action_cancelled` lista os tipos que o destinatário vê (`Listed`); sem nenhum,
-o campo some e a recusa usa a frase "devido a um status desconhecido".
+o campo some e o leitor não vê a causa (`action_cancelled` não tem mensagem). Já a recusa
+`blocked_by_status`, ao enfileirar, usa a frase "devido a um status desconhecido" quando nenhum
+dos tipos que bloqueiam é visível a quem tentou.
 
 **Cards de NPC** (`npc_cards`, `npc_cards.go`): o livro mora em cada `Client` de jogador e é
 conferido em `SendMessage`, sobre os bytes; o mutex dele é folha (`r.mu` → livro). O mestre nunca
@@ -310,7 +312,7 @@ recebe. Um NPC Escondido para o jogador não gera card.
 ## NPC ao vivo
 
 `enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha
-(`ListBySheets`, sem trava; falha = NPC sem status, com log) **antes** de o NPC entrar, e eles entram
+(`ListBySheets`, sem trava; falha = o `add_npc` é recusado ao mestre, com log) **antes** de o NPC entrar, e eles entram
 na sessão (`ReplaceStatusEffects`) na **mesma** seção de escrita do `AddNPC` — não há instante em
 que o NPC está no `charToPlayer` sem o Escondido dele (senão um jogador que se registrasse nesse
 meio ganharia o card do NPC, `npc_cards`, como se o visse). Depois `npc_added` vai ao mestre, os

@@ -114,8 +114,12 @@ func TestNPCCardBeforeFirstSight(t *testing.T) {
 	sendMasterMove(t, master, f.npcID, [3]int{16, 5, 0})
 	awaitPieceMoved(t, "player", pc, statusNPCPieceID, 2)
 	chatBarrier(t, master, mc, pc, bc)
-	if n := pc.count(game.MsgTypeNPCCards); n != 1 {
-		t.Fatalf("player: got %d npc_cards, want 1", n)
+	cards := npcCardsOf(t, pc)
+	if len(cards) != 1 || len(cards[0].Cards) != 1 {
+		t.Fatalf("player: npc_cards = %+v, want exactly one message with one card", cards)
+	}
+	if c := cards[0].Cards[0]; c.CharacterID != f.npcID || c.NickName != "Combatant" || c.MasterUUID != f.masterUUID {
+		t.Fatalf("player: card = %+v, want the NPC %s, nickName Combatant, owned by the master", c, f.npcID)
 	}
 	assertNoCards(t, "master", mc)
 }
