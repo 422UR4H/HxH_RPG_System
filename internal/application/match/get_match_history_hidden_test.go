@@ -67,7 +67,7 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 				},
 				ListParticipantsByMatchUUIDFn: func(_ context.Context, _ uuid.UUID) ([]*matchEntity.Participant, error) {
 					return []*matchEntity.Participant{
-						{Sheet: csEntity.Summary{UUID: ownersPC, PlayerUUID: &ownerUUID}},
+						{Sheet: csEntity.Summary{UUID: ownersPC, NickName: "Dono", PlayerUUID: &ownerUUID}},
 						{Sheet: csEntity.Summary{UUID: pc, PlayerUUID: &other}},
 					}, nil
 				},
@@ -82,6 +82,9 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 		res, err := uc.Get(context.Background(), matchUUID, who)
 		if err != nil {
 			t.Fatalf("Get: %v", err)
+		}
+		if len(res.Characters) != 2 || res.Characters[ownersPC].NickName != "Dono" {
+			t.Fatalf("Characters = %v, want both participants", res.Characters)
 		}
 		ro := res.Scenes[0].Rounds[0]
 		for i := range ro.Turns {

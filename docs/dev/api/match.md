@@ -292,6 +292,10 @@ Visibilidade por linha:
 
 Lista personagens que entraram na partida (snapshot a partir de `StartMatch`).
 
+**Quem recebe o quê (durante e depois da partida):** o mestre recebe todos os personagens; o
+jogador recebe todos os personagens de jogador e **nenhum NPC**. Os NPCs chegam ao jogador na
+mesa pelo WebSocket (`npc_cards`), não por esta rota.
+
 ### Response 200
 
 ```json
@@ -322,8 +326,8 @@ Lista personagens que entraram na partida (snapshot a partir de `StartMatch`).
 ```
 
 `characterSheet.private` é enviado ao mestre da partida (em todas as fichas, incluindo NPCs) e
-ao jogador dono da ficha (na própria ficha apenas). Para os demais — outro jogador, ou qualquer
-jogador olhando a ficha de um NPC — vem `null`.
+ao jogador dono da ficha (na própria ficha apenas). Para os demais jogadores (outro jogador) vem
+`null`. O jogador nunca vê ficha de NPC nesta lista.
 
 ### Erros
 

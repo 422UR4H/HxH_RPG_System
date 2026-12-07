@@ -2,6 +2,7 @@ package matchsession_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -469,8 +470,8 @@ func TestStatusBlockError(t *testing.T) {
 	if be.CharacterID != c || be.What != "agir" || len(be.Kinds) != 1 || be.Kinds[0] != statuseffect.KindStunned {
 		t.Fatalf("cause = %+v", be)
 	}
-	if got := be.Message(nil); strings.Contains(got, "Atordoado") || !strings.Contains(got, "por causa de um efeito") {
-		t.Fatalf("Message(nil) = %q, want the generic cause", got)
+	if got := be.Message(nil); strings.Contains(got, "Atordoado") || got != "Você não pode agir devido a um status desconhecido." {
+		t.Fatalf("Message(nil) = %q, want the unknown-status form", got)
 	}
 	// O texto é do usuário: o tipo sai com o nome da mesa, nunca o valor do fio.
 	if got, want := be.Error(), "O personagem não pode agir porque está atordoado."; got != want {
@@ -489,7 +490,7 @@ func TestStatusBlockError_MessageText(t *testing.T) {
 		{"one kind", "atacar", []statuseffect.Kind{statuseffect.KindParalyzed}, "Jogador29 não pode atacar porque está paralisado."},
 		{"two kinds", "se mover", []statuseffect.Kind{statuseffect.KindRestrained, statuseffect.KindProne}, "Jogador29 não pode se mover porque está preso e caído."},
 		{"three kinds", "se mover", []statuseffect.Kind{statuseffect.KindRestrained, statuseffect.KindSlowed, statuseffect.KindProne}, "Jogador29 não pode se mover porque está preso, lento e caído."},
-		{"none visible", "reagir", nil, "Jogador29 não pode reagir por causa de um efeito."},
+		{"none visible", "atacar", nil, "Você não pode atacar devido a um status desconhecido."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -499,4 +500,57 @@ func TestStatusBlockError_MessageText(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Sentence(nil) segue com o texto antigo: só o restore_refused o usa, sempre com todos os tipos.
+func TestStatusBlockError_SentenceNoneVisibleUnchanged(t *testing.T) {
+	be := &matchsession.StatusBlockError{Character: "Gon", What: "atacar"}
+	if got, want := be.Sentence(nil), "Gon não pode atacar por causa de um efeito"; got != want {
+		t.Errorf("Sentence(nil) = %q, want %q", got, want)
+	}
+}
+
+func TestDropRefusedByStatus_Kinds(t *testing.T) {
+	t.Run("a dropped attack carries the kind that refused it", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		mustEnqueue(t, f.session, f.playerB, attackBy(f.b, f.c))
+		setEffects(f.session, f.b, kindOnly(f.b, statuseffect.KindStunned))
+		drops := f.session.DropRefusedByStatus(f.b)
+		if len(drops) != 1 || !reflect.DeepEqual(drops[0].Kinds, []statuseffect.Kind{statuseffect.KindStunned}) {
+			t.Fatalf("drops = %+v, want one with Kinds [stunned]", drops)
+		}
+	})
+
+	t.Run("a move stacked on a dropped base carries the base's kinds", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		// A base com ataque + movimento cai pelo ataque travado; o movimento puro empilhado nela
+		// sozinho seria permitido e só sai por seguir a base.
+		base := attackBy(f.b, f.c)
+		base.Move = &action.Move{Category: enum.Dash, Position: [3]int{3, 3, 0}}
+		base = mustEnqueue(t, f.session, f.playerB, base)
+		stacked := moveBy(f.b)
+		stacked.Move.StackedOn = base.GetID()
+		stacked = mustEnqueue(t, f.session, f.playerB, stacked)
+
+		setEffects(f.session, f.b, paralyzedIn(f.b, statuseffect.DomainAttack))
+		drops := f.session.DropRefusedByStatus(f.b)
+		if len(drops) != 2 || drops[1].Action.GetID() != stacked.GetID() {
+			t.Fatalf("drops = %v, want base then stacked", idsOf(matchsession.DroppedActions(drops)))
+		}
+		want := []statuseffect.Kind{statuseffect.KindParalyzed}
+		for i, d := range drops {
+			if !reflect.DeepEqual(d.Kinds, want) {
+				t.Errorf("drop %d Kinds = %v, want %v", i, d.Kinds, want)
+			}
+		}
+	})
+
+	t.Run("the same pure move alone is not dropped by that status", func(t *testing.T) {
+		f := newDefaultFixture(t)
+		mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+		setEffects(f.session, f.b, paralyzedIn(f.b, statuseffect.DomainAttack))
+		if drops := f.session.DropRefusedByStatus(f.b); len(drops) != 0 {
+			t.Fatalf("a pure move was dropped by an attack lock: %v", idsOf(matchsession.DroppedActions(drops)))
+		}
+	})
 }

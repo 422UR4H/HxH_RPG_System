@@ -290,15 +290,35 @@ toma `clockPersistMu` (`persistClosedTurn`, `flushStatusEffects`, `savePersisted
 recarregar+salvar do `StartMatch` não chamam `persistClock` nem o checkpoint). Nunca se segura
 `r.mu` durante I/O nem ao chamar `dispatchPerPlayer` (que toma `r.mu`).
 
+## Modo dono, pontos não definidos, `blockedBy` e cards de NPC
+
+Contrato: [`../api/match-status-effects.md`](../api/match-status-effects.md). Spec §16.9/§16.10.
+
+**`owner`** é uma marca em `Audience.Owner`, não uma lista resolvida: `Listed` entende que vale o
+dono do personagem (num NPC, ninguém além do mestre). O histórico a resolve como a regra padrão.
+
+**Pontos não definidos:** `Params.Points == 0`. O status não recupera e segue impedindo até o mestre
+definir ou remover; no fio, `points` some.
+
+**`blockedBy`** em `action_cancelled` lista os tipos que o destinatário vê (`Listed`); sem nenhum,
+o campo some e o leitor não vê a causa (`action_cancelled` não tem mensagem). Já a recusa
+`blocked_by_status`, ao enfileirar, usa a frase "devido a um status desconhecido" quando nenhum
+dos tipos que bloqueiam é visível a quem tentou.
+
+**Cards de NPC** (`npc_cards`, `npc_cards.go`): o livro mora em cada `Client` de jogador e é
+conferido em `SendMessage`, sobre os bytes; o mutex dele é folha (`r.mu` → livro). O mestre nunca
+recebe. Um NPC Escondido para o jogador não gera card.
+
 ## NPC ao vivo
 
-`enrollLiveNPC` (add_npc com sessão viva): sessão recebe o NPC, `npc_added` vai ao mestre,
-`loadLiveNPCStatusEffects` lê os efeitos (`ListBySheets`, sem trava; falha = NPC sem status, com
-log) e só então `syncSight()` manda barras e status. O `npc_added` (`sendToMaster`) e o `syncSight`
-seguinte correm na mesma goroutine e na mesma pista direta: o mestre recebe `npc_added` **antes**
-dos efeitos do NPC. A leitura usa
-`ReplaceStatusEffects`: um status aplicado por um segundo socket entre a inscrição e a leitura
-seria sobrescrito (desprezível).
+`enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha
+(`ListBySheets`, sem trava; falha = o `add_npc` é recusado ao mestre, com log) **antes** de o NPC entrar, e eles entram
+na sessão (`ReplaceStatusEffects`) na **mesma** seção de escrita do `AddNPC` — não há instante em
+que o NPC está no `charToPlayer` sem o Escondido dele (senão um jogador que se registrasse nesse
+meio ganharia o card do NPC, `npc_cards`, como se o visse). Depois `npc_added` vai ao mestre, os
+cards de NPC são refeitos (`refreshNPCCardsLocked`) e `syncSight()` manda barras e status. O
+`npc_added` (`sendToMaster`) e o `syncSight` seguinte correm na mesma goroutine e na mesma pista
+direta: o mestre recebe `npc_added` **antes** dos efeitos do NPC.
 
 ## Histórico: eventos, listas, revelações e âncoras
 

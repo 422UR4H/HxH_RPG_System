@@ -123,6 +123,9 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		client := NewClient(userUUID, conn, nickname)
+		// O jogador recebe cards de NPC (npc_cards.go); o livro nasce aqui, antes do Register, para
+		// que todo envio — inclusive o da própria ReadPump — já o encontre.
+		client.npcCards = newNPCCardLedger()
 		// B7 (spec §4.6): the room can have closed in the gap between GetRoom above and this
 		// Register — Run's goroutine already returned, so Register comes back with
 		// ErrRoomClosed instead of hanging. A player gets the same refusal as "never opened":

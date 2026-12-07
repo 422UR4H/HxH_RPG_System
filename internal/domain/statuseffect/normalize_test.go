@@ -33,9 +33,6 @@ func TestNormalize(t *testing.T) {
 		{name: "paralyzed keeps chosen domains in declaration order", kind: statuseffect.KindParalyzed,
 			in:   statuseffect.ParamsInput{Points: ip(1), Domains: []statuseffect.Domain{statuseffect.DomainDodge, statuseffect.DomainAttack}},
 			want: statuseffect.Params{Points: 1, Domains: []statuseffect.Domain{statuseffect.DomainAttack, statuseffect.DomainDodge}}},
-		{name: "paralyzed requires points", kind: statuseffect.KindParalyzed, wantErr: true},
-		{name: "stupefied requires points", kind: statuseffect.KindStupefied, wantErr: true},
-		{name: "stunned requires points", kind: statuseffect.KindStunned, wantErr: true},
 		{name: "stupefied with points", kind: statuseffect.KindStupefied,
 			in: statuseffect.ParamsInput{Points: ip(2)}, want: statuseffect.Params{Points: 2}},
 		{name: "stunned with points", kind: statuseffect.KindStunned,
@@ -180,5 +177,30 @@ func TestParse(t *testing.T) {
 	}
 	if _, err := statuseffect.ParseTouchFace("x"); !errors.Is(err, statuseffect.ErrInvalidParams) {
 		t.Errorf("ParseTouchFace unknown: %v", err)
+	}
+}
+
+func TestNormalizePointsOptional(t *testing.T) {
+	const wantMsg = "Os pontos do efeito precisam ser 1 ou mais."
+	for _, k := range []statuseffect.Kind{statuseffect.KindParalyzed, statuseffect.KindStupefied, statuseffect.KindStunned} {
+		t.Run(string(k), func(t *testing.T) {
+			p, err := statuseffect.Normalize(k, "", "", statuseffect.ParamsInput{})
+			if err != nil || p.Points != 0 {
+				t.Fatalf("nil points: p.Points=%d err=%v, want 0 and no error", p.Points, err)
+			}
+			if k == statuseffect.KindParalyzed && len(p.Domains) != len(statuseffect.AllDomains()) {
+				t.Fatalf("paralyzed without points must default the four domains, got %v", p.Domains)
+			}
+			p, err = statuseffect.Normalize(k, "", "", statuseffect.ParamsInput{Points: ip(3)})
+			if err != nil || p.Points != 3 {
+				t.Fatalf("points 3: p.Points=%d err=%v", p.Points, err)
+			}
+			for _, bad := range []int{0, -1} {
+				_, err = statuseffect.Normalize(k, "", "", statuseffect.ParamsInput{Points: ip(bad)})
+				if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != wantMsg {
+					t.Fatalf("points %d: err=%v, want ErrInvalidParams %q", bad, err, wantMsg)
+				}
+			}
+		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -265,6 +266,18 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		client.SendMessage(NewErrorMessage(code, gameErrorText(err)))
 		return false
 	}
+	// Os efeitos guardados na ficha (um NPC pode chegar já Escondido) são lidos ANTES de o NPC
+	// entrar na sessão, sem r.mu (I/O), e entram na MESMA seção de escrita do AddNPC: não há
+	// instante em que o NPC está no charToPlayer sem o Escondido dele — um registro de jogador
+	// nesse meio catalogaria o card como visível (npc_cards), e as barras de uma partida sem
+	// tabuleiro o listariam.
+	// Falha na leitura = recusa (falha fechada): um NPC guardado como Escondido entraria
+	// catalogado como visível e o card dele vazaria. Reenviar o add_npc tenta de novo.
+	effects, effectsOK, readErr := r.readLiveNPCStatusEffects(sheetUUID)
+	if readErr != nil {
+		client.SendMessage(NewErrorMessage("game_error", "Não foi possível carregar os status do NPC. Tente de novo."))
+		return false
+	}
 	// Write lock: AddNPC writes the session's sheets, statuses and charToPlayer. With no
 	// session (the lobby) there is nothing live to inject into — the row just written is
 	// what InitMatchSessionUC will load when the match starts.
@@ -273,6 +286,14 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	var addErr error
 	if session != nil {
 		addErr = session.AddNPC(sheetUUID, sheet, r.masterUUID)
+		if addErr == nil && effectsOK {
+			session.ReplaceStatusEffects(sheetUUID, effects)
+		}
+		// O card entra no catálogo na MESMA seção de escrita do AddNPC: um registro de jogador
+		// no meio não vê o NPC sem o Escondido dele.
+		if addErr == nil {
+			r.refreshNPCCardsLocked()
+		}
 	}
 	r.mu.Unlock()
 	if errors.Is(addErr, matchsession.ErrCharacterAlreadyInSession) {
@@ -293,38 +314,29 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// bars_updated que vem logo atrás: o mestre recebe os dois nessa ordem.
 	r.sendToMaster(NewServerMessage(MsgTypeNPCAdded, NPCAddedPayload{CharacterID: sheetUUID}))
 	if session != nil {
-		// Os efeitos guardados na ficha primeiro (um NPC pode chegar já Escondido), e só então
-		// barras e status reacertados pela visão de cada um: na ordem inversa, numa partida sem
-		// tabuleiro, as barras de todos listariam o Escondido antes de os efeitos dele chegarem.
-		r.loadLiveNPCStatusEffects(session, sheetUUID)
+		// Efeitos e card do NPC já estão na sessão e no catálogo (acima); o syncSight é a
+		// primeira mensagem a citá-lo aos jogadores.
 		r.syncSight()
 	}
 	return true
 }
 
-// loadLiveNPCStatusEffects lê os efeitos de status guardados na ficha de um NPC que acabou de
-// entrar na sessão viva (o InitMatchSessionUC só lê os de quem já estava na partida) e os põe
-// na sessão. Não manda nada: o syncSight que o enrollLiveNPC chama logo depois manda a cada um
-// as barras e a lista que ele vê. Roda depois de a sessão ter o NPC e de o npc_added estar na
-// fila. A leitura é I/O, sem r.mu; uma falha fica no log e o NPC joga sem status. A sessão pode
-// ter sido trocada enquanto a leitura corria: então nada é aplicado.
+// readLiveNPCStatusEffects lê os efeitos de status guardados na ficha de um NPC que vai entrar
+// na sessão viva (o InitMatchSessionUC só lê os de quem já estava na partida). Não manda nada e
+// não toca a sessão: o enrollLiveNPC os põe nela junto do AddNPC, e o syncSight manda a cada um
+// as barras e a lista que ele vê. ok=false sem repositório (o NPC entra sem status); com falha na
+// leitura devolve err (no log) e o chamador recusa o add_npc — falha fechada.
 //
-// O chamador NÃO segura r.mu.
-func (r *Room) loadLiveNPCStatusEffects(session *matchsession.MatchSession, sheetUUID uuid.UUID) {
+// O chamador NÃO segura r.mu (é I/O).
+func (r *Room) readLiveNPCStatusEffects(sheetUUID uuid.UUID) (effects []statuseffect.Effect, ok bool, err error) {
 	if r.deps.StatusEffectRepo == nil {
-		return
+		return nil, false, nil
 	}
 	byChar, err := r.deps.StatusEffectRepo.ListBySheets(context.Background(), []uuid.UUID{sheetUUID})
 	if err != nil {
-		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — ele joga sem status: %v",
+		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — o add_npc foi recusado: %v",
 			sheetUUID, r.matchUUID, err)
-		return
+		return nil, false, err
 	}
-	r.mu.Lock()
-	if r.session != session {
-		r.mu.Unlock()
-		return
-	}
-	session.ReplaceStatusEffects(sheetUUID, byChar[sheetUUID])
-	r.mu.Unlock()
+	return byChar[sheetUUID], true, nil
 }

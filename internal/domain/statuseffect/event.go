@@ -62,6 +62,12 @@ func (a Audience) Lists(userID uuid.UUID) bool {
 // Listed, sem o mestre): o que o histórico guarda para o instante. Players nunca é nil.
 func ResolveListing(e Effect, s Subject, pcPublicByDefault bool) Audience {
 	if e.Audience != nil {
+		if e.Audience.Owner {
+			if s.IsNPC {
+				return Audience{Players: []uuid.UUID{}}
+			}
+			return Audience{Players: []uuid.UUID{s.OwnerID}}
+		}
 		if e.Audience.Everyone {
 			return Audience{Everyone: true}
 		}

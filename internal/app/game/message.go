@@ -94,6 +94,10 @@ const (
 	// 3: aos jogadores ele chega pela névoa, como qualquer peça); o front busca a ficha por
 	// REST, the same way it reacts to scene_changed.
 	MsgTypeNPCAdded MessageType = "npc_added"
+	// Server → Client (só jogador): o card de NPCs (nome, avatar, dono) logo antes da primeira
+	// mensagem desta conexão que cita cada um — nunca de um Escondido que ele não percebe.
+	// Montado pelo próprio Client.SendMessage (npc_cards.go); o mestre nunca recebe.
+	MsgTypeNPCCards MessageType = "npc_cards"
 
 	// Server → Client (lobby lifecycle)
 	MsgTypeLobbyClosed MessageType = "lobby_closed" // master cancelled the lobby
@@ -178,6 +182,9 @@ type Message struct {
 type ErrorPayload struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// CharacterIDs só vem com status_effect_exists: todos os personagens do lote que já têm
+	// o efeito. Ausente em qualquer outro erro.
+	CharacterIDs []uuid.UUID `json:"characterIds,omitempty"`
 }
 
 type PlayerPayload struct {
@@ -251,6 +258,9 @@ type CancelActionPayload struct {
 // the queue is secret, the table only sees the public order change in bars_updated.
 type ActionCancelledPayload struct {
 	ActionID uuid.UUID `json:"actionId"`
+	// BlockedBy são os tipos de status que derrubaram a ação, só os que o destinatário vê;
+	// omitido no cancel_action e quando ele não vê nenhum.
+	BlockedBy []string `json:"blockedBy,omitempty"`
 }
 
 // ActionEnqueuedPayload acks the sender's own enqueue AND names the action.
@@ -1268,6 +1278,20 @@ type AddNPCPayload struct {
 // REST, and the bars that now include it arrive in the bars_updated that follows.
 type NPCAddedPayload struct {
 	CharacterID uuid.UUID `json:"characterId"`
+}
+
+// NPCCardPayload é o card de um NPC ao jogador: nome e avatar da ficha e o dono (o mestre).
+// Não põe o NPC na lista do jogador; só lhe dá nome e rosto.
+type NPCCardPayload struct {
+	CharacterID uuid.UUID `json:"characterId"`
+	NickName    string    `json:"nickName"`
+	AvatarURL   *string   `json:"avatarUrl,omitempty"`
+	MasterUUID  uuid.UUID `json:"masterUuid"`
+}
+
+// NPCCardsPayload são os cards que chegam juntos, ordenados por characterId.
+type NPCCardsPayload struct {
+	Cards []NPCCardPayload `json:"cards"`
 }
 
 // RemovePiecePayload is the master taking a character's piece off the board mid-match (spec

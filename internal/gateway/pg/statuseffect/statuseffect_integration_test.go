@@ -80,6 +80,22 @@ func TestWrite(t *testing.T) {
 		}
 	})
 
+	t.Run("owner audience round trips without players", func(t *testing.T) {
+		sheet := setup(t)
+		e := prone(sheet, now())
+		e.Audience = &statuseffect.Audience{Owner: true}
+		if err := repo.Write(ctx, []statuseffect.Write{{Effect: e}}, nil); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+		got, err := repo.ListBySheets(ctx, []uuid.UUID{sheet})
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		if len(got[sheet]) != 1 || !reflect.DeepEqual(got[sheet][0].Audience, &statuseffect.Audience{Owner: true}) {
+			t.Fatalf("audience = %+v, want {Owner:true} with nil Players", got[sheet])
+		}
+	})
+
 	t.Run("delete removes and is idempotent", func(t *testing.T) {
 		sheet := setup(t)
 		e := prone(sheet, now())

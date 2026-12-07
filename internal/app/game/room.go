@@ -146,6 +146,10 @@ type Room struct {
 	// barsCacheMu guards playerBars. Its own lock, not mu: buildMatchFullState writes it while
 	// holding only mu's READ lock. Lock order: mu, then barsCacheMu — never the other way.
 	barsCacheMu sync.Mutex
+	// npcCardsMissingMu guarda npcCardsMissingLogged: os NPCs sem ficha na sessão já registrados
+	// no log (npc_cards.go), para o log sair uma vez por NPC. Trava folha, depois de mu.
+	npcCardsMissingMu     sync.Mutex
+	npcCardsMissingLogged map[uuid.UUID]bool
 	// playerBars is, per player, the bars view that player holds, as JSON with seq zero
 	// (barsViewKey). broadcastBars compares each player's new view against theirs and skips
 	// that player when nothing they may see changed (spec 2026-11-04 D1): a fresh seq with
@@ -327,6 +331,8 @@ func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
 	}
 	r.session = session
 	r.adoptSessionClockSource(session)
+	// Sessão nova: NPCs e Escondidos novos para os cards de NPC dos jogadores já na mesa.
+	r.refreshNPCCardsLocked()
 	wallSlice := make([]mapentity.WallSegment, 0, len(r.walls))
 	for _, w := range r.walls {
 		wallSlice = append(wallSlice, w)
@@ -462,6 +468,9 @@ func (r *Room) Run() {
 			r.mu.Lock()
 			r.clients[client.userUUID] = client
 			client.SetRoom(r)
+			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
+			// qualquer mensagem que lhe vá daqui em diante.
+			r.refreshNPCCardsLocked()
 			isMaster := r.IsMaster(client.userUUID)
 			if isMaster {
 				// Um socket novo do mestre nasce sem ponto de vista: o front reenvia o
@@ -599,11 +608,9 @@ func (r *Room) Run() {
 		case message := <-r.broadcast:
 			r.mu.RLock()
 			for _, client := range r.clients {
-				select {
-				case client.send <- message:
-				default:
-					log.Printf("dropping message for slow client %s", client.userUUID)
-				}
+				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
+				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
+				client.sendData(message)
 			}
 			r.mu.RUnlock()
 
@@ -809,6 +816,8 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	r.mu.Lock()
 	r.session = session
 	r.adoptSessionClockSource(session)
+	// Sessão nova: NPCs e Escondidos novos para os cards de NPC dos jogadores já na mesa.
+	r.refreshNPCCardsLocked()
 	// The players at the table hold no bars yet: whatever the cache says, the next snapshot
 	// goes to them (see the broadcastBars at the end of this function).
 	r.barsCacheMu.Lock()
@@ -2038,9 +2047,30 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// nobody but the master saw it — no views (spec §4.8). There is always a turn open here
 		// (EnqueueMasterAction refuses otherwise), so it is written with that turn's close.
 		r.recordMasterAction(masteraction.KindTurnNote, payload, map[uuid.UUID]masteraction.View{})
-		out := NewServerMessage(MsgTypeMasterActionEnqueued, MasterActionEnqueuedPayload(payload))
-		data, _ := json.Marshal(out)
-		go func() { r.broadcast <- data }()
+		// Nota de turno: o mestre recebe o eco inteiro; cada jogador, sem os alvos que ele não vê (Escondido ou fora da visão; decisão do dono, 2026-12-07).
+		// Cada payload é montado sob r.mu (seesCharacterLocked); o envio, na via direta, fora dela.
+		type noteTo struct {
+			c   *Client
+			msg Message
+		}
+		r.mu.RLock()
+		notes := make([]noteTo, 0, len(r.clients))
+		for id, c := range r.clients {
+			echo := MasterActionEnqueuedPayload(payload)
+			if id != r.masterUUID {
+				echo.TargetIDs = make([]uuid.UUID, 0, len(payload.TargetIDs))
+				for _, tid := range payload.TargetIDs {
+					if r.seesCharacterLocked(id, tid) {
+						echo.TargetIDs = append(echo.TargetIDs, tid)
+					}
+				}
+			}
+			notes = append(notes, noteTo{c: c, msg: NewServerMessage(MsgTypeMasterActionEnqueued, echo)})
+		}
+		r.mu.RUnlock()
+		for _, n := range notes {
+			n.c.SendMessage(n.msg)
+		}
 
 	case MsgTypeApplyStatusEffect:
 		r.handleApplyStatusEffect(client, incoming.Payload)

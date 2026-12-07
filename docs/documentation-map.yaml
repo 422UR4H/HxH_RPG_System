@@ -337,6 +337,13 @@ mappings:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     notes: Visão do jogador (névoa + Escondido), barras por jogador, npc_added só do mestre
+  - code_path: internal/app/game/npc_cards.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+    notes: npc_cards — livro de cards de NPC por conexão (Client.SendMessage), catálogo e Escondidos refeitos pela sala
   - code_path: internal/domain/match/matchsession/status_effects.go
     dev_docs:
       - path: docs/dev/match/status-effects.md
@@ -448,6 +455,13 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: Handler do reveal
+  - code_path: internal/application/match/get_match_participants.go
+    dev_docs:
+      - path: docs/dev/api/match.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: possibly_affected
+    notes: Participantes (REST) — o jogador recebe só personagens de jogador (sem NPC); o mestre recebe todos
   - code_path: internal/application/match/get_match_history.go
     dev_docs:
       - path: docs/dev/api/match-history.md

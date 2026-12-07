@@ -26,7 +26,7 @@ var foreignLabel = map[string]string{
 	"controllerId": "tem controlador",
 }
 
-// missingText é a frase de um campo exigido: "Informe os pontos do efeito."
+// missingText é a frase de um campo exigido: "Informe a penalidade do efeito."
 func missingText(field string) string {
 	if field == "hpPerRound" {
 		return "Informe quanto de vida o efeito tira por round."
@@ -39,7 +39,7 @@ func invalid(field string) error {
 	return errtext.Wrap(ErrInvalidParams, "Esse efeito não "+foreignLabel[field]+".")
 }
 
-// missing é o campo que o tipo exige e veio vazio ou fora da faixa: "Informe os pontos do efeito."
+// missing é o campo que o tipo exige e veio vazio ou fora da faixa: "Informe a penalidade do efeito."
 func missing(field string) error {
 	return errtext.Wrap(ErrInvalidParams, missingText(field))
 }
@@ -103,13 +103,13 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 			return Params{}, err
 		}
 		p.Domains = doms
-		pts, err := requirePositive(in.Points, "points")
+		pts, err := optionalPositive(in.Points)
 		if err != nil {
 			return Params{}, err
 		}
 		p.Points = pts
 	case KindStupefied, KindStunned:
-		pts, err := requirePositive(in.Points, "points")
+		pts, err := optionalPositive(in.Points)
 		if err != nil {
 			return Params{}, err
 		}
@@ -216,6 +216,17 @@ func rejectForeign(al allowed, in ParamsInput) error {
 func requirePositive(v *int, field string) (int, error) {
 	if v == nil || *v < 1 {
 		return 0, missing(field)
+	}
+	return *v, nil
+}
+
+// optionalPositive lê os pontos de intensidade: ausente = 0 (não definida); se vier, precisa ser >= 1.
+func optionalPositive(v *int) (int, error) {
+	if v == nil {
+		return 0, nil
+	}
+	if *v < 1 {
+		return 0, errtext.Wrap(ErrInvalidParams, "Os pontos do efeito precisam ser 1 ou mais.")
 	}
 	return *v, nil
 }

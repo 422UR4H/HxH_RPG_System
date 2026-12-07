@@ -87,6 +87,49 @@ func TestStatusEffectsUC(t *testing.T) {
 		}
 	})
 
+	t.Run("names every character of the batch that already has it", func(t *testing.T) {
+		f := newSESession(t)
+		paralyzed := statuseffect.Draft{Kind: statuseffect.KindParalyzed, Params: statuseffect.ParamsInput{Points: intPtr(2)}}
+		for _, id := range []uuid.UUID{f.pc1, f.npc} {
+			if _, err := uc.Apply(f.s, f.master, f.master,
+				appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{id}, Draft: paralyzed}, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1, f.pc2, f.npc}, Draft: paralyzed}, now)
+		var e *appmatch.StatusEffectExistsError
+		if !errors.As(err, &e) {
+			t.Fatalf("err = %v, want StatusEffectExistsError", err)
+		}
+		if !errors.Is(err, statuseffect.ErrAlreadyApplied) {
+			t.Error("must still unwrap to ErrAlreadyApplied")
+		}
+		if !reflect.DeepEqual(e.CharacterIDs, []uuid.UUID{f.pc1, f.npc}) {
+			t.Errorf("characterIds = %v, want [pc1 npc]", e.CharacterIDs)
+		}
+		if len(f.s.StatusEffectsOf(f.pc2)) != 0 {
+			t.Error("pc2 must stay untouched")
+		}
+	})
+
+	t.Run("an invalid controller wins over an existing effect", func(t *testing.T) {
+		f := newSESession(t)
+		stranger := uuid.New()
+		draft := statuseffect.Draft{Kind: statuseffect.KindControlled, Params: statuseffect.ParamsInput{ControllerID: &f.pc2}}
+		if _, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft}, now); err != nil {
+			t.Fatal(err)
+		}
+		draft.Params.ControllerID = &stranger
+		_, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft}, now)
+		var e *appmatch.StatusEffectExistsError
+		if errors.As(err, &e) || !errors.Is(err, statuseffect.ErrInvalidParams) {
+			t.Fatalf("err = %v, want status_effect_invalid", err)
+		}
+	})
+
 	t.Run("refuses a non-master", func(t *testing.T) {
 		f := newSESession(t)
 		_, err := uc.Apply(f.s, f.master, f.p1,
@@ -151,18 +194,16 @@ func TestStatusEffectsUC(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses a controller outside the match or equal to the target", func(t *testing.T) {
+	t.Run("refuses a controller outside the match", func(t *testing.T) {
 		f := newSESession(t)
 		draft := func(c uuid.UUID) statuseffect.Draft {
 			return statuseffect.Draft{Kind: statuseffect.KindControlled,
 				Params: statuseffect.ParamsInput{ControllerID: &c}}
 		}
-		for name, c := range map[string]uuid.UUID{"outside": uuid.New(), "equal": f.pc1} {
-			_, err := uc.Apply(f.s, f.master, f.master,
-				appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft(c)}, now)
-			if !errors.Is(err, statuseffect.ErrInvalidParams) {
-				t.Errorf("%s: err = %v", name, err)
-			}
+		_, err := uc.Apply(f.s, f.master, f.master,
+			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft(uuid.New())}, now)
+		if !errors.Is(err, statuseffect.ErrInvalidParams) {
+			t.Errorf("outside: err = %v", err)
 		}
 		if _, err := uc.Apply(f.s, f.master, f.master,
 			appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft(f.pc2)}, now); err != nil {
@@ -322,4 +363,40 @@ func endedSession(t *testing.T) *matchsession.MatchSession {
 		t.Fatalf("end match: %v", err)
 	}
 	return s
+}
+
+func TestApplyControlledSelf(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	uc := appmatch.NewStatusEffectsUC()
+	f := newSESession(t)
+	self := statuseffect.Draft{Kind: statuseffect.KindControlled,
+		Params: statuseffect.ParamsInput{ControllerID: &f.pc1}}
+
+	ch, err := uc.Apply(f.s, f.master, f.master,
+		appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: self}, now)
+	if err != nil {
+		t.Fatalf("controlling oneself must be allowed: %v", err)
+	}
+	if len(ch.Characters) != 1 || ch.Characters[0] != f.pc1 {
+		t.Errorf("characters = %v, want [pc1]", ch.Characters)
+	}
+	effects := f.s.StatusEffectsOf(f.pc1)
+	if len(effects) != 1 || effects[0].Params.ControllerID == nil || *effects[0].Params.ControllerID != f.pc1 {
+		t.Fatalf("stored controlled = %+v, want controllerId == pc1", effects)
+	}
+
+	_, err = uc.Apply(f.s, f.master, f.master,
+		appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: self}, now)
+	var e *appmatch.StatusEffectExistsError
+	if !errors.As(err, &e) || !errors.Is(err, statuseffect.ErrAlreadyApplied) {
+		t.Fatalf("second controlled on pc1 = %v, want status_effect_exists", err)
+	}
+
+	other := statuseffect.Draft{Kind: statuseffect.KindControlled,
+		Params: statuseffect.ParamsInput{ControllerID: &f.pc2}}
+	_, err = uc.Apply(f.s, f.master, f.master,
+		appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: other}, now)
+	if !errors.As(err, &e) || !errors.Is(err, statuseffect.ErrAlreadyApplied) {
+		t.Fatalf("controlled by another on pc1 = %v, want status_effect_exists", err)
+	}
 }

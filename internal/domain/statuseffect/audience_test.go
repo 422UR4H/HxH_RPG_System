@@ -85,3 +85,53 @@ func TestAudienceValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestListedOwnerMode(t *testing.T) {
+	owner, other := uuid.New(), uuid.New()
+	pc := statuseffect.Subject{OwnerID: owner}
+	npc := statuseffect.Subject{OwnerID: owner, IsNPC: true}
+	master := statuseffect.Viewer{UserID: uuid.New(), IsMaster: true}
+	e := statuseffect.Effect{Kind: statuseffect.KindProne, Audience: &statuseffect.Audience{Owner: true}}
+
+	tests := []struct {
+		name     string
+		v        statuseffect.Viewer
+		s        statuseffect.Subject
+		pcPublic bool
+		want     bool
+	}{
+		{"pc: owner", statuseffect.Viewer{UserID: owner}, pc, false, true},
+		{"pc: other player", statuseffect.Viewer{UserID: other}, pc, false, false},
+		{"pc: other player ignores the match flag", statuseffect.Viewer{UserID: other}, pc, true, false},
+		{"pc: master", master, pc, false, true},
+		{"npc: owner id", statuseffect.Viewer{UserID: owner}, npc, false, false},
+		{"npc: other player", statuseffect.Viewer{UserID: other}, npc, false, false},
+		{"npc: master", master, npc, false, true},
+		{"npc: unauthenticated", statuseffect.Viewer{UserID: uuid.Nil}, npc, false, false},
+		{"pc: unauthenticated", statuseffect.Viewer{UserID: uuid.Nil}, pc, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := statuseffect.Listed(e, tt.v, tt.s, tt.pcPublic); got != tt.want {
+				t.Fatalf("got %v want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAudienceValidateOwner(t *testing.T) {
+	if err := (statuseffect.Audience{Owner: true}).Validate(); err != nil {
+		t.Fatalf("owner alone: unexpected err %v", err)
+	}
+	bad := map[string]statuseffect.Audience{
+		"owner with everyone": {Owner: true, Everyone: true},
+		"owner with players":  {Owner: true, Players: []uuid.UUID{uuid.New()}},
+	}
+	for name, a := range bad {
+		t.Run(name, func(t *testing.T) {
+			if err := a.Validate(); !errors.Is(err, statuseffect.ErrInvalidAudience) {
+				t.Fatalf("err = %v, want ErrInvalidAudience", err)
+			}
+		})
+	}
+}

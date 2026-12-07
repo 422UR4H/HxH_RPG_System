@@ -1,6 +1,6 @@
 # Match / Efeitos de status — Protocolo WebSocket
 
-**Status:** implementado (back, PR 1; rolagens e morte na fase 2). Contrato de handoff para o front. Cada nome, campo e código
+**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole). Contrato de handoff para o front. Cada nome, campo e código
 abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `sight.go`,
 `internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`,
 `sight_e2e_test.go`, `status_block_e2e_test.go`). **Se achar divergência, o bug é do contrato**:
@@ -40,6 +40,8 @@ O que o servidor **faz** com um efeito já nesta fase:
 
 O que **não** faz: nenhum dano por round, nenhuma recuperação, nenhum teste automático. Os
 parâmetros dessas peças (`hpPerRound`, `points`) são guardados e mostrados, mas ainda não pesam.
+`points` (a intensidade de Paralisado, Atônito e Atordoado) é **opcional**: ausente = não definida,
+o status não se recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
 Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 ## 2. Índice
@@ -60,7 +62,7 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 | [`status_effects_updated`](#8-status_effects_updated) | **por destinatário**: o mestre sempre; cada jogador só dos personagens que enxerga e só do que a lista dele inclui |
 | `match_full_state.statusEffects` | quem conecta/reconecta — ver [§9](#9-reconexão) |
 | [`action_queued.statusNotes`](#statusnotes-em-action_queued) | só o mestre |
-| [`action_cancelled`](#action_cancelled-disparado-por-status) | o mestre + o dono da ação, quando um status derruba uma ação da fila |
+| [`action_cancelled`](#action_cancelled-disparado-por-status) | o mestre + o dono da ação, quando um status derruba uma ação da fila; leva `blockedBy` (o status que derrubou, filtrado por quem vê) |
 | [`action_restored`](#action_restored) | o mestre + o dono da ação, quando o desfazer no turno a devolve à fila |
 | [`reaction_restored`](#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito), quando o desfazer no turno devolve uma reação trocada |
 | [`error` `blocked_by_status`](#blocked_by_status) | quem tentou agir ou reagir |
@@ -142,16 +144,16 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 
 | `kind` | Campos de `params` | Obrigatório? | Padrão / regra |
 |---|---|---|---|
-| `paralyzed` | `domains` (lista), `points` (int) | `points` sim | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points` ≥ 1. |
-| `stupefied` | `points` | sim | ≥ 1 |
-| `stunned` | `points` | sim | ≥ 1 |
+| `paralyzed` | `domains` (lista), `points` (int) | não | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points`: ausente = **não definida** (o status não se recupera sozinho e segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1. |
+| `stupefied` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
+| `stunned` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `injured` | `injuries` (mapa `domínio → hurt\|disabled`) | sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. |
 | `slowed` | `penalty` (int) | sim | ≥ 1 |
 | `sense` | `level`, `disadvantage`, `penalty`, `faces` | `level` sim; `faces` só no Tato | veja abaixo |
 | `weakened` | `disadvantage`, `penalty` | — | veja abaixo |
 | `bleeding` `burning` `freezing` `poisoned` | `hpPerRound` (int) | não | padrão **1**; ≥ 1 |
 | `compelled` | `conduct` (texto), `irresistible` (bool) | `conduct` sim | `conduct` 1–255 caracteres depois de aparado; `irresistible` padrão `false` |
-| `controlled` | `controllerId` (uuid) | não | se vier: personagem **da sessão** e **diferente do alvo** |
+| `controlled` | `controllerId` (uuid) | não | se vier: personagem **da sessão**; pode ser o próprio alvo — controlar a si mesmo |
 | `unconscious` `restrained` `prone` `airborne` `openGuard` `asphyxiating` `hidden` `dead` | — (nenhum) | — | enviar `params: {}`; qualquer campo é recusado |
 
 **`sense`.** O envio exige `sense` no corpo do comando (não em `params`).
@@ -171,6 +173,15 @@ menos um dos dois precisa valer algo. Não existe "debilitado anulado".
 
 **Sobre `controlled`:** `controllerId` aponta um personagem (de jogador ou NPC); a UI para
 escolher quem controla é do front.
+
+**O controlador que o jogador não percebe não sai** (decisão do dono, 2026-12-06): para um
+jogador para quem o controlador está Escondido, o `controlled` chega **sem `params.controllerId`**
+(`params: {}`) em `status_effects_updated` e em `match_full_state.statusEffects` — ele só sabe
+que está sendo controlado ("Você está sendo controlado."). Quando passa a perceber o controlador
+(o Escondido sai ou a lista o inclui), a lista chega de novo, com o `controllerId`, e o
+[`npc_cards`](match-combat-ws.md#npc_cards) do controlador NPC vem antes dela; com o id e o nome,
+"Você está sendo controlado por Fulano." O mestre sempre recebe o `controllerId`. O histórico
+(`GET /history`) ainda não faz esse corte (pendência conhecida, ver `match-history.md`).
 
 **Sobre os padrões de `params` na entrada de edição:** `edit_status_effect.params` **substitui o
 conjunto inteiro** (não é um merge) e é normalizado do mesmo jeito: reenvie os campos
@@ -204,7 +215,7 @@ qualquer personagem recusa, nenhum recebe.
 | `aptitude` | string | só em `weakened` | idem |
 | `params` | objeto | sim (pode ser `{}`) | [§4](#4-parâmetros-por-tipo) |
 | `alias` | string | não | até 60 caracteres depois de aparado; `""` = sem apelido |
-| `visibility` | objeto | não | ausente = padrão do tipo. Ver [§7](#visibilidade-lista-de-quem-vê). |
+| `visibility` | objeto | não | ausente = padrão do tipo; `{"mode":"owner"}` = o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
 | `actionId` | uuid | não | a action a que esta mudança pertence, no histórico: a **ação do turno aberto** ou **uma reação dele** (anexada, aberta ou sentada). Ausente = do turno (ou do round) como um todo. Sem turno aberto, ou um id que não é dele → `status_effect_invalid`. Os três comandos aceitam o mesmo campo. |
 
 **Efeito colateral — Inconsciente traz Caído.** Aplicar `unconscious` num personagem que ainda
@@ -227,8 +238,8 @@ pode mais dar é refeita.
 | `match_already_ended` | partida encerrada |
 | `invalid_payload` | JSON do `payload` malformado; `characterIds` vazio, com id nulo ou repetido; `sense`, `aptitude`, `level`, `faces[]`, `domains[]`, `injuries` (domínio ou nível) desconhecidos; `visibility.mode` desconhecido; **`visibility.playerIds` com `mode` diferente de `"players"`** |
 | `unknown_character` | um id não é ficha da sessão |
-| `status_effect_invalid` | `kind` desconhecido; **`kind: "dead"`** (`O Morto entra só pela regra.`); parâmetro ausente, fora da faixa ou **estranho ao tipo**; `sense` anulado com `disadvantage`/`penalty` (mesmo `false`/`0`); `controllerId` igual ao alvo ou fora da partida; `alias` longo; `visibility.playerIds` com o mestre, alguém fora da partida, repetido ou uuid nulo; `actionId` sem turno aberto ou fora dele |
-| `status_effect_exists` | um dos personagens já tem o `(kind, variante)` |
+| `status_effect_invalid` | `kind` desconhecido; **`kind: "dead"`** (`O Morto entra só pela regra.`); parâmetro ausente, fora da faixa ou **estranho ao tipo**; `sense` anulado com `disadvantage`/`penalty` (mesmo `false`/`0`); `controllerId` fora da partida; `alias` longo; `visibility.playerIds` com o mestre, alguém fora da partida, repetido ou uuid nulo; `actionId` sem turno aberto ou fora dele |
+| `status_effect_exists` | um ou mais personagens já têm o `(kind, variante)`. O `error` traz **`characterIds`**: todos os personagens do lote que já têm o `(kind, variante)`, na ordem do lote (a frase não muda). Qualquer outra recusa (controlador inválido, personagem desconhecido…) vence e para na primeira; o `error` dela não traz `characterIds` |
 | `game_error` | `"status effects are not available"` (servidor sem o caso de uso) e qualquer outra falha |
 
 ### `edit_status_effect`
@@ -251,7 +262,7 @@ mudam (remova e aplique outro).
 | Campo | Notas |
 |---|---|
 | `statusEffectId` | obrigatório (uuid não nulo; o servidor acha o personagem sozinho) |
-| `params` | **ausente = intocado; presente = substitui todos** (normalizado como na aplicação: reenvie o que é obrigatório). ⚠️ Campos com padrão voltam ao padrão se omitidos: um `paralyzed` editado só com `points` volta a travar os **quatro** domínios; por isso o exemplo reenvia `domains`. |
+| `params` | **ausente = intocado; presente = substitui todos** (normalizado como na aplicação: reenvie o que é obrigatório). ⚠️ Campos com padrão voltam ao padrão se omitidos: um `paralyzed` editado só com `points` volta a travar os **quatro** domínios; por isso o exemplo reenvia `domains`. Omitir `points` também o deixa **não definido** (não é recusado). |
 | `alias` | ausente = intocado; `""` limpa |
 | `visibility` | ausente = intocada; `{"mode":"default"}` volta ao padrão do tipo |
 | `actionId` | opcional; mesma regra de `apply_status_effect` |
@@ -552,8 +563,9 @@ deixa o HP no valor exato (−40 continua −40; o HP não é cortado no mínimo
   público), sem parâmetros, sem apelido. **Contém o Inconsciente** (bloqueia e falha igual), mas
   **não** traz o Caído. Não tem saída própria.
 - **Ordem no fechamento:** `character_hp_changed` (o HP que matou) → `action_cancelled` das ações
-  que o Morto tirou da fila → `status_effects_updated` com o `dead` (a quem vê o personagem) →
-  `turn_closed`. O evento de histórico do `dead` é gravado na transação do turno que o causou,
+  que o Morto tirou da fila (cada uma com `blockedBy: ["dead"]` ao mestre; ao dono só se ele vê o
+  `dead`, que é público por padrão) → `status_effects_updated` com o `dead` (a quem vê o
+  personagem) → `turn_closed`. O evento de histórico do `dead` é gravado na transação do turno que o causou,
   com esse turno como causa (`actionId`).
 - **Desfazer:** o mestre remove o `dead` ([`remove_status_effect` com `hp`](#desfazer-a-morte-remove_status_effect-com-hp)).
 - **A ficha só é marcada no fim da partida:** `deadAt` (em `character-sheet.md`) recebe o instante
@@ -574,8 +586,9 @@ quem enviou. Não muda nada na fila, nas barras nem nos dados.
 `esquivar por reflexo`, `usar a evasão`, `usar a defesa padrão`, `repelir`, `escapar`. **O estado
 nomeia só os `kind`s que o remetente pode ver**, em forma de estado (`paralisado`, `atônito`,
 `com a guarda aberta`…; vários: `preso, lento e caído`), nunca pelo valor do fio: o mestre vê
-todos; um jogador, os que a lista dele inclui. Se nenhum é visível a ele, a mensagem é
-`<nick> não pode <o que> por causa de um efeito.` — mas o "o que" continua dito. Não parseie a mensagem; mostre-a.
+todos; um jogador, os que a lista dele inclui. Se nenhum é visível a ele (só pode ser o dono),
+a mensagem fala com ele: `Você não pode <o que> devido a um status desconhecido.` — o "o que"
+continua dito. Não parseie a mensagem; mostre-a.
 
 Sai de `enqueue_action`, `attach_reaction` e `enqueue_action` com `reactToId`.
 
@@ -600,11 +613,20 @@ Ao aplicar ou editar (e, para as sentadas, ao remover), na mesma operação:
 ### `action_cancelled` disparado por status
 
 Mesma mensagem do `cancel_action` (`{ "actionId": … }`), **um por ação** derrubada. Vai ao **mestre
-e ao dono da ação** (ação de NPC: só ao mestre), seguido de `bars_updated`. Chegando, o cliente
-tira a ação de `ownQueue`/fila como em qualquer cancelamento.
+e ao dono da ação** (ação de NPC: só ao mestre) — **nenhum outro jogador a recebe** —, seguido de
+`bars_updated`. Chegando, o cliente tira a ação de `ownQueue`/fila como em qualquer cancelamento.
+
+Quando o cancelamento vem de um status, a mensagem leva também **`blockedBy: string[]`**: os tipos
+(valores do fio, ex. `"stunned"`) dos status que recusaram a ação.
+
+- **Por destinatário:** o mestre recebe todos; o dono recebe só os que ele vê (mesma regra de
+  quem lista o efeito em `status_effects_updated`). Se não vê nenhum, a chave **não vai** no fio.
+- Um movimento empilhado que cai junto com a base leva os tipos da base.
+- Ausente no `cancel_action` (cancelamento de quem declarou).
+- Mesmo campo no caminho da morte (`["dead"]`).
 
 ```json
-{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333" } }
+{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333", "blockedBy": ["stunned"] } }
 ```
 
 ### `statusNotes` em `action_queued`
@@ -654,9 +676,10 @@ enxerga o personagem agora, pela névoa).
 |---|---|---|
 | `default` | — | padrão do tipo (a tabela do [§3](#kind)) |
 | `public` | — | todos os jogadores |
+| `owner` | — | o mestre + o dono de cada personagem que recebe; num NPC, só o mestre; vale para qualquer tipo, os públicos inclusive. Guardado como flag (não vira lista de jogadores): a edição lê `owner` de volta |
 | `players` | lista de ids de **usuário** de jogadores da partida | só esses; **`[]` = só o mestre** |
 
-`playerIds` com `mode` diferente de `players` é `invalid_payload`. O mestre sempre vê tudo e
+`playerIds` com `mode` diferente de `players` (`owner` inclusive) é `invalid_payload`. O mestre sempre vê tudo e
 não entra em `playerIds` (recusado).
 
 **Regra do padrão** (sem lista, `mode: "default"`): kind **público** → todos. Kind
@@ -736,6 +759,9 @@ com a lista que ele vê; o mestre sempre.
 }
 ```
 
+`params.points` (Paralisado, Atônito, Atordoado) **ausente = não definida**: o status não se
+recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
+
 **`turnActionId`** (só o mestre, omitido quando não há): a âncora da última mudança desse efeito
 ainda pendente no turno aberto — a ação ou a reação a que ela pertence. Chega quando muda
 (`apply`/`edit`/`remove` com `actionId`, a âncora que segue a reação, `relink_status_effect`), some
@@ -785,7 +811,7 @@ Visão de um **jogador** (sem `visibility`/`public`):
 | `.alias` | string | ausente = sem apelido |
 | `.appliedAt` | string | instante **real** RFC 3339 (pode ir para `new Date`) |
 | `.visibility` | objeto | **só o mestre**: `{ mode, playerIds? }` |
-| `.public` | bool | **só o mestre**: `true` se o efeito está **listado para todo jogador** (modo `public`, padrão do tipo público, ou a regra de mesa); `players: [x]` dá `false`. A visão (névoa) ainda se aplica a cada jogador por cima; é a "visão à parte" para o mestre mostrar um selo "público" |
+| `.public` | bool | **só o mestre**: `true` se o efeito está **listado para todo jogador** (modo `public`, padrão do tipo público, ou a regra de mesa); `players: [x]` e `owner` dão `false`. A visão (névoa) ainda se aplica a cada jogador por cima; é a "visão à parte" para o mestre mostrar um selo "público" |
 
 Exemplo de `params` por tipo na saída:
 
@@ -836,7 +862,7 @@ completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do
 Para o front não procurar. **Nada disto está no fio**:
 
 - **Testes automáticos** (resistência ao entrar, teste de equilíbrio do Tato, Recuperação,
-  Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points`, que só são
+  Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
   exibidos.
 - **Dano e Recuperação por round** (`hpPerRound`, `points`): guardados e mostrados, sem efeito.
   Tampouco existe um comando do mestre para **editar o HP** diretamente: o HP só muda pelo dano do
@@ -854,8 +880,6 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Revelar a um jogador só**: a revelação do histórico é **para todos** (ver [§14](#14-histórico)); por jogador é futuro.
 - **Push no WebSocket depois de uma revelação**: não existe; o front relê o histórico.
 - **Endpoint de catálogo** de efeitos: não existe; nomes e sugestões são do front.
-- **Esconder o NPC no REST** de participantes (`GET` de participantes da partida): continua
-  listando o NPC; o front precisa lidar com isso até a fase dele.
 - **Configuração de mesa** `PlayerStatusEffectsPublic`: sem comando para ligar.
 - O servidor remove um efeito sozinho **só em um caso: a Guarda aberta no fim da batalha** (ver
   [Fim da batalha](#fim-da-batalha-guarda-aberta-sai) abaixo). Nenhum outro efeito sai sozinho (nem
@@ -894,6 +918,10 @@ Nesse instante o servidor tira **todo `openGuard`** da mesa, como o sistema. Só
 - **`npc_added` vai só ao mestre.** Um NPC chega aos jogadores como qualquer peça: pela névoa
   (`piece_moved`/`map_full_state`) e, se enxergado, por `bars_updated`. Jogadores nunca recebem
   `npc_added` (nem no lobby).
+- **Nome e avatar do NPC chegam por [`npc_cards`](match-combat-ws.md#npc_cards).** O jogador
+  recebe o card (nome, avatar, dono) de um NPC logo antes da primeira mensagem da conexão que o
+  cita, uma vez por conexão (a reconexão recomeça) — nunca de um NPC Escondido que ele não
+  percebe. O card não põe o NPC na lista do jogador.
 
 ## 12. Quando é gravado
 
@@ -928,10 +956,10 @@ não grava evento algum.
 | `match_already_ended` | `A partida já terminou.` | partida encerrada |
 | `invalid_payload` | frase em português que diz o que está errado (ex.: `Escolha ao menos um personagem.`) | ver [§5](#apply_status_effect) |
 | `unknown_character` | `Esse personagem não está na partida.` | id de ficha fora da sessão |
-| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Informe os pontos do efeito.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `O controlador não pode ser o próprio personagem.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
-| `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)` |
+| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Os pontos do efeito precisam ser 1 ou mais.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
+| `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)`; o `error` traz `characterIds` (todos do lote que já têm), único código com esse campo |
 | `status_effect_not_found` | `Esse efeito não está mais no personagem.` (relink: `Esse efeito não tem mudança neste turno.`) | edit/remove de id desconhecido; `relink` de efeito sem mudança neste turno |
-| `blocked_by_status` | `<nick> não pode <o que> porque está <estado>.` | `enqueue_action`, `attach_reaction` |
+| `blocked_by_status` | `<nick> não pode <o que> porque está <estado>.`; sem nenhum status visível ao remetente: `Você não pode <o que> devido a um status desconhecido.` | `enqueue_action`, `attach_reaction` |
 | `restore_refused` | `A ação não voltou: <motivo>.` ou `A reação não voltou: <motivo>.` | `remove_status_effect` com `restoreCancelledActions`, uma por ação ou reação recusada, só ao mestre |
 | `game_error` | `Não foi possível fazer essa mudança de status.` | qualquer outra falha |
 

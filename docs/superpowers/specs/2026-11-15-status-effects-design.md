@@ -910,6 +910,90 @@ automatic roll is costly in it — hence few rolls per round).
 - Player texts say only what the game does today: the HP statuses show the number per round and
   leave when the master removes them; the automatic HP loss is in the footer.
 
+### 16.9 Owner — 2026-12-06 (contract gaps)
+
+- **Refusal by a status the player cannot see.** When every status blocking the action is invisible
+  to him, the sentence is `Você não pode <what> devido a um status desconhecido.` (for example,
+  `Você não pode atacar devido a um status desconhecido.`). With at least one visible status, today's
+  sentence stays (`<nick> não pode <what> porque está <state>.`), naming only the visible ones.
+- **`status_effect_exists` in a batch says which characters already have the effect**, as a response
+  field.
+- **New visibility mode `"owner"`:** the master and the owner of each character that receives the
+  effect (on an NPC, only the master). Valid for every kind, including the public-by-default ones.
+- **`points` is optional** for `paralyzed`, `stupefied` and `stunned`. Without it the value is
+  "undefined": the status does not recover by itself and keeps blocking until the master defines
+  the points or removes the status. An edit can define it later.
+- **An `action_cancelled` caused by a status carries the cause** (the kind), only for a recipient who
+  sees that status.
+- **Participants (REST).** A player receives every PLAYER character (name, avatar and owner, no
+  status) and no NPC; the master receives all. Valid during and after the match.
+- **NPC card (WS).** Name, avatar and owner, NPCs only. Sent the first time the player sees the NPC,
+  on reconnection, and before any message that names it (open turn, open reaction, result). Never to
+  a player who does not perceive a Hidden NPC (it stays "Desconhecido", item 20). The card does not
+  put the NPC on the player's list (the front's list stays: his own plus those seen in bars).
+- **History.** `GET /history` carries name and avatar of the characters of the events that reader
+  can already see.
+- **Self-control is allowed** (Shalnark's pin on himself): `controlled` with `controllerId` equal to
+  the target is valid. Someone already controlled cannot be controlled by another: for the master the
+  `status_effect_exists` refusal stays (one `controlled` per character). Future, not this PR: a
+  PLAYER trying to control someone already controlled must not get an error-looking answer; who acts
+  for a controlled character (the player or the master, the master editing) comes with the control
+  mechanics.
+- **The master's turn note no longer leaks targets the player does not see** [owner, 2026-12-07]: "players must not see
+  a hidden target of an action the master sets". `master_action_enqueued.targetIds` used to be
+  broadcast to the whole table and carried a Hidden NPC's id, though no card followed. Closed in this
+  PR: the turn note is projected per player on the direct lane. The master gets the whole echo; each
+  player gets it with `targetIds` minus every character he does not see (Hidden or out of sight;
+  the same rule as `bars_updated` and the status list; the owner always sees his own; `[]` if all
+  are cut; never `null`). Fog cuts too [owner, 2026-12-07].
+- **Pending, future PR: a target in fog in someone else's turn** [owner, 2026-12-07]. A character
+  who acts in fog shows up in his own turn, and that is right: who does not act has no turn, and
+  nobody sees him. But a character who is only a **target** still shows up: if A attacks an NPC in
+  fog for C, `turn_opened` gives C its id in `targetId` and, since the NPC is not Hidden, the card
+  with name and avatar. Decided: cut it too, by the same rule as the turn note
+  (`seesCharacterLocked`), in `turn_opened`, the reaction and the reconnection. Out of this PR
+  because their cut lives in `service/projection.go` (`Viewer`), which only knows the Hidden list.
+
+### 16.10 From the implementer — contract gaps (the owner was informed)
+
+- **L3:** the field is a list, `error.characterIds`, with every character of the batch that already
+  has the `(kind, variant)`; omitted on every other error. The message text is unchanged. Any other
+  refusal (invalid controller, unknown character…) still wins and stops at the first one.
+- **L5:** stored as a flag (`Audience.Owner`), not resolved into a player list at apply time, so the
+  master's edit screen reads `mode: "owner"` back. `playerIds` with it is `invalid_payload` (existing
+  rule). `public` is `false`. History resolves it like the default rule: PC → `[owner]`, NPC → `[]`.
+- **L7:** internally `Params.Points == 0` means "undefined" (an explicit value is still ≥ 1; `0` or
+  negative sent explicitly is refused with `Os pontos do efeito precisam ser 1 ou mais.`). On the
+  wire `points` is omitted when undefined. Because `edit_status_effect.params` replaces the whole
+  set, an edit that omits `points` now leaves it undefined instead of being refused.
+- **L8:** field `blockedBy: string[]` on `action_cancelled` (kinds, wire values), filtered per
+  recipient with `statuseffect.Listed` (master: all). Omitted when the recipient sees none, and on a
+  `cancel_action`. A stacked move cancelled together with its base carries the base's kinds. Same
+  field on the death path (`dead`).
+- **NPC card:** new message `npc_cards` `{ cards: [{ characterId, nickName, avatarUrl?, masterUuid
+  }] }`. Only players receive it; the master never does. The ledger lives on each player's
+  connection (a reconnection starts empty) and is set in the handler before `Register`. It is
+  checked in `Client.SendMessage` on the marshaled bytes: any NPC id present, not yet sent on this
+  connection and not Hidden for the player gets its card enqueued right before the message, under
+  the ledger's own mutex (never `r.mu`; order `r.mu` → ledger mutex). This covers every message sent
+  through `SendMessage` and the broadcast lane, with the order guaranteed (same channel). The
+  direct `c.send <-` sites (kick, lobby_closed, player_joined/left, clock pause, match_ended) skip
+  the ledger; none carries a character id. A card is marked sent only when it was actually queued. An NPC whose
+  sheet is missing gets no card (it is logged). The room refreshes each ledger's card catalog and
+  hidden set under `r.mu`.
+- **A live `add_npc` arriving Hidden never has its card leaked:** its effects are applied in the same
+  write section as its entry.
+- **History:** `characters` is an object `id → { nickName, avatarUrl? }`, always present (`{}` when
+  empty), containing every match participant whose id appears anywhere in the already-projected
+  `scenes` of this reader (computed on the marshaled tree, like the WS ledger).
+- **Controller of a `controlled`** (owner decision, 2026-12-06): a player who does not perceive the
+  controller (a Hidden character for him) gets the `controlled` effect WITHOUT `params.controllerId`
+  on the WS (`status_effects_updated`, `match_full_state.statusEffects`), and no card. The front then
+  says only "Você está sendo controlado."; with the id (and the name from a card or the participant
+  list), "Você está sendo controlado por Fulano." (front copy, not the server's).
+- **Known pending item:** the REST history still carries the id and, through `characters`, the name
+  of a hidden controller (`TODO(status-history)` in the history projection).
+
 ## 17. What comes next and shapes the model
 
 Whoever implements any phase needs to know this up front, because it decides the shape of the data.

@@ -6,7 +6,7 @@
 
 ### Visibilidade
 
-Mesma regra de acesso de `GET /matches/{uuid}/participants`:
+Mesma regra de acesso de `GET /matches/{uuid}/participants` (quem pode abrir; o conteúdo da lista de participantes para o jogador, sem NPC, é outro assunto):
 
 - **Mestre da partida:** sempre vê.
 - **Partida pública:** qualquer usuário autenticado vê.
@@ -365,6 +365,24 @@ Notas sobre `resolution.targets[]`:
   mestre conectado e olhando naquele instante; o histórico existe porque isso não se pode
   pressupor. Ver `internal/gateway/pg/round/resolution_record.go`, que persiste as faltas
   pela mesma razão.
+
+### Nome e avatar dos personagens — `characters`
+
+Objeto de topo, **sempre presente** (`{}` quando o histórico está vazio), `id → cartão`:
+
+```json
+"characters": {
+  "11111111-...": { "nickName": "Gon", "avatarUrl": "https://..." },
+  "22222222-...": { "nickName": "Guarda" }
+}
+```
+
+`avatarUrl` é omitido quando o personagem não tem avatar. As chaves são os ids de personagem
+que a árvore **deste leitor** (já projetada) contém em qualquer lugar de `scenes`; um
+personagem que só aparece em algo cortado para ele (ex.: alvo Escondido) não entra. O mestre
+recebe todo id presente na sua árvore. Pendência conhecida: o `controllerId` de um efeito
+`controlled` cujo controlador é um personagem Escondido para o leitor ainda vaza no histórico (e, agora, o nome via
+`characters`).
 
 ### O que não é turno — `rounds[].events` e `turns[].masterActions`
 

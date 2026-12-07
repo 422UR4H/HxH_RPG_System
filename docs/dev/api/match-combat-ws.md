@@ -135,9 +135,10 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`round_closed`](#round_closed) | mesa inteira |
 | [`round_mode_changed`](#round_mode_changed) | mesa inteira |
 | [`scene_changed`](#scene_changed) | mesa inteira |
-| [`master_action_enqueued`](#master_action_enqueued) | mesa inteira; **só o mestre** nas ações de peça |
+| [`master_action_enqueued`](#master_action_enqueued) | o mestre (eco inteiro) e cada jogador (sem os alvos que ele não vê: Escondido ou fora da visão); **só o mestre** nas ações de peça |
 | [`master_action_recorded`](#master_action_recorded) | o mestre + quem pode ler o registro no histórico |
 | [`npc_added`](#npc_added) | **só o mestre** |
+| [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
 | [`match_full_state`](#match_full_state) | quem conecta/reconecta, enquanto há sessão viva |
@@ -1103,7 +1104,9 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    (última defesa, spec §4.3) — em ambos os casos o resto do lote em `targetIds` continua
    sendo processado.
 3. **Nenhum dos anteriores** → enfileira a ação do mestre no turno aberto e responde
-   [`master_action_enqueued`](#master_action_enqueued) para a mesa.
+   [`master_action_enqueued`](#master_action_enqueued): o mestre recebe o eco inteiro; cada jogador
+   recebe o eco sem os alvos que não vê, Escondidos para ele ou fora da visão — a mesma regra de
+   `bars_updated` e da lista de status (`targetIds` pode vir `[]`).
 
 **Toda master action aceita é gravada e aparece no histórico como cada jogador a viu** (spec
 §4.8; ver [`match-history.md`](match-history.md)). **Quando** ela vira registro depende do
@@ -1175,6 +1178,11 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 `sendToMaster` (pista direta) e o `syncSight` que manda `bars_updated` e `status_effects_updated`
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
 Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
+
+**Falha ao ler os status do NPC (falha fechada):** se a leitura dos efeitos guardados na ficha
+falha, o NPC **não** entra: o mestre (só ele) recebe `error` `game_error` com "Não foi possível
+carregar os status do NPC. Tente de novo.", nenhum `npc_added` sai, e reenviar o `add_npc` tenta
+de novo. Assim um NPC guardado como Escondido nunca entra visível.
 
 **Sem sessão viva (partida ainda no lobby):** só a escrita no banco acontece. `npc_added`
 ainda sai, só para o mestre, mas não há barras para publicar — nenhum `bars_updated` é emitido. O
@@ -1351,7 +1359,8 @@ decide o que abre a seguir.
 quando `apply_status_effect`/`edit_status_effect` faz o personagem não poder mais declarar uma ação que já
 estava na fila, ela sai e o servidor manda este mesmo `action_cancelled` **ao mestre e ao dono da
 ação** (ação de NPC: só ao mestre), seguido de `bars_updated`. Fica registrada como cancelada
-**pelo mestre**.
+**pelo mestre**. Esse caso leva `blockedBy` (os status que derrubaram a ação, filtrados por quem
+vê; ausente no `cancel_action`) — ver o link acima.
 
 **Disparado por:** `cancel_action` aceito — **um por ação** cancelada: a pedida e cada
 [movimento empilhado](#movimentos-empilhados) que caiu com ela, em ordem de cadeia, todos antes do
@@ -2339,8 +2348,11 @@ próxima gravação que der certo — o histórico se atrasa, mas não perde a c
 
 ### `master_action_enqueued`
 
-**Direção:** servidor → cliente. **Destino:** **mesa inteira** (broadcast) no caminho 3;
-**só o mestre** nas ações de peça (caminho 0) — o eco carrega a posição, e para peça oculta
+**Direção:** servidor → cliente. **Destino:** no caminho 3, o mestre recebe o eco inteiro e cada
+jogador recebe o eco sem os alvos que não vê, Escondidos para ele ou fora da visão (a mesma regra
+de `bars_updated` e da lista de status; o dono do personagem sempre o vê; `targetIds` pode vir `[]`, nunca
+`null`). Não é broadcast: sai pela via direta, um payload por destinatário
+(decisão do dono, 2026-12-07). **Só o mestre** nas ações de peça (caminho 0) — o eco carrega a posição, e para peça oculta
 isso vazaria para a mesa.
 
 **Gravado antes de emitido — fora de turno.** Sem turno aberto, a master action já está em
@@ -2348,7 +2360,7 @@ isso vazaria para a mesa.
 a traz. **Com turno aberto, não:** ela é gravada no fechamento do turno, na mesma transação
 dele, e só aparece no histórico depois do `turn_closed`.
 
-No caminho 3 é o **eco literal** do `MasterActionPayload` recebido:
+No caminho 3 é o eco do `MasterActionPayload` recebido (para o mestre, literal):
 
 ```json
 {
@@ -2432,6 +2444,54 @@ publicar. `npc_added` ainda sai, como confirmação de que o roster no banco mud
 entra em combate quando a sala nascer (ver [`add_npc`](#add_npc)).
 
 **Disparado por:** [`add_npc`](#add_npc) aceito — com sessão viva ou não.
+
+### `npc_cards`
+
+**Direção:** servidor → cliente. **Destino:** **só jogador**, por conexão. O mestre **nunca** o
+recebe (ele tem as fichas por REST e o `npc_added`).
+
+```json
+{
+  "type": "npc_cards",
+  "payload": {
+    "cards": [
+      {
+        "characterId": "44444444-4444-4444-8444-444444444444",
+        "nickName": "Uvogin",
+        "avatarUrl": "https://…/avatar.png",
+        "masterUuid": "11111111-1111-4111-8111-111111111111"
+      }
+    ]
+  }
+}
+```
+
+O card de um NPC: nome (`nickName` do perfil da ficha), avatar (`avatarUrl`, **omitido** quando a
+ficha não tem) e dono (`masterUuid`, o mestre da partida). Só NPCs — personagens de jogador vêm
+da lista de participantes por REST. `cards` vem ordenado por `characterId` e tem ao menos um.
+
+**Quando chega:** **logo antes da primeira mensagem desta conexão que cita o NPC** — qualquer
+uma: peça (`piece_moved`, `map_full_state`), barras (`bars_updated`), status
+(`status_effects_updated`), turno (`turn_opened`), reação (`reaction_opened`), resultado
+(`resolution_updated`), estado completo (`match_full_state`), anotação de turno. A ordem é
+garantida: o card entra na fila da conexão imediatamente antes da mensagem que o pede, e
+mensagem nenhuma se mete entre os dois. Vários NPCs citados pela mesma mensagem vêm num
+`npc_cards` só. Cada NPC vai **uma vez por conexão**: a segunda mensagem que o cita não traz
+card de novo.
+
+**Nunca para quem não percebe um Escondido.** Um NPC Escondido para o jogador (ver
+[`match-status-effects.md`](match-status-effects.md) §7) não ganha card — nem quando uma
+mensagem reduzida (`actorHidden`) fala do turno dele: ele continua "Desconhecido". Quando o
+Escondido sai (ou a lista passa a incluí-lo), o card chega antes da próxima mensagem que o cita.
+
+**Não põe o NPC na lista.** O card só dá nome e rosto a um id; a lista de personagens do
+jogador continua sendo os dele mais os que ele vê nas barras. Guardar o card e usá-lo quando o
+id aparecer.
+
+**Reconexão recomeça:** o registro é por conexão. Uma conexão nova recebe os cards de novo, antes
+da primeira mensagem que cita cada NPC (em geral o `map_full_state` ou o `match_full_state`).
+
+**Disparado por:** nenhum comando — sai sozinho, antes da mensagem que precisa dele.
 
 ### `match_full_state`
 
@@ -2766,6 +2826,11 @@ no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Ver §10.
 }
 ```
 
+`characterIds` (`string[]` de uuid) é **opcional** e só vem com `code: "status_effect_exists"`:
+todos os personagens do lote que já têm o efeito, na ordem do lote
+([`match-status-effects.md` §5](match-status-effects.md#5-cliente--servidor)). Em qualquer outro
+`code` a chave não existe.
+
 Catálogo completo em §7.
 
 ### `connection_replaced`
@@ -2964,7 +3029,7 @@ vale para o REST.
 | `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-cliente--servidor). | `piece_moved`, `piece_removed`. |
 | `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
-| `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"<nick> não pode <o que> por causa de um efeito."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
+| `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
 | `status_effect_invalid` · `status_effect_exists` · `status_effect_not_found` · `unknown_character` · `restore_refused` | Comandos de efeitos de status (`restore_refused`: uma ação ou reação que o desfazer não pôde devolver, só ao mestre) — gatilhos em [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature). | `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `invalid_action` | Payload bem formado, conteúdo inválido: perícia/arma/categoria de Nen desconhecida, reação sem componente obrigatório, `actorId` ausente, `reactToId`/`reactionKind` desemparelhados, **categoria de cena** fora de `"battle"`/`"roleplay"`; na master action de peça, `targetIds` sem exatamente um id, `move` e `remove` juntos, `remove` de personagem sem peça (`"character has no piece"`), ou **pôr** quando um segundo socket do mestre já criou a peça entre a leitura de posse e a gravação (`"character already has a piece"`). | `enqueue_action`, `attach_reaction`, `edit_action`, `change_scene`, `enqueue_master_action` (peça). |
 | `not_participant` | Pôr no tabuleiro o personagem de um **jogador** que não participa da partida — só o NPC do mestre é inscrito ao ser posto (spec §4.3). | `enqueue_master_action` (`move` de personagem sem peça). |

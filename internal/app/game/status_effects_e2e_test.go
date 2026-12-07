@@ -355,6 +355,8 @@ func TestStatusEffects_MultiTargetAllOrNothing(t *testing.T) {
 	})
 	if ep := awaitErrorWithCode(t, mc, "status_effect_exists", 2*time.Second); ep.Message == "" {
 		t.Fatal("status_effect_exists with no message")
+	} else if len(ep.CharacterIDs) != 1 || ep.CharacterIDs[0] != f.victimID {
+		t.Fatalf("characterIds = %v, want [victim]", ep.CharacterIDs)
 	}
 	chatBarrier(t, master, mc, pc, bc)
 	assertStatusCount(t, "master", mc, 1)
@@ -824,7 +826,7 @@ func TestStatusEffects_LiveNPCArrivesWithItsEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("a failed read leaves the NPC playing without statuses", func(t *testing.T) {
+	t.Run("a failed read refuses the add_npc to the master only", func(t *testing.T) {
 		store := &fakeStatusEffectStore{listErr: errors.New("connection reset")}
 		uc := &recordingAddLiveNPC{sheet: newCombatSheet(t)}
 		f := newCombatFixture(t, withAddLiveNPC(uc), withStatusEffectStore(store))
@@ -835,15 +837,20 @@ func TestStatusEffects_LiveNPCArrivesWithItsEffects(t *testing.T) {
 		pc := collectFrom(player)
 
 		sendAddNPC(t, master, npcID)
-		if !mc.await(game.MsgTypeNPCAdded, 2*time.Second) {
-			t.Fatal("npc_added never arrived")
+		if !mc.await(game.MsgTypeError, 2*time.Second) {
+			t.Fatal("the master never got an error")
 		}
 		chatBarrier(t, master, mc, pc)
-		assertStatusCount(t, "master", mc, 0)
-		if codes := errorCodes(t, mc); len(codes) != 0 {
-			t.Fatalf("master got errors %v, want none — the NPC is in", codes)
+		if n := mc.count(game.MsgTypeNPCAdded); n != 0 {
+			t.Fatalf("master got %d npc_added, want none — the NPC must not join", n)
 		}
-		applyProneAndWait(t, master, mc, npcID)
+		if codes := errorCodes(t, mc); len(codes) != 1 || codes[0] != "game_error" {
+			t.Fatalf("master error codes = %v, want [game_error]", codes)
+		}
+		if n := pc.count(game.MsgTypeError); n != 0 {
+			t.Fatalf("player got %d errors, want none", n)
+		}
+		assertNoCards(t, "player", pc)
 	})
 }
 
@@ -897,5 +904,148 @@ func TestStatusEffects_AFailedOutOfTurnWriteRidesTheMatchEnd(t *testing.T) {
 	assertOps(t, "match end", ws[0].StatusEffects, op(f.victimID, "prone"))
 	if writes, _ := store.snapshot(); len(writes) != 0 {
 		t.Fatalf("store got %d write(s), want none — the pending write rides the match end", len(writes))
+	}
+}
+
+func TestStatusEffectEditWithoutPointsLeavesUndefined(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "stunned"})
+	awaitStatusCount(t, "master", mc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	first := lastStatusUpdate(t, mc).StatusEffects[0]
+	if first.Params.Points != nil {
+		t.Fatalf("applied without points: points = %d, want absent", *first.Params.Points)
+	}
+
+	// params {} sobre um efeito sem pontos é aceito (nada muda, logo nada é difundido).
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{}})
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{"points": 2}})
+	awaitStatusCount(t, "master", mc, 2)
+	if p := lastStatusUpdate(t, mc).StatusEffects[0].Params.Points; p == nil || *p != 2 {
+		t.Fatalf("edit with points 2: points = %v, want 2", p)
+	}
+
+	// Um edit que omite points volta a deixá-los não definidos.
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": first.ID, "params": map[string]any{}})
+	awaitStatusCount(t, "master", mc, 3)
+	if p := lastStatusUpdate(t, mc).StatusEffects[0].Params.Points; p != nil {
+		t.Fatalf("edit with empty params: points = %d, want absent", *p)
+	}
+	if got := mc.count(game.MsgTypeError); got != 0 {
+		t.Fatalf("master got %d error messages, want 0", got)
+	}
+}
+
+func TestApplyStatusEffectOwnerVisibility(t *testing.T) {
+	f := newStatusFixture(t)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String(), f.bystanderID.String(), f.npcID.String()},
+		"kind":         "prone",
+		"visibility":   map[string]any{"mode": "owner"},
+	})
+	awaitStatusCount(t, "master", mc, 3)
+	awaitStatusCount(t, "owner of the victim", pc, 1)
+	awaitStatusCount(t, "owner of the bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "owner of the victim", pc, 1)
+	assertStatusCount(t, "owner of the bystander", bc, 1)
+
+	if u := lastStatusUpdate(t, pc); u.CharacterID != f.victimID {
+		t.Fatalf("player received the list of %s, want the victim's", u.CharacterID)
+	}
+	if u := lastStatusUpdate(t, bc); u.CharacterID != f.bystanderID {
+		t.Fatalf("bystander received the list of %s, want their own", u.CharacterID)
+	}
+	assertKinds(t, "victim owner", lastStatusUpdate(t, pc).StatusEffects, "prone")
+	assertKinds(t, "bystander owner", lastStatusUpdate(t, bc).StatusEffects, "prone")
+
+	seen := map[uuid.UUID]game.StatusEffectsUpdatedPayload{}
+	for _, u := range statusUpdates(t, mc) {
+		seen[u.CharacterID] = u
+	}
+	for _, id := range []uuid.UUID{f.victimID, f.bystanderID, f.npcID} {
+		u, ok := seen[id]
+		if !ok || len(u.StatusEffects) != 1 {
+			t.Fatalf("master: no list with the effect for %s", id)
+		}
+		ef := u.StatusEffects[0]
+		if ef.Visibility == nil || ef.Visibility.Mode != "owner" || len(ef.Visibility.PlayerIDs) != 0 {
+			t.Fatalf("master: visibility = %+v, want mode owner", ef.Visibility)
+		}
+		if ef.Public == nil || *ef.Public {
+			t.Fatalf("master: public = %v, want false", ef.Public)
+		}
+	}
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String()},
+		"kind":         "airborne",
+		"visibility":   map[string]any{"mode": "owner", "playerIds": []string{f.playerUUID.String()}},
+	})
+	awaitErrorWithCode(t, mc, "invalid_payload", 2*time.Second)
+}
+
+// status_effect_exists names, in batch order, every character that already has the effect;
+// any other error carries no characterIds key at all.
+func TestStatusEffects_ExistsNamesCharactersOnTheWire(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String(), f.victimID.String()},
+		"kind":         "paralyzed", "params": map[string]any{"points": 2},
+	})
+	awaitStatusCount(t, "master", mc, 2)
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String(), f.npcID.String(), f.victimID.String()},
+		"kind":         "paralyzed", "params": map[string]any{"points": 2},
+	})
+	awaitErrorWithCode(t, mc, "status_effect_exists", 2*time.Second)
+	var raw map[string]any
+	for _, m := range mc.snapshotMessages() {
+		if m.Type != game.MsgTypeError {
+			continue
+		}
+		if err := json.Unmarshal(m.Payload, &raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw["code"] != "status_effect_exists" || raw["message"] != "O personagem já está paralisado." {
+		t.Fatalf("payload = %v", raw)
+	}
+	ids, _ := raw["characterIds"].([]any)
+	if len(ids) != 2 || ids[0] != f.attackerID.String() || ids[1] != f.victimID.String() {
+		t.Fatalf("characterIds = %v, want [attacker victim]", ids)
+	}
+
+	// Outro erro: sem a chave.
+	sendApplyStatus(t, master, map[string]any{"characterIds": []string{uuid.NewString()}, "kind": "prone"})
+	awaitErrorWithCode(t, mc, "unknown_character", 2*time.Second)
+	chatBarrier(t, master, mc, pc, bc)
+	for _, m := range mc.snapshotMessages() {
+		if m.Type != game.MsgTypeError {
+			continue
+		}
+		var q map[string]any
+		_ = json.Unmarshal(m.Payload, &q)
+		if _, has := q["characterIds"]; has && q["code"] != "status_effect_exists" {
+			t.Errorf("error %v must not carry characterIds", q["code"])
+		}
 	}
 }

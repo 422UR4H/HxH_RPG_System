@@ -45,10 +45,11 @@ func TestErrorsReadAsSingleSentences(t *testing.T) {
 		is   error
 		want string
 	}{
-		{"missing points", func() error {
-			_, err := statuseffect.Normalize(statuseffect.KindParalyzed, "", "", statuseffect.ParamsInput{})
+		{"invalid points", func() error {
+			zero := 0
+			_, err := statuseffect.Normalize(statuseffect.KindParalyzed, "", "", statuseffect.ParamsInput{Points: &zero})
 			return err
-		}(), statuseffect.ErrInvalidParams, "Informe os pontos do efeito."},
+		}(), statuseffect.ErrInvalidParams, "Os pontos do efeito precisam ser 1 ou mais."},
 		{"foreign field", func() error {
 			_, err := statuseffect.Normalize(statuseffect.KindProne, "", "", statuseffect.ParamsInput{Points: &two})
 			return err

@@ -29,6 +29,15 @@ import (
 // actionwire.From; otherwise the handler serializes this straight to the wire.
 type GetMatchHistoryResult struct {
 	Scenes []HistoryScene
+	// Characters é o cartão (nome e avatar) de TODO participante da partida. Não é projetado
+	// por leitor: o handler deriva dele só os que a árvore já projetada nomeia.
+	Characters map[uuid.UUID]HistoryCharacter
+}
+
+// HistoryCharacter é o cartão de um participante no histórico.
+type HistoryCharacter struct {
+	NickName  string
+	AvatarURL *string
 }
 
 type IGetMatchHistory interface {
@@ -160,7 +169,9 @@ func (uc *GetMatchHistoryUC) Get(
 		return nil, err
 	}
 	owns := make(map[uuid.UUID]bool, len(participants))
+	characters := make(map[uuid.UUID]HistoryCharacter, len(participants))
 	for _, p := range participants {
+		characters[p.Sheet.UUID] = HistoryCharacter{NickName: p.Sheet.NickName, AvatarURL: p.Sheet.AvatarURL}
 		if p.Sheet.PlayerUUID != nil && *p.Sheet.PlayerUUID == userUUID {
 			owns[p.Sheet.UUID] = true
 		}
@@ -208,7 +219,7 @@ func (uc *GetMatchHistoryUC) Get(
 	if err := uc.stitch(ctx, matchUUID, projected, viewer, userUUID, cut, sd); err != nil {
 		return nil, err
 	}
-	return &GetMatchHistoryResult{Scenes: projected}, nil
+	return &GetMatchHistoryResult{Scenes: projected, Characters: characters}, nil
 }
 
 // concealment é o que a projeção da árvore decidiu esconder deste leitor e o stitch precisa
@@ -742,6 +753,7 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 		out.Public, out.Revealed = &public, &revealed
 	} else {
 		out.Effect.Audience = nil
+		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
 	}
 	return out
 }

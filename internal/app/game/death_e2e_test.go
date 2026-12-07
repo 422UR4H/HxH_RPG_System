@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -190,6 +191,55 @@ func TestDeath(t *testing.T) {
 		}
 		if mc.count(game.MsgTypeActionCancelled) != 1 {
 			t.Fatalf("master: got %d action_cancelled, want 1", mc.count(game.MsgTypeActionCancelled))
+		}
+		if kinds, ok := blockedByOf(t, mc, cancelled[0].UUID); !ok || !reflect.DeepEqual(kinds, []string{"dead"}) {
+			t.Fatalf("master action_cancelled blockedBy = %v (present %v), want [dead]", kinds, ok)
+		}
+	})
+
+	t.Run("a dead PC's queued action reaches its owner with blockedBy dead", func(t *testing.T) {
+		f := newStatusFixture(t)
+		f.seedStatusBoard(t, statusNPCInSight)
+		sheet, err := f.session.GetCharSheet(f.victimID)
+		if err != nil {
+			t.Fatalf("GetCharSheet(victim): %v", err)
+		}
+		bar := sheet.GetAllStatusBar()[enum.Health]
+		if err := bar.SetCurrent(bar.GetMin()); err != nil {
+			t.Fatalf("SetCurrent: %v", err)
+		}
+		master, player, blind, mc, pc, bc := f.connectTable(t)
+		defer master.Close() //nolint:errcheck
+		defer player.Close() //nolint:errcheck
+		defer blind.Close()  //nolint:errcheck
+
+		// O NPC ataca o PC; o PC tem uma ação na fila que a morte tira.
+		f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+		if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+			t.Fatal("the NPC's attack was never queued")
+		}
+		sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+		if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+			t.Fatal("no turn opened")
+		}
+		f.enqueueAttackAt(t, player, f.victimID, f.npcID)
+		if !pc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+			t.Fatalf("the PC's attack was never queued; errors: %v", errorCodes(t, pc))
+		}
+		id := actionIDsInOrder(t, pc)[0]
+
+		closeTurnAndWait(t, master, mc)
+		awaitDead(t, "master", mc, f.victimID)
+		awaitCancelled(t, "master", mc, id)
+		awaitCancelled(t, "owner", pc, id)
+		chatBarrier(t, master, mc, pc, bc)
+		for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+			if kinds, ok := blockedByOf(t, c, id); !ok || !reflect.DeepEqual(kinds, []string{"dead"}) {
+				t.Errorf("%s blockedBy = %v (present %v), want [dead]", who, kinds, ok)
+			}
+		}
+		if n := bc.count(game.MsgTypeActionCancelled); n != 0 {
+			t.Errorf("the bystander got %d action_cancelled", n)
 		}
 	})
 
