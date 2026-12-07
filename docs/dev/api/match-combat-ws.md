@@ -135,7 +135,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`round_closed`](#round_closed) | mesa inteira |
 | [`round_mode_changed`](#round_mode_changed) | mesa inteira |
 | [`scene_changed`](#scene_changed) | mesa inteira |
-| [`master_action_enqueued`](#master_action_enqueued) | mesa inteira; **só o mestre** nas ações de peça |
+| [`master_action_enqueued`](#master_action_enqueued) | o mestre (eco inteiro) e cada jogador (sem os alvos Escondidos para ele); **só o mestre** nas ações de peça |
 | [`master_action_recorded`](#master_action_recorded) | o mestre + quem pode ler o registro no histórico |
 | [`npc_added`](#npc_added) | **só o mestre** |
 | [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
@@ -1104,7 +1104,8 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    (última defesa, spec §4.3) — em ambos os casos o resto do lote em `targetIds` continua
    sendo processado.
 3. **Nenhum dos anteriores** → enfileira a ação do mestre no turno aberto e responde
-   [`master_action_enqueued`](#master_action_enqueued) para a mesa.
+   [`master_action_enqueued`](#master_action_enqueued): o mestre recebe o eco inteiro; cada jogador
+   recebe o eco sem os alvos que estão Escondidos para ele (`targetIds` pode vir `[]`).
 
 **Toda master action aceita é gravada e aparece no histórico como cada jogador a viu** (spec
 §4.8; ver [`match-history.md`](match-history.md)). **Quando** ela vira registro depende do
@@ -2346,8 +2347,10 @@ próxima gravação que der certo — o histórico se atrasa, mas não perde a c
 
 ### `master_action_enqueued`
 
-**Direção:** servidor → cliente. **Destino:** **mesa inteira** (broadcast) no caminho 3;
-**só o mestre** nas ações de peça (caminho 0) — o eco carrega a posição, e para peça oculta
+**Direção:** servidor → cliente. **Destino:** no caminho 3, o mestre recebe o eco inteiro e cada
+jogador recebe o eco sem os alvos que estão Escondidos para ele (`targetIds` pode vir `[]`, nunca
+`null`; a névoa não corta nada). Não é broadcast: sai pela via direta, um payload por destinatário
+(decisão do dono, 2026-12-07). **Só o mestre** nas ações de peça (caminho 0) — o eco carrega a posição, e para peça oculta
 isso vazaria para a mesa.
 
 **Gravado antes de emitido — fora de turno.** Sem turno aberto, a master action já está em
@@ -2355,7 +2358,7 @@ isso vazaria para a mesa.
 a traz. **Com turno aberto, não:** ela é gravada no fechamento do turno, na mesma transação
 dele, e só aparece no histórico depois do `turn_closed`.
 
-No caminho 3 é o **eco literal** do `MasterActionPayload` recebido:
+No caminho 3 é o eco do `MasterActionPayload` recebido (para o mestre, literal):
 
 ```json
 {

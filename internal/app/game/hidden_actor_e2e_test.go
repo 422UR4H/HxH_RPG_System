@@ -575,3 +575,77 @@ func TestHiddenTarget_HitReachesAsAnonymousCount(t *testing.T) {
 		t.Fatalf("bystander: targets = %v, want the hidden NPC cut", got)
 	}
 }
+
+// Nota de turno: o mestre recebe o eco inteiro; o jogador, sem os alvos Escondidos para ele.
+func TestTurnNoteHidesEscondidoTargets(t *testing.T) {
+	h := newHiddenTable(t)
+	h.hide(t, h.f.npcID, nil)
+	h.openPCAttackOnNPC(t)
+
+	echoOf := func(who string, c *collector) json.RawMessage {
+		t.Helper()
+		msgs := c.snapshotMessages()
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Type == game.MsgTypeMasterActionEnqueued {
+				return msgs[i].Payload
+			}
+		}
+		t.Fatalf("%s: no master_action_enqueued", who)
+		return nil
+	}
+	send := func(targets ...uuid.UUID) {
+		t.Helper()
+		ids := make([]string, 0, len(targets))
+		for _, id := range targets {
+			ids = append(ids, id.String())
+		}
+		before := map[*collector]int{}
+		for _, c := range []*collector{h.mc, h.pc, h.bc} {
+			before[c] = c.count(game.MsgTypeMasterActionEnqueued)
+		}
+		sendWS(t, h.master, string(game.MsgTypeEnqueueMasterAction), map[string]any{
+			"targetIds": ids, "skills": []map[string]any{{"skillName": "Accuracy"}},
+		})
+		for who, c := range map[string]*collector{"master": h.mc, "player": h.pc, "bystander": h.bc} {
+			deadline := time.Now().Add(2 * time.Second)
+			for c.count(game.MsgTypeMasterActionEnqueued) <= before[c] {
+				if time.Now().After(deadline) {
+					t.Fatalf("the %s never got the turn note echo", who)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}
+	idsIn := func(raw json.RawMessage) []uuid.UUID {
+		t.Helper()
+		var p struct {
+			TargetIDs []uuid.UUID `json:"targetIds"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatalf("unmarshal echo: %v", err)
+		}
+		return p.TargetIDs
+	}
+
+	send(h.f.npcID, h.f.attackerID)
+	if got := idsIn(echoOf("master", h.mc)); !slices.Equal(got, []uuid.UUID{h.f.npcID, h.f.attackerID}) {
+		t.Fatalf("master echo targetIds = %v, want both", got)
+	}
+	for who, c := range map[string]*collector{"player": h.pc, "bystander": h.bc} {
+		raw := echoOf(who, c)
+		if got := idsIn(raw); !slices.Equal(got, []uuid.UUID{h.f.attackerID}) {
+			t.Fatalf("%s echo targetIds = %v, want only the PC", who, got)
+		}
+		if strings.Contains(string(raw), h.f.npcID.String()) {
+			t.Fatalf("%s: the hidden NPC id is on the wire: %s", who, raw)
+		}
+	}
+
+	send(h.f.npcID)
+	if !strings.Contains(string(echoOf("player", h.pc)), `"targetIds":[]`) {
+		t.Fatalf("player echo = %s, want targetIds []", echoOf("player", h.pc))
+	}
+	if got := idsIn(echoOf("master", h.mc)); !slices.Equal(got, []uuid.UUID{h.f.npcID}) {
+		t.Fatalf("master echo targetIds = %v, want the NPC", got)
+	}
+}

@@ -681,7 +681,7 @@ func TestMasterBoard_RevealIsRecordedFullForEveryone(t *testing.T) {
 
 // O caminho genérico (só alvos e perícias, pendurado no turno aberto) grava turnNote, sem views,
 // junto com o fechamento do turno: não chega à mesa ao vivo como ação, fica só para o mestre. O
-// eco continua indo à mesa inteira.
+// eco vai à mesa pela via direta, sem os alvos Escondidos para cada jogador.
 func TestMasterBoard_GenericMasterActionIsATurnNote(t *testing.T) {
 	f := newCombatFixture(t)
 	master, player := f.connect(t)

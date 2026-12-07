@@ -939,6 +939,12 @@ automatic roll is costly in it — hence few rolls per round).
   PLAYER trying to control someone already controlled must not get an error-looking answer; who acts
   for a controlled character (the player or the master, the master editing) comes with the control
   mechanics.
+- **The master's turn note no longer leaks Hidden targets** [owner, 2026-12-07]: "players must not see
+  a hidden target of an action the master sets". `master_action_enqueued.targetIds` used to be
+  broadcast to the whole table and carried a Hidden NPC's id, though no card followed. Closed in this
+  PR: the turn note is projected per player on the direct lane. The master gets the whole echo; each
+  player gets it with `targetIds` minus every character that is Hidden for him (`[]` if all are
+  cut; never `null`). Fog is not a reason to cut.
 
 ### 16.10 From the implementer — contract gaps (the owner was informed)
 
@@ -979,8 +985,6 @@ automatic roll is costly in it — hence few rolls per round).
   list), "Você está sendo controlado por Fulano." (front copy, not the server's).
 - **Known pending item:** the REST history still carries the id and, through `characters`, the name
   of a hidden controller (`TODO(status-history)` in the history projection).
-- **Known pre-existing leak, not fixed:** `master_action_enqueued.targetIds`, broadcast to the whole
-  table, carries a Hidden NPC's id, though no card follows.
 
 ## 17. What comes next and shapes the model
 

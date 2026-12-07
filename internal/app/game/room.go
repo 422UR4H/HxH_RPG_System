@@ -2047,9 +2047,30 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// nobody but the master saw it — no views (spec §4.8). There is always a turn open here
 		// (EnqueueMasterAction refuses otherwise), so it is written with that turn's close.
 		r.recordMasterAction(masteraction.KindTurnNote, payload, map[uuid.UUID]masteraction.View{})
-		out := NewServerMessage(MsgTypeMasterActionEnqueued, MasterActionEnqueuedPayload(payload))
-		data, _ := json.Marshal(out)
-		go func() { r.broadcast <- data }()
+		// Nota de turno: o mestre recebe o eco inteiro; cada jogador, sem os alvos Escondidos para ele (decisão do dono, 2026-12-07).
+		// Cada payload é montado sob r.mu (hiddenFromLocked); o envio, na via direta, fora dela.
+		type noteTo struct {
+			c   *Client
+			msg Message
+		}
+		r.mu.RLock()
+		notes := make([]noteTo, 0, len(r.clients))
+		for id, c := range r.clients {
+			echo := MasterActionEnqueuedPayload(payload)
+			if id != r.masterUUID {
+				echo.TargetIDs = make([]uuid.UUID, 0, len(payload.TargetIDs))
+				for _, tid := range payload.TargetIDs {
+					if !r.hiddenFromLocked(id, tid) {
+						echo.TargetIDs = append(echo.TargetIDs, tid)
+					}
+				}
+			}
+			notes = append(notes, noteTo{c: c, msg: NewServerMessage(MsgTypeMasterActionEnqueued, echo)})
+		}
+		r.mu.RUnlock()
+		for _, n := range notes {
+			n.c.SendMessage(n.msg)
+		}
 
 	case MsgTypeApplyStatusEffect:
 		r.handleApplyStatusEffect(client, incoming.Payload)

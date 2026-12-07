@@ -917,6 +917,12 @@ automática custa caro nela — por isso poucas rolagens por round).
   fora deste PR: um JOGADOR que tenta controlar quem já está controlado não pode receber uma
   resposta com cara de erro; quem age pelo personagem controlado (o jogador ou o mestre, o mestre
   editando) vem com a mecânica de controle.
+- **A nota de turno do mestre não vaza mais alvo Escondido** [dono, 2026-12-07]: "os jogadores não
+  devem ver um alvo escondido de uma ação que o mestre seta". `master_action_enqueued.targetIds`
+  era mandado à mesa toda e carregava o id de um NPC Escondido, embora nenhum card o acompanhasse.
+  Fechado neste PR: a nota de turno é projetada por jogador na via direta. O mestre recebe o eco
+  inteiro; cada jogador, com `targetIds` sem todo personagem Escondido para ele (`[]` se todos
+  saírem; nunca `null`). A névoa não é motivo de corte.
 
 ### 16.10 De quem implementou — lacunas de contrato (o dono foi informado)
 
@@ -958,8 +964,6 @@ automática custa caro nela — por isso poucas rolagens por round).
   controlado por Fulano." (texto do front, não do servidor).
 - **Pendência conhecida:** o histórico REST ainda traz o id e, por `characters`, o nome de um
   controlador oculto (`TODO(status-history)` na projeção do histórico).
-- **Vazamento antigo, não corrigido:** `master_action_enqueued.targetIds`, mandado à mesa toda,
-  carrega o id de um NPC Escondido, embora nenhum card o acompanhe.
 
 ## 17. O que vem depois e molda o modelo
 
