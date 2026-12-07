@@ -2047,8 +2047,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// nobody but the master saw it — no views (spec §4.8). There is always a turn open here
 		// (EnqueueMasterAction refuses otherwise), so it is written with that turn's close.
 		r.recordMasterAction(masteraction.KindTurnNote, payload, map[uuid.UUID]masteraction.View{})
-		// Nota de turno: o mestre recebe o eco inteiro; cada jogador, sem os alvos Escondidos para ele (decisão do dono, 2026-12-07).
-		// Cada payload é montado sob r.mu (hiddenFromLocked); o envio, na via direta, fora dela.
+		// Nota de turno: o mestre recebe o eco inteiro; cada jogador, sem os alvos que ele não vê (Escondido ou fora da visão; decisão do dono, 2026-12-07).
+		// Cada payload é montado sob r.mu (seesCharacterLocked); o envio, na via direta, fora dela.
 		type noteTo struct {
 			c   *Client
 			msg Message
@@ -2060,7 +2060,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if id != r.masterUUID {
 				echo.TargetIDs = make([]uuid.UUID, 0, len(payload.TargetIDs))
 				for _, tid := range payload.TargetIDs {
-					if !r.hiddenFromLocked(id, tid) {
+					if r.seesCharacterLocked(id, tid) {
 						echo.TargetIDs = append(echo.TargetIDs, tid)
 					}
 				}

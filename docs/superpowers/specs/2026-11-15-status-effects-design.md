@@ -939,12 +939,13 @@ automatic roll is costly in it — hence few rolls per round).
   PLAYER trying to control someone already controlled must not get an error-looking answer; who acts
   for a controlled character (the player or the master, the master editing) comes with the control
   mechanics.
-- **The master's turn note no longer leaks Hidden targets** [owner, 2026-12-07]: "players must not see
+- **The master's turn note no longer leaks targets the player does not see** [owner, 2026-12-07]: "players must not see
   a hidden target of an action the master sets". `master_action_enqueued.targetIds` used to be
   broadcast to the whole table and carried a Hidden NPC's id, though no card followed. Closed in this
   PR: the turn note is projected per player on the direct lane. The master gets the whole echo; each
-  player gets it with `targetIds` minus every character that is Hidden for him (`[]` if all are
-  cut; never `null`). Fog is not a reason to cut.
+  player gets it with `targetIds` minus every character he does not see (Hidden or out of sight;
+  the same rule as `bars_updated` and the status list; the owner always sees his own; `[]` if all
+  are cut; never `null`). Fog cuts too [owner, 2026-12-07].
 
 ### 16.10 From the implementer — contract gaps (the owner was informed)
 

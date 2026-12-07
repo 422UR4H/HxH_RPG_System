@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -338,5 +339,64 @@ func TestSight_LiveNPCArrivingHiddenStaysOffTheBars(t *testing.T) {
 				t.Fatalf("%s: a bars_updated listed the hidden NPC", who)
 			}
 		}
+	}
+}
+
+// Nota de turno com névoa: o jogador recebe só os alvos que VÊ (Escondido ou fora da visão
+// cortam); o dono sempre vê o seu; o mestre recebe o eco inteiro.
+func TestTurnNoteHidesTargetsOutOfSight(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCBehindWall, moveBoardWall)
+	master, player, blind, mc, _, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	f.enqueueAttackAt(t, player, f.attackerID, f.victimID)
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("the attack was never queued")
+	}
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !bc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("the bystander never got turn_opened")
+	}
+
+	sendWS(t, master, string(game.MsgTypeEnqueueMasterAction), map[string]any{
+		"targetIds": []string{f.npcID.String(), f.bystanderID.String()},
+		"skills":    []map[string]any{{"skillName": "Accuracy"}},
+	})
+	for who, c := range map[string]*collector{"master": mc, "bystander": bc} {
+		if !awaitCount(c, game.MsgTypeMasterActionEnqueued, 1, 2*time.Second) {
+			t.Fatalf("the %s never got the turn note echo", who)
+		}
+	}
+	echo := func(c *collector) (json.RawMessage, []uuid.UUID) {
+		t.Helper()
+		msgs := c.snapshotMessages()
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Type == game.MsgTypeMasterActionEnqueued {
+				var p struct {
+					TargetIDs []uuid.UUID `json:"targetIds"`
+				}
+				if err := json.Unmarshal(msgs[i].Payload, &p); err != nil {
+					t.Fatalf("unmarshal echo: %v", err)
+				}
+				return msgs[i].Payload, p.TargetIDs
+			}
+		}
+		t.Fatal("no master_action_enqueued")
+		return nil, nil
+	}
+
+	_, got := echo(mc)
+	if len(got) != 2 || got[0] != f.npcID || got[1] != f.bystanderID {
+		t.Fatalf("master echo targetIds = %v, want both", got)
+	}
+	raw, got := echo(bc)
+	if len(got) != 1 || got[0] != f.bystanderID {
+		t.Fatalf("bystander echo targetIds = %v, want only his own PC", got)
+	}
+	if strings.Contains(string(raw), f.npcID.String()) {
+		t.Fatalf("bystander: the out-of-sight NPC id is on the wire: %s", raw)
 	}
 }
