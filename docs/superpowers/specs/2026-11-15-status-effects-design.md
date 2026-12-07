@@ -946,6 +946,13 @@ automatic roll is costly in it — hence few rolls per round).
   player gets it with `targetIds` minus every character he does not see (Hidden or out of sight;
   the same rule as `bars_updated` and the status list; the owner always sees his own; `[]` if all
   are cut; never `null`). Fog cuts too [owner, 2026-12-07].
+- **Pending, future PR: a target in fog in someone else's turn** [owner, 2026-12-07]. A character
+  who acts in fog shows up in his own turn, and that is right: who does not act has no turn, and
+  nobody sees him. But a character who is only a **target** still shows up: if A attacks an NPC in
+  fog for C, `turn_opened` gives C its id in `targetId` and, since the NPC is not Hidden, the card
+  with name and avatar. Decided: cut it too, by the same rule as the turn note
+  (`seesCharacterLocked`), in `turn_opened`, the reaction and the reconnection. Out of this PR
+  because their cut lives in `service/projection.go` (`Viewer`), which only knows the Hidden list.
 
 ### 16.10 From the implementer — contract gaps (the owner was informed)
 

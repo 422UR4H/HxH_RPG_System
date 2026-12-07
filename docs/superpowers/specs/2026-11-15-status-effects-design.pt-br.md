@@ -924,6 +924,13 @@ automática custa caro nela — por isso poucas rolagens por round).
   inteiro; cada jogador, com `targetIds` sem todo personagem que ele não vê (Escondido ou fora da visão;
   a mesma regra de `bars_updated` e da lista de status; o dono sempre vê o seu; `[]` se todos
   saírem; nunca `null`). A névoa também corta [dono, 2026-12-07].
+- **Pendência, PR futuro: o alvo na névoa no turno de outro** [dono, 2026-12-07]. Quem age na
+  névoa aparece no próprio turno, e está certo: quem não age não tem turno, e ninguém o vê. Mas
+  quem só é **alvo** ainda aparece: se A ataca um NPC que está na névoa para C, o `turn_opened`
+  leva a C o id dele em `targetId` e, como o NPC não está Escondido, o card com nome e avatar.
+  Decidido: cortar também, pela mesma regra da nota de turno (`seesCharacterLocked`), no
+  `turn_opened`, na reação e na reconexão. Fica fora deste PR porque o recorte desses mora em
+  `service/projection.go` (`Viewer`), que só conhece a lista de Escondidos.
 
 ### 16.10 De quem implementou — lacunas de contrato (o dono foi informado)
 
