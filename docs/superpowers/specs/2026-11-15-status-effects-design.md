@@ -6,6 +6,8 @@
 > Full source of the decisions, with who decided each one: `2026-11-07-status-brainstorm-notas.md`
 > (same folder). In case of conflict, **this document wins**; the notes keep the history and the examples.
 > Markers: **[owner]** = decided by the owner; **[Claude]** = Claude's decision, delegated, to be reviewed.
+> **Changed by the tests spec** (`2026-12-06-skill-tests-design.md`, §14): the changed passages carry
+> the marker **[tests spec]** and point to its section, which wins in case of conflict.
 
 ## 1. Intent
 
@@ -154,7 +156,7 @@ has only the pieces that the statuses in this document use; do not create a piec
 | **Test penalty** [scope; disadvantage and/or number] | scope = Ability, skill, Tact face, action domain or movement speed |
 | **Test fails automatically** [scope] | the test is not even rolled |
 | **Does not move** | stays on the square (or only on the trajectory) |
-| **Loses HP** [N per round] | continuous damage; outside battle, counted by the story clock (1 round = 1 s) |
+| **Loses HP** [intensity] | continuous damage: every round the intensity goes into a bar, each 10 in the bar = 1 HP, the rest stays as reserve [tests spec, §10.1]; outside battle, counted by the story clock (1 round = 1 s) |
 | **Recovery** [skill; points] | the system rolls every round and subtracts; at zero, the status leaves |
 | **Trigger test** [trigger; skill; failure → status] | e.g. balance when hit |
 | **Conduct** [text; resistible or not] | reminds the master when the character acts |
@@ -249,6 +251,11 @@ Columns: what it does (the master's sentence) · how it enters · how it ends.
   in the mechanics; the narration has to reflect the choice — if it does not, the master penalizes,
   nullifies or adjusts the skill before the tests collide. **This holds for every action.** Whoever
   holds can let go; an ally can free.
+- **Restrained by a character or by a thing** [tests spec, §8 and §10.2]: by a character, the status
+  keeps **who holds**, and getting out is the grab contest (tie: stays Restrained); if the holder
+  becomes Stunned, falls, dies or moves away, the system warns the master with **"Release"** as the
+  default. By a thing, the master gives the **thing's DC** (typed or rolled, valid for every attempt),
+  with the display mode the master chooses; getting out is pass or fail.
 
 **Body part**
 
@@ -275,6 +282,10 @@ Columns: what it does (the master's sentence) · how it enters · how it ends.
 - **Three exits** [owner]: (1) while the cause lasts (darkness, smoke, blindfold) — no test;
   (2) until the body recovers (flash, blast, sand) — Recovery every round with the origin's skill;
   (3) until treated (pierced eye) — it is an injury.
+- **Exit 2 has recovery points** [tests spec, §10.3]: the shortfall on the entry test becomes points,
+  as with Stunned. The status gets **two numbers**: the size of the impairment and the points to
+  leave. On manual application the master picks the exit; on exit 2, the master types the points or
+  leaves them "not set" (no self-recovery until the master sets them). Also applies to Weakened.
 - **Strong flash = Vision nullified, not a stun**; it leaves by beating **Tenacity**. [owner]
 - **Vision nullified → disadvantage on attack, defense and dodge** (§16.4, item 35). Future: training/ability removes it
   (En). [owner]
@@ -304,17 +315,26 @@ Columns: what it does (the master's sentence) · how it enters · how it ends.
 
 | Status | The sentence | Enters | Ends |
 |---|---|---|---|
-| **Bleeding** | Loses N HP per round until helped. | HP below 0 (**Heal**, §7); damage or ability that bleeds | only with first aid |
-| **Burning** | Loses N HP per round until put out. | **Tenacity** against the source, once | someone puts it out (rolling on the ground, water, smothering) |
-| **Freezing** | Loses N HP per round while in the cold. | same | leaves the cold or warms up |
-| **Poisoned** | Loses N HP per round. | same | antidote, treatment or the poison's time |
+| **Bleeding** | Loses HP every round, by the intensity, until helped. | HP below 0 (**Heal**, §7); damage or ability that bleeds | only with first aid |
+| **Burning** | Loses HP every round, by the intensity, until put out. | **Tenacity** against the source, once | someone puts it out (rolling on the ground, water, smothering) |
+| **Freezing** | Loses HP every round, by the intensity, while in the cold. | same | leaves the cold or warms up |
+| **Poisoned** | Loses HP every round, by the intensity. | same | antidote, treatment or the poison's time |
+
+- **Intensity, bar and reserve** [tests spec, §10.1]: the number of these statuses is the
+  **intensity**. Every round it goes into a bar; each 10 in the bar = 1 HP lost; the rest stays as
+  reserve for the next round. The intensity adds up when the status is applied again and goes down
+  when someone treats it (the **whole roll result** comes off it, no DC). Zeroed: the status leaves
+  and the reserve, rounded, makes a last discount. On manual application the field comes with **10**
+  (1 HP per round). The bar shows where the drowning bar shows. How to put out the fire, with the
+  skills: there.
 
 - Fire, cold and poison: Tenacity enters **only at the entry**; afterwards, no roll per round. [owner]
 - **Poison is a source, not a status**: a poison can put Poisoned, Paralyzed, Weakened, Vision
   nullified, Unconscious. "Poisoned" is only the damage per round. [owner]
-- Bleeding [owner]: 1 per round for having fallen below 0; by ability, whatever it defines. Sources
-  add up. Stopping the bleeding (the unconscious rolling **Heal** every round, or first aid): **each
-  ten of the result removes 1** from the bleeding per round. First aid, skill chosen by the player:
+- Bleeding [owner]: intensity **10** for having fallen below 0 [tests spec, §10.1; was "1 per
+  round"]; by ability, whatever it defines. Sources add up. Stopping the bleeding (the unconscious
+  rolling **Heal** every round, or first aid): **the result comes off the intensity** [tests spec;
+  was "each ten of the result removes 1"]. First aid, skill chosen by the player:
   **Legerity** (tourniquet; default in battle), **Accuracy** (stitching, bandage), **Force**
   (pressing). Medical kit: large bonus.
 
@@ -345,7 +365,7 @@ All [owner], skills [Claude]:
 |---|---|---|---|
 | **Prone** | On the ground: only rolls or slides; reflex and repel with disadvantage. | balance failure, blow, the player throws themselves down, master | gets up (cost: with the movement) |
 | **Airborne** | Does not change the trajectory; no reflex and no escape. | during the jump (future) | on landing |
-| **Open guard** | Careless: no reflex, no repel, defense only rolled, escapes with disadvantage. | master (or system, in the future) | end of battle (provisional) |
+| **Open guard** | Careless: no reflex, no repel, defense only rolled, escapes with disadvantage, perceives with disadvantage. | master (or system, in the future) | end of battle (provisional) |
 
 - Airborne [owner]: the system applies it while the jump lasts. It persists when the jump test fails
   and it does not reach the target square in the turn. **Does not apply to the dash.** The sentence
@@ -354,6 +374,8 @@ All [owner], skills [Claude]:
   defend.
 - Open guard: TODO — in the future the player keeps the guard through a button ("enter guard",
   connects with `Stance`); then the system stops removing it at the end of battle.
+- **Open guard gives disadvantage on any perception test** [tests spec, §10.4]. It is also what
+  remains for whoever fails by 10 or more on a chain test (there, §5.3).
 - Unconscious suggests Prone by default; carried or seated, Prone is removed. [owner]
 
 **Mind (will)**
@@ -388,6 +410,10 @@ All [owner], skills [Claude]:
   character's owner see; when revealed, everyone sees. Model it as a list already.
 - The Stealth test against perception (Vision, Hearing… of each observer) is a contest between
   characters: it comes with the tests spec. **Until then the master hides and reveals by hand.**
+  [tests spec, §10.4 and §11]: Stealth rolls when hiding and on every move (the most recent counts);
+  everyone who could notice makes a passive test in secret, and the master gets the scale's
+  suggestion; searching on purpose rolls dice. In the last phase, each player sees what their own
+  character perceived, and the master releases it to everyone or to chosen players.
 - Unlike the other statuses, visibility here is the effect itself: what is hidden is the
   **character**, not only the status.
 
@@ -465,8 +491,9 @@ Nothing beyond that is automatic: Stunned does not knock down on its own.
 - **Unconsciousness:** whenever HP goes further below 0 (blow or bleeding), **Vitality against the
   exact negative value** (at −4, difficulty 4).
 - **Bleeding when passing 0:** **Heal** against **last damage received + |negative HP|** (took 8 and
-  ended at −5 → 13). Failed → Bleeding 1 per round. Whoever was already bleeding makes an **easier**
-  test (how much: from the builder, parameter); failed, adds 1.
+  ended at −5 → 13). Failed → Bleeding intensity 10 (1 HP per round) [tests spec, §10.1]. Whoever
+  was already bleeding makes an **easier** test (how much: from the builder, parameter); failed, adds
+  10.
 - Outside the round, HP loss and the unconscious's tests run by the story clock.
 - **Critical and critical failure** [owner]:
   - **What generates a critical is the test**, never the damage die: both dice of the test at 10 =
@@ -560,8 +587,10 @@ Em chamas (On fire) · Suffocating — Afogando (Drowning), Estrangulado (Strang
   to free turn). It is the only event that removes Open guard.
 - Outside the contested turn the system **does not roll second by second**. When the story clock
   advances, each status is resolved **in batch**, for the time that passed:
-  - **Recovery** (Stunned, Paralyzed, Dazed, sense recovering): uses the average value of the roll
-    per second; if the time was enough, the status leaves. No roll.
+  - **Recovery** (Stunned, Paralyzed, Dazed, sense and Weakened recovering): **rolls dice** [owner;
+    tests spec, §10.3]. The system simulates round by round, with real dice, until the status leaves
+    or the time runs out (few rolls: it stops when the points reach zero). Was "average value, no
+    roll".
   - **Loses HP and drowning counter:** before confirming a time advance with someone bleeding,
     poisoned, burning or drowning, the system **shows the master** how much each would lose and who
     would die or fall unconscious, and they confirm, adjust or treat beforehand. No killing someone
@@ -636,12 +665,15 @@ hit halves it** (10 → 5; 20 → 10). The owner suggested Tenacity to reduce, n
 would repeat. In the examples, "excess 40" is the punch of 20 against a defense of 60 (owner
 confirmed the reading). **Direction preferred by the owner (Claude's suggestion; close in the tests
 spec):** treat what returns as a blow on the attacker — **Defense reduces, Tenacity decides the
-stun** —, the same order as §6.2, without repeating a skill.
+stun** —, the same order as §6.2, without repeating a skill. **Closed** [tests spec, §9.1]: that is
+the rule, with rolled Defense and Tenacity; **a ranged attack does not take the returning damage**.
 
 **For the tests spec — stacking tests** [owner, 2026-11-15]: the master must be able to **stack**
 tests on the same stack (chain) of a test, including the automatic ones here. Does not come in now;
 the owner has a draft and prefers to increment after statuses and tests are closed. The design of
 the automatic tests (§6) must not prevent this: each test is an item of the action's stack.
+**Superseded** [tests spec, §5.5]: after opening the action, the master **changes the order**, adds
+and removes tests from the chain.
 
 **TODO for the Nen migration:** effect of Stunned/Unconscious on the aura (the aura may still
 protect them); "broken flow" (active techniques fall); what continues without the user is each
@@ -708,7 +740,8 @@ automatic roll is costly in it — hence few rolls per round).
 
 ### 16.1 Owner — 2026-11-17 (PR #111)
 
-1. **Damage per round starts at 1** (Bleeding, Burning, Freezing, Poisoned).
+1. **Damage per round starts at 1** (Bleeding, Burning, Freezing, Poisoned). → Now **intensity 10**
+   [tests spec, §10.1], the same pace of 1 HP per round.
 2. **Recovery points** (Stunned, Paralyzed, Dazed): on manual apply the master types them; with
    the automatic test, they come from the failure.
 3. **`npc_added` goes to the master only.** An NPC on the board reaches players through the fog,
@@ -832,7 +865,8 @@ automatic roll is costly in it — hence few rolls per round).
     impaired → penalty. If the narration is about balance (the tightrope), the master compensates
     with the condition until the tests spec, which lets the test name the face — for the master's
     requested test this is already decided (`2026-11-15-testes-brainstorm-notas.md`, P1); for an
-    action's test chain, it will be decided there.
+    action's test chain, it will be decided there. **Closed** [tests spec, §9.2]: the player picks
+    Tact and it is always touch, no selector; the master changes the face if needed.
 
 39. **Repel is the intersection attack ∩ defense** [2026-11-25]: both readings hold (attacking the
     attack; the blow that becomes the repel), with **a single test**. Default defense and reflex
@@ -1008,7 +1042,10 @@ Whoever implements any phase needs to know this up front, because it decides the
 - **Reveal** also applies to **hidden tests** (the master's secret test, perception against Hidden).
 - **Who sees will be per player.** A player who passes the perception test perceives the Hidden
   character and the others do not; per-player reveal is the same list. The model is already a list;
-  the command is missing.
+  the command is missing. [tests spec, §11 and §12]: it is the last phase there; "who sees from now
+  on" is per player, and revealing the past is still for everyone. The database needs a junction
+  table (what × who sees), revisiting the lists inside the row.
 - **Health and Stamina bars above the piece**, with reveal by the master (§11): they come with
   per-player visibility (§16.3, item 24).
 - **Stacking tests** (§13) only adds tests to an action's stack; it does not change the order.
+  **Superseded** [tests spec, §5.5]: the master changes the order, adds and removes.
