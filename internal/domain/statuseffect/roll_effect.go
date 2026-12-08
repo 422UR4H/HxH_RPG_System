@@ -29,6 +29,9 @@ type RollEffect struct {
 	AutoFail      bool
 	RolledOnly    bool
 	Kinds         []Kind // efeitos que contribuíram, ordenados e sem repetição
+	// AutoFailKinds são só os efeitos cuja peça de falha automática alcançou o teste (ordenados e
+	// sem repetição): quem causou o "falhou automaticamente", sem os que só pesam no teste.
+	AutoFailKinds []Kind
 }
 
 // RollEffectOf soma as peças de todos os efeitos que alcançam o teste. Não lê as restrições
@@ -70,6 +73,7 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 				if senseReaches(p.Scope, sense, isSense, t.Face) {
 					r.AutoFail = true
 					r.Kinds = addKind(r.Kinds, e.Kind)
+					r.AutoFailKinds = addKind(r.AutoFailKinds, e.Kind)
 				}
 			case PieceReactionRestricted:
 				if t.Reaction == "" || p.Reaction != t.Reaction {

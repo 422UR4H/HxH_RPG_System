@@ -135,6 +135,40 @@ func TestRollEffectOf(t *testing.T) {
 	}
 }
 
+// AutoFailKinds nomeia só quem causou a falha automática; quem apenas pesa no teste fica só em Kinds.
+func TestRollEffectOfAutoFailKinds(t *testing.T) {
+	vision := se.Test{Skill: enum.Vision}
+	tests := []struct {
+		name         string
+		effects      []se.Effect
+		wantKinds    []se.Kind
+		wantAutoFail []se.Kind
+	}{
+		{"auto fail kind is listed",
+			[]se.Effect{sense(se.SenseVision, se.SenseNullified, false, 0)},
+			[]se.Kind{se.KindSense}, []se.Kind{se.KindSense}},
+		{"penalty-only kind is not listed",
+			[]se.Effect{weakened(se.AptitudePhysical, true, 2)}, []se.Kind(nil), nil},
+		{"auto fail beside a penalty names only the cause",
+			[]se.Effect{{Kind: se.KindUnconscious}, sense(se.SenseVision, se.SenseImpaired, true, 1)},
+			[]se.Kind{se.KindSense, se.KindUnconscious}, []se.Kind{se.KindUnconscious}},
+		{"two causes are sorted and deduped",
+			[]se.Effect{{Kind: se.KindUnconscious}, {Kind: se.KindStunned}, {Kind: se.KindUnconscious}},
+			[]se.Kind{se.KindStunned, se.KindUnconscious}, []se.Kind{se.KindStunned, se.KindUnconscious}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := se.RollEffectOf(tt.effects, vision)
+			if !slices.Equal(got.AutoFailKinds, tt.wantAutoFail) {
+				t.Errorf("AutoFailKinds = %v, want %v", got.AutoFailKinds, tt.wantAutoFail)
+			}
+			if tt.name == "auto fail beside a penalty names only the cause" && !slices.Equal(got.Kinds, tt.wantKinds) {
+				t.Errorf("Kinds = %v, want %v", got.Kinds, tt.wantKinds)
+			}
+		})
+	}
+}
+
 // R4: num teste que está em dois conjuntos (o repelir, ataque E defesa), um mesmo status pesa
 // uma vez só, pela parte mais forte; status diferentes somam.
 func TestRollEffectOfRepelWeighsEachEffectOnce(t *testing.T) {

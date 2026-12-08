@@ -553,7 +553,7 @@ func (s *MatchSession) resolveSkillTest(
 		c.Producer = producer
 	}
 	if out.AutoFailed {
-		c.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[c.CharacterID], c.Subject.StatusTest()).Kinds
+		c.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[c.CharacterID], c.Subject.StatusTest()).AutoFailKinds
 	}
 	at := now
 	c.ResolvedAt = &at
