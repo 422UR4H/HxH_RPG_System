@@ -9,6 +9,11 @@ import (
 // Test descreve um teste de dados para a leitura dos status: o que ele é, não como rola.
 type Test struct {
 	Skill enum.SkillName // "" quando não há perícia
+	// Attribute é o atributo de um teste de atributo; "" quando o teste é de perícia ou de ação.
+	Attribute enum.AttributeName
+	// Face é a face do Tato num teste de Tato; "" = toque (os chamadores que não a informam
+	// continuam lendo o Tato como toque).
+	Face TouchFace
 	// Domains são os conjuntos da ação em que o teste está; vazio quando não é teste de conjunto
 	// (velocidade de ação, skills[]). O repelir é o único teste em dois: ataque E defesa (R1).
 	Domains   []Domain
@@ -38,6 +43,9 @@ type RollEffect struct {
 func RollEffectOf(effects []Effect, t Test) RollEffect {
 	var r RollEffect
 	apt := AptitudeOfSkill(t.Skill)
+	if t.Skill == "" {
+		apt = AptitudeOfAttribute(t.Attribute)
+	}
 	sense, isSense := SenseOfSkill(t.Skill)
 	for _, e := range effects {
 		var domainHit bool
@@ -53,13 +61,13 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 					}
 					continue
 				}
-				if scopeReaches(p.Scope, apt, sense, isSense, t.MoveSpeed) {
+				if scopeReaches(p.Scope, apt, sense, isSense, t.Face, t.MoveSpeed) {
 					r.Bias -= p.Disadvantage
 					r.Penalty -= p.Penalty
 					r.Kinds = addKind(r.Kinds, e.Kind)
 				}
 			case PieceAutoFail:
-				if senseReaches(p.Scope, sense, isSense) {
+				if senseReaches(p.Scope, sense, isSense, t.Face) {
 					r.AutoFail = true
 					r.Kinds = addKind(r.Kinds, e.Kind)
 				}
@@ -88,25 +96,32 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 
 // scopeReaches diz se um escopo que não é de conjunto alcança o teste (os de conjunto são lidos
 // à parte, uma vez por efeito — R4 em RollEffectOf).
-func scopeReaches(s Scope, apt Aptitude, sense Sense, isSense, moveSpeed bool) bool {
+func scopeReaches(s Scope, apt Aptitude, sense Sense, isSense bool, face TouchFace, moveSpeed bool) bool {
 	switch {
 	case s.Aptitude != "":
 		return s.Aptitude == apt
 	case s.Sense != "":
-		return senseReaches(s, sense, isSense)
+		return senseReaches(s, sense, isSense, face)
 	case s.MoveSpeed:
 		return moveSpeed
 	}
 	return false
 }
 
-// senseReaches diz se o escopo de sentido alcança a perícia do teste. No Tato só vale a face
-// do toque (spec §16.4 item 38); sem face (o Atordoado trava o Tato inteiro) vale também.
-func senseReaches(s Scope, sense Sense, isSense bool) bool {
+// senseReaches diz se o escopo de sentido alcança a perícia do teste. No Tato o escopo carrega a
+// face que afeta e vale a face do teste (spec §16.4 item 38; "" = toque); um escopo sem face (o
+// Atordoado trava o Tato inteiro) vale para qualquer uma.
+func senseReaches(s Scope, sense Sense, isSense bool, face TouchFace) bool {
 	if s.Sense == "" || !isSense || s.Sense != sense {
 		return false
 	}
-	return s.Sense != SenseTact || s.Face == "" || s.Face == FaceTouch
+	if s.Sense != SenseTact || s.Face == "" {
+		return true
+	}
+	if face == "" {
+		face = FaceTouch
+	}
+	return s.Face == face
 }
 
 // AptitudeOfSkill diz a aptidão que pesa sobre a perícia: as do conjunto espiritual são
@@ -119,6 +134,21 @@ func AptitudeOfSkill(s enum.SkillName) Aptitude {
 		return AptitudeSpiritual
 	}
 	return AptitudePhysical
+}
+
+// AptitudeOfAttribute diz a aptidão que pesa sobre o atributo: os oito físicos são físicos, os
+// quatro mentais são mentais, Chama e Consciência são espirituais; fora disso, sem aptidão.
+func AptitudeOfAttribute(a enum.AttributeName) Aptitude {
+	switch a {
+	case enum.Resistance, enum.Strength, enum.Agility, enum.Celerity,
+		enum.Flexibility, enum.Dexterity, enum.Sense, enum.Constitution:
+		return AptitudePhysical
+	case enum.Resilience, enum.Adaptability, enum.Judgment, enum.Creativity:
+		return AptitudeMental
+	case enum.Flame, enum.Conscience:
+		return AptitudeSpiritual
+	}
+	return ""
 }
 
 // SenseOfSkill devolve o sentido de uma perícia de sentido.

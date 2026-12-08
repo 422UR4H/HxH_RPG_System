@@ -1,0 +1,75 @@
+package skilltest
+
+import (
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
+)
+
+// CheckView é o teste como um leitor que NÃO é o mestre o recebe (o mestre recebe o Check
+// inteiro). Ponteiro nil = o campo não vai ao leitor.
+type CheckView struct {
+	ID, CharacterID uuid.UUID
+	Subject         Subject
+	State           State
+	Producer        Producer
+	Difficulty      *int
+	Total           *int
+	Dice            []int
+	Critical        bool
+	CriticalFailure bool
+	AutoFailed      bool
+	Passed          *bool
+	Margin          *int
+	SwapTo          *Subject            // só o dono
+	AutoFailKinds   []statuseffect.Kind // a sala filtra pelo que o leitor vê (L8)
+}
+
+// ViewFor faz o corte por modo. false = o leitor não recebe este teste (modo secreto).
+//
+// Com troca pendente só vão o estado e, ao dono, o pedido de troca: nem o próprio jogador vê o
+// resultado enquanto o mestre não decide. Os modos pesam assim:
+//   - explicit: a CD aparece desde o pedido;
+//   - afterRoll: a CD aparece quando o teste resolve;
+//   - hidden: nunca há CD nem margem; o total e se passou aparecem quando resolve.
+func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
+	if mode == DisplaySecret {
+		return CheckView{}, false
+	}
+	v := CheckView{
+		ID: c.ID, CharacterID: c.CharacterID, Subject: c.Subject,
+		State: c.State, Producer: c.Producer,
+	}
+	if c.State == StateSwapRequested {
+		if isOwner && c.SwapTo != nil {
+			s := *c.SwapTo
+			v.SwapTo = &s
+		}
+		return v, true
+	}
+	resolved := c.Resolved()
+	if mode == DisplayExplicit || (mode == DisplayAfterRoll && resolved) {
+		d := c.Difficulty.Value
+		v.Difficulty = &d
+	}
+	if !resolved {
+		return v, true
+	}
+	passed := c.Passed()
+	v.Passed = &passed
+	if c.State != StateRolled || c.Outcome == nil {
+		return v, true
+	}
+	total := c.Outcome.Total
+	v.Total = &total
+	v.Dice = append([]int(nil), c.Outcome.Dice...)
+	v.Critical = c.Outcome.IsCritical
+	v.CriticalFailure = c.Outcome.IsCriticalFailure
+	v.AutoFailed = c.Outcome.AutoFailed
+	v.AutoFailKinds = append([]statuseffect.Kind(nil), c.AutoFailKinds...)
+	if mode != DisplayHidden {
+		if m, ok := c.Margin(); ok {
+			v.Margin = &m
+		}
+	}
+	return v, true
+}
