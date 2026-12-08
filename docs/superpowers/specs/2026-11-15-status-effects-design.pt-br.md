@@ -5,6 +5,8 @@
 > (mesma pasta). Em conflito, **este documento vale**; as notas guardam o histórico e os exemplos.
 > Marcação: **[dono]** = decidido pelo dono; **[Claude]** = decisão de Claude, delegada, a revisar.
 > Versão EN: escrita depois da aprovação desta (as duas entram no mesmo commit).
+> **Alterado pelo spec dos testes** (`2026-12-06-skill-tests-design.pt-br.md`, §14): os trechos
+> mudados levam a marca **[spec dos testes]** e apontam a seção de lá, que vale em conflito.
 
 ## 1. Intenção
 
@@ -152,7 +154,7 @@ que os status deste documento usam; não criar peça para o futuro.
 | **Penalidade em testes** [escopo; desvantagem e/ou número] | escopo = Aptidão, perícia, face do Tato, domínio de ação ou velocidade de movimento |
 | **Teste falha sozinho** [escopo] | o teste nem é rolado |
 | **Não se desloca** | fica na casa (ou só na trajetória) |
-| **Perde HP** [N por round] | dano contínuo; fora de batalha, contado pelo relógio da história (1 round = 1 s) |
+| **Perde HP** [intensidade] | dano contínuo: a cada round a intensidade entra numa barra, cada 10 na barra = 1 HP, o resto fica de reserva [spec dos testes, §10.1]; fora de batalha, contado pelo relógio da história (1 round = 1 s) |
 | **Recuperação** [perícia; pontos] | o sistema rola a cada round e desconta; zerou, o status sai |
 | **Teste por gatilho** [gatilho; perícia; falha → status] | ex.: equilíbrio ao levar golpe |
 | **Conduta** [texto; resistível ou não] | lembra o mestre quando o personagem age |
@@ -245,6 +247,11 @@ Colunas: o que faz (a frase do mestre) · como entra · como acaba.
   Agarrar para esmagar ou quebrar). Quem escolhe a perícia é o jogador, na mecânica; a narração tem
   de refletir a escolha — se não refletir, o mestre penaliza, anula ou ajusta a perícia antes da
   colisão dos testes. **Isso vale para toda action.** Quem segura pode soltar; aliado pode libertar.
+- **Preso por personagem ou por coisa** [spec dos testes, §8 e §10.2]: por personagem, o status
+  guarda **quem segura**, e sair é a disputa do agarrar (empate: continua Preso); se quem segura
+  fica Atordoado, cai, morre ou se afasta, o sistema avisa o mestre com **"Soltar"** como padrão. Por
+  coisa, o mestre dá a **CD da coisa** (digitada ou rolada, vale para todas as tentativas), com o
+  modo de mostrar escolhido por ele; sair é passa ou falha.
 
 **Parte do corpo**
 
@@ -271,6 +278,10 @@ Colunas: o que faz (a frase do mestre) · como entra · como acaba.
 - **Três saídas** [dono]: (1) enquanto a causa durar (escuridão, fumaça, venda) — sem teste;
   (2) até o corpo se recuperar (clarão, estouro, areia) — Recuperação a cada round com a perícia da
   origem; (3) até ser tratado (olho perfurado) — é ferimento.
+- **Saída 2 tem pontos de recuperação** [spec dos testes, §10.3]: o que faltou no teste de entrada
+  vira pontos, como no Atordoado. O status fica com **dois números**: o tamanho do prejuízo e os
+  pontos para sair. Na aplicação manual o mestre escolhe a saída; na 2, digita os pontos ou deixa
+  "não definida" (não se recupera sozinho até ele definir). Vale também para o Debilitado.
 - **Clarão forte = Visão anulada, não atordoamento**; sai vencendo a **Tenacidade**. [dono]
 - **Visão anulada → desvantagem no ataque, na defesa e na esquiva** (§16.4, item 35). Futuro: treino/habilidade tira (En). [dono]
 - Um status por sentido; o nível sobe de prejudicado para anulado, não duplica.
@@ -299,17 +310,25 @@ Colunas: o que faz (a frase do mestre) · como entra · como acaba.
 
 | Status | A frase | Entra | Acaba |
 |---|---|---|---|
-| **Sangrando** | Perde N de HP por round até ser socorrido. | HP abaixo de 0 (**Cura**, §7); dano ou habilidade que sangra | só com primeiros socorros |
-| **Queimando** | Perde N de HP por round até apagar. | **Tenacidade** contra a fonte, uma vez | alguém apaga (rolar no chão, água, abafar) |
-| **Congelando** | Perde N de HP por round enquanto no frio. | idem | sai do frio ou se aquece |
-| **Envenenado** | Perde N de HP por round. | idem | antídoto, tratamento ou o tempo do veneno |
+| **Sangrando** | Perde HP a cada round, pela intensidade, até ser socorrido. | HP abaixo de 0 (**Cura**, §7); dano ou habilidade que sangra | só com primeiros socorros |
+| **Queimando** | Perde HP a cada round, pela intensidade, até apagar. | **Tenacidade** contra a fonte, uma vez | alguém apaga (rolar no chão, água, abafar) |
+| **Congelando** | Perde HP a cada round, pela intensidade, enquanto no frio. | idem | sai do frio ou se aquece |
+| **Envenenado** | Perde HP a cada round, pela intensidade. | idem | antídoto, tratamento ou o tempo do veneno |
+
+- **Intensidade, barra e reserva** [spec dos testes, §10.1]: o número desses status é a
+  **intensidade**. A cada round ela entra numa barra; cada 10 na barra = 1 HP perdido; o resto fica
+  de reserva para o round seguinte. A intensidade soma quando o status é aplicado de novo e desce
+  quando alguém trata (o **resultado inteiro** da rolagem sai dela, sem CD). Zerou: o status sai e a
+  reserva, arredondada, faz um último desconto. Na aplicação manual, o campo vem com **10** (1 HP por
+  round). A barra aparece onde aparece a de afogamento. Como apagar o fogo, com as perícias: lá.
 
 - Fogo, frio e veneno: a Tenacidade entra **só na entrada**; depois, sem rolagem por round. [dono]
 - **Veneno é fonte, não um status**: um veneno pode pôr Envenenado, Paralisado, Debilitado, Visão
   anulada, Inconsciente. "Envenenado" é só o dano por round. [dono]
-- Sangrando [dono]: 1 por round por ter caído abaixo de 0; por habilidade, o que ela definir.
-  Fontes somam. Estancar (o inconsciente rolando **Cura** a cada round, ou primeiros socorros):
-  **cada dezena do resultado tira 1** do sangramento por round. Primeiros socorros, perícia
+- Sangrando [dono]: intensidade **10** por ter caído abaixo de 0 [spec dos testes, §10.1; era "1
+  por round"]; por habilidade, o que ela definir. Fontes somam. Estancar (o inconsciente rolando
+  **Cura** a cada round, ou primeiros socorros): **o resultado sai da intensidade** [spec dos testes;
+  era "cada dezena do resultado tira 1"]. Primeiros socorros, perícia
   escolhida pelo jogador: **Legerity** (torniquete; padrão em batalha), **Precisão** (costurar,
   curativo), **Forçar** (pressionar). Kit médico: bônus grande.
 
@@ -340,7 +359,7 @@ Tudo [dono], perícias [Claude]:
 |---|---|---|---|
 | **Caído** | No chão: só rola ou desliza; reflexo e repelir com desvantagem. | falha de equilíbrio, golpe, o jogador se joga, mestre | levanta-se (custo: com o movimento) |
 | **No ar** | Não muda a trajetória; sem reflexo e sem escape. | durante o salto (futuro) | ao pousar |
-| **Guarda aberta** | Descuidado: sem reflexo, sem repelir, defesa só rolada, escapa com desvantagem. | mestre (ou sistema, no futuro) | fim da batalha (provisório) |
+| **Guarda aberta** | Descuidado: sem reflexo, sem repelir, defesa só rolada, escapa com desvantagem, percebe com desvantagem. | mestre (ou sistema, no futuro) | fim da batalha (provisório) |
 
 - No ar [dono]: o sistema aplica enquanto durar o salto. Perdura quando o teste de salto falha e
   ele não chega à casa alvo no turno. **Não se aplica ao dash.** A frase de `reacoes.md` sobre o
@@ -348,6 +367,8 @@ Tudo [dono], perícias [Claude]:
   atacado dificilmente se move de novo; pode evadir, repelir, aparar ou defender.
 - Guarda aberta: TODO — no futuro o jogador mantém a guarda por um botão ("entrar em guarda",
   liga com `Stance`); aí o sistema deixa de remover no fim da batalha.
+- **Guarda aberta dá desvantagem em qualquer teste de percepção** [spec dos testes, §10.4]. É também
+  o que fica de quem falha por 10 ou mais num teste da corrente (lá, §5.3).
 - Inconsciente sugere Caído por padrão; carregado ou sentado, sai o Caído. [dono]
 
 **Mente (vontade)**
@@ -382,6 +403,10 @@ Tudo [dono], perícias [Claude]:
   ser revelado, todos veem. Modelar já como lista.
 - O teste de Furtividade contra a percepção (Visão, Audição… de cada observador) é disputa entre
   personagens: vem com o spec dos testes. **Até lá o mestre esconde e revela na mão.**
+  [spec dos testes, §10.4 e §11]: a Furtividade rola ao se esconder e a cada movimento (vale a mais
+  recente); cada um que poderia notar faz um teste passivo em segredo, e o mestre recebe a sugestão
+  da escala; procurar de propósito rola dado. Na última fase, cada jogador vê o que o próprio
+  personagem percebeu, e o mestre libera a todos ou a jogadores escolhidos.
 - Diferente dos outros status, a visibilidade aqui é o próprio efeito: o que se esconde é o
   **personagem**, não só o status.
 
@@ -456,8 +481,8 @@ Nada além disso é automático: Atordoado não derruba por conta própria.
 - **Inconsciência:** sempre que o HP desce mais abaixo de 0 (golpe ou sangramento), **Vitalidade
   contra o valor negativo exato** (em −4, dificuldade 4).
 - **Sangramento ao passar de 0:** **Cura** contra **último dano recebido + |HP negativo|** (levou 8
-  e ficou em −5 → 13). Falhou → Sangrando 1 por round. Quem já sangrava faz um teste **mais fácil**
-  (quanto: do builder, parâmetro); falhou, soma 1.
+  e ficou em −5 → 13). Falhou → Sangrando intensidade 10 (1 HP por round) [spec dos testes, §10.1].
+  Quem já sangrava faz um teste **mais fácil** (quanto: do builder, parâmetro); falhou, soma 10.
 - Fora do round, a perda de HP e os testes do inconsciente correm pelo relógio da história.
 - **Crítico e erro crítico** [dono]:
   - **O que gera crítico é o teste**, nunca o dado de dano: os dois dados do teste em 10 = crítico;
@@ -541,8 +566,10 @@ Queimando — Em chamas · Asfixiando — Afogando, Estrangulado · Lesionado �
   turno livre). É o único evento que remove a Guarda aberta.
 - Fora do turno disputado o sistema **não rola segundo a segundo**. Quando o relógio da história
   avança, cada status é resolvido **em lote**, pelo tempo que passou:
-  - **Recuperação** (Atordoado, Paralisado, Atônito, sentido se recuperando): usa o valor médio da
-    rolagem por segundo; se o tempo bastou, o status sai. Sem rolagem.
+  - **Recuperação** (Atordoado, Paralisado, Atônito, sentido e Debilitado se recuperando): **rola
+    dado** [dono; spec dos testes, §10.3]. O sistema simula round a round, com dados de verdade,
+    até o status sair ou o tempo acabar (são poucas rolagens: para quando os pontos zeram). Era
+    "valor médio, sem rolagem".
   - **Perde HP e contador de afogamento:** antes de confirmar um avanço de tempo com alguém
     sangrando, envenenado, queimando ou se afogando, o sistema **mostra ao mestre** quanto cada um
     perderia e quem morreria ou cairia inconsciente, e ele confirma, ajusta ou trata antes. Nada de
@@ -616,12 +643,15 @@ metade** (10 → 5; 20 → 10). O dono sugeriu Tenacidade para reduzir, notando 
 repetiria. Nos exemplos, "excedente 40" é o soco de 20 numa defesa de 60 (dono confirmou a leitura).
 **Direção preferida pelo dono (sugestão de Claude; fechar no spec dos testes):** tratar o que volta
 como um golpe no atacante — **Defesa reduz, Tenacidade decide o atordoamento** —, a mesma ordem de
-§6.2, sem repetir perícia.
+§6.2, sem repetir perícia. **Fechado** [spec dos testes, §9.1]: é essa a regra, com Defesa e
+Tenacidade roladas; **ataque de longe não sofre o dano que volta**.
 
 **Para o spec dos testes — empilhar testes** [dono, 2026-11-15]: o mestre deve poder **empilhar**
 testes na mesma pilha (corrente) de um teste, inclusive nos automáticos daqui. Não entra agora; o
 dono tem um rascunho e prefere incrementar depois de status e testes fechados. O desenho dos
 testes automáticos (§6) não deve impedir isso: cada teste é um item da pilha da action.
+**Substituído** [spec dos testes, §5.5]: depois de abrir a ação, o mestre **muda a ordem**,
+acrescenta e remove testes da corrente.
 
 **TODO para a migração do Nen:** efeito do Atordoado/Inconsciente na aura (a aura ainda pode
 protegê-lo); "fluxo quebrado" (técnicas ativas caem); o que continua sem o usuário é regra de cada
@@ -689,7 +719,8 @@ automática custa caro nela — por isso poucas rolagens por round).
 
 ### 16.1 Do dono — 2026-11-17 (PR #111)
 
-1. **Dano por round começa em 1** (Sangrando, Queimando, Congelando, Envenenado).
+1. **Dano por round começa em 1** (Sangrando, Queimando, Congelando, Envenenado). → Agora
+   **intensidade 10** [spec dos testes, §10.1], o mesmo ritmo de 1 HP por round.
 2. **Pontos de recuperação** (Atordoado, Paralisado, Atônito): na aplicação manual o mestre os
    digita; com o teste automático, saem da falha.
 3. **`npc_added` vai só ao mestre.** O NPC no tabuleiro chega aos jogadores pela névoa, como
@@ -811,7 +842,8 @@ automática custa caro nela — por isso poucas rolagens por round).
     com penalidade. Se a narração for de equilíbrio (a corda bamba), o mestre compensa com a
     condição até o spec dos testes, que deixa o teste dizer a face — no teste pedido pelo mestre isso
     já está decidido (`2026-11-15-testes-brainstorm-notas.md`, P1); na corrente de testes de uma
-    action, será decidido lá.
+    action, será decidido lá. **Fechado** [spec dos testes, §9.2]: o jogador escolhe Tato e vai
+    sempre toque, sem seletor; o mestre muda a face se quiser.
 
 39. **Repelir é a interseção ataque ∩ defesa** [2026-11-25]: as duas leituras valem (atacar o ataque;
     o golpe que vira o repelir), com **um teste só**. A defesa padrão e a esquiva por reflexo não são
@@ -988,6 +1020,10 @@ Quem implementar qualquer fase precisa saber disto de saída, porque decide a fo
   contra Escondido).
 - **Quem vê será por jogador.** Um jogador que passa no teste de percepção percebe o Escondido e os
   outros não; a revelação por jogador é a mesma lista. O modelo já é lista; falta o comando.
+  [spec dos testes, §11 e §12]: é a última fase de lá; "quem vê daqui para frente" é por jogador, e
+  revelar o passado continua sendo para todos. O banco precisa de uma tabela de relacionamento (o
+  que × quem vê), revendo as listas dentro da linha.
 - **Barras de Vida e Stamina sobre a peça**, com revelação pelo mestre (§11): entram com a
   visibilidade por jogador (§16.3, item 24).
 - **Empilhar testes** (§13) só acrescenta testes à pilha de uma action; não muda a ordem.
+  **Substituído** [spec dos testes, §5.5]: o mestre muda a ordem, acrescenta e remove.

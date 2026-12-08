@@ -39,6 +39,13 @@ no Killua age sem o jogador saber) ou escolhe quais jogadores específicos o vee
 mapa continua valendo: quem não enxerga o personagem não recebe os status dele. Um status
 escondido pesa nos testes do jogador mesmo que ele não saiba o porquê.
 
+**Quem vê não é o mesmo que revelar.** "Quem vê" (ao aplicar e ao editar um status) decide quem
+enxerga o status **daqui para frente**; no histórico, ele vale para o passado só para quem já
+enxergava o personagem naquele momento. **Revelar** (no histórico) mostra **a todos** o que ficou
+escondido, inclusive a quem não enxergava o personagem e as ações de quem estava Escondido.
+Exemplo: o Assassino estava Escondido e atacou o Gon; a mesa viu só "Desconhecido". Depois da
+luta, o mestre revela, e o histórico passa a mostrar a todos que o Assassino atacou o Gon.
+
 ## Os status, um por frase
 
 Cada um cabe numa frase. Os que têm um **número** mostram esse número ao lado do nome; quem
