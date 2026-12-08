@@ -23,15 +23,15 @@ as respostas da **§16** (L1–L10). Depende de `2026-11-15-status-effects-desig
 | Tarefa | Estado |
 |---|---|
 | 0. Desenho + lacunas (L1–L10 respondidas na §16 do spec) | feito |
-| 1. Domínio `skilltest` + leitura de status por atributo e face | pendente |
-| 2. Sessão: lotes, rolagem, troca, conclusão, dano e morte | pendente |
-| 3. Caso de uso `SkillTestsUC`: guarda e o que a falha causa | pendente |
-| 4. Banco: migração, gateways, fechamento de turno e fim de partida | pendente |
-| 5. Sala (a): pedir, rolar, projeção, gravação | pendente |
-| 6. Sala (b): troca, concluir, preferência, reconexão, carga ao nascer | pendente |
-| 7. Histórico (REST) | pendente |
-| 8. Docs: contrato, histórico, dev, jogo, mapa | pendente |
-| 9. Verificação final, smoke, PR | pendente |
+| 1. Domínio `skilltest` + leitura de status por atributo e face | feito (dfb581eb) |
+| 2. Sessão: lotes, rolagem, troca, conclusão, dano e morte | feito (9103441a, c93c6995) |
+| 3. Caso de uso `SkillTestsUC`: guarda e o que a falha causa | feito (2be07591) |
+| 4. Banco: migração, gateways, fechamento de turno e fim de partida | feito (67e13799) |
+| 5. Sala (a): pedir, rolar, projeção, gravação | feito (272b10d7) |
+| 6. Sala (b): troca, concluir, preferência, reconexão, carga ao nascer | feito (f87139e0) |
+| 7. Histórico (REST) | feito (0ba028cf) |
+| 8. Docs: contrato, histórico, dev, jogo, mapa | feito (00023212) |
+| 9. Verificação final, smoke, PR | feito (revisão final + correções 0cdfec30, ccf50071; smoke WS real) |
 
 ## Global Constraints
 
