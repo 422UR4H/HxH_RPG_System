@@ -222,6 +222,9 @@ const (
 	// HistoryEventStatusEffect é uma mudança de efeito de status fora de turno (ou de um turno
 	// que não está na árvore).
 	HistoryEventStatusEffect HistoryEventKind = "statusEffect"
+	// HistoryEventSkillTestBatch é um lote de testes de perícia pedido fora de turno (ou de um
+	// turno que não está na árvore).
+	HistoryEventSkillTestBatch HistoryEventKind = "skillTestBatch"
 	// Eventos do relógio da história (spec 2026-11-08 §7), com o payload como foi gravado.
 	HistoryEventClockStarted  HistoryEventKind = HistoryEventKind(matchevent.KindClockStarted)
 	HistoryEventClockAdjusted HistoryEventKind = HistoryEventKind(matchevent.KindClockAdjusted)
@@ -240,6 +243,18 @@ type HistoryEvent struct {
 	MasterAction    *masteraction.Record
 	CancelledAction *HistoryCancelledAction
 	StatusEffect    *HistoryStatusEffect
+	// SkillTestBatch é o lote de testes, já cortado para este leitor.
+	SkillTestBatch *HistorySkillTestBatch
+}
+
+// HistorySkillTestBatch é um lote de testes de perícia já decidido para este leitor: o mestre
+// recebe o lote inteiro (Master = true, Batch com todos os testes); o jogador, só o cabeçalho do
+// lote (Batch sem Checks) e os testes de que é leitor, cada um cortado pelo modo de mostrar
+// (skilltest.ViewFor). Um lote sem teste visível não chega ao jogador.
+type HistorySkillTestBatch struct {
+	Batch  skilltest.Batch
+	Master bool
+	Views  []skilltest.CheckView
 }
 
 // HistoryStatusEffect é um evento de efeito de status já decidido para este leitor
@@ -313,6 +328,9 @@ type HistoryTurn struct {
 	// StatusEffects são os eventos de status gravados com o UUID deste turno, já decididos para
 	// o leitor, na ordem em que aconteceram. Nunca nil depois do caso de uso.
 	StatusEffects []HistoryStatusEffect
+	// SkillTestBatches são os lotes de testes pedidos com este turno aberto, como este leitor os
+	// vê, na ordem do pedido. Nunca nil depois do caso de uso.
+	SkillTestBatches []HistorySkillTestBatch
 
 	// MoveViews is what each player of the session saw LIVE of the action's move — the
 	// verdict turn_opened's move gate reached for them at the opening (actions.move_views):

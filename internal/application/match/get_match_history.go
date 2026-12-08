@@ -14,6 +14,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/google/uuid"
@@ -80,6 +81,12 @@ type IStatusEffectRevealReader interface {
 	RevealedAt(ctx context.Context, effectIDs []uuid.UUID) (map[uuid.UUID]time.Time, error)
 }
 
+// ISkillTestLister lê todos os lotes de testes de perícia da partida, abertos e concluídos, com
+// os leitores de cada teste. A implementação real é pgskilltest.Repository.
+type ISkillTestLister interface {
+	ListForMatch(ctx context.Context, matchUUID uuid.UUID) ([]skilltest.Batch, error)
+}
+
 // GetMatchHistoryUC is the read side of the Action History — a game surface with per-field
 // visibility, not a log. Authorization mirrors GetMatchParticipantsUC exactly (public match, or
 // master, or a campaign participant); the only thing this use case adds on top is running the
@@ -103,6 +110,8 @@ type GetMatchHistoryUC struct {
 	statusEvents IStatusEffectEventLister
 	// revealReader pode ser nil: nada é revelado (falha fechada).
 	revealReader IStatusEffectRevealReader
+	// skillTests pode ser nil: nenhum lote de testes entra.
+	skillTests ISkillTestLister
 }
 
 func NewGetMatchHistoryUC(
@@ -132,6 +141,12 @@ func (uc *GetMatchHistoryUC) WithStatusEffectEvents(l IStatusEffectEventLister) 
 // WithStatusEffectReveals liga a leitura das revelações do mestre; nil = nada revelado.
 func (uc *GetMatchHistoryUC) WithStatusEffectReveals(r IStatusEffectRevealReader) *GetMatchHistoryUC {
 	uc.revealReader = r
+	return uc
+}
+
+// WithSkillTests liga a leitura dos lotes de testes de perícia; nil = nenhum.
+func (uc *GetMatchHistoryUC) WithSkillTests(l ISkillTestLister) *GetMatchHistoryUC {
+	uc.skillTests = l
 	return uc
 }
 
@@ -321,6 +336,7 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	}
 	pt.MasterActions = make([]masteraction.Record, 0)
 	pt.StatusEffects = make([]HistoryStatusEffect, 0)
+	pt.SkillTestBatches = make([]HistorySkillTestBatch, 0)
 	return pt, true
 }
 
@@ -496,8 +512,17 @@ func (uc *GetMatchHistoryUC) stitch(
 		}
 		cancelled = recs
 	}
+	var skillTests []skilltest.Batch
+	if uc.skillTests != nil {
+		bs, err := uc.skillTests.ListForMatch(ctx, matchUUID)
+		if err != nil {
+			return err
+		}
+		skillTests = bs
+	}
 	statusEvents, latest := sd.recs, sd.latest
-	if len(events) == 0 && len(records) == 0 && len(cancelled) == 0 && len(statusEvents) == 0 {
+	if len(events) == 0 && len(records) == 0 && len(cancelled) == 0 && len(statusEvents) == 0 &&
+		len(skillTests) == 0 {
 		return nil
 	}
 
@@ -610,6 +635,28 @@ func (uc *GetMatchHistoryUC) stitch(
 		})
 	}
 
+	for _, b := range skillTests {
+		hb, ok := skillTestBatchFor(b, viewer, userUUID)
+		if !ok {
+			continue
+		}
+		if b.TurnID != nil {
+			if tu, ok := turns[*b.TurnID]; ok {
+				tu.SkillTestBatches = append(tu.SkillTestBatches, hb)
+				continue
+			}
+		}
+		ro, ok := rounds[b.RoundID]
+		if !ok {
+			log.Printf("GetMatchHistory: match %s — skill test batch %s points at round %s, which is not in the history; dropped",
+				matchUUID, b.ID, b.RoundID)
+			continue
+		}
+		ro.Events = append(ro.Events, HistoryEvent{
+			Kind: HistoryEventSkillTestBatch, At: b.CreatedAt, SkillTestBatch: &hb,
+		})
+	}
+
 	// Stable: the lists arrive ordered by (time, uuid) from their tables, so a tie keeps that
 	// order — and between entries tied to the instant, the one appended first (regime change,
 	// then master action, then cancelled action, then status event) comes first.
@@ -623,8 +670,40 @@ func (uc *GetMatchHistoryUC) stitch(
 		sort.SliceStable(tu.StatusEffects, func(a, b int) bool {
 			return tu.StatusEffects[a].HappenedAt.Before(tu.StatusEffects[b].HappenedAt)
 		})
+		sort.SliceStable(tu.SkillTestBatches, func(a, b int) bool {
+			return tu.SkillTestBatches[a].Batch.CreatedAt.Before(tu.SkillTestBatches[b].Batch.CreatedAt)
+		})
 	}
 	return nil
+}
+
+// skillTestBatchFor é o lote como este leitor o recebe, ou false quando ele não vê teste algum
+// (o lote some). O mestre recebe tudo. O jogador, só os testes em que está nos leitores
+// (D3: quem vê é a tabela, não o modo nem o dono — o pedido já decidiu isso), cada um cortado
+// por skilltest.ViewFor; o dono da ficha é quem vê o pedido de troca.
+func skillTestBatchFor(b skilltest.Batch, viewer service.Viewer, userUUID uuid.UUID) (HistorySkillTestBatch, bool) {
+	if viewer.IsMaster {
+		return HistorySkillTestBatch{Batch: b, Master: true}, true
+	}
+	header := b
+	header.Checks = nil
+	out := HistorySkillTestBatch{Batch: header, Views: []skilltest.CheckView{}}
+	for _, c := range b.Checks {
+		reads := false
+		for _, v := range c.Viewers {
+			if v.PlayerID == userUUID {
+				reads = true
+				break
+			}
+		}
+		if !reads {
+			continue
+		}
+		if v, ok := skilltest.ViewFor(c, b.Display, viewer.Owns[c.CharacterID]); ok {
+			out.Views = append(out.Views, v)
+		}
+	}
+	return out, len(out.Views) > 0
 }
 
 // statusData é o que a requisição leu sobre os efeitos de status: os eventos da partida, a

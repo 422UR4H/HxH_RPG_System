@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -1715,13 +1716,9 @@ type StatusEffectsUpdatedPayload struct {
 
 // ─── testes de perícia e de atributo (fase 1) ───────────────────────────────
 
-// SkillTestSubjectPayload é o que o teste mede: skill OU attribute (os nomes do enum, ex.:
-// "Acrobatics", "Resilience"); face só com a perícia Tact.
-type SkillTestSubjectPayload struct {
-	Skill     string `json:"skill,omitempty"`
-	Attribute string `json:"attribute,omitempty"`
-	Face      string `json:"face,omitempty"`
-}
+// SkillTestSubjectPayload é o que o teste mede (skilltestwire.Subject): skill OU attribute (os nomes do
+// enum, ex.: "Acrobatics", "Resilience"); face só com a perícia Tact.
+type SkillTestSubjectPayload = skilltestwire.Subject
 
 // SkillTestDifficultyPayload é a CD do pedido: value (digitada) OU dice (lados: 4, 6, 8, 10,
 // 12, 20; o servidor rola uma vez no pedido).
@@ -1737,17 +1734,6 @@ type SkillTestDamagePayload struct {
 	Dice          []int `json:"dice,omitempty"`
 	Defendable    bool  `json:"defendable"`
 	HalfOnSuccess bool  `json:"halfOnSuccess"`
-}
-
-// SkillTestFailureStatusPayload é um status que a falha aplica: o mesmo formato do
-// apply_status_effect, sem characterIds e sem actionId.
-type SkillTestFailureStatusPayload struct {
-	Kind       string                         `json:"kind"`
-	Sense      string                         `json:"sense,omitempty"`
-	Aptitude   string                         `json:"aptitude,omitempty"`
-	Params     StatusEffectParamsPayload      `json:"params"`
-	Alias      string                         `json:"alias,omitempty"`
-	Visibility *StatusEffectVisibilityPayload `json:"visibility,omitempty"`
 }
 
 // SkillTestFailurePayload é o que a falha causa: status e/ou dano.
@@ -1821,119 +1807,17 @@ type SkillTestBatchUpdatedPayload struct {
 	Batch any `json:"batch"`
 }
 
-// PlayerSkillTestBatchPayload é o lote como um jogador o vê: só os testes de que ele é leitor.
-type PlayerSkillTestBatchPayload struct {
-	ID          uuid.UUID                `json:"id"`
-	DisplayMode string                   `json:"displayMode"`
-	CreatedAt   time.Time                `json:"createdAt"`
-	ConcludedAt *time.Time               `json:"concludedAt,omitempty"`
-	Tests       []PlayerSkillTestPayload `json:"tests"`
-}
-
-// PlayerSkillTestPayload é o skilltest.CheckView no fio: campo ausente = o leitor não o vê.
-// autoFailedBy só vem numa falha automática, com os tipos de status que o leitor vê; vazio = um
-// status que ele não conhece.
-type PlayerSkillTestPayload struct {
-	ID              uuid.UUID                `json:"id"`
-	CharacterID     uuid.UUID                `json:"characterId"`
-	Subject         SkillTestSubjectPayload  `json:"subject"`
-	State           string                   `json:"state"`
-	Producer        string                   `json:"producer,omitempty"`
-	Difficulty      *int                     `json:"difficulty,omitempty"`
-	Total           *int                     `json:"total,omitempty"`
-	Dice            []int                    `json:"dice,omitempty"`
-	Critical        bool                     `json:"critical,omitempty"`
-	CriticalFailure bool                     `json:"criticalFailure,omitempty"`
-	AutoFailed      bool                     `json:"autoFailed,omitempty"`
-	AutoFailedBy    *[]string                `json:"autoFailedBy,omitempty"`
-	Passed          *bool                    `json:"passed,omitempty"`
-	Margin          *int                     `json:"margin,omitempty"`
-	SwapTo          *SkillTestSubjectPayload `json:"swapTo,omitempty"`
-}
-
-// MasterSkillTestBatchPayload é o lote inteiro, como o mestre o vê.
-type MasterSkillTestBatchPayload struct {
-	ID          uuid.UUID                `json:"id"`
-	DisplayMode string                   `json:"displayMode"`
-	Public      bool                     `json:"public"`
-	Passive     bool                     `json:"passive"`
-	CreatedAt   time.Time                `json:"createdAt"`
-	ConcludedAt *time.Time               `json:"concludedAt,omitempty"`
-	RollMissing *bool                    `json:"rollMissing,omitempty"`
-	Tests       []MasterSkillTestPayload `json:"tests"`
-}
-
-// MasterSkillTestPayload é um teste inteiro, como o mestre o vê.
-type MasterSkillTestPayload struct {
-	ID           uuid.UUID                    `json:"id"`
-	CharacterID  uuid.UUID                    `json:"characterId"`
-	Subject      SkillTestSubjectPayload      `json:"subject"`
-	State        string                       `json:"state"`
-	Producer     string                       `json:"producer,omitempty"`
-	Difficulty   SkillTestDifficultyView      `json:"difficulty"`
-	Bias         int                          `json:"bias"`
-	Modifier     int                          `json:"modifier"`
-	Failure      *SkillTestFailureView        `json:"failure,omitempty"`
-	SwapTo       *SkillTestSubjectPayload     `json:"swapTo,omitempty"`
-	Outcome      *SkillTestOutcomePayload     `json:"outcome,omitempty"`
-	Passed       *bool                        `json:"passed,omitempty"`
-	Margin       *int                         `json:"margin,omitempty"`
-	AutoFailedBy *[]string                    `json:"autoFailedBy,omitempty"`
-	Consequence  *SkillTestConsequencePayload `json:"consequence,omitempty"`
-	ResolvedAt   *time.Time                   `json:"resolvedAt,omitempty"`
-}
-
-// SkillTestDifficultyView é a CD como o mestre a vê: value é a CD valendo (a soma, na rolada);
-// dice e rolled só numa CD rolada.
-type SkillTestDifficultyView struct {
-	Value  int   `json:"value"`
-	Dice   []int `json:"dice,omitempty"`
-	Rolled []int `json:"rolled,omitempty"`
-}
-
-// SkillTestDamageView é o dano da falha como o mestre o vê (dados já rolados no pedido).
-type SkillTestDamageView struct {
-	Value         int   `json:"value"`
-	Dice          []int `json:"dice,omitempty"`
-	Rolled        []int `json:"rolled,omitempty"`
-	Defendable    bool  `json:"defendable"`
-	HalfOnSuccess bool  `json:"halfOnSuccess"`
-}
-
-// SkillTestFailureView é o que a falha causa, como o mestre pediu.
-type SkillTestFailureView struct {
-	Statuses []SkillTestFailureStatusPayload `json:"statuses,omitempty"`
-	Damage   *SkillTestDamageView            `json:"damage,omitempty"`
-}
-
-// SkillTestOutcomePayload é a rolagem inteira (service.RollOutcome no fio).
-type SkillTestOutcomePayload struct {
-	SkillValue      int   `json:"skillValue"`
-	Dice            []int `json:"dice"`
-	Rolled          []int `json:"rolled,omitempty"`
-	DiceTotal       int   `json:"diceTotal"`
-	Bias            int   `json:"bias"`
-	Modifier        int   `json:"modifier"`
-	Passive         bool  `json:"passive"`
-	Total           int   `json:"total"`
-	Critical        bool  `json:"critical"`
-	CriticalFailure bool  `json:"criticalFailure"`
-	AutoFailed      bool  `json:"autoFailed"`
-}
-
-// SkillTestConsequencePayload é o que a falha de fato causou.
-type SkillTestConsequencePayload struct {
-	Applied []uuid.UUID                `json:"applied,omitempty"`
-	Skipped []string                   `json:"skipped,omitempty"`
-	Damage  *SkillTestDamageResultView `json:"damage,omitempty"`
-	Died    bool                       `json:"died,omitempty"`
-}
-
-// SkillTestDamageResultView é o dano aplicado: bruto, defesa, final e o HP que ficou.
-type SkillTestDamageResultView struct {
-	Raw         int                      `json:"raw"`
-	Defense     int                      `json:"defense"`
-	Final       int                      `json:"final"`
-	NewHP       int                      `json:"newHp"`
-	DefenseRoll *SkillTestOutcomePayload `json:"defenseRoll,omitempty"`
-}
+// A forma do que o servidor devolve de um lote mora em skilltestwire, a mesma do histórico (REST).
+type (
+	// SkillTestFailureStatusPayload é um status que a falha aplica: o mesmo formato do
+	// apply_status_effect, sem characterIds e sem actionId.
+	SkillTestFailureStatusPayload = skilltestwire.FailureStatus
+	// PlayerSkillTestBatchPayload é o lote como um jogador o vê: só os testes de que ele é leitor.
+	PlayerSkillTestBatchPayload = skilltestwire.PlayerBatch
+	// PlayerSkillTestPayload é o skilltest.CheckView no fio: campo ausente = o leitor não o vê.
+	PlayerSkillTestPayload = skilltestwire.PlayerTest
+	// MasterSkillTestBatchPayload é o lote inteiro, como o mestre o vê.
+	MasterSkillTestBatchPayload = skilltestwire.MasterBatch
+	// MasterSkillTestPayload é um teste inteiro, como o mestre o vê.
+	MasterSkillTestPayload = skilltestwire.MasterTest
+)

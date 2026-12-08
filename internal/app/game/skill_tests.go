@@ -9,13 +9,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -321,7 +320,7 @@ func (r *Room) skillTestsForFullStateLocked(p *MatchFullStatePayload, playerID u
 	}
 	for _, b := range r.session.SkillTestBatches() {
 		if isMaster {
-			p.SkillTestBatches = append(p.SkillTestBatches, masterSkillTestBatchOf(b))
+			p.SkillTestBatches = append(p.SkillTestBatches, skilltestwire.MasterBatchOf(b))
 			continue
 		}
 		if view, ok := r.playerSkillTestBatchLocked(b, playerID); ok {
@@ -470,7 +469,7 @@ func (r *Room) skillTestDeliveriesLocked(b *skilltest.Batch, onlyCheck uuid.UUID
 	var out []skillTestDelivery
 	if c, ok := r.clients[r.masterUUID]; ok {
 		out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeSkillTestBatchUpdated,
-			SkillTestBatchUpdatedPayload{Batch: masterSkillTestBatchOf(b)})})
+			SkillTestBatchUpdatedPayload{Batch: skilltestwire.MasterBatchOf(b)})})
 	}
 	seen := map[uuid.UUID]bool{}
 	for _, chk := range b.Checks {
@@ -501,10 +500,7 @@ func (r *Room) skillTestDeliveriesLocked(b *skilltest.Batch, onlyCheck uuid.UUID
 // playerSkillTestBatchLocked é o lote como pid o vê: só os testes de que ele é leitor, cada um
 // por skilltest.ViewFor. false = nenhum teste (não se manda nada). O chamador segura r.mu.
 func (r *Room) playerSkillTestBatchLocked(b *skilltest.Batch, pid uuid.UUID) (PlayerSkillTestBatchPayload, bool) {
-	out := PlayerSkillTestBatchPayload{
-		ID: b.ID, DisplayMode: string(b.Display), CreatedAt: b.CreatedAt, ConcludedAt: b.ConcludedAt,
-		Tests: []PlayerSkillTestPayload{},
-	}
+	out := skilltestwire.PlayerBatchHeader(b)
 	owners := map[string]uuid.UUID{}
 	if r.session != nil {
 		owners = r.session.GetCharToPlayer()
@@ -517,22 +513,11 @@ func (r *Room) playerSkillTestBatchLocked(b *skilltest.Batch, pid uuid.UUID) (Pl
 		if !ok {
 			continue
 		}
-		t := PlayerSkillTestPayload{
-			ID: v.ID, CharacterID: v.CharacterID, Subject: subjectPayloadOf(v.Subject),
-			State: string(v.State), Producer: string(v.Producer),
-			Difficulty: v.Difficulty, Total: v.Total, Dice: v.Dice,
-			Critical: v.Critical, CriticalFailure: v.CriticalFailure, AutoFailed: v.AutoFailed,
-			Passed: v.Passed, Margin: v.Margin,
-		}
-		if v.SwapTo != nil {
-			s := subjectPayloadOf(*v.SwapTo)
-			t.SwapTo = &s
-		}
+		var kinds []string
 		if v.AutoFailed {
-			kinds := r.visibleKindsLocked(c.CharacterID, pid, v.AutoFailKinds)
-			t.AutoFailedBy = &kinds
+			kinds = r.visibleKindsLocked(c.CharacterID, pid, v.AutoFailKinds)
 		}
-		out.Tests = append(out.Tests, t)
+		out.Tests = append(out.Tests, skilltestwire.PlayerTestOf(v, kinds))
 	}
 	return out, len(out.Tests) > 0
 }
@@ -555,130 +540,6 @@ func (r *Room) visibleKindsLocked(charID, pid uuid.UUID, kinds []statuseffect.Ki
 				break
 			}
 		}
-	}
-	return out
-}
-
-func subjectPayloadOf(s skilltest.Subject) SkillTestSubjectPayload {
-	return SkillTestSubjectPayload{Skill: string(s.Skill), Attribute: string(s.Attribute), Face: string(s.Face)}
-}
-
-func sidesOf(dice []enum.DieSides) []int {
-	if len(dice) == 0 {
-		return nil
-	}
-	out := make([]int, 0, len(dice))
-	for _, d := range dice {
-		out = append(out, int(d))
-	}
-	return out
-}
-
-func outcomePayloadOf(o *service.RollOutcome) *SkillTestOutcomePayload {
-	if o == nil {
-		return nil
-	}
-	dice := append([]int{}, o.Dice...)
-	return &SkillTestOutcomePayload{
-		SkillValue: o.SkillValue, Dice: dice, Rolled: append([]int(nil), o.Rolled...), DiceTotal: o.DiceTotal,
-		Bias: o.Bias, Modifier: o.Modifier, Passive: o.Passive, Total: o.Total,
-		Critical: o.IsCritical, CriticalFailure: o.IsCriticalFailure, AutoFailed: o.AutoFailed,
-	}
-}
-
-// draftPayloadOf é um status da falha de volta no formato do pedido (o inverso do draftOf).
-func draftPayloadOf(d statuseffect.Draft) SkillTestFailureStatusPayload {
-	p := SkillTestFailureStatusPayload{
-		Kind: string(d.Kind), Sense: string(d.Sense), Aptitude: string(d.Aptitude), Alias: d.Alias,
-	}
-	in := d.Params
-	p.Params = StatusEffectParamsPayload{
-		Level: string(in.Level), Points: in.Points, HPPerRound: in.HPPerRound, Penalty: in.Penalty,
-		Disadvantage: in.Disadvantage, Conduct: in.Conduct, Irresistible: in.Irresistible,
-		ControllerID: in.ControllerID,
-	}
-	for _, dm := range in.Domains {
-		p.Params.Domains = append(p.Params.Domains, string(dm))
-	}
-	if len(in.Injuries) > 0 {
-		p.Params.Injuries = make(map[string]string, len(in.Injuries))
-		for dm, l := range in.Injuries {
-			p.Params.Injuries[string(dm)] = string(l)
-		}
-	}
-	for _, f := range in.Faces {
-		p.Params.Faces = append(p.Params.Faces, string(f))
-	}
-	if d.Audience != nil {
-		v := statuswire.VisibilityOf(d.Audience)
-		p.Visibility = &v
-	}
-	return p
-}
-
-// masterSkillTestBatchOf é o lote inteiro, como o mestre o vê.
-func masterSkillTestBatchOf(b *skilltest.Batch) MasterSkillTestBatchPayload {
-	out := MasterSkillTestBatchPayload{
-		ID: b.ID, DisplayMode: string(b.Display), Public: b.Public, Passive: b.Passive,
-		CreatedAt: b.CreatedAt, ConcludedAt: b.ConcludedAt, RollMissing: b.RollMissing,
-		Tests: make([]MasterSkillTestPayload, 0, len(b.Checks)),
-	}
-	for _, c := range b.Checks {
-		t := MasterSkillTestPayload{
-			ID: c.ID, CharacterID: c.CharacterID, Subject: subjectPayloadOf(c.Subject),
-			State: string(c.State), Producer: string(c.Producer),
-			Difficulty: SkillTestDifficultyView{
-				Value: c.Difficulty.Value, Dice: sidesOf(c.Difficulty.Dice),
-				Rolled: append([]int(nil), c.Difficulty.Rolled...),
-			},
-			Bias: c.Condition.Bias, Modifier: c.Condition.Modifier,
-			Outcome: outcomePayloadOf(c.Outcome), ResolvedAt: c.ResolvedAt,
-		}
-		if len(c.Failure.Statuses) > 0 || c.Failure.Damage != nil {
-			fv := &SkillTestFailureView{}
-			for _, d := range c.Failure.Statuses {
-				fv.Statuses = append(fv.Statuses, draftPayloadOf(d))
-			}
-			if dm := c.Failure.Damage; dm != nil {
-				fv.Damage = &SkillTestDamageView{
-					Value: dm.Fixed, Dice: sidesOf(dm.Dice), Rolled: append([]int(nil), dm.Rolled...),
-					Defendable: dm.Defendable, HalfOnSuccess: dm.HalfOnSuccess,
-				}
-			}
-			t.Failure = fv
-		}
-		if c.SwapTo != nil {
-			s := subjectPayloadOf(*c.SwapTo)
-			t.SwapTo = &s
-		}
-		if c.Resolved() {
-			passed := c.Passed()
-			t.Passed = &passed
-			if m, ok := c.Margin(); ok {
-				t.Margin = &m
-			}
-		}
-		if c.Outcome != nil && c.Outcome.AutoFailed {
-			kinds := make([]string, 0, len(c.AutoFailKinds))
-			for _, k := range c.AutoFailKinds {
-				kinds = append(kinds, string(k))
-			}
-			t.AutoFailedBy = &kinds
-		}
-		if cons := c.Consequence; cons != nil {
-			cp := &SkillTestConsequencePayload{Applied: append([]uuid.UUID(nil), cons.Applied...), Died: cons.Died}
-			for _, k := range cons.Skipped {
-				cp.Skipped = append(cp.Skipped, string(k))
-			}
-			if d := cons.Damage; d != nil {
-				cp.Damage = &SkillTestDamageResultView{
-					Raw: d.Raw, Defense: d.Defense, Final: d.Final, NewHP: d.NewHP,
-					DefenseRoll: outcomePayloadOf(d.DefenseRoll),
-				}
-			}
-			t.Consequence = cp
-		}
-		out.Tests = append(out.Tests, t)
 	}
 	return out
 }
