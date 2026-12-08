@@ -491,3 +491,73 @@ players (status spec, item 24).
   and "everything goes through the master / dice secret until opened" (P15 and P24, later): the
   newer one wins — hiding is an action; the player sees the result when the master opens it
   (§10.4).
+
+## 16. Answers to the phase 1 gaps (2026-12-08)
+
+The tech lead's questions while implementing phase 1 (plan `docs/superpowers/plans/2026-12-08-skill-tests-phase-1.md`,
+L1–L10). They are part of the spec. **[Claude]** = answered by the PO session without taking it to
+the owner, because it follows directly from the spec; the owner may review.
+
+- **L1. Who sees the test — the "Public" mark** [owner; the default list is Claude's, for the owner to
+  check]:
+  - The request has a **"Public"** mark. On: **whoever sees the character** sees the test, by the
+    existing visibility rules (fog, Hidden). Off: only the master and the character's owner. The
+    secret test (mode 4) ignores the mark.
+  - **On by default**: at the table, almost always everyone sees the test [owner]. It comes **off**
+    when the test has to do with something hidden:
+    1. **The failure applies a status that is hidden by default** (Poisoned, Freezing, Paralyzed,
+       impaired sense, Weakened, Compelled…; the status spec's "who sees" list). Why: the test would
+       give the status away. E.g.: Gon resisting poison.
+    2. **The skill or attribute, by the table below.**
+  - **Initial table** (kept in a single place in the code, easy to change; the owner checks it later):
+    | Off by default | Why |
+    |---|---|
+    | Vision, Hearing, Smell, Taste; Tact on the touch and preemption faces | perceiving: the result reveals whether there is something to perceive |
+    | Self-knowledge and mental attribute tests | they happen inside; nobody sees them |
+
+    **Stealth comes on** [owner]: the master only requests it from someone already Hidden, to stay
+    hidden; whoever does not perceive them does not see the character and so does not see the test —
+    the Hidden rule already cuts it. **Feint comes on**: the master almost never requests it outside an
+    action (see "Feint in an action", below). Everything else comes **on**: the effort is visible from outside (strength, agility, acrobatics,
+    defense, resisting fire…). Tact on **balance** comes on (the tightrope is visible). Conscience Nen
+    comes on for now; who sees aura (Gyo) belongs to the Nen migration.
+  - The master turns the mark on and off at will, per request.
+- **Feint in an action — for phase 2** [owner, 2026-12-08]: a Feint almost always comes in an attack
+  with a feint. When the action opens, **the system rolls** the Feint. If the target **passes** the test
+  against it, they see the attack has a feint; if they **fail**, they see nothing of it, only the
+  attack. When the master closes the turn, everyone (by the visibility rule) sees there was a feint.
+  Phase 1's design must not prevent this visibility, which depends on the target's result.
+  TODO for the PO session on match settings: the owner thinks the Feint should **always be rolled by
+  the system**, even when there is the setting for the player to roll tests (§3.4).
+- **L2. When failure weighs:** **at once**, on the result, like the status spec's automatic tests
+  ("outside a turn it enters at once; the master undoes it"). Exceptions: a pending swap weighs when
+  the master decides; whoever did not roll fails on "Finish". With an open turn, it holds at once and
+  is recorded when the turn closes. [Claude]
+- **L3. Stun after damage:** the Tenacity test against final damage **does not exist in the engine**,
+  not even for a combat blow. Phase 1 applies the failure's damage down to HP (including death by
+  today's rule). Stun arrives **in phase 3**, for the blow and the trap at the same time (doing it only
+  here would let the trap stun and the sword not). [Claude; the owner was informed]
+- **L4. The defense that reduces the failure's damage:** **passive** (base value), like the default
+  defense; Open guard forces a roll, as it already does. Only when the master marked the damage as
+  defendable. [Claude]
+- **L5. Damage in dice:** **one roll for the batch** (it is the same explosion); the per-character
+  adjustment can change the damage. **"Half on success"** = half of the raw damage, rounded down,
+  before defense. [Claude]
+- **L6. Passive or rolled request:** a **"Passive"** mark on the request, off by default; the master
+  turns it on when the character does not know about the test. Secret mode does not turn it on by
+  itself (searching on purpose in secret rolls dice). [Claude]
+- **L7. "Finish" with a pending swap:** counts as **Deny** (the dice already fell; the original skill
+  holds). [Claude]
+- **L8. Automatic failure by status** (Unconscious, Stunned, nullified sense…): the player does not
+  click; the system resolves it at once and the card shows "failed automatically". **If the player
+  does not see the status that caused it**, the card does not name it (same rule as
+  `blocked_by_status`: "due to an unknown status"). [Claude; the owner agreed]
+- **L9. Rolled DC in a batch:** the "value for everyone" rolls **once**; the per-character adjustment
+  can have its own DC (typed or rolled). **"Other dice"**: any combination of D4, D6, D8, D10, D12 and
+  D20. [Claude]
+- **L10. Editing the request after sending:** in phase 1, **only when deciding a swap**. Editing a test
+  already sent (and the general "Undo") comes later. The rolled DC's "stays until the master edits it"
+  applies where there is editing — in practice, Restrained by a thing (phase 3). [Claude]
+- **When the master requests** [owner]: at any time outside an action, in roleplay and in battle, with
+  or without an open turn. Rolling **does not spend a bar nor enter the queue**. A batch requested with
+  an open turn shows up in that turn's history.
