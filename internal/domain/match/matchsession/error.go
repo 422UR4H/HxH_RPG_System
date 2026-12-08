@@ -80,3 +80,21 @@ var (
 	// mensagem diz o que está proibido e por quais tipos ("<personagem> não pode agir: Atordoado", pelo nome da mesa).
 	ErrBlockedByStatus = errors.New("blocked by status")
 )
+
+// Os testes de perícia pedidos pelo mestre (skill_tests.go). Todos chegam à tela como frase.
+var (
+	// ErrSkillTestNotFound: o teste (ou o lote) não está na partida, ou já saiu da memória.
+	ErrSkillTestNotFound = errtext.Sentence("Esse teste não existe mais.")
+	// ErrSkillTestNotYours: quem rolou não é o dono do personagem do teste.
+	ErrSkillTestNotYours = errtext.Sentence("Esse teste não é do seu personagem.")
+	// ErrSkillTestAlreadyRolled: os dados do teste já caíram; rolar de novo (clique duplo,
+	// reenvio) é recusado e não muda nada.
+	ErrSkillTestAlreadyRolled = errtext.Sentence("Esse teste já foi rolado.")
+	// ErrSkillTestConcluded: o mestre já concluiu o lote desse teste.
+	ErrSkillTestConcluded = errtext.Sentence("Esse teste já foi concluído.")
+	// ErrSkillTestNoSwap: a decisão de troca chegou num teste sem troca pedida.
+	ErrSkillTestNoSwap = errtext.Sentence("Não há troca pedida nesse teste.")
+	// ErrSkillTestInvalid é a base das recusas do pedido (e da decisão de troca): cada uma
+	// chega com a sua frase (errtext.Wrap) e continua casando com este sentinela.
+	ErrSkillTestInvalid = errtext.Sentence("O pedido de teste não está certo.")
+)

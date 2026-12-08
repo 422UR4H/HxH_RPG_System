@@ -23,6 +23,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -110,6 +111,11 @@ type MatchSession struct {
 	// incluídos. Só as ações na fila precisam de entrada; as outras são podadas (noteArrival).
 	arrivals    map[uuid.UUID]uint64
 	nextArrival uint64
+	// skillTests são os lotes de testes de perícia que o mestre pediu, por id (skill_tests.go).
+	// Mexido sempre sob o r.mu de quem chama.
+	skillTests map[uuid.UUID]*skilltest.Batch
+	// skillTestOrder é a ordem de criação dos lotes em skillTests (o mapa não a guarda).
+	skillTestOrder []uuid.UUID
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -145,6 +151,7 @@ func NewMatchSession(
 		now:           time.Now,
 		statusEffects: make(map[uuid.UUID][]statuseffect.Effect),
 		everDead:      make(map[uuid.UUID]bool),
+		skillTests:    make(map[uuid.UUID]*skilltest.Batch),
 	}
 }
 
@@ -179,6 +186,7 @@ func NewMatchSessionWithState(
 		now:            time.Now,
 		statusEffects:  make(map[uuid.UUID][]statuseffect.Effect),
 		everDead:       make(map[uuid.UUID]bool),
+		skillTests:     make(map[uuid.UUID]*skilltest.Batch),
 	}
 }
 

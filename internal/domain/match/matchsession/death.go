@@ -24,6 +24,34 @@ func (s *MatchSession) IsDead(charID uuid.UUID) bool {
 	return false
 }
 
+// DeathBySystem aplica o Morto a quem está com o HP abaixo do mínimo da barra (um além do máximo
+// negativo) e ainda não o tem. Devolve a gravação (a aplicação, com o evento ChangeApplied que a
+// sala carimba) e true; false quando nada mudou. Marca o personagem como já morto na partida
+// (everDead), mas NÃO mexe na fila: quem chama tira o que o morto tinha pendente
+// (DropRefusedByStatusWithReactions), cada um a seu tempo.
+func (s *MatchSession) DeathBySystem(charID uuid.UUID, now time.Time) (statuseffect.Write, bool) {
+	sheet := s.charSheets[charID]
+	if s.IsDead(charID) || sheet == nil {
+		return statuseffect.Write{}, false
+	}
+	bar, ok := sheet.GetAllStatusBar()[enum.Health]
+	if !ok || bar == nil || bar.GetCurrent() >= bar.GetMin() {
+		return statuseffect.Write{}, false
+	}
+	next, added, err := statuseffect.Apply(s.statusEffects[charID], charID,
+		statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, now)
+	if err != nil {
+		// O Morto não tem parâmetros nem traz outro efeito: falhar aqui é um defeito.
+		log.Printf("matchsession: Morto não aplicado em %s: %v", charID, err)
+		return statuseffect.Write{}, false
+	}
+	s.ReplaceStatusEffects(charID, next)
+	// Sem Morto antes, o Apply acrescenta exatamente um efeito.
+	return statuseffect.Write{
+		Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
+	}, true
+}
+
 // applyDeaths aplica o Morto a cada ficha danificada que ficou abaixo do mínimo e ainda não
 // estava morta, e tira da fila (pelo mesmo caminho de qualquer status) o que ela tinha
 // pendente. Devolve as gravações (uma aplicação por morto, com o evento ChangeApplied que a sala
@@ -32,26 +60,11 @@ func (s *MatchSession) applyDeaths(damaged []DamagedCharacter, now time.Time) ([
 	var writes []statuseffect.Write
 	var drops []StatusDrop
 	for _, dc := range damaged {
-		if s.IsDead(dc.CharacterID) || dc.Sheet == nil {
+		w, ok := s.DeathBySystem(dc.CharacterID, now)
+		if !ok {
 			continue
 		}
-		bar, ok := dc.Sheet.GetAllStatusBar()[enum.Health]
-		if !ok || bar == nil || dc.NewHP >= bar.GetMin() {
-			continue
-		}
-		next, added, err := statuseffect.Apply(s.statusEffects[dc.CharacterID], dc.CharacterID,
-			statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, now)
-		if err != nil {
-			// O Morto não tem parâmetros nem traz outro efeito: falhar aqui é um defeito.
-			log.Printf("matchsession: Morto não aplicado em %s: %v", dc.CharacterID, err)
-			continue
-		}
-		s.ReplaceStatusEffects(dc.CharacterID, next)
-		for _, e := range added {
-			writes = append(writes, statuseffect.Write{
-				Effect: e.Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
-			})
-		}
+		writes = append(writes, w)
 		// O turno já fechou: não há reação não aberta a refazer, só a fila.
 		d, _ := s.DropRefusedByStatusWithReactions(dc.CharacterID)
 		drops = append(drops, d...)
