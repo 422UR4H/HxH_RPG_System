@@ -8,6 +8,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -46,6 +47,10 @@ type turnWrites struct {
 	// carimbados: gravados pelo PersistTurnClose depois de statusEffects. À parte deles porque
 	// não são uma mudança do turno aberto — nenhum desfazer no turno nem âncora viva os lê.
 	deaths []statuseffect.Write
+	// skillTests são os retratos dos lotes de testes que mudaram com o turno aberto
+	// (holdSkillTestWriteLocked), por lote; fica o de maior Version (D4). Gravados pelo
+	// PersistTurnClose (TurnCloseData.SkillTests) depois dos efeitos de status.
+	skillTests map[uuid.UUID]skilltest.Batch
 	// actionHiddenFrom é, para o ator e cada alvo da action Escondido na abertura do turno
 	// (recordOpenedMoveViews), o efeito e quem o percebia (hiddenRecordLocked) — gravado com a
 	// action (actions.hidden_from). nil = nenhum.

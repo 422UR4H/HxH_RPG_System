@@ -25,7 +25,9 @@ import (
 	matchmapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	roundPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pguserpref "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/userpref"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	"github.com/422UR4H/HxH_RPG_System/pkg/auth"
 	"github.com/joho/godotenv"
@@ -152,6 +154,9 @@ func main() {
 			ClockRepo:           clockRepository,
 			StatusEffectsUC:     match.NewStatusEffectsUC(),
 			StatusEffectRepo:    statusEffectRepository,
+			SkillTestsUC:        match.NewSkillTestsUC(),
+			SkillTestRepo:       pgskilltest.NewRepository(pgPool),
+			UserPrefRepo:        pguserpref.NewRepository(pgPool),
 		},
 	)
 	server := game.NewServer(addr, hub, handler)
