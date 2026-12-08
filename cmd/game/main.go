@@ -101,8 +101,11 @@ func main() {
 	// Os efeitos de status das fichas: lidos quando a sessão nasce (e quando um NPC entra ao
 	// vivo) e gravados fora de turno pela sala; com o turno aberto, vão no PersistTurnClose.
 	statusEffectRepository := pgstatuseffect.NewRepository(pgPool)
+	// Os lotes de testes de perícia: os abertos voltam quando a sessão nasce; a sala os grava.
+	skillTestRepository := pgskilltest.NewRepository(pgPool)
 	initSessionUC := match.NewInitMatchSessionUC(matchRepository, sheetRepository, roundRepository, loadBoardUC, addMatchNPCUC, clockRepository).
-		WithStatusEffects(statusEffectRepository)
+		WithStatusEffects(statusEffectRepository).
+		WithSkillTests(skillTestRepository)
 	// The write side (spec §4.3, "Quando persiste", B3): the board row and every player's fog
 	// memory, saved together by Room.persistBoard. playerMemoryRepository doubles as
 	// RoomDeps.MemoryLoader — its FindByMatchMap is what seeds a rehydrated/started session.
@@ -155,7 +158,7 @@ func main() {
 			StatusEffectsUC:     match.NewStatusEffectsUC(),
 			StatusEffectRepo:    statusEffectRepository,
 			SkillTestsUC:        match.NewSkillTestsUC(),
-			SkillTestRepo:       pgskilltest.NewRepository(pgPool),
+			SkillTestRepo:       skillTestRepository,
 			UserPrefRepo:        pguserpref.NewRepository(pgPool),
 		},
 	)

@@ -22,7 +22,8 @@ import (
 )
 
 // Testes de perícia e de atributo na sala (spec 2026-12-08, fase 1). O mestre pede um lote
-// (request_skill_test), o dono de cada personagem rola o seu (roll_skill_test), e cada um recebe
+// (request_skill_test), o dono de cada personagem rola o seu (roll_skill_test), o mestre decide a
+// troca pedida (decide_skill_test_swap) e conclui o lote (conclude_skill_test_batch), e cada um recebe
 // o skill_test_batch_updated que pode ver: o mestre, o lote inteiro; o jogador, só os testes de
 // que é leitor (D3), cortados pelo modo de mostrar (skilltest.ViewFor). O que a falha causa
 // (status, HP, o Morto) assenta pelo mesmo caminho de uma mudança de status do sistema
@@ -198,7 +199,7 @@ func (r *Room) handleRequestSkillTest(client *Client, raw json.RawMessage) {
 		// Quem lê cada teste nasce com o pedido (D3), no mesmo instante e na mesma seção crítica.
 		r.grantSkillTestViewersLocked(s, &change, now)
 		return change, nil
-	})
+	}, skillTestRun{})
 }
 
 func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
@@ -218,7 +219,139 @@ func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
 	}
 	r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
 		return r.deps.SkillTestsUC.Roll(s, client.userUUID, p.TestID, swapTo, now)
-	})
+	}, skillTestRun{})
+}
+
+// handleDecideSkillTestSwap é a decisão do mestre sobre a troca pedida. O teste resolve aqui: o
+// dono (e quem mais lê o teste) só agora vê o resultado; o resto do lote segue como estava.
+func (r *Room) handleDecideSkillTestSwap(client *Client, raw json.RawMessage) {
+	if !r.IsMaster(client.userUUID) {
+		client.SendMessage(NewErrorMessage("forbidden", "Só o mestre decide a troca."))
+		return
+	}
+	var p DecideSkillTestSwapPayload
+	if err := json.Unmarshal(raw, &p); err != nil || p.TestID == uuid.Nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi a decisão da troca."))
+		return
+	}
+	d := matchsession.SwapDecision{Kind: p.Decision, Bias: p.Bias}
+	// O assunto só vale (e só é exigido, pela sessão) no replace.
+	if p.Decision == matchsession.SwapReplace && p.Subject != nil {
+		sub, err := subjectOf(*p.Subject)
+		if err != nil {
+			r.refuseSkillTest(client, err)
+			return
+		}
+		d.Subject = &sub
+	}
+	diff, err := difficultyOf(p.Difficulty)
+	if err != nil {
+		r.refuseSkillTest(client, err)
+		return
+	}
+	d.Difficulty = diff
+	r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
+		return r.deps.SkillTestsUC.DecideSwap(s, r.masterUUID, client.userUUID, p.TestID, d, now)
+	}, skillTestRun{onlyCheck: p.TestID})
+}
+
+// handleConcludeSkillTestBatch conclui o lote (rolando ou não por quem falta) e guarda a escolha
+// como a preferência do mestre. O lote concluído sai da memória na mesma seção crítica: o
+// retrato dele já está nas gravações pendentes, e o match_full_state só lista os abertos.
+func (r *Room) handleConcludeSkillTestBatch(client *Client, raw json.RawMessage) {
+	if !r.IsMaster(client.userUUID) {
+		client.SendMessage(NewErrorMessage("forbidden", "Só o mestre conclui o lote."))
+		return
+	}
+	var p ConcludeSkillTestBatchPayload
+	if err := json.Unmarshal(raw, &p); err != nil || p.BatchID == uuid.Nil || p.RollMissing == nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi a conclusão do lote."))
+		return
+	}
+	rollMissing := *p.RollMissing
+	ok := r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
+		return r.deps.SkillTestsUC.Conclude(s, r.masterUUID, client.userUUID, p.BatchID, rollMissing, now)
+	}, skillTestRun{afterLocked: func(s *matchsession.MatchSession) {
+		s.ForgetConcludedSkillTests()
+		r.skillTestRollMissing = &rollMissing
+	}})
+	if !ok || r.deps.UserPrefRepo == nil {
+		return
+	}
+	if err := r.deps.UserPrefRepo.SetSkillTestRollMissing(context.Background(), client.userUUID, rollMissing); err != nil {
+		log.Printf("preferência \"rolar por quem falta\" do mestre %s NÃO gravada (partida %s); vale só nesta sala: %v",
+			client.userUUID, r.matchUUID, err)
+	}
+}
+
+// loadSkillTestPreference lê a preferência do mestre uma vez por sala (a conclusão a mantém
+// atualizada depois). Sem repositório ou com erro de leitura vale true (o erro vai ao log).
+// O chamador NÃO segura r.mu: a leitura é I/O.
+func (r *Room) loadSkillTestPreference(masterUUID uuid.UUID) {
+	r.mu.RLock()
+	loaded := r.skillTestRollMissing != nil
+	r.mu.RUnlock()
+	if loaded {
+		return
+	}
+	v := true
+	if r.deps.UserPrefRepo != nil {
+		got, err := r.deps.UserPrefRepo.SkillTestRollMissing(context.Background(), masterUUID)
+		if err != nil {
+			log.Printf("preferência \"rolar por quem falta\" do mestre %s não lida (partida %s); vale o padrão: %v",
+				masterUUID, r.matchUUID, err)
+		} else {
+			v = got
+		}
+	}
+	r.mu.Lock()
+	if r.skillTestRollMissing == nil {
+		r.skillTestRollMissing = &v
+	}
+	r.mu.Unlock()
+}
+
+// skillTestsForFullStateLocked põe no match_full_state os lotes abertos como o destinatário os
+// vê (a projeção do skill_test_batch_updated) e, só para o mestre, a preferência e a tabela do
+// "Público" por padrão. O chamador segura r.mu.
+func (r *Room) skillTestsForFullStateLocked(p *MatchFullStatePayload, playerID uuid.UUID, isMaster bool) {
+	p.SkillTestBatches = []any{}
+	if r.session == nil {
+		return
+	}
+	for _, b := range r.session.SkillTestBatches() {
+		if isMaster {
+			p.SkillTestBatches = append(p.SkillTestBatches, masterSkillTestBatchOf(b))
+			continue
+		}
+		if view, ok := r.playerSkillTestBatchLocked(b, playerID); ok {
+			p.SkillTestBatches = append(p.SkillTestBatches, view)
+		}
+	}
+	if !isMaster {
+		return
+	}
+	pref := true
+	if r.skillTestRollMissing != nil {
+		pref = *r.skillTestRollMissing
+	}
+	p.SkillTestRollMissing = &pref
+	priv := skilltest.PrivateByDefault()
+	out := &SkillTestPrivateByDefaultPayload{
+		Skills:     make([]string, 0, len(priv.Skills)),
+		Attributes: make([]string, 0, len(priv.Attributes)),
+		TactFaces:  make([]string, 0, len(priv.TactFaces)),
+	}
+	for _, sk := range priv.Skills {
+		out.Skills = append(out.Skills, string(sk))
+	}
+	for _, a := range priv.Attributes {
+		out.Attributes = append(out.Attributes, string(a))
+	}
+	for _, f := range priv.TactFaces {
+		out.TactFaces = append(out.TactFaces, string(f))
+	}
+	p.SkillTestPrivateByDefault = out
 }
 
 // runSkillTestChange roda o comando sob r.mu (a sessão não tem trava própria), assenta o que a
@@ -227,17 +360,18 @@ func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
 // turno, antes de avisar), manda o lote (o mestre primeiro) e só então o que os status mandam.
 func (r *Room) runSkillTestChange(
 	client *Client, op func(*matchsession.MatchSession, time.Time) (appmatch.SkillTestChange, error),
-) {
+	opts skillTestRun,
+) bool {
 	if r.deps.SkillTestsUC == nil {
 		client.SendMessage(NewErrorMessage("game_error", "Os testes não estão disponíveis nesta partida."))
-		return
+		return false
 	}
 	r.mu.Lock()
 	session := r.session
 	if session == nil {
 		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
-		return
+		return false
 	}
 	// O retrato de antes, ANTES do caso de uso: a falha pode aplicar um Escondido.
 	before := r.statusBeforeLocked(session, nil)
@@ -245,7 +379,7 @@ func (r *Room) runSkillTestChange(
 	if err != nil {
 		r.mu.Unlock()
 		r.refuseSkillTest(client, err)
-		return
+		return false
 	}
 	settled := r.settleStatusChangeLocked(session, before, change.Status, statusUndo{allowed: false})
 	// A gravação de fora de turno é uma só (flushSkillTests): lote, status e barras.
@@ -254,7 +388,10 @@ func (r *Room) runSkillTestChange(
 	if r.holdSkillTestWriteLocked(change.Batch) {
 		flush = true
 	}
-	deliveries := r.skillTestDeliveriesLocked(&change.Batch)
+	deliveries := r.skillTestDeliveriesLocked(&change.Batch, opts.onlyCheck)
+	if opts.afterLocked != nil {
+		opts.afterLocked(session)
+	}
 	r.mu.Unlock()
 
 	if flush {
@@ -264,6 +401,17 @@ func (r *Room) runSkillTestChange(
 		d.client.SendMessage(d.msg)
 	}
 	r.announceStatusChange(settled)
+	return true
+}
+
+// skillTestRun ajusta o runSkillTestChange de um comando.
+type skillTestRun struct {
+	// onlyCheck, se não Nil, limita os jogadores que recebem o lote aos leitores desse teste (a
+	// decisão de troca muda só ele; o mestre recebe sempre).
+	onlyCheck uuid.UUID
+	// afterLocked roda na mesma seção crítica, depois que o retrato do lote já está nas
+	// gravações pendentes da sala.
+	afterLocked func(*matchsession.MatchSession)
 }
 
 // grantSkillTestViewersLocked dá a cada teste do lote novo os seus leitores (D3), com GrantedAt =
@@ -316,7 +464,9 @@ type skillTestDelivery struct {
 // skillTestDeliveriesLocked monta o skill_test_batch_updated de cada conectado que recebe o
 // lote: o mestre primeiro, depois cada leitor de algum teste, na ordem em que aparecem. Quem não
 // lê teste nenhum não recebe nada. O chamador segura r.mu.
-func (r *Room) skillTestDeliveriesLocked(b *skilltest.Batch) []skillTestDelivery {
+//
+// onlyCheck, se não Nil, restringe os jogadores aos leitores desse teste.
+func (r *Room) skillTestDeliveriesLocked(b *skilltest.Batch, onlyCheck uuid.UUID) []skillTestDelivery {
 	var out []skillTestDelivery
 	if c, ok := r.clients[r.masterUUID]; ok {
 		out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeSkillTestBatchUpdated,
@@ -324,6 +474,9 @@ func (r *Room) skillTestDeliveriesLocked(b *skilltest.Batch) []skillTestDelivery
 	}
 	seen := map[uuid.UUID]bool{}
 	for _, chk := range b.Checks {
+		if onlyCheck != uuid.Nil && chk.ID != onlyCheck {
+			continue
+		}
 		for _, v := range chk.Viewers {
 			pid := v.PlayerID
 			if seen[pid] || pid == r.masterUUID {

@@ -135,8 +135,8 @@ type RoomDeps struct {
 	// um NPC que entra ao vivo. nil: nada é gravado fora de turno nem acumulado para depois (as
 	// mudanças com turno aberto seguem com o fechamento do mesmo jeito, pelo RoundRepo).
 	StatusEffectRepo IStatusEffectRepo
-	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar). nil: a
-	// sala recusa esses comandos (game_error).
+	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
+	// troca, concluir). nil: a sala recusa esses comandos (game_error).
 	SkillTestsUC appmatch.ISkillTests
 	// SkillTestRepo grava, fora de turno, os lotes de testes com os status e as barras do mesmo
 	// comando (uma transação). nil: a sala cai no flushStatusEffects e não grava os lotes fora de

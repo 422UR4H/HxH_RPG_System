@@ -3,6 +3,7 @@ package game_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -26,6 +28,13 @@ import (
 type fakeSkillTestStore struct {
 	mu    sync.Mutex
 	calls []skillTestWrite
+	fail  error
+}
+
+func (s *fakeSkillTestStore) setFail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = err
 }
 
 type skillTestWrite struct {
@@ -39,6 +48,9 @@ func (s *fakeSkillTestStore) Write(
 ) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
 	s.calls = append(s.calls, skillTestWrite{
 		batches: append([]skilltest.Batch(nil), batches...),
 		ops:     append([]statuseffect.Write(nil), ops...),
@@ -84,14 +96,21 @@ type stBatchMsg struct {
 		DisplayMode string      `json:"displayMode"`
 		Public      *bool       `json:"public"`
 		Passive     *bool       `json:"passive"`
+		ConcludedAt *time.Time  `json:"concludedAt"`
+		RollMissing *bool       `json:"rollMissing"`
 		Tests       []stTestMsg `json:"tests"`
 	} `json:"batch"`
 }
 
 type stTestMsg struct {
-	ID           uuid.UUID       `json:"id"`
-	CharacterID  uuid.UUID       `json:"characterId"`
+	ID          uuid.UUID `json:"id"`
+	CharacterID uuid.UUID `json:"characterId"`
+	Subject     struct {
+		Skill     string `json:"skill"`
+		Attribute string `json:"attribute"`
+	} `json:"subject"`
 	State        string          `json:"state"`
+	Producer     string          `json:"producer"`
 	Difficulty   json.RawMessage `json:"difficulty"`
 	Total        *int            `json:"total"`
 	Passed       *bool           `json:"passed"`
@@ -553,4 +572,448 @@ func TestE2E_SkillTestPlayerCannotRequest(t *testing.T) {
 	awaitSkillTestError(t, "player", pc, "forbidden")
 	chatBarrier(t, master, mc, pc, bc)
 	assertSkillTestCount(t, "master", mc, 0)
+}
+
+// ─── Task 6: troca, concluir, preferência, reconexão, fim de partida ───────
+
+// fakeUserPrefs faz as vezes do pguserpref.Repository: devolve rollMissing e guarda cada Set.
+type fakeUserPrefs struct {
+	mu          sync.Mutex
+	rollMissing bool
+	readErr     error
+	sets        []bool
+	setUsers    []uuid.UUID
+}
+
+func (p *fakeUserPrefs) SkillTestRollMissing(_ context.Context, _ uuid.UUID) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rollMissing, p.readErr
+}
+
+func (p *fakeUserPrefs) SetSkillTestRollMissing(_ context.Context, user uuid.UUID, v bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sets = append(p.sets, v)
+	p.setUsers = append(p.setUsers, user)
+	p.rollMissing = v
+	return nil
+}
+
+func (p *fakeUserPrefs) snapshot() ([]bool, []uuid.UUID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]bool(nil), p.sets...), append([]uuid.UUID(nil), p.setUsers...)
+}
+
+func sendDecideSwap(t *testing.T, conn *websocket.Conn, payload map[string]any) {
+	t.Helper()
+	sendWS(t, conn, string(game.MsgTypeDecideSkillTestSwap), payload)
+}
+
+func sendConclude(t *testing.T, conn *websocket.Conn, batchID uuid.UUID, rollMissing bool) {
+	t.Helper()
+	sendWS(t, conn, string(game.MsgTypeConcludeSkillTestBatch), map[string]any{"batchId": batchID, "rollMissing": rollMissing})
+}
+
+func testOf(t *testing.T, who string, b stBatchMsg, char uuid.UUID) stTestMsg {
+	t.Helper()
+	for _, tt := range b.Batch.Tests {
+		if tt.CharacterID == char {
+			return tt
+		}
+	}
+	t.Fatalf("%s: no test for %s in %+v", who, char, b.Batch.Tests)
+	return stTestMsg{}
+}
+
+// swapRequested monta um lote da vítima e do bystander (público) e a vítima rola pedindo troca
+// para Evasion. Devolve o id do teste da vítima e do lote.
+func swapRequested(t *testing.T, f *combatFixture, master, player *websocket.Conn, mc, pc, bc *collector) (testID, batchID uuid.UUID) {
+	t.Helper()
+	sendRequestSkillTest(t, master, skillRequest(5, f.victimID, f.bystanderID))
+	awaitSkillTestCount(t, "owner", pc, 1)
+	awaitSkillTestCount(t, "bystander", bc, 1)
+	b := lastSkillTestUpdate(t, "owner", pc)
+	testID, batchID = testOf(t, "owner", b, f.victimID).ID, b.Batch.ID
+	sendWS(t, player, string(game.MsgTypeRollSkillTest), map[string]any{
+		"testId": testID, "swapTo": map[string]any{"skill": "Evasion"},
+	})
+	awaitSkillTestCount(t, "master", mc, 2)
+	awaitSkillTestCount(t, "owner", pc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	v := testOf(t, "owner", lastSkillTestUpdate(t, "owner", pc), f.victimID)
+	if v.State != "swapRequested" || v.Total != nil || v.Passed != nil {
+		t.Fatalf("owner saw the result before the decision: %+v", v)
+	}
+	return testID, batchID
+}
+
+func TestE2E_SkillTestSwapAccept(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	testID, _ := swapRequested(t, f, master, player, mc, pc, bc)
+
+	// O resto do lote segue: o bystander rola o dele com a troca pendente.
+	bt := testOf(t, "bystander", lastSkillTestUpdate(t, "bystander", bc), f.bystanderID)
+	nb := len(skillTestUpdates(t, bc))
+	sendRollSkillTest(t, blind, bt.ID)
+	awaitSkillTestCount(t, "bystander", bc, nb+1)
+	if got := testOf(t, "bystander", lastSkillTestUpdate(t, "bystander", bc), f.bystanderID); got.State != "rolled" {
+		t.Fatalf("bystander: state = %q, want rolled while the swap waits", got.State)
+	}
+
+	// Jogador não decide troca.
+	sendDecideSwap(t, player, map[string]any{"testId": testID, "decision": "accept"})
+	awaitSkillTestError(t, "player", pc, "forbidden")
+
+	np, nm := len(skillTestUpdates(t, pc)), len(skillTestUpdates(t, mc))
+	sendDecideSwap(t, master, map[string]any{"testId": testID, "decision": "accept"})
+	awaitSkillTestCount(t, "master", mc, nm+1)
+	awaitSkillTestCount(t, "owner", pc, np+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := testOf(t, "master", lastSkillTestUpdate(t, "master", mc), f.victimID)
+	if m.State != "rolled" || m.Subject.Skill != "Evasion" || m.Outcome == nil {
+		t.Fatalf("master: %+v, want rolled with Evasion", m)
+	}
+	v := testOf(t, "owner", lastSkillTestUpdate(t, "owner", pc), f.victimID)
+	if v.State != "rolled" || v.Total == nil || *v.Total != m.Outcome.Total || v.Passed == nil {
+		t.Fatalf("owner: %+v, want the result now", v)
+	}
+
+	// Decidir de novo: não há troca pendente.
+	sendDecideSwap(t, master, map[string]any{"testId": testID, "decision": "deny"})
+	awaitSkillTestError(t, "master", mc, "skill_test_state")
+}
+
+func TestE2E_SkillTestSwapDeny(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	testID, _ := swapRequested(t, f, master, player, mc, pc, bc)
+
+	np := len(skillTestUpdates(t, pc))
+	// difficulty e bias são ignorados na negação.
+	sendDecideSwap(t, master, map[string]any{"testId": testID, "decision": "deny", "difficulty": map[string]any{"value": 999}})
+	awaitSkillTestCount(t, "owner", pc, np+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := testOf(t, "master", lastSkillTestUpdate(t, "master", mc), f.victimID)
+	if m.State != "rolled" || m.Subject.Skill != "Acrobatics" || string(m.Difficulty) == "" {
+		t.Fatalf("master: %+v, want rolled with Acrobatics", m)
+	}
+	if !strings.Contains(string(m.Difficulty), `"value":5`) {
+		t.Fatalf("master: difficulty = %s, want the original 5", m.Difficulty)
+	}
+	if v := testOf(t, "owner", lastSkillTestUpdate(t, "owner", pc), f.victimID); v.State != "rolled" || v.Total == nil {
+		t.Fatalf("owner: %+v, want the result now", v)
+	}
+}
+
+func TestE2E_SkillTestSwapReplace(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	testID, _ := swapRequested(t, f, master, player, mc, pc, bc)
+
+	// replace sem assunto é recusado.
+	sendDecideSwap(t, master, map[string]any{"testId": testID, "decision": "replace"})
+	awaitSkillTestError(t, "master", mc, "skill_test_invalid")
+	// CD com número e dados juntos é malformada.
+	sendDecideSwap(t, master, map[string]any{
+		"testId": testID, "decision": "replace", "subject": map[string]any{"skill": "Reflex"},
+		"difficulty": map[string]any{"value": 3, "dice": []int{6}},
+	})
+	if !awaitCount(mc, game.MsgTypeError, 2, 2*time.Second) {
+		t.Fatal("master: the second refusal never arrived")
+	}
+	if got := lastError(t, mc); got.Code != "invalid_payload" {
+		t.Fatalf("master: error code = %q, want invalid_payload", got.Code)
+	}
+
+	np := len(skillTestUpdates(t, pc))
+	sendDecideSwap(t, master, map[string]any{
+		"testId": testID, "decision": "replace", "subject": map[string]any{"skill": "Reflex"},
+		"difficulty": map[string]any{"value": 2}, "bias": 0,
+	})
+	awaitSkillTestCount(t, "owner", pc, np+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := testOf(t, "master", lastSkillTestUpdate(t, "master", mc), f.victimID)
+	if m.State != "rolled" || m.Subject.Skill != "Reflex" || !strings.Contains(string(m.Difficulty), `"value":2`) {
+		t.Fatalf("master: %+v (difficulty %s), want rolled with Reflex at CD 2", m, m.Difficulty)
+	}
+	v := testOf(t, "owner", lastSkillTestUpdate(t, "owner", pc), f.victimID)
+	if v.State != "rolled" || v.Subject.Skill != "Reflex" || string(v.Difficulty) != "2" {
+		t.Fatalf("owner: %+v, want Reflex at CD 2", v)
+	}
+}
+
+func TestE2E_SkillTestConcludeRollMissing(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendRequestSkillTest(t, master, skillRequest(5, f.victimID, f.bystanderID))
+	awaitSkillTestCount(t, "master", mc, 1)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	batchID := lastSkillTestUpdate(t, "master", mc).Batch.ID
+
+	sendConclude(t, player, batchID, true)
+	awaitSkillTestError(t, "player", pc, "forbidden")
+
+	sendConclude(t, master, batchID, true)
+	awaitSkillTestCount(t, "master", mc, 2)
+	awaitSkillTestCount(t, "owner", pc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := lastSkillTestUpdate(t, "master", mc)
+	if m.Batch.ConcludedAt == nil || m.Batch.RollMissing == nil || !*m.Batch.RollMissing {
+		t.Fatalf("master: concludedAt/rollMissing = %v/%v", m.Batch.ConcludedAt, m.Batch.RollMissing)
+	}
+	for _, tt := range m.Batch.Tests {
+		if tt.State != "rolled" || tt.Producer != "system" || tt.Outcome == nil {
+			t.Fatalf("master: %+v, want rolled by the system", tt)
+		}
+	}
+	if v := lastSkillTestUpdate(t, "owner", pc); v.Batch.ConcludedAt == nil || testOf(t, "owner", v, f.victimID).Total == nil {
+		t.Fatalf("owner: %+v, want the concluded batch with the total", v.Batch)
+	}
+
+	// Concluído some da memória: concluir de novo não o acha.
+	sendConclude(t, master, batchID, true)
+	awaitSkillTestError(t, "master", mc, "skill_test_not_found")
+}
+
+func TestE2E_SkillTestConcludeWithoutRolling(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	req := skillRequest(5, f.victimID)
+	req["failure"] = map[string]any{"statuses": []map[string]any{{"kind": "prone"}}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "master", mc, 1)
+	sendConclude(t, master, lastSkillTestUpdate(t, "master", mc).Batch.ID, false)
+	awaitSkillTestCount(t, "master", mc, 2)
+	awaitStatusCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := testOf(t, "master", lastSkillTestUpdate(t, "master", mc), f.victimID)
+	if m.State != "notRolled" || len(m.Consequence) == 0 || string(m.Consequence) == "null" {
+		t.Fatalf("master: %+v, want notRolled with the failure applied", m)
+	}
+	assertKinds(t, "owner", lastStatusUpdate(t, pc).StatusEffects, "prone")
+}
+
+func TestE2E_SkillTestConcludeSavesPreference(t *testing.T) {
+	prefs := &fakeUserPrefs{rollMissing: true}
+	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.UserPrefRepo = prefs
+	}))
+	f.setRollSource(faceSource(3))
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendRequestSkillTest(t, master, skillRequest(5, f.victimID))
+	awaitSkillTestCount(t, "master", mc, 1)
+	sendConclude(t, master, lastSkillTestUpdate(t, "master", mc).Batch.ID, false)
+	awaitSkillTestCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	sets, users := prefs.snapshot()
+	if len(sets) != 1 || sets[0] || users[0] != f.masterUUID {
+		t.Fatalf("preference sets = %v for %v, want [false] for the master", sets, users)
+	}
+	// A reconexão do mestre lê a preferência nova (o cache da sala).
+	p := reconnectMatchFullState(t, f, master, f.masterUUID)
+	if p.SkillTestRollMissing == nil || *p.SkillTestRollMissing {
+		t.Fatalf("skillTestRollMissing = %v, want false", p.SkillTestRollMissing)
+	}
+}
+
+// reconnectMatchFullState fecha a conexão de who, liga de novo e devolve o match_full_state.
+func reconnectMatchFullState(t *testing.T, f *combatFixture, old *websocket.Conn, who uuid.UUID) game.MatchFullStatePayload {
+	t.Helper()
+	_ = old.Close()
+	conn := connectWS(t, f.server.URL, who, f.matchUUID)
+	t.Cleanup(func() { _ = conn.Close() })
+	c := collectFrom(conn)
+	if !c.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("no match_full_state on reconnect")
+	}
+	var p game.MatchFullStatePayload
+	if err := json.Unmarshal(findMessage(t, c.snapshotMessages(), game.MsgTypeMatchFullState).Payload, &p); err != nil {
+		t.Fatalf("unmarshal match_full_state: %v", err)
+	}
+	return p
+}
+
+func rawMatchFullState(t *testing.T, c *collector) map[string]json.RawMessage {
+	t.Helper()
+	var p map[string]json.RawMessage
+	if err := json.Unmarshal(findMessage(t, c.snapshotMessages(), game.MsgTypeMatchFullState).Payload, &p); err != nil {
+		t.Fatalf("unmarshal match_full_state: %v", err)
+	}
+	return p
+}
+
+func TestE2E_SkillTestMasterFullStateCarriesPreference(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		prefs *fakeUserPrefs
+		want  bool
+	}{
+		{"saved false", &fakeUserPrefs{rollMissing: false}, false},
+		{"read error defaults to true", &fakeUserPrefs{readErr: context.DeadlineExceeded}, true},
+		{"no repository defaults to true", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCombatFixture(t, withBystander, withRoomDeps(func(d *game.RoomDeps) {
+				d.SkillTestsUC = appmatch.NewSkillTestsUC()
+				if tc.prefs != nil {
+					d.UserPrefRepo = tc.prefs
+				}
+			}))
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			m := rawMatchFullState(t, mc)
+			if string(m["skillTestRollMissing"]) != map[bool]string{true: "true", false: "false"}[tc.want] {
+				t.Fatalf("master: skillTestRollMissing = %s, want %v", m["skillTestRollMissing"], tc.want)
+			}
+			var priv struct {
+				Skills     []string `json:"skills"`
+				Attributes []string `json:"attributes"`
+				TactFaces  []string `json:"tactFaces"`
+			}
+			if err := json.Unmarshal(m["skillTestPrivateByDefault"], &priv); err != nil ||
+				!slicesContain(priv.Skills, "Hearing") || len(priv.Attributes) == 0 || len(priv.TactFaces) == 0 {
+				t.Fatalf("master: skillTestPrivateByDefault = %s", m["skillTestPrivateByDefault"])
+			}
+			if string(m["skillTestBatches"]) != "[]" {
+				t.Fatalf("master: skillTestBatches = %s, want []", m["skillTestBatches"])
+			}
+			for who, c := range map[string]*collector{"player": pc, "bystander": bc} {
+				p := rawMatchFullState(t, c)
+				if _, ok := p["skillTestRollMissing"]; ok {
+					t.Fatalf("%s got skillTestRollMissing", who)
+				}
+				if _, ok := p["skillTestPrivateByDefault"]; ok {
+					t.Fatalf("%s got skillTestPrivateByDefault", who)
+				}
+			}
+		})
+	}
+}
+
+func slicesContain(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestE2E_SkillTestReconnectGetsOpenBatches(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	// Lote 1, privado: cada dono só lê o seu. Lote 2, secreto: só o mestre. Lote 3, concluído.
+	req := skillRequest(5, f.victimID, f.bystanderID)
+	req["public"] = false
+	sendRequestSkillTest(t, master, req)
+	req = skillRequest(5, f.victimID)
+	req["displayMode"] = "secret"
+	sendRequestSkillTest(t, master, req)
+	sendRequestSkillTest(t, master, skillRequest(5, f.bystanderID))
+	awaitSkillTestCount(t, "master", mc, 3)
+	sendConclude(t, master, lastSkillTestUpdate(t, "master", mc).Batch.ID, true)
+	awaitSkillTestCount(t, "master", mc, 4)
+	chatBarrier(t, master, mc, pc, bc)
+
+	p := reconnectMatchFullState(t, f, player, f.playerUUID)
+	raw, _ := json.Marshal(p.SkillTestBatches)
+	var batches []json.RawMessage
+	if err := json.Unmarshal(raw, &batches); err != nil {
+		t.Fatalf("unmarshal batches: %v", err)
+	}
+	if len(batches) != 1 {
+		t.Fatalf("player: %d batch(es), want only the private one: %s", len(batches), raw)
+	}
+	var b stBatchMsg
+	if err := json.Unmarshal([]byte(`{"batch":`+string(batches[0])+`}`), &b); err != nil {
+		t.Fatalf("unmarshal batch: %v", err)
+	}
+	assertTestCharacters(t, "player", b, f.victimID)
+	if strings.Contains(string(batches[0]), `"public"`) {
+		t.Fatalf("player got the master's fields: %s", batches[0])
+	}
+
+	mp := reconnectMatchFullState(t, f, master, f.masterUUID)
+	raw, _ = json.Marshal(mp.SkillTestBatches)
+	if err := json.Unmarshal(raw, &batches); err != nil || len(batches) != 2 {
+		t.Fatalf("master: batches = %s, want the two open ones", raw)
+	}
+}
+
+func TestE2E_EndMatchWritesPendingSkillTests(t *testing.T) {
+	store := &fakeSkillTestStore{}
+	now := &fakeNow{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)}
+	ends := &fakeMatchEndRepo{}
+	f := newCombatFixture(t, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.SkillTestRepo = store
+		d.ClockUC = appmatch.NewClockCommandsUC(fakeMatchGetter{storyStart: time.Date(1999, 4, 1, 0, 0, 0, 0, time.UTC)})
+		d.ClockRepo = &fakeClockRepo{}
+		d.Now = now.Now
+		d.MatchEndRepo = ends
+	}))
+	f.session.SetClock(clock.NewAt(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)))
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc := collectFrom(master)
+	if !mc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("the master never got match_full_state")
+	}
+
+	store.setFail(errors.New("connection reset"))
+	sendRequestSkillTest(t, master, skillRequest(5, f.victimID))
+	awaitSkillTestCount(t, "master", mc, 1)
+	batchID := lastSkillTestUpdate(t, "master", mc).Batch.ID
+
+	sendWS(t, master, string(game.MsgTypeEndMatch), map[string]any{"storyAt": "2000-01-01T05:00:00"})
+	awaitMatchEnded(t, mc)
+	ws := ends.writes()
+	if len(ws) != 1 || len(ws[0].SkillTests) != 1 || ws[0].SkillTests[0].ID != batchID {
+		t.Fatalf("PersistMatchEnd = %+v, want one call with the pending batch %s", ws, batchID)
+	}
+	// D11: o lote aberto fica como está.
+	if ws[0].SkillTests[0].Concluded() {
+		t.Fatal("the end concluded the open batch")
+	}
 }

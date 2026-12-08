@@ -175,6 +175,9 @@ const (
 	// personagem rola o teste que aguarda.
 	MsgTypeRequestSkillTest MessageType = "request_skill_test"
 	MsgTypeRollSkillTest    MessageType = "roll_skill_test"
+	// Cliente → servidor, só o mestre: decide a troca de perícia pedida e conclui um lote.
+	MsgTypeDecideSkillTestSwap    MessageType = "decide_skill_test_swap"
+	MsgTypeConcludeSkillTestBatch MessageType = "conclude_skill_test_batch"
 	// Servidor → cliente, projetado por destinatário: o lote como ele o vê (o mestre, inteiro; o
 	// jogador, só os testes de que é leitor, cortados pelo modo de mostrar).
 	MsgTypeSkillTestBatchUpdated MessageType = "skill_test_batch_updated"
@@ -1153,6 +1156,16 @@ type MatchFullStatePayload struct {
 	// personagens que ele enxerga agora e que têm algo visível para ele (a mesma projeção do
 	// status_effects_updated). Ausente quando não há nenhum.
 	StatusEffects map[uuid.UUID][]StatusEffectPayload `json:"statusEffects,omitempty"`
+	// SkillTestBatches são os lotes de testes abertos, projetados como no
+	// skill_test_batch_updated: o mestre, cada lote inteiro (MasterSkillTestBatchPayload); o
+	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).
+	// Sempre presente: [] quando não há nenhum.
+	SkillTestBatches []any `json:"skillTestBatches"`
+	// SkillTestRollMissing é a preferência do mestre para "rolar por quem falta" ao concluir.
+	// SÓ O MESTRE; ausente para o jogador.
+	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`
+	// SkillTestPrivateByDefault é a tabela do "Público" desligado por padrão. SÓ O MESTRE.
+	SkillTestPrivateByDefault *SkillTestPrivateByDefaultPayload `json:"skillTestPrivateByDefault,omitempty"`
 }
 
 // OwnReactionPayload is one entry of MatchFullStatePayload.OwnReactions — see its doc.
@@ -1772,6 +1785,34 @@ type RequestSkillTestPayload struct {
 type RollSkillTestPayload struct {
 	TestID uuid.UUID                `json:"testId"`
 	SwapTo *SkillTestSubjectPayload `json:"swapTo,omitempty"`
+}
+
+// DecideSkillTestSwapPayload é o decide_skill_test_swap (só o mestre). decision: "accept" (lê a
+// perícia que o jogador pediu), "deny" (lê a original) ou "replace" (lê subject, obrigatório só
+// aqui). difficulty ({value} ou {dice}) e bias, opcionais, valem em accept e replace e
+// substituem os do teste; em deny são ignorados. Os dados do teste são os que já caíram.
+type DecideSkillTestSwapPayload struct {
+	TestID     uuid.UUID                   `json:"testId"`
+	Decision   string                      `json:"decision"`
+	Subject    *SkillTestSubjectPayload    `json:"subject,omitempty"`
+	Difficulty *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias       *int                        `json:"bias,omitempty"`
+}
+
+// ConcludeSkillTestBatchPayload é o conclude_skill_test_batch (só o mestre). rollMissing
+// (obrigatório): true rola pelo sistema quem ainda aguarda; false os deixa "não rolou". Vira a
+// preferência do mestre para o próximo lote.
+type ConcludeSkillTestBatchPayload struct {
+	BatchID     uuid.UUID `json:"batchId"`
+	RollMissing *bool     `json:"rollMissing"`
+}
+
+// SkillTestPrivateByDefaultPayload é a tabela de assuntos que nascem com "Público" desligado
+// (skilltest.PrivateByDefault), para o mestre mostrar o padrão no pedido (D9).
+type SkillTestPrivateByDefaultPayload struct {
+	Skills     []string `json:"skills"`
+	Attributes []string `json:"attributes"`
+	TactFaces  []string `json:"tactFaces"`
 }
 
 // SkillTestBatchUpdatedPayload é o skill_test_batch_updated: Batch é um

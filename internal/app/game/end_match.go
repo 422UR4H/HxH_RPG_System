@@ -92,6 +92,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
 	r.unwrittenSheets = nil
 	r.dropWrittenStatusEffectsLocked(len(data.StatusEffects))
+	r.forgetSkillTestsWrittenLocked(data.SkillTests)
 	r.clearClockMergeLocked()
 	r.state = RoomStateClosed
 	msg, _ := json.Marshal(NewServerMessage(MsgTypeMatchEnded, MatchEndedPayload{
@@ -152,6 +153,8 @@ func (r *Room) matchEndDataLocked(
 		StatusBars: statusBarsLocked(r.unwrittenSheets),
 		// E, pelo mesmo motivo, as mudanças de status que uma gravação anterior não gravou.
 		StatusEffects: append([]statuseffect.Write(nil), r.unwrittenStatusEffects...),
+		// E os retratos de lotes de testes pendentes. Lote aberto vai como está (D11).
+		SkillTests: orderedSkillTests(r.unwrittenSkillTests),
 	}
 	// A morte chega à ficha (dead_at) só no fim: quem morreu na partida e quem teve a morte desfeita.
 	dead, undone := sess.DeadMarks()

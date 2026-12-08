@@ -206,6 +206,10 @@ type Room struct {
 	// turno à espera do flushSkillTests e os que uma gravação falha deixou —, por lote, com o de
 	// maior Version (D4). Protegido por mu; só é descartado com persistMu.
 	unwrittenSkillTests map[uuid.UUID]skilltest.Batch
+	// skillTestRollMissing é a preferência do mestre ("rolar por quem falta"), lida do
+	// UserPrefRepo no registro do mestre e atualizada a cada conclusão. nil = ainda não lida.
+	// Protegido por mu.
+	skillTestRollMissing *bool
 	// masterViewPieceID é a peça pela qual o mestre está vendo o tabuleiro
 	// (watch_piece_view); "" é sem observação. Protegido por mu. Vive enquanto durar a conexão
 	// do mestre: um socket novo do mestre nasce sem observação, e o front a reenvia.
@@ -576,6 +580,10 @@ func (r *Room) Run() {
 			// or reconnects mid-combat still needs the bars, the round regime, the open turn
 			// and — if they are the master — its resolution, or they sit blind until something
 			// changes by luck. No r.mu is held here: buildMatchFullState takes it itself.
+			if isMaster {
+				// A preferência do mestre entra no match_full_state dele: lida aqui, sem r.mu.
+				r.loadSkillTestPreference(client.userUUID)
+			}
 			if msg := r.buildMatchFullState(client.userUUID, r.IsMaster(client.userUUID)); msg != nil {
 				client.SendMessage(*msg)
 			}
@@ -2090,6 +2098,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.handleRequestSkillTest(client, incoming.Payload)
 	case MsgTypeRollSkillTest:
 		r.handleRollSkillTest(client, incoming.Payload)
+	case MsgTypeDecideSkillTestSwap:
+		r.handleDecideSkillTestSwap(client, incoming.Payload)
+	case MsgTypeConcludeSkillTestBatch:
+		r.handleConcludeSkillTestBatch(client, incoming.Payload)
 
 	case MsgTypeAddNPC:
 		// Puts an NPC into the match mid-game. It lives ALONGSIDE the REST POST /npcs, it does
@@ -3605,6 +3617,7 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}
 	r.statusViews[playerID] = views
+	r.skillTestsForFullStateLocked(payload, playerID, isMaster)
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)
 	return &msg
