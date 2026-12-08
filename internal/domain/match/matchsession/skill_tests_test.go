@@ -201,6 +201,43 @@ func TestRequestSkillTests_NPCRollsAtOnce(t *testing.T) {
 	}
 }
 
+func TestRequestSkillTests_SecretRollsPlayerCharacterAtOnce(t *testing.T) {
+	f := newSkillTestFixture(t, 4, 6)
+	req := f.simpleRequest(skillSubject(enum.Acrobatics), 0)
+	req.Display = skilltest.DisplaySecret
+
+	b, resolved := f.request(t, req)
+
+	c := b.Checks[0]
+	if c.State != skilltest.StateRolled || c.Producer != skilltest.ProducerSystem || c.Outcome == nil {
+		t.Fatalf("secret PC check = %+v, want rolled by the system", c)
+	}
+	if !slices.Equal(c.Outcome.Dice, []int{4, 6}) {
+		t.Errorf("dice = %v, want [4 6]", c.Outcome.Dice)
+	}
+	if len(resolved) != 1 || resolved[0] != c {
+		t.Errorf("resolved = %v, want the secret PC check", resolved)
+	}
+
+	t.Run("a non-secret mode still waits for the player", func(t *testing.T) {
+		b, resolved := f.request(t, f.simpleRequest(skillSubject(enum.Acrobatics), 0))
+		if b.Checks[0].State != skilltest.StateAwaiting || len(resolved) != 0 {
+			t.Errorf("state = %s with %d resolved, want awaiting", b.Checks[0].State, len(resolved))
+		}
+	})
+
+	t.Run("the passive flag the master set stays passive", func(t *testing.T) {
+		src := &countingSource{face: 5}
+		f.s.SetRollSource(src)
+		req := f.simpleRequest(skillSubject(enum.Acrobatics), 0)
+		req.Display, req.Passive = skilltest.DisplaySecret, true
+		b, _ := f.request(t, req)
+		if !b.Passive || src.rolls != 0 || !b.Checks[0].Attempts.IsEmpty() {
+			t.Errorf("passive %v with %d dice, want a passive test with none", b.Passive, src.rolls)
+		}
+	})
+}
+
 func TestRequestSkillTests_PassiveResolvesWithoutDice(t *testing.T) {
 	f := newSkillTestFixture(t)
 	value := f.raise(t, f.chars[0], enum.Vision)
@@ -727,6 +764,24 @@ func TestConcludeSkillTestBatch_RemovedCharacter(t *testing.T) {
 	}
 	if len(resolved) != 2 {
 		t.Errorf("%d resolved, want 2", len(resolved))
+	}
+}
+
+func TestConcludeSkillTestBatch_SwapRequestedOfRemovedCharacterHasNoProducer(t *testing.T) {
+	f := newSkillTestFixture(t)
+	b, _ := f.request(t, f.simpleRequest(skillSubject(enum.Acrobatics), 0))
+	swap := skillSubject(enum.Legerity)
+	if _, _, err := f.s.RollSkillTest(f.players[0], b.Checks[0].ID, &swap, skillTestNow); err != nil {
+		t.Fatalf("RollSkillTest: %v", err)
+	}
+	// A ficha saiu da sessão com a troca ainda pendente.
+	delete(f.sheets, f.chars[0])
+
+	if _, _, err := f.s.ConcludeSkillTestBatch(b.ID, false, skillTestNow); err != nil {
+		t.Fatalf("ConcludeSkillTestBatch: %v", err)
+	}
+	if c := b.Checks[0]; c.State != skilltest.StateNotRolled || c.Producer != "" {
+		t.Errorf("check = %s/%q, want notRolled with no producer", c.State, c.Producer)
 	}
 }
 

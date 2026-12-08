@@ -136,6 +136,87 @@ func TestSkillTestsUC_RequestGuard(t *testing.T) {
 	}
 }
 
+// A falha do pedido passa pela mesma conferência do apply_status_effect: o controlador é um
+// personagem da partida e a audiência só nomeia jogadores dela.
+func TestSkillTestsUC_RequestChecksFailureStatusAudienceAndController(t *testing.T) {
+	stranger := uuid.New()
+	controlled := func(controller uuid.UUID) *skilltest.Failure {
+		return &skilltest.Failure{Statuses: []statuseffect.Draft{{
+			Kind: statuseffect.KindControlled, Params: statuseffect.ParamsInput{ControllerID: &controller},
+		}}}
+	}
+	audienceOf := func(players ...uuid.UUID) *skilltest.Failure {
+		return &skilltest.Failure{Statuses: []statuseffect.Draft{{
+			Kind: statuseffect.KindProne, Audience: &statuseffect.Audience{Players: players},
+		}}}
+	}
+	tests := []struct {
+		name    string
+		failure func(f *stFixture) *skilltest.Failure
+		viaOver bool
+		want    error
+	}{
+		{"controller outside the match", func(*stFixture) *skilltest.Failure { return controlled(stranger) }, false, statuseffect.ErrInvalidParams},
+		{"audience names a stranger", func(*stFixture) *skilltest.Failure { return audienceOf(stranger) }, false, statuseffect.ErrInvalidAudience},
+		{"audience names the master", func(f *stFixture) *skilltest.Failure { return audienceOf(f.master) }, false, statuseffect.ErrInvalidAudience},
+		{"override controller outside the match", func(*stFixture) *skilltest.Failure { return controlled(stranger) }, true, statuseffect.ErrInvalidParams},
+		{"override audience names a stranger", func(*stFixture) *skilltest.Failure { return audienceOf(stranger) }, true, statuseffect.ErrInvalidAudience},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newSTFixture(t)
+			req := matchsession.SkillTestRequest{
+				Subject:    skilltest.Subject{Skill: enum.Acrobatics},
+				Shared:     matchsession.SkillTestSpec{Difficulty: &skilltest.Difficulty{Value: 10}},
+				Characters: []matchsession.SkillTestCharacter{{CharacterID: f.pc1}},
+			}
+			if tt.viaOver {
+				req.Characters[0].Override.Failure = tt.failure(f)
+			} else {
+				req.Shared.Failure = tt.failure(f)
+			}
+			if _, err := f.uc.Request(f.s, f.master, f.master, req, skillTestUCNow); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if len(f.s.SkillTestBatches()) != 0 {
+				t.Error("a refused request left a batch in the session")
+			}
+		})
+	}
+
+	t.Run("a valid controller and audience pass", func(t *testing.T) {
+		f := newSTFixture(t)
+		fail := &skilltest.Failure{Statuses: []statuseffect.Draft{{
+			Kind: statuseffect.KindControlled, Params: statuseffect.ParamsInput{ControllerID: &f.pc2},
+			Audience: &statuseffect.Audience{Players: []uuid.UUID{f.p2}},
+		}}}
+		f.request(t, 10, fail, f.pc1)
+	})
+}
+
+// No modo secreto o PJ é rolado pelo sistema no pedido: a consequência cai junto, no pedido.
+func TestSkillTestsUC_SecretPlayerCharacterFailsAtRequest(t *testing.T) {
+	f := newSTFixture(t)
+	req := matchsession.SkillTestRequest{
+		Subject: skilltest.Subject{Skill: enum.Acrobatics}, Display: skilltest.DisplaySecret,
+		Shared: matchsession.SkillTestSpec{
+			Difficulty: &skilltest.Difficulty{Value: 999}, Failure: proneFailure(8),
+		},
+		Characters: []matchsession.SkillTestCharacter{{CharacterID: f.pc1}},
+	}
+	ch, err := f.uc.Request(f.s, f.master, f.master, req, skillTestUCNow)
+	if err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	c := checkOf(ch, f.pc1)
+	if c.State != skilltest.StateRolled || c.Producer != skilltest.ProducerSystem || c.Consequence == nil {
+		t.Fatalf("check = %+v, want rolled by the system with its consequence", c)
+	}
+	if !f.has(f.pc1, statuseffect.KindProne) || len(ch.Status.HP) != 1 || ch.Status.HP[0].NewHP != f.healthy-8 {
+		t.Errorf("the failure was not applied at the request: HP %+v", ch.Status.HP)
+	}
+}
+
 func TestSkillTestsUC_FailureAppliesStatusesAndDamage(t *testing.T) {
 	f := newSTFixture(t)
 	req := f.request(t, 999, proneFailure(8), f.pc1)

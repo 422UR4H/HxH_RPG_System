@@ -301,10 +301,14 @@ func (s *MatchSession) RequestSkillTests(
 	owned := b.Clone()
 	b = &owned
 
-	// Segunda leva: o que resolve sem clique.
+	// Segunda leva: o que resolve sem clique. No modo secreto o jogador não recebe o teste (nem o
+	// testId), então não há mão que clique: o sistema rola o PJ no pedido, como o NPC (spec §4.3
+	// modo 4 e §16 L6). Sem isso o teste ficaria aguardando e, ao concluir sem "rolar por quem
+	// falta", o PJ levaria a falha inteira sem ter como rolar.
 	var resolved []*skilltest.Check
 	for _, c := range b.Checks {
-		if s.isNPCCharacter(c.CharacterID) || b.Passive || s.skillTestReading(c).AutoFail {
+		if s.isNPCCharacter(c.CharacterID) || b.Passive || b.Display == skilltest.DisplaySecret ||
+			s.skillTestReading(c).AutoFail {
 			s.resolveSkillTest(b, c, skilltest.ProducerSystem, now)
 			resolved = append(resolved, c)
 		}
@@ -559,9 +563,11 @@ func (s *MatchSession) resolveSkillTest(
 	c.ResolvedAt = &at
 }
 
-// leaveSkillTestUnrolled fecha o teste sem rolar: não há dados, total, nem consequência.
+// leaveSkillTestUnrolled fecha o teste sem rolar: não há dados, total, nem consequência, e
+// ninguém o produziu (um pedido de troca pendente deixa o Producer do jogador, que cai aqui).
 func (s *MatchSession) leaveSkillTestUnrolled(c *skilltest.Check, now time.Time) {
 	c.State = skilltest.StateNotRolled
+	c.Producer = ""
 	at := now
 	c.ResolvedAt = &at
 }

@@ -27,7 +27,8 @@ type CheckView struct {
 // ViewFor faz o corte por modo. false = o leitor não recebe este teste (modo secreto).
 //
 // Com troca pendente só vão o estado e, ao dono, o pedido de troca: nem o próprio jogador vê o
-// resultado enquanto o mestre não decide. Os modos pesam assim:
+// resultado enquanto o mestre não decide. A CD do modo explicit não é resultado: ele já a viu
+// desde o pedido, então ela segue (também na recarga e no histórico). Os modos pesam assim:
 //   - explicit: a CD aparece desde o pedido;
 //   - afterRoll: a CD aparece quando o teste resolve;
 //   - hidden: nunca há CD nem margem; o total e se passou aparecem quando resolve.
@@ -40,6 +41,10 @@ func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 		State: c.State, Producer: c.Producer,
 	}
 	if c.State == StateSwapRequested {
+		if mode == DisplayExplicit {
+			d := c.Difficulty.Value
+			v.Difficulty = &d
+		}
 		if isOwner && c.SwapTo != nil {
 			s := *c.SwapTo
 			v.SwapTo = &s

@@ -53,6 +53,11 @@ func (uc *SkillTestsUC) Request(
 	if err := uc.guard(s, masterUUID, callerUUID); err != nil {
 		return SkillTestChange{}, err
 	}
+	// Os status da falha passam pela mesma conferência do apply_status_effect (audiência e
+	// controlador contra a partida), antes de a sessão gastar um dado.
+	if err := checkFailureDrafts(s, masterUUID, req); err != nil {
+		return SkillTestChange{}, err
+	}
 	// O Postgres guarda microssegundos: memória e disco concordam (mesmo motivo do Apply de status).
 	now = now.Truncate(time.Microsecond)
 	b, resolved, err := s.RequestSkillTests(masterUUID, req, now)
@@ -60,6 +65,29 @@ func (uc *SkillTestsUC) Request(
 		return SkillTestChange{}, err
 	}
 	return uc.settle(s, b, resolved, now)
+}
+
+// checkFailureDrafts confere cada status da falha do pedido (a do lote e a de cada personagem)
+// com o checkAudience e o checkController que o apply_status_effect usa, e devolve o mesmo erro.
+func checkFailureDrafts(s *matchsession.MatchSession, masterUUID uuid.UUID, req matchsession.SkillTestRequest) error {
+	failures := []*skilltest.Failure{req.Shared.Failure}
+	for _, c := range req.Characters {
+		failures = append(failures, c.Override.Failure)
+	}
+	for _, f := range failures {
+		if f == nil {
+			continue
+		}
+		for _, d := range f.Statuses {
+			if err := checkAudience(s, masterUUID, d.Audience); err != nil {
+				return err
+			}
+			if err := checkController(s, d.Params.ControllerID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (uc *SkillTestsUC) Roll(

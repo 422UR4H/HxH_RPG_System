@@ -195,7 +195,8 @@ func (r *Room) handleRequestSkillTest(client *Client, raw json.RawMessage) {
 		if err != nil {
 			return change, err
 		}
-		// Quem lê cada teste nasce com o pedido (D3), no mesmo instante e na mesma seção crítica.
+		// Quem lê cada teste nasce com o pedido (D3), no mesmo instante e na mesma seção crítica,
+		// depois da consequência do próprio pedido (a dos testes que o sistema já resolveu).
 		r.grantSkillTestViewersLocked(s, &change, now)
 		return change, nil
 	}, skillTestRun{})
@@ -417,7 +418,9 @@ type skillTestRun struct {
 // now: modo secreto, ninguém; "Público" desligado, só o dono (um PC; o NPC não tem jogador);
 // ligado, o dono e cada jogador da sessão (conectado ou não) que enxerga o personagem agora. O
 // mestre nunca é linha. Faz parte da criação: a Version não sobe. O retrato devolvido é refeito
-// com os leitores. O chamador segura r.mu (escrita).
+// com os leitores. Os leitores são tomados DEPOIS da consequência do próprio pedido (o caso de uso
+// já aplicou a falha dos testes resolvidos nele): se essa falha põe um Escondido, "quem enxerga
+// naquele instante" já é o de depois dela. O chamador segura r.mu (escrita).
 func (r *Room) grantSkillTestViewersLocked(s *matchsession.MatchSession, change *appmatch.SkillTestChange, now time.Time) {
 	var live *skilltest.Batch
 	for _, b := range s.SkillTestBatches() {

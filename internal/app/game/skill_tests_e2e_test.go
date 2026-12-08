@@ -300,8 +300,16 @@ func TestE2E_SkillTestRequestSecretOnlyMaster(t *testing.T) {
 	chatBarrier(t, master, mc, pc, bc)
 	assertSkillTestCount(t, "owner", pc, 0)
 	assertSkillTestCount(t, "bystander", bc, 0)
-	if m := lastSkillTestUpdate(t, "master", mc); m.Batch.DisplayMode != "secret" {
+	m := lastSkillTestUpdate(t, "master", mc)
+	if m.Batch.DisplayMode != "secret" {
 		t.Fatalf("master: displayMode = %q, want secret", m.Batch.DisplayMode)
+	}
+	// O teste secreto de PJ é rolado pelo sistema no pedido (spec §4.3 modo 4, §16 L6): ninguém
+	// espera um clique que o jogador não pode dar.
+	for _, tm := range m.Batch.Tests {
+		if tm.State != "rolled" || tm.Producer != "system" {
+			t.Errorf("master: test of %s = %q/%q, want rolled/system", tm.CharacterID, tm.State, tm.Producer)
+		}
 	}
 }
 

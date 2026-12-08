@@ -65,8 +65,8 @@ func TestViewFor(t *testing.T) {
 	}{
 		{"secret hides the check from the owner", rolledCheck(), skilltest.DisplaySecret, true, false, nil, nil, nil, nil, nil, false},
 		{"secret hides the check from others", rolledCheck(), skilltest.DisplaySecret, false, false, nil, nil, nil, nil, nil, false},
-		{"swap pending shows only state and swap to the owner", swapRequested(), skilltest.DisplayExplicit, true, true, nil, nil, nil, nil, nil, true},
-		{"swap pending never gives the swap to others", swapRequested(), skilltest.DisplayExplicit, false, true, nil, nil, nil, nil, nil, false},
+		{"swap pending in explicit mode keeps the difficulty and gives the swap to the owner", swapRequested(), skilltest.DisplayExplicit, true, true, ip(15), nil, nil, nil, nil, true},
+		{"swap pending in explicit mode keeps the difficulty for others and never gives them the swap", swapRequested(), skilltest.DisplayExplicit, false, true, ip(15), nil, nil, nil, nil, false},
 		{"swap pending in after roll mode shows no result", swapRequested(), skilltest.DisplayAfterRoll, true, true, nil, nil, nil, nil, nil, true},
 		{"explicit awaiting shows the difficulty", awaitingCheck(), skilltest.DisplayExplicit, false, true, ip(15), nil, nil, nil, nil, false},
 		{"after roll awaiting hides the difficulty", awaitingCheck(), skilltest.DisplayAfterRoll, false, true, nil, nil, nil, nil, nil, false},
