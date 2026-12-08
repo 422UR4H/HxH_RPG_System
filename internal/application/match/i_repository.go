@@ -18,6 +18,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -60,6 +61,11 @@ type TurnCloseData struct {
 	// do que uma gravação anterior não gravou; em ordem, nesta transação (spec §10): dura com o
 	// turno ou não dura. Esvaziado da sala junto com MasterActions.
 	StatusEffects []statuseffect.Write
+	// SkillTests são os lotes de testes que mudaram com o turno aberto (retratos, D4), gravados
+	// nesta transação depois dos efeitos de status: duram com o turno ou não duram. A cura de uma
+	// gravação que falhou traz só o retrato mais novo de cada lote. Esvaziado da sala junto com
+	// StatusEffects.
+	SkillTests []skilltest.Batch
 	// Board is the match's board as this close left it — the turn's move, its escapes and the
 	// master's changes inside it — and Memories every player's fog memory with it, written in
 	// this same transaction: the board on disk and the turns on disk never disagree. Board nil
@@ -409,6 +415,9 @@ type MatchEndData struct {
 	// StatusEffects são as mudanças de efeitos de status que uma gravação anterior (fora de turno
 	// ou um fechamento de turno) não gravou, em ordem: pelo mesmo motivo, vão nesta transação.
 	StatusEffects []statuseffect.Write
+	// SkillTests são os lotes de testes que uma gravação anterior não gravou (retratos), pelo
+	// mesmo motivo: o fim é a última escrita da partida. Lote aberto fica como está (D11).
+	SkillTests []skilltest.Batch
 	// DeadMarks é a marca de morte das fichas (character_sheets.dead_at): Dead grava a data do fim
 	// (sem sobrescrever uma anterior); !Dead limpa a de quem teve a morte desfeita na partida.
 	DeadMarks []DeadMark

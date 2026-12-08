@@ -17,6 +17,7 @@ import (
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
@@ -220,6 +221,35 @@ func TestPersistMatchEnd(t *testing.T) {
 		var n int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_effect_events WHERE uuid = $1 AND turn_uuid IS NULL`, ev.ID).Scan(&n); err != nil || n != 1 {
 			t.Errorf("event rows = %d (%v), want 1", n, err)
+		}
+	})
+
+	t.Run("writes skill test batches in the transaction", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := newMatchEndFixture(t, pool, repo, false)
+		b := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, time.Now().UTC().Truncate(time.Microsecond))
+		fx.data.SkillTests = []skilltest.Batch{b}
+		if err := repo.PersistMatchEnd(ctx, fx.data); err != nil {
+			t.Fatalf("PersistMatchEnd: %v", err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM skill_tests WHERE batch_uuid = $1`, b.ID).Scan(&n); err != nil || n != 1 {
+			t.Errorf("test rows = %d (%v), want 1", n, err)
+		}
+	})
+
+	t.Run("a skill test batch the database refuses rolls the end back", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := newMatchEndFixture(t, pool, repo, false)
+		b := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, time.Now().UTC().Truncate(time.Microsecond))
+		b.Checks[0].State = skilltest.State(strings.Repeat("x", 40)) // state > VARCHAR(16): o banco recusa
+		fx.data.SkillTests = []skilltest.Batch{b}
+		if err := repo.PersistMatchEnd(ctx, fx.data); err == nil {
+			t.Fatal("PersistMatchEnd succeeded with a batch the database refuses")
+		}
+		var ended *time.Time
+		if err := pool.QueryRow(ctx, `SELECT game_end_at FROM matches WHERE uuid = $1`, fx.matchUUID).Scan(&ended); err != nil || ended != nil {
+			t.Errorf("game_end_at = %v (%v), want NULL after the rollback", ended, err)
 		}
 	})
 

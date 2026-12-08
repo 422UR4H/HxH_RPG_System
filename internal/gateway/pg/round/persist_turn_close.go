@@ -16,6 +16,7 @@ import (
 	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -186,6 +187,14 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 	if len(d.StatusEffects) > 0 {
 		if err := pgstatuseffect.NewRepository(tx).Write(ctx, d.StatusEffects, nil); err != nil {
 			return fmt.Errorf("PersistTurnClose status effects: %w", err)
+		}
+	}
+
+	// Os lotes de testes de perícia que mudaram com o turno aberto vão na mesma transação, depois
+	// dos efeitos de status (retratos: só o de version maior vale).
+	if len(d.SkillTests) > 0 {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+			return fmt.Errorf("PersistTurnClose skill tests: %w", err)
 		}
 	}
 

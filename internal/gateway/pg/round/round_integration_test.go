@@ -26,6 +26,7 @@ import (
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/actioncodec"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
@@ -3561,6 +3562,88 @@ func TestPersistTurnClose_OpeningTimes(t *testing.T) {
 		}
 		if !created.Equal(t0) || openedAt != nil {
 			t.Fatalf("created_at/opened_at = %v/%v, want %v/NULL", created, openedAt, t0)
+		}
+	})
+}
+
+// skillTestBatch é um lote mínimo da partida, com um teste da ficha.
+func skillTestBatch(matchID, masterID, sheet uuid.UUID, at time.Time) skilltest.Batch {
+	b := skilltest.Batch{
+		ID: uuid.New(), MatchID: matchID, MasterID: masterID, SceneID: uuid.New(), RoundID: uuid.New(),
+		Display: skilltest.DisplayAfterRoll, CreatedAt: at, Version: 1,
+	}
+	b.Checks = []*skilltest.Check{{
+		ID: uuid.New(), CharacterID: sheet, Origin: skilltest.Origin{Kind: skilltest.OriginRequest, BatchID: b.ID},
+		Subject: skilltest.Subject{Skill: enum.Vitality}, Difficulty: skilltest.Difficulty{Value: 15},
+		Producer: skilltest.ProducerSystem, State: skilltest.StateAwaiting,
+	}}
+	return b
+}
+
+// TestPersistTurnCloseWritesTheSkillTestsWithTheTurn: os lotes de testes que mudaram com o turno
+// aberto vão na transação do fechamento — se o lote falha, o turno também não fica.
+func TestPersistTurnCloseWritesTheSkillTestsWithTheTurn(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	countOf := func(t *testing.T, q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+
+	t.Run("writes skill test batches in the transaction", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seedMatchAndSheets(t, pool)
+		act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+		tn := turnentity.NewTurn(*act)
+		tn.Close(time.Now())
+		b := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, time.Now().UTC().Truncate(time.Microsecond))
+
+		if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
+			Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID,
+			SkillTests: []skilltest.Batch{b},
+		}); err != nil {
+			t.Fatalf("PersistTurnClose: %v", err)
+		}
+		if n := countOf(t, `SELECT COUNT(*) FROM turns WHERE uuid = $1`, tn.GetID()); n != 1 {
+			t.Fatalf("turns rows = %d, want 1", n)
+		}
+		if n := countOf(t, `SELECT COUNT(*) FROM skill_test_batches WHERE uuid = $1`, b.ID); n != 1 {
+			t.Fatalf("batch rows = %d, want 1", n)
+		}
+		if n := countOf(t, `SELECT COUNT(*) FROM skill_tests WHERE batch_uuid = $1`, b.ID); n != 1 {
+			t.Fatalf("test rows = %d, want 1", n)
+		}
+	})
+
+	t.Run("a batch the database refuses takes the turn back", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seedMatchAndSheets(t, pool)
+		act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+		tn := turnentity.NewTurn(*act)
+		tn.Close(time.Now())
+		b := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, time.Now().UTC().Truncate(time.Microsecond))
+		b.Checks[0].State = skilltest.State(strings.Repeat("x", 40)) // state > VARCHAR(16): o banco recusa
+
+		err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
+			Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID,
+			SkillTests: []skilltest.Batch{b},
+		})
+		if err == nil {
+			t.Fatal("PersistTurnClose succeeded with a batch the database refuses")
+		}
+		if !strings.Contains(err.Error(), "PersistTurnClose skill tests") {
+			t.Fatalf("error = %q, want it wrapped as PersistTurnClose skill tests", err)
+		}
+		if n := countOf(t, `SELECT COUNT(*) FROM turns WHERE uuid = $1`, tn.GetID()); n != 0 {
+			t.Fatalf("turns rows = %d, want 0 after the rollback", n)
+		}
+		if n := countOf(t, `SELECT COUNT(*) FROM skill_test_batches`); n != 0 {
+			t.Fatalf("batch rows = %d, want 0", n)
 		}
 	})
 }
