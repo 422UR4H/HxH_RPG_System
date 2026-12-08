@@ -78,7 +78,7 @@ nunca manda o nome em português (só dentro das frases de erro).
 | `explicit` | modo 1 | o jogador vê a CD **antes** de clicar |
 | `afterRoll` | modo 2 (**padrão**: `displayMode` ausente no pedido) | a CD aparece **depois** da rolagem |
 | `hidden` | modo 3 | o jogador vê o próprio total e passou/falhou, **sem a CD e sem a margem** |
-| `secret` | modo 4 | o jogador **nem sabe** que houve teste; só o mestre vê |
+| `secret` | modo 4 | o jogador **nem sabe** que houve teste; só o mestre vê. **O sistema rola por ele no pedido**, como o de um NPC (`rolled`, `producer: "system"`, a falha pesa na hora): não há mão de jogador a esperar |
 
 Valor desconhecido no pedido → `skill_test_invalid` (`Esse modo de mostrar o teste não existe.`).
 
@@ -93,8 +93,8 @@ Valor desconhecido no pedido → `skill_test_invalid` (`Esse modo de mostrar o t
 
 ### `producer` — quem produziu os dados
 
-`system` (NPC, "rolar por quem falta", teste passivo, falha automática) ou `player` (o clique do
-dono; também `player` enquanto `swapRequested`). Ausente enquanto `awaiting` e em `notRolled`. Existe para o futuro dado digitado/físico: o front só o exibe.
+`system` (NPC, teste de PJ no modo `secret`, "rolar por quem falta", teste passivo, falha automática) ou `player` (o clique do
+dono; também `player` enquanto `swapRequested`). Ausente enquanto `awaiting` e em `notRolled` (inclusive no teste que estava em `swapRequested` e saiu sem desfecho porque a ficha deixou a partida: o servidor limpa o `producer` ali). Existe para o futuro dado digitado/físico: o front só o exibe.
 
 ### `decision` (de `decide_skill_test_swap`)
 
@@ -175,14 +175,17 @@ ou nada**: validado inteiro antes de mudar ou rolar qualquer coisa; um pedido re
 1. Cria o lote e **um teste por personagem**, na ordem de `characters`, todos `awaiting`.
 2. Rola a CD e o dano de dados (uma vez para o lote; um ajuste com dados próprios rola os seus).
 3. **Resolve na hora, sem clique** (`state: "rolled"`, `producer: "system"`): o **NPC** (o sistema rola),
-   o teste de lote **passivo**, e quem tem **falha automática** por status (sentido anulado, Inconsciente,
+   **todo personagem, se o modo é `secret`** (o jogador não recebe o teste nem o `testId`, então não
+   há clique a esperar: o sistema rola por ele, sem ele saber), o teste de lote **passivo**, e quem tem **falha automática** por status (sentido anulado, Inconsciente,
    Atordoado… — o dado não é rolado e `autoFailed` vem `true`). A falha desses testes já **pesa** no
    mesmo comando.
 4. Fixa **quem vê** cada teste ([§7](#7-quem-vê-o-teste-e-a-marca-público)).
 5. Grava ([§12](#12-quando-é-gravado)) e responde com [`skill_test_batch_updated`](#5-skill_test_batch_updated).
 
-**O pedido não confere** `params.controllerId` nem `visibility.playerIds` dos status da falha contra a
-partida (o `apply_status_effect` confere); mande só ids da partida.
+Cada status da falha (a do lote e a de cada personagem) passa, no pedido, pela **mesma conferência do
+`apply_status_effect`**: `params.controllerId` precisa ser um personagem da partida e
+`visibility.playerIds` só jogadores dela (nunca o mestre). A recusa é a mesma (`status_effect_invalid`,
+com a mesma frase) e **nada é criado** (nem dado gasto).
 
 **Dispara:** `skill_test_batch_updated` (o mestre primeiro) e, se a falha automática/NPC causou algo,
 as mensagens de [§11](#11-ordem-das-mensagens).
@@ -488,7 +491,7 @@ Valem para o **leitor** do teste (o dono do personagem ou quem o enxerga com "P�
 | Estado do teste | `explicit` | `afterRoll` | `hidden` |
 |---|---|---|---|
 | `awaiting` | `difficulty` | só `id`, `characterId`, `subject`, `state` | só `id`, `characterId`, `subject`, `state` |
-| `swapRequested` | só `state` (+ `producer: "player"`); **o dono** também `swapTo` | idem | idem |
+| `swapRequested` | `state` (+ `producer: "player"`) e `difficulty`; **o dono** também `swapTo` | só `state` (+ `producer: "player"`); **o dono** também `swapTo` | idem |
 | `rolled` | `difficulty`, `total`, `dice`, `passed`, `margin` (+ `critical`/`criticalFailure`/`autoFailed`/`autoFailedBy` quando valem) | idem (a CD aparece agora) | `total`, `dice`, `passed` (+ flags), **sem** `difficulty`, **sem** `margin` |
 | `notRolled` | `difficulty`, `passed: false` | `difficulty`, `passed: false` | `passed: false` |
 
@@ -500,9 +503,9 @@ Resumo por campo:
 - **`passed`**: em qualquer modo, com desfecho (`rolled`, `notRolled`).
 - **`margin`** (`total − CD`): `explicit` e `afterRoll`, só em `rolled`; `hidden` **nunca**. No modo
   `hidden`, nenhum campo deixa deduzir a CD (nem `difficulty`, nem `margin`).
-- **Com troca pendente** (`swapRequested`) **nem o próprio dono vê o resultado**, em modo nenhum; e o
-  servidor **não repete a CD** nessa mensagem, mesmo em `explicit` (o front mantém a que já viu). Só o
-  dono recebe `swapTo`.
+- **Com troca pendente** (`swapRequested`) **nem o próprio dono vê o resultado**, em modo nenhum. A CD
+  não é resultado: em `explicit` ela **segue** na mensagem (inclusive na recarga e no histórico), porque
+  o jogador a vê desde o pedido; nos outros modos não vai. Só o dono recebe `swapTo`.
 - Em `explicit`, **a CD pode mudar na decisão da troca** (o mestre pode ajustá-la): a que vale é a da
   mensagem do desfecho.
 
@@ -558,7 +561,7 @@ que a tabela não cobre — por isso o `batch.public` devolvido é a verdade).
 1. Jogador: `roll_skill_test { testId, swapTo }` → o teste fica `swapRequested`. Mestre e dono recebem o
    lote (o dono vê só `state` e o `swapTo` dele, sem resultado; o mestre vê `state: "swapRequested"` e
    `swapTo`, **sem `outcome`**: os dados já caíram, mas o servidor só mostra o resultado quando o teste
-   resolve). Os outros leitores veem o teste só como `swapRequested`.
+   resolve). Os outros leitores veem o teste só como `swapRequested` (e, em `explicit`, com a CD).
 2. Mestre: `decide_skill_test_swap { decision }`. O teste resolve **com os mesmos dados**; só agora o
    dono vê o resultado.
 3. Se o mestre concluir o lote antes de decidir, a troca conta como **negada**.

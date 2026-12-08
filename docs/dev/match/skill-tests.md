@@ -85,7 +85,7 @@ listas JSON dos status) não é consultável por jogador, não tem chave estrang
 
 Nesta fase as linhas **nascem no pedido** (`grantSkillTestViewersLocked`): secreto → nenhuma;
 "Público" desligado → o dono do personagem (PJ); ligado → o dono e cada jogador que **enxerga o
-personagem naquele instante** (`seesCharacterLocked`: névoa + Escondido). O mestre nunca é linha.
+personagem naquele instante** (`seesCharacterLocked`: névoa + Escondido). O mestre nunca é linha. Os leitores são tomados **depois da consequência do próprio pedido** (a falha dos testes que o sistema resolveu ali já valeu): se ela põe um Escondido, a visão já é a de depois.
 
 **Para as fases seguintes:**
 
@@ -111,9 +111,13 @@ novo. **Por quê:** o jogo já grava assim os efeitos de status (retrato + event
 que falhou fica simples — guarda só o retrato mais novo de cada lote (`keepNewestSkillTest`). O lote **não**
 guarda uma linha de evento por mudança: o histórico mostra o lote como ficou.
 
-### D5 — Teste passivo, NPC e falha automática resolvem no pedido (sem clique)
+### D5 — Teste passivo, NPC, secreto e falha automática resolvem no pedido (sem clique)
 
-O passivo não rola (spec §3.3, L6), o NPC rola pelo sistema (§4.2), a falha automática não rola (L8).
+O passivo não rola (spec §3.3, L6), o NPC rola pelo sistema (§4.2), a falha automática não rola (L8), e
+o teste **secreto** de um PJ é rolado pelo sistema no pedido, como o do NPC (§4.3 modo 4; decisão do
+dono na revisão final: o jogador não recebe o teste nem o `testId`, então ninguém poderia clicar, e
+deixá-lo `awaiting` o faria falhar por "não rolou" ao concluir sem "rolar por quem falta"). O passivo
+continua passivo só quando o mestre o liga: o secreto **não** o liga (L6), então rola dado.
 **Por quê:** não há mão de jogador a esperar, e esperar travaria a mesa. **Para as fases seguintes:** o
 "teste acrescentado pelo mestre dentro de uma ação" (§5.5) reusa este caminho (o sistema rola na hora).
 
@@ -181,8 +185,8 @@ o retrato dele já está nas gravações pendentes), e o `match_full_state` só 
 ## A preferência "Rolar por quem falta"
 
 `user_preferences.skill_test_roll_missing` (por **usuário**, vale em todas as partidas do mestre; sem
-linha = ligado). A sala a lê **uma vez** no registro do mestre (cache em `skillTestRollMissing`, fora de
-`r.mu`; erro ou sem repositório = `true`) e a atualiza no `conclude_skill_test_batch`; uma falha ao gravar
+linha = ligado). A sala a lê **uma vez** no registro do mestre (cache em `skillTestRollMissing`, protegido por
+`r.mu`; só a leitura do banco acontece fora dela; erro ou sem repositório = `true`) e a atualiza no `conclude_skill_test_batch`; uma falha ao gravar
 só vai ao log.
 
 ## Leitura por modo: onde o corte mora
@@ -201,4 +205,5 @@ vivo e manda `[]` (falha fechada).
 | 3 — testes automáticos, saídas dos status | `Check` com `Producer = system`, `OriginAutomatic`; a consequência (status + dano) do `SkillTestsUC.settle`; o atordoamento depois do dano (L3) | o gatilho dos testes (resistência, equilíbrio, Recuperação); a soma de intensidade na reaplicação (D6) |
 | 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | reconciliar com `ApplicableDefense` |
 | 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | a escala de percepção (§4.4), o botão do mestre, as barras para outros jogadores |
+| armazenamento do teste fora de lote (fase 2 em diante) | o domínio já cumpre D1 (`Origin`, `Producer`) | hoje `skill_tests.batch_uuid` é `NOT NULL`, o corpo guarda `originBatchId` e `findSkillTest` só procura **dentro dos lotes**: a corrente (testes de ação/reação, sem lote) vai precisar de uma migração (lote nulo + coluna de origem) e de outra procura |
 | futuro — dado físico/digitado, tempo-limite | `Producer`; `Attempts` independente do `RollSource` | a configuração da partida |

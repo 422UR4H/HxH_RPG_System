@@ -33,7 +33,7 @@ O mestre escolhe **um jeito para o pedido inteiro**:
 | **Dificuldade à vista** | a CD, **antes** de rolar. Você decide se vale o risco já sabendo o número |
 | **Dificuldade depois da rolagem** (o padrão) | o resultado, e **só depois** a CD e a margem (quanto sobrou ou faltou) |
 | **Dificuldade escondida** | o **seu** resultado e se **passou ou falhou** — nunca a CD, nem a margem |
-| **Teste secreto** | **nada**: você nem fica sabendo que houve um teste. Só o mestre vê. Serve, por exemplo, para quem procura algo escondido: quem não acha não fica sabendo de nada |
+| **Teste secreto** | **nada**: você nem fica sabendo que houve um teste. Só o mestre vê, e **o sistema rola por você, sem você saber** (você não aperta nada, e o que a falha causar acontece na hora). Serve, por exemplo, para quem procura algo escondido: quem não acha não fica sabendo de nada |
 
 Nos três primeiros jeitos você vê o resultado dos dados e o total. A CD é sempre do mestre: ele só mostra
 o que o jeito escolhido permite.
