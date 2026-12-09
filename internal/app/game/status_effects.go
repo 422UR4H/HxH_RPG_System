@@ -959,6 +959,7 @@ func (r *Room) dropRefusedByStatusLocked(
 		ws, ids := r.holdCancelledActionsLocked(matchsession.DroppedActions(drops), r.masterUUID, causes)
 		writes = append(writes, ws...)
 		for i, id := range ids {
+			// causes[i] nunca é nil: statusCauseLocked sempre devolve uma causa.
 			cancelled = append(cancelled, cancelledNotice{id: id, owner: owner, cause: *causes[i]})
 		}
 	}
@@ -1147,6 +1148,7 @@ func (r *Room) recordDeathsLocked(
 		cause := r.statusCauseLocked(a.GetActorID(), owner, drops[i].Kinds)
 		// Com o turno dito, o registro fica retido para ele: nada a gravar agora.
 		r.holdCancelledActionInLocked(a, r.masterUUID, cause, turnID, closedIn)
+		// cause nunca é nil: statusCauseLocked sempre devolve uma causa.
 		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}
 	return out

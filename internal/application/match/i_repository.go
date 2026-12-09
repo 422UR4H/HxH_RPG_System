@@ -288,7 +288,8 @@ type HistoryCancelledAction struct {
 	Action *action.Action
 	// Cut is how much of Action this reader may see — applied by the REST mapping as an
 	// actionwire level, the way MoveSight is applied after From.
-	Cut CancelledActionCut // ByStatus: um status tirou a ação da fila (o registro tem causa) — para os dois leitores,
+	Cut CancelledActionCut
+	// ByStatus: um status tirou a ação da fila (o registro tem causa) — para os dois leitores,
 	// mesmo quando BlockedBy do dono é vazio. BlockedBy são os tipos que este leitor vê, fixados
 	// no instante do cancelamento: todos para o mestre, os que o dono via para o dono.
 	ByStatus  bool

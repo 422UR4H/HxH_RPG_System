@@ -251,7 +251,8 @@ func TestDeath(t *testing.T) {
 		}
 		if n := bc.count(game.MsgTypeActionCancelled); n != 0 {
 			t.Errorf("the bystander got %d action_cancelled", n)
-		} // O registro (gravado com o fechamento, antes do aviso) leva a mesma causa: o dono vê o Morto.
+		}
+		// O registro (gravado com o fechamento, antes do aviso) leva a mesma causa: o dono vê o Morto.
 		closes := f.roundRepo.closeData()
 		var rec *cancelledaction.Record
 		for i := range closes[len(closes)-1].CancelledActions {
