@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -195,6 +196,13 @@ func TestDeath(t *testing.T) {
 		if kinds, ok := blockedByOf(t, mc, cancelled[0].UUID); !ok || !reflect.DeepEqual(kinds, []string{"dead"}) {
 			t.Fatalf("master action_cancelled blockedBy = %v (present %v), want [dead]", kinds, ok)
 		}
+		if !byStatusOf(t, mc, cancelled[0].UUID) {
+			t.Error("master action_cancelled byStatus = false, want true")
+		}
+		// NPC: o dono é o mestre, Owner fica vazio (o mestre lê All).
+		if b := cancelled[0].Blocked; b == nil || !reflect.DeepEqual(b.All, []string{"dead"}) || len(b.Owner) != 0 {
+			t.Errorf("close CancelledActions Blocked = %+v, want All [dead], no Owner kinds", b)
+		}
 	})
 
 	t.Run("a dead PC's queued action reaches its owner with blockedBy dead", func(t *testing.T) {
@@ -237,9 +245,23 @@ func TestDeath(t *testing.T) {
 			if kinds, ok := blockedByOf(t, c, id); !ok || !reflect.DeepEqual(kinds, []string{"dead"}) {
 				t.Errorf("%s blockedBy = %v (present %v), want [dead]", who, kinds, ok)
 			}
+			if !byStatusOf(t, c, id) {
+				t.Errorf("%s byStatus = false, want true", who)
+			}
 		}
 		if n := bc.count(game.MsgTypeActionCancelled); n != 0 {
 			t.Errorf("the bystander got %d action_cancelled", n)
+		} // O registro (gravado com o fechamento, antes do aviso) leva a mesma causa: o dono vê o Morto.
+		closes := f.roundRepo.closeData()
+		var rec *cancelledaction.Record
+		for i := range closes[len(closes)-1].CancelledActions {
+			if c := &closes[len(closes)-1].CancelledActions[i]; c.UUID == id {
+				rec = c
+			}
+		}
+		want := &cancelledaction.BlockedBy{All: []string{"dead"}, Owner: []string{"dead"}}
+		if rec == nil || !reflect.DeepEqual(rec.Blocked, want) {
+			t.Errorf("close CancelledActions record = %+v, want Blocked %+v", rec, want)
 		}
 	})
 
