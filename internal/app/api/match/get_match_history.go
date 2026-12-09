@@ -111,7 +111,8 @@ type HistoryRoundResponse struct {
 // "statusEffect" carries StatusEffect; "skillTestBatch" carries SkillTestBatch;
 // "actionCancelled" exists only for the master and the actor's owner (D1, 2026-11-20) and always
 // carries ActorID and Action — Full for the master, Declaration for the owner; the use case
-// decided which (matchUC.HistoryCancelledAction).
+// decided which (matchUC.HistoryCancelledAction) — and, when a status took it out of the queue,
+// byStatus and the blockedBy this reader sees.
 // UUID is the event's own, the master action's, or the cancelled action's; CreatedAt is when it
 // happened.
 type HistoryEventResponse struct {
@@ -127,6 +128,11 @@ type HistoryEventResponse struct {
 	// (skilltestwire): skilltestwire.MasterBatch para o mestre, skilltestwire.PlayerBatch para o
 	// jogador. UUID é o id do lote; CreatedAt, o do pedido.
 	SkillTestBatch any `json:"skillTestBatch,omitempty"`
+	// ByStatus e BlockedBy são só do actionCancelled: um status tirou a ação da fila, e os tipos
+	// que este leitor vê (o mestre todos, o dono os que via no instante; omitido quando nenhum).
+	// Os dois omitidos num cancel_action do jogador ou do mestre.
+	ByStatus  bool     `json:"byStatus,omitempty"`
+	BlockedBy []string `json:"blockedBy,omitempty"`
 }
 
 // HistoryStatusEffectResponse é um evento de efeito de status já decidido para este leitor
@@ -446,6 +452,7 @@ func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool)
 			UUID: ca.UUID, Kind: string(e.Kind),
 			CreatedAt: e.At.Format(time.RFC3339Nano),
 			ActorID:   &actor,
+			ByStatus:  ca.ByStatus, BlockedBy: ca.BlockedBy,
 		}
 		// The cut the use case granted, as an actionwire level; anything else — the zero value
 		// included — keeps the action off the wire even if one were set.

@@ -61,6 +61,8 @@ func TestGetMatchHistoryProjectsCancelledActionsPerReader(t *testing.T) {
 	rec := cancelledaction.Record{
 		UUID: a.GetID(), MatchUUID: matchUUID, RoundUUID: roundUUID, ActorUUID: sheetUUID,
 		CancelledBy: ownerUUID, Action: *a, CancelledAt: at,
+		// Cancelada por status: o mestre lê os dois tipos, o dono só o que via.
+		Blocked: &cancelledaction.BlockedBy{All: []string{"stunned", "paralyzed"}, Owner: []string{"stunned"}},
 	}
 
 	uc := match.NewGetMatchHistoryUC(
@@ -141,11 +143,17 @@ func TestGetMatchHistoryProjectsCancelledActionsPerReader(t *testing.T) {
 		if r, ok := speedResult(t, ev["action"]); !ok || string(r) != "13" {
 			t.Fatalf("speed.rollCheck.result = %s (present %v), want 13 — Full keeps the numbers", r, ok)
 		}
+		if string(ev["byStatus"]) != "true" || string(ev["blockedBy"]) != `["stunned","paralyzed"]` {
+			t.Fatalf("byStatus = %s, blockedBy = %s; want true and every kind", ev["byStatus"], ev["blockedBy"])
+		}
 	})
 	t.Run("the actor's owner reads what they declared, without the numbers", func(t *testing.T) {
 		ev := events(t, ownerUUID)[0]
 		if r, ok := speedResult(t, ev["action"]); ok {
 			t.Fatalf("speed.rollCheck.result = %s, want it cut — Declaration", r)
+		}
+		if string(ev["byStatus"]) != "true" || string(ev["blockedBy"]) != `["stunned"]` {
+			t.Fatalf("byStatus = %s, blockedBy = %s; want true and only the kind the owner saw", ev["byStatus"], ev["blockedBy"])
 		}
 	})
 	t.Run("another player reads no cancelled action at all (D1)", func(t *testing.T) {
