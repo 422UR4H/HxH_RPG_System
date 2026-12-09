@@ -33,4 +33,18 @@ type Record struct {
 	// Action is the action as it stood in the queue when it was cancelled, dice already rolled.
 	Action      action.Action
 	CancelledAt time.Time
+	// Blocked é a causa quando um status tirou a ação da fila (aplicado/editado pelo mestre, ou o
+	// Morto no fechamento); nil quando foi um cancel_action do jogador ou do mestre. Fixada no
+	// instante do cancelamento: uma revelação posterior não a muda.
+	Blocked *BlockedBy
+}
+
+// BlockedBy são os tipos de status que derrubaram uma ação, cortados por leitor no instante do
+// cancelamento — a mesma regra do action_cancelled ao vivo.
+type BlockedBy struct {
+	// All é o que o mestre vê: todos os tipos.
+	All []string
+	// Owner é o que o dono da ação via naquele instante (statuseffect.Listed); pode ser vazio —
+	// o dono sabe que foi um status, não qual.
+	Owner []string
 }
