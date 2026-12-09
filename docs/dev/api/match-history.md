@@ -459,6 +459,8 @@ Campos novos fora dos eventos: `scenes[].briefFinalDescription`, `scenes[].story
 | `actorId` | só em `actionCancelled`: a ficha do personagem que agiria |
 | `statusEffect` | só em `statusEffect`: o evento de efeito de status ([seção abaixo](#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects)); `uuid` = o do evento |
 | `action` | só em `actionCancelled`: a ação como estava na fila, no formato de `turns[].action` cortado por leitor (tabela abaixo). A entrada inteira só vai ao mestre e ao dono do personagem |
+| `byStatus` | só em `actionCancelled`: `true` quando um status tirou a ação da fila (aplicado/editado pelo mestre, ou o Morto no fechamento) — ao mestre e ao dono, mesmo sem `blockedBy`. **Ausente** num `cancel_action` de quem declarou |
+| `blockedBy` | só em `actionCancelled` com `byStatus`: os tipos de status (valores do fio, ex. `"stunned"`) que derrubaram a ação, **que este leitor vê** — o mestre todos, o dono os que via no instante. **Ausente** quando o dono não via nenhum |
 
 **Formato de uma master action** (`turns[].masterActions[]` e `events[].masterAction`):
 
@@ -516,6 +518,34 @@ nunca (não há revelação que a abra).
 
 Para o front: toda entrada `actionCancelled` que chega traz `action` — "Fulano cancelou:
 <descrição da ação>". O NPC é do mestre, então só o mestre vê o que ele cancelou.
+
+**A causa — `byStatus` e `blockedBy`** (plano 2026-12-09). Quando um status tira a ação da fila, o
+registro grava a causa no instante (`cancelled_actions.blocked_by` / `blocked_by_owner`), cortada
+pela mesma regra do `action_cancelled` ao vivo
+([`match-status-effects.md`](match-status-effects.md#action_cancelled-disparado-por-status)):
+
+| Leitor | `byStatus` | `blockedBy` |
+|---|---|---|
+| mestre | `true` | todos os tipos que derrubaram a ação |
+| dono do personagem | `true` | só os tipos que **ele via no instante** do cancelamento; ausente se não via nenhum |
+
+- A causa é **a do instante**: um status revelado depois não muda o que o dono lê aqui.
+- `cancel_action` (o jogador ou o mestre tirando a própria ação): nem `byStatus` nem `blockedBy`.
+- Para o front: com `blockedBy`, "Cancelada por X e Y: <ação>"; com `byStatus` sem `blockedBy`,
+  "Cancelada por um status: <ação>"; sem `byStatus`, "Fulano cancelou: <ação>".
+- Linhas gravadas antes desta mudança não têm causa: saem como `cancel_action`.
+
+```json
+{
+  "uuid": "33333333-3333-4333-8333-333333333333",
+  "kind": "actionCancelled",
+  "createdAt": "2026-12-09T10:00:07Z",
+  "actorId": "5a0e3b52-7f4c-4c8e-9d2a-1b6f0c9e8a71",
+  "action": { "...": "como acima" },
+  "byStatus": true,
+  "blockedBy": ["stunned"]
+}
+```
 
 ### O movimento como foi visto ao vivo — `move.from`, `move.position`, `escape.landing`
 

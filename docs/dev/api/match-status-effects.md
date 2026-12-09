@@ -625,8 +625,19 @@ Quando o cancelamento vem de um status, a mensagem leva também **`blockedBy: st
 - Ausente no `cancel_action` (cancelamento de quem declarou).
 - Mesmo campo no caminho da morte (`["dead"]`).
 
+E leva **`byStatus: true`** — ao mestre e ao dono, **mesmo quando o `blockedBy` do dono não vai**
+(ele não vê o status): é como o front diz "Cancelada por um status". Ausente no `cancel_action`.
+A mesma causa fica gravada com a cancelada e volta no `GET /history`
+([`match-history.md`](match-history.md), "A ação cancelada").
+
 ```json
-{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333", "blockedBy": ["stunned"] } }
+{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333", "blockedBy": ["stunned"], "byStatus": true } }
+```
+
+Dono que não vê o status:
+
+```json
+{ "type": "action_cancelled", "payload": { "actionId": "33333333-3333-4333-8333-333333333333", "byStatus": true } }
 ```
 
 ### `statusNotes` em `action_queued`

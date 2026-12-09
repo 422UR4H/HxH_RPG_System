@@ -301,7 +301,9 @@ dono do personagem (num NPC, ninguém além do mestre). O histórico a resolve c
 definir ou remover; no fio, `points` some.
 
 **`blockedBy`** em `action_cancelled` lista os tipos que o destinatário vê (`Listed`); sem nenhum,
-o campo some e o leitor não vê a causa (`action_cancelled` não tem mensagem). Já a recusa
+o campo some e o leitor não vê a causa (`action_cancelled` não tem mensagem), mas `byStatus: true`
+vai a ele e ao mestre. A mesma causa (`statusCauseLocked`, regra única do aviso e do registro) é
+gravada em `cancelled_actions.blocked_by`/`blocked_by_owner` e volta no `GET /history`. Já a recusa
 `blocked_by_status`, ao enfileirar, usa a frase "devido a um status desconhecido" quando nenhum
 dos tipos que bloqueiam é visível a quem tentou.
 
