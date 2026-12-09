@@ -561,3 +561,7 @@ the owner, because it follows directly from the spec; the owner may review.
 - **When the master requests** [owner]: at any time outside an action, in roleplay and in battle, with
   or without an open turn. Rolling **does not spend a bar nor enter the queue**. A batch requested with
   an open turn shows up in that turn's history.
+- **A secret roll belongs to the system** [owner, 2026-12-09]: every secret roll — the secret test
+  (mode 4) and any "search in secret" — is rolled by the **server**, never sent to the player to
+  click, also when the character is a player's. Why: the player does not even know there was a test,
+  so there is no click. Holds for the later phases.

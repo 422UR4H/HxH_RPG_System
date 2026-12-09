@@ -302,8 +302,8 @@ func (s *MatchSession) RequestSkillTests(
 	b = &owned
 
 	// Segunda leva: o que resolve sem clique. No modo secreto o jogador não recebe o teste (nem o
-	// testId), então não há mão que clique: o sistema rola o PJ no pedido, como o NPC (spec §4.3
-	// modo 4 e §16 L6). Sem isso o teste ficaria aguardando e, ao concluir sem "rolar por quem
+	// testId), então não há mão que clique: o sistema rola o PJ no pedido, como o NPC (spec §16,
+	// "Rolagem secreta é do sistema"). Sem isso o teste ficaria aguardando e, ao concluir sem "rolar por quem
 	// falta", o PJ levaria a falha inteira sem ter como rolar.
 	var resolved []*skilltest.Check
 	for _, c := range b.Checks {

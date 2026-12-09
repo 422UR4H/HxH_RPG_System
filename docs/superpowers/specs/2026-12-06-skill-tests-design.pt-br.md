@@ -538,3 +538,7 @@ por seguir direto do spec; o dono pode rever.
 - **Quando o mestre pede** [dono]: a qualquer momento fora de uma ação, em roleplay e em batalha, com
   ou sem turno aberto. Rolar **não gasta barra nem entra na fila**. Um lote pedido com turno aberto
   aparece no histórico daquele turno.
+- **Rolagem secreta é do sistema** [dono, 2026-12-09]: toda rolagem secreta — o teste secreto
+  (modo 4) e qualquer "procurar em segredo" — é rolada pelo **servidor**, nunca enviada ao jogador
+  para clicar, também quando o personagem é de jogador. Por quê: o jogador nem sabe que houve teste,
+  então não há clique. Vale para as fases seguintes.
