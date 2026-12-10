@@ -178,6 +178,11 @@ A **regra da casa** (a mesma dos status e das master actions):
   `Version`); o `end_match` também leva os pendentes.
 - **Reinício:** a sessão, ao nascer, recarrega os lotes **abertos** gravados (`LoadOpen`), com os dados
   já caídos (o clique não re-rola). Um lote criado com turno aberto que não fechou some com o turno.
+- **Conhecido e mantido** (dono, 2026-12-10): um lote gravado fora de turno e rolado com turno aberto
+  volta como "aguardando" se o servidor reinicia antes do fechamento, e o jogador **rola de novo depois
+  de ter visto o resultado**. O dono decidiu manter a regra da casa por ora e repensar depois; a
+  alternativa avaliada é gravar o teste sempre na hora, como o relógio da história, junto com o que a
+  falha causou.
 
 O lote concluído **sai da memória** na mesma seção crítica da conclusão (`ForgetConcludedSkillTests`;
 o retrato dele já está nas gravações pendentes), e o `match_full_state` só lista os abertos.
