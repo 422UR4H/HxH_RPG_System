@@ -17,6 +17,7 @@ import (
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -41,6 +42,11 @@ type INPCEnroller interface {
 	Add(ctx context.Context, input *AddMatchNPCInput) (*matchEntity.Participant, error)
 }
 
+// ISkillTestLoader lê os lotes de testes de perícia ainda abertos da partida (pgskilltest).
+type ISkillTestLoader interface {
+	LoadOpen(ctx context.Context, matchUUID uuid.UUID) ([]skilltest.Batch, error)
+}
+
 type InitMatchSessionUC struct {
 	matchRepo   IRepository
 	sheetLoader ICharSheetLoader
@@ -49,6 +55,7 @@ type InitMatchSessionUC struct {
 	npcs        INPCEnroller
 	clocks      IClockRepository
 	effects     IStatusEffectReader
+	skillTests  ISkillTestLoader
 }
 
 // NewInitMatchSessionUC wires the session loader. board and npcs are optional — nil for
@@ -68,6 +75,13 @@ func NewInitMatchSessionUC(
 // Devolve o próprio UC para encadear; o construtor tem muitos chamadores e não muda.
 func (uc *InitMatchSessionUC) WithStatusEffects(r IStatusEffectReader) *InitMatchSessionUC {
 	uc.effects = r
+	return uc
+}
+
+// WithSkillTests liga a leitura dos lotes de testes abertos (nil: a sessão nasce sem nenhum).
+// Devolve o próprio UC para encadear, como WithStatusEffects.
+func (uc *InitMatchSessionUC) WithSkillTests(r ISkillTestLoader) *InitMatchSessionUC {
+	uc.skillTests = r
 	return uc
 }
 
@@ -134,12 +148,33 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 		session := matchsession.NewMatchSessionWithState(matchUUID, charSheets, participants, sc, r)
 		adoptClock(session, storyClock)
 		adoptStatusEffects(session, effects)
+		uc.adoptSkillTests(ctx, matchUUID, session)
 		return session, nil
 	}
 	session := matchsession.NewMatchSession(matchUUID, charSheets, participants)
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
+	uc.adoptSkillTests(ctx, matchUUID, session)
 	return session, nil
+}
+
+// adoptSkillTests devolve à sessão os lotes gravados ainda abertos, com os dados já caídos. Ao
+// contrário dos efeitos, uma falha de leitura não impede a partida: só loga (os lotes voltam
+// na próxima vez que a sessão nascer).
+func (uc *InitMatchSessionUC) adoptSkillTests(ctx context.Context, matchUUID uuid.UUID, session *matchsession.MatchSession) {
+	if uc.skillTests == nil {
+		return
+	}
+	open, err := uc.skillTests.LoadOpen(ctx, matchUUID)
+	if err != nil {
+		log.Printf("init match session %s: lotes de testes abertos NÃO carregados (a partida segue sem eles): %v", matchUUID, err)
+		return
+	}
+	bs := make([]*skilltest.Batch, 0, len(open))
+	for i := range open {
+		bs = append(bs, &open[i])
+	}
+	session.LoadSkillTestBatches(bs)
 }
 
 // loadStatusEffects lê os efeitos das fichas de todos os participantes (NPCs inclusos), em

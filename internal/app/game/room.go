@@ -28,6 +28,7 @@ import (
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -201,6 +202,14 @@ type Room struct {
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
 	// todas na frente das suas. Protegido por mu; só é descartado com persistMu.
 	unwrittenStatusEffects []statuseffect.Write
+	// unwrittenSkillTests são os retratos de lotes de testes ainda não gravados — os de fora de
+	// turno à espera do flushSkillTests e os que uma gravação falha deixou —, por lote, com o de
+	// maior Version (D4). Protegido por mu; só é descartado com persistMu.
+	unwrittenSkillTests map[uuid.UUID]skilltest.Batch
+	// skillTestRollMissing é a preferência do mestre ("rolar por quem falta"), lida do
+	// UserPrefRepo no registro do mestre e atualizada a cada conclusão. nil = ainda não lida.
+	// Protegido por mu.
+	skillTestRollMissing *bool
 	// masterViewPieceID é a peça pela qual o mestre está vendo o tabuleiro
 	// (watch_piece_view); "" é sem observação. Protegido por mu. Vive enquanto durar a conexão
 	// do mestre: um socket novo do mestre nasce sem observação, e o front a reenvia.
@@ -571,6 +580,10 @@ func (r *Room) Run() {
 			// or reconnects mid-combat still needs the bars, the round regime, the open turn
 			// and — if they are the master — its resolution, or they sit blind until something
 			// changes by luck. No r.mu is held here: buildMatchFullState takes it itself.
+			if isMaster {
+				// A preferência do mestre entra no match_full_state dele: lida aqui, sem r.mu.
+				r.loadSkillTestPreference(client.userUUID)
+			}
 			if msg := r.buildMatchFullState(client.userUUID, r.IsMaster(client.userUUID)); msg != nil {
 				client.SendMessage(*msg)
 			}
@@ -2081,6 +2094,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	case MsgTypeRelinkStatusEffect:
 		r.handleRelinkStatusEffect(client, incoming.Payload)
 
+	case MsgTypeRequestSkillTest:
+		r.handleRequestSkillTest(client, incoming.Payload)
+	case MsgTypeRollSkillTest:
+		r.handleRollSkillTest(client, incoming.Payload)
+	case MsgTypeDecideSkillTestSwap:
+		r.handleDecideSkillTestSwap(client, incoming.Payload)
+	case MsgTypeConcludeSkillTestBatch:
+		r.handleConcludeSkillTestBatch(client, incoming.Payload)
+
 	case MsgTypeAddNPC:
 		// Puts an NPC into the match mid-game. It lives ALONGSIDE the REST POST /npcs, it does
 		// not replace it: REST builds the roster before there is a room, this verb is for the
@@ -2697,6 +2719,9 @@ func (r *Room) persistClosedTurn(
 	// Os Mortos do fechamento vão por último: aconteceram depois de tudo o que o turno fez.
 	turnStatus := append(append([]statuseffect.Write(nil), inTurn.statusEffects...), inTurn.deaths...)
 	statusOps := append(append([]statuseffect.Write(nil), pendingStatus...), turnStatus...)
+	// Os lotes de testes: os que uma gravação anterior não gravou e os que mudaram no turno, o
+	// retrato mais novo de cada um (D4), na mesma transação, depois dos status.
+	skillTests := r.skillTestsToWriteLocked(inTurn.skillTests)
 	// O relógio da história como este fechamento o deixou (um round que acabou junto com o
 	// turno já somou o seu segundo), copiado na mesma seção crítica das demais cópias.
 	clockSnap := r.clockSnapshotForWriteLocked(session)
@@ -2709,6 +2734,7 @@ func (r *Room) persistClosedTurn(
 		MoveViews: inTurn.moveViews, LandingViews: landingViews, ReactionMoveViews: inTurn.reactionMoveViews, StatusBars: statusBars,
 		NextRound: nextRound, UnwrittenRoundEnds: roundEnds, Clock: &clockSnap,
 		StatusEffects:    statusOps,
+		SkillTests:       skillTests,
 		ActionHiddenFrom: inTurn.actionHiddenFrom, ReactionHiddenFrom: reactionHiddenFrom,
 	})
 	if err != nil {
@@ -2734,6 +2760,8 @@ func (r *Room) persistClosedTurn(
 		r.mu.Lock()
 		r.markSheetsUnwrittenLocked(damaged)
 		r.keepFailedTurnStatusEffectsLocked(len(pendingStatus), turnStatus)
+		// Os lotes do turno também ficam pendentes (o retrato mais novo de cada um).
+		r.keepSkillTestsUnwrittenLocked(inTurn.skillTests)
 		r.mu.Unlock()
 		// The round's end is salvaged at once. The round DID end at the table, and leaving
 		// its row open while the successor is not one would have the successor's first write (a
@@ -2757,6 +2785,7 @@ func (r *Room) persistClosedTurn(
 	r.forgetSheetsWrittenLocked(sheets)
 	r.forgetRoundEndsWrittenLocked(roundEnds)
 	r.dropWrittenStatusEffectsLocked(len(pendingStatus))
+	r.forgetSkillTestsWrittenLocked(skillTests)
 	markRoundPersistedIfActiveLocked(session, written.GetID())
 	r.mu.Unlock()
 }
@@ -3588,6 +3617,7 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}
 	r.statusViews[playerID] = views
+	r.skillTestsForFullStateLocked(payload, playerID, isMaster)
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)
 	return &msg

@@ -21,6 +21,7 @@ import (
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
 
@@ -860,6 +861,72 @@ func TestInitLoadsStatusEffects(t *testing.T) {
 		}
 		if len(s.CharactersWithStatusEffects()) != 0 {
 			t.Error("want no effects")
+		}
+	})
+}
+
+// fakeSkillTestLoader stands in for match.ISkillTestLoader.
+type fakeSkillTestLoader struct {
+	batches []skilltest.Batch
+	err     error
+	asked   uuid.UUID
+}
+
+func (f *fakeSkillTestLoader) LoadOpen(_ context.Context, matchUUID uuid.UUID) ([]skilltest.Batch, error) {
+	f.asked = matchUUID
+	return f.batches, f.err
+}
+
+func TestInitMatchSession_LoadsOpenSkillTests(t *testing.T) {
+	sheetA := uuid.New()
+	pa := uuid.New()
+	repo := &mockMatchRepo{participants: []*matchDomain.Participant{
+		{Sheet: csEntity.Summary{UUID: sheetA, PlayerUUID: &pa}},
+	}}
+	loader := &mockSheetLoader{sheet: &csSheet.CharacterSheet{}}
+	open := skilltest.Batch{ID: uuid.New(), Display: skilltest.DisplayAfterRoll, Version: 3,
+		Checks: []*skilltest.Check{{ID: uuid.New(), CharacterID: sheetA, State: skilltest.StateAwaiting}}}
+	second := skilltest.Batch{ID: uuid.New(), Display: skilltest.DisplaySecret, Version: 1}
+
+	t.Run("open batches land in the session, in order", func(t *testing.T) {
+		matchID := uuid.New()
+		st := &fakeSkillTestLoader{batches: []skilltest.Batch{open, second}}
+		uc := match.NewInitMatchSessionUC(repo, loader, &noopRoundRepo{}, nil, nil, nil).WithSkillTests(st)
+		s, err := uc.Init(context.Background(), matchID)
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if st.asked != matchID {
+			t.Errorf("loader asked for %v, want %v", st.asked, matchID)
+		}
+		got := s.SkillTestBatches()
+		if len(got) != 2 || got[0].ID != open.ID || got[1].ID != second.ID {
+			t.Fatalf("batches = %+v, want both in order", got)
+		}
+		if got[0].Version != 3 || len(got[0].Checks) != 1 {
+			t.Errorf("first batch = %+v, want version 3 with its check", got[0])
+		}
+	})
+
+	t.Run("a loader error is logged and the match still starts", func(t *testing.T) {
+		uc := match.NewInitMatchSessionUC(repo, loader, &noopRoundRepo{}, nil, nil, nil).
+			WithSkillTests(&fakeSkillTestLoader{err: errors.New("boom")})
+		s, err := uc.Init(context.Background(), uuid.New())
+		if err != nil {
+			t.Fatalf("Init: %v, want the session anyway", err)
+		}
+		if len(s.SkillTestBatches()) != 0 {
+			t.Error("want no batches")
+		}
+	})
+
+	t.Run("no loader means no batches", func(t *testing.T) {
+		s, err := match.NewInitMatchSessionUC(repo, loader, &noopRoundRepo{}, nil, nil, nil).Init(context.Background(), uuid.New())
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if len(s.SkillTestBatches()) != 0 {
+			t.Error("want no batches")
 		}
 	})
 }

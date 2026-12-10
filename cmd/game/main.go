@@ -25,7 +25,9 @@ import (
 	matchmapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	roundPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pguserpref "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/userpref"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	"github.com/422UR4H/HxH_RPG_System/pkg/auth"
 	"github.com/joho/godotenv"
@@ -99,8 +101,11 @@ func main() {
 	// Os efeitos de status das fichas: lidos quando a sessão nasce (e quando um NPC entra ao
 	// vivo) e gravados fora de turno pela sala; com o turno aberto, vão no PersistTurnClose.
 	statusEffectRepository := pgstatuseffect.NewRepository(pgPool)
+	// Os lotes de testes de perícia: os abertos voltam quando a sessão nasce; a sala os grava.
+	skillTestRepository := pgskilltest.NewRepository(pgPool)
 	initSessionUC := match.NewInitMatchSessionUC(matchRepository, sheetRepository, roundRepository, loadBoardUC, addMatchNPCUC, clockRepository).
-		WithStatusEffects(statusEffectRepository)
+		WithStatusEffects(statusEffectRepository).
+		WithSkillTests(skillTestRepository)
 	// The write side (spec §4.3, "Quando persiste", B3): the board row and every player's fog
 	// memory, saved together by Room.persistBoard. playerMemoryRepository doubles as
 	// RoomDeps.MemoryLoader — its FindByMatchMap is what seeds a rehydrated/started session.
@@ -152,6 +157,9 @@ func main() {
 			ClockRepo:           clockRepository,
 			StatusEffectsUC:     match.NewStatusEffectsUC(),
 			StatusEffectRepo:    statusEffectRepository,
+			SkillTestsUC:        match.NewSkillTestsUC(),
+			SkillTestRepo:       skillTestRepository,
+			UserPrefRepo:        pguserpref.NewRepository(pgPool),
 		},
 	)
 	server := game.NewServer(addr, hub, handler)

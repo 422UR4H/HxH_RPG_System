@@ -469,3 +469,76 @@ Entra nesta leva, como a **última fase**, junto com as barras de Vida e Stamina
 - A reconciliação entre "o jogador do escondido vê o próprio resultado" (P9, de 2026-12-05) e "tudo
   passa pelo mestre / dados secretos até abrir" (P15 e P24, depois): vale o mais novo — esconder-se
   é uma ação; o jogador vê o resultado quando o mestre abre (§10.4).
+
+## 16. Respostas às lacunas da fase 1 (2026-12-08)
+
+Perguntas do tech lead ao implementar a fase 1 (plano `docs/superpowers/plans/2026-12-08-skill-tests-phase-1.md`,
+L1–L10). Valem como parte do spec. **[Claude]** = respondido pela sessão de PO sem levar ao dono,
+por seguir direto do spec; o dono pode rever.
+
+- **L1. Quem vê o teste — a marca "Público"** [dono; a lista padrão é de Claude, a conferir pelo dono]:
+  - O pedido tem a marca **"Público"**. Ligada: vê o teste **quem enxerga o personagem**, pelas
+    regras de visibilidade que já existem (névoa, Escondido). Desligada: só o mestre e o dono do
+    personagem. O teste secreto (modo 4) ignora a marca.
+  - **Por padrão vem ligada**: na mesa, quase sempre todos veem o teste [dono]. Vem **desligada**
+    quando o teste tem a ver com algo escondido:
+    1. **A falha aplica um status que é escondido por padrão** (Envenenado, Congelando, Paralisado,
+       sentido afetado, Debilitado, Compelido…; a lista de "quem vê" do spec de status). Por quê:
+       o teste entregaria o status. Ex.: o Gon resistindo a veneno.
+    2. **A perícia ou o atributo, pela tabela abaixo.**
+  - **Tabela inicial** (fica num lugar só do código, fácil de mudar; o dono confere depois):
+    | Desligada por padrão | Por quê |
+    |---|---|
+    | Visão, Audição, Olfato, Paladar; Tato nas faces toque e preempção | perceber: o resultado entrega se há algo para perceber |
+    | Autoconhecimento e os testes de atributo mental | acontecem por dentro; ninguém vê |
+
+    **Furtividade vem ligada** [dono]: o mestre só a pede a quem já está Escondido, para continuar
+    escondido; quem não o percebe não enxerga o personagem e, por isso, não vê o teste — a regra do
+    Escondido já corta. **Finta vem ligada**: o mestre quase nunca a pede fora de uma ação (ver
+    "Finta numa ação", abaixo). Todo o resto vem **ligada**: o esforço se vê de fora (força, agilidade, acrobacia, defesa,
+    resistir ao fogo…). Tato no **equilíbrio** vem ligada (a corda bamba se vê). Nen da Consciência
+    vem ligada por ora; quem enxerga a aura (Gyo) é assunto da migração do Nen.
+  - O mestre liga e desliga a marca à vontade, por pedido.
+- **Finta numa ação — para a fase 2** [dono, 2026-12-08]: a Finta vem quase sempre num ataque com
+  finta. Ao abrir a ação, **o sistema rola** a Finta. Se o alvo **passa** no teste contra ela, ele vê
+  que o ataque tem uma finta; se **não passa**, não vê nada dela, só o ataque. Quando o mestre fecha
+  o turno, todos (pela regra de visibilidade) veem que houve uma finta. O desenho da fase 1 não deve
+  impedir essa visibilidade, que depende do resultado do alvo.
+  TODO para a sessão de PO das configurações da partida: o dono acha que a Finta deve ser rolada
+  **sempre pelo sistema**, mesmo quando houver a configuração de o jogador rolar os testes (§3.4).
+- **L2. Quando a falha pesa:** **na hora** do resultado, como os testes automáticos do spec de status
+  ("fora de turno entra na hora; o mestre desfaz"). Exceções: a troca pendente pesa quando o mestre
+  decide; quem não rolou falha no "Concluir". Com turno aberto, vale na hora e é gravado quando o
+  turno fecha. [Claude]
+- **L3. Atordoamento depois do dano:** o teste de Tenacidade contra o dano final **não existe no
+  motor**, nem para o golpe de combate. A fase 1 aplica o dano da falha até o HP (inclusive a morte
+  pela regra de hoje). O atordoamento chega **na fase 3**, para o golpe e para a armadilha ao mesmo
+  tempo (só aqui, a armadilha atordoaria e a espada não). [Claude; o dono foi informado]
+- **L4. A defesa que reduz o dano da falha:** **passiva** (valor base), como a defesa padrão; a Guarda
+  aberta obriga a rolar, como já acontece. Só quando o mestre marcou que o dano pode ser defendido.
+  [Claude]
+- **L5. Dano em dados:** **uma rolagem para o lote** (é a mesma explosão); o ajuste por personagem
+  pode trocar o dano. **"Metade no sucesso"** = metade do dano bruto, arredondada para baixo, antes da
+  defesa. [Claude]
+- **L6. Passivo ou rolado no pedido:** marca **"Passivo"** no pedido, desligada por padrão; o mestre
+  liga quando o personagem não sabe do teste. O modo secreto não a liga sozinho (procurar de propósito
+  em segredo rola dado). [Claude]
+- **L7. "Concluir" com troca pendente:** conta como **Negar** (os dados já caíram; vale a perícia
+  original). [Claude]
+- **L8. Falha automática por status** (Inconsciente, Atordoado, sentido anulado…): o jogador não
+  clica; o sistema resolve na hora e o card mostra "falhou automaticamente". **Se o jogador não vê
+  o status que causou**, o card não o nomeia (mesma regra do `blocked_by_status`: "devido a um status
+  desconhecido"). [Claude; o dono concordou]
+- **L9. CD rolada no lote:** o "valor para todos" rola **uma vez**; o ajuste por personagem pode ter
+  CD própria (digitada ou rolada). **"Outros dados"**: qualquer combinação de D4, D6, D8, D10, D12 e
+  D20. [Claude]
+- **L10. Editar o pedido depois de enviar:** na fase 1, **só ao decidir uma troca**. Editar um teste
+  já enviado (e o "Desfazer" geral) fica para depois. O "fica até ele editar" da CD rolada se aplica
+  onde houver edição — na prática, o Preso por coisa (fase 3). [Claude]
+- **Quando o mestre pede** [dono]: a qualquer momento fora de uma ação, em roleplay e em batalha, com
+  ou sem turno aberto. Rolar **não gasta barra nem entra na fila**. Um lote pedido com turno aberto
+  aparece no histórico daquele turno.
+- **Rolagem secreta é do sistema** [dono, 2026-12-09]: toda rolagem secreta — o teste secreto
+  (modo 4) e qualquer "procurar em segredo" — é rolada pelo **servidor**, nunca enviada ao jogador
+  para clicar, também quando o personagem é de jogador. Por quê: o jogador nem sabe que houve teste,
+  então não há clique. Vale para as fases seguintes.

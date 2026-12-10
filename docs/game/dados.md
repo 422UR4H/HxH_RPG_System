@@ -49,6 +49,10 @@ Um teste que **falha automaticamente** (por exemplo, por um sentido anulado) nã
 
 Alguns testes têm uma **CD** definida pelo mestre: o número que o resultado precisa alcançar para o teste ter sucesso. Quanto maior a CD, mais difícil a tarefa.
 
+**Atingir a CD é passar.** Se o resultado for **igual** à CD, o teste passou. Para a narração, esse empate é um **sucesso custoso**: deu certo, mas não foi fácil — o mestre pode descrever um passo arriscado, um esforço no limite, um detalhe que quase escapou. Mas é sucesso: ninguém sofre a falha por isso. A diferença entre o resultado e a CD é a **margem**: sobrou ou faltou quanto. Como o mestre mostra (ou esconde) a CD e a margem para você, e o que acontece quando o teste falha, está em [Testes pedidos pelo mestre](testes.md).
+
+Disputas **entre dois personagens** têm regras de empate próprias: no ataque contra uma esquiva ou uma defesa, o empate favorece quem se defende (o golpe não pega).
+
 ### Vantagem e desvantagem
 
 Sob certas condições, um teste é feito **com vantagem** ou **com desvantagem**:
@@ -98,6 +102,8 @@ Consulte o documento de [Armas](armas.md) para a lista completa.
 O System X System utiliza um gerador de números aleatórios **criptograficamente seguro** — o mesmo tipo de tecnologia usada em sistemas bancários e de segurança digital. Isso significa que cada rolagem produz resultados **verdadeiramente aleatórios**: sem padrões, sem sequências previsíveis, sem possibilidade de manipulação.
 
 Em cenários extremamente raros (praticamente impossíveis em condições normais), o sistema possui uma camada de segurança que recorre a um gerador pseudo-aleatório como alternativa. Na prática, isso quase nunca acontece.
+
+**Por que você clica para rolar.** Quando o mestre pede um teste ao seu personagem, é **você** quem aperta o botão de rolar. Os dados do sistema usam aleatoriedade **real**, não uma sequência calculada — e o clique é o que faz o dado **passar pela mão do jogador**. O sorteio é do sistema (não é você quem escolhe o número), mas a rolagem é sua: acontece quando você decide e você vê o resultado na hora, do mesmo jeito que o mestre. Os personagens do mestre (NPCs) são rolados pelo próprio sistema, sem clique.
 
 **Por que isso importa para você, jogador?** Fairness total. Nenhum jogador é favorecido ou prejudicado por padrões ocultos nos dados. Cada rolagem é independente e genuinamente imprevisível — exatamente como dados reais bem balanceados, mas com a garantia matemática de um sistema digital.
 

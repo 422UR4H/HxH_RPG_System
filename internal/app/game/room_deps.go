@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -35,6 +36,20 @@ type IStatusEffectRepo interface {
 	// Write grava as operações e as barras (bars) numa transação só; bars são as fichas cujo HP
 	// a mudança de status moveu (a volta do Morto) ou que uma gravação anterior não gravou.
 	Write(ctx context.Context, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error
+}
+
+// ISkillTestRepo grava os lotes de testes de perícia com os efeitos de status e as barras que o
+// mesmo comando mudou, numa transação só. A sala grava fora de turno (flushSkillTests); com o
+// turno aberto, os lotes vão no PersistTurnClose. A implementação real é pgskilltest.Repository.
+type ISkillTestRepo interface {
+	Write(ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error
+}
+
+// IUserPrefRepo lê e grava as preferências do usuário que a sala usa (o "rolar quem falta" ao
+// concluir um lote). A implementação real é pguserpref.Repository.
+type IUserPrefRepo interface {
+	SkillTestRollMissing(ctx context.Context, userUUID uuid.UUID) (bool, error)
+	SetSkillTestRollMissing(ctx context.Context, userUUID uuid.UUID, v bool) error
 }
 
 // RoomDeps is everything a Room needs from the outside, in one place.
@@ -120,6 +135,15 @@ type RoomDeps struct {
 	// um NPC que entra ao vivo. nil: nada é gravado fora de turno nem acumulado para depois (as
 	// mudanças com turno aberto seguem com o fechamento do mesmo jeito, pelo RoundRepo).
 	StatusEffectRepo IStatusEffectRepo
+	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
+	// troca, concluir). nil: a sala recusa esses comandos (game_error).
+	SkillTestsUC appmatch.ISkillTests
+	// SkillTestRepo grava, fora de turno, os lotes de testes com os status e as barras do mesmo
+	// comando (uma transação). nil: a sala cai no flushStatusEffects e não grava os lotes fora de
+	// turno (com turno aberto, eles seguem com o fechamento pelo RoundRepo).
+	SkillTestRepo ISkillTestRepo
+	// UserPrefRepo guarda as preferências do mestre (o "rolar quem falta"). nil: vale o padrão.
+	UserPrefRepo IUserPrefRepo
 	// Now é a fonte do tempo real do relógio; nil = time.Now. Testes injetam um relógio falso
 	// (a sala o repassa à sessão).
 	Now func() time.Time

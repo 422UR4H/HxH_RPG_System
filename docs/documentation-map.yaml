@@ -466,7 +466,80 @@ mappings:
     dev_docs:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
-    notes: Eventos de status, ações de quem estava Escondido, concealedBy/revealed, horários reais
+    notes: Eventos de status, ações de quem estava Escondido, concealedBy/revealed, horários reais; lotes de testes de perícia por leitor (skillTestBatches, kind skillTestBatch)
+  # ─── Match: Testes de perícia (fase 1) ───
+  - code_path: internal/domain/skilltest/
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
+    notes: 'Check, Batch, assunto, modos de mostrar, CD, falha, ViewFor (o corte por modo), PublicByDefault/PrivateByDefault (a tabela do "Público", num lugar só)'
+  - code_path: internal/domain/match/matchsession/skill_tests.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
+    notes: 'Os lotes na sessão: pedir, rolar, decidir a troca, concluir; dano da falha com defesa passiva (D7); frases de erro em error.go'
+  - code_path: internal/application/match/skill_tests.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
+    notes: 'SkillTestsUC (sem I/O) e a consequência da falha: status (pulando o que já tem, D6), dano, morte (D8)'
+  - code_path: internal/app/game/skill_tests.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
+    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre; códigos e frases de erro'
+  - code_path: internal/app/wire/skilltestwire/
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'Forma do lote no fio, compartilhada pela sala (WS) e pelo histórico REST: MasterBatch e PlayerBatch'
+  - code_path: internal/gateway/pg/skilltest/
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: possibly_affected
+    notes: 'skill_test_batches, skill_tests e skill_test_viewers (granted_at); Write em retrato (só sobe a version), LoadOpen, ListForMatch'
+  - code_path: internal/gateway/pg/userpref/
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: possibly_affected
+    notes: 'user_preferences: o padrão de "Rolar por quem falta" por usuário (sem linha = ligado)'
+  - code_path: migrations/20261208000000_skill_tests.sql
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: 'Tabelas dos testes de perícia, dos leitores de cada teste e das preferências do usuário'
   - code_path: migrations/20261127000000_rename_strength_skills.sql
     dev_docs:
       - path: docs/dev/api/match-history.md

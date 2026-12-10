@@ -10,6 +10,7 @@ import (
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -99,6 +100,13 @@ func (r *Repository) PersistMatchEnd(ctx context.Context, d appmatch.MatchEndDat
 	if len(d.StatusEffects) > 0 {
 		if err := pgstatuseffect.NewRepository(tx).Write(ctx, d.StatusEffects, nil); err != nil {
 			return fmt.Errorf("PersistMatchEnd status effects: %w", err)
+		}
+	}
+
+	// Os lotes de testes de perícia que uma gravação anterior não gravou, depois dos efeitos.
+	if len(d.SkillTests) > 0 {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+			return fmt.Errorf("PersistMatchEnd skill tests: %w", err)
 		}
 	}
 

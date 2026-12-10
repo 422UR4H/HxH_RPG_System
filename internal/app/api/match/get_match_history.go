@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/apierr"
 	apiAuth "github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	matchUC "github.com/422UR4H/HxH_RPG_System/internal/application/match"
@@ -107,7 +108,7 @@ type HistoryRoundResponse struct {
 // HistoryEventResponse is one entry of a round's events. Kind is the discriminator:
 // "roundModeChanged" carries Payload ({"from", "to"}); "clockStarted", "clockAdjusted" and
 // "clockRealTime" carry Payload as recorded (spec 2026-11-08 §7); "masterAction" carries MasterAction;
-// "statusEffect" carries StatusEffect;
+// "statusEffect" carries StatusEffect; "skillTestBatch" carries SkillTestBatch;
 // "actionCancelled" exists only for the master and the actor's owner (D1, 2026-11-20) and always
 // carries ActorID and Action — Full for the master, Declaration for the owner; the use case
 // decided which (matchUC.HistoryCancelledAction).
@@ -122,6 +123,10 @@ type HistoryEventResponse struct {
 	ActorID      *uuid.UUID                   `json:"actorId,omitempty"`
 	Action       *actionwire.Action           `json:"action,omitempty"`
 	StatusEffect *HistoryStatusEffectResponse `json:"statusEffect,omitempty"`
+	// SkillTestBatch é o lote de testes de perícia na forma do skill_test_batch_updated do WS
+	// (skilltestwire): skilltestwire.MasterBatch para o mestre, skilltestwire.PlayerBatch para o
+	// jogador. UUID é o id do lote; CreatedAt, o do pedido.
+	SkillTestBatch any `json:"skillTestBatch,omitempty"`
 }
 
 // HistoryStatusEffectResponse é um evento de efeito de status já decidido para este leitor
@@ -176,6 +181,10 @@ type HistoryTurnResponse struct {
 	// StatusEffects são as mudanças de efeito de status feitas com este turno aberto, como este
 	// leitor pode vê-las, na ordem em que aconteceram. Sempre lista, nunca null.
 	StatusEffects []HistoryStatusEffectResponse `json:"statusEffects"`
+	// SkillTestBatches são os lotes de testes pedidos com este turno aberto, como este leitor os
+	// vê (a forma de HistoryEventResponse.SkillTestBatch), na ordem do pedido. Sempre lista,
+	// nunca null.
+	SkillTestBatches []any `json:"skillTestBatches"`
 	// ConcealedBy são os efeitos Escondido que ainda escondem algo deste turno de alguém — só
 	// para o mestre (o front oferece "revelar"); omitido quando nenhum.
 	ConcealedBy []uuid.UUID `json:"concealedBy,omitempty"`
@@ -458,9 +467,30 @@ func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool)
 			CreatedAt:    e.At.Format(time.RFC3339Nano),
 			StatusEffect: &se,
 		}, true
+	case e.Kind == matchUC.HistoryEventSkillTestBatch && e.SkillTestBatch != nil:
+		return HistoryEventResponse{
+			UUID: e.SkillTestBatch.Batch.ID, Kind: string(e.Kind),
+			CreatedAt:      e.At.Format(time.RFC3339Nano),
+			SkillTestBatch: toHistorySkillTestBatch(*e.SkillTestBatch),
+		}, true
 	default:
 		return HistoryEventResponse{}, false
 	}
+}
+
+// toHistorySkillTestBatch dá ao lote a forma do WS: o mestre, o lote inteiro; o jogador, os
+// testes que o caso de uso deixou passar. O autoFailedBy do jogador sai sempre vazio ("um status
+// que ele não conhece"): o histórico não sabe quais efeitos ele via no instante do teste, e a
+// falha fechada é a forma segura (no WS a sala filtra pelos efeitos vistos naquele momento).
+func toHistorySkillTestBatch(h matchUC.HistorySkillTestBatch) any {
+	if h.Master {
+		return skilltestwire.MasterBatchOf(&h.Batch)
+	}
+	out := skilltestwire.PlayerBatchHeader(&h.Batch)
+	for _, v := range h.Views {
+		out.Tests = append(out.Tests, skilltestwire.PlayerTestOf(v, nil))
+	}
+	return out
 }
 
 // toHistoryStatusEffectResponse mapeia um evento de status; a visibilidade só entra quando o
@@ -518,6 +548,10 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 	for _, se := range t.StatusEffects {
 		statusEffects = append(statusEffects, toHistoryStatusEffectResponse(se))
 	}
+	skillTestBatches := make([]any, 0, len(t.SkillTestBatches))
+	for _, b := range t.SkillTestBatches {
+		skillTestBatches = append(skillTestBatches, toHistorySkillTestBatch(b))
+	}
 	act := actionwire.From(t.Action, actionwire.Full)
 	if act.Move != nil {
 		switch t.MoveSight {
@@ -539,16 +573,17 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 		}
 	}
 	return HistoryTurnResponse{
-		UUID:          t.UUID,
-		CreatedAt:     t.CreatedAt.Format(time.RFC3339Nano),
-		FinishedAt:    t.FinishedAt.Format(time.RFC3339Nano),
-		StoryAt:       formatStoryPtr(t.StoryAt),
-		Action:        act,
-		Reactions:     reactions,
-		Resolution:    res,
-		MasterActions: masterActions,
-		StatusEffects: statusEffects,
-		ConcealedBy:   t.ConcealedBy,
+		UUID:             t.UUID,
+		CreatedAt:        t.CreatedAt.Format(time.RFC3339Nano),
+		FinishedAt:       t.FinishedAt.Format(time.RFC3339Nano),
+		StoryAt:          formatStoryPtr(t.StoryAt),
+		Action:           act,
+		Reactions:        reactions,
+		Resolution:       res,
+		MasterActions:    masterActions,
+		StatusEffects:    statusEffects,
+		SkillTestBatches: skillTestBatches,
+		ConcealedBy:      t.ConcealedBy,
 	}
 }
 

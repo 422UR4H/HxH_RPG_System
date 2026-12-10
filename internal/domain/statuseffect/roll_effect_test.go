@@ -56,6 +56,34 @@ func TestRollEffectOf(t *testing.T) {
 		{"tact touch weighs on a tact skill test",
 			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FaceTouch)}, se.Test{Skill: enum.Tact},
 			se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindSense}}},
+		{"weakened physical weighs on a physical attribute", []se.Effect{weakened(se.AptitudePhysical, true, 1)},
+			se.Test{Attribute: enum.Strength}, se.RollEffect{Bias: -1, Penalty: -1, Kinds: []se.Kind{se.KindWeakened}}},
+		{"weakened mental weighs on a mental attribute", []se.Effect{weakened(se.AptitudeMental, true, 0)},
+			se.Test{Attribute: enum.Creativity}, se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindWeakened}}},
+		{"weakened mental ignores a physical attribute", []se.Effect{weakened(se.AptitudeMental, true, 0)},
+			se.Test{Attribute: enum.Strength}, se.RollEffect{}},
+		{"weakened spiritual weighs on a spiritual attribute", []se.Effect{weakened(se.AptitudeSpiritual, true, 0)},
+			se.Test{Attribute: enum.Conscience}, se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindWeakened}}},
+		{"weakened physical ignores a mental attribute", []se.Effect{weakened(se.AptitudePhysical, true, 0)},
+			se.Test{Attribute: enum.Creativity}, se.RollEffect{}},
+		{"tact balance weighs on a tact balance test",
+			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FaceBalance)},
+			se.Test{Skill: enum.Tact, Face: se.FaceBalance}, se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindSense}}},
+		{"tact touch ignores a tact balance test",
+			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FaceTouch)},
+			se.Test{Skill: enum.Tact, Face: se.FaceBalance}, se.RollEffect{}},
+		{"tact touch weighs on a tact test with the touch face",
+			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FaceTouch)},
+			se.Test{Skill: enum.Tact, Face: se.FaceTouch}, se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindSense}}},
+		{"tact preemption weighs only on the preemption face",
+			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FacePreemption)},
+			se.Test{Skill: enum.Tact, Face: se.FacePreemption}, se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindSense}}},
+		{"tact preemption ignores a tact test without face",
+			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FacePreemption)},
+			se.Test{Skill: enum.Tact}, se.RollEffect{}},
+		{"stunned auto fails the tact balance face too",
+			[]se.Effect{{Kind: se.KindStunned, Params: se.Params{Points: 1}}},
+			se.Test{Skill: enum.Tact, Face: se.FaceBalance}, se.RollEffect{AutoFail: true, Kinds: []se.Kind{se.KindStunned}}},
 		{"tact balance only ignores a tact skill test",
 			[]se.Effect{sense(se.SenseTact, se.SenseImpaired, true, 0, se.FaceBalance)}, se.Test{Skill: enum.Tact},
 			se.RollEffect{}},
@@ -102,6 +130,40 @@ func TestRollEffectOf(t *testing.T) {
 			if got.Bias != tt.want.Bias || got.Penalty != tt.want.Penalty || got.AutoFail != tt.want.AutoFail ||
 				got.RolledOnly != tt.want.RolledOnly || !slices.Equal(got.Kinds, tt.want.Kinds) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// AutoFailKinds nomeia só quem causou a falha automática; quem apenas pesa no teste fica só em Kinds.
+func TestRollEffectOfAutoFailKinds(t *testing.T) {
+	vision := se.Test{Skill: enum.Vision}
+	tests := []struct {
+		name         string
+		effects      []se.Effect
+		wantKinds    []se.Kind
+		wantAutoFail []se.Kind
+	}{
+		{"auto fail kind is listed",
+			[]se.Effect{sense(se.SenseVision, se.SenseNullified, false, 0)},
+			[]se.Kind{se.KindSense}, []se.Kind{se.KindSense}},
+		{"penalty-only kind is not listed",
+			[]se.Effect{weakened(se.AptitudePhysical, true, 2)}, []se.Kind(nil), nil},
+		{"auto fail beside a penalty names only the cause",
+			[]se.Effect{{Kind: se.KindUnconscious}, sense(se.SenseVision, se.SenseImpaired, true, 1)},
+			[]se.Kind{se.KindSense, se.KindUnconscious}, []se.Kind{se.KindUnconscious}},
+		{"two causes are sorted and deduped",
+			[]se.Effect{{Kind: se.KindUnconscious}, {Kind: se.KindStunned}, {Kind: se.KindUnconscious}},
+			[]se.Kind{se.KindStunned, se.KindUnconscious}, []se.Kind{se.KindStunned, se.KindUnconscious}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := se.RollEffectOf(tt.effects, vision)
+			if !slices.Equal(got.AutoFailKinds, tt.wantAutoFail) {
+				t.Errorf("AutoFailKinds = %v, want %v", got.AutoFailKinds, tt.wantAutoFail)
+			}
+			if tt.name == "auto fail beside a penalty names only the cause" && !slices.Equal(got.Kinds, tt.wantKinds) {
+				t.Errorf("Kinds = %v, want %v", got.Kinds, tt.wantKinds)
 			}
 		})
 	}

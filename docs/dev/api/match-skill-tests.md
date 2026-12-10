@@ -1,0 +1,727 @@
+# Match / Testes de perícia — Protocolo WebSocket
+
+**Status:** implementado (back, fase 1 dos testes de perícia, 2026-12-08). Contrato de handoff para o
+front. Cada nome, campo, valor de enum, código de erro e frase abaixo foi conferido contra
+`internal/app/game/message.go`, `internal/app/game/skill_tests.go`, `internal/app/wire/skilltestwire/`,
+`internal/domain/skilltest/`, `internal/domain/match/matchsession/skill_tests.go` (+ `error.go`),
+`internal/application/match/skill_tests.go` e `internal/application/match/get_match_history.go`.
+**Se achar divergência, o bug é do contrato**: corrija este arquivo.
+
+Complementa [`match-combat-ws.md`](match-combat-ws.md) (envelope, `error`, `match_full_state`,
+`character_hp_changed`) e [`match-status-effects.md`](match-status-effects.md) (o que a falha aplica). O
+desenho e o porquê estão em [`../match/skill-tests.md`](../match/skill-tests.md); as regras para quem
+joga, em [`../../game/testes.md`](../../game/testes.md); o spec de produto, em
+`docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4 e §16).
+
+**Servidor:** `cmd/game/` · mesmo socket e mesmo envelope de `match-combat-ws.md` §1. O histórico (REST)
+está em [§15](#15-histórico).
+
+---
+
+## 1. O que é um teste, para o front
+
+O **mestre pede um lote** de testes: uma perícia **ou** um atributo, para um ou mais personagens
+(PJ e NPC), com a CD (a dificuldade), um viés e um modificador, o modo de mostrar a dificuldade e, se
+quiser, **o que a falha causa** (status e/ou dano). Cada personagem do lote vira **um teste**. O
+**jogador aperta um botão para rolar** o teste do seu personagem e já vê o resultado; o NPC é rolado
+pelo sistema no pedido. Quando o mestre **conclui** o lote, quem não rolou é rolado pelo sistema ou
+falha, conforme ele escolheu.
+
+Pontos que o front não pode errar:
+
+- **Quem rola o dado é o servidor.** O front nunca manda dado, total nem resultado: manda só
+  `roll_skill_test` (o clique). Rolou uma vez, nunca de novo — um segundo clique é recusado e os dados
+  não mudam.
+- **O jogador nunca vê o que o modo do teste esconde** — nem no `skill_test_batch_updated`, nem no
+  `match_full_state`, nem no histórico. **Campo ausente = o leitor não o vê**; nunca deduza um valor
+  ausente ([§6](#6-o-que-o-jogador-vê-em-cada-modo)).
+- **Quem vê o teste é decidido no pedido** e não muda depois ([§7](#7-quem-vê-o-teste-e-a-marca-público)):
+  um jogador que passa a enxergar o personagem depois do pedido não passa a ver o teste.
+- **Atingir a CD é passar** (`total >= CD`); o empate é sucesso (a narração o chama de "sucesso
+  custoso"). A margem é `total − CD`.
+- A falha **pesa na hora** do resultado (status, dano, morte): o servidor aplica e avisa pelas
+  mensagens de status e de HP que já existem ([§9](#9-o-que-a-falha-causa)).
+
+O que **não** existe nesta fase: [§13](#13-o-que-ainda-não-existe).
+
+## 2. Índice
+
+**Cliente → servidor**
+
+| Mensagem | Quem envia | O que faz |
+|---|---|---|
+| [`request_skill_test`](#request_skill_test) | **só o mestre** (`forbidden` para os demais) | cria um lote de testes |
+| [`roll_skill_test`](#roll_skill_test) | **o dono do personagem do teste** | rola o teste que aguarda; opcionalmente já pede a troca de perícia |
+| [`decide_skill_test_swap`](#decide_skill_test_swap) | só o mestre | aceita, nega ou troca a perícia que o jogador pediu |
+| [`conclude_skill_test_batch`](#conclude_skill_test_batch) | só o mestre | fecha o lote (rola ou não por quem falta) |
+
+**Servidor → cliente**
+
+| Mensagem | Destino |
+|---|---|
+| [`skill_test_batch_updated`](#5-skill_test_batch_updated) | **por destinatário**: o mestre sempre, com o lote inteiro; cada jogador só se lê algum teste do lote, e só com os testes que lê |
+| `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão-match_full_state) |
+| [`character_hp_changed`](match-combat-ws.md#character_hp_changed), [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), `action_cancelled` | o que a falha causou — mensagens que já existem, na ordem de [§11](#11-ordem-das-mensagens) |
+
+Todo comando **sem sessão viva** (partida em lobby) responde `match_not_started`, e toda mensagem numa
+partida encerrada responde `match_already_ended`.
+
+## 3. Valores (enums)
+
+Todos os valores do fio são camelCase em inglês; **os nomes em português são do front**. O servidor
+nunca manda o nome em português (só dentro das frases de erro).
+
+### `displayMode` — o que o jogador vê da dificuldade
+
+| Valor | Spec §4.3 | O que significa |
+|---|---|---|
+| `explicit` | modo 1 | o jogador vê a CD **antes** de clicar |
+| `afterRoll` | modo 2 (**padrão**: `displayMode` ausente no pedido) | a CD aparece **depois** da rolagem |
+| `hidden` | modo 3 | o jogador vê o próprio total e passou/falhou, **sem a CD e sem a margem** |
+| `secret` | modo 4 | o jogador **nem sabe** que houve teste; só o mestre vê. **O sistema rola por ele no pedido**, como o de um NPC (`rolled`, `producer: "system"`, a falha pesa na hora): não há mão de jogador a esperar |
+
+Valor desconhecido no pedido → `skill_test_invalid` (`Esse modo de mostrar o teste não existe.`).
+
+### `state` — onde o teste está
+
+| Valor | Significa |
+|---|---|
+| `awaiting` | aguardando o clique do dono |
+| `swapRequested` | o dono rolou e pediu outra perícia/atributo; **espera a decisão do mestre** |
+| `rolled` | tem resultado (rolou pelo clique, pelo sistema, passivo ou falha automática) |
+| `notRolled` | o mestre concluiu sem rolar por quem faltava, ou a ficha saiu da partida; **sem dados, sem total** — vale como falha |
+
+### `producer` — quem produziu os dados
+
+`system` (NPC, teste de PJ no modo `secret`, "rolar por quem falta", teste passivo, falha automática) ou `player` (o clique do
+dono; também `player` enquanto `swapRequested`). Ausente enquanto `awaiting` e em `notRolled` (inclusive no teste que estava em `swapRequested` e saiu sem desfecho porque a ficha deixou a partida: o servidor limpa o `producer` ali). Existe para o futuro dado digitado/físico: o front só o exibe.
+
+### `decision` (de `decide_skill_test_swap`)
+
+`accept` · `deny` · `replace`.
+
+### Assunto (`subject`)
+
+Exatamente **um** de `skill` ou `attribute`, com o **nome do enum do back** (maiúscula inicial,
+inglês; os mesmos de `skills[].skillName` da ficha). `face` só com a perícia `Tact`.
+
+| Campo | Valores |
+|---|---|
+| `skill` | `Vitality`, `Energy`, `Defense`, `Force`, `Grab`, `Charge`, `Quickness`, `Accelerate`, `Brake`, `Legerity`, `Repel`, `Feint`, `Acrobatics`, `Evasion`, `Sneak`, `Reflex`, `Accuracy`, `Stealth`, `Vision`, `Hearing`, `Smell`, `Tact`, `Taste`, `Heal`, `Breath`, `Tenacity`, `Focus`, `WillPower`, `SelfKnowledge`, `Coa`, `Mop`, `Aop` |
+| `attribute` | `Resistance`, `Strength`, `Agility`, `Celerity`, `Flexibility`, `Dexterity`, `Sense`, `Constitution`, `Resilience`, `Adaptability`, `Judgment`, `Creativity`, `Flame`, `Conscience` |
+| `face` | `touch` · `balance` · `preemption`; só com `skill: "Tact"`; ausente em `Tact` = `touch` |
+
+O servidor devolve o assunto no mesmo formato, omitindo o que não se aplica
+(`{ "attribute": "Resilience" }`).
+
+### Dados (`dice`)
+
+Listas de **lados**: `4`, `6`, `8`, `10`, `12`, `20` (D4…D20), de 1 a 20 dados. Qualquer combinação.
+Os rótulos de CD rápida (10/15/20/25/30/40) são do front: o servidor recebe só o número.
+
+## 4. Cliente → servidor
+
+### `request_skill_test`
+
+**Quem:** só o mestre (`forbidden`, `Só o mestre pode pedir um teste.`). **Quando:** a qualquer momento
+fora de uma ação, com ou sem turno aberto; **não gasta barra nem entra na fila**. O pedido é **tudo
+ou nada**: validado inteiro antes de mudar ou rolar qualquer coisa; um pedido recusado não deixa lote.
+
+```json
+{
+  "type": "request_skill_test",
+  "payload": {
+    "displayMode": "afterRoll",
+    "public": true,
+    "passive": false,
+    "subject": { "skill": "Acrobatics" },
+    "difficulty": { "value": 15 },
+    "bias": 0,
+    "modifier": 0,
+    "failure": {
+      "statuses": [ { "kind": "prone", "params": {} } ],
+      "damage": { "value": 2, "dice": [6], "defendable": true, "halfOnSuccess": true }
+    },
+    "characters": [
+      { "characterId": "11111111-1111-4111-8111-111111111111" },
+      { "characterId": "22222222-2222-4222-8222-222222222222", "difficulty": { "value": 20 } },
+      { "characterId": "33333333-3333-4333-8333-333333333333", "bias": 1 }
+    ]
+  }
+}
+```
+
+| Campo | Tipo | Obrigatório | Notas |
+|---|---|---|---|
+| `displayMode` | string | não | [§3](#displaymode--o-que-o-jogador-vê-da-dificuldade); ausente (ou `""`) = `afterRoll`. **Um só para o lote.** |
+| `public` | bool | não | a marca "Público" ([§7](#7-quem-vê-o-teste-e-a-marca-público)). **Ausente = o servidor calcula o padrão** (tabela da §16 L1); presente vale como veio. **Do lote.** Ignorada em `secret`. |
+| `passive` | bool | não | padrão `false`. `true` = o teste **não rola**: lê o valor base (sem dado) e **resolve no pedido, sem clique**. Um viés (`bias` ≠ 0, ou o de um status) o torna rolado, como em qualquer teste passivo. O modo `secret` **não** liga isto sozinho (procurar de propósito, em segredo, rola dado). **Do lote.** |
+| `subject` | objeto | **sim** | [§3](#assunto-subject). **A perícia/atributo é do lote** (não há ajuste por personagem). |
+| `difficulty` | objeto | sim, **no lote ou em cada personagem** | `{ "value": int }` (CD digitada, 0–999) **ou** `{ "dice": [..] }` (CD rolada pelo sistema **uma vez** no pedido; o número fica até a troca). Os dois juntos, ou `{}` → `invalid_payload`. É o "valor para todos"; um personagem sem `difficulty` próprio usa este. |
+| `bias` | int | não | viés do mestre, em **níveis**: `+1` vantagem, `-1` desvantagem, acumulam (um nível = um dado extra; o motor limita a ±10). Padrão 0. |
+| `modifier` | int | não | número somado (ou subtraído) ao total. Padrão 0. |
+| `failure` | objeto | não | o que a falha causa. Ausente = o teste só informa. |
+| `failure.statuses` | lista | não | cada item é o `apply_status_effect` **sem** `characterIds` e sem `actionId`: `{ kind, sense?, aptitude?, params, alias?, visibility? }` ([`match-status-effects.md` §4–§5](match-status-effects.md#4-parâmetros-por-tipo)). Cada item é validado **no pedido**, com as mesmas regras do `apply_status_effect`. **`kind: "dead"` é recusado** (`O Morto entra só pela regra.`). |
+| `failure.damage` | objeto | não | o dano da falha. |
+| `failure.damage.value` | int | um dos dois | dano **fixo**, ≥ 0. |
+| `failure.damage.dice` | int[] | um dos dois | dados do dano; **rolados uma vez no pedido** (é a mesma explosão para todos que usam este dano). Pode vir com `value`: **bruto = `value` + soma dos dados**. Sem `value` e sem `dice` → `invalid_payload`. |
+| `failure.damage.defendable` | bool | não | `true` = a **Defesa passiva** do personagem reduz o dano ([§9](#9-o-que-a-falha-causa)). Padrão `false`. |
+| `failure.damage.halfOnSuccess` | bool | não | `true` = quem **passa** leva **metade** do bruto, arredondada para baixo, antes da defesa. Padrão `false`. |
+| `characters` | lista | **sim** | ao menos um. Cada item é `{ characterId, difficulty?, bias?, modifier?, failure? }`. `characterId` é o id de **ficha** (o mesmo das peças e de `bars.characters`), sem repetição. |
+| `characters[].difficulty` / `.bias` / `.modifier` / `.failure` | | não | o **ajuste por personagem**: cada campo dito **troca o do lote, inteiro** (um `failure` do personagem troca status **e** dano do lote; para tirar a falha de um personagem, mande `failure: {}`). O `bias` do personagem **troca** o do lote (não soma). Os campos não ditos herdam do lote. |
+
+**O que o servidor faz no pedido:**
+
+1. Cria o lote e **um teste por personagem**, na ordem de `characters`, todos `awaiting`.
+2. Rola a CD e o dano de dados (uma vez para o lote; um ajuste com dados próprios rola os seus).
+3. **Resolve na hora, sem clique** (`state: "rolled"`, `producer: "system"`): o **NPC** (o sistema rola),
+   **todo personagem, se o modo é `secret`** (o jogador não recebe o teste nem o `testId`, então não
+   há clique a esperar: o sistema rola por ele, sem ele saber), o teste de lote **passivo**, e quem tem **falha automática** por status (sentido anulado, Inconsciente,
+   Atordoado… — o dado não é rolado e `autoFailed` vem `true`). A falha desses testes já **pesa** no
+   mesmo comando.
+4. Fixa **quem vê** cada teste ([§7](#7-quem-vê-o-teste-e-a-marca-público)).
+5. Grava ([§12](#12-quando-é-gravado)) e responde com [`skill_test_batch_updated`](#5-skill_test_batch_updated).
+
+Cada status da falha (a do lote e a de cada personagem) passa, no pedido, pela **mesma conferência do
+`apply_status_effect`**: `params.controllerId` precisa ser um personagem da partida e
+`visibility.playerIds` só jogadores dela (nunca o mestre). A recusa é a mesma (`status_effect_invalid`,
+com a mesma frase) e **nada é criado** (nem dado gasto).
+
+**Dispara:** `skill_test_batch_updated` (o mestre primeiro) e, se a falha automática/NPC causou algo,
+as mensagens de [§11](#11-ordem-das-mensagens).
+
+**Erros:** ver [§14](#14-catálogo-de-erros) — `forbidden`, `invalid_payload`, `skill_test_invalid`,
+`status_effect_invalid`, `unknown_character`, `match_not_started`, `match_already_ended`, `game_error`.
+
+### `roll_skill_test`
+
+**Quem:** o **dono do personagem** do teste (a sessão confere; o mestre não rola por jogador — para isso
+existe "Rolar por quem falta" em [`conclude_skill_test_batch`](#conclude_skill_test_batch)).
+
+```json
+{
+  "type": "roll_skill_test",
+  "payload": { "testId": "44444444-4444-4444-8444-444444444444" }
+}
+```
+
+Com pedido de troca (o jogador quer testar outra perícia/atributo — **só o assunto, sem texto**):
+
+```json
+{
+  "type": "roll_skill_test",
+  "payload": {
+    "testId": "44444444-4444-4444-8444-444444444444",
+    "swapTo": { "skill": "Reflex" }
+  }
+}
+```
+
+| Campo | Tipo | Obrigatório | Notas |
+|---|---|---|---|
+| `testId` | uuid | sim | o `tests[].id` do lote. Ausente ou nulo → `invalid_payload`. |
+| `swapTo` | `subject` | não | [§3](#assunto-subject). **Presente = o jogador pede a troca**: os dados caem **agora** (para a perícia atual) e o servidor guarda **sem mostrar**; o teste vai a `swapRequested` e espera o mestre ([`decide_skill_test_swap`](#decide_skill_test_swap)). Ausente = o teste resolve no clique. |
+
+**Só aquele jogador espera**: o resto do lote segue (os outros testes podem ser rolados enquanto a
+troca está pendente).
+
+**Rolou uma vez, nunca de novo.** O segundo `roll_skill_test` do mesmo teste → `skill_test_state`
+(`Esse teste já foi rolado.`) e **os dados não mudam** (clique duplo e reenvio são seguros; o front deve
+desabilitar o botão ao enviar).
+
+**Dispara:** `skill_test_batch_updated` para o mestre e para **todo leitor de algum teste do lote**
+(cada um com a projeção dele); depois, se a falha pesou, as mensagens de [§11](#11-ordem-das-mensagens).
+Com `swapRequested` nada pesa ainda.
+
+**Erros:** `invalid_payload`, `skill_test_invalid` (`swapTo` malformado), `forbidden` (não é o dono),
+`skill_test_not_found`, `skill_test_state`, `unknown_character`, `match_not_started`,
+`match_already_ended`.
+
+### `decide_skill_test_swap`
+
+**Quem:** só o mestre (`forbidden`, `Só o mestre decide a troca.`). Só vale para um teste em
+`swapRequested`. **O teste resolve aqui**: o dono (e quem mais lê o teste) só agora vê o resultado.
+
+```json
+{
+  "type": "decide_skill_test_swap",
+  "payload": {
+    "testId": "44444444-4444-4444-8444-444444444444",
+    "decision": "replace",
+    "subject": { "attribute": "Resilience" },
+    "difficulty": { "value": 18 },
+    "bias": 1
+  }
+}
+```
+
+| Campo | Tipo | Obrigatório | Notas |
+|---|---|---|---|
+| `testId` | uuid | sim | ausente/nulo → `invalid_payload` |
+| `decision` | string | sim | `accept` lê a perícia que o jogador pediu; `deny` lê a original; `replace` lê `subject` (uma terceira). Qualquer outro valor → `skill_test_invalid` (`Essa decisão não existe.`). |
+| `subject` | `subject` | **só em `replace`** | em `accept`/`deny` é ignorado. `replace` sem ele → `skill_test_invalid` (`Escolha a perícia ou o atributo.`). |
+| `difficulty` | `{value}` ou `{dice}` | não | em `accept`/`replace`, **troca a CD do teste** (dados rolam uma vez, agora). Em `deny` é **ignorada** (mas, se malformada — os dois juntos ou `{}` — é recusada com `invalid_payload`: o fio é sempre validado). |
+| `bias` | int | não | em `accept`/`replace`, **troca o viés** do teste. Em `deny`, ignorado. |
+
+**Os dados são os que já caíram no clique** (nenhuma decisão re-rola): o total sai do valor da perícia
+que ficou + esses dados + o modificador. O assunto que **vale** passa a ser o de `subject` do teste (em
+`accept` e `replace` o assunto do teste muda; em `deny` fica o original; `swapTo` some).
+
+**Dispara:** `skill_test_batch_updated` ao **mestre e aos leitores daquele teste** (os leitores dos
+outros testes do lote **não** recebem), depois o que a falha causou ([§11](#11-ordem-das-mensagens)).
+
+**Erros:** `forbidden`, `invalid_payload`, `skill_test_invalid`, `skill_test_not_found`,
+`skill_test_state` (`Não há troca pedida nesse teste.` — inclusive decidir duas vezes),
+`unknown_character`, `match_not_started`, `match_already_ended`.
+
+### `conclude_skill_test_batch`
+
+**Quem:** só o mestre (`forbidden`, `Só o mestre conclui o lote.`).
+
+```json
+{
+  "type": "conclude_skill_test_batch",
+  "payload": { "batchId": "55555555-5555-4555-8555-555555555555", "rollMissing": true }
+}
+```
+
+| Campo | Tipo | Obrigatório | Notas |
+|---|---|---|---|
+| `batchId` | uuid | sim | o `batch.id`. Ausente/nulo → `invalid_payload`. |
+| `rollMissing` | bool | **sim** | a checkbox "Rolar por quem falta". Ausente → `invalid_payload`. |
+
+**O que o servidor faz, teste a teste, nos que ainda não têm desfecho:**
+
+| Estado do teste | `rollMissing: true` | `rollMissing: false` |
+|---|---|---|
+| `awaiting` | rola pelo sistema → `rolled`, `producer: "system"` | `notRolled`, **falha** (leva o que a falha causa) |
+| `swapRequested` | **conta como `deny`**: os dados que já caíram, a perícia original → `rolled` | idem (**troca pendente = negada** nos dois casos) |
+| **qualquer um sem desfecho** cuja ficha **saiu da partida** (NPC removido) | `notRolled`, **sem consequência** (não há ficha); vale antes das linhas acima | idem |
+
+`notRolled` carrega `passed: false`; a falha pesa como a de quem rolou e falhou. Os testes que já
+tinham desfecho ficam como estão. O lote ganha `concludedAt` e `rollMissing` (a escolha do mestre).
+
+**A escolha vira a preferência do mestre**, gravada **por usuário, em todas as partidas dele**: o
+próximo `match_full_state` do mestre traz `skillTestRollMissing` com ela ([§10](#10-reconexão-match_full_state)).
+O padrão, sem escolha gravada, é `true`. Se a gravação falhar, o conclude **vale mesmo assim** (a
+preferência fica só na sala; vai para o log).
+
+**Depois de concluído** o lote **sai do `match_full_state`** e some da memória da sala: um segundo
+`conclude_skill_test_batch` dele, ou um `roll_skill_test`/`decide_skill_test_swap` de um teste dele,
+responde `skill_test_not_found`. Concluído continua no [histórico](#15-histórico).
+
+**Dispara:** `skill_test_batch_updated` ao mestre e a todo leitor (com `concludedAt`), depois o que as
+falhas causaram ([§11](#11-ordem-das-mensagens)).
+
+**Erros:** `forbidden`, `invalid_payload`, `skill_test_not_found`, `match_not_started`,
+`match_already_ended`, `game_error`.
+
+## 5. `skill_test_batch_updated`
+
+**Direção:** servidor → cliente. **Destino:** por destinatário, em **pista direta**; o **mestre
+primeiro**, depois cada jogador **conectado** que lê algum teste. Quem não lê teste algum do lote
+(inclusive todos, no modo `secret`) **não recebe nada**.
+
+```json
+{ "type": "skill_test_batch_updated", "payload": { "batch": { } } }
+```
+
+**É o lote INTEIRO como o destinatário o vê**: **substitua** o lote de mesmo `id`, nunca acrescente
+nem mescle. Mudou um teste, o lote todo vem de novo. Um lote novo = um `id` que o front ainda não tem.
+A forma de `batch` depende de quem recebe: o mestre recebe `MasterBatch`; o jogador, `PlayerBatch`. Os
+dois vêm no **mesmo `type`**; diferencie pelo papel do usuário (o mestre nunca recebe `PlayerBatch`).
+
+### Visão do mestre
+
+```json
+{
+  "type": "skill_test_batch_updated",
+  "payload": {
+    "batch": {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "displayMode": "afterRoll",
+      "public": true,
+      "passive": false,
+      "createdAt": "2026-12-08T15:00:00.123456Z",
+      "tests": [
+        {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "characterId": "11111111-1111-4111-8111-111111111111",
+          "subject": { "skill": "Acrobatics" },
+          "state": "rolled",
+          "producer": "player",
+          "difficulty": { "value": 15 },
+          "bias": 0,
+          "modifier": 0,
+          "failure": {
+            "statuses": [ { "kind": "prone", "params": {} } ],
+            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true, "halfOnSuccess": true }
+          },
+          "outcome": {
+            "skillValue": 3, "dice": [4, 6], "rolled": [4, 6], "diceTotal": 10,
+            "bias": 0, "modifier": 0, "passive": false, "total": 13,
+            "critical": false, "criticalFailure": false, "autoFailed": false
+          },
+          "passed": false,
+          "margin": -2,
+          "consequence": {
+            "applied": ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"],
+            "damage": {
+              "raw": 14, "defense": 13, "final": 1, "newHp": 49,
+              "defenseRoll": {
+                "skillValue": 2, "dice": [], "diceTotal": 11, "bias": 0, "modifier": 0,
+                "passive": true, "total": 13, "critical": false, "criticalFailure": false, "autoFailed": false
+              }
+            }
+          },
+          "resolvedAt": "2026-12-08T15:00:41.654321Z"
+        },
+        {
+          "id": "66666666-6666-4666-8666-666666666666",
+          "characterId": "33333333-3333-4333-8333-333333333333",
+          "subject": { "skill": "Acrobatics" },
+          "state": "awaiting",
+          "difficulty": { "value": 15 },
+          "bias": 1,
+          "modifier": 0,
+          "failure": {
+            "statuses": [ { "kind": "prone", "params": {} } ],
+            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true, "halfOnSuccess": true }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `batch.id` | uuid | |
+| `batch.displayMode` | string | [§3](#displaymode--o-que-o-jogador-vê-da-dificuldade) |
+| `batch.public` | bool | a marca "Público" **já resolvida** (o padrão calculado, se o pedido não a trouxe) |
+| `batch.passive` | bool | |
+| `batch.createdAt` | string | RFC 3339 com microssegundos (pode ir para `new Date`) |
+| `batch.concludedAt` | string | ausente = aberto |
+| `batch.rollMissing` | bool | só em lote concluído: como o mestre concluiu |
+| `batch.tests[]` | lista | na ordem de `characters` do pedido; **sempre lista** |
+| `.id`, `.characterId` | uuid | `characterId` = ficha |
+| `.subject` | `subject` | **o que vale agora** (muda numa troca aceita/trocada) |
+| `.state`, `.producer` | string | [§3](#state--onde-o-teste-está); `producer` ausente enquanto `awaiting` |
+| `.difficulty.value` | int | **a CD valendo** (numa CD rolada, a soma dos dados) |
+| `.difficulty.dice` / `.rolled` | int[] | só numa CD rolada: os lados e as faces que caíram (segredo do mestre) |
+| `.bias`, `.modifier` | int | o que o **mestre** pediu para este teste (o viés de status entra só em `outcome.bias`) |
+| `.failure` | objeto | o que a falha causa **para este personagem**, como pedido; ausente = nada |
+| `.failure.statuses[]` | lista | o formato do pedido (`{ kind, sense?, aptitude?, params, alias?, visibility? }`) |
+| `.failure.damage` | objeto | `value` = a parte **fixa** (sempre presente; 0 num dano só de dados); `dice` = lados; `rolled` = as faces que caíram no pedido; `defendable`, `halfOnSuccess`. **Bruto = `value` + soma de `rolled`.** |
+| `.swapTo` | `subject` | só em `swapRequested`: a perícia que o jogador pediu |
+| `.outcome` | objeto | só em `rolled`: a rolagem inteira (abaixo) |
+| `.passed` | bool | em `rolled` e `notRolled` (`notRolled` = `false`) |
+| `.margin` | int | só em `rolled`: `total − CD` (**negativo = faltou**) |
+| `.autoFailedBy` | string[] | só quando `outcome.autoFailed`: os `kind` de status que causaram a falha automática (**todos**, para o mestre) |
+| `.consequence` | objeto | o que a falha **de fato** causou ([§9](#9-o-que-a-falha-causa)); ausente = nada causado |
+| `.resolvedAt` | string | RFC 3339 |
+
+`outcome` (a mesma forma da rolagem do motor, em `skillValue`/`dice`/…):
+
+| Campo | Notas |
+|---|---|
+| `skillValue` | o valor do personagem na perícia/atributo |
+| `dice` | os dados **que valem** (ficam os 2 melhores/piores com vantagem/desvantagem); `[]` num teste passivo ou falha automática |
+| `rolled` | **todos** os dados que caíram (inclui os extras do viés); ausente sem dados |
+| `diceTotal` | a soma de `dice` (num teste passivo, o valor base do conjunto: 11 no 2D10) |
+| `bias`, `modifier` | o **viés líquido** (mestre + status, limitado a ±10) e o modificador **líquido** (mestre + penalidade de status) que pesaram |
+| `passive` | o teste leu o valor base, sem rolar |
+| `total` | **o número que se compara à CD** (já com crítico: dobrado; erro crítico: metade para baixo) |
+| `critical`, `criticalFailure` | o crítico é lido nos dados (ver [`docs/game/dados.md`](../../game/dados.md)) |
+| `autoFailed` | falhou sozinho (`total` 0, sem dados, sem crítico) |
+
+### Visão do jogador
+
+```json
+{
+  "type": "skill_test_batch_updated",
+  "payload": {
+    "batch": {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "displayMode": "afterRoll",
+      "createdAt": "2026-12-08T15:00:00.123456Z",
+      "tests": [
+        {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "characterId": "11111111-1111-4111-8111-111111111111",
+          "subject": { "skill": "Acrobatics" },
+          "state": "rolled",
+          "producer": "player",
+          "difficulty": 15,
+          "total": 13,
+          "dice": [4, 6],
+          "passed": false,
+          "margin": -2
+        }
+      ]
+    }
+  }
+}
+```
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `batch.id`, `.displayMode`, `.createdAt`, `.concludedAt?` | | como no mestre; **não** existem `public`, `passive`, `rollMissing` |
+| `batch.tests[]` | lista | **só os testes de que ele é leitor** ([§7](#7-quem-vê-o-teste-e-a-marca-público)); na ordem do lote; sempre lista (e o lote só chega se sobrou algum) |
+| `.id`, `.characterId`, `.subject`, `.state` | | como no mestre. **Atenção:** `subject` é o que vale agora; com troca pendente continua o original |
+| `.producer` | string | `system` · `player`; ausente se não há |
+| `.difficulty` | **int** | a CD (só o número, **sem** dados). **Ausente = ele não a vê** |
+| `.total` | int | o `outcome.total`. Ausente = não vê (ou o teste não rolou) |
+| `.dice` | int[] | os dados que valem. Ausente também num teste passivo ou falha automática (sem dados) |
+| `.critical`, `.criticalFailure`, `.autoFailed` | bool | só vêm quando `true` |
+| `.autoFailedBy` | string[] | só com `autoFailed: true`: os `kind` de status causadores **que este jogador vê** naquele instante (a mesma regra de visibilidade dos status). **`[]` = "um status que você não conhece"** — mostre algo como "falhou automaticamente por um efeito desconhecido", nunca nomeie. |
+| `.passed` | bool | **ausente** enquanto não há desfecho |
+| `.margin` | int | `total − CD`; nunca no modo `hidden` |
+| `.swapTo` | `subject` | **só o dono**, e só em `swapRequested` |
+
+O jogador **nunca** recebe: `outcome` (`skillValue`, viés e modificador líquidos), `bias`, `modifier`,
+`failure`, `consequence`, `rolled`, os dados da CD, `public`, `passive` e `rollMissing`.
+
+## 6. O que o jogador vê em cada modo
+
+Valem para o **leitor** do teste (o dono do personagem ou quem o enxerga com "Público" ligado). O modo
+`secret` não entra: **nenhum jogador recebe nada**.
+
+| Estado do teste | `explicit` | `afterRoll` | `hidden` |
+|---|---|---|---|
+| `awaiting` | `difficulty` | só `id`, `characterId`, `subject`, `state` | só `id`, `characterId`, `subject`, `state` |
+| `swapRequested` | `state` (+ `producer: "player"`) e `difficulty`; **o dono** também `swapTo` | só `state` (+ `producer: "player"`); **o dono** também `swapTo` | idem |
+| `rolled` | `difficulty`, `total`, `dice`, `passed`, `margin` (+ `critical`/`criticalFailure`/`autoFailed`/`autoFailedBy` quando valem) | idem (a CD aparece agora) | `total`, `dice`, `passed` (+ flags), **sem** `difficulty`, **sem** `margin` |
+| `notRolled` | `difficulty`, `passed: false` | `difficulty`, `passed: false` | `passed: false` |
+
+Resumo por campo:
+
+- **`difficulty`** (a CD): `explicit` desde o pedido; `afterRoll` quando o teste tem desfecho
+  (`rolled` **ou** `notRolled`); `hidden` **nunca**.
+- **`total`** e **`dice`**: em qualquer modo, só em `rolled`.
+- **`passed`**: em qualquer modo, com desfecho (`rolled`, `notRolled`).
+- **`margin`** (`total − CD`): `explicit` e `afterRoll`, só em `rolled`; `hidden` **nunca**. No modo
+  `hidden`, nenhum campo deixa deduzir a CD (nem `difficulty`, nem `margin`).
+- **Com troca pendente** (`swapRequested`) **nem o próprio dono vê o resultado**, em modo nenhum. A CD
+  não é resultado: em `explicit` ela **segue** na mensagem (inclusive na recarga e no histórico), porque
+  o jogador a vê desde o pedido; nos outros modos não vai. Só o dono recebe `swapTo`.
+- Em `explicit`, **a CD pode mudar na decisão da troca** (o mestre pode ajustá-la): a que vale é a da
+  mensagem do desfecho.
+
+## 7. Quem vê o teste e a marca "Público"
+
+A lista de leitores de cada teste é **fixada no pedido** e nunca recalculada. O mestre **sempre** vê tudo
+e **não entra** na lista (não é linha). Para os jogadores:
+
+| Situação | Quem lê cada teste |
+|---|---|
+| `displayMode: "secret"` | **ninguém** (só o mestre) |
+| `public: false` | **o dono do personagem** (PJ). NPC não tem jogador: só o mestre |
+| `public: true` | o dono **e cada jogador da partida que enxerga o personagem naquele instante** (conectado ou não): a regra de visão que já vale para o resto da mesa — névoa e Escondido |
+
+**"Quem enxerga naquele instante"** é o do **pedido**: depois dele, um jogador que passa a enxergar
+(sai o Escondido, a peça entra na visão) **não** passa a ver o teste, e quem deixa de enxergar continua
+a ver o que já era dele.
+
+**O padrão de `public` quando o pedido não a traz** (`skilltest.PublicByDefault`, o servidor decide):
+
+1. Se a falha aplica **qualquer** status que **não** é público por padrão (a coluna "Padrão de quem vê"
+   de [`match-status-effects.md` §3](match-status-effects.md#kind): `paralyzed`, `stupefied`, `injured`,
+   `slowed`, `sense`, `weakened`, `bleeding`, `freezing`, `poisoned`, `compelled`, `controlled`,
+   `hidden`) → **desligada** (o teste entregaria o status). A `visibility` posta no item **não** entra
+   nesta conta, só o `kind`.
+2. Senão, pelo assunto, a tabela abaixo; **tudo o que não está nela vem ligada**.
+
+| Vem **desligada** por padrão | |
+|---|---|
+| perícias | `Vision`, `Hearing`, `Smell`, `Taste`, `SelfKnowledge` |
+| perícia `Tact` | só nas faces `touch` e `preemption` (`Tact` sem `face` conta como `touch`); `balance` vem ligada |
+| atributos | `Resilience`, `Adaptability`, `Judgment`, `Creativity` |
+
+(`Stealth`/Furtividade, `Feint`/Finta e o resto: ligadas.) Presente no pedido, `public` vale como veio.
+
+**A tabela vem no `match_full_state` do mestre** (`skillTestPrivateByDefault`, [§10](#10-reconexão-match_full_state))
+para a tela mostrar o padrão ao montar o pedido — mas **o front não precisa decidir**: mande `public`
+só se o mestre mexeu na marca; o servidor calcula o resto (e o padrão depende também dos status da falha,
+que a tabela não cobre — por isso o `batch.public` devolvido é a verdade).
+
+## 8. Os fluxos
+
+**Pedido → clique → resultado.**
+
+1. Mestre: `request_skill_test`. Todos os leitores (e o mestre) recebem o lote; NPC, passivo e falha
+   automática já vêm `rolled`.
+2. Cada jogador: `roll_skill_test { testId }`. Todos os leitores de algum teste do lote recebem o lote
+   de novo.
+3. Mestre: `conclude_skill_test_batch`.
+
+**Troca de perícia.**
+
+1. Jogador: `roll_skill_test { testId, swapTo }` → o teste fica `swapRequested`. Mestre e dono recebem o
+   lote (o dono vê só `state` e o `swapTo` dele, sem resultado; o mestre vê `state: "swapRequested"` e
+   `swapTo`, **sem `outcome`**: os dados já caíram, mas o servidor só mostra o resultado quando o teste
+   resolve). Os outros leitores veem o teste só como `swapRequested` (e, em `explicit`, com a CD).
+2. Mestre: `decide_skill_test_swap { decision }`. O teste resolve **com os mesmos dados**; só agora o
+   dono vê o resultado.
+3. Se o mestre concluir o lote antes de decidir, a troca conta como **negada**.
+
+**Concluir.** Ver a tabela de [`conclude_skill_test_batch`](#conclude_skill_test_batch).
+
+## 9. O que a falha causa
+
+Quando um teste **resolve** (no clique, na decisão da troca, na conclusão, ou no pedido para NPC/
+passivo/falha automática), o servidor aplica a falha **na hora**, no mesmo comando:
+
+- **Falhou** (`passed: false`, inclusive `notRolled` e falha automática): leva os **status** e o
+  **dano inteiro**.
+- **Passou**: não leva status; leva **metade do dano bruto, arredondada para baixo** (antes da defesa),
+  **só se** `halfOnSuccess`.
+- Sucesso que aplica status: não existe (o mestre aplica na mão).
+
+**Status da falha.** Aplicados como o `apply_status_effect` os aplicaria (Inconsciente traz Caído; o
+`applied` lista os dois). **Um status que o personagem já tem é pulado, sem erro** (fica o que já está; o
+resto da falha vale e o lote segue); o `kind` pulado vai em `consequence.skipped` (ex.: `"skipped": ["prone"]`, **e não** em `applied`, que fica ausente se nada novo entrou) — **só o mestre** vê.
+
+**Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a
+**Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
+aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
+tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
+caminho do dano de turno. Esta defesa **não** é a mesma conta do golpe de combate (`ApplicableDefense`);
+a reconciliação é da fase 4.
+
+**Morte.** HP abaixo do mínimo da barra aplica o **Morto** (`dead`) **na hora** (`consequence.died`),
+pelo mesmo caminho de um status; a fila do morto cai como no fechamento de turno.
+
+`consequence` (só o **mestre**): `applied` (ids dos efeitos aplicados), `skipped` (kinds pulados),
+`damage` (`raw`, `defense`, `final`, `newHp`, `defenseRoll?`), `died`. Ausente = nada foi causado (passou
+sem metade, falha sem nada, ou a ficha saiu da partida). O jogador não recebe `consequence`: vê o efeito
+pelas mensagens que já existem (`status_effects_updated`, `character_hp_changed`) e **só** se elas o
+alcançam (HP é do mestre e do dono; status segue a lista de quem vê).
+
+**Os efeitos do personagem pesam** no teste como em qualquer rolagem (viés, penalidade e **falha
+automática**); `outcome.bias`/`modifier` já trazem a soma deles com o que o mestre pediu.
+
+## 10. Reconexão — `match_full_state`
+
+`match_full_state` ([`match-combat-ws.md`](match-combat-ws.md#match_full_state)) ganha **três campos**:
+
+| Campo | Para quem | Notas |
+|---|---|---|
+| `skillTestBatches` | todos | **sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos** (não concluídos), na ordem de criação, **projetados como no `skill_test_batch_updated`**: o mestre, cada lote inteiro (`MasterBatch`); o jogador, só os lotes em que lê algum teste, com só esses testes (`PlayerBatch`). Lote `secret` **nunca** vai a jogador. |
+| `skillTestRollMissing` | **só o mestre** | a preferência de "Rolar por quem falta" (a checkbox já nasce assim). `true` se ele nunca escolheu, ou se a leitura falhou. Ausente para o jogador. |
+| `skillTestPrivateByDefault` | **só o mestre** | a tabela de [§7](#7-quem-vê-o-teste-e-a-marca-público): `{ "skills": ["Vision", "Hearing", "Smell", "Taste", "SelfKnowledge"], "attributes": ["Resilience", "Adaptability", "Judgment", "Creativity"], "tactFaces": ["touch", "preemption"] }`. Ausente para o jogador. |
+
+Ao receber o `match_full_state`, **substitua** os lotes abertos que o front tinha pelos de
+`skillTestBatches`. Um teste `awaiting` continua aguardando o clique depois de reconectar (os dados
+caem no clique, não antes). Um lote concluído não vem (use o histórico). O `match_full_state` só sai com
+**sessão viva** (não existe no lobby).
+
+## 11. Ordem das mensagens
+
+Num mesmo comando, o servidor manda **primeiro** o `skill_test_batch_updated` (o mestre antes dos
+jogadores) e **depois** o que a falha causou, nesta ordem:
+
+1. `skill_test_batch_updated`
+2. [`character_hp_changed`](match-combat-ws.md#character_hp_changed) (o mestre e o dono da ficha)
+3. `action_cancelled` (as ações da fila que um status ou o Morto tirou), com `action_queued` e
+   `bars_updated` se a fila mudou, e o `resolution_updated` do turno aberto se uma reação foi refeita
+4. (se a falha aplicou um Escondido) a peça e as barras de quem ganhou ou perdeu a visão
+5. [`status_effects_updated`](match-status-effects.md#8-status_effects_updated) (por destinatário)
+
+Quando há gravação (fora de turno), ela termina **antes** de qualquer mensagem sair.
+
+## 12. Quando é gravado
+
+A **regra da casa**, a mesma dos status: **fora de turno**, grava **na hora** (antes de avisar, numa
+transação só com os status e as barras de HP que o comando mudou); com **turno aberto**, o lote vale
+**ao vivo** mas só fica durável **com o fechamento do turno**, na transação dele — um reinício no
+meio do turno o perde, junto com o turno. Uma gravação que falha **não derruba a mesa**: continua
+pendente e vai na próxima (outra mudança de teste ou status, próximo fechamento de turno ou o
+`end_match`).
+
+- Cada mudança grava o **retrato inteiro do lote**; um retrato velho nunca sobrescreve um novo.
+- **Reinício do servidor:** o lote gravado fora de turno e **ainda aberto** volta quando a sessão
+  nasce, **com os dados já caídos** (o clique não re-rola nada). Um lote criado com turno aberto que não
+  fechou some com o turno.
+- **Fim da partida com lote aberto:** o lote fica como está (**não** é concluído); o `end_match` grava
+  os pendentes.
+- Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.
+
+## 13. O que ainda não existe
+
+Para o front não procurar. **Nada disto está no fio:**
+
+- **A corrente** (testes dentro da ação e da reação, a margem passando ao teste seguinte, o patamar do
+  10): fase 2. Não há "teste na ação" nem botão no painel de ação.
+- **Testes que o sistema pede sozinho** (resistência ao entrar num status, equilíbrio do Tato,
+  Recuperação, percepção automática contra o Escondido): fase 3.
+- **Saídas dos status** (dano e recuperação por round, Preso por personagem/coisa, atordoamento depois do
+  dano — o teste de Tenacidade): fase 3. O dano da falha **só tira HP** (e pode matar).
+- **A finta com visibilidade pelo resultado do alvo** (o alvo só a vê se passa no teste): fase 2.
+- **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
+- **Reações com teste**, o card "X está configurando a reação": fase 2.
+- **Dado digitado / dado físico** e a configuração "o jogador rola os testes que o sistema rola": futuro
+  (`producer` já deixa a porta aberta).
+- **Editar um pedido já enviado**: só dá para mexer num teste ao **decidir uma troca** (CD e viés).
+  Também **não existe cancelar o lote**, nem **tempo-limite** automático (o lote espera o "Concluir"),
+  nem "Desfazer".
+- **Revelar um teste a todos** depois (a "revelação" dos status): não existe para testes.
+- **`autoFailedBy` no histórico** do jogador vem sempre `[]` ([§15](#15-histórico)).
+
+## 14. Catálogo de erros
+
+Todos chegam em `error` (só a quem enviou): `{ "code", "message" }`. O texto de `message` é **uma frase em
+português escrita para a tela**; o front só deve depender do `code`. Os textos abaixo são os exatos.
+
+| `code` | `message` | Quando |
+|---|---|---|
+| `forbidden` | `Só o mestre pode pedir um teste.` | `request_skill_test` de jogador |
+| `forbidden` | `Só o mestre decide a troca.` | `decide_skill_test_swap` de jogador |
+| `forbidden` | `Só o mestre conclui o lote.` | `conclude_skill_test_batch` de jogador |
+| `forbidden` | `Esse teste não é do seu personagem.` | `roll_skill_test` de quem não é o dono do personagem do teste |
+| `match_not_started` | `A partida ainda não começou.` | qualquer um dos quatro, em lobby |
+| `match_already_ended` | `A partida já terminou.` | qualquer mensagem numa partida encerrada |
+| `invalid_payload` | `Não entendi o pedido de teste.` | `request_skill_test` com `payload` que não é JSON da forma |
+| `invalid_payload` | `Não entendi a rolagem do teste.` | `roll_skill_test` malformado, ou `testId` ausente/nulo |
+| `invalid_payload` | `Não entendi a decisão da troca.` | `decide_skill_test_swap` malformado, ou `testId` ausente/nulo |
+| `invalid_payload` | `Não entendi a conclusão do lote.` | `conclude_skill_test_batch` malformado, `batchId` ausente/nulo ou **`rollMissing` ausente** |
+| `invalid_payload` | `Escolha a CD por número ou por dados, não os dois.` | `difficulty` com `value` e `dice` (pedido, ajuste, decisão) |
+| `invalid_payload` | `Escolha a CD do teste.` | `difficulty: {}` (nem `value` nem `dice`) |
+| `invalid_payload` | `Escolha o dano da falha.` | `failure.damage` sem `value` e sem `dice` |
+| `invalid_payload` | `Esse sentido não existe.` · `Essa aptidão não existe.` · outras frases do status (enum desconhecido em `params`, `visibility.mode` inválido…) | item de `failure.statuses` malformado — as frases e gatilhos são os de [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature) |
+| `skill_test_invalid` | `Escolha uma perícia ou um atributo para o teste.` | `subject` sem `skill` nem `attribute` |
+| `skill_test_invalid` | `Escolha uma perícia ou um atributo, não os dois.` | `subject` com os dois |
+| `skill_test_invalid` | `Essa perícia não existe.` · `Esse atributo não existe.` | nome fora do enum ([§3](#assunto-subject)) |
+| `skill_test_invalid` | `A face só existe no teste de Tato.` · `Essa face do Tato não existe.` | `face` com outra perícia, ou valor fora de `touch`/`balance`/`preemption` |
+| `skill_test_invalid` | `Esse modo de mostrar o teste não existe.` | `displayMode` desconhecido |
+| `skill_test_invalid` | `Escolha ao menos um personagem.` | `characters` vazio |
+| `skill_test_invalid` | `Um personagem foi escolhido duas vezes.` | `characterId` repetido |
+| `skill_test_invalid` | `Escolha a CD do teste.` | nem o lote nem o personagem trazem `difficulty` (**o mesmo texto de `invalid_payload` para `{}`, com outro `code`**) |
+| `skill_test_invalid` | `A CD precisa ficar entre 0 e 999.` | `difficulty.value` fora de 0–999 |
+| `skill_test_invalid` | `Escolha entre 1 e 20 dados.` · `Esse dado não existe.` | `dice` (CD ou dano) vazio/acima de 20, ou lado fora de 4/6/8/10/12/20 |
+| `skill_test_invalid` | `O dano precisa ser 0 ou mais.` | `failure.damage.value` negativo |
+| `skill_test_invalid` | `O Morto entra só pela regra.` | `failure.statuses[].kind: "dead"` (**`skill_test_invalid`, não `status_effect_invalid`**) |
+| `skill_test_invalid` | `Escolha a perícia ou o atributo.` | `decision: "replace"` sem `subject` |
+| `skill_test_invalid` | `Essa decisão não existe.` | `decision` fora de `accept`/`deny`/`replace` |
+| `status_effect_invalid` | frase em português do status | item de `failure.statuses` com `kind` desconhecido ou parâmetros inválidos — [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature) |
+| `unknown_character` | `Esse personagem não está na partida.` | `characterId` que não é ficha da sessão; ou o personagem do teste já saiu da partida (rolar, decidir troca) |
+| `skill_test_not_found` | `Esse teste não existe mais.` | teste ou lote que não está na partida: id desconhecido **ou lote já concluído** (sai da memória na conclusão) |
+| `skill_test_state` | `Esse teste já foi rolado.` | `roll_skill_test` de um teste que não está `awaiting` (clique duplo, reenvio; também um NPC, que já nasceu `rolled`) |
+| `skill_test_state` | `Esse teste já foi concluído.` | o lote foi concluído e ainda está na memória (na prática a conclusão o tira: espere `skill_test_not_found`) |
+| `skill_test_state` | `Não há troca pedida nesse teste.` | `decide_skill_test_swap` num teste que não está em `swapRequested` (inclusive decidir duas vezes) |
+| `game_error` | `Os testes não estão disponíveis nesta partida.` | servidor sem o caso de uso |
+| `game_error` | `Não foi possível fazer isso com o teste.` | qualquer outra falha (o motivo vai para o log) |
+
+**Validação em duas etapas:** o fio (`invalid_payload`) é conferido antes de olhar a sessão, e a
+sessão confere o conteúdo (`skill_test_invalid`) **antes de mudar ou rolar qualquer coisa**: um pedido
+recusado não gasta dado nenhum e não deixa lote.
+
+## 15. Histórico
+
+`GET /matches/{uuid}/history` ([`match-history.md`](match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches))
+traz os lotes, abertos e concluídos, na **mesma forma** de `batch` deste contrato (`MasterBatch` para o
+mestre, `PlayerBatch` para o jogador), em `turns[].skillTestBatches` (pedido com turno aberto) ou em
+`rounds[].events` com `kind: "skillTestBatch"` (pedido fora de turno). Diferenças para o WS: o
+`autoFailedBy` do jogador sai **sempre `[]`**; e o histórico **ainda não usa** o instante em que cada
+leitor passou a ver (ver o desenho).

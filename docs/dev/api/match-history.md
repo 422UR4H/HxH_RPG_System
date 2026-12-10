@@ -386,7 +386,9 @@ recebe todo id presente na sua árvore. Pendência conhecida: o `controllerId` d
 
 ### O que não é turno — `rounds[].events` e `turns[].masterActions`
 
-Três tipos de coisa acontecem dentro de um round sem serem o turno de alguém:
+Três tipos de coisa acontecem dentro de um round sem serem o turno de alguém (e há mais dois que
+também vão a `rounds[].events` quando não pertencem a um turno: os efeitos de status e os testes de
+perícia, descritos nas suas seções):
 
 - **`roundModeChanged`** — o mestre trocou o regime do round. Gravado em `match_events` no
   instante em que a troca é aplicada (`change_round_mode`); uma troca para o regime em que o
@@ -619,6 +621,54 @@ Dentro de `rounds[].events` o item é `{ uuid, kind: "statusEffect", createdAt, 
   não aparece para jogador algum.
 - **Lacuna conhecida:** um evento fora de turno num round que nunca virou linha (reinício antes
   de a linha do round ser garantida) não tem onde ficar na árvore e sai do histórico, com log.
+
+### Testes de perícia no histórico — `kind: "skillTestBatch"` e `turns[].skillTestBatches`
+
+Cada lote de testes de perícia que o mestre pediu ([`match-skill-tests.md`](match-skill-tests.md);
+desenho em [`../match/skill-tests.md`](../match/skill-tests.md)) entra no histórico **como ficou**, aberto
+ou concluído (um lote aberto traz o estado de agora e não tem `concludedAt`). Onde ele entra:
+
+| O pedido foi feito… | Aparece em |
+|---|---|
+| com um turno aberto, e esse turno está na árvore | `turns[].skillTestBatches` daquele turno — **só depois que o turno fecha e é gravado** (o lote nasce na transação do fechamento, como as master actions) |
+| sem turno aberto | `rounds[].events`, `kind: "skillTestBatch"` |
+| com um turno que este leitor não vê (ator Escondido) ou que não foi gravado (reinício) | `rounds[].events`; o lote **não some**, quem tem direito a ele o vê |
+
+`turns[].skillTestBatches` é **sempre lista** (`[]`, nunca `null`), na ordem do pedido (`createdAt`).
+Em `rounds[].events`, o evento entra na ordem do tempo, entre os outros `kind`, com
+`createdAt` = o `createdAt` do lote:
+
+```json
+{
+  "uuid": "55555555-5555-4555-8555-555555555555",
+  "kind": "skillTestBatch",
+  "createdAt": "2026-12-08T15:00:00.123456Z",
+  "skillTestBatch": { }
+}
+```
+
+`uuid` é o id do **lote**. `skillTestBatch` é **exatamente o `batch` do
+[`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated)** (os mesmos nomes e tipos),
+e cada item de `turns[].skillTestBatches` tem essa mesma forma (sem o envelope):
+
+- **Mestre:** o lote inteiro (`MasterBatch`): `public`, `passive`, `rollMissing`, a CD, o viés, o que a
+  falha causa, o `outcome`, `consequence`, `autoFailedBy`… — **inclusive os testes secretos**.
+- **Jogador** (`PlayerBatch`): só os testes de que ele **é leitor** (a lista de quem vê fixada no pedido —
+  [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)), cada um cortado
+  pelo **mesmo** `ViewFor` do ao vivo, segundo o modo do lote
+  ([§6](match-skill-tests.md#6-o-que-o-jogador-vê-em-cada-modo)). **Campo ausente = ele não vê.** No modo
+  `hidden` nunca há `difficulty` nem `margin`; o modo `secret` **nunca** chega a jogador; com troca pendente
+  nem o dono vê o resultado, e só o dono vê o `swapTo`. **Um lote em que o jogador não lê teste nenhum não
+  existe para ele** (não vem uma entrada vazia).
+- **`autoFailedBy` do jogador é sempre `[]`** quando o teste falhou automaticamente: o histórico não sabe
+  quais efeitos ele via no instante do teste, então a falha fechada é "um status que você não conhece"
+  (no WS a sala filtra pelos efeitos vistos naquele momento).
+- Quem não é da partida, ou um jogador que não lê nada, recebe `skillTestBatches: []` e nenhum evento.
+
+**Pendência conhecida:** o histórico decide por "este jogador está na lista de leitores", e **ainda não
+lê o instante em que cada leitor passou a ver** (`skill_test_viewers.granted_at`). Hoje todo leitor nasce
+no pedido, então o resultado é exato; a fase 2 (finta, que concede a visão depois) precisa passar a ler
+esse instante. Ver [`../match/skill-tests.md`](../match/skill-tests.md).
 
 ### Ações de quem estava Escondido
 
