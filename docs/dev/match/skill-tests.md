@@ -285,9 +285,23 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   `public`/`displayMode` depois não dá nem tira linhas.
 - **Um teste acrescentado no turno aberto não muda a barra** já cobrada (`Chain.Tests` fica como na abertura).
 - **Negada nunca devolve a barra**; fica em `cancelled_actions` com `denied = true`.
-- **`turn_opened` ainda leva `move`** quando a corrente pulou o movimento; o front que quiser saber lê
-  `effect.moveSkipped` (só o mestre recebe `effect`; o jogador vê o resultado: a peça não anda e
-  nenhum `piece_moved` sai).
+- **O movimento pulado na abertura sai da ação aberta do jogador** (`turn_opened` e `openTurn`,
+  `turnActionWireLocked`): o valor é o da abertura (`Chain.MoveSkippedAtHappen`), não o de agora — uma marca
+  ou ordem do mestre depois não devolve o `move`, porque a peça não andou (§17.3d). O mestre fica com `move`
+  e `effect.moveSkipped`; nenhum `piece_moved` sai.
+- **Os passos do jogador só levam os testes que ele lê** (`ProjectChainFor` devolve os `Steps` filtrados; a
+  mesma função serve o WS, o `match_full_state` e o histórico): o passo de um teste secreto ou de outro não
+  vai (spec §4.3).
+- **A declaração do dono é fixada na chegada** (`Chain.Declared`, `Chain.Declare` no `buildChain`): antes de a
+  corrente acontecer, o ack e o `ownQueue`/`ownReactions` só a servem; as mudanças do mestre não chegam a ela.
+- **Leitores de um teste da corrente ganham `granted_at` no instante do teste** (`chainTestGrantAt`: o
+  `ResolvedAt`, que o `Walk` carimba também no teste pulado; sem ele, o `HappenedAt`; nunca depois de agora):
+  a sala lê o relógio depois da sessão, e "agora" deixaria o leitor fora do histórico.
+- **Os testes do mestre na reação sentada seguem para a reação declarada** (`carrySeatedChain`, ao lado do
+  `inheritSeated`): mesmos dados, depois dos testes do jogador; a sentada sai e o mestre recebe a forma
+  vazia dela.
+- **A finta percebida fica** (`perceivedFeintsLocked` lê só a linha de leitor): uma edição do mestre que faz
+  o teste falhar depois não a tira (T10).
 - **O histórico do mestre não tem `effect`**: ele não é gravado.
 - **Gravação:** `WriteChains` roda na transação de `PersistTurnClose`, só com a ação e as reações do
   turno; `HappenedAt`, `GuardEffectID` e `WasBroken` não são gravados.

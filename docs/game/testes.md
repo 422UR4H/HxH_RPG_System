@@ -178,16 +178,15 @@ rola; se havia um movimento antes do salto, ele aconteceu.
   mestre, que as aplica à mão.
 - O mestre pode **desligar** ou **ligar** essa queda em cada teste: tirar as consequências que o
   personagem pagaria, ou fazer o resto falhar num teste que falhou por menos.
-- Os testes que vinham depois da queda ficam **sem valer**; os dados que caíram ficam guardados, e se o
-  mestre desligar a queda eles voltam a valer.
 - Se o mestre muda algo depois de a ação abrir e isso afetaria um movimento que já foi feito, **a peça
   não volta nem anda sozinha**: o mestre a arrasta.
 
 ### A ordem das partes
 
-O padrão é **movimento, depois os testes (na ordem em que você os tocou), depois o ataque, depois a
-interação**. Você pode **reordenar** as partes antes de enviar. Por enquanto, cada parte **não** espera a
-vez da sua própria barra: a ação inteira acontece na vez da barra de ação.
+O padrão é **a ordem em que você tocou** as partes, e a ordem fica à vista para você **reordenar** antes
+de enviar. Quando uma parte acontece "durante" outra (atacar durante um mortal), vale o que começou a
+acontecer primeiro. Por enquanto, cada parte **não** espera a vez da sua própria barra: a ação inteira
+acontece na vez da barra de ação.
 
 ### O que o mestre faz com os testes da sua ação
 
@@ -241,7 +240,7 @@ Ainda não existem: testes que o **sistema** pede sozinho (resistir a um efeito,
 > **🔧 Para Desenvolvedores**
 >
 > Contrato do fio: [`docs/dev/api/match-skill-tests.md`](../dev/api/match-skill-tests.md) (a corrente:
-> [§14](../dev/api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)). Desenho (decisões
+> [§16](../dev/api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)). Desenho (decisões
 > D1–D11 e T1–T15): [`docs/dev/match/skill-tests.md`](../dev/match/skill-tests.md). Histórico:
 > [`docs/dev/api/match-history.md`](../dev/api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
 > Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §5, §16, §17).

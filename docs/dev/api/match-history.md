@@ -664,8 +664,8 @@ corrente gravada **ou** o leitor não tem nada a ver com ela. A forma é a do `c
 | Leitor | O que vê |
 |---|---|
 | **Mestre** | todos os testes (`MasterCheck`), os testes contra a finta (`feintChecks`) e `steps`. **Sem `effect`**: o efeito da corrente na ação não é gravado, então o histórico do mestre não o tem (ao vivo ele vem no `action_chain_updated`) |
-| **Jogador** | só os testes de que é leitor **desde antes de o teste acontecer** (`granted_at <= resolvedAt`, `skilltest.SeesInHistory`: o passado só com revelação), cortados por `ViewFor` e pelo `display` do teste; teste secreto nunca vai a jogador. `bonus`/`breaks` só nos testes em que ele vê a margem. `autoFailedBy` sai sempre `[]` |
-| **Jogador que não lê nenhum teste mas percebe o ator** | `chain` com `steps` e **`tests: []`** (a ordem das partes, sem resultados) |
+| **Jogador** | só os testes de que é leitor **desde antes de o teste acontecer** (`granted_at <= resolvedAt`, `skilltest.SeesInHistory`: o passado só com revelação), cortados por `ViewFor` e pelo `display` do teste; teste secreto nunca vai a jogador. Os `steps` só levam o passo `test` dos testes que ele lê (o de um teste que ele não lê não vem). `bonus`/`breaks` só nos testes em que ele vê a margem. `autoFailedBy` sai sempre `[]`. Quem a sala fez leitor de um teste da corrente ganha a linha no instante do próprio teste, então o vê no histórico |
+| **Jogador que não lê nenhum teste mas percebe o ator** | `chain` com `steps` só das partes da ação (sem passo `test`) e **`tests: []`** |
 | **Quem não percebe o ator nem lê teste** | sem `chain` |
 
 Detalhes:
@@ -674,9 +674,9 @@ Detalhes:
   acima).
 - **A finta** de um turno fechado já é mostrada a todos os que veem a ação; o `feintChecks` (testes dos
   alvos contra ela) é só do mestre.
-- Um teste `skipped` (veio depois da queda) chega como esqueleto (`state: "skipped"`, sem total).
-  **Conhecido:** como esse teste não tem `resolvedAt`, a regra do `granted_at` cai para "agora": um leitor
-  que ganhou a linha depois ainda vê o esqueleto (sem dado nem total). Não vaza resultado.
+- Um teste `skipped` (veio depois da queda) chega como esqueleto (`state: "skipped"`, sem total). Ele
+  também tem `resolvedAt` (o instante em que a corrente o pulou), e a regra do `granted_at` vale como para
+  os outros.
 - Um turno que não foi gravado (reinício) não tem corrente.
 
 ### Testes de perícia no histórico — `kind: "skillTestBatch"` e `turns[].skillTestBatches`

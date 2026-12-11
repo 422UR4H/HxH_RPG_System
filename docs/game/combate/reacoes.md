@@ -201,13 +201,13 @@ Brake e Accelerate estão equilibrados, você para num instante.
 
 ## Reação com teste de perícia
 
-Na configuração da reação (clicar e segurar), você também pode **marcar perícias** (Acrobacia, por
+Na configuração da reação (segurar o botão), você também pode **marcar perícias** (Acrobacia, por
 exemplo) junto da esquiva ou do repelir. É um teste de perícia **dentro da reação**: ele compõe a
 reação, ou seja, faz parte dela, e **não muda o custo**. Esquivar com Acrobacia custa o mesmo que
 esquivar sem.
 
 - Os testes acontecem **antes** da esquiva ou do repelir.
-- A **margem** do último teste (a sobra vira bônus, a falta vira penalidade) vai para a **esquiva**
+- A **margem** passa à reação (a sobra vira bônus, a falta vira penalidade): vai para a **esquiva**
   (nas esquivas e nas fugas) ou para o **repelir**. Ela não vai para a defesa padrão nem para o
   movimento da fuga.
 - **Faltar 10 ou mais** num teste faz a reação **falhar**. Você fica com a guarda aberta e **leva o
