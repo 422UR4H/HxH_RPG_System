@@ -66,6 +66,10 @@ type TurnCloseData struct {
 	// gravação que falhou traz só o retrato mais novo de cada lote. Esvaziado da sala junto com
 	// StatusEffects.
 	SkillTests []skilltest.Batch
+	// Chains são as correntes de testes das ações e reações do turno (com os testes de finta),
+	// gravadas nesta transação DEPOIS das linhas de actions (o teste referencia a ação). Só o
+	// que aconteceu com o turno: a fila nunca é gravada.
+	Chains []skilltest.Chain
 	// Board is the match's board as this close left it — the turn's move, its escapes and the
 	// master's changes inside it — and Memories every player's fog memory with it, written in
 	// this same transaction: the board on disk and the turns on disk never disagree. Board nil

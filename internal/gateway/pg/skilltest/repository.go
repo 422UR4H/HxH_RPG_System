@@ -120,6 +120,11 @@ func writeCheck(ctx context.Context, tx pgx.Tx, b *skilltest.Batch, ordinal int,
 	if tag.RowsAffected() == 0 { // ficha apagada: o teste é pulado
 		return nil
 	}
+	return writeViewers(ctx, tx, b.MatchID, c)
+}
+
+// writeViewers grava os leitores do teste; quem já foi concedido fica (a primeira concessão vale).
+func writeViewers(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, c *skilltest.Check) error {
 	// Um jogador que já não existe é pulado, como a ficha.
 	const qv = `
 		INSERT INTO skill_test_viewers (test_uuid, player_uuid, match_uuid, granted_at)
@@ -128,7 +133,7 @@ func writeCheck(ctx context.Context, tx pgx.Tx, b *skilltest.Batch, ordinal int,
 		ON CONFLICT (test_uuid, player_uuid) DO NOTHING
 	`
 	for _, v := range c.Viewers {
-		if _, err := tx.Exec(ctx, qv, c.ID, v.PlayerID, b.MatchID, v.GrantedAt.UTC()); err != nil {
+		if _, err := tx.Exec(ctx, qv, c.ID, v.PlayerID, matchID, v.GrantedAt.UTC()); err != nil {
 			return fmt.Errorf("insert viewer of skill test %s: %w", c.ID, err)
 		}
 	}
@@ -233,26 +238,34 @@ func (r *Repository) loadChecks(ctx context.Context, batchIDs []uuid.UUID) (map[
 		return out, nil
 	}
 
+	if err := r.attachViewers(ctx, testIDs, byID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// attachViewers carrega os leitores dos testes e os põe em cada um (por granted_at).
+func (r *Repository) attachViewers(ctx context.Context, testIDs []uuid.UUID, byID map[uuid.UUID]*skilltest.Check) error {
 	vrows, err := r.q.Query(ctx, `
 		SELECT test_uuid, player_uuid, granted_at
 		FROM skill_test_viewers
 		WHERE test_uuid = ANY($1)
 		ORDER BY granted_at, player_uuid`, testIDs)
 	if err != nil {
-		return nil, fmt.Errorf("list skill test viewers: %w", err)
+		return fmt.Errorf("list skill test viewers: %w", err)
 	}
 	defer vrows.Close()
 	for vrows.Next() {
 		var testID uuid.UUID
 		var v skilltest.Viewer
 		if err := vrows.Scan(&testID, &v.PlayerID, &v.GrantedAt); err != nil {
-			return nil, fmt.Errorf("scan skill test viewer: %w", err)
+			return fmt.Errorf("scan skill test viewer: %w", err)
 		}
 		v.GrantedAt = v.GrantedAt.UTC()
 		byID[testID].Viewers = append(byID[testID].Viewers, v)
 	}
 	if err := vrows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate skill test viewers: %w", err)
+		return fmt.Errorf("iterate skill test viewers: %w", err)
 	}
-	return out, nil
+	return nil
 }
