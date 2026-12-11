@@ -144,7 +144,10 @@ func (r *Room) configuringForFullStateLocked() *[]ConfiguringCardPayload {
 }
 
 // perceivedFeintsLocked são as ações do turno aberto cuja finta pid percebeu: as que ele lê
-// por um teste contra a finta que passou (Viewer.PerceivedFeints). O chamador segura r.mu.
+// por um teste contra a finta (Viewer.PerceivedFeints). Só a linha de leitor conta, não o
+// desfecho de agora: ela só nasce quando o teste passa e nunca sai, e uma edição do mestre que
+// faz o teste falhar depois não tira a finta de quem a viu (T10: quem viu, viu). O chamador
+// segura r.mu.
 func (r *Room) perceivedFeintsLocked(pid uuid.UUID) map[uuid.UUID]bool {
 	s := r.session
 	if s == nil {
@@ -160,9 +163,6 @@ func (r *Room) perceivedFeintsLocked(pid uuid.UUID) map[uuid.UUID]bool {
 		return nil
 	}
 	for _, ck := range ch.FeintChecks {
-		if !ck.Passed() {
-			continue
-		}
 		for _, v := range ck.Viewers {
 			if v.PlayerID == pid {
 				return map[uuid.UUID]bool{id: true}

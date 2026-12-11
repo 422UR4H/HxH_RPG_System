@@ -2317,6 +2317,12 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 		return actionwire.From(act, actionwire.Full)
 	}
 	out := actionwire.From(domainservice.ProjectAction(act, v, false), actionwire.Opened)
+	// O movimento que a corrente pulou na abertura não aconteceu: o jogador não o recebe (o dono
+	// também não). Vale o valor da abertura, não o de agora: a peça não anda depois (§17.3d). O
+	// mestre fica com move e o effect da corrente.
+	if r.session != nil && moveSkippedAtOpen(r.session.Chain(act.GetID())) {
+		out.Move = nil
+	}
 	if out.Move == nil || v.SeesAllOf(out.ActorID) {
 		return out
 	}

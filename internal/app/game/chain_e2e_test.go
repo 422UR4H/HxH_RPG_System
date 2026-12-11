@@ -685,3 +685,90 @@ func TestChainReadersSeeTheirTestsInHistoryWithAnAdvancingClock(t *testing.T) {
 		t.Fatalf("owner's history projection = %+v (ok %v), want both tests", proj, ok)
 	}
 }
+
+// TestOwnQueueKeepsTheDeclarationAsSent: antes de a corrente acontecer o dono só tem a
+// declaração como a mandou; uma mudança do mestre na fila não aparece no match_full_state dele.
+func TestOwnQueueKeepsTheDeclarationAsSent(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	sendWS(t, master, "edit_chain_test", map[string]any{
+		"testId": m.Chain.Tests[0].ID, "subject": map[string]any{"skill": "Vision"},
+	})
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	player.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("owner: no match_full_state on reconnect")
+	}
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OwnQueue == nil || len(*full.OwnQueue) != 1 || (*full.OwnQueue)[0].Chain == nil {
+		t.Fatalf("owner: ownQueue without the declared chain: %+v", full.OwnQueue)
+	}
+	raw, _ := json.Marshal((*full.OwnQueue)[0].Chain)
+	if !strings.Contains(string(raw), "Acrobatics") || strings.Contains(string(raw), "Vision") {
+		t.Fatalf("owner: declared chain = %s, want Acrobatics as he sent it (the master's Vision is not his)", raw)
+	}
+}
+
+// TestSkippedMoveLeavesThePlayersOpenedAction: o movimento que a corrente pulou na abertura não
+// vai ao jogador (turn_opened e openTurn do match_full_state); o mestre fica com move e effect.
+// Vale o valor da abertura: a marca do mestre que desfaz a queda depois não devolve o move (a
+// peça nunca andou, §17.3d).
+func TestSkippedMoveLeavesThePlayersOpenedAction(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.seedStatusBoard(t, statusNPCBehindWall)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{
+		"tests": chainTests("Acrobatics"),
+		"chain": []map[string]any{{"kind": "test", "test": 0}, {"kind": "move"}, {"kind": "attack"}},
+		"move":  map[string]any{"category": string(enum.Dash), "position": [3]int{15, 4, 0}},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	if got := unmarshalTurnOpened(t, mc); got.Action.Move == nil {
+		t.Fatal("master: turn_opened lost the move (he keeps it with the effect)")
+	}
+	if got := unmarshalTurnOpened(t, pc); got.Action.Move != nil {
+		t.Fatalf("owner: turn_opened carries the move the chain skipped: %+v", got.Action.Move)
+	}
+
+	// O mestre desliga a queda depois: o movimento continua fora para o jogador.
+	no := matchsession.BreaksNo
+	f.editChainTest(t, m.Chain.Tests[0].ID, matchsession.ChainTestEdit{Breaks: &no})
+	chatBarrier(t, master, mc, pc, bc)
+
+	player.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("owner: no match_full_state on reconnect")
+	}
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OpenTurn == nil || full.OpenTurn.Action.Move != nil {
+		t.Fatalf("owner: openTurn after reconnect = %+v, want no move (skipped at the opening)", full.OpenTurn)
+	}
+}

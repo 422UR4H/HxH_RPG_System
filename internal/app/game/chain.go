@@ -504,14 +504,15 @@ func (r *Room) masterChainDeliveryLocked(id uuid.UUID) *skillTestDelivery {
 	return &skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(ch))}
 }
 
-// declaredChainLocked é a corrente da ação como o dono a declarou; nil sem corrente. O chamador
-// segura r.mu.
+// declaredChainLocked é a corrente da ação como o dono a declarou, fixada na chegada
+// (Chain.Declared): o que o mestre mudou depois não aparece. nil sem corrente ou sem teste
+// declarado. O chamador segura r.mu.
 func (r *Room) declaredChainLocked(id uuid.UUID) *skilltestwire.Chain {
 	if r.session == nil {
 		return nil
 	}
 	ch := r.session.Chain(id)
-	if ch == nil || len(ch.Tests) == 0 {
+	if ch == nil || ch.Declared == nil || len(ch.Declared.Tests) == 0 {
 		return nil
 	}
 	c := skilltestwire.DeclaredChain(ch)
@@ -612,4 +613,10 @@ func (r *Room) ownDeclaredChainLocked(id uuid.UUID) *skilltestwire.Chain {
 		return nil
 	}
 	return r.declaredChainLocked(id)
+}
+
+// moveSkippedAtOpen diz se a corrente, quando aconteceu, pulou o movimento da ação: o valor da
+// abertura (skilltest.Chain.MoveSkippedAtHappen), nunca o de agora.
+func moveSkippedAtOpen(ch *skilltest.Chain) bool {
+	return ch != nil && ch.HappenedAt != nil && ch.MoveSkippedAtHappen
 }

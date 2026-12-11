@@ -177,6 +177,7 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 		}
 		c.Steps = append(c.Steps, step)
 	}
+	c.Declare()
 	return c
 }
 

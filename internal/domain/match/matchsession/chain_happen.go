@@ -61,6 +61,7 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 	c.FeintChecks = feints
 	c.HappenedAt = &now
 	h := s.walkChainOn(id, a)
+	c.MoveSkippedAtHappen = a.Chain.MoveSkipped
 	if len(c.Tests) > 0 {
 		h.Chains = append(h.Chains, id)
 	}

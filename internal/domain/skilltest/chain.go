@@ -39,6 +39,37 @@ type Chain struct {
 	// aberta entra na passagem de "não quebrada" para "quebrada", não a cada leitura: a que o
 	// mestre tirou não volta sozinha.
 	WasBroken bool
+	// Declared é a declaração como o jogador a mandou, fixada na chegada: o que o dono recebe
+	// antes de a corrente acontecer. As mudanças do mestre (acrescentar, mudar, tirar, reordenar)
+	// nunca chegam a ela. nil = o jogador não declarou testes (corrente só do mestre ou da finta).
+	Declared *Declaration
+	// MoveSkippedAtHappen é o "movimento pulado" no instante em que a corrente aconteceu: é ele
+	// que decide se a peça andou, e o que o jogador recebe da ação aberta. Uma marca ou ordem do
+	// mestre depois pode virar o MoveSkipped da ação, mas a peça nunca volta nem anda (§17.3d).
+	MoveSkippedAtHappen bool
+}
+
+// Declaration é a corrente como o dono a declarou: os passos e, de cada teste, só o id e o
+// assunto (spec §5.6).
+type Declaration struct {
+	Steps []Step
+	Tests []DeclaredTest
+}
+
+// DeclaredTest é um teste declarado: o id e o assunto, sem dado nem resultado.
+type DeclaredTest struct {
+	ID      uuid.UUID
+	Subject Subject
+}
+
+// Declare fixa a declaração com os passos e os testes de agora; chamado na chegada, antes de
+// qualquer mudança do mestre.
+func (c *Chain) Declare() {
+	d := &Declaration{Steps: slices.Clone(c.Steps)}
+	for _, t := range c.Tests {
+		d.Tests = append(d.Tests, DeclaredTest{ID: t.ID, Subject: t.Subject})
+	}
+	c.Declared = d
 }
 
 // Test acha um teste da corrente pelo id; nil se não existe.
@@ -59,6 +90,10 @@ func (c *Chain) Clone() Chain {
 	out.FeintChecks = cloneChecks(c.FeintChecks)
 	out.HappenedAt = clonePtr(c.HappenedAt)
 	out.GuardEffectID = clonePtr(c.GuardEffectID)
+	if c.Declared != nil {
+		d := Declaration{Steps: slices.Clone(c.Declared.Steps), Tests: slices.Clone(c.Declared.Tests)}
+		out.Declared = &d
+	}
 	return out
 }
 

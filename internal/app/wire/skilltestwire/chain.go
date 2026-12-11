@@ -108,12 +108,13 @@ func MasterChainOf(c *skilltest.Chain, eff ChainEffect) Chain {
 	return out
 }
 
-// DeclaredChain é a corrente como o dono a declarou, antes de acontecer: passos, ids e
-// assuntos — nenhum dado, total, margem nem "derruba" (spec §5.6).
+// DeclaredChain é a corrente como o dono a declarou (c.Declared, fixada na chegada), antes de
+// acontecer: passos, ids e assuntos — nenhum dado, total, margem nem "derruba" (spec §5.6), e
+// nada do que o mestre mudou depois. O chamador garante c.Declared != nil.
 func DeclaredChain(c *skilltest.Chain) Chain {
-	out := chainHeader(c)
+	out := chainHeaderWith(c, c.Declared.Steps)
 	out.Happened = false
-	for _, t := range c.Tests {
+	for _, t := range c.Declared.Tests {
 		out.Tests = append(out.Tests, DeclaredTest{ID: t.ID, Subject: SubjectOf(t.Subject)})
 	}
 	return out

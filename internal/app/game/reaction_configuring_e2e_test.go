@@ -7,6 +7,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -273,5 +274,43 @@ func TestConfiguringRefusedForNonTarget(t *testing.T) {
 	chatBarrier(t, master, mc, pc, bc)
 	if got := errorCodes(t, bc); len(got) != 1 || got[0] != "game_error" {
 		t.Fatalf("no open turn: errors = %v, want one game_error", got)
+	}
+}
+
+// TestPerceivedFeintSurvivesAMasterEditOnReconnect: quem viu, viu (T10). Depois de o alvo
+// perceber a finta, o mestre muda o teste e ele passa a falhar; a reconexão ainda leva a finta.
+func TestPerceivedFeintSurvivesAMasterEditOnReconnect(t *testing.T) {
+	f, master, player, blind, mc, pc, bc := feintTable(t, true)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	if len(feintPerceived(t, bc)) != 1 {
+		t.Fatalf("target owner: the feint was not perceived; errors: %v", errorCodes(t, bc))
+	}
+	var feintCheck uuid.UUID
+	for _, ch := range f.session.Chains() {
+		for _, ck := range ch.FeintChecks {
+			feintCheck = ck.ID
+		}
+	}
+	minus := -100
+	if _, _, err := f.session.EditChainTest(feintCheck, matchsession.ChainTestEdit{Modifier: &minus}); err != nil {
+		t.Fatalf("edit the feint check: %v", err)
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	blind.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("target owner: no match_full_state on reconnect")
+	}
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil {
+		t.Fatalf("target owner: the feint he saw is gone after a master edit and a reconnect: %+v", full.OpenTurn)
 	}
 }
