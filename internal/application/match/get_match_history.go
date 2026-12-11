@@ -383,7 +383,7 @@ func chainFor(chains map[uuid.UUID]skilltest.Chain, id, actorID uuid.UUID, v ser
 		return nil
 	}
 	if v.IsMaster {
-		return &HistoryChain{Chain: ch, Master: true, Steps: true}
+		return &HistoryChain{Chain: ch, Master: true}
 	}
 	proj, ok := skilltest.ProjectChainFor(&ch, skilltest.ChainReader{
 		Player: userUUID, Perceives: v.Perceives(actorID), History: true,

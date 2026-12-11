@@ -68,13 +68,15 @@ type DeclaredTest struct {
 	Subject Subject   `json:"subject"`
 }
 
-func chainHeader(c *skilltest.Chain) Chain {
+func chainHeader(c *skilltest.Chain) Chain { return chainHeaderWith(c, c.Steps) }
+
+func chainHeaderWith(c *skilltest.Chain, steps []skilltest.Step) Chain {
 	out := Chain{
 		Origin: string(c.Origin), ActorID: c.ActorID,
-		Steps: make([]ChainStep, 0, len(c.Steps)), Tests: []any{},
+		Steps: make([]ChainStep, 0, len(steps)), Tests: []any{},
 		Happened: c.HappenedAt != nil,
 	}
-	for _, st := range c.Steps {
+	for _, st := range steps {
 		s := ChainStep{Kind: string(st.Kind)}
 		if st.Kind == skilltest.StepTest {
 			id := st.TestID
@@ -117,9 +119,12 @@ func DeclaredChain(c *skilltest.Chain) Chain {
 	return out
 }
 
-// PlayerChainHeader é a corrente de um jogador ainda sem testes: o chamador junta cada teste
-// de que o leitor é leitor (PlayerCheckOf).
-func PlayerChainHeader(c *skilltest.Chain) Chain { return chainHeader(c) }
+// PlayerChainHeader é a corrente de um jogador ainda sem testes, com os passos que
+// skilltest.ProjectChainFor lhe deu (steps): o chamador junta cada teste de que o leitor é
+// leitor (PlayerCheckOf).
+func PlayerChainHeader(c *skilltest.Chain, steps []skilltest.Step) Chain {
+	return chainHeaderWith(c, steps)
+}
 
 // PlayerCheckOf é o teste da corrente que o leitor vê (v = skilltest.ViewFor). Bonus e Breaks
 // só vão quando o ViewFor deu ao leitor a margem deste teste (v.Margin); do contrário (modo

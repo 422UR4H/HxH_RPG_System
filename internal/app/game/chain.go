@@ -322,8 +322,8 @@ func (r *Room) sortedPlayersLocked() []uuid.UUID {
 }
 
 // grantChainViewersLocked fixa os leitores de cada teste da corrente pela regra da fase 1
-// (testViewersLocked), uma vez por teste: no instante em que a corrente acontece, ou em que o mestre
-// acrescenta o teste depois. Um teste já fixado (ViewersFixed) não muda mais. Os testes contra a
+// (testViewersLocked), uma vez por teste: quando a corrente acontece, ou quando o mestre
+// acrescenta o teste depois — com granted_at no instante do teste (chainTestGrantAt). Um teste já fixado (ViewersFixed) não muda mais. Os testes contra a
 // finta são da Tarefa 9. O chamador segura r.mu (escrita).
 func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 	if ch == nil || r.session == nil {
@@ -337,12 +337,27 @@ func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 			continue
 		}
 		t.ViewersFixed = true
-		for _, v := range r.testViewersLocked(t.CharacterID, t.Display, t.Public, players, now) {
+		for _, v := range r.testViewersLocked(t.CharacterID, t.Display, t.Public, players, chainTestGrantAt(ch, t, now)) {
 			if !slices.ContainsFunc(t.Viewers, func(o skilltest.Viewer) bool { return o.PlayerID == v.PlayerID }) {
 				t.Viewers = append(t.Viewers, v)
 			}
 		}
 	}
+}
+
+// chainTestGrantAt é o granted_at dos leitores de um teste da corrente: o instante do próprio
+// teste (ResolvedAt, carimbado pela sessão ao andar a corrente; sem ele, o da corrente), nunca
+// depois de agora. A sala lê o relógio depois da sessão: dar "agora" deixaria toda linha depois
+// do teste, e o histórico (SeesInHistory: granted_at <= resolvedAt) não a contaria.
+func chainTestGrantAt(ch *skilltest.Chain, t *skilltest.Check, now time.Time) time.Time {
+	at := t.ResolvedAt
+	if at == nil {
+		at = ch.HappenedAt
+	}
+	if at != nil && at.Before(now) {
+		return *at
+	}
+	return now
 }
 
 // ─── projeção ──────────────────────────────────────────────────────────────
@@ -424,10 +439,7 @@ func (r *Room) playerChainFormLocked(
 	if !ok {
 		return ActionChainUpdatedPayload{}, false
 	}
-	out := skilltestwire.PlayerChainHeader(ch)
-	if !proj.Steps {
-		out.Steps = []skilltestwire.ChainStep{}
-	}
+	out := skilltestwire.PlayerChainHeader(ch, proj.Steps)
 	for _, ct := range proj.Tests {
 		var kinds []string
 		if ct.View.AutoFailed {

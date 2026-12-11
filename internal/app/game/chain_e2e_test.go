@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -284,8 +286,12 @@ func TestChainHappensOnOpenPlayersSeeIt(t *testing.T) {
 	if len(by.Chain.Tests) != 1 || by.Chain.Tests[0].Subject.Skill != "Acrobatics" {
 		t.Fatalf("bystander: tests = %+v, want only the public Acrobatics (Vision is the owner's)", by.Chain.Tests)
 	}
-	if len(by.Chain.Steps) != 3 {
-		t.Fatalf("bystander: steps = %+v, want all three steps", by.Chain.Steps)
+	// Os passos só levam os testes que o leitor lê (spec §4.3): a Visão é só do dono.
+	if len(by.Chain.Steps) != 2 || by.Chain.Steps[0].Kind != "test" || *by.Chain.Steps[0].TestID != by.Chain.Tests[0].ID || by.Chain.Steps[1].Kind != "attack" {
+		t.Fatalf("bystander: steps = %+v, want [test(Acrobatics), attack]", by.Chain.Steps)
+	}
+	if len(own.Chain.Steps) != 3 {
+		t.Fatalf("owner: steps = %+v, want all three steps (he reads both tests)", own.Chain.Steps)
 	}
 	if m := lastChainUpdate(t, "master", mc); !m.Chain.Happened || m.TurnID == nil {
 		t.Fatalf("master: chain after open = %+v, want happened in the open turn", m)
@@ -313,8 +319,9 @@ func TestSecretChainTestReachesNoPlayer(t *testing.T) {
 		if len(got.Chain.Tests) != 0 {
 			t.Errorf("%s: got the secret test: %+v", who, got.Chain.Tests)
 		}
-		if len(got.Chain.Steps) != 2 {
-			t.Errorf("%s: steps = %+v, want the two steps of the action", who, got.Chain.Steps)
+		// Secreto: nem o passo do teste chega (o jogador nem sabe que houve teste, spec §4.3).
+		if len(got.Chain.Steps) != 1 || got.Chain.Steps[0].Kind != "attack" {
+			t.Errorf("%s: steps = %+v, want only the attack step", who, got.Chain.Steps)
 		}
 	}
 	if got := lastChainUpdate(t, "master", mc); len(got.Chain.Tests) != 1 {
@@ -610,5 +617,71 @@ func TestStatusApplyOnHappenedChainAnnouncesGuard(t *testing.T) {
 	}
 	if got := lastChainUpdate(t, "owner", pc); !isTrue(got.Chain.Tests[0].Breaks) {
 		t.Fatalf("owner: the chain does not say it broke after the penalty: %+v", got.Chain.Tests[0])
+	}
+}
+
+// advancingClock é um relógio que anda 1 ms a cada leitura: o relógio fixo dos outros testes
+// escondia que a sessão carimba o teste e a sala dá os leitores em leituras diferentes.
+func advancingClock() func() time.Time {
+	var mu sync.Mutex
+	at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(time.Millisecond)
+		return at
+	}
+}
+
+func TestChainReadersSeeTheirTestsInHistoryWithAnAdvancingClock(t *testing.T) {
+	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
+		d.Now = advancingClock()
+	}))
+	f.setRollSource(faceSource(3))
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	chatBarrier(t, master, mc, pc, bc)
+	// Acrobacia derruba: Visão fica pulada e precisa do instante dela também.
+	f.setMargin(t, m, -10)
+	openNext(t, master, mc)
+	sendWS(t, master, "close_turn", map[string]any{"confirm": true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatalf("master: the turn never closed; errors: %v", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	closes := f.roundRepo.closeData()
+	if len(closes) != 1 || len(closes[0].Chains) != 1 {
+		t.Fatalf("persisted closes = %+v, want one chain", closes)
+	}
+	ch := closes[0].Chains[0]
+	acro, vision := ch.Tests[0], ch.Tests[1]
+	if vision.State != skilltest.StateSkipped {
+		t.Fatalf("Vision state = %s, want skipped", vision.State)
+	}
+	for _, ck := range ch.Tests {
+		if ck.ResolvedAt == nil {
+			t.Fatalf("test %s has no ResolvedAt (history would fall back to now)", ck.Subject.Skill)
+		}
+	}
+	if !skilltest.SeesInHistory(acro, f.playerUUID) || !skilltest.SeesInHistory(acro, f.bystanderUUID) {
+		t.Errorf("Acrobatics: owner/bystander do not see it in history; viewers %+v resolvedAt %v", acro.Viewers, acro.ResolvedAt)
+	}
+	if !skilltest.SeesInHistory(vision, f.playerUUID) {
+		t.Errorf("Vision (skipped): owner does not see it in history; viewers %+v resolvedAt %v", vision.Viewers, vision.ResolvedAt)
+	}
+	proj, ok := skilltest.ProjectChainFor(&ch, skilltest.ChainReader{
+		Player: f.playerUUID, Perceives: true, History: true,
+		Owns: func(c uuid.UUID) bool { return c == f.attackerID },
+	})
+	if !ok || len(proj.Tests) != 2 {
+		t.Fatalf("owner's history projection = %+v (ok %v), want both tests", proj, ok)
 	}
 }

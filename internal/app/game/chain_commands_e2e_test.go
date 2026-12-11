@@ -387,8 +387,9 @@ func TestRemoveChainTestUpdatesPlayersWhoReadIt(t *testing.T) {
 	if len(by.Chain.Tests) != 0 {
 		t.Fatalf("bystander: tests = %+v, want [] (the Acrobatics he read is gone, Vision was never his)", by.Chain.Tests)
 	}
-	if len(by.Chain.Steps) != 2 {
-		t.Fatalf("bystander: steps = %+v, want the two remaining steps (he still perceives the actor)", by.Chain.Steps)
+	// Ele ainda percebe o ator: fica o passo do ataque; o da Visão nunca foi dele (spec §4.3).
+	if len(by.Chain.Steps) != 1 || by.Chain.Steps[0].Kind != "attack" {
+		t.Fatalf("bystander: steps = %+v, want only the attack step (he still perceives the actor)", by.Chain.Steps)
 	}
 }
 

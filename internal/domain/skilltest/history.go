@@ -40,14 +40,18 @@ type ChainTest struct {
 // ChainProjection é o que um jogador recebe de uma corrente já acontecida.
 type ChainProjection struct {
 	Tests []ChainTest
-	// Steps: os passos vão ao leitor (percebe o ator ou lê algum teste).
-	Steps bool
+	// Steps são os passos que vão ao leitor (percebe o ator ou lê algum teste), só com os
+	// passos de teste dos testes que ele lê: um teste que ele não lê (secreto, de outro, fora da
+	// visão) não deixa nem o passo — o jogador nem sabe que houve teste (spec §4.3). Lista vazia =
+	// nenhum passo.
+	Steps []Step
 }
 
-// ProjectChainFor é a regra única da projeção da corrente para um jogador, da sala (WS) e do
-// histórico: ele recebe os testes de que é leitor, cortados por ViewFor e pelo Display do
-// teste (secreto = nenhum jogador; pulado = só o esqueleto), e os passos se percebe o ator.
-// false = nada a mandar. O chamador já checou que a corrente aconteceu.
+// ProjectChainFor é a regra única da projeção da corrente para um jogador, da sala (WS, também
+// no match_full_state) e do histórico: ele recebe os testes de que é leitor, cortados por ViewFor
+// e pelo Display do teste (secreto = nenhum jogador; pulado = só o esqueleto), e os passos se
+// percebe o ator — só os de teste que ele lê. false = nada a mandar. O chamador já checou que a
+// corrente aconteceu.
 func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 	var out ChainProjection
 	for _, t := range ch.Tests {
@@ -66,13 +70,22 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 		}
 		out.Tests = append(out.Tests, ChainTest{Check: t, View: v})
 	}
-	out.Steps = true
+	withSteps := true
 	if len(out.Tests) == 0 && !(r.Perceives && len(ch.Tests) > 0) {
 		if !r.WasReader {
 			return ChainProjection{}, false
 		}
 		if r.Gone || !r.Perceives {
-			out.Steps = false
+			withSteps = false
+		}
+	}
+	out.Steps = []Step{}
+	if withSteps {
+		for _, st := range ch.Steps {
+			if st.Kind == StepTest && !slices.ContainsFunc(out.Tests, func(ct ChainTest) bool { return ct.Check.ID == st.TestID }) {
+				continue
+			}
+			out.Steps = append(out.Steps, st)
 		}
 	}
 	return out, true

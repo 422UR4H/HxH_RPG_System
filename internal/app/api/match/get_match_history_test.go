@@ -758,7 +758,7 @@ func TestGetMatchHistoryCarriesTheChain(t *testing.T) {
 			Turns: []match.HistoryTurn{{
 				UUID: uuid.New(), CreatedAt: now, FinishedAt: now,
 				Action: *act, Reactions: []action.Action{*re},
-				ActionChain: &match.HistoryChain{Chain: chain, Master: true, Steps: true},
+				ActionChain: &match.HistoryChain{Chain: chain, Master: true},
 			}},
 		}},
 	}}

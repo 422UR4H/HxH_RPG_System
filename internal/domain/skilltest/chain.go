@@ -101,6 +101,13 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 			if t == nil {
 				continue
 			}
+			// O instante do teste é fixado uma vez, quando a corrente já aconteceu — pulado ou
+			// rolado: o histórico conta os leitores desde ele (SeesInHistory), e sem ele cairia
+			// para "agora".
+			if t.ResolvedAt == nil && c.HappenedAt != nil {
+				n := now
+				t.ResolvedAt = &n
+			}
 			if broken {
 				t.State = StateSkipped
 				t.Outcome = nil
@@ -111,10 +118,6 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 			t.Bonus = carry
 			t.Outcome = &out
 			t.State = StateRolled
-			if t.ResolvedAt == nil && c.HappenedAt != nil {
-				n := now
-				t.ResolvedAt = &n
-			}
 			if t.NoDifficulty {
 				carry = 0
 				t.Breaks = false

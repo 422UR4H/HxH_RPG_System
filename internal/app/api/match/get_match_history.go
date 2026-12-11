@@ -228,10 +228,7 @@ func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
 		out.Effect = nil
 		return &out
 	}
-	out := skilltestwire.PlayerChainHeader(&h.Chain)
-	if !h.Steps {
-		out.Steps = []skilltestwire.ChainStep{}
-	}
+	out := skilltestwire.PlayerChainHeader(&h.Chain, h.Steps)
 	for _, ct := range h.Tests {
 		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil))
 	}

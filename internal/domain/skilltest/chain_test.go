@@ -209,3 +209,15 @@ func TestChainCloneIsDeep(t *testing.T) {
 		t.Errorf("clone shares state with the original")
 	}
 }
+
+func TestWalkStampsResolvedAtOnSkippedTests(t *testing.T) {
+	now := time.Now()
+	f := newChain(skilltest.OriginAction)
+	f.test(15, 5)
+	t2 := f.test(10, 20)
+	f.chain.HappenedAt = &now
+	f.walk(now)
+	if t2.State != skilltest.StateSkipped || t2.ResolvedAt == nil || !t2.ResolvedAt.Equal(now) {
+		t.Errorf("skipped test: state %s resolvedAt %v, want skipped at %v", t2.State, t2.ResolvedAt, now)
+	}
+}

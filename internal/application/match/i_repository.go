@@ -251,19 +251,20 @@ type HistoryEvent struct {
 	SkillTestBatch *HistorySkillTestBatch
 }
 
+// HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
+// jogador, os testes e os passos que skilltest.ProjectChainFor deixou passar (Steps, só do
+// jogador; o mestre lê os de Chain).
+type HistoryChain struct {
+	Chain  skilltest.Chain
+	Master bool
+	Steps  []skilltest.Step
+	Tests  []skilltest.ChainTest
+}
+
 // HistorySkillTestBatch é um lote de testes de perícia já decidido para este leitor: o mestre
 // recebe o lote inteiro (Master = true, Batch com todos os testes); o jogador, só o cabeçalho do
 // lote (Batch sem Checks) e os testes de que é leitor, cada um cortado pelo modo de mostrar
 // (skilltest.ViewFor). Um lote sem teste visível não chega ao jogador.
-// HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
-// jogador, os testes que skilltest.ProjectChainFor deixou passar (e os passos, se Steps).
-type HistoryChain struct {
-	Chain  skilltest.Chain
-	Master bool
-	Steps  bool
-	Tests  []skilltest.ChainTest
-}
-
 type HistorySkillTestBatch struct {
 	Batch  skilltest.Batch
 	Master bool

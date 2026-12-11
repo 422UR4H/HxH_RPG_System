@@ -121,18 +121,19 @@ func TestHistoryChainProjectedPerViewer(t *testing.T) {
 			tu.ActionChain.Tests[0].Check.ID != read.ID {
 			t.Fatalf("ActionChain = %+v", tu.ActionChain)
 		}
-		if !tu.ActionChain.Steps {
-			t.Fatal("a reader perceives the actor: steps expected")
+		// Só o passo do teste que ele lê: o do teste que não lê some (spec §4.3).
+		if st := tu.ActionChain.Steps; len(st) != 1 || st[0].TestID != read.ID {
+			t.Fatalf("steps = %+v, want only the step of the test he reads", st)
 		}
-		// perceives the reactor: the steps come, the test he does not read does not
-		if rc, ok := tu.ReactionChains[f.reactionID]; !ok || len(rc.Tests) != 0 {
-			t.Fatalf("reaction chain = %+v, want steps only", rc)
+		// perceives the reactor: the chain comes, without the step of the test he does not read
+		if rc, ok := tu.ReactionChains[f.reactionID]; !ok || len(rc.Tests) != 0 || len(rc.Steps) != 0 {
+			t.Fatalf("reaction chain = %+v, want no test and no test step", rc)
 		}
 	})
 	t.Run("a player who reads nothing and perceives the actor still gets the steps", func(t *testing.T) {
 		tu := f.get(t, f.outsider)
-		if tu.ActionChain == nil || len(tu.ActionChain.Tests) != 0 || !tu.ActionChain.Steps {
-			t.Fatalf("ActionChain = %+v", tu.ActionChain)
+		if tu.ActionChain == nil || len(tu.ActionChain.Tests) != 0 || tu.ActionChain.Steps == nil || len(tu.ActionChain.Steps) != 0 {
+			t.Fatalf("ActionChain = %+v, want an empty step list (no test he reads)", tu.ActionChain)
 		}
 	})
 }
