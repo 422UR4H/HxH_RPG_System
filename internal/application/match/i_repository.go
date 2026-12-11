@@ -255,6 +255,15 @@ type HistoryEvent struct {
 // recebe o lote inteiro (Master = true, Batch com todos os testes); o jogador, só o cabeçalho do
 // lote (Batch sem Checks) e os testes de que é leitor, cada um cortado pelo modo de mostrar
 // (skilltest.ViewFor). Um lote sem teste visível não chega ao jogador.
+// HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
+// jogador, os testes que skilltest.ProjectChainFor deixou passar (e os passos, se Steps).
+type HistoryChain struct {
+	Chain  skilltest.Chain
+	Master bool
+	Steps  bool
+	Tests  []skilltest.ChainTest
+}
+
 type HistorySkillTestBatch struct {
 	Batch  skilltest.Batch
 	Master bool
@@ -373,6 +382,10 @@ type HistoryTurn struct {
 	// ConcealedBy são os efeitos Escondido que ainda escondem algo deste turno de alguém — só
 	// para o mestre (o front oferece "revelar"); nil para os demais.
 	ConcealedBy []uuid.UUID
+	// ActionChain e ReactionChains são as correntes de testes da ação e de cada reação (pelo id),
+	// já projetadas para este leitor; nil/ausente = nada a mostrar (sem corrente, ou ele não a lê).
+	ActionChain    *HistoryChain
+	ReactionChains map[uuid.UUID]HistoryChain
 
 	// The three fields below are what this reader may see of WHERE pieces went — set by the
 	// use case from the views above, applied by the REST mapping after actionwire.From, exactly

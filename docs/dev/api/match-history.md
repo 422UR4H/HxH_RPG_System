@@ -653,6 +653,15 @@ Dentro de `rounds[].events` o item é `{ uuid, kind: "statusEffect", createdAt, 
 - **Lacuna conhecida:** um evento fora de turno num round que nunca virou linha (reinício antes
   de a linha do round ser garantida) não tem onde ficar na árvore e sai do histórico, com log.
 
+### Corrente de testes — `turns[].action.chain` e `turns[].reactions[].chain` (fase 2)
+
+Chave **opcional** (ausente quando a ação/reação não tem corrente gravada ou o leitor não a lê). Forma
+do `action_chain_updated` (`origin`, `actorId`, `steps`, `tests`, `feintChecks` só do mestre,
+`happened: true`). O mestre recebe todos os testes (sem `effect`, que não é gravado); o jogador, só os
+testes em que é leitor **desde antes de o teste acontecer** (`granted_at <= resolvedAt`,
+`skilltest.SeesInHistory`), cortados por `ViewFor`; teste secreto nunca vai a jogador. Contrato completo
+na Tarefa 12.
+
 ### Testes de perícia no histórico — `kind: "skillTestBatch"` e `turns[].skillTestBatches`
 
 Cada lote de testes de perícia que o mestre pediu ([`match-skill-tests.md`](match-skill-tests.md);

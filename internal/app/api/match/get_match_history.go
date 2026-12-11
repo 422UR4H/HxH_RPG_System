@@ -180,7 +180,7 @@ type HistoryTurnResponse struct {
 	FinishedAt string    `json:"finishedAt"`
 	// StoryAt é o horário da história quando o turno abriu (ingênuo); omitido quando nulo.
 	StoryAt    *string                   `json:"storyAt,omitempty"`
-	Action     actionwire.Action         `json:"action"`
+	Action     HistoryActionResponse     `json:"action"`
 	Reactions  []HistoryReactionResponse `json:"reactions"`
 	Resolution *TurnResolutionResponse   `json:"resolution,omitempty"`
 	// MasterActions are the master actions applied while this turn was open, as this reader
@@ -204,6 +204,38 @@ type HistoryTurnResponse struct {
 type HistoryReactionResponse struct {
 	actionwire.Action
 	OpenedAt string `json:"openedAt,omitempty"`
+	// Chain é a corrente de testes da reação como este leitor a recebe (a forma do
+	// action_chain_updated); ausente sem corrente ou sem leitura.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
+}
+
+// HistoryActionResponse é a ação do turno: a forma do actionwire mais a corrente de testes
+// como este leitor a recebe (a forma do action_chain_updated), ausente sem corrente ou sem leitura.
+type HistoryActionResponse struct {
+	actionwire.Action
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
+}
+
+// toHistoryChain dá à corrente a forma do WS: o mestre, inteira (sem o efeito, que não é
+// gravado); o jogador, os testes que o caso de uso deixou passar. O autoFailedBy do jogador
+// sai vazio pelo mesmo motivo do lote (falha fechada).
+func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
+	if h == nil {
+		return nil
+	}
+	if h.Master {
+		out := skilltestwire.MasterChainOf(&h.Chain, skilltestwire.ChainEffect{})
+		out.Effect = nil
+		return &out
+	}
+	out := skilltestwire.PlayerChainHeader(&h.Chain)
+	if !h.Steps {
+		out.Steps = []skilltestwire.ChainStep{}
+	}
+	for _, ct := range h.Tests {
+		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil))
+	}
+	return &out
 }
 
 // TurnResolutionResponse is one recipient's view of a turn's settled resolution — the same
@@ -544,6 +576,9 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 			wr.Move.Position = nil
 		}
 		hr := HistoryReactionResponse{Action: wr}
+		if hc, ok := t.ReactionChains[r.GetID()]; ok {
+			hr.Chain = toHistoryChain(&hc)
+		}
 		if at, ok := t.ReactionOpenedAt[r.GetID()]; ok {
 			hr.OpenedAt = at.Format(time.RFC3339Nano)
 		}
@@ -586,7 +621,7 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 		CreatedAt:        t.CreatedAt.Format(time.RFC3339Nano),
 		FinishedAt:       t.FinishedAt.Format(time.RFC3339Nano),
 		StoryAt:          formatStoryPtr(t.StoryAt),
-		Action:           act,
+		Action:           HistoryActionResponse{Action: act, Chain: toHistoryChain(t.ActionChain)},
 		Reactions:        reactions,
 		Resolution:       res,
 		MasterActions:    masterActions,

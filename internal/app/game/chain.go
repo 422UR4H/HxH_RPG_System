@@ -415,31 +415,25 @@ func (r *Room) playerChainFormLocked(
 		return ActionChainUpdatedPayload{}, false
 	}
 	owners := r.session.GetCharToPlayer()
-	out := skilltestwire.PlayerChainHeader(ch)
-	perceives := r.viewerFor(pid, false).Perceives(ch.ActorID)
-	reads := false
-	for _, t := range ch.Tests {
-		if !slices.ContainsFunc(t.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == pid }) {
-			continue
-		}
-		v, ok := skilltest.ViewFor(t, t.Display, owners[t.CharacterID.String()] == pid)
-		if !ok {
-			continue
-		}
-		reads = true
-		var kinds []string
-		if v.AutoFailed {
-			kinds = r.visibleKindsLocked(t.CharacterID, pid, v.AutoFailKinds)
-		}
-		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(t, v, kinds))
+	proj, ok := skilltest.ProjectChainFor(ch, skilltest.ChainReader{
+		Player:    pid,
+		Perceives: r.viewerFor(pid, false).Perceives(ch.ActorID),
+		Owns:      func(c uuid.UUID) bool { return owners[c.String()] == pid },
+		WasReader: wasReader, Gone: gone,
+	})
+	if !ok {
+		return ActionChainUpdatedPayload{}, false
 	}
-	if !reads && !(perceives && len(ch.Tests) > 0) {
-		if !wasReader {
-			return ActionChainUpdatedPayload{}, false
+	out := skilltestwire.PlayerChainHeader(ch)
+	if !proj.Steps {
+		out.Steps = []skilltestwire.ChainStep{}
+	}
+	for _, ct := range proj.Tests {
+		var kinds []string
+		if ct.View.AutoFailed {
+			kinds = r.visibleKindsLocked(ct.Check.CharacterID, pid, ct.View.AutoFailKinds)
 		}
-		if gone || !perceives {
-			out.Steps = []skilltestwire.ChainStep{}
-		}
+		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, kinds))
 	}
 	return ActionChainUpdatedPayload{ActionID: ch.ActionID, TurnID: r.chainTurnIDLocked(ch.ActionID), Chain: out}, true
 }

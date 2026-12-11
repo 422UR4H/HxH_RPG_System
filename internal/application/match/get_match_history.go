@@ -87,6 +87,12 @@ type ISkillTestLister interface {
 	ListForMatch(ctx context.Context, matchUUID uuid.UUID) ([]skilltest.Batch, error)
 }
 
+// IChainLister lê as correntes de testes gravadas da partida, por id da ação ou reação. A
+// implementação real é pgskilltest.Repository.
+type IChainLister interface {
+	ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID) (map[uuid.UUID]skilltest.Chain, error)
+}
+
 // GetMatchHistoryUC is the read side of the Action History — a game surface with per-field
 // visibility, not a log. Authorization mirrors GetMatchParticipantsUC exactly (public match, or
 // master, or a campaign participant); the only thing this use case adds on top is running the
@@ -112,6 +118,8 @@ type GetMatchHistoryUC struct {
 	revealReader IStatusEffectRevealReader
 	// skillTests pode ser nil: nenhum lote de testes entra.
 	skillTests ISkillTestLister
+	// chains pode ser nil: nenhuma corrente entra.
+	chains IChainLister
 }
 
 func NewGetMatchHistoryUC(
@@ -147,6 +155,12 @@ func (uc *GetMatchHistoryUC) WithStatusEffectReveals(r IStatusEffectRevealReader
 // WithSkillTests liga a leitura dos lotes de testes de perícia; nil = nenhum.
 func (uc *GetMatchHistoryUC) WithSkillTests(l ISkillTestLister) *GetMatchHistoryUC {
 	uc.skillTests = l
+	return uc
+}
+
+// WithChains liga a leitura das correntes de testes da ação e da reação; nil = nenhuma.
+func (uc *GetMatchHistoryUC) WithChains(l IChainLister) *GetMatchHistoryUC {
+	uc.chains = l
 	return uc
 }
 
@@ -213,6 +227,13 @@ func (uc *GetMatchHistoryUC) Get(
 	// Turns are built by append: a turn whose actor was Hidden from this reader (and not yet
 	// revealed) is not in their history at all (Task 15, R4).
 	cut := newConcealment()
+	if uc.chains != nil {
+		chains, err := uc.chains.ListChainsForMatch(ctx, matchUUID)
+		if err != nil {
+			return nil, err
+		}
+		cut.chains = chains
+	}
 	projected := make([]HistoryScene, len(scenes))
 	for i, sc := range scenes {
 		projected[i] = sc
@@ -243,6 +264,8 @@ func (uc *GetMatchHistoryUC) Get(
 type concealment struct {
 	stored map[uuid.UUID]uuid.UUID // action/reação → turno
 	hidden map[uuid.UUID]bool
+	// chains são as correntes gravadas da partida, por id da ação/reação (só leitura).
+	chains map[uuid.UUID]skilltest.Chain
 }
 
 func newConcealment() concealment {
@@ -334,10 +357,42 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	if viewer.IsMaster {
 		pt.ConcealedBy = concealedEffects(tu, reveals)
 	}
+	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
+	pt.ReactionChains = nil
+	for _, re := range reactions {
+		if hc := chainFor(cut.chains, re.GetID(), re.GetActorID(), tv, userUUID); hc != nil {
+			if pt.ReactionChains == nil {
+				pt.ReactionChains = map[uuid.UUID]HistoryChain{}
+			}
+			pt.ReactionChains[re.GetID()] = *hc
+		}
+	}
 	pt.MasterActions = make([]masteraction.Record, 0)
 	pt.StatusEffects = make([]HistoryStatusEffect, 0)
 	pt.SkillTestBatches = make([]HistorySkillTestBatch, 0)
 	return pt, true
+}
+
+// chainFor é a corrente da ação/reação id como este leitor a recebe, ou nil. Toda corrente
+// gravada é de um turno fechado, então já aconteceu. O mestre a recebe inteira; o jogador, o que
+// skilltest.ProjectChainFor deixa (a mesma regra da sala), contando os leitores desde o
+// granted_at (skilltest.SeesInHistory).
+func chainFor(chains map[uuid.UUID]skilltest.Chain, id, actorID uuid.UUID, v service.Viewer, userUUID uuid.UUID) *HistoryChain {
+	ch, ok := chains[id]
+	if !ok {
+		return nil
+	}
+	if v.IsMaster {
+		return &HistoryChain{Chain: ch, Master: true, Steps: true}
+	}
+	proj, ok := skilltest.ProjectChainFor(&ch, skilltest.ChainReader{
+		Player: userUUID, Perceives: v.Perceives(actorID), History: true,
+		Owns: func(c uuid.UUID) bool { return v.Owns[c] },
+	})
+	if !ok {
+		return nil
+	}
+	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests}
 }
 
 // concealedEffects são os Escondidos que ainda escondem algo do turno de alguém (não revelados
@@ -689,14 +744,7 @@ func skillTestBatchFor(b skilltest.Batch, viewer service.Viewer, userUUID uuid.U
 	header.Checks = nil
 	out := HistorySkillTestBatch{Batch: header, Views: []skilltest.CheckView{}}
 	for _, c := range b.Checks {
-		reads := false
-		for _, v := range c.Viewers {
-			if v.PlayerID == userUUID {
-				reads = true
-				break
-			}
-		}
-		if !reads {
+		if !skilltest.SeesInHistory(c, userUUID) {
 			continue
 		}
 		if v, ok := skilltest.ViewFor(c, b.Display, viewer.Owns[c.CharacterID]); ok {
