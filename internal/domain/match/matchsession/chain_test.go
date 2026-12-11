@@ -2,6 +2,7 @@ package matchsession_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -399,5 +400,74 @@ func TestForgetClosedChains(t *testing.T) {
 	f.s.ForgetClosedChains(tn.GetID())
 	if f.s.Chain(a.GetID()) != nil || len(f.s.Chains()) != 0 {
 		t.Fatal("ForgetClosedChains left the chain")
+	}
+}
+
+func TestPeekTurnResolutionLeavesChainsUntouched(t *testing.T) {
+	f := newChainFixture(t)
+	a := attackOn(f.chars[0], f.chars[1])
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}); err != nil {
+		t.Fatal(err)
+	}
+	tn := mustOpen(t, f.s)
+	f.s.ResolveTurn(tn)
+	c := f.s.Chain(a.GetID())
+	// Um viés que pede dados novos e uma CD mudariam o que um walk escreveria.
+	c.Tests[0].Condition.Bias = 3
+	c.Tests[0].NoDifficulty = false
+	before := c.Clone()
+	effect := tn.ActionRef().Chain
+	rolls := f.src.rolls
+
+	f.s.PeekTurnResolution(tn)
+
+	if f.src.rolls != rolls {
+		t.Fatalf("Peek drew %d dice", f.src.rolls-rolls)
+	}
+	if !reflect.DeepEqual(before, c.Clone()) || tn.ActionRef().Chain != effect {
+		t.Fatal("Peek changed the chain or its effect on the action")
+	}
+}
+
+func TestStatusRestoredActionKeepsItsChain(t *testing.T) {
+	f := newChainFixture(t)
+	first := bareAction(f.chars[1])
+	if err := f.s.EnqueueActionWithChain(f.players[1], first, &matchsession.ChainSpec{Tests: f.subjects(enum.Stealth)}); err != nil {
+		t.Fatal(err)
+	}
+	a := bareAction(f.chars[0])
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics, enum.Stealth)}); err != nil {
+		t.Fatal(err)
+	}
+	chain := f.s.Chain(a.GetID())
+	dice := [][]int{chain.Tests[0].Attempts.Primary, chain.Tests[1].Attempts.Primary}
+	ids := []uuid.UUID{chain.Tests[0].ID, chain.Tests[1].ID}
+	barsBefore := a.Bars()
+
+	f.s.ReplaceStatusEffects(f.chars[0], []statuseffect.Effect{kindOnly(f.chars[0], statuseffect.KindStunned)})
+	drops := f.s.DropRefusedByStatus(f.chars[0])
+	if f.s.Chain(a.GetID()) != nil || len(f.s.Chains()) != 1 {
+		t.Fatal("the chain should leave with the dropped action")
+	}
+
+	f.s.ReplaceStatusEffects(f.chars[0], nil)
+	rolls := f.src.rolls
+	restored, refused := f.s.RestoreCancelledByStatus(drops)
+	if len(restored) != 1 || len(refused) != 0 {
+		t.Fatalf("restored %d, refused %v", len(restored), refused)
+	}
+	got := f.s.Chain(a.GetID())
+	if got == nil || len(got.Tests) != 2 || got.Tests[0].ID != ids[0] || got.Tests[1].ID != ids[1] ||
+		!reflect.DeepEqual(got.Tests[0].Attempts.Primary, dice[0]) || !reflect.DeepEqual(got.Tests[1].Attempts.Primary, dice[1]) {
+		t.Fatalf("restored chain = %+v", got)
+	}
+	if f.src.rolls != rolls {
+		t.Fatalf("restoring rolled %d dice", f.src.rolls-rolls)
+	}
+	if restored[0].Chain.Tests != 2 || !reflect.DeepEqual(restored[0].Bars(), barsBefore) {
+		t.Fatalf("effect %+v bars %v, want tests 2 and bars %v", restored[0].Chain, restored[0].Bars(), barsBefore)
+	}
+	if order := f.s.Chains(); len(order) != 2 || order[1].ActionID != a.GetID() {
+		t.Fatalf("arrival order lost: %d chains", len(order))
 	}
 }

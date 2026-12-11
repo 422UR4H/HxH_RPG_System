@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -118,11 +117,11 @@ type MatchSession struct {
 	// skillTestOrder é a ordem de criação dos lotes em skillTests (o mapa não a guarda).
 	skillTestOrder []uuid.UUID
 	// chains são as correntes de testes das ações e reações vivas, por id da ação (chain.go);
-	// chainOrder guarda a ordem de chegada. chainMu protege o Walk, que roda também sob a
-	// trava de leitura da sala (resolveOnce) e escreve nos testes.
+	// chainOrder guarda a ordem de chegada. O Walk escreve nos testes e na ação: só roda sob a
+	// trava de escrita (ResolveTurn e os comandos que mudam o que a corrente lê), nunca na
+	// leitura (PeekTurnResolution).
 	chains     map[uuid.UUID]*skilltest.Chain
 	chainOrder []uuid.UUID
-	chainMu    sync.Mutex
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -1471,8 +1470,8 @@ func newDefaultReaction(actorID, reactToID uuid.UUID) *action.Action {
 // A corrente de testes da ação segue o mesmo caminho: sai da sessão junto (dropChain). Todo
 // caminho que tira ação da fila ou reação do turno sem fechamento passa por aqui — cancelar,
 // consumir, status/morte (dropFromQueue→discardEdits), reação trocada, sentada tirada e
-// desentada (ReplaceSeated, Unseat, DropUnopened). A restauração de status devolve a ação SEM
-// corrente: ela já foi esquecida.
+// desentada (ReplaceSeated, Unseat, DropUnopened). A saída por status guarda a corrente no retrato
+// (StatusDrop, ReactionDrop) e o desfazer a devolve com os mesmos dados.
 func (s *MatchSession) dropEdits(id uuid.UUID) {
 	delete(s.overrides, id)
 	delete(s.removedSkillDice, id)
@@ -1525,6 +1524,8 @@ func (s *MatchSession) ResolveTurn(t *turn.Turn) *service.TurnResolution {
 	if t == nil {
 		return nil
 	}
+	// As correntes andam antes de o turno ser lido: o efeito delas na ação é o que o resolvedor lê.
+	s.walkTurnChains(t)
 	res := s.resolveOnce(t)
 	if len(res.DiceShort) == 0 {
 		return res
@@ -1540,7 +1541,8 @@ func (s *MatchSession) ResolveTurn(t *turn.Turn) *service.TurnResolution {
 }
 
 // PeekTurnResolution é a resolução de t para quem só lê (sob r.mu.RLock): uma passada pura,
-// que nunca tira dado. Quem muda um viés resolve sob a trava de escrita (ResolveTurn), então
+// que nunca tira dado e não anda as correntes de testes (só ResolveTurn e os comandos que mudam o
+// que elas leem o fazem: a corrente lida aqui é a da última escrita). Quem muda um viés resolve sob a trava de escrita (ResolveTurn), então
 // aqui não deve faltar nada; se faltar, é um defeito do chamador que mudou o turno sem
 // resolvê-lo — vai ao log, e a leitura sai com os dados que existem.
 func (s *MatchSession) PeekTurnResolution(t *turn.Turn) *service.TurnResolution {
@@ -1556,7 +1558,6 @@ func (s *MatchSession) PeekTurnResolution(t *turn.Turn) *service.TurnResolution 
 
 // resolveOnce é uma passada pura do resolvedor sobre t.
 func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
-	s.walkTurnChains(t)
 	return s.turnResolver.Resolve(service.ResolveInput{
 		Turn:     t,
 		Sheets:   s.charSheets,
@@ -2236,8 +2237,8 @@ func (s *MatchSession) stackedAfter(a *action.Action) []*action.Action {
 // sem abrir (cancelada ou consumida).
 func (s *MatchSession) dropFromQueue(a *action.Action) {
 	s.activeQueue.ExtractByID(a.GetID())
-	// A corrente sai com a ação (dropEdits); o efeito dela na ação também, para que uma ação
-	// devolvida pelo desfazer de status não cobre barra por testes que já não existem.
+	// A corrente sai com a ação (dropEdits); o efeito dela na ação também. Quem pode voltar
+	// (StatusDrop) já guardou a corrente e o Chain.Tests antes desta saída.
 	a.Chain = action.ChainEffect{}
 	s.discardEdits(a)
 }

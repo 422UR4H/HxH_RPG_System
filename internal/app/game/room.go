@@ -3734,8 +3734,9 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 				})
 			}
 			if isMaster {
-				// Leitura sob RLock: PeekTurnResolution nunca tira dado. Os que um viés pede já
-				// caíram no comando que o mudou (ResolveTurn sob a trava de escrita).
+				// Leitura sob RLock: PeekTurnResolution nunca tira dado nem anda as correntes de
+				// testes. Os dados que um viés pede e o andar das correntes já aconteceram no
+				// comando que mudou algo (ResolveTurn sob a trava de escrita).
 				if res := session.PeekTurnResolution(t); res != nil {
 					// ProjectResolution is called even though this branch is master-only and the
 					// projection is the IDENTITY for a master (Viewer.SeesAllOf is true for every

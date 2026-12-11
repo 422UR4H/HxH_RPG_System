@@ -171,7 +171,14 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 }
 
 // storeChain guarda a corrente viva, na ordem de chegada. nil não faz nada.
-func (s *MatchSession) storeChain(c *skilltest.Chain) {
+func (s *MatchSession) storeChain(c *skilltest.Chain) { s.storeChainAt(c, len(s.chainOrder)) }
+
+// chainIndex é o lugar da corrente da ação na ordem de chegada; -1 sem corrente.
+func (s *MatchSession) chainIndex(id uuid.UUID) int { return slices.Index(s.chainOrder, id) }
+
+// storeChainAt guarda a corrente na posição idx da ordem de chegada (devolvida ao lugar de antes
+// pelo desfazer de status).
+func (s *MatchSession) storeChainAt(c *skilltest.Chain, idx int) {
 	if c == nil {
 		return
 	}
@@ -179,7 +186,7 @@ func (s *MatchSession) storeChain(c *skilltest.Chain) {
 		s.chains = map[uuid.UUID]*skilltest.Chain{}
 	}
 	if _, exists := s.chains[c.ActionID]; !exists {
-		s.chainOrder = append(s.chainOrder, c.ActionID)
+		s.chainOrder = slices.Insert(s.chainOrder, min(max(idx, 0), len(s.chainOrder)), c.ActionID)
 	}
 	s.chains[c.ActionID] = c
 }
@@ -256,9 +263,7 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) {
 	if c == nil {
 		return
 	}
-	// O Walk escreve nos testes e roda também sob a trava de leitura da sala.
-	s.chainMu.Lock()
-	defer s.chainMu.Unlock()
+	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
 	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
 		out := s.deriveSkillTestWithBonus(t, false, bonus)
 		t.AutoFailKinds = nil
@@ -273,7 +278,8 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) {
 	}
 }
 
-// walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo.
+// walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo
+// (ResolveTurn, sob a trava de escrita; nunca a leitura).
 func (s *MatchSession) walkTurnChains(t *turn.Turn) {
 	if len(s.chains) == 0 {
 		return
