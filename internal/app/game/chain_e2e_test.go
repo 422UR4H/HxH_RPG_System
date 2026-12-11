@@ -39,7 +39,8 @@ type chainMsg struct {
 			} `json:"subject"`
 			State   string `json:"state"`
 			Total   *int   `json:"total"`
-			Breaks  bool   `json:"breaks"`
+			Bonus   *int   `json:"bonus"`
+			Breaks  *bool  `json:"breaks"`
 			Outcome *struct {
 				Total int `json:"total"`
 			} `json:"outcome"`
@@ -68,6 +69,8 @@ func chainUpdates(t *testing.T, c *collector) []chainMsg {
 	}
 	return out
 }
+
+func isTrue(b *bool) bool { return b != nil && *b }
 
 func lastChainUpdate(t *testing.T, who string, c *collector) chainMsg {
 	t.Helper()
@@ -319,6 +322,64 @@ func TestSecretChainTestReachesNoPlayer(t *testing.T) {
 	}
 }
 
+func TestChainPlayerGetsBonusAndBreaksOnlyWithTheMargin(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, 5)
+	// O primeiro teste fica oculto (sem margem ao jogador) e o seguinte, que recebe a margem dele
+	// como bônus, também: nenhum dos dois pode levar bônus nem "derruba" ao jogador.
+	hidden := skilltest.DisplayHidden
+	for _, tt := range m.Chain.Tests {
+		f.editChainTest(t, tt.ID, matchsession.ChainTestEdit{Display: &hidden})
+	}
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	owner := lastChainUpdate(t, "owner", pc)
+	if len(owner.Chain.Tests) != 2 {
+		t.Fatalf("owner: got %d tests, want 2", len(owner.Chain.Tests))
+	}
+	for i, tt := range owner.Chain.Tests {
+		if tt.Bonus != nil || tt.Breaks != nil {
+			t.Errorf("owner: hidden test %d carries bonus=%v breaks=%v, want neither", i, tt.Bonus, tt.Breaks)
+		}
+	}
+	mas := lastChainUpdate(t, "master", mc)
+	if mas.Chain.Tests[1].Bonus == nil || *mas.Chain.Tests[1].Bonus != 5 || mas.Chain.Tests[0].Breaks == nil {
+		t.Fatalf("master: tests = %+v, want bonus 5 on the second and breaks on the first", mas.Chain.Tests)
+	}
+}
+
+func TestChainAfterRollTestShowsBonusAndBreaksToItsReader(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, 5)
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	for who, c := range map[string]*collector{"owner": pc, "master": mc} {
+		got := lastChainUpdate(t, who, c)
+		tt := got.Chain.Tests[0]
+		if tt.Bonus == nil || tt.Breaks == nil {
+			t.Errorf("%s: afterRoll test read with its margin lacks bonus/breaks: %+v", who, tt)
+		}
+	}
+}
+
 func TestBrokenChainBeforeMoveDoesNotMovePiece(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	f.seedStatusBoard(t, statusNPCBehindWall)
@@ -345,6 +406,24 @@ func TestBrokenChainBeforeMoveDoesNotMovePiece(t *testing.T) {
 	got := lastChainUpdate(t, "master", mc)
 	if got.Chain.Effect == nil || !got.Chain.Effect.MoveSkipped || !got.Chain.Effect.Skipped {
 		t.Fatalf("master: effect = %+v, want the move and the attack skipped", got.Chain.Effect)
+	}
+
+	// O movimento não aconteceu: o histórico não pode guardar quem o viu.
+	turnID := *got.TurnID
+	sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	f.awaitPersistedTurn(t, turnID)
+	found := false
+	for _, d := range f.roundRepo.closeData() {
+		if d.Turn.GetID() != turnID {
+			continue
+		}
+		found = true
+		if len(d.MoveViews) != 0 {
+			t.Fatalf("move views recorded for a move the chain skipped: %v", d.MoveViews)
+		}
+	}
+	if !found {
+		t.Fatalf("turn %s never reached PersistTurnClose", turnID)
 	}
 }
 
@@ -393,7 +472,7 @@ func TestBrokenChainAppliesOpenGuardOnOpen(t *testing.T) {
 	if !slices.Equal(order[:min(len(order), 4)], want) {
 		t.Fatalf("master: order after open = %v, want %v", order, want)
 	}
-	if got := lastChainUpdate(t, "owner", pc); !got.Chain.Tests[0].Breaks {
+	if got := lastChainUpdate(t, "owner", pc); !isTrue(got.Chain.Tests[0].Breaks) {
 		t.Fatalf("owner: the test does not say it broke: %+v", got.Chain.Tests[0])
 	}
 }
@@ -504,7 +583,7 @@ func TestStatusApplyOnHappenedChainAnnouncesGuard(t *testing.T) {
 	openNext(t, master, mc)
 	awaitChainCount(t, "master", mc, 2)
 	chatBarrier(t, master, mc, pc, bc)
-	if got := lastChainUpdate(t, "master", mc); got.Chain.Tests[0].Breaks {
+	if got := lastChainUpdate(t, "master", mc); isTrue(got.Chain.Tests[0].Breaks) {
 		t.Fatalf("master: the chain broke at -9: %+v", got.Chain.Tests[0])
 	}
 
@@ -526,10 +605,10 @@ func TestStatusApplyOnHappenedChainAnnouncesGuard(t *testing.T) {
 	if !guard {
 		t.Fatal("master: the open guard the chain put after the status never reached the master")
 	}
-	if got := lastChainUpdate(t, "master", mc); !got.Chain.Tests[0].Breaks {
+	if got := lastChainUpdate(t, "master", mc); !isTrue(got.Chain.Tests[0].Breaks) {
 		t.Fatalf("master: the chain does not say it broke after the penalty: %+v", got.Chain.Tests[0])
 	}
-	if got := lastChainUpdate(t, "owner", pc); !got.Chain.Tests[0].Breaks {
+	if got := lastChainUpdate(t, "owner", pc); !isTrue(got.Chain.Tests[0].Breaks) {
 		t.Fatalf("owner: the chain does not say it broke after the penalty: %+v", got.Chain.Tests[0])
 	}
 }

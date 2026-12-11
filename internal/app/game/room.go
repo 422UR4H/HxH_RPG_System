@@ -2399,7 +2399,9 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	// o mesmo instante do corte do turn_opened abaixo. Antes do retorno de "sem movimento": vale para toda action.
 	chars := append([]uuid.UUID{act.GetActorID()}, act.TargetID...)
 	r.turnWritesLocked(turnID).actionHiddenFrom = r.hiddenFromOfLocked(chars...)
-	if act.Move == nil {
+	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
+	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
+	if act.Move == nil || act.Chain.MoveSkipped {
 		return
 	}
 	actorID, from, to := act.GetActorID(), act.Move.From, act.Move.Position

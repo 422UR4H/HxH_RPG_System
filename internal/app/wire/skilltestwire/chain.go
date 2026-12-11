@@ -51,12 +51,14 @@ type MasterCheck struct {
 }
 
 // PlayerCheck é um teste da corrente como um leitor o vê: o PlayerTest da fase 1 (o corte do
-// ViewFor) e o modo, a margem que chegou, se derrubou e se está sem CD.
+// ViewFor) e o modo, se está sem CD e — só a quem o ViewFor dá a margem deste teste — a margem
+// que chegou e se derrubou (Bonus é a margem do teste anterior e Breaks sai da deste: dados
+// assim denunciariam a margem de um teste oculto, secreto ou fora do alcance do leitor).
 type PlayerCheck struct {
 	PlayerTest
 	Display      string `json:"display"`
-	Bonus        int    `json:"bonus"`
-	Breaks       bool   `json:"breaks"`
+	Bonus        *int   `json:"bonus,omitempty"`
+	Breaks       *bool  `json:"breaks,omitempty"`
 	NoDifficulty bool   `json:"noDifficulty,omitempty"`
 }
 
@@ -119,12 +121,14 @@ func DeclaredChain(c *skilltest.Chain) Chain {
 // de que o leitor é leitor (PlayerCheckOf).
 func PlayerChainHeader(c *skilltest.Chain) Chain { return chainHeader(c) }
 
-// PlayerCheckOf é o teste da corrente que o leitor vê (v = skilltest.ViewFor). Um teste que não
-// aconteceu (skipped) não leva margem nem "derruba".
+// PlayerCheckOf é o teste da corrente que o leitor vê (v = skilltest.ViewFor). Bonus e Breaks
+// só vão quando o ViewFor deu ao leitor a margem deste teste (v.Margin); do contrário (modo
+// oculto, troca pedida, teste que não aconteceu ou não rolou) ficam de fora.
 func PlayerCheckOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []string) PlayerCheck {
 	out := PlayerCheck{PlayerTest: PlayerTestOf(v, autoFailedBy), Display: string(c.Display), NoDifficulty: c.NoDifficulty}
-	if c.State != skilltest.StateSkipped {
-		out.Bonus, out.Breaks = c.Bonus, c.Breaks
+	if v.Margin != nil {
+		bonus, breaks := c.Bonus, c.Breaks
+		out.Bonus, out.Breaks = &bonus, &breaks
 	}
 	return out
 }
