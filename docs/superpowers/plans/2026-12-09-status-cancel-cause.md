@@ -17,9 +17,11 @@ dono, só os que ele vê naquele instante (`statuseffect.Listed`).
   `//go:build integration` e `pgtest`; `go vet ./...` e `go vet -tags integration ./...` antes de
   commitar; `golangci-lint run` antes de concluir.
 - Wire em camelCase.
-- **Migração:** `migrations/20261207000000_cancelled_actions_blocked_by.sql` — a data fica ANTES da
-  `20261208000000_skill_tests.sql` do PR #121 (aberto), porque este PR entra antes dele; assim o
-  banco de produção aplica as duas em ordem. Padrão das migrações da casa (BEGIN/COMMIT dentro de
+- **Migração:** `migrations/20261211000000_cancelled_actions_blocked_by.sql`. Nasceu como
+  `20261207000000`, antes da `20261208000000_skill_tests.sql` do PR #121, para entrar antes dele; o #121
+  foi mergeado primeiro (2026-12-10), então a data passou para depois da dele (2026-12-11) — senão o goose
+  recusa a migração em banco que já rodou a 1208. Como ela é `IF NOT EXISTS`, um banco que já recebeu a
+  1207 (o local, com `-allow-missing`) roda a 1211 sem efeito. Padrão das migrações da casa (BEGIN/COMMIT dentro de
   StatementBegin, `IF NOT EXISTS`, Down que desfaz).
 - Gravação segue a regra da casa: o registro é montado no instante, sob `r.mu`, e gravado fora de
   turno na hora ou com o fechamento do turno aberto (nada muda nisso).
@@ -28,7 +30,7 @@ dono, só os que ele vê naquele instante (`statuseffect.Listed`).
 
 ## Task 1 — Gravar e mandar a causa (back)
 
-1. **Migração** `20261207000000_cancelled_actions_blocked_by.sql`: em `cancelled_actions`, duas
+1. **Migração** `20261211000000_cancelled_actions_blocked_by.sql`: em `cancelled_actions`, duas
    colunas `blocked_by TEXT[]` e `blocked_by_owner TEXT[]`, ambas NULL quando o cancelamento não foi
    por status (cancel_action do próprio jogador/mestre). Comentário no SQL dizendo isso. Down remove.
 2. **Domínio** `internal/domain/cancelledaction/record.go`: `Record` ganha a causa, por exemplo

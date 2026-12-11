@@ -1106,7 +1106,7 @@ mappings:
       ação no formato de armazenamento de actions (as mesmas peças, chaves = nomes das colunas;
       internal/gateway/pg/actioncodec). Gravada pela regra das master actions (P7).
 
-  - code_path: migrations/20261207000000_cancelled_actions_blocked_by.sql
+  - code_path: migrations/20261211000000_cancelled_actions_blocked_by.sql
     dev_docs:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
