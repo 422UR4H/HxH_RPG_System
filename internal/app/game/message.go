@@ -186,6 +186,13 @@ const (
 	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
 	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
 	MsgTypeActionChainUpdated MessageType = "action_chain_updated"
+	// Servidor → cliente, só o dono de um alvo personagem que passou no teste contra a finta da
+	// ação aberta: a finta (que o turno_opened não levou) e o teste dele.
+	MsgTypeFeintPerceived MessageType = "feint_perceived"
+	// Cliente → servidor: o dono de um alvo da ação aberta (o mestre, pelo NPC) avisa que está
+	// configurando a reação. Servidor → mestre: o card "fulano está configurando a reação".
+	MsgTypeConfiguringReaction MessageType = "configuring_reaction"
+	MsgTypeReactionConfiguring MessageType = "reaction_configuring"
 	// Cliente → servidor, só o mestre: edita, tira, acrescenta e reordena os testes da corrente.
 	MsgTypeEditChainTest   MessageType = "edit_chain_test"
 	MsgTypeRemoveChainTest MessageType = "remove_chain_test"
@@ -312,6 +319,40 @@ type ActionChainUpdatedPayload struct {
 	ActionID uuid.UUID           `json:"actionId"`
 	TurnID   *uuid.UUID          `json:"turnId,omitempty"`
 	Chain    skilltestwire.Chain `json:"chain"`
+}
+
+// FeintPerceivedPayload é o feint_perceived: o teste do alvo contra a finta (PlayerCheck, pelo
+// ViewFor em afterRoll) e a finta que ele percebeu.
+type FeintPerceivedPayload struct {
+	TurnID   uuid.UUID                 `json:"turnId"`
+	ActionID uuid.UUID                 `json:"actionId"`
+	TargetID uuid.UUID                 `json:"targetId"`
+	Feint    FeintPerceivedFeint       `json:"feint"`
+	Test     skilltestwire.PlayerCheck `json:"test"`
+}
+
+// FeintPerceivedFeint é só o nome da perícia: o total da finta não sai (CD do teste).
+type FeintPerceivedFeint struct {
+	SkillName string `json:"skillName"`
+}
+
+// ConfiguringReactionPayload é o configuring_reaction do cliente.
+type ConfiguringReactionPayload struct {
+	ActorID     uuid.UUID `json:"actorId"`
+	Configuring bool      `json:"configuring"`
+}
+
+// ReactionConfiguringPayload é o reaction_configuring do mestre: o card ligado ou desligado.
+type ReactionConfiguringPayload struct {
+	TurnID      uuid.UUID `json:"turnId"`
+	ActorID     uuid.UUID `json:"actorId"`
+	Configuring bool      `json:"configuring"`
+}
+
+// ConfiguringCardPayload é um card ligado no match_full_state do mestre.
+type ConfiguringCardPayload struct {
+	TurnID  uuid.UUID `json:"turnId"`
+	ActorID uuid.UUID `json:"actorId"`
 }
 
 // ChainStepPayload é um passo da corrente pedida: kind é move | attack | interact | test;
@@ -1210,6 +1251,9 @@ type MatchFullStatePayload struct {
 	// todas (fila e turno); o jogador, só as que já aconteceram e cujo ator ele percebe.
 	// Sempre presente: [] quando não há nenhuma.
 	Chains []ActionChainUpdatedPayload `json:"chains"`
+	// ConfiguringReactions são os cards "configurando a reação" ligados. SÓ O MESTRE (ausente
+	// para o jogador); para ele, sempre lista.
+	ConfiguringReactions *[]ConfiguringCardPayload `json:"configuringReactions,omitempty"`
 }
 
 // OwnReactionPayload is one entry of MatchFullStatePayload.OwnReactions — see its doc.

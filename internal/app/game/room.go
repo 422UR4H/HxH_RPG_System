@@ -215,6 +215,9 @@ type Room struct {
 	// (watch_piece_view); "" é sem observação. Protegido por mu. Vive enquanto durar a conexão
 	// do mestre: um socket novo do mestre nasce sem observação, e o front a reenvia.
 	masterViewPieceID string
+	// configuring são os cards "configurando a reação" ligados, por ator alvo (reaction_configuring.go).
+	// Presença de UI: não é gravado. Sob r.mu.
+	configuring map[uuid.UUID]configuringCard
 	// statusViews é, por jogador e por personagem, o JSON da última lista de efeitos de status
 	// que ele recebeu (status_effects.go): syncStatusViews só manda o que difere dela, e o
 	// match_full_state a troca pelo que entregou. Protegido por mu.
@@ -600,6 +603,7 @@ func (r *Room) Run() {
 				continue
 			}
 
+			r.dropConfiguringOf(client.userUUID)
 			r.broadcastPlayerLeft(client)
 			// A conexão do mestre saiu (substituída não chega aqui): o relógio pausa já, antes
 			// do retorno da sala vazia — gravar vale mesmo sem ninguém para avisar.
@@ -1478,6 +1482,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// Um action_cancelled por action, em ordem de cadeia, e um bars_updated no fim.
 		r.announceCancelled(client, cancelledIDs)
 		r.broadcastBars(session)
+
+	case MsgTypeConfiguringReaction:
+		r.handleConfiguringReaction(client, incoming.Payload)
 
 	case MsgTypeAttachReaction:
 		var payload ActionPayload
@@ -2919,6 +2926,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		// dono do reator, na mesma seção crítica — com o turno aberto, seguem com o fechamento dele.
 		cancelWrites, cancelledIDs = r.holdCancelledActionsLocked(result.Cancelled, client.userUUID, nil)
 		turnID = session.CurrentTurnID()
+		// A reação chegou: o card some sem mensagem (o reaction_attached já diz ao mestre).
+		r.clearConfiguringLocked(reaction.GetActorID())
 		// Read under the lock: `reaction` is ours, but Execute just wrote ConsumedActionIDs into
 		// it, and the session's copy is the one later readers use — both are written before the
 		// unlock, never after.
@@ -3111,7 +3120,10 @@ func (r *Room) viewerFor(playerID uuid.UUID, isMaster bool) domainservice.Viewer
 			}
 		}
 	}
-	return domainservice.Viewer{IsMaster: isMaster, Owns: owns, Hidden: r.hiddenCharsForLocked(playerID)}
+	return domainservice.Viewer{
+		IsMaster: isMaster, Owns: owns, Hidden: r.hiddenCharsForLocked(playerID),
+		PerceivedFeints: r.perceivedFeintsLocked(playerID),
+	}
 }
 
 // stampResolutionLocked dá a idade do cálculo que o comando corrente acabou de produzir.
@@ -3707,6 +3719,9 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	r.statusViews[playerID] = views
 	r.skillTestsForFullStateLocked(payload, playerID, isMaster)
 	r.chainsForFullStateLocked(payload, playerID, isMaster)
+	if isMaster {
+		payload.ConfiguringReactions = r.configuringForFullStateLocked()
+	}
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)
 	return &msg

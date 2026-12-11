@@ -7,6 +7,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -107,7 +108,8 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 //     (undoInTurnAppliesLocked), e o par que chega na mesma leva se anula aqui (eraseAppliedPairs);
 //   - as correntes que aconteceram, e as cuja Guarda mudou, ganham os leitores
 //     (grantChainViewersLocked) e o action_chain_updated de cada destinatário, montado aqui;
-//   - os testes contra a finta que passaram vão ao gancho da Tarefa 9 (feintsPassedLocked).
+//   - os testes contra a finta que passaram dão ao dono do alvo a linha e o feint_perceived
+//     (feintsPassedLocked).
 //
 // O chamador segura r.mu (escrita) e r.session não é nil.
 func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
@@ -180,14 +182,56 @@ func (r *Room) applyChainHappeningReadersLocked(
 		}
 	}
 	out.deliveries = r.chainDeliveriesLocked(ids, prev)
-	r.feintsPassedLocked(h.Feints)
+	// Logo depois do action_chain_updated da abertura (ou da edição que o fez passar): a finta
+	// percebida vai ao dono do alvo que passou.
+	out.deliveries = append(out.deliveries, r.feintsPassedLocked(h.Feints)...)
 	return out
 }
 
-// feintsPassedLocked é o gancho dos testes contra a finta que passaram agora (T10): a Tarefa 9
-// dá ao dono do alvo a linha do teste e a feint da ação (feint_perceived). Hoje não faz nada; os
-// ids chegam aqui para que nenhum caminho os perca. O chamador segura r.mu (escrita).
-func (r *Room) feintsPassedLocked(_ []uuid.UUID) {}
+// feintsPassedLocked trata os testes contra a finta que passaram agora (T10): o dono do alvo vira
+// leitor do teste dele (a linha, com granted_at = agora, é fixada aqui: o teste é secreto, então
+// a regra de leitores da corrente não dá linha a ninguém — só passar dá) e recebe o
+// feint_perceived com a finta e o teste pelo ViewFor em afterRoll. A linha nunca é tirada. Sem
+// dono jogador (NPC, ou o mestre) não há quem perceba; sem conexão a linha fica e a finta chega
+// pelo match_full_state (PerceivedFeints). Só entrega com a ação no turno aberto: depois do
+// fechamento a finta é de todos. O chamador segura r.mu (escrita).
+func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
+	if len(ids) == 0 || r.session == nil {
+		return nil
+	}
+	now := r.now().Truncate(time.Microsecond)
+	owners := r.session.GetCharToPlayer()
+	var out []skillTestDelivery
+	for _, ch := range r.session.Chains() {
+		for _, ck := range ch.FeintChecks {
+			if !slices.Contains(ids, ck.ID) || !ck.Passed() {
+				continue
+			}
+			owner := owners[ck.CharacterID.String()]
+			if owner == uuid.Nil || owner == r.masterUUID {
+				continue
+			}
+			if !slices.ContainsFunc(ck.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == owner }) {
+				ck.Viewers = append(ck.Viewers, skilltest.Viewer{PlayerID: owner, GrantedAt: now})
+			}
+			a, open := r.chainActionLocked(ch.ActionID)
+			c, connected := r.clients[owner]
+			if a == nil || !open || a.Feint == nil || !connected {
+				continue
+			}
+			v, ok := skilltest.ViewFor(ck, skilltest.DisplayAfterRoll, true)
+			if !ok {
+				continue
+			}
+			out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeFeintPerceived, FeintPerceivedPayload{
+				TurnID: r.session.CurrentTurnID(), ActionID: ch.ActionID, TargetID: ck.CharacterID,
+				Feint: FeintPerceivedFeint{SkillName: enum.Feint.String()},
+				Test:  skilltestwire.PlayerCheckOf(ck, v, nil),
+			})})
+		}
+	}
+	return out
+}
 
 // eraseAppliedPairs tira, de uma leva de escritas, o efeito aplicado e removido na mesma leva
 // (a Guarda que entrou e saiu entre duas leituras): nunca existiu para ninguém. É o mesmo
@@ -531,6 +575,8 @@ func (r *Room) transitionChainsLocked(
 		return
 	}
 	if closed != nil {
+		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
+		r.clearAllConfiguringLocked()
 		closedNews = r.applyChainHappeningLocked(closedH, closed)
 	}
 	if opened != nil {
