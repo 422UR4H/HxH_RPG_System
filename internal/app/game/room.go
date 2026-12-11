@@ -1427,7 +1427,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// Um registro por action: a pedida e as empilhadas nela (D5), cada uma como um
 			// cancelamento pedido por quem pediu o primeiro.
 			if err == nil {
-				writes, cancelledIDs = r.holdCancelledActionsLocked(acts, client.userUUID)
+				writes, cancelledIDs = r.holdCancelledActionsLocked(acts, client.userUUID, nil)
 			}
 		}
 		r.mu.Unlock()
@@ -2835,7 +2835,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	if err == nil {
 		// Os movimentos que caíram em cascata (D6) são gravados como um cancelamento pedido pelo
 		// dono do reator, na mesma seção crítica — com o turno aberto, seguem com o fechamento dele.
-		cancelWrites, cancelledIDs = r.holdCancelledActionsLocked(result.Cancelled, client.userUUID)
+		cancelWrites, cancelledIDs = r.holdCancelledActionsLocked(result.Cancelled, client.userUUID, nil)
 		turnID = session.CurrentTurnID()
 		// Read under the lock: `reaction` is ours, but Execute just wrote ConsumedActionIDs into
 		// it, and the session's copy is the one later readers use — both are written before the

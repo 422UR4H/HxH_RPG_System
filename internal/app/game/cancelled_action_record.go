@@ -36,16 +36,19 @@ type cancelledWrite struct {
 //     it with the turn, on purpose;
 //   - no turn open: returned, for writeCancelledAction to write once the lock is released.
 //
-// by is the user who cancelled. The caller MUST hold r.mu for writing, and r.session must not
-// be nil.
-func (r *Room) holdCancelledActionLocked(act *action.Action, by uuid.UUID) *cancelledWrite {
-	return r.holdCancelledActionInLocked(act, by, r.openTurnIDLocked(), nil)
+// by is the user who cancelled; cause, o status que a tirou da fila (nil num cancel_action —
+// statusCauseLocked monta a de um status). The caller MUST hold r.mu for writing, and r.session
+// must not be nil.
+func (r *Room) holdCancelledActionLocked(act *action.Action, by uuid.UUID, cause *cancelledaction.BlockedBy) *cancelledWrite {
+	return r.holdCancelledActionInLocked(act, by, cause, r.openTurnIDLocked(), nil)
 }
 
 // holdCancelledActionInLocked é holdCancelledActionLocked com o turno (uuid.Nil = nenhum) e o
 // round (nil = o ativo) ditos por quem chama: a morte no fechamento cancela no turno que FECHOU,
 // e o registro vai na transação dele (recordDeathsLocked).
-func (r *Room) holdCancelledActionInLocked(act *action.Action, by, turnID uuid.UUID, round *roundentity.Round) *cancelledWrite {
+func (r *Room) holdCancelledActionInLocked(
+	act *action.Action, by uuid.UUID, cause *cancelledaction.BlockedBy, turnID uuid.UUID, round *roundentity.Round,
+) *cancelledWrite {
 	sess := r.session
 	rd := sess.GetActiveRound()
 	if round != nil {
@@ -61,7 +64,7 @@ func (r *Room) holdCancelledActionInLocked(act *action.Action, by, turnID uuid.U
 	rec := cancelledaction.Record{
 		UUID: act.GetID(), MatchUUID: r.matchUUID, SceneUUID: sc.GetID(), RoundUUID: rd.GetID(),
 		ActorUUID: act.GetActorID(), CancelledBy: by, Action: *act,
-		CancelledAt: time.Now().UTC(),
+		CancelledAt: time.Now().UTC(), Blocked: cause,
 	}
 	if turnID != uuid.Nil {
 		rec.TurnUUID = &turnID
@@ -94,16 +97,24 @@ func (r *Room) writeCancelledAction(w *cancelledWrite) {
 
 // holdCancelledActionsLocked é holdCancelledActionLocked para cada action de uma cascata (spec
 // 2026-11-06 D5/D6), em ordem: devolve o que gravar agora (sem turno aberto) e os ids, na ordem
-// em que os action_cancelled saem. Mesmas regras: r.mu travado para escrita, r.session não nil.
-func (r *Room) holdCancelledActionsLocked(acts []*action.Action, by uuid.UUID) ([]*cancelledWrite, []uuid.UUID) {
+// em que os action_cancelled saem. causes, quando não nil, é a causa de cada action, na mesma
+// ordem (o status que a derrubou); nil = cancel_action, sem causa. Mesmas regras: r.mu travado
+// para escrita, r.session não nil.
+func (r *Room) holdCancelledActionsLocked(
+	acts []*action.Action, by uuid.UUID, causes []*cancelledaction.BlockedBy,
+) ([]*cancelledWrite, []uuid.UUID) {
 	var writes []*cancelledWrite
 	ids := make([]uuid.UUID, 0, len(acts))
 	if len(acts) > 0 {
 		// Um cancelamento é um evento entre dois ajustes do relógio: fecha a janela de fusão.
 		r.clearClockMergeLocked()
 	}
-	for _, a := range acts {
-		if w := r.holdCancelledActionLocked(a, by); w != nil {
+	for i, a := range acts {
+		var cause *cancelledaction.BlockedBy
+		if causes != nil {
+			cause = causes[i]
+		}
+		if w := r.holdCancelledActionLocked(a, by, cause); w != nil {
 			writes = append(writes, w)
 		}
 		ids = append(ids, a.GetID())

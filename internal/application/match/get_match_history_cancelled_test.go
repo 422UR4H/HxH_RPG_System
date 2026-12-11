@@ -166,3 +166,85 @@ func TestGetMatchHistoryStitchesCancelledActions(t *testing.T) {
 		})
 	}
 }
+
+// TestGetMatchHistoryCancelledActionCause: um cancelamento por status leva a causa cortada como o
+// action_cancelled ao vivo — o mestre todos os tipos, o dono os que via no instante, byStatus
+// para os dois mesmo quando o dono não via nenhum —, e um cancel_action comum não leva nenhum
+// dos dois.
+func TestGetMatchHistoryCancelledActionCause(t *testing.T) {
+	masterUUID, matchUUID, ownerUUID := uuid.New(), uuid.New(), uuid.New()
+	gonSheet := uuid.New()
+	sceneUUID, roundUUID := uuid.New(), uuid.New()
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+	rec := func(sec int, blocked *cancelledaction.BlockedBy) cancelledaction.Record {
+		a := actionWithFeint(gonSheet)
+		return cancelledaction.Record{
+			UUID: a.GetID(), MatchUUID: matchUUID, SceneUUID: sceneUUID, RoundUUID: roundUUID,
+			ActorUUID: gonSheet, CancelledBy: masterUUID, Action: a,
+			CancelledAt: base.Add(time.Duration(sec) * time.Second), Blocked: blocked,
+		}
+	}
+	plain := rec(1, nil)
+	seen := rec(2, &cancelledaction.BlockedBy{All: []string{"stunned", "paralyzed"}, Owner: []string{"stunned"}})
+	blind := rec(3, &cancelledaction.BlockedBy{All: []string{"stunned"}, Owner: []string{}})
+
+	uc := match.NewGetMatchHistoryUC(
+		&testutil.MockMatchRepo{
+			GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
+				return &matchEntity.Match{UUID: matchUUID, MasterUUID: masterUUID, IsPublic: true}, nil
+			},
+			ListParticipantsByMatchUUIDFn: func(_ context.Context, _ uuid.UUID) ([]*matchEntity.Participant, error) {
+				return []*matchEntity.Participant{{Sheet: csEntity.Summary{UUID: gonSheet, PlayerUUID: &ownerUUID}}}, nil
+			},
+		},
+		&mockHistoryRoundRepo{fn: func(_ context.Context, _ uuid.UUID) ([]match.HistoryScene, error) {
+			return []match.HistoryScene{{
+				UUID: sceneUUID, Category: "battle",
+				Rounds: []match.HistoryRound{{UUID: roundUUID, Mode: "Race", Turns: []match.HistoryTurn{}}},
+			}}, nil
+		}},
+		&mockParticipationChecker{},
+		nil, nil,
+		&fakeCancelledActionLister{recs: []cancelledaction.Record{plain, seen, blind}},
+	)
+
+	type cause struct {
+		byStatus  bool
+		blockedBy []string
+	}
+	tests := []struct {
+		name   string
+		reader uuid.UUID
+		want   []cause // plain, seen, blind
+	}{
+		{name: "the master reads every kind", reader: masterUUID, want: []cause{
+			{}, {true, []string{"stunned", "paralyzed"}}, {true, []string{"stunned"}},
+		}},
+		{name: "the owner reads only the kinds he saw, byStatus even with none", reader: ownerUUID, want: []cause{
+			{}, {true, []string{"stunned"}}, {true, nil},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := uc.Get(context.Background(), matchUUID, tt.reader)
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			events := res.Scenes[0].Rounds[0].Events
+			if len(events) != len(tt.want) {
+				t.Fatalf("events = %d, want %d", len(events), len(tt.want))
+			}
+			for i, want := range tt.want {
+				ca := events[i].CancelledAction
+				if ca == nil {
+					t.Fatalf("events[%d] is not a cancelled action: %+v", i, events[i])
+				}
+				if ca.ByStatus != want.byStatus || !reflect.DeepEqual(ca.BlockedBy, want.blockedBy) {
+					t.Errorf("events[%d] byStatus=%v blockedBy=%#v, want byStatus=%v blockedBy=%#v",
+						i, ca.ByStatus, ca.BlockedBy, want.byStatus, want.blockedBy)
+				}
+			}
+		})
+	}
+}

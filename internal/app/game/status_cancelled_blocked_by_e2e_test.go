@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/google/uuid"
 )
 
@@ -49,6 +50,40 @@ func blockedByOf(t *testing.T, c *collector, id uuid.UUID) (kinds []string, pres
 	return nil, false
 }
 
+// byStatusOf lê o byStatus do action_cancelled de id; ausente no fio = false.
+func byStatusOf(t *testing.T, c *collector, id uuid.UUID) bool {
+	t.Helper()
+	for _, p := range rawCancelled(t, c) {
+		var got uuid.UUID
+		if err := json.Unmarshal(p["actionId"], &got); err != nil || got != id {
+			continue
+		}
+		raw, ok := p["byStatus"]
+		if !ok {
+			return false
+		}
+		var v bool
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatalf("unmarshal byStatus: %v", err)
+		}
+		return v
+	}
+	t.Fatalf("no action_cancelled for %v", id)
+	return false
+}
+
+// cancelledRecordOf é o registro gravado da action id (fora de turno, gravado na hora).
+func cancelledRecordOf(t *testing.T, f *combatFixture, id uuid.UUID) cancelledaction.Record {
+	t.Helper()
+	for _, r := range f.cancelled.await(t, 1, 2*time.Second) {
+		if r.UUID == id {
+			return r
+		}
+	}
+	t.Fatalf("no cancelled_actions record for %v", id)
+	return cancelledaction.Record{}
+}
+
 func TestActionCancelled_BlockedBy(t *testing.T) {
 	run := func(t *testing.T, params map[string]any) (f *combatFixture, mc, pc *collector, id uuid.UUID) {
 		f = newStatusFixture(t)
@@ -79,21 +114,38 @@ func TestActionCancelled_BlockedBy(t *testing.T) {
 	}
 
 	t.Run("public status: master and owner both get the kind", func(t *testing.T) {
-		_, mc, pc, id := run(t, nil)
+		f, mc, pc, id := run(t, nil)
 		for who, c := range map[string]*collector{"master": mc, "owner": pc} {
 			if got, ok := blockedByOf(t, c, id); !ok || !reflect.DeepEqual(got, []string{"stunned"}) {
 				t.Errorf("%s blockedBy = %v (present %v), want [stunned]", who, got, ok)
 			}
+			if !byStatusOf(t, c, id) {
+				t.Errorf("%s byStatus = false, want true", who)
+			}
+		}
+		want := &cancelledaction.BlockedBy{All: []string{"stunned"}, Owner: []string{"stunned"}}
+		if got := cancelledRecordOf(t, f, id).Blocked; !reflect.DeepEqual(got, want) {
+			t.Errorf("record Blocked = %+v, want %+v", got, want)
 		}
 	})
 
 	t.Run("status the owner cannot see: only the master gets the kind", func(t *testing.T) {
-		_, mc, pc, id := run(t, map[string]any{"visibility": map[string]any{"mode": "players", "playerIds": []string{}}})
+		f, mc, pc, id := run(t, map[string]any{"visibility": map[string]any{"mode": "players", "playerIds": []string{}}})
 		if got, ok := blockedByOf(t, mc, id); !ok || !reflect.DeepEqual(got, []string{"stunned"}) {
 			t.Errorf("master blockedBy = %v (present %v), want [stunned]", got, ok)
 		}
 		if got, ok := blockedByOf(t, pc, id); ok {
 			t.Errorf("owner got blockedBy %v for a status he cannot see", got)
+		}
+		// O dono sabe que foi um status, não qual.
+		for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+			if !byStatusOf(t, c, id) {
+				t.Errorf("%s byStatus = false, want true", who)
+			}
+		}
+		got := cancelledRecordOf(t, f, id).Blocked
+		if got == nil || !reflect.DeepEqual(got.All, []string{"stunned"}) || len(got.Owner) != 0 {
+			t.Errorf("record Blocked = %+v, want All [stunned] and no Owner kinds", got)
 		}
 	})
 }
@@ -116,5 +168,11 @@ func TestActionCancelled_CancelActionHasNoBlockedBy(t *testing.T) {
 		if _, ok := blockedByOf(t, c, id); ok {
 			t.Errorf("%s: cancel_action carried blockedBy", who)
 		}
+		if byStatusOf(t, c, id) {
+			t.Errorf("%s: cancel_action carried byStatus", who)
+		}
+	}
+	if got := cancelledRecordOf(t, f, id).Blocked; got != nil {
+		t.Errorf("cancel_action record Blocked = %+v, want nil", got)
 	}
 }

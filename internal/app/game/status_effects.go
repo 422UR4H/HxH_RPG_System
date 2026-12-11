@@ -12,6 +12,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
@@ -949,10 +950,17 @@ func (r *Room) dropRefusedByStatusLocked(
 				w.noteStatusCancel(effectID, charID, drops)
 			}
 		}
-		ws, ids := r.holdCancelledActionsLocked(matchsession.DroppedActions(drops), r.masterUUID)
+		// A causa é montada antes de segurar o registro: o aviso e a linha gravada levam a mesma.
+		owner := owners[charID.String()]
+		causes := make([]*cancelledaction.BlockedBy, len(drops))
+		for i, d := range drops {
+			causes[i] = r.statusCauseLocked(charID, owner, d.Kinds)
+		}
+		ws, ids := r.holdCancelledActionsLocked(matchsession.DroppedActions(drops), r.masterUUID, causes)
 		writes = append(writes, ws...)
 		for i, id := range ids {
-			cancelled = append(cancelled, r.newCancelledNoticeLocked(id, charID, owners[charID.String()], drops[i].Kinds))
+			// causes[i] nunca é nil: statusCauseLocked sempre devolve uma causa.
+			cancelled = append(cancelled, cancelledNotice{id: id, owner: owner, cause: *causes[i]})
 		}
 	}
 	return writes, cancelled, turnTouched
@@ -984,24 +992,28 @@ func changedEffects(writes []statuseffect.Write) map[uuid.UUID][]uuid.UUID {
 	return out
 }
 
-// cancelledNotice é um action_cancelled a mandar: a action, o dono do personagem dela e os
-// tipos de status que a derrubaram (master: todos; ownerKinds: os que o dono vê).
+// cancelledNotice é um action_cancelled a mandar: a action, o dono do personagem dela e a causa
+// — os tipos de status que a derrubaram (All: o mestre; Owner: os que o dono vê), a mesma que o
+// registro grava (statusCauseLocked).
 type cancelledNotice struct {
-	id, owner          uuid.UUID
-	master, ownerKinds []string
+	id, owner uuid.UUID
+	cause     cancelledaction.BlockedBy
 }
 
-// newCancelledNoticeLocked monta o aviso filtrando os tipos pela lista de quem vê
-// (statuseffect.Listed) com os efeitos de agora do personagem. O chamador segura r.mu.
-func (r *Room) newCancelledNoticeLocked(id, charID, owner uuid.UUID, kinds []statuseffect.Kind) cancelledNotice {
-	n := cancelledNotice{id: id, owner: owner}
+// statusCauseLocked é a causa de um cancelamento por status, cortada por leitor no instante: All
+// são todos os kinds (o mestre); Owner, os que o dono vê agora, filtrando pela lista de quem vê
+// (statuseffect.Listed) com os efeitos de agora do personagem — vazio para o mestre-dono (NPC) e
+// sem dono. É a regra única do aviso ao vivo e do registro gravado; nunca devolve nil (um
+// cancelamento por status sempre tem causa, mesmo sem tipos). O chamador segura r.mu.
+func (r *Room) statusCauseLocked(charID, owner uuid.UUID, kinds []statuseffect.Kind) *cancelledaction.BlockedBy {
+	c := &cancelledaction.BlockedBy{}
 	if len(kinds) == 0 {
-		return n
+		return c
 	}
 	subject, pcPublic := r.statusSubjectLocked(charID)
 	viewer := statuseffect.Viewer{UserID: owner}
 	for _, k := range kinds {
-		n.master = append(n.master, string(k))
+		c.All = append(c.All, string(k))
 		if owner == r.masterUUID || owner == uuid.Nil {
 			continue
 		}
@@ -1009,12 +1021,12 @@ func (r *Room) newCancelledNoticeLocked(id, charID, owner uuid.UUID, kinds []sta
 		// que nunca bloqueiam.
 		for _, e := range r.session.StatusEffectsOf(charID) {
 			if e.Kind == k && statuseffect.Listed(e, viewer, subject, pcPublic) {
-				n.ownerKinds = append(n.ownerKinds, string(k))
+				c.Owner = append(c.Owner, string(k))
 				break
 			}
 		}
 	}
-	return n
+	return c
 }
 
 // announceStatusCancelled manda o action_cancelled de cada action que um status tirou da fila:
@@ -1023,12 +1035,13 @@ func (r *Room) newCancelledNoticeLocked(id, charID, owner uuid.UUID, kinds []sta
 func (r *Room) announceStatusCancelled(notices []cancelledNotice) {
 	for _, n := range notices {
 		r.sendToMaster(NewServerMessage(MsgTypeActionCancelled,
-			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.master}))
+			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.cause.All, ByStatus: true}))
 		if n.owner == r.masterUUID || n.owner == uuid.Nil {
 			continue
 		}
+		// ByStatus vai mesmo com Owner vazio: o dono sabe que foi um status, não qual.
 		msg := NewServerMessage(MsgTypeActionCancelled,
-			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.ownerKinds})
+			ActionCancelledPayload{ActionID: n.id, BlockedBy: n.cause.Owner, ByStatus: true})
 		r.mu.RLock()
 		c, ok := r.clients[n.owner]
 		r.mu.RUnlock()
@@ -1131,10 +1144,12 @@ func (r *Room) recordDeathsLocked(
 		r.clearClockMergeLocked()
 	}
 	for i, a := range acts {
+		owner := owners[a.GetActorID().String()]
+		cause := r.statusCauseLocked(a.GetActorID(), owner, drops[i].Kinds)
 		// Com o turno dito, o registro fica retido para ele: nada a gravar agora.
-		r.holdCancelledActionInLocked(a, r.masterUUID, turnID, closedIn)
-		out.cancelled = append(out.cancelled, r.newCancelledNoticeLocked(
-			a.GetID(), a.GetActorID(), owners[a.GetActorID().String()], drops[i].Kinds))
+		r.holdCancelledActionInLocked(a, r.masterUUID, cause, turnID, closedIn)
+		// cause nunca é nil: statusCauseLocked sempre devolve uma causa.
+		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}
 	return out
 }

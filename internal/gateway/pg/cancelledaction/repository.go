@@ -33,14 +33,17 @@ func (r *Repository) Insert(ctx context.Context, rec cancelledaction.Record) err
 		return fmt.Errorf("marshal cancelled action: %w", err)
 	}
 
+	blockedBy, blockedByOwner := blockedColumns(rec.Blocked)
+
 	const q = `
 		INSERT INTO cancelled_actions
-			(uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			(uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at,
+			 blocked_by, blocked_by_owner)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`
 	_, err = r.q.Exec(ctx, q,
 		rec.UUID, rec.MatchUUID, rec.SceneUUID, rec.RoundUUID, rec.TurnUUID, rec.ActorUUID,
-		rec.CancelledBy, raw, rec.CancelledAt,
+		rec.CancelledBy, raw, rec.CancelledAt, blockedBy, blockedByOwner,
 	)
 	if err != nil {
 		return fmt.Errorf("insert cancelled action: %w", err)
@@ -48,11 +51,28 @@ func (r *Repository) Insert(ctx context.Context, rec cancelledaction.Record) err
 	return nil
 }
 
+// blockedColumns são as duas colunas da causa: NULL e NULL sem causa (nil); com causa, nunca
+// NULL — uma lista vazia vira '{}', que a leitura distingue de "não foi status".
+func blockedColumns(b *cancelledaction.BlockedBy) (all, owner []string) {
+	if b == nil {
+		return nil, nil
+	}
+	all, owner = b.All, b.Owner
+	if all == nil {
+		all = []string{}
+	}
+	if owner == nil {
+		owner = []string{}
+	}
+	return all, owner
+}
+
 // ListByMatch reads the match's cancelled actions in the order they happened, each action
 // rebuilt by actioncodec — the same decoding the history runs over actions. Never nil.
 func (r *Repository) ListByMatch(ctx context.Context, matchUUID uuid.UUID) ([]cancelledaction.Record, error) {
 	const q = `
-		SELECT uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at
+		SELECT uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at,
+			blocked_by, blocked_by_owner
 		FROM cancelled_actions
 		WHERE match_uuid = $1
 		ORDER BY cancelled_at, uuid
@@ -67,11 +87,19 @@ func (r *Repository) ListByMatch(ctx context.Context, matchUUID uuid.UUID) ([]ca
 	for rows.Next() {
 		var rec cancelledaction.Record
 		var raw []byte
+		var blockedBy, blockedByOwner *[]string
 		if err := rows.Scan(
 			&rec.UUID, &rec.MatchUUID, &rec.SceneUUID, &rec.RoundUUID, &rec.TurnUUID, &rec.ActorUUID,
-			&rec.CancelledBy, &raw, &rec.CancelledAt,
+			&rec.CancelledBy, &raw, &rec.CancelledAt, &blockedBy, &blockedByOwner,
 		); err != nil {
 			return nil, fmt.Errorf("scan cancelled action: %w", err)
+		}
+		// blocked_by NULL = não foi status; com causa, o dono pode ter '{}' (não via nenhum).
+		if blockedBy != nil {
+			rec.Blocked = &cancelledaction.BlockedBy{All: *blockedBy, Owner: []string{}}
+			if blockedByOwner != nil {
+				rec.Blocked.Owner = *blockedByOwner
+			}
 		}
 		act, err := actioncodec.Unmarshal(rec.UUID, rec.ActorUUID, raw)
 		if err != nil {

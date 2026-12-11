@@ -150,6 +150,76 @@ func TestCancelledAction(t *testing.T) {
 		}
 	})
 
+	t.Run("the status cause round-trips: none is NULL, an owner who saw nothing is '{}'", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		masterStr := pgtest.InsertTestUser(t, pool, "gm-cb", "gm-cb@test.com", "pass")
+		playerStr := pgtest.InsertTestUser(t, pool, "pl-cb", "pl-cb@test.com", "pass")
+		campaignUUID := pgtest.InsertTestCampaign(t, pool, masterStr, "CB Campaign")
+		matchStr := pgtest.InsertTestMatch(t, pool, masterStr, campaignUUID, "CB Match")
+		sceneStr := pgtest.InsertTestScene(t, pool, matchStr, "Battle")
+		roundStr := pgtest.InsertTestRound(t, pool, sceneStr, "Race")
+		sheetStr := pgtest.InsertTestCharacterSheet(t, pool, &playerStr, nil, nil, "Gon")
+		matchUUID, sheetUUID := uuid.MustParse(matchStr), uuid.MustParse(sheetStr)
+
+		build := func(at time.Time, blocked *cancelledaction.BlockedBy) cancelledaction.Record {
+			act := action.NewAction(sheetUUID, []uuid.UUID{uuid.New()}, uuid.Nil, nil,
+				action.ActionSpeed{Bar: 1, RollCheck: action.RollCheck{SkillName: "Legerity", Result: 8}},
+				nil, nil, &action.Attack{Hit: action.RollCheck{SkillName: "Accuracy", Result: 12}},
+				nil, nil, nil, nil)
+			return cancelledaction.Record{
+				UUID: act.GetID(), MatchUUID: matchUUID,
+				SceneUUID: uuid.MustParse(sceneStr), RoundUUID: uuid.MustParse(roundStr),
+				ActorUUID: sheetUUID, CancelledBy: uuid.MustParse(masterStr),
+				Action: *act, CancelledAt: at, Blocked: blocked,
+			}
+		}
+		at := time.Now().UTC().Truncate(time.Microsecond)
+		withCause := build(at, &cancelledaction.BlockedBy{All: []string{"stunned", "paralyzed"}, Owner: []string{"stunned"}})
+		noCause := build(at.Add(time.Second), nil)
+		// Owner nil na entrada: gravado como '{}' e lido como lista vazia, não como "sem causa".
+		ownerBlind := build(at.Add(2*time.Second), &cancelledaction.BlockedBy{All: []string{"hidden"}})
+
+		for _, rec := range []cancelledaction.Record{withCause, noCause, ownerBlind} {
+			if err := repo.Insert(ctx, rec); err != nil {
+				t.Fatalf("Insert: %v", err)
+			}
+		}
+
+		var nullAll, nullOwner bool
+		if err := pool.QueryRow(ctx,
+			`SELECT blocked_by IS NULL, blocked_by_owner IS NULL FROM cancelled_actions WHERE uuid = $1`,
+			noCause.UUID).Scan(&nullAll, &nullOwner); err != nil {
+			t.Fatalf("query no-cause row: %v", err)
+		}
+		if !nullAll || !nullOwner {
+			t.Errorf("no-cause row: blocked_by NULL = %v, blocked_by_owner NULL = %v; want both NULL", nullAll, nullOwner)
+		}
+		var ownerCard int
+		if err := pool.QueryRow(ctx,
+			`SELECT cardinality(blocked_by_owner) FROM cancelled_actions WHERE uuid = $1 AND blocked_by_owner IS NOT NULL`,
+			ownerBlind.UUID).Scan(&ownerCard); err != nil {
+			t.Fatalf("query owner-blind row (want blocked_by_owner = '{}', not NULL): %v", err)
+		}
+		if ownerCard != 0 {
+			t.Errorf("owner-blind row: cardinality(blocked_by_owner) = %d, want 0", ownerCard)
+		}
+
+		got, err := repo.ListByMatch(ctx, matchUUID)
+		if err != nil {
+			t.Fatalf("ListByMatch: %v", err)
+		}
+		if len(got) != 3 {
+			t.Fatalf("records = %d, want 3", len(got))
+		}
+		ownerBlind.Blocked.Owner = []string{}
+		for i, want := range []cancelledaction.Record{withCause, noCause, ownerBlind} {
+			got[i].CancelledAt = got[i].CancelledAt.UTC()
+			if !reflect.DeepEqual(got[i], want) {
+				t.Errorf("record %d:\n got  %+v (blocked %+v)\n want %+v (blocked %+v)", i, got[i], got[i].Blocked, want, want.Blocked)
+			}
+		}
+	})
+
 	t.Run("an actor that is not a sheet is refused", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		masterStr := pgtest.InsertTestUser(t, pool, "gm-ca2", "gm-ca2@test.com", "pass")

@@ -273,6 +273,10 @@ type ActionCancelledPayload struct {
 	// BlockedBy são os tipos de status que derrubaram a ação, só os que o destinatário vê;
 	// omitido no cancel_action e quando ele não vê nenhum.
 	BlockedBy []string `json:"blockedBy,omitempty"`
+	// ByStatus diz que um status tirou a ação da fila (aplicado/editado pelo mestre, ou o Morto
+	// no fechamento), ao mestre e ao dono — true mesmo quando o blockedBy do dono sai vazio (ele
+	// sabe que foi um status, não qual); omitido no cancel_action.
+	ByStatus bool `json:"byStatus,omitempty"`
 }
 
 // ActionEnqueuedPayload acks the sender's own enqueue AND names the action.

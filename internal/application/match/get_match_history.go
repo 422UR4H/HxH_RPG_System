@@ -841,6 +841,8 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 // the master the whole action, the actor's owner what they declared (the cut of their own
 // ownQueue). The caller has already dropped every other reader. Both readers see all of it
 // under service.ProjectAction, so the deny-list has nothing to strip; only the cut differs.
+// Um cancelamento por status leva a causa cortada como o action_cancelled ao vivo: o mestre,
+// todos os tipos; o dono, os que via no instante.
 func cancelledActionFor(c cancelledaction.Record, viewer service.Viewer) *HistoryCancelledAction {
 	out := &HistoryCancelledAction{UUID: c.UUID, ActorUUID: c.ActorUUID}
 	if viewer.IsMaster {
@@ -850,5 +852,17 @@ func cancelledActionFor(c cancelledaction.Record, viewer service.Viewer) *Histor
 	}
 	a := c.Action
 	out.Action = &a
+	// A causa é a do instante do cancelamento (uma revelação posterior não a muda).
+	if c.Blocked != nil {
+		out.ByStatus = true
+		if viewer.IsMaster {
+			out.BlockedBy = c.Blocked.All
+		} else {
+			out.BlockedBy = c.Blocked.Owner
+		}
+		if len(out.BlockedBy) == 0 {
+			out.BlockedBy = nil
+		}
+	}
 	return out
 }
