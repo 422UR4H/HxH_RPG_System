@@ -311,3 +311,147 @@ func TestUnmarkBreaksSameTurnErasesGuard(t *testing.T) {
 	}
 	t.Fatalf("turn %s never reached PersistTurnClose", turnID)
 }
+
+// testIDs são os ids dos testes de um action_chain_updated.
+func testIDs(m chainMsg) []uuid.UUID {
+	var out []uuid.UUID
+	for _, tt := range m.Chain.Tests {
+		out = append(out, tt.ID)
+	}
+	return out
+}
+
+// TestRemoveChainTestUpdatesPlayersWhoReadIt: quem lia o teste tirado recebe a corrente sem ele,
+// e continua vendo o que ainda lê; quem lia só o tirado recebe tests: [].
+func TestRemoveChainTestUpdatesPlayersWhoReadIt(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	acro, vision := m.Chain.Tests[0].ID, m.Chain.Tests[1].ID
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	nOwn, nBy := len(chainUpdates(t, pc)), len(chainUpdates(t, bc))
+
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": acro})
+	awaitChainCount(t, "owner", pc, nOwn+1)
+	awaitChainCount(t, "bystander", bc, nBy+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	own := lastChainUpdate(t, "owner", pc)
+	if ids := testIDs(own); !slices.Equal(ids, []uuid.UUID{vision}) {
+		t.Fatalf("owner: tests after the removal = %v, want only Vision %s", ids, vision)
+	}
+	by := lastChainUpdate(t, "bystander", bc)
+	if len(by.Chain.Tests) != 0 {
+		t.Fatalf("bystander: tests = %+v, want [] (the Acrobatics he read is gone, Vision was never his)", by.Chain.Tests)
+	}
+	if len(by.Chain.Steps) != 2 {
+		t.Fatalf("bystander: steps = %+v, want the two remaining steps (he still perceives the actor)", by.Chain.Steps)
+	}
+}
+
+// TestRemoveLastChainTestSendsGoneToPlayers: a corrente sai da sessão; quem a lia recebe a forma
+// "sumiu": tests: [] e steps: [].
+func TestRemoveLastChainTestSendsGoneToPlayers(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	nOwn, nBy, nMaster := len(chainUpdates(t, pc)), len(chainUpdates(t, bc)), len(chainUpdates(t, mc))
+
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, nMaster+1)
+	awaitChainCount(t, "owner", pc, nOwn+1)
+	awaitChainCount(t, "bystander", bc, nBy+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	if f.session.Chain(m.ActionID) != nil {
+		t.Fatal("the chain is still in the session")
+	}
+	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+		got := lastChainUpdate(t, who, c)
+		if len(got.Chain.Tests) != 0 || len(got.Chain.Steps) != 0 || got.ActionID != m.ActionID {
+			t.Fatalf("%s: got %+v, want the gone form (tests [] and steps [])", who, got)
+		}
+	}
+	if got := lastChainUpdate(t, "master", mc); len(got.Chain.Tests) != 0 {
+		t.Fatalf("master: tests = %+v, want []", got.Chain.Tests)
+	}
+}
+
+// TestRemoveBrokenChainTestSendsGoneAndDropsGuard: a corrente quebrada perde o único teste; a
+// Guarda que ela pôs sai com ele, a corrente sai da sessão e quem a lia recebe a forma "sumiu".
+func TestRemoveBrokenChainTestSendsGoneAndDropsGuard(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	if !hasOpenGuard(t, mc, f.attackerID) {
+		t.Fatal("master: the broken chain did not put the open guard")
+	}
+	nOwn, nBy := len(chainUpdates(t, pc)), len(chainUpdates(t, bc))
+
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "owner", pc, nOwn+1)
+	awaitChainCount(t, "bystander", bc, nBy+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	if hasOpenGuard(t, mc, f.attackerID) {
+		t.Fatal("master: the guard stayed after the broken test was removed")
+	}
+	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+		got := lastChainUpdate(t, who, c)
+		if len(got.Chain.Tests) != 0 || len(got.Chain.Steps) != 0 {
+			t.Fatalf("%s: got %+v, want the gone form", who, got.Chain)
+		}
+	}
+}
+
+// TestEditHidingLastReadableTestUpdatesReaders: o mestre torna secreto o único teste que o
+// jogador lia; ele recebe a corrente sem o teste (tests: []), sem vazar nada dele.
+func TestEditHidingLastReadableTestUpdatesReaders(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	nOwn, nBy := len(chainUpdates(t, pc)), len(chainUpdates(t, bc))
+
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID, "displayMode": "secret"})
+	awaitChainCount(t, "owner", pc, nOwn+1)
+	awaitChainCount(t, "bystander", bc, nBy+1)
+	chatBarrier(t, master, mc, pc, bc)
+	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+		if got := lastChainUpdate(t, who, c); len(got.Chain.Tests) != 0 {
+			t.Fatalf("%s: tests = %+v, want [] after the test turned secret", who, got.Chain.Tests)
+		}
+	}
+}

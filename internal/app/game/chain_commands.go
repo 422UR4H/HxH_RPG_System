@@ -164,6 +164,8 @@ func (r *Room) runChainCommand(
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
 	}
+	// Quem lia cada corrente antes da mudança também é avisado (o teste tirado some da tela dele).
+	prev := r.chainReadersLocked()
 	change, err := op(session)
 	if err != nil {
 		r.mu.Unlock()
@@ -188,14 +190,12 @@ func (r *Room) runChainCommand(
 		deniedOwner = session.GetCharToPlayer()[change.Denied.GetActorID().String()]
 	}
 
-	news := r.applyChainHappeningLocked(h, nil)
+	news := r.applyChainHappeningReadersLocked(h, nil, prev)
 	news = news.merge(r.drainChainHappeningLocked())
-	// A corrente que saiu inteira da sessão (o último teste tirado) ainda é avisada ao mestre.
+	// A corrente que saiu inteira da sessão ainda é avisada: ao mestre, vazia, e a quem a lia, na
+	// forma "sumiu" (tests: [] e steps: []).
 	if change.Denied == nil && change.Chain != nil && session.Chain(actionID) == nil {
-		if c, ok := r.clients[r.masterUUID]; ok {
-			news.deliveries = append(news.deliveries,
-				skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(change.Chain))})
-		}
+		news.deliveries = append(news.deliveries, r.chainDeliveryLocked(change.Chain, prev[actionID], true)...)
 	}
 
 	// A ação que continua na fila pode ter mudado a conta (tirar um teste): o mestre a recebe

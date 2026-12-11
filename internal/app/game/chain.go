@@ -111,6 +111,42 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 //
 // O chamador segura r.mu (escrita) e r.session não é nil.
 func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
+	return r.applyChainHappeningReadersLocked(h, closed, nil)
+}
+
+// chainReaders são, por ação, os jogadores que tinham linha de leitor em algum teste da corrente
+// ANTES de uma mudança do mestre (os testes tirados inclusive): quem vai receber o aviso mesmo
+// que já não leia nada (a forma "sumiu", tests: []).
+type chainReaders map[uuid.UUID][]uuid.UUID
+
+// chainReadersLocked colhe os leitores de cada corrente da sessão. O mestre nunca é linha. O
+// chamador segura r.mu.
+func (r *Room) chainReadersLocked() chainReaders {
+	out := chainReaders{}
+	if r.session == nil {
+		return out
+	}
+	for _, ch := range r.session.Chains() {
+		var ids []uuid.UUID
+		for _, t := range ch.Tests {
+			for _, v := range t.Viewers {
+				if v.PlayerID != r.masterUUID && !slices.Contains(ids, v.PlayerID) {
+					ids = append(ids, v.PlayerID)
+				}
+			}
+		}
+		if len(ids) > 0 {
+			out[ch.ActionID] = ids
+		}
+	}
+	return out
+}
+
+// applyChainHappeningReadersLocked é o applyChainHappeningLocked que também leva os leitores de
+// antes da mudança (prev, pode ser nil) ao action_chain_updated.
+func (r *Room) applyChainHappeningReadersLocked(
+	h matchsession.ChainHappening, closed *turnentity.Turn, prev chainReaders,
+) chainNews {
 	var out chainNews
 	s := r.session
 	now := r.now().Truncate(time.Microsecond)
@@ -143,7 +179,7 @@ func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *
 			r.grantChainViewersLocked(ch, now)
 		}
 	}
-	out.deliveries = r.chainDeliveriesLocked(ids)
+	out.deliveries = r.chainDeliveriesLocked(ids, prev)
 	r.feintsPassedLocked(h.Feints)
 	return out
 }
@@ -321,11 +357,22 @@ func (r *Room) masterChainLocked(ch *skilltest.Chain) ActionChainUpdatedPayload 
 // percebe o ator ou lê algum teste dela, com os testes de que ele é leitor (cada um por
 // skilltest.ViewFor). false = nada a mandar. O chamador segura r.mu.
 func (r *Room) playerChainLocked(ch *skilltest.Chain, pid uuid.UUID) (ActionChainUpdatedPayload, bool) {
-	if ch.HappenedAt == nil || len(ch.Tests) == 0 {
+	return r.playerChainFormLocked(ch, pid, false, false)
+}
+
+// playerChainFormLocked é o playerChainLocked que também conhece quem lia a corrente antes de
+// uma mudança do mestre (wasReader): se nada mais resta a esse jogador, ele recebe a mesma
+// mensagem com tests: [] — a forma "sumiu" — e steps: [] se ele não percebe o ator ou se a
+// corrente saiu da sessão (gone). Nunca leva um teste que ele não lê. O chamador segura r.mu.
+func (r *Room) playerChainFormLocked(
+	ch *skilltest.Chain, pid uuid.UUID, wasReader, gone bool,
+) (ActionChainUpdatedPayload, bool) {
+	if ch.HappenedAt == nil {
 		return ActionChainUpdatedPayload{}, false
 	}
 	owners := r.session.GetCharToPlayer()
 	out := skilltestwire.PlayerChainHeader(ch)
+	perceives := r.viewerFor(pid, false).Perceives(ch.ActorID)
 	reads := false
 	for _, t := range ch.Tests {
 		if !slices.ContainsFunc(t.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == pid }) {
@@ -342,38 +389,51 @@ func (r *Room) playerChainLocked(ch *skilltest.Chain, pid uuid.UUID) (ActionChai
 		}
 		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(t, v, kinds))
 	}
-	if !reads && !r.viewerFor(pid, false).Perceives(ch.ActorID) {
-		return ActionChainUpdatedPayload{}, false
+	if !reads && !(perceives && len(ch.Tests) > 0) {
+		if !wasReader {
+			return ActionChainUpdatedPayload{}, false
+		}
+		if gone || !perceives {
+			out.Steps = []skilltestwire.ChainStep{}
+		}
 	}
 	return ActionChainUpdatedPayload{ActionID: ch.ActionID, TurnID: r.chainTurnIDLocked(ch.ActionID), Chain: out}, true
 }
 
 // chainDeliveriesLocked monta o action_chain_updated de cada conectado para cada corrente de ids
-// (as que existem): o mestre primeiro, depois os jogadores. O chamador segura r.mu.
-func (r *Room) chainDeliveriesLocked(ids []uuid.UUID) []skillTestDelivery {
+// (as que existem): o mestre primeiro, depois os jogadores. prev traz quem lia a corrente antes
+// da mudança (pode ser nil). O chamador segura r.mu.
+func (r *Room) chainDeliveriesLocked(ids []uuid.UUID, prev chainReaders) []skillTestDelivery {
 	var out []skillTestDelivery
 	if r.session == nil {
 		return out
 	}
 	for _, id := range ids {
-		ch := r.session.Chain(id)
-		if ch == nil {
-			continue
+		if ch := r.session.Chain(id); ch != nil {
+			out = append(out, r.chainDeliveryLocked(ch, prev[id], false)...)
 		}
-		if c, ok := r.clients[r.masterUUID]; ok {
-			out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(ch))})
+	}
+	return out
+}
+
+// chainDeliveryLocked é o action_chain_updated de uma corrente a cada conectado: o mestre
+// primeiro, depois os jogadores em ordem estável. readers são os que a liam antes; gone diz que a
+// corrente saiu da sessão. O chamador segura r.mu.
+func (r *Room) chainDeliveryLocked(ch *skilltest.Chain, readers []uuid.UUID, gone bool) []skillTestDelivery {
+	var out []skillTestDelivery
+	if c, ok := r.clients[r.masterUUID]; ok {
+		out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(ch))})
+	}
+	pids := make([]uuid.UUID, 0, len(r.clients))
+	for pid := range r.clients {
+		if pid != r.masterUUID {
+			pids = append(pids, pid)
 		}
-		pids := make([]uuid.UUID, 0, len(r.clients))
-		for pid := range r.clients {
-			if pid != r.masterUUID {
-				pids = append(pids, pid)
-			}
-		}
-		sort.Slice(pids, func(i, j int) bool { return pids[i].String() < pids[j].String() })
-		for _, pid := range pids {
-			if p, ok := r.playerChainLocked(ch, pid); ok {
-				out = append(out, skillTestDelivery{r.clients[pid], NewServerMessage(MsgTypeActionChainUpdated, p)})
-			}
+	}
+	sort.Slice(pids, func(i, j int) bool { return pids[i].String() < pids[j].String() })
+	for _, pid := range pids {
+		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid), gone); ok {
+			out = append(out, skillTestDelivery{r.clients[pid], NewServerMessage(MsgTypeActionChainUpdated, p)})
 		}
 	}
 	return out
