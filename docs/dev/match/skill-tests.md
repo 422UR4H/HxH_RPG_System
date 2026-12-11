@@ -1,12 +1,14 @@
-# Testes de perícia — desenho (fase 1)
+# Testes de perícia — desenho (fases 1 e 2)
 
 Contrato do fio: [`../api/match-skill-tests.md`](../api/match-skill-tests.md). Histórico REST:
 [`../api/match-history.md`](../api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
 Regras para quem joga: [`../../game/testes.md`](../../game/testes.md). Spec de produto:
 `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4 e §16); plano:
-`docs/superpowers/plans/2026-12-08-skill-tests-phase-1.md`.
+`docs/superpowers/plans/2026-12-08-skill-tests-phase-1.md`. A **fase 2** (a corrente, o Walk, a finta
+e o histórico) tem a seção [Fase 2](#fase-2--a-corrente-t1t15) e o plano
+`docs/superpowers/plans/2026-12-10-skill-tests-phase-2.md` (spec §5 e §17).
 
-A fase 1 entrega **a base do teste**: o mestre pede um lote, cada jogador rola o seu, o mestre decide a
+(Texto da fase 1; a fase 2 entregou a corrente, e a seção própria diz como.) A fase 1 entrega **a base do teste**: o mestre pede um lote, cada jogador rola o seu, o mestre decide a
 troca de perícia e conclui; a falha aplica status e dano. **Não** entrega a corrente (fase 2), os
 testes automáticos e as saídas dos status (fase 3), agarrar/golpe carregado/dano que volta (fase 4) nem a
 percepção por jogador (fase 5). O que esta página decide é **o que as fases seguintes herdam**.
@@ -97,11 +99,9 @@ personagem naquele instante** (`seesCharacterLocked`: névoa + Escondido). O mes
   genérica ("qualquer coisa × quem vê") perderia a chave estrangeira.
 - **Fica de fora:** revelar a todos (e compactar as linhas depois de revelado) não existe para testes.
 
-> **Pendência conhecida — o histórico ignora `granted_at` hoje.** `skillTestBatchFor`
-> (`get_match_history.go`) só pergunta "este jogador está nos leitores do teste?". Enquanto toda linha
-> nasce no pedido, isso é exato. **A fase 2 (finta) precisa ler `granted_at`** para que um leitor que
-> ganhou a linha depois só veja do instante dele em diante (spec §11: "o passado só aparece quando o
-> mestre revela"); sem isso, a finta mostraria ao alvo, no histórico, o que ele não viu ao vivo.
+> **Fechada na fase 2 (T13).** O histórico lê `granted_at`: `skilltest.SeesInHistory` é a regra única,
+> de lotes **e** de correntes. Um leitor conta só se `granted_at <= resolvedAt` do teste. O leitor da
+> finta, que ganha a linha depois do resultado, só vê do instante dele em diante.
 
 ### D4 — O lote vive na sessão e grava como retrato
 
@@ -206,9 +206,96 @@ vivo e manda `[]` (falha fechada).
 
 | Fase | O que reusa | O que precisa acrescentar |
 |---|---|---|
-| 2 — corrente, reação, finta | `Check` com `Origin` (`OriginAction`/`OriginReaction`); a margem como parcela do modificador no `Derive`; `Producer = system` para o teste que o mestre acrescenta na ação; `skill_test_viewers` com `granted_at` para a **finta** | a lista ordenada de `Check`s por ação; `Margin() <= -10`; **ler `granted_at` no histórico** (pendência acima); a ordem da corrente (§5.4) |
+| 2 — corrente, reação, finta | `Check` com `Origin` (`OriginAction`/`OriginReaction`); a margem como parcela do modificador no `Derive`; `Producer = system` para o teste que o mestre acrescenta na ação; `skill_test_viewers` com `granted_at` para a **finta** | a lista ordenada de `Check`s por ação; `Margin() <= -10`; **ler `granted_at` no histórico** (pendência acima); a ordem da corrente (§5.4) — **feito**, ver Fase 2 |
 | 3 — testes automáticos, saídas dos status | `Check` com `Producer = system`, `OriginAutomatic`; a consequência (status + dano) do `SkillTestsUC.settle`; o atordoamento depois do dano (L3) | o gatilho dos testes (resistência, equilíbrio, Recuperação); a soma de intensidade na reaplicação (D6) |
 | 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | reconciliar com `ApplicableDefense` |
 | 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | a escala de percepção (§4.4), o botão do mestre, as barras para outros jogadores |
-| armazenamento do teste fora de lote (fase 2 em diante) | o domínio já cumpre D1 (`Origin`, `Producer`) | hoje `skill_tests.batch_uuid` é `NOT NULL`, o corpo guarda `originBatchId` e `findSkillTest` só procura **dentro dos lotes**: a corrente (testes de ação/reação, sem lote) vai precisar de uma migração (lote nulo + coluna de origem) e de outra procura |
+| armazenamento do teste fora de lote | o domínio já cumpria D1 (`Origin`, `Producer`) | **feito** na fase 2: migração `20261212000000` (`batch_uuid` nulo, `origin_kind`, `action_uuid`, `actions.chain`); `findSkillTest` procura também na corrente |
 | futuro — dado físico/digitado, tempo-limite | `Producer`; `Attempts` independente do `RollSource` | a configuração da partida |
+
+## Fase 2 — a corrente (T1–T15)
+
+Contrato do fio: [`match-skill-tests.md` §14](../api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
+Spec: §5 e §17. A corrente é a **lista ordenada de passos** de uma ação ou reação, com os testes que o
+jogador marcou no painel de ação; a margem de um teste passa ao seguinte e faltar 10 ou mais derruba o
+resto.
+
+### Mapa de pacotes (fase 2)
+
+| Peça | Onde |
+|---|---|
+| `Check` estendido (`Bonus`, `Breaks`, `BreaksOverride`, `NoDifficulty`, `ResolvedAt`, `ViewersFixed`), `Chain`, `Step`, `Walk`, `ChainResult`, estado `skipped` | `internal/domain/skilltest/chain.go`, `check.go` |
+| Regra única de leitura no histórico e na sala (`SeesInHistory`, `ProjectChainFor`) | `internal/domain/skilltest/history.go` |
+| `action.ChainEffect` (o resumo que o resolvedor lê) | `internal/domain/match/entity/action/chain_effect.go` |
+| Sessão: chegada, rolagem e Walk | `matchsession/chain.go` |
+| Sessão: comandos do mestre (`EditChainTest`, `RemoveChainTest`, `AddChainTest`, `ReorderChain`) | `matchsession/chain_master.go` |
+| Sessão: a corrente acontece na abertura (Guarda aberta, movimento pulado, finta) | `matchsession/chain_happen.go` (`TakeChainHappening`) |
+| Caso de uso do mestre (sem I/O) | `internal/application/match/chain_tests.go` (`ChainTestsUC`) |
+| Sala: projeção, leitores, anúncio | `internal/app/game/chain.go`, `chain_commands.go`, `reaction_configuring.go` |
+| Fio | `internal/app/wire/skilltestwire/chain.go` |
+| Gateway | `internal/gateway/pg/skilltest/chain.go` (`WriteChains`, `ListChainsForMatch`); `cancelledaction` ganhou `Denied` |
+| Histórico | `internal/application/match/get_match_history.go` (`IChainLister`), `internal/app/api/match/get_match_history.go` |
+| Migrações | `20261212000000_skill_test_chains.sql`, `20261212000001_cancelled_actions_denied.sql` |
+
+### Decisões do tech lead (T1–T15)
+
+- **T1.** O teste da corrente é `skilltest.Check`, não `action.Skill`. `Action.Skills` fica como está e
+  **não entra na corrente**; o `skills[]` do jogador segue aceito e é **legado**. Duas representações do
+  mesmo teste divergiriam.
+- **T2.** `action` não importa `skilltest` (ciclo). A corrente mora na sessão, por id de ação; a ação
+  carrega só `ChainEffect`.
+- **T3.** `Walk` é puro e roda a cada mudança (chegada, edição, status, abertura, fechamento). Antes de a
+  corrente acontecer o resultado é a **previsão do mestre**.
+- **T4.** Passos: `move`, `attack`, `interact` e `test` (ação); só `test` mais o passo final `reaction`
+  (reação). `interact` é como o movimento. A finta não é passo.
+- **T5.** Ordem padrão sem `chain`: movimento, testes (na ordem enviada), ataque, interação.
+- **T6.** Teste depois da queda fica `skipped`; os dados ficam guardados (o mestre desliga a marca e ele
+  volta a valer).
+- **T7.** `Producer`: de PJ no envio = `player`; de NPC, acrescentado pelo mestre e o da finta = `system`.
+- **T8.** Reação fechada: a margem entra no reflexo **e** na Evasion.
+- **T9.** A Guarda aberta segue a marca "derruba" depois que a corrente aconteceu; a corrente só tira a
+  que ela mesma pôs (`Chain.WasBroken`, `GuardEffectID`).
+- **T10.** Os dados da finta caem no envio; o teste do alvo (Visão passiva, CD = total da Finta) nasce na
+  abertura, um por alvo personagem. Passou, o dono do alvo vira leitor. A linha nunca é tirada.
+- **T11.** Acrescentar e reordenar só no turno aberto; editar e remover a qualquer momento. Remover o
+  único teste de uma ação só de teste **na fila** = negar.
+- **T12.** Os testes da corrente vão **com o fechamento do turno**; a fila nunca é gravada.
+- **T13.** O histórico lê `granted_at`.
+- **T14.** O card "configurando" mora na sala e não é gravado.
+- **T15.** Até 10 testes por corrente.
+
+### O `Walk`
+
+`Chain.Walk(derive, now)` não rola nada. Para cada passo, em ordem: um `test` já derrubado vira
+`skipped`; senão deriva o total com o bônus que chega (`DeriveFunc`), marca `Breaks` (`margem <= -10`,
+ou `BreaksOverride` do mestre) e passa a margem (a falta também passa). Teste **sem CD** (`NoDifficulty`)
+zera o que passa e não derruba. `move`/`interact` só leem se a corrente já caiu; `attack` e `reaction`
+levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a `Action.Chain`
+(`ChainEffect`).
+
+### Rulings da implementação (deliberados)
+
+- **A ação restaurada por status volta com a corrente** (mesmos dados, mesma ordem de chegada).
+- **Negar não põe `swapMark`**: a barra não volta, mas negar não pune o jogador como o cancelar.
+- **`bonus`/`breaks` só chegam a quem vê a margem** do teste (`ViewFor`); o que o `ViewFor` esconde, fica fora.
+- **Teste visível depois de um oculto** ainda mostra o bônus dele: o bônus já está no modificador visível.
+- **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
+  mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
+- **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
+  `public`/`displayMode` depois não dá nem tira linhas.
+- **Um teste acrescentado no turno aberto não muda a barra** já cobrada (`Chain.Tests` fica como na abertura).
+- **Negada nunca devolve a barra**; fica em `cancelled_actions` com `denied = true`.
+- **`turn_opened` ainda leva `move`** quando a corrente pulou o movimento; o front que quiser saber lê
+  `effect.moveSkipped` (só o mestre recebe `effect`; o jogador vê o resultado: a peça não anda e
+  nenhum `piece_moved` sai).
+- **O histórico do mestre não tem `effect`**: ele não é gravado.
+- **Gravação:** `WriteChains` roda na transação de `PersistTurnClose`, só com a ação e as reações do
+  turno; `HappenedAt`, `GuardEffectID` e `WasBroken` não são gravados.
+- **Uma fila com corrente perde a corrente no reinício**, como a fila inteira e o turno aberto (regra da casa).
+
+### A finta (provisória)
+
+Só decide **quem a vê** (spec §17.7): o alvo que passa no teste contra ela vê a `feint` da ação já na
+abertura (e recebe `feint_perceived`); depois do fechamento a mesa inteira a vê. **Não pesa no golpe nem
+na reação.** O total da finta fica pronto em `Action.Feint.Result` (`deriveFeint`) para o dia em que ela
+pesar (`TODO(finta)` em `turn_resolver.go`).

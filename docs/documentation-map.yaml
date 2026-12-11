@@ -540,6 +540,165 @@ mappings:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
     notes: 'Tabelas dos testes de perícia, dos leitores de cada teste e das preferências do usuário'
+  # ─── Match: Testes de perícia (fase 2 — a corrente) ───
+  - code_path: internal/domain/skilltest/chain.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'Chain, Step, Walk (puro: passa a margem, patamar do 10, estado skipped), ChainResult; Check estendido (Bonus, Breaks, BreaksOverride, NoDifficulty, ViewersFixed)'
+  - code_path: internal/domain/skilltest/history.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (sala e histórico)'
+  - code_path: internal/domain/match/entity/action/chain_effect.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+        reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
+    notes: 'ChainEffect: o resumo da corrente que o resolvedor lê (Tests, Bonus, Skipped, MoveSkipped, InteractSkipped)'
+  - code_path: internal/domain/match/matchsession/chain.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação'
+  - code_path: internal/domain/match/matchsession/chain_master.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'Os comandos do mestre na sessão: EditChainTest, RemoveChainTest (negar), AddChainTest, ReorderChain; BreaksMark'
+  - code_path: internal/domain/match/matchsession/chain_happen.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'A corrente acontece na abertura: Guarda aberta (WasBroken, GuardEffectID), movimento pulado, testes contra a finta; TakeChainHappening'
+  - code_path: internal/application/match/chain_tests.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: 'ChainTestsUC (sem I/O): guarda do mestre e chamada à sessão; ChainChange (corrente, o que aconteceu, ação negada)'
+  - code_path: internal/app/game/chain.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
+  - code_path: internal/app/game/chain_commands.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+    notes: 'edit_chain_test, remove_chain_test, add_chain_test, reorder_chain; erros (forbidden, skill_test_invalid, skill_test_not_found)'
+  - code_path: internal/app/game/reaction_configuring.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: possibly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+        reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
+    notes: 'configuring_reaction / reaction_configuring e o card do mestre (não gravado)'
+  - code_path: internal/app/wire/skilltestwire/chain.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'Chain, MasterCheck, PlayerCheck, DeclaredTest, ChainEffect no fio (sala e histórico)'
+  - code_path: internal/gateway/pg/skilltest/chain.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: possibly_affected
+    notes: 'WriteChains (na transação do fechamento do turno) e ListChainsForMatch'
+  - code_path: migrations/20261212000000_skill_test_chains.sql
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: possibly_affected
+    notes: 'skill_tests fora de lote (batch_uuid nulo, origin_kind, action_uuid) e actions.chain (passos da corrente)'
+  - code_path: migrations/20261212000001_cancelled_actions_denied.sql
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: possibly_affected
+    notes: 'cancelled_actions.denied: a ação só de teste que o mestre negou'
   - code_path: migrations/20261127000000_rename_strength_skills.sql
     dev_docs:
       - path: docs/dev/api/match-history.md

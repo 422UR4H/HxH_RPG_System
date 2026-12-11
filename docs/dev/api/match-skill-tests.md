@@ -1,10 +1,14 @@
 # Match / Testes de perícia — Protocolo WebSocket
 
-**Status:** implementado (back, fase 1 dos testes de perícia, 2026-12-08). Contrato de handoff para o
+**Status:** implementado (back, fases 1 e 2 dos testes de perícia; a fase 2, a corrente, está na
+[§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)). Contrato de handoff para o
 front. Cada nome, campo, valor de enum, código de erro e frase abaixo foi conferido contra
 `internal/app/game/message.go`, `internal/app/game/skill_tests.go`, `internal/app/wire/skilltestwire/`,
 `internal/domain/skilltest/`, `internal/domain/match/matchsession/skill_tests.go` (+ `error.go`),
-`internal/application/match/skill_tests.go` e `internal/application/match/get_match_history.go`.
+`internal/application/match/skill_tests.go` e `internal/application/match/get_match_history.go`; a corrente
+(§16): `internal/app/game/chain.go`, `chain_commands.go`, `reaction_configuring.go`,
+`internal/app/wire/skilltestwire/chain.go`, `internal/domain/skilltest/chain.go` e
+`internal/domain/match/matchsession/chain*.go`.
 **Se achar divergência, o bug é do contrato**: corrija este arquivo.
 
 Complementa [`match-combat-ws.md`](match-combat-ws.md) (envelope, `error`, `match_full_state`,
@@ -42,7 +46,8 @@ Pontos que o front não pode errar:
 - A falha **pesa na hora** do resultado (status, dano, morte): o servidor aplica e avisa pelas
   mensagens de status e de HP que já existem ([§9](#9-o-que-a-falha-causa)).
 
-O que **não** existe nesta fase: [§13](#13-o-que-ainda-não-existe).
+A **corrente** (testes dentro da ação e da reação) é outro fluxo, descrito na
+[§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação). O que **não** existe: [§13](#13-o-que-ainda-não-existe).
 
 ## 2. Índice
 
@@ -54,6 +59,9 @@ O que **não** existe nesta fase: [§13](#13-o-que-ainda-não-existe).
 | [`roll_skill_test`](#roll_skill_test) | **o dono do personagem do teste** | rola o teste que aguarda; opcionalmente já pede a troca de perícia |
 | [`decide_skill_test_swap`](#decide_skill_test_swap) | só o mestre | aceita, nega ou troca a perícia que o jogador pediu |
 | [`conclude_skill_test_batch`](#conclude_skill_test_batch) | só o mestre | fecha o lote (rola ou não por quem falta) |
+| [`enqueue_action` / `attach_reaction`](#161-o-envio) com `tests` e `chain` | o dono do personagem | manda os testes junto da ação ou da reação (§16) |
+| [`edit_chain_test`, `remove_chain_test`, `add_chain_test`, `reorder_chain`](#164-os-quatro-comandos-do-mestre) | só o mestre | mexe na corrente (§16) |
+| [`configuring_reaction`](#167-o-card-configurando-a-reação) | o dono de um alvo da ação aberta | liga/desliga o card (§16) |
 
 **Servidor → cliente**
 
@@ -61,6 +69,7 @@ O que **não** existe nesta fase: [§13](#13-o-que-ainda-não-existe).
 |---|---|
 | [`skill_test_batch_updated`](#5-skill_test_batch_updated) | **por destinatário**: o mestre sempre, com o lote inteiro; cada jogador só se lê algum teste do lote, e só com os testes que lê |
 | `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão-match_full_state) |
+| [`action_chain_updated`](#162-action_chain_updated), [`feint_perceived`](#166-a-finta), [`reaction_configuring`](#167-o-card-configurando-a-reação), `match_full_state.chains`/`.configuringReactions` | a corrente (§16) |
 | [`character_hp_changed`](match-combat-ws.md#character_hp_changed), [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), `action_cancelled` | o que a falha causou — mensagens que já existem, na ordem de [§11](#11-ordem-das-mensagens) |
 
 Todo comando **sem sessão viva** (partida em lobby) responde `match_not_started`, e toda mensagem numa
@@ -88,6 +97,7 @@ Valor desconhecido no pedido → `skill_test_invalid` (`Esse modo de mostrar o t
 |---|---|
 | `awaiting` | aguardando o clique do dono |
 | `swapRequested` | o dono rolou e pediu outra perícia/atributo; **espera a decisão do mestre** |
+| `skipped` | **só na corrente** ([§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)): veio depois da queda e **não aconteceu**; sem total, sem passou/falhou. Os dados ficam guardados; se o mestre desligar a queda, volta a `rolled` |
 | `rolled` | tem resultado (rolou pelo clique, pelo sistema, passivo ou falha automática) |
 | `notRolled` | o mestre concluiu sem rolar por quem faltava, ou a ficha saiu da partida; **sem dados, sem total** — vale como falha |
 
@@ -650,17 +660,17 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
 
 ## 13. O que ainda não existe
 
-Para o front não procurar. **Nada disto está no fio:**
+Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
-- **A corrente** (testes dentro da ação e da reação, a margem passando ao teste seguinte, o patamar do
-  10): fase 2. Não há "teste na ação" nem botão no painel de ação.
 - **Testes que o sistema pede sozinho** (resistência ao entrar num status, equilíbrio do Tato,
   Recuperação, percepção automática contra o Escondido): fase 3.
 - **Saídas dos status** (dano e recuperação por round, Preso por personagem/coisa, atordoamento depois do
   dano — o teste de Tenacidade): fase 3. O dano da falha **só tira HP** (e pode matar).
-- **A finta com visibilidade pelo resultado do alvo** (o alvo só a vê se passa no teste): fase 2.
+- **O efeito da finta no golpe**: a finta só decide quem a vê ([§16](#a-finta)); o que ela faz no golpe
+  ou na reação do alvo **ainda não foi decidido** (spec §17.7).
 - **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
-- **Reações com teste**, o card "X está configurando a reação": fase 2.
+- **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
+  dependem do redesenho do movimento.
 - **Dado digitado / dado físico** e a configuração "o jogador rola os testes que o sistema rola": futuro
   (`producer` já deixa a porta aberta).
 - **Editar um pedido já enviado**: só dá para mexer num teste ao **decidir uma troca** (CD e viés).
@@ -723,5 +733,331 @@ recusado não gasta dado nenhum e não deixa lote.
 traz os lotes, abertos e concluídos, na **mesma forma** de `batch` deste contrato (`MasterBatch` para o
 mestre, `PlayerBatch` para o jogador), em `turns[].skillTestBatches` (pedido com turno aberto) ou em
 `rounds[].events` com `kind: "skillTestBatch"` (pedido fora de turno). Diferenças para o WS: o
-`autoFailedBy` do jogador sai **sempre `[]`**; e o histórico **ainda não usa** o instante em que cada
-leitor passou a ver (ver o desenho).
+`autoFailedBy` do jogador sai **sempre `[]`**; e o histórico **lê o instante em que cada leitor passou a
+ver** (`granted_at <= resolvedAt`, fase 2). A corrente tem o seu `chain` no histórico
+([§16.12](#1612-histórico)).
+
+## 16. A corrente — testes dentro da ação e da reação
+
+**Fase 2** (spec §5 e §17). O jogador marca testes de perícia no painel de ação **junto** do movimento,
+do ataque ou da interação e envia tudo numa ação só; ou envia **só testes** (um teste sozinho **é uma
+ação**: entra na fila pela `actionSpeed` e gasta a barra de ação). A reação leva testes do mesmo jeito.
+A lista ordenada dos passos e dos testes é a **corrente** (`chain`).
+
+Pontos que o front não pode errar:
+
+- **Os dados caem no envio.** O servidor rola todos os testes da corrente no instante do envio; o front
+  nunca manda dado nem CD. O jogador **não manda CD**: quem dá a CD é o mestre.
+- **Antes de a ação abrir só o mestre vê os testes.** Nem o dono: ele recebe a **declaração** (passos,
+  ids e assuntos), nunca dado, total, margem nem "derruba" (spec §5.6). A corrente **acontece quando o
+  mestre abre a ação** (`open_next_action`, `pull_action`) ou a reação (`open_reaction`), ou quando o turno
+  fecha sem ter sido aberta; só aí a mesa a vê.
+- **Campo ausente = o leitor não o vê** (a regra da fase 1 vale: [§1](#1-o-que-é-um-teste-para-o-front)).
+- Um teste da corrente é um `skill_test` como os do lote (mesmos `subject`, `dice`, [§3](#3-valores-enums)),
+  mas **sem lote**: `origin` na corrente é `action` ou `reaction`.
+
+### 16.1 O envio
+
+`enqueue_action` e `attach_reaction` ([`match-combat-ws.md`](match-combat-ws.md)) ganharam dois campos no
+`ActionPayload`:
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `tests` | `subject[]` | os testes, **na ordem do toque**; cada item é um `subject` ([§3](#assunto-subject)): `skill` **ou** `attribute`, `face` só com `Tact`. Ausente = nenhum |
+| `chain` | passo[] | a ordem. Cada passo: `{ "kind": "move" \| "attack" \| "interact" \| "test", "test": <índice em tests> }` (`test` só no passo `test`). **Ausente = a ordem padrão**: movimento, testes na ordem enviada, ataque, interação |
+
+Regras (todas recusam com `skill_test_invalid`, **antes de rolar ou mudar qualquer coisa**: dados e fila
+intactos):
+
+- até **10 testes** (`Uma corrente aceita até 10 testes.`);
+- a `chain` traz **cada componente da ação uma vez** (só os que a ação tem) e **cada teste uma vez**, sem nada
+  a mais (`A ordem da corrente não bate com a ação.`); um passo `test` sem índice, ou fora do alcance, é a
+  mesma recusa;
+- **na reação não há ordem**: mandar `chain` numa reação é recusado (`A reação não tem ordem: os testes
+  vêm antes dela.`); a ordem é sempre os testes, depois o passo final `reaction`;
+- assunto inválido: as frases da fase 1 ([§14](#14-catálogo-de-erros)).
+
+**`skills[]` é legado.** O `skills[]` que o jogador mandava continua aceito como antes (a `Evasion` das
+esquivas fechadas e o `edit_action` ainda o usam), mas **não faz parte da corrente**: use `tests`.
+
+**Exemplo** (salto mortal com golpe de espada; ataque, movimento e Acrobacia, atacando depois do teste):
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "move": { "...": "..." },
+    "attack": { "...": "..." },
+    "tests": [ { "skill": "Acrobatics" } ],
+    "chain": [ { "kind": "move" }, { "kind": "test", "test": 0 }, { "kind": "attack" } ]
+  }
+}
+```
+
+O ack para o dono (`action_enqueued`) e o da reação (`reaction_attached`) trazem `chain`
+(**a declaração**, sem dados):
+
+```json
+{
+  "type": "action_enqueued",
+  "payload": {
+    "actionId": "22222222-2222-4222-8222-222222222222",
+    "chain": {
+      "origin": "action",
+      "actorId": "11111111-1111-4111-8111-111111111111",
+      "steps": [ { "kind": "move" }, { "kind": "test", "testId": "44444444-4444-4444-8444-444444444444" }, { "kind": "attack" } ],
+      "tests": [ { "id": "44444444-4444-4444-8444-444444444444", "subject": { "skill": "Acrobatics" } } ],
+      "happened": false
+    }
+  }
+}
+```
+
+`chain` some sem corrente. `ownQueue[]` e `ownReactions[]` do `match_full_state` carregam a mesma
+declaração **enquanto a corrente não aconteceu**; depois dela, a corrente vem em `chains` ([§16.8](#168-reconexão)).
+
+### 16.2 `action_chain_updated`
+
+**Direção:** servidor → cliente, **por destinatário**. É a **corrente inteira** da ação ou da reação
+`actionId` como o destinatário a vê: **substitua** a de mesmo `actionId`.
+
+```json
+{
+  "type": "action_chain_updated",
+  "payload": {
+    "actionId": "22222222-2222-4222-8222-222222222222",
+    "turnId": "33333333-3333-4333-8333-333333333333",
+    "chain": { }
+  }
+}
+```
+
+`turnId` só vem quando a ação/reação está no turno aberto. `chain` é o objeto `Chain`:
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `origin` | string | `action` · `reaction` |
+| `actorId` | uuid | o personagem que age |
+| `steps[]` | lista | `{ kind, testId? }`; `kind` = `move` · `attack` · `interact` · `test` · `reaction` (o passo final da reação). `testId` só no `test`. Sempre lista |
+| `tests[]` | lista | `MasterCheck` (mestre), `PlayerCheck` (jogador) ou `DeclaredTest` (declaração ao dono). Sempre lista |
+| `feintChecks[]` | lista | **só o mestre**: os testes dos alvos contra a finta ([§16.6](#166-a-finta)); ausente sem finta |
+| `happened` | bool | `false` = ainda não aconteceu (previsão do mestre ou declaração) |
+| `effect` | objeto | **só o mestre**: `{ bonus, skipped, moveSkipped, interactSkipped }`, o que a corrente decidiu para a ação |
+
+**Quem recebe o quê**
+
+- **Mestre**: sempre, **desde o envio** (`action_chain_updated` depois do `action_queued`/ack) e a cada
+  mudança. `tests[]` = `MasterCheck`: o `MasterTest` da [§5](#visão-do-mestre) (`subject`, `state`,
+  `difficulty`, `outcome`, `passed`, `margin`…) mais `display`, `public`, `bonus` (a margem que chegou),
+  `breaks` (derruba a corrente), `breaksOverride` (a marca do mestre, ausente = automática) e
+  `noDifficulty` (sem CD). Antes de acontecer é a **previsão**.
+- **Dono, antes de a corrente acontecer**: só a declaração no ack, nunca `action_chain_updated`.
+- **Jogador, depois de acontecer**: recebe se **lê algum teste** da corrente **ou percebe o ator**. Os
+  `steps` vão a quem percebe o ator ou lê algum teste; `tests[]` só tem os testes de que ele é leitor
+  ([§7](#7-quem-vê-o-teste-e-a-marca-público): a regra do "Público" e da visão do personagem), cada um cortado por
+  `ViewFor` e pelo `display` do teste. **Quem percebe o ator mas não lê nenhum teste recebe `steps` com
+  `tests: []`**: mostre a ordem das partes, sem resultados.
+- `PlayerCheck` = o teste do jogador da [§5](#visão-do-jogador) mais `display` e `noDifficulty`; um teste
+  `skipped` chega só como esqueleto (`state: "skipped"`, sem total nem dados).
+- **`bonus` e `breaks` só chegam ao jogador que vê a margem daquele teste** (modo `afterRoll`, ou `explicit`
+  que a corrente não tem). Em `hidden`, `secret`, troca pedida, teste que não aconteceu ou não rolou, os dois
+  **ficam ausentes**: eles denunciariam a margem. Ausente = não sei; um `0` ou `false` explícito é verdade.
+  O bônus de um teste visível **depois** de um oculto aparece como o dele (já está dentro do total visível).
+- **Teste secreto** (`display: "secret"`): nenhum jogador o recebe (como na fase 1).
+
+**`effect` e o movimento pulado.** Só o mestre recebe `effect`. O `turn_opened` **ainda leva `move`** quando a
+corrente pulou o movimento (a ação foi declarada com ele). **O servidor não manda `piece_moved`** nesse caso
+e a peça fica onde está: **quem anda a peça é o `piece_moved`, não o `turn_opened.move`**. O mestre lê
+`effect.moveSkipped` (e `interactSkipped`, `skipped` para o ataque/reação); o jogador deve se apoiar no
+`piece_moved` ausente e nos `steps`/testes `skipped` que vê. Depois de a corrente acontecer, nada move a peça
+sozinho (spec §17.3d): o mestre a arrasta.
+
+**A forma "sumida" (gone).** Quando o mestre mexe e o jogador **deixa de ter o que ler** (tirou o último
+teste que ele lia, escondeu-o, ou a corrente saiu da sessão), quem **lia algum teste da corrente antes
+da mudança** recebe o **mesmo** `action_chain_updated`, agora com os testes que ainda pode ler, e com
+`tests: []` quando não sobra nenhum — e com `steps: []` também se a corrente saiu da sessão ou ele não
+percebe o ator. **Substitua e esvazie**: o front não deve manter o teste que sumiu. Os destinatários são
+todo jogador que tinha uma linha de leitor em **qualquer** teste da corrente antes da mudança (inclusive o
+teste tirado) mais os que a recebem agora.
+
+### 16.3 Quando a corrente acontece
+
+Ao abrir a ação (ou a reação) o servidor **faz a corrente acontecer**: percorre os passos em ordem, passa a
+margem de teste em teste, e **para** onde a corrente cai.
+
+- **A margem passa**: a sobra de um teste vira bônus no seguinte; a falta, penalidade (spec §5.2). O
+  movimento e a interação **sem teste** não dão nem recebem margem; o **ataque** usa a que recebe e não
+  passa nada (errar o golpe não derruba); na reação a margem vai para a **esquiva** (nas esquivas e fugas)
+  ou o **Repelir**, não para a defesa padrão nem para o movimento da fuga.
+- **Teste sem CD** (`noDifficulty`): mostra só o total, não passa margem e não derruba.
+- **Patamar do 10**: faltar 10 ou mais **derruba** a corrente (`breaks: true`, sozinho no modo automático).
+  O que vem depois **não acontece**: testes ficam `skipped`, e `effect.skipped`/`moveSkipped`/`interactSkipped`
+  dizem o que a ação perdeu. A ação conta como usada e o personagem fica com **Guarda aberta** (só ela; Caído
+  e dano o mestre aplica à mão). **Na reação**, cair é falhar a reação: o golpe **pega** sem esquiva nem
+  repelir, mas a defesa do corpo ainda reduz o dano (rolada, por causa da Guarda aberta) — spec §17.3e.
+- **A marca `breaks`** é do mestre: `breaksOverride` `true`/`false` liga/desliga (`edit_chain_test.breaks`
+  `yes`/`no`; `auto` volta ao automático). A Guarda aberta **segue a marca**: entra quando a corrente cai,
+  sai se o mestre desliga; a corrente só tira a que ela mesma pôs (se o personagem já a tinha, nada entra nem
+  sai). Quem anuncia é o `status_effects_updated` de sempre.
+- Os testes que **o mestre acrescenta** têm `producer: "system"`; o de PJ no envio é `player`.
+
+Os testes da corrente **não gastam barra por si**: a barra de ação é a da ação (um teste sozinho gasta a de
+ação). **Acrescentar um teste no turno aberto não muda a barra já cobrada na abertura**; na fila, tirar ou
+mudar testes acompanha a conta.
+
+### 16.4 Os quatro comandos do mestre
+
+Todos **só o mestre** (`forbidden`: `Só o mestre mexe na corrente.`, checado **antes** de ler o payload).
+`edit_chain_test` e `remove_chain_test` valem a qualquer momento (fila ou turno aberto);
+`add_chain_test` e `reorder_chain` **só no turno aberto** (§5.5: "depois de abrir"). Cada um valida tudo
+antes de mudar ou rolar; o resultado vem nas mensagens da [§16.9](#169-a-ordem-das-mensagens), não num ack.
+
+| Mensagem | Payload | O que faz |
+|---|---|---|
+| `edit_chain_test` | `{ testId, subject?, difficulty?, bias?, modifier?, displayMode?, public?, breaks? }` | o que vier muda, o que faltar fica. `difficulty` = `{ value }` ou `{ dice }` (nunca os dois; CD de dados rola **uma vez**); dar CD limpa o "sem CD". `displayMode` = `afterRoll` · `hidden` · `secret` (**não existe `explicit`**: ninguém vê nada antes de a ação abrir). `breaks` = `auto` · `yes` · `no`. Trocar `subject`/viés **não re-rola** os dados que já caíram |
+| `remove_chain_test` | `{ testId }` | tira o teste e a ação segue. Se era o **único** teste de uma ação **só de teste na fila**, a ação é **negada** (§16.5) |
+| `add_chain_test` | `{ actionId, subject, position, difficulty?, bias?, modifier?, displayMode?, public? }` | acrescenta um teste na posição `position` (índice do passo) de uma ação **ou reação do turno aberto**. **O sistema rola na hora** (`producer: "system"`). Numa ação/reação sem corrente, ela nasce com a ordem padrão. Passo da reação: antes do passo `reaction` |
+| `reorder_chain` | `{ actionId, order: [{ kind, testId? }] }` | a ordem nova. **Ação**: todos os passos atuais, uma vez cada. **Reação**: só os testes (o passo `reaction` não vai; mandá-lo é recusado) |
+
+Detalhes que valem para os quatro:
+
+- Tirar o **último** teste de uma corrente a descarta (e tira a Guarda aberta que ela pôs). O mestre recebe a
+  corrente vazia; os jogadores que a liam, a forma "sumida" ([§16.2](#162-action_chain_updated)).
+- Editar o teste contra a **finta** só aceita `subject`, `bias` e `modifier`; o teste da finta **não
+  pode ser removido**.
+- **A economia não se refaz**: uma edição no turno aberto muda o desfecho, nunca as barras já cobradas.
+- Quem lia cada teste é **fixado uma vez** por teste: mudar `public`/`displayMode` depois **não dá nem tira
+  leitores**; um teste acrescentado ganha os dele na hora (a regra da [§7](#7-quem-vê-o-teste-e-a-marca-público)).
+
+### 16.5 Negar
+
+**`remove_chain_test` do único teste de uma ação só de teste que ainda está na fila = negar.** A ação sai da
+fila, **a barra não volta** (o "negado é negado", spec §17.5; diferente do cancelar, não põe a desvantagem de
+"cancelou" no jogador) e vai a `cancelled_actions` com `denied: true`. O mestre e o dono recebem:
+
+```json
+{ "type": "action_cancelled", "payload": { "actionId": "22222222-2222-4222-8222-222222222222", "denied": true } }
+```
+
+`denied` nunca vem junto de `byStatus` e é omitido no `cancel_action` comum. Em seguida vem o `bars_updated`
+público. Com o **turno aberto** a ação não é negada: o teste sai e a ação segue. No histórico:
+[`match-history.md`](match-history.md) (`denied`).
+
+### 16.6 A finta
+
+Spec §16 ("Finta numa ação") e §17.7. A `feint` da ação continua no envio como antes; o que muda é **quem a
+vê** durante o turno aberto:
+
+- Ao abrir a ação o sistema rola a Finta (os dados caíram no envio) e cria, **por alvo personagem**, um
+  teste contra ela (`feintChecks` do mestre): **Visão passiva** (valor base), CD = o total da Finta; o
+  mestre pode trocar a perícia (`edit_chain_test` só com `subject`/`bias`/`modifier`).
+- O alvo que **passa** ganha a linha de leitor do teste dele e **vê a `feint` da ação** (no `turn_opened`
+  se passou na abertura) e recebe o `feint_perceived`; **quem não passa não vê nada da finta**, só o ataque.
+  A linha **nunca é tirada** (quem viu, viu); se uma edição do mestre faz um alvo passar depois, ele a
+  ganha **nessa hora**, e o `feint_perceived` é o único carregador.
+- **Depois de o turno fechar**, todos os que veem a ação veem a finta.
+
+```json
+{
+  "type": "feint_perceived",
+  "payload": {
+    "turnId": "33333333-3333-4333-8333-333333333333",
+    "actionId": "22222222-2222-4222-8222-222222222222",
+    "targetId": "55555555-5555-4555-8555-555555555555",
+    "feint": { "skillName": "Feint" },
+    "test": { "id": "...", "subject": { "skill": "Vision" }, "state": "rolled", "display": "afterRoll", "total": 14, "difficulty": 12, "passed": true, "margin": 2 }
+  }
+}
+```
+
+`test` é um `PlayerCheck` ([§16.2](#162-action_chain_updated)), cortado em `afterRoll`; o **total da finta não
+sai** (ele é a CD do teste, e a CD aparece em `afterRoll`). Vai só ao **dono do alvo** conectado (o mestre
+já vê tudo; quem reconecta recebe a finta pelo `match_full_state`).
+
+**Provisório.** A finta **só decide quem a vê**: **não muda o golpe nem a reação do alvo** e **não passa
+margem** ao ataque (ela está fora da corrente, §17.7c). O que ela faz no golpe ainda não foi decidido; o
+front não deve exibir efeito nenhum dela além de "houve uma finta".
+
+### 16.7 O card "configurando a reação"
+
+Presença de UI, **não é estado de jogo**: mora na sala, **não é gravado** e **não segura o `close_turn`**.
+
+- `configuring_reaction` (cliente → servidor): `{ "actorId": <personagem alvo>, "configuring": true | false }`.
+  Quem pode ligar: **o dono de um alvo personagem da ação do turno aberto** (o mestre, pelo NPC). Outro, ou
+  sem turno aberto, recebe `game_error` (`Só quem é alvo da ação aberta pode reagir a ela.` — a frase de
+  `ErrReactorNotTargeted`); `invalid_payload` (`Não entendi o pedido do card de reação.`) se o `actorId`
+  faltar. Repetir `true` não reenvia; `false` de quem não tem card não manda nada.
+- `reaction_configuring` (servidor → **só o mestre**): `{ turnId, actorId, configuring }`. O card **some** se o
+  jogador manda `false`, se **desconecta**, se **envia a reação** (a reação enviada chega pelo
+  `reaction_attached`/`reaction_opened` de sempre) e quando o turno fecha.
+
+### 16.8 Reconexão
+
+`match_full_state` ganha:
+
+| Campo | Para quem | Notas |
+|---|---|---|
+| `chains` | todos | **sempre lista**. Cada item é um `action_chain_updated` (`actionId`, `turnId?`, `chain`) **projetado para quem conecta**: o mestre, todas (fila e turno); o jogador, **só as que já aconteceram** e cujo ator ele percebe ou cujo teste lê (a mesma forma, com `tests: []` quando só percebe). Ao receber, **substitua** as correntes que o front tinha |
+| `configuringReactions` | **só o mestre** | lista `{ turnId, actorId }` dos cards ligados **do turno atual**; ausente para o jogador |
+
+O alvo que já tinha visto a finta a recebe pela projeção da ação (`feint`).
+
+### 16.9 A ordem das mensagens
+
+O `action_chain_updated` é anunciado pelo **mesmo caminho** em tudo o que faz uma corrente acontecer ou
+mudar; o mestre sempre antes dos jogadores. A posição relativa ao resto:
+
+| Comando | Ordem |
+|---|---|
+| `enqueue_action` | `action_enqueued` (ao dono, com a declaração) · `action_queued` (mestre) · `action_chain_updated` (mestre) |
+| `attach_reaction` | `reaction_attached` (ao dono, com a declaração) · `action_chain_updated` (mestre) |
+| `open_next_action` / `pull_action` | `piece_moved` (se a corrente não pulou o movimento) · `turn_opened` · `action_chain_updated` · `status_effects_updated` (a Guarda aberta) · `resolution_updated` |
+| `open_reaction` | `reaction_opened` · `action_chain_updated` · (status) · `resolution_updated` |
+| `edit_action` | `action_edited` · `action_chain_updated` · (status) · resolução |
+| `close_turn` / abertura que fecha | o `action_chain_updated` de quem aconteceu no fechamento · (status) · `turn_closed` |
+| `edit_chain_test` e os outros três | `action_chain_updated` (mestre, depois os jogadores) · (status da Guarda) · `resolution_updated` no turno aberto, ou `action_queued` re-descrevendo a ação na fila |
+| `remove_chain_test` que nega | `action_cancelled` (`denied: true`) · `bars_updated` · (a forma "sumida" a quem a lia) |
+| status aplicado/removido que muda uma corrente já acontecida | o fluxo de status de sempre, e o `action_chain_updated` de quem teve o total ou a marca mexidos |
+
+O `feint_perceived` sai logo depois das mensagens da corrente que o causaram. A gravação, quando há
+(fora de turno), termina **antes** de qualquer mensagem sair.
+
+### 16.10 Quando é gravado
+
+Os testes da corrente **moram na sessão**; vão ao banco **com o fechamento do turno**, na transação dele
+(`PersistTurnClose`), junto com a ação e as reações **daquele turno**. A fila **nunca é gravada**: **um
+reinício perde as correntes das ações ainda na fila** (e o turno aberto inteiro), como já perde a fila — é a
+regra da casa. Ação cancelada ou negada não grava os testes (vai só a `cancelled_actions`). **Não** são
+gravados: `happened`, a Guarda que a corrente pôs e a marca "já caiu" — depois de um reinício uma corrente
+gravada volta sem eles (mas o turno que a tem já fechou).
+
+### 16.11 Erros
+
+Chegam em `error` como os da [§14](#14-catálogo-de-erros). Os que a corrente acrescenta:
+
+| `code` | `message` | Quando |
+|---|---|---|
+| `forbidden` | `Só o mestre mexe na corrente.` | os quatro comandos do mestre, por jogador |
+| `invalid_payload` | `Não entendi a edição do teste da corrente.` · `Não entendi o pedido para tirar o teste da corrente.` · `Não entendi o pedido para acrescentar o teste à corrente.` · `Não entendi o pedido para reordenar a corrente.` | payload malformado, ou `testId` ausente/nulo |
+| `invalid_payload` | `Um passo de teste precisa dizer qual é o teste.` · `Esse passo da corrente não existe.` | `reorder_chain` com passo `test` sem `testId`, ou `kind` desconhecido |
+| `skill_test_invalid` | `Uma corrente aceita até 10 testes.` | `tests` com mais de 10, ou `add_chain_test` na 11ª |
+| `skill_test_invalid` | `A ordem da corrente não bate com a ação.` | `chain`/`order` que não usa cada componente e cada teste uma vez; posição inválida no `add_chain_test` |
+| `skill_test_invalid` | `A reação não tem ordem: os testes vêm antes dela.` | `chain` num `attach_reaction` |
+| `skill_test_invalid` | `A corrente de testes não está certa.` | a base das recusas da corrente |
+| `skill_test_invalid` | `O teste da corrente não mostra a CD antes da rolagem.` | `edit_chain_test`/`add_chain_test` com `displayMode: "explicit"` |
+| `skill_test_invalid` | `Esse modo de mostrar o teste não existe.` · `Essa marca de queda não existe.` | `displayMode` ou `breaks` desconhecido |
+| `skill_test_invalid` | `Só dá para acrescentar ou reordenar depois de abrir a ação.` | `add_chain_test`/`reorder_chain` com a ação ainda na **fila** (`ErrChainNotOpen`). **Atenção:** é `skill_test_invalid`, não `skill_test_state` |
+| `skill_test_not_found` | `Esse teste não existe mais.` | `testId` que não está em corrente alguma (`ErrChainTestNotFound`); **ou** `actionId` que não está no turno aberto (`ErrActionNotOnTurn`) — **ambos** viram `skill_test_not_found` |
+| `skill_test_invalid` | (a frase da recusa) | editar a finta além de `subject`/`bias`/`modifier`; **tirar** o teste da finta é `skill_test_not_found` |
+| `game_error` | `Só quem é alvo da ação aberta pode reagir a ela.` | `configuring_reaction` de quem não é alvo da ação aberta |
+| `invalid_payload` | `Não entendi o pedido do card de reação.` | `configuring_reaction` sem `actorId` |
+| `game_error` | `Os testes não estão disponíveis nesta partida.` | servidor sem o caso de uso |
+
+O resto (`match_not_started`, `match_already_ended`, `unknown_character`, os da CD) é o da [§14](#14-catálogo-de-erros).
+
+### 16.12 Histórico
+
+`GET /matches/{uuid}/history` traz a corrente em `chain` de cada ação e reação; ver
+[`match-history.md`](match-history.md). O jogador lê o que a regra de `granted_at` deixa (o passado só com
+revelação); o **mestre** recebe os testes **sem `effect`**, porque o `effect` não é gravado.
