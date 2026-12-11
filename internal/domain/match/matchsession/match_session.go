@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -116,6 +117,12 @@ type MatchSession struct {
 	skillTests map[uuid.UUID]*skilltest.Batch
 	// skillTestOrder é a ordem de criação dos lotes em skillTests (o mapa não a guarda).
 	skillTestOrder []uuid.UUID
+	// chains são as correntes de testes das ações e reações vivas, por id da ação (chain.go);
+	// chainOrder guarda a ordem de chegada. chainMu protege o Walk, que roda também sob a
+	// trava de leitura da sala (resolveOnce) e escreve nos testes.
+	chains     map[uuid.UUID]*skilltest.Chain
+	chainOrder []uuid.UUID
+	chainMu    sync.Mutex
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -1460,9 +1467,16 @@ func newDefaultReaction(actorID, reactToID uuid.UUID) *action.Action {
 // dropEdits forgets everything the master displaced on one action — the captures and the dice
 // a removed skill parked — for an action that leaves without ever reaching a close: a seated
 // reaction replaced or unseated, a queued action cancelled or consumed (discardEdits).
+//
+// A corrente de testes da ação segue o mesmo caminho: sai da sessão junto (dropChain). Todo
+// caminho que tira ação da fila ou reação do turno sem fechamento passa por aqui — cancelar,
+// consumir, status/morte (dropFromQueue→discardEdits), reação trocada, sentada tirada e
+// desentada (ReplaceSeated, Unseat, DropUnopened). A restauração de status devolve a ação SEM
+// corrente: ela já foi esquecida.
 func (s *MatchSession) dropEdits(id uuid.UUID) {
 	delete(s.overrides, id)
 	delete(s.removedSkillDice, id)
+	s.dropChain(id)
 }
 
 // closeOpenTurn ends the turn currently under the baton, resolves it one last time and
@@ -1542,6 +1556,7 @@ func (s *MatchSession) PeekTurnResolution(t *turn.Turn) *service.TurnResolution 
 
 // resolveOnce é uma passada pura do resolvedor sobre t.
 func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
+	s.walkTurnChains(t)
 	return s.turnResolver.Resolve(service.ResolveInput{
 		Turn:     t,
 		Sheets:   s.charSheets,
@@ -1629,6 +1644,12 @@ func (s *MatchSession) AttachReaction(playerUUID uuid.UUID, r *action.Action) (*
 // vai para onde aquele movimento ia. Em ordem de cadeia; vazio quando nada caiu. A Room grava cada
 // um como um cancelamento pedido e manda um action_cancelled por action.
 func (s *MatchSession) AttachReactionWithCancels(playerUUID uuid.UUID, r *action.Action) (*service.TurnResolution, []*action.Action, error) {
+	return s.AttachReactionWithChain(playerUUID, r, nil)
+}
+
+// AttachReactionWithChain é AttachReactionWithCancels com a corrente de testes que o jogador
+// mandou junto (chain.go): os testes vêm antes da reação. spec nil = sem corrente.
+func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.Action, spec *ChainSpec) (*service.TurnResolution, []*action.Action, error) {
 	owner, ok := s.charToPlayer[r.GetActorID().String()]
 	if !ok || owner != playerUUID {
 		return nil, nil, ErrReactionActorMismatch
@@ -1682,6 +1703,13 @@ func (s *MatchSession) AttachReactionWithCancels(playerUUID uuid.UUID, r *action
 		return nil, nil, err
 	}
 	s.applyStatusPassives(r)
+	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
+	plan, err := s.planChain(r, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	r.Chain.Tests = plan.testCount()
+	chain := s.buildChain(r, plan)
 	// Answering exactly what was seated is the same reading: it keeps the dice that may already
 	// have fallen for it and the master's edits on it — nothing is rolled again.
 	if seated != nil && r.ReactionKind == seated.ReactionKind {
@@ -1721,6 +1749,7 @@ func (s *MatchSession) AttachReactionWithCancels(playerUUID uuid.UUID, r *action
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
 	}
+	s.storeChain(chain)
 	if seatedID != uuid.Nil {
 		t.ReplaceSeated(seatedID, r.GetID())
 		s.noteAnchorMove(t.GetID(), seatedID, r.GetID())
@@ -2081,6 +2110,13 @@ func (s *MatchSession) settleBars() {
 // per-CHARACTER one. charToPlayer is the bridge. a.actorID is the sheet UUID, so the
 // resolver can index the actor's sheet in the same map it indexes the target's.
 func (s *MatchSession) EnqueueAction(playerUUID uuid.UUID, a *action.Action) error {
+	return s.EnqueueActionWithChain(playerUUID, a, nil)
+}
+
+// EnqueueActionWithChain é EnqueueAction com a corrente de testes que o jogador mandou junto
+// (chain.go). spec nil = sem corrente. A corrente é validada antes de mudar ou rolar qualquer
+// coisa; os dados dos testes caem uma vez, aqui.
+func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Action, spec *ChainSpec) error {
 	// Ownership via charToPlayer is checked FIRST and stands as proof of participation —
 	// exactly as AttachReaction already works. This is what lets the master act through an
 	// NPC: the master is never in participants (an NPC stays out of pMap on purpose, see
@@ -2099,13 +2135,22 @@ func (s *MatchSession) EnqueueAction(playerUUID uuid.UUID, a *action.Action) err
 	if err := s.StatusRefusal(a); err != nil {
 		return err
 	}
+	plan, err := s.planChain(a, spec)
+	if err != nil {
+		return err
+	}
+	// Antes de qualquer coisa que leia as barras: os testes puxam a barra de ação (Bars).
+	a.Chain.Tests = plan.testCount()
 	s.stackOnChainTail(a)
+	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
 	s.deriveSkills(a)
 	s.nextArrival++
 	s.noteArrival(a.GetID(), s.nextArrival)
 	s.activeQueue.Insert(a)
+	s.storeChain(chain)
+	s.walkChain(a.GetID())
 	return nil
 }
 
@@ -2191,6 +2236,9 @@ func (s *MatchSession) stackedAfter(a *action.Action) []*action.Action {
 // sem abrir (cancelada ou consumida).
 func (s *MatchSession) dropFromQueue(a *action.Action) {
 	s.activeQueue.ExtractByID(a.GetID())
+	// A corrente sai com a ação (dropEdits); o efeito dela na ação também, para que uma ação
+	// devolvida pelo desfazer de status não cobre barra por testes que já não existem.
+	a.Chain = action.ChainEffect{}
 	s.discardEdits(a)
 }
 
@@ -2437,6 +2485,12 @@ func (s *MatchSession) deriveSkillList(actorID uuid.UUID, skills []action.Skill)
 // escolher, então uma penalidade nova já reordena a fila. Nenhum dado cai de novo; um viés que
 // cresce tira só os que faltam, uma vez.
 func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
+	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
+	for _, id := range slices.Clone(s.chainOrder) {
+		if c := s.chains[id]; c != nil && c.ActorID == charID {
+			s.walkChain(id)
+		}
+	}
 	for _, a := range s.activeQueue.All() {
 		if a.GetActorID() == charID {
 			s.deriveSpeeds(a, a.SystemBias)

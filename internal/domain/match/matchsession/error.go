@@ -98,3 +98,8 @@ var (
 	// chega com a sua frase (errtext.Wrap) e continua casando com este sentinela.
 	ErrSkillTestInvalid = errtext.Sentence("O pedido de teste não está certo.")
 )
+
+// ErrChainInvalid é a base das recusas da corrente de testes de uma ação ou reação (chain.go):
+// cada uma chega com a sua frase (errtext.Wrap) e continua casando com este sentinela. A sala o
+// leva ao código skill_test_invalid.
+var ErrChainInvalid = errtext.Sentence("A corrente de testes não está certa.")
