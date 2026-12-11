@@ -182,6 +182,10 @@ const (
 	// Servidor → cliente, projetado por destinatário: o lote como ele o vê (o mestre, inteiro; o
 	// jogador, só os testes de que é leitor, cortados pelo modo de mostrar).
 	MsgTypeSkillTestBatchUpdated MessageType = "skill_test_batch_updated"
+	// Servidor → cliente, projetado por destinatário: a corrente de testes de uma ação ou reação
+	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
+	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
+	MsgTypeActionChainUpdated MessageType = "action_chain_updated"
 )
 
 type Message struct {
@@ -292,6 +296,24 @@ type ActionCancelledPayload struct {
 // client cannot learn is an operation a client cannot invoke.
 type ActionEnqueuedPayload struct {
 	ActionID uuid.UUID `json:"actionId"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain): passos, ids e
+	// assuntos, nunca dado nem resultado. Ausente sem corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
+}
+
+// ActionChainUpdatedPayload é o action_chain_updated: a corrente da ação ou reação ActionID,
+// cortada para o destinatário. TurnID vem quando a ação/reação está no turno aberto.
+type ActionChainUpdatedPayload struct {
+	ActionID uuid.UUID           `json:"actionId"`
+	TurnID   *uuid.UUID          `json:"turnId,omitempty"`
+	Chain    skilltestwire.Chain `json:"chain"`
+}
+
+// ChainStepPayload é um passo da corrente pedida: kind é move | attack | interact | test;
+// test é o índice do teste em ActionPayload.Tests (só num passo test).
+type ChainStepPayload struct {
+	Kind string `json:"kind"`
+	Test *int   `json:"test,omitempty"`
 }
 
 // ReactionRestoredPayload é o reaction_restored: uma reação não aberta que um status desfeito no
@@ -414,6 +436,11 @@ type ActionPayload struct {
 	// shape-identical and priced differently. Empty on a plain action.
 	ReactionKind string        `json:"reactionKind,omitempty"`
 	Repel        *RepelPayload `json:"repel,omitempty"`
+	// Chain é a ordem da corrente de testes da ação (ausente = a ordem padrão: movimento →
+	// testes → ataque → interação). A reação não manda ordem: os testes vêm antes dela.
+	Chain []ChainStepPayload `json:"chain,omitempty"`
+	// Tests são os testes da corrente (ação e reação), na ordem do toque.
+	Tests []SkillTestSubjectPayload `json:"tests,omitempty"`
 }
 
 type RollCheckPayload struct {
@@ -557,6 +584,9 @@ type ReactionAttachedPayload struct {
 	ReactionID        uuid.UUID   `json:"reactionId"`
 	ActorID           uuid.UUID   `json:"actorId"`
 	ConsumedActionIDs []uuid.UUID `json:"consumedActionIds"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain); ausente sem
+	// corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ReactionOpenedPayload announces who narrates next, and with what (Phase 7, item 1). Reaction
@@ -1171,6 +1201,10 @@ type MatchFullStatePayload struct {
 	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`
 	// SkillTestPrivateByDefault é a tabela do "Público" desligado por padrão. SÓ O MESTRE.
 	SkillTestPrivateByDefault *SkillTestPrivateByDefaultPayload `json:"skillTestPrivateByDefault,omitempty"`
+	// Chains são as correntes de testes, projetadas como no action_chain_updated: o mestre,
+	// todas (fila e turno); o jogador, só as que já aconteceram e cujo ator ele percebe.
+	// Sempre presente: [] quando não há nenhuma.
+	Chains []ActionChainUpdatedPayload `json:"chains"`
 }
 
 // OwnReactionPayload is one entry of MatchFullStatePayload.OwnReactions — see its doc.
@@ -1181,6 +1215,9 @@ type OwnReactionPayload struct {
 	ReactionKind      string      `json:"reactionKind"`
 	Opened            bool        `json:"opened"`
 	ConsumedActionIDs []uuid.UUID `json:"consumedActionIds"`
+	// Chain é a corrente como o dono a declarou, enquanto ela não aconteceu (depois disso ela vem
+	// em MatchFullStatePayload.Chains); ausente sem corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // OwnQueuedActionPayload is one entry of MatchFullStatePayload.OwnQueue — see its doc for the
@@ -1200,6 +1237,9 @@ type OwnReactionPayload struct {
 type OwnQueuedActionPayload struct {
 	ActionID uuid.UUID         `json:"actionId"`
 	Action   actionwire.Action `json:"action"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain); ausente sem
+	// corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // OpenTurnPayload is the open turn's snapshot inside MatchFullStatePayload. ActionID and

@@ -5,6 +5,8 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
 
@@ -391,4 +393,29 @@ func conditionFieldFrom(s string) (action.ConditionField, error) {
 	default:
 		return "", errtext.Sentence("Essa condição não existe.")
 	}
+}
+
+// chainSpecOf lê a corrente de testes do pedido (ação ou reação). nil = sem corrente (nenhum
+// teste e nenhuma ordem). A ordem só é conferida pela sessão (planChain); aqui só o assunto de
+// cada teste e um passo test sem índice (vira um índice que a sessão recusa).
+func chainSpecOf(p ActionPayload) (*matchsession.ChainSpec, error) {
+	if len(p.Tests) == 0 && len(p.Chain) == 0 {
+		return nil, nil
+	}
+	spec := &matchsession.ChainSpec{}
+	for _, t := range p.Tests {
+		sub, err := subjectOf(t)
+		if err != nil {
+			return nil, err
+		}
+		spec.Tests = append(spec.Tests, sub)
+	}
+	for _, st := range p.Chain {
+		step := matchsession.ChainStepSpec{Kind: skilltest.StepKind(st.Kind), Test: -1}
+		if st.Test != nil {
+			step.Test = *st.Test
+		}
+		spec.Steps = append(spec.Steps, step)
+	}
+	return spec, nil
 }

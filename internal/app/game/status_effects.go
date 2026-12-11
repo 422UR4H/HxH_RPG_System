@@ -20,6 +20,7 @@ import (
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -319,13 +320,21 @@ func (r *Room) runStatusEffectChange(
 	before := r.statusBeforeLocked(session, actionID)
 	change, err := op(session, before.instant.at)
 	if err != nil {
+		// Uma falha pode já ter relido uma corrente: o que ela fez sai mesmo assim.
+		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
 		r.refuseStatusEffect(client, err)
+		r.announceChainNews(chains)
 		return
 	}
 	settled := r.settleStatusChangeLocked(session, before, change, statusUndo{allowed: true, restore: restore})
+	// O status relê as correntes do personagem (rederiveForStatus): a Guarda aberta que uma
+	// corrente acontecida põe ou tira, os leitores e o action_chain_updated, na mesma seção
+	// crítica, anunciados depois da própria mudança.
+	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
 	r.announceStatusChange(settled)
+	r.announceChainNews(chains)
 }
 
 // statusBefore é o retrato de logo antes de uma mudança de status, tirado sob r.mu antes de a
@@ -863,10 +872,15 @@ func (r *Room) statusEffectsForLocked(pid uuid.UUID, isMaster bool) (map[uuid.UU
 // ─── bloqueios (decisões 8 e 9) ─────────────────────────────────────────────
 
 // actionErrorCode traduz o erro de enqueue_action/attach_reaction: a recusa de um status vira
-// blocked_by_status; o resto continua game_error.
+// blocked_by_status; uma corrente de testes inválida, skill_test_invalid; o resto continua
+// game_error.
 func actionErrorCode(err error) string {
-	if errors.Is(err, matchsession.ErrBlockedByStatus) {
+	switch {
+	case errors.Is(err, matchsession.ErrBlockedByStatus):
 		return "blocked_by_status"
+	case errors.Is(err, matchsession.ErrChainInvalid), errors.Is(err, skilltest.ErrInvalidSubject):
+		// O mesmo código da fase 1 para um teste malformado.
+		return "skill_test_invalid"
 	}
 	return "game_error"
 }

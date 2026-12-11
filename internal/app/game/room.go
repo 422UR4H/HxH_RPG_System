@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -86,11 +87,11 @@ type IPullAction interface {
 }
 
 type IEnqueueAction interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, playerUUID uuid.UUID, a *action.Action) error
+	Execute(ctx context.Context, session *matchsession.MatchSession, playerUUID uuid.UUID, a *action.Action, chain *matchsession.ChainSpec) error
 }
 
 type IAttachReaction interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, callerUUID uuid.UUID, r *action.Action) (*appmatch.AttachReactionResult, error)
+	Execute(ctx context.Context, session *matchsession.MatchSession, callerUUID uuid.UUID, r *action.Action, chain *matchsession.ChainSpec) (*appmatch.AttachReactionResult, error)
 }
 
 type IOpenReaction interface {
@@ -978,6 +979,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		client.SendMessage(NewErrorMessage("match_already_ended", matchsession.ErrMatchEnded.Error()))
 		return
 	}
+	// O que uma corrente fez num caminho que não o devolve e que o comando não recolheu na
+	// própria seção crítica (o enqueue, a reação presa, um teste de perícia, a troca de regime…):
+	// recolhido no fim de todo comando, sucesso ou falha (drainChainHappeningLocked).
+	defer r.drainChainsAfterCommand()
 
 	switch incoming.Type {
 	case MsgTypeStartMatch:
@@ -1021,6 +1026,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
+		var closedChains, openedChains chainNews
 		if session != nil {
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
 			resAge = r.stampResolutionLocked()
@@ -1028,6 +1034,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, result.ClosedRound, result.Deaths, result.DeathDrops)
+				// As correntes que aconteceram no fechamento e na abertura, na mesma seção crítica.
+				closedChains, openedChains = r.transitionChainsLocked(
+					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
 		}
 		r.mu.Unlock()
@@ -1079,6 +1088,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.broadcastHpChanges(result.Damaged)
 				// A morte que esse HP causou, antes do fim do turno (announceDeaths).
 				r.announceDeaths(deaths)
+				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
+				r.announceChainNews(closedChains)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1144,7 +1155,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			return
 		}
 
-		r.announceOpenedTurn(session, result.OpenedTurn, result.Resolution, resAge)
+		r.announceOpenedTurn(session, result.OpenedTurn, result.Resolution, resAge, openedChains)
 		// Fechar e abrir o turno subiram o limite (só em memória): o painel do mestre precisa
 		// saber. Um anúncio só cobre os dois.
 		r.announceClockLimit(session)
@@ -1237,6 +1248,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
+		var closedChains, openedChains chainNews
 		if session != nil {
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
 			resAge = r.stampResolutionLocked()
@@ -1244,6 +1256,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				closedChains, openedChains = r.transitionChainsLocked(
+					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
 		}
 		r.mu.Unlock()
@@ -1290,6 +1304,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.broadcastHpChanges(result.Damaged)
 				// A morte que esse HP causou, antes do fim do turno (announceDeaths).
 				r.announceDeaths(deaths)
+				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
+				r.announceChainNews(closedChains)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1320,7 +1336,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			return
 		}
 
-		r.announceOpenedTurn(session, result.OpenedTurn, result.Resolution, resAge)
+		r.announceOpenedTurn(session, result.OpenedTurn, result.Resolution, resAge, openedChains)
 		r.announceClockLimit(session)
 
 	case MsgTypeEnqueueAction:
@@ -1357,6 +1373,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("invalid_action", gameErrorText(err)))
 			return
 		}
+		chain, err := chainSpecOf(payload)
+		if err != nil {
+			client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
+			return
+		}
 		// A character's hand on a wall: only the kinds a character declares (lock, unlock and
 		// reveal are the master's, through enqueue_master_action). The reach is checked below,
 		// under the lock, after the move.
@@ -1380,11 +1401,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var errEnqueue error
 		var errText string
 		var queued ActionQueuedPayload
+		var declared *skilltestwire.Chain
+		var masterChain *skillTestDelivery
 		actionID := a.GetID()
 		if refusalCode == "" {
-			errEnqueue = r.deps.EnqueueActionUC.Execute(context.Background(), session, client.userUUID, a)
+			errEnqueue = r.deps.EnqueueActionUC.Execute(context.Background(), session, client.userUUID, a, chain)
 			if errEnqueue == nil {
 				queued = r.newActionQueuedPayloadLocked(session, a)
+				// A corrente: a declaração ao dono, a previsão ao mestre (spec §5.6).
+				declared = r.declaredChainLocked(actionID)
+				masterChain = r.masterChainDeliveryLocked(actionID)
 			} else {
 				errText = r.actionErrorMessageLocked(errEnqueue, client.userUUID)
 			}
@@ -1398,12 +1424,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage(actionErrorCode(errEnqueue), errText))
 			return
 		}
-		client.SendMessage(NewServerMessage(MsgTypeActionEnqueued, ActionEnqueuedPayload{ActionID: actionID}))
+		client.SendMessage(NewServerMessage(MsgTypeActionEnqueued, ActionEnqueuedPayload{ActionID: actionID, Chain: declared}))
 		// The sender's own ack now names the action too — it says "we got it, and here is what
 		// you can refer to it by". This is different news, for a different recipient: the
 		// master is the one who has to decide when it opens, and they need the ID to be able
 		// to pull it.
 		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, queued))
+		if masterChain != nil {
+			masterChain.client.SendMessage(masterChain.msg)
+		}
 		r.broadcastBars(session)
 
 	case MsgTypeCancelAction:
@@ -1506,8 +1535,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// A copy, under the lock: result.Opened aliases the turn's own reaction.
 			opened = *result.Opened
 		}
+		// A corrente da reação aconteceu ao abrir (OpenReaction a deixa pendente): Guarda,
+		// leitores e action_chain_updated, anunciados depois do reaction_opened.
+		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
 		if err != nil {
+			r.announceChainNews(chains)
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(err)))
 			return
 		}
@@ -1545,6 +1578,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			})
 			return &msg
 		})
+		r.announceChainNews(chains)
 		r.publishResolution(turnID, result.Resolution, resAge)
 		// The reactor's speed just turned public: the players' bars show it from here on.
 		r.broadcastBars(session)
@@ -1598,15 +1632,20 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				}
 			}
 		}
+		// A edição relê as correntes (a finta editada, um viés): o que elas fizeram, na mesma
+		// seção crítica, anunciado depois do action_edited (ou do erro).
+		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
 		r.syncStatusViews(followed)
 		if err != nil {
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(err)))
+			r.announceChainNews(chains)
 			return
 		}
 		client.SendMessage(NewServerMessage(MsgTypeActionEdited, ActionEditedPayload{
 			TurnID: result.TurnID, ActionID: ma.ActionID,
 		}))
+		r.announceChainNews(chains)
 		if result.Queued {
 			// The master's view of the action is replaced, never appended: action_queued for an
 			// actionId the client already holds is an update. The order moves when the speed
@@ -1636,6 +1675,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var turnID uuid.UUID
 		var resAge uint64
 		var deaths closedDeaths
+		var closedChains chainNews
 		if session != nil {
 			turnID = session.CurrentTurnID()
 			result, err = r.deps.CloseTurnUC.Execute(
@@ -1645,6 +1685,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if err == nil && result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				closedChains, _ = r.transitionChainsLocked(result.ClosedTurn, result.ClosedChains, nil, matchsession.ChainHappening{})
 			}
 		}
 		r.mu.Unlock()
@@ -1693,6 +1734,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.broadcastHpChanges(result.Damaged)
 		// A morte que esse HP causou, antes do fim do turno (announceDeaths).
 		r.announceDeaths(deaths)
+		r.announceChainNews(closedChains)
 		r.broadcastTurnClosed(closedTurn.GetID())
 		r.publishResolution(closedTurn.GetID(), result.Resolution, resAge)
 		r.broadcastBars(session)
@@ -2550,10 +2592,24 @@ func (r *Room) escapeLandingViewsLocked(closed *turnentity.Turn, res *domainserv
 // res is nil-safe: a turn can open with nothing to resolve.
 func (r *Room) announceOpenedTurn(
 	session *matchsession.MatchSession, opened *turnentity.Turn, res *domainservice.TurnResolution, resAge uint64,
+	chains chainNews,
 ) {
 	// origin is where the piece stood when the turn opened — what the relay just judged the
 	// move on, and so what turn_opened's move gate judges it on too (turnActionWireLocked).
-	origin := r.applyOpenedMove(opened)
+	//
+	// O movimento que a corrente derrubou antes dele não acontece: a peça fica (§17.3d), e
+	// nenhuma mudança depois a anda ou a devolve. origin é então a casa onde ela está.
+	var origin *[3]int
+	r.mu.RLock()
+	opening := opened.GetAction()
+	moveSkipped := opening.Chain.MoveSkipped
+	if moveSkipped {
+		origin, _ = r.pieceSlotOf(opening.GetActorID().String())
+	}
+	r.mu.RUnlock()
+	if !moveSkipped {
+		origin = r.applyOpenedMove(opened)
+	}
 	// What each session player sees of the move — the verdict the dispatch below applies —
 	// recorded for the history, held with the turn until it closes. A separate lock section
 	// from each recipient's projection below, but nothing can move a piece or change anyone's
@@ -2596,6 +2652,10 @@ func (r *Room) announceOpenedTurn(
 		})
 		return &msg
 	})
+
+	// A corrente da ação aconteceu: depois do turn_opened, ela (action_chain_updated) e então o
+	// que ela pôs (a Guarda aberta, status_effects_updated), antes do resolution_updated.
+	r.announceChainNews(chains)
 
 	if res != nil {
 		// The interacts land as the turn opens (the door opens with the step that reaches it);
@@ -2725,6 +2785,10 @@ func (r *Room) persistClosedTurn(
 	// O relógio da história como este fechamento o deixou (um round que acabou junto com o
 	// turno já somou o seu segundo), copiado na mesma seção crítica das demais cópias.
 	clockSnap := r.clockSnapshotForWriteLocked(session)
+	// As correntes da ação e das reações do turno, com os leitores, vão na transação dele; a
+	// sessão as esquece já (gravadas ou perdidas com o turno: a linha da ação é deste fechamento).
+	chains := r.closedTurnChainsLocked(t)
+	session.ForgetClosedChains(t.GetID())
 	r.mu.Unlock()
 
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
@@ -2735,6 +2799,7 @@ func (r *Room) persistClosedTurn(
 		NextRound: nextRound, UnwrittenRoundEnds: roundEnds, Clock: &clockSnap,
 		StatusEffects:    statusOps,
 		SkillTests:       skillTests,
+		Chains:           chains,
 		ActionHiddenFrom: inTurn.actionHiddenFrom, ReactionHiddenFrom: reactionHiddenFrom,
 	})
 	if err != nil {
@@ -2819,16 +2884,22 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		client.SendMessage(NewErrorMessage("invalid_action", gameErrorText(err)))
 		return
 	}
+	chain, err := chainSpecOf(payload)
+	if err != nil {
+		client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
+		return
+	}
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()
-	result, err := r.deps.AttachReactionUC.Execute(context.Background(), session, client.userUUID, reaction)
+	result, err := r.deps.AttachReactionUC.Execute(context.Background(), session, client.userUUID, reaction, chain)
 	resAge := r.stampResolutionLocked()
 	var turnID uuid.UUID
 	var attached ReactionAttachedPayload
 	var cancelWrites []*cancelledWrite
 	var cancelledIDs []uuid.UUID
 	var errText string
+	var masterChain *skillTestDelivery
 	if err != nil {
 		errText = r.actionErrorMessageLocked(err, client.userUUID)
 	}
@@ -2843,7 +2914,9 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		attached = ReactionAttachedPayload{
 			TurnID: turnID, ReactionID: reaction.GetID(), ActorID: reaction.GetActorID(),
 			ConsumedActionIDs: append([]uuid.UUID{}, reaction.ConsumedActionIDs...),
+			Chain:             r.declaredChainLocked(reaction.GetID()),
 		}
+		masterChain = r.masterChainDeliveryLocked(reaction.GetID())
 	}
 	// A reação do personagem substituiu a sentada: as âncoras presas a ela a seguem.
 	followed := r.followAnchorsLocked()
@@ -2860,6 +2933,10 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	if !r.IsMaster(client.userUUID) {
 		// The master reacting through an NPC is reactor AND master: one copy, not two.
 		r.sendToMaster(ack)
+	}
+	// A corrente da reação, com a previsão, só ao mestre (o dono tem a declaração no ack).
+	if masterChain != nil {
+		masterChain.client.SendMessage(masterChain.msg)
 	}
 	// Depois do reaction_attached (que nomeia o consumido): um action_cancelled por movimento
 	// empilhado que caiu com ele, ao mestre e ao dono do reator. Com o turno aberto (sempre, numa
@@ -3618,6 +3695,7 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	}
 	r.statusViews[playerID] = views
 	r.skillTestsForFullStateLocked(payload, playerID, isMaster)
+	r.chainsForFullStateLocked(payload, playerID, isMaster)
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)
 	return &msg
@@ -3731,6 +3809,7 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 					// A fresh slice: never nil (always a list on the wire), and never aliasing
 					// the turn's own reaction once the lock is released.
 					ConsumedActionIDs: append([]uuid.UUID{}, re.ConsumedActionIDs...),
+					Chain:             r.ownDeclaredChainLocked(re.GetID()),
 				})
 			}
 			if isMaster {
@@ -3790,6 +3869,7 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 			own = append(own, OwnQueuedActionPayload{
 				ActionID: a.GetID(),
 				Action:   actionwire.From(*a, actionwire.Declaration),
+				Chain:    r.ownDeclaredChainLocked(a.GetID()),
 			})
 		}
 		payload.OwnQueue = &own

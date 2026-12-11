@@ -42,13 +42,13 @@ func (m *mockPullActionUC) Execute(_ context.Context, _ *matchsession.MatchSessi
 
 type mockEnqueueActionUC struct{}
 
-func (m *mockEnqueueActionUC) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action) error {
+func (m *mockEnqueueActionUC) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action, _ *matchsession.ChainSpec) error {
 	return nil
 }
 
 type mockAttachReactionUC struct{}
 
-func (m *mockAttachReactionUC) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action) (*appmatch.AttachReactionResult, error) {
+func (m *mockAttachReactionUC) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action, _ *matchsession.ChainSpec) (*appmatch.AttachReactionResult, error) {
 	return nil, nil
 }
 

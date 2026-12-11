@@ -29,6 +29,11 @@ type OpenNextActionResult struct {
 	// price, so it closed instead of opening anything. The caller writes it and announces
 	// round_closed.
 	ClosedRound *round.Round
+	// OpenedChain e ClosedChains são o que as correntes fizeram ao acontecer na abertura e no
+	// fechamento (matchsession.TurnTransition): a sala grava a Guarda aberta, dá os leitores e
+	// anuncia.
+	OpenedChain  matchsession.ChainHappening
+	ClosedChains matchsession.ChainHappening
 }
 
 type IOpenNextAction interface {
@@ -65,6 +70,8 @@ func (uc *OpenNextActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
+		OpenedChain:      tr.OpenedChain,
+		ClosedChains:     tr.ClosedChains,
 	}
 
 	// No action in the queue can still pay its price — none passes the gate that applies to

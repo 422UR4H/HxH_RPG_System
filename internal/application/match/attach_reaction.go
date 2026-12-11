@@ -18,7 +18,7 @@ type AttachReactionResult struct {
 }
 
 type IAttachReaction interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, callerUUID uuid.UUID, r *action.Action) (*AttachReactionResult, error)
+	Execute(ctx context.Context, session *matchsession.MatchSession, callerUUID uuid.UUID, r *action.Action, chain *matchsession.ChainSpec) (*AttachReactionResult, error)
 }
 
 type AttachReactionUC struct{}
@@ -30,8 +30,9 @@ func (uc *AttachReactionUC) Execute(
 	session *matchsession.MatchSession,
 	callerUUID uuid.UUID,
 	r *action.Action,
+	chain *matchsession.ChainSpec,
 ) (*AttachReactionResult, error) {
-	resolution, cancelled, err := session.AttachReactionWithCancels(callerUUID, r)
+	resolution, cancelled, err := session.AttachReactionWithChain(callerUUID, r, chain)
 	if err != nil {
 		return nil, err
 	}
