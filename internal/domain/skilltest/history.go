@@ -71,7 +71,7 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 		out.Tests = append(out.Tests, ChainTest{Check: t, View: v})
 	}
 	withSteps := true
-	if len(out.Tests) == 0 && !(r.Perceives && len(ch.Tests) > 0) {
+	if len(out.Tests) == 0 && (!r.Perceives || len(ch.Tests) == 0) {
 		if !r.WasReader {
 			return ChainProjection{}, false
 		}
