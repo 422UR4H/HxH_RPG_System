@@ -57,17 +57,26 @@ const (
 	StateRolled        State = "rolled"
 	StateSwapRequested State = "swapRequested"
 	StateNotRolled     State = "notRolled"
+	// StateSkipped: o teste veio depois da queda da corrente e não aconteceu. Os dados ficam
+	// guardados (o mestre pode desligar a marca e ele volta a valer), mas ninguém o vê.
+	StateSkipped State = "skipped"
 )
 
-// OriginKind diz de onde o teste nasceu. As fases 2 e 3 acrescentam action, reaction e automatic.
+// OriginKind diz de onde o teste nasceu. A fase 3 acrescenta automatic.
 type OriginKind string
 
-const OriginRequest OriginKind = "request"
+const (
+	OriginRequest  OriginKind = "request"
+	OriginAction   OriginKind = "action"
+	OriginReaction OriginKind = "reaction"
+	OriginFeint    OriginKind = "feint" // o teste do alvo contra a finta
+)
 
-// Origin é o contêiner do teste: o pedido do mestre (o lote) nesta fase.
+// Origin é o contêiner do teste: o pedido do mestre (o lote) ou a ação/reação dona.
 type Origin struct {
-	Kind    OriginKind
-	BatchID uuid.UUID
+	Kind     OriginKind
+	BatchID  uuid.UUID
+	ActionID uuid.UUID // a ação/reação dona; Nil num lote
 }
 
 // Viewer é um jogador que vê o teste, e desde quando (D3).
@@ -107,6 +116,18 @@ type Check struct {
 	Consequence     *Consequence
 	Viewers         []Viewer
 	ResolvedAt      *time.Time
+
+	// Campos de teste fora de lote (corrente); zerados num teste de lote.
+	NoDifficulty   bool        // o mestre ainda não deu a CD (§17.2)
+	Display        DisplayMode // só fora de lote (no lote vale Batch.Display)
+	Public         bool        // só fora de lote
+	Bonus          int         // a margem que chegou a este teste (entra no total)
+	BreaksOverride *bool       // a marca do mestre; nil = automático
+	Breaks         bool        // resultado: este teste derrubou a corrente (Walk escreve)
+	// ViewersFixed: só em memória (não é gravado). Os leitores já foram fixados pela sala (no
+	// instante em que a corrente aconteceu, ou em que o teste foi acrescentado depois): mudar
+	// "Público" ou o modo depois não tira nem dá linhas (a regra da fase 1, quem viu, viu).
+	ViewersFixed bool
 }
 
 // Resolved diz se o teste já tem desfecho: rolou ou ficou sem rolar.
@@ -116,7 +137,7 @@ func (c *Check) Resolved() bool {
 
 // Passed diz se o teste passou: rolou, não falhou sozinho e o total atingiu a CD (igual passa).
 func (c *Check) Passed() bool {
-	if c.State != StateRolled || c.Outcome == nil || c.Outcome.AutoFailed {
+	if c.NoDifficulty || c.State != StateRolled || c.Outcome == nil || c.Outcome.AutoFailed {
 		return false
 	}
 	return c.Outcome.Total >= c.Difficulty.Value
@@ -124,7 +145,7 @@ func (c *Check) Passed() bool {
 
 // Margin é o total menos a CD; false se o teste não rolou.
 func (c *Check) Margin() (int, bool) {
-	if c.State != StateRolled || c.Outcome == nil {
+	if c.NoDifficulty || c.State != StateRolled || c.Outcome == nil {
 		return 0, false
 	}
 	return c.Outcome.Total - c.Difficulty.Value, true

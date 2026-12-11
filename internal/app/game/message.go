@@ -182,6 +182,22 @@ const (
 	// Servidor → cliente, projetado por destinatário: o lote como ele o vê (o mestre, inteiro; o
 	// jogador, só os testes de que é leitor, cortados pelo modo de mostrar).
 	MsgTypeSkillTestBatchUpdated MessageType = "skill_test_batch_updated"
+	// Servidor → cliente, projetado por destinatário: a corrente de testes de uma ação ou reação
+	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
+	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
+	MsgTypeActionChainUpdated MessageType = "action_chain_updated"
+	// Servidor → cliente, só o dono de um alvo personagem que passou no teste contra a finta da
+	// ação aberta: a finta (que o turno_opened não levou) e o teste dele.
+	MsgTypeFeintPerceived MessageType = "feint_perceived"
+	// Cliente → servidor: o dono de um alvo da ação aberta (o mestre, pelo NPC) avisa que está
+	// configurando a reação. Servidor → mestre: o card "fulano está configurando a reação".
+	MsgTypeConfiguringReaction MessageType = "configuring_reaction"
+	MsgTypeReactionConfiguring MessageType = "reaction_configuring"
+	// Cliente → servidor, só o mestre: edita, tira, acrescenta e reordena os testes da corrente.
+	MsgTypeEditChainTest   MessageType = "edit_chain_test"
+	MsgTypeRemoveChainTest MessageType = "remove_chain_test"
+	MsgTypeAddChainTest    MessageType = "add_chain_test"
+	MsgTypeReorderChain    MessageType = "reorder_chain"
 )
 
 type Message struct {
@@ -277,6 +293,9 @@ type ActionCancelledPayload struct {
 	// no fechamento), ao mestre e ao dono — true mesmo quando o blockedBy do dono sai vazio (ele
 	// sabe que foi um status, não qual); omitido no cancel_action.
 	ByStatus bool `json:"byStatus,omitempty"`
+	// Denied diz que o mestre negou a ação só de teste (tirou o único teste dela); ao mestre e
+	// ao dono. Nunca vem com byStatus; omitido no cancel_action.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // ActionEnqueuedPayload acks the sender's own enqueue AND names the action.
@@ -292,6 +311,58 @@ type ActionCancelledPayload struct {
 // client cannot learn is an operation a client cannot invoke.
 type ActionEnqueuedPayload struct {
 	ActionID uuid.UUID `json:"actionId"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain): passos, ids e
+	// assuntos, nunca dado nem resultado. Ausente sem corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
+}
+
+// ActionChainUpdatedPayload é o action_chain_updated: a corrente da ação ou reação ActionID,
+// cortada para o destinatário. TurnID vem quando a ação/reação está no turno aberto.
+type ActionChainUpdatedPayload struct {
+	ActionID uuid.UUID           `json:"actionId"`
+	TurnID   *uuid.UUID          `json:"turnId,omitempty"`
+	Chain    skilltestwire.Chain `json:"chain"`
+}
+
+// FeintPerceivedPayload é o feint_perceived: o teste do alvo contra a finta (PlayerCheck, pelo
+// ViewFor em afterRoll) e a finta que ele percebeu.
+type FeintPerceivedPayload struct {
+	TurnID   uuid.UUID                 `json:"turnId"`
+	ActionID uuid.UUID                 `json:"actionId"`
+	TargetID uuid.UUID                 `json:"targetId"`
+	Feint    FeintPerceivedFeint       `json:"feint"`
+	Test     skilltestwire.PlayerCheck `json:"test"`
+}
+
+// FeintPerceivedFeint é só o nome da perícia: o total da finta não sai (CD do teste).
+type FeintPerceivedFeint struct {
+	SkillName string `json:"skillName"`
+}
+
+// ConfiguringReactionPayload é o configuring_reaction do cliente.
+type ConfiguringReactionPayload struct {
+	ActorID     uuid.UUID `json:"actorId"`
+	Configuring bool      `json:"configuring"`
+}
+
+// ReactionConfiguringPayload é o reaction_configuring do mestre: o card ligado ou desligado.
+type ReactionConfiguringPayload struct {
+	TurnID      uuid.UUID `json:"turnId"`
+	ActorID     uuid.UUID `json:"actorId"`
+	Configuring bool      `json:"configuring"`
+}
+
+// ConfiguringCardPayload é um card ligado no match_full_state do mestre.
+type ConfiguringCardPayload struct {
+	TurnID  uuid.UUID `json:"turnId"`
+	ActorID uuid.UUID `json:"actorId"`
+}
+
+// ChainStepPayload é um passo da corrente pedida: kind é move | attack | interact | test;
+// test é o índice do teste em ActionPayload.Tests (só num passo test).
+type ChainStepPayload struct {
+	Kind string `json:"kind"`
+	Test *int   `json:"test,omitempty"`
 }
 
 // ReactionRestoredPayload é o reaction_restored: uma reação não aberta que um status desfeito no
@@ -414,6 +485,11 @@ type ActionPayload struct {
 	// shape-identical and priced differently. Empty on a plain action.
 	ReactionKind string        `json:"reactionKind,omitempty"`
 	Repel        *RepelPayload `json:"repel,omitempty"`
+	// Chain é a ordem da corrente de testes da ação (ausente = a ordem padrão: movimento →
+	// testes → ataque → interação). A reação não manda ordem: os testes vêm antes dela.
+	Chain []ChainStepPayload `json:"chain,omitempty"`
+	// Tests são os testes da corrente (ação e reação), na ordem do toque.
+	Tests []SkillTestSubjectPayload `json:"tests,omitempty"`
 }
 
 type RollCheckPayload struct {
@@ -557,6 +633,9 @@ type ReactionAttachedPayload struct {
 	ReactionID        uuid.UUID   `json:"reactionId"`
 	ActorID           uuid.UUID   `json:"actorId"`
 	ConsumedActionIDs []uuid.UUID `json:"consumedActionIds"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain); ausente sem
+	// corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ReactionOpenedPayload announces who narrates next, and with what (Phase 7, item 1). Reaction
@@ -1171,6 +1250,13 @@ type MatchFullStatePayload struct {
 	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`
 	// SkillTestPrivateByDefault é a tabela do "Público" desligado por padrão. SÓ O MESTRE.
 	SkillTestPrivateByDefault *SkillTestPrivateByDefaultPayload `json:"skillTestPrivateByDefault,omitempty"`
+	// Chains são as correntes de testes, projetadas como no action_chain_updated: o mestre,
+	// todas (fila e turno); o jogador, só as que já aconteceram e cujo ator ele percebe.
+	// Sempre presente: [] quando não há nenhuma.
+	Chains []ActionChainUpdatedPayload `json:"chains"`
+	// ConfiguringReactions são os cards "configurando a reação" ligados. SÓ O MESTRE (ausente
+	// para o jogador); para ele, sempre lista.
+	ConfiguringReactions *[]ConfiguringCardPayload `json:"configuringReactions,omitempty"`
 }
 
 // OwnReactionPayload is one entry of MatchFullStatePayload.OwnReactions — see its doc.
@@ -1181,6 +1267,9 @@ type OwnReactionPayload struct {
 	ReactionKind      string      `json:"reactionKind"`
 	Opened            bool        `json:"opened"`
 	ConsumedActionIDs []uuid.UUID `json:"consumedActionIds"`
+	// Chain é a corrente como o dono a declarou, enquanto ela não aconteceu (depois disso ela vem
+	// em MatchFullStatePayload.Chains); ausente sem corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // OwnQueuedActionPayload is one entry of MatchFullStatePayload.OwnQueue — see its doc for the
@@ -1200,6 +1289,9 @@ type OwnReactionPayload struct {
 type OwnQueuedActionPayload struct {
 	ActionID uuid.UUID         `json:"actionId"`
 	Action   actionwire.Action `json:"action"`
+	// Chain é a corrente como o dono a declarou (skilltestwire.DeclaredChain); ausente sem
+	// corrente.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // OpenTurnPayload is the open turn's snapshot inside MatchFullStatePayload. ActionID and
@@ -1795,6 +1887,49 @@ type DecideSkillTestSwapPayload struct {
 type ConcludeSkillTestBatchPayload struct {
 	BatchID     uuid.UUID `json:"batchId"`
 	RollMissing *bool     `json:"rollMissing"`
+}
+
+// EditChainTestPayload é o edit_chain_test (só o mestre): o que vier muda, o que faltar fica.
+// displayMode é afterRoll | hidden | secret; breaks é "auto" | "yes" | "no".
+type EditChainTestPayload struct {
+	TestID      uuid.UUID                   `json:"testId"`
+	Subject     *SkillTestSubjectPayload    `json:"subject,omitempty"`
+	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias        *int                        `json:"bias,omitempty"`
+	Modifier    *int                        `json:"modifier,omitempty"`
+	DisplayMode *string                     `json:"displayMode,omitempty"`
+	Public      *bool                       `json:"public,omitempty"`
+	Breaks      *string                     `json:"breaks,omitempty"`
+}
+
+// RemoveChainTestPayload é o remove_chain_test (só o mestre).
+type RemoveChainTestPayload struct {
+	TestID uuid.UUID `json:"testId"`
+}
+
+// AddChainTestPayload é o add_chain_test (só o mestre, só no turno aberto). position é o índice
+// do passo da corrente onde o teste entra.
+type AddChainTestPayload struct {
+	ActionID    uuid.UUID                   `json:"actionId"`
+	Subject     SkillTestSubjectPayload     `json:"subject"`
+	Position    *int                        `json:"position"`
+	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias        *int                        `json:"bias,omitempty"`
+	Modifier    *int                        `json:"modifier,omitempty"`
+	DisplayMode *string                     `json:"displayMode,omitempty"`
+	Public      *bool                       `json:"public,omitempty"`
+}
+
+// ChainOrderStepPayload é um passo da ordem nova do reorder_chain (testId só no passo test).
+type ChainOrderStepPayload struct {
+	Kind   string     `json:"kind"`
+	TestID *uuid.UUID `json:"testId,omitempty"`
+}
+
+// ReorderChainPayload é o reorder_chain (só o mestre, só no turno aberto).
+type ReorderChainPayload struct {
+	ActionID uuid.UUID               `json:"actionId"`
+	Order    []ChainOrderStepPayload `json:"order"`
 }
 
 // SkillTestPrivateByDefaultPayload é a tabela de assuntos que nascem com "Público" desligado

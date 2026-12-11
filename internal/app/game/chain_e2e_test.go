@@ -1,0 +1,787 @@
+package game_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
+)
+
+// A corrente de testes na sala (fase 2, Tarefa 7): a declaração vai ao dono, o
+// action_chain_updated vai ao mestre a cada mudança e a cada jogador só depois de a corrente
+// acontecer (com os testes de que ele é leitor), a abertura não anda a peça quando o movimento
+// caiu e põe a Guarda aberta, e o fechamento grava a corrente com os leitores.
+
+// chainMsg lê o action_chain_updated dos dois lados (MasterCheck e PlayerCheck têm os campos
+// que o teste olha).
+type chainMsg struct {
+	ActionID uuid.UUID  `json:"actionId"`
+	TurnID   *uuid.UUID `json:"turnId"`
+	Chain    struct {
+		Origin  string    `json:"origin"`
+		ActorID uuid.UUID `json:"actorId"`
+		Steps   []struct {
+			Kind   string     `json:"kind"`
+			TestID *uuid.UUID `json:"testId"`
+		} `json:"steps"`
+		Tests []struct {
+			ID      uuid.UUID `json:"id"`
+			Subject struct {
+				Skill string `json:"skill"`
+			} `json:"subject"`
+			State   string `json:"state"`
+			Total   *int   `json:"total"`
+			Bonus   *int   `json:"bonus"`
+			Breaks  *bool  `json:"breaks"`
+			Outcome *struct {
+				Total int `json:"total"`
+			} `json:"outcome"`
+		} `json:"tests"`
+		Happened bool `json:"happened"`
+		Effect   *struct {
+			Bonus       int  `json:"bonus"`
+			Skipped     bool `json:"skipped"`
+			MoveSkipped bool `json:"moveSkipped"`
+		} `json:"effect"`
+	} `json:"chain"`
+}
+
+func chainUpdates(t *testing.T, c *collector) []chainMsg {
+	t.Helper()
+	var out []chainMsg
+	for _, m := range c.snapshotMessages() {
+		if m.Type != game.MsgTypeActionChainUpdated {
+			continue
+		}
+		var p chainMsg
+		if err := json.Unmarshal(m.Payload, &p); err != nil {
+			t.Fatalf("unmarshal action_chain_updated: %v", err)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func isTrue(b *bool) bool { return b != nil && *b }
+
+func lastChainUpdate(t *testing.T, who string, c *collector) chainMsg {
+	t.Helper()
+	all := chainUpdates(t, c)
+	if len(all) == 0 {
+		t.Fatalf("%s: no action_chain_updated arrived", who)
+	}
+	return all[len(all)-1]
+}
+
+func awaitChainCount(t *testing.T, who string, c *collector, n int) {
+	t.Helper()
+	if !awaitCount(c, game.MsgTypeActionChainUpdated, n, 2*time.Second) {
+		t.Fatalf("%s: got %d action_chain_updated, want %d; errors: %v",
+			who, c.count(game.MsgTypeActionChainUpdated), n, errorCodes(t, c))
+	}
+}
+
+// enqueueChainAttack manda um ataque do atacante na vítima com a corrente pedida.
+func enqueueChainAttack(t *testing.T, conn *websocket.Conn, actor, target uuid.UUID, extra map[string]any) {
+	t.Helper()
+	p := map[string]any{
+		"actorId":  actor.String(),
+		"targetId": []string{target.String()},
+		"speed":    map[string]any{"bar": 0, "rollCheck": map[string]any{"skillName": enum.Legerity.String()}},
+		"attack": map[string]any{
+			"weapon": "Sword",
+			"hit":    map[string]any{"skillName": enum.Accuracy.String()},
+			"damage": map[string]any{"skillName": enum.Force.String()},
+		},
+	}
+	for k, v := range extra {
+		p[k] = v
+	}
+	sendWS(t, conn, "enqueue_action", p)
+}
+
+func chainTests(skills ...string) []map[string]any {
+	out := make([]map[string]any, 0, len(skills))
+	for _, s := range skills {
+		out = append(out, map[string]any{"skill": s})
+	}
+	return out
+}
+
+// editChainTest faz, direto na sessão, o que o comando edit_chain_test faz pelo fio, sob a trava
+// da sala (inRoomLock): a barreira antes não basta, porque todo comando ainda recolhe as correntes
+// depois de responder (drainChainsAfterCommand) e correria junto com a edição.
+func (f *combatFixture) editChainTest(t *testing.T, testID uuid.UUID, e matchsession.ChainTestEdit) {
+	t.Helper()
+	var err error
+	f.inRoomLock(t, func() { _, _, err = f.session.EditChainTest(testID, e) })
+	if err != nil {
+		t.Fatalf("edit chain test: %v", err)
+	}
+}
+
+// inRoomLock roda fn sob a trava de escrita da sala viva da partida.
+func (f *combatFixture) inRoomLock(t *testing.T, fn func()) {
+	t.Helper()
+	room, ok := f.hub.GetRoom(f.matchUUID)
+	if !ok {
+		t.Fatal("no live room for the match")
+	}
+	room.WithSessionLockForTest(fn)
+}
+
+// breakAt dá ao teste a CD que deixa a margem em margin (o total previsto que o mestre viu).
+func (f *combatFixture) setMargin(t *testing.T, m chainMsg, margin int) {
+	t.Helper()
+	tt := m.Chain.Tests[0]
+	if tt.Outcome == nil {
+		t.Fatalf("master: chain test without outcome: %+v", m)
+	}
+	cd := tt.Outcome.Total - margin
+	f.editChainTest(t, tt.ID, matchsession.ChainTestEdit{Difficulty: &skilltest.Difficulty{Value: cd}})
+}
+
+func payloadOf(t *testing.T, c *collector, typ game.MessageType) string {
+	t.Helper()
+	for _, m := range c.snapshotMessages() {
+		if m.Type == typ {
+			return string(m.Payload)
+		}
+	}
+	t.Fatalf("no %s arrived", typ)
+	return ""
+}
+
+func TestEnqueueWithChainOwnerSeesDeclarationOnly(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, map[string]any{"tests": chainTests("Acrobatics")})
+	if !awaitCount(pc, game.MsgTypeActionEnqueued, 1, 2*time.Second) {
+		t.Fatalf("owner: no action_enqueued; errors: %v", errorCodes(t, pc))
+	}
+	awaitChainCount(t, "master", mc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	raw := payloadOf(t, pc, game.MsgTypeActionEnqueued)
+	var ack game.ActionEnqueuedPayload
+	if err := json.Unmarshal([]byte(raw), &ack); err != nil {
+		t.Fatal(err)
+	}
+	if ack.Chain == nil || len(ack.Chain.Tests) != 1 || len(ack.Chain.Steps) != 2 {
+		t.Fatalf("owner: action_enqueued chain = %s, want the declaration (2 steps, 1 test)", raw)
+	}
+	for _, leak := range []string{"total", "dice", "margin", "breaks", "outcome", "bonus", "passed"} {
+		if strings.Contains(raw, `"`+leak+`"`) {
+			t.Errorf("owner: action_enqueued leaks %q before the chain happened: %s", leak, raw)
+		}
+	}
+	if n := pc.count(game.MsgTypeActionChainUpdated); n != 0 {
+		t.Fatalf("owner: got %d action_chain_updated before the chain happened, want 0", n)
+	}
+	if n := bc.count(game.MsgTypeActionChainUpdated); n != 0 {
+		t.Fatalf("bystander: got %d action_chain_updated, want 0", n)
+	}
+
+	// Reconexão: a fila própria traz a mesma declaração, e nenhuma corrente acontecida.
+	player.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("owner: no match_full_state on reconnect")
+	}
+	fullRaw := payloadOf(t, lc, game.MsgTypeMatchFullState)
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(fullRaw), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OwnQueue == nil || len(*full.OwnQueue) != 1 || (*full.OwnQueue)[0].Chain == nil ||
+		len((*full.OwnQueue)[0].Chain.Tests) != 1 {
+		t.Fatalf("owner: ownQueue without the declared chain: %+v", full.OwnQueue)
+	}
+	if full.Chains == nil || len(full.Chains) != 0 {
+		t.Fatalf("owner: chains = %+v, want [] (nothing happened)", full.Chains)
+	}
+	for _, leak := range []string{`"outcome"`, `"breaks"`, `"margin"`} {
+		if strings.Contains(fullRaw, leak) {
+			t.Errorf("owner: match_full_state leaks %s before the chain happened", leak)
+		}
+	}
+}
+
+func TestMasterGetsChainUpdatedOnEnqueue(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, map[string]any{"tests": chainTests("Acrobatics")})
+	awaitChainCount(t, "master", mc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	m := lastChainUpdate(t, "master", mc)
+	if m.TurnID != nil || m.Chain.Happened || m.Chain.ActorID != f.attackerID || m.Chain.Origin != "action" {
+		t.Fatalf("master: chain = %+v, want the queued, not happened chain of the attacker", m)
+	}
+	if len(m.Chain.Tests) != 1 || m.Chain.Tests[0].Outcome == nil || m.Chain.Effect == nil {
+		t.Fatalf("master: chain without the predicted result: %+v", m.Chain)
+	}
+	if got := []string{m.Chain.Steps[0].Kind, m.Chain.Steps[1].Kind}; !slices.Equal(got, []string{"test", "attack"}) {
+		t.Fatalf("master: steps = %v, want the default order [test attack]", got)
+	}
+
+	t.Run("an invalid chain is refused with skill_test_invalid", func(t *testing.T) {
+		enqueueChainAttack(t, player, f.attackerID, f.victimID, map[string]any{
+			"tests": chainTests("Acrobatics"),
+			"chain": []map[string]any{{"kind": "attack"}},
+		})
+		awaitSkillTestError(t, "owner", pc, "skill_test_invalid")
+	})
+}
+
+// openWithChain põe na fila o ataque do atacante com os testes pedidos, espera a previsão do
+// mestre e devolve a última.
+func openChainSetup(t *testing.T, f *combatFixture, player *websocket.Conn, mc *collector, extra map[string]any) chainMsg {
+	t.Helper()
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, extra)
+	awaitChainCount(t, "master", mc, 1)
+	return lastChainUpdate(t, "master", mc)
+}
+
+func openNext(t *testing.T, master *websocket.Conn, mc *collector) {
+	t.Helper()
+	n := mc.count(game.MsgTypeTurnOpened)
+	sendWS(t, master, "open_next_action", map[string]any{})
+	if !awaitCount(mc, game.MsgTypeTurnOpened, n+1, 2*time.Second) {
+		t.Fatalf("master: the turn never opened; errors: %v", errorCodes(t, mc))
+	}
+}
+
+func TestChainHappensOnOpenPlayersSeeIt(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	own := lastChainUpdate(t, "owner", pc)
+	if !own.Chain.Happened || own.TurnID == nil || len(own.Chain.Tests) != 2 {
+		t.Fatalf("owner: chain = %+v, want the happened chain with both tests", own)
+	}
+	if own.Chain.Effect != nil {
+		t.Fatalf("owner: got the master-only effect: %+v", own.Chain.Effect)
+	}
+	if own.Chain.Tests[0].Total == nil {
+		t.Fatalf("owner: the Acrobatics test has no total after it happened: %+v", own.Chain.Tests[0])
+	}
+	by := lastChainUpdate(t, "bystander", bc)
+	if len(by.Chain.Tests) != 1 || by.Chain.Tests[0].Subject.Skill != "Acrobatics" {
+		t.Fatalf("bystander: tests = %+v, want only the public Acrobatics (Vision is the owner's)", by.Chain.Tests)
+	}
+	// Os passos só levam os testes que o leitor lê (spec §4.3): a Visão é só do dono.
+	if len(by.Chain.Steps) != 2 || by.Chain.Steps[0].Kind != "test" || *by.Chain.Steps[0].TestID != by.Chain.Tests[0].ID || by.Chain.Steps[1].Kind != "attack" {
+		t.Fatalf("bystander: steps = %+v, want [test(Acrobatics), attack]", by.Chain.Steps)
+	}
+	if len(own.Chain.Steps) != 3 {
+		t.Fatalf("owner: steps = %+v, want all three steps (he reads both tests)", own.Chain.Steps)
+	}
+	if m := lastChainUpdate(t, "master", mc); !m.Chain.Happened || m.TurnID == nil {
+		t.Fatalf("master: chain after open = %+v, want happened in the open turn", m)
+	}
+}
+
+func TestSecretChainTestReachesNoPlayer(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	secret := skilltest.DisplaySecret
+	f.editChainTest(t, m.Chain.Tests[0].ID, matchsession.ChainTestEdit{Display: &secret})
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+		got := lastChainUpdate(t, who, c)
+		if len(got.Chain.Tests) != 0 {
+			t.Errorf("%s: got the secret test: %+v", who, got.Chain.Tests)
+		}
+		// Secreto: nem o passo do teste chega (o jogador nem sabe que houve teste, spec §4.3).
+		if len(got.Chain.Steps) != 1 || got.Chain.Steps[0].Kind != "attack" {
+			t.Errorf("%s: steps = %+v, want only the attack step", who, got.Chain.Steps)
+		}
+	}
+	if got := lastChainUpdate(t, "master", mc); len(got.Chain.Tests) != 1 {
+		t.Fatalf("master: tests = %+v, want the secret test", got.Chain.Tests)
+	}
+}
+
+func TestChainPlayerGetsBonusAndBreaksOnlyWithTheMargin(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, 5)
+	// O primeiro teste fica oculto (sem margem ao jogador) e o seguinte, que recebe a margem dele
+	// como bônus, também: nenhum dos dois pode levar bônus nem "derruba" ao jogador.
+	hidden := skilltest.DisplayHidden
+	for _, tt := range m.Chain.Tests {
+		f.editChainTest(t, tt.ID, matchsession.ChainTestEdit{Display: &hidden})
+	}
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	owner := lastChainUpdate(t, "owner", pc)
+	if len(owner.Chain.Tests) != 2 {
+		t.Fatalf("owner: got %d tests, want 2", len(owner.Chain.Tests))
+	}
+	for i, tt := range owner.Chain.Tests {
+		if tt.Bonus != nil || tt.Breaks != nil {
+			t.Errorf("owner: hidden test %d carries bonus=%v breaks=%v, want neither", i, tt.Bonus, tt.Breaks)
+		}
+	}
+	mas := lastChainUpdate(t, "master", mc)
+	if mas.Chain.Tests[1].Bonus == nil || *mas.Chain.Tests[1].Bonus != 5 || mas.Chain.Tests[0].Breaks == nil {
+		t.Fatalf("master: tests = %+v, want bonus 5 on the second and breaks on the first", mas.Chain.Tests)
+	}
+}
+
+func TestChainAfterRollTestShowsBonusAndBreaksToItsReader(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, 5)
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	for who, c := range map[string]*collector{"owner": pc, "master": mc} {
+		got := lastChainUpdate(t, who, c)
+		tt := got.Chain.Tests[0]
+		if tt.Bonus == nil || tt.Breaks == nil {
+			t.Errorf("%s: afterRoll test read with its margin lacks bonus/breaks: %+v", who, tt)
+		}
+	}
+}
+
+func TestBrokenChainBeforeMoveDoesNotMovePiece(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.seedStatusBoard(t, statusNPCBehindWall)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{
+		"tests": chainTests("Acrobatics"),
+		"chain": []map[string]any{{"kind": "test", "test": 0}, {"kind": "move"}, {"kind": "attack"}},
+		"move":  map[string]any{"category": string(enum.Dash), "position": [3]int{15, 4, 0}},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	nMoved := mc.count(game.MsgTypePieceMoved)
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	if n := mc.count(game.MsgTypePieceMoved); n != nMoved {
+		t.Fatalf("master: got %d piece_moved after opening a chain that fell before the move, want none", n-nMoved)
+	}
+	got := lastChainUpdate(t, "master", mc)
+	if got.Chain.Effect == nil || !got.Chain.Effect.MoveSkipped || !got.Chain.Effect.Skipped {
+		t.Fatalf("master: effect = %+v, want the move and the attack skipped", got.Chain.Effect)
+	}
+
+	// O movimento não aconteceu: o histórico não pode guardar quem o viu.
+	turnID := *got.TurnID
+	sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	f.awaitPersistedTurn(t, turnID)
+	found := false
+	for _, d := range f.roundRepo.closeData() {
+		if d.Turn.GetID() != turnID {
+			continue
+		}
+		found = true
+		if len(d.MoveViews) != 0 {
+			t.Fatalf("move views recorded for a move the chain skipped: %v", d.MoveViews)
+		}
+	}
+	if !found {
+		t.Fatalf("turn %s never reached PersistTurnClose", turnID)
+	}
+}
+
+func TestBrokenChainAppliesOpenGuardOnOpen(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	start := len(mc.snapshotMessages())
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	if !awaitCount(mc, game.MsgTypeResolutionUpdate, 1, 2*time.Second) {
+		t.Fatal("master: no resolution_updated")
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	var order []game.MessageType
+	var guard bool
+	for _, msg := range mc.snapshotMessages()[start:] {
+		switch msg.Type {
+		case game.MsgTypeTurnOpened, game.MsgTypeActionChainUpdated, game.MsgTypeResolutionUpdate:
+			order = append(order, msg.Type)
+		case game.MsgTypeStatusEffectsUpdated:
+			var p game.StatusEffectsUpdatedPayload
+			if err := json.Unmarshal(msg.Payload, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.CharacterID == f.attackerID && slices.ContainsFunc(p.StatusEffects, func(e game.StatusEffectPayload) bool { return e.Kind == "openGuard" }) {
+				guard = true
+				order = append(order, msg.Type)
+			}
+		}
+	}
+	want := []game.MessageType{
+		game.MsgTypeTurnOpened, game.MsgTypeActionChainUpdated,
+		game.MsgTypeStatusEffectsUpdated, game.MsgTypeResolutionUpdate,
+	}
+	if !guard {
+		t.Fatalf("master: the attacker never got the open guard; order %v", order)
+	}
+	if !slices.Equal(order[:min(len(order), 4)], want) {
+		t.Fatalf("master: order after open = %v, want %v", order, want)
+	}
+	if got := lastChainUpdate(t, "owner", pc); !isTrue(got.Chain.Tests[0].Breaks) {
+		t.Fatalf("owner: the test does not say it broke: %+v", got.Chain.Tests[0])
+	}
+}
+
+func TestChainPersistedWithTurnClose(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	openNext(t, master, mc)
+	sendWS(t, master, "close_turn", map[string]any{"confirm": true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatalf("master: the turn never closed; errors: %v", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	closes := f.roundRepo.closeData()
+	if len(closes) != 1 {
+		t.Fatalf("got %d PersistTurnClose, want 1", len(closes))
+	}
+	chains := closes[0].Chains
+	if len(chains) != 1 || chains[0].ActionID != m.ActionID || len(chains[0].Tests) != 2 {
+		t.Fatalf("persisted chains = %+v, want the action's chain with its two tests", chains)
+	}
+	viewers := func(ck *skilltest.Check) []uuid.UUID {
+		var out []uuid.UUID
+		for _, v := range ck.Viewers {
+			out = append(out, v.PlayerID)
+		}
+		return out
+	}
+	acro, vision := chains[0].Tests[0], chains[0].Tests[1]
+	if v := viewers(acro); !slices.Contains(v, f.playerUUID) || !slices.Contains(v, f.bystanderUUID) {
+		t.Errorf("Acrobatics viewers = %v, want the owner and the bystander", v)
+	}
+	if v := viewers(vision); !slices.Equal(v, []uuid.UUID{f.playerUUID}) {
+		t.Errorf("Vision viewers = %v, want only the owner", v)
+	}
+	if n := len(f.session.Chains()); n != 0 {
+		t.Fatalf("the session still holds %d chain(s) after the close was written", n)
+	}
+}
+
+func TestFullStateCarriesChains(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer player.Close() //nolint:errcheck
+
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, map[string]any{"tests": chainTests("Acrobatics")})
+	awaitChainCount(t, "master", mc, 1)
+	enqueueChainAttack(t, player, f.victimID, f.attackerID, map[string]any{"tests": chainTests("Acrobatics")})
+	awaitChainCount(t, "master", mc, 2)
+	openNext(t, master, mc)
+	awaitChainCount(t, "bystander", bc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	full := func(t *testing.T, conn *websocket.Conn, who string, id uuid.UUID) game.MatchFullStatePayload {
+		t.Helper()
+		conn.Close() //nolint:errcheck
+		late := connectWS(t, f.server.URL, id, f.matchUUID)
+		t.Cleanup(func() { late.Close() }) //nolint:errcheck
+		readMessage(t, late)               // room_state
+		lc := collectFrom(late)
+		if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+			t.Fatalf("%s: no match_full_state on reconnect", who)
+		}
+		var p game.MatchFullStatePayload
+		if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	b := full(t, blind, "bystander", f.bystanderUUID)
+	if len(b.Chains) != 1 || !b.Chains[0].Chain.Happened || b.Chains[0].TurnID == nil {
+		t.Fatalf("bystander: chains = %+v, want only the happened one", b.Chains)
+	}
+	mst := full(t, master, "master", f.masterUUID)
+	if len(mst.Chains) != 2 {
+		t.Fatalf("master: chains = %+v, want the open turn's and the queued one", mst.Chains)
+	}
+	var inTurn int
+	for _, c := range mst.Chains {
+		if c.TurnID != nil {
+			inTurn++
+		}
+	}
+	if inTurn != 1 {
+		t.Fatalf("master: %d chain(s) in the open turn, want 1", inTurn)
+	}
+}
+
+// TestStatusApplyOnHappenedChainAnnouncesGuard: um status aplicado ao ator depois de a corrente
+// acontecer a anda de novo (rederiveForStatus); se ela passa a cair, a Guarda aberta entra e a
+// sala a anuncia (TakeChainHappening drenado depois do comando).
+func TestStatusApplyOnHappenedChainAnnouncesGuard(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -9)
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	if got := lastChainUpdate(t, "master", mc); isTrue(got.Chain.Tests[0].Breaks) {
+		t.Fatalf("master: the chain broke at -9: %+v", got.Chain.Tests[0])
+	}
+
+	nChain := mc.count(game.MsgTypeActionChainUpdated)
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String()},
+		"kind":         "weakened", "aptitude": "physical",
+		"params": map[string]any{"penalty": 3},
+	})
+	awaitChainCount(t, "master", mc, nChain+1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	var guard bool
+	for _, u := range statusUpdates(t, mc) {
+		if u.CharacterID == f.attackerID && slices.ContainsFunc(u.StatusEffects, func(e game.StatusEffectPayload) bool { return e.Kind == "openGuard" }) {
+			guard = true
+		}
+	}
+	if !guard {
+		t.Fatal("master: the open guard the chain put after the status never reached the master")
+	}
+	if got := lastChainUpdate(t, "master", mc); !isTrue(got.Chain.Tests[0].Breaks) {
+		t.Fatalf("master: the chain does not say it broke after the penalty: %+v", got.Chain.Tests[0])
+	}
+	if got := lastChainUpdate(t, "owner", pc); !isTrue(got.Chain.Tests[0].Breaks) {
+		t.Fatalf("owner: the chain does not say it broke after the penalty: %+v", got.Chain.Tests[0])
+	}
+}
+
+// advancingClock é um relógio que anda 1 ms a cada leitura: o relógio fixo dos outros testes
+// escondia que a sessão carimba o teste e a sala dá os leitores em leituras diferentes.
+func advancingClock() func() time.Time {
+	var mu sync.Mutex
+	at := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		at = at.Add(time.Millisecond)
+		return at
+	}
+}
+
+func TestChainReadersSeeTheirTestsInHistoryWithAnAdvancingClock(t *testing.T) {
+	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
+		d.Now = advancingClock()
+	}))
+	f.setRollSource(faceSource(3))
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+	chatBarrier(t, master, mc, pc, bc)
+	// Acrobacia derruba: Visão fica pulada e precisa do instante dela também.
+	f.setMargin(t, m, -10)
+	openNext(t, master, mc)
+	sendWS(t, master, "close_turn", map[string]any{"confirm": true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatalf("master: the turn never closed; errors: %v", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	closes := f.roundRepo.closeData()
+	if len(closes) != 1 || len(closes[0].Chains) != 1 {
+		t.Fatalf("persisted closes = %+v, want one chain", closes)
+	}
+	ch := closes[0].Chains[0]
+	acro, vision := ch.Tests[0], ch.Tests[1]
+	if vision.State != skilltest.StateSkipped {
+		t.Fatalf("Vision state = %s, want skipped", vision.State)
+	}
+	for _, ck := range ch.Tests {
+		if ck.ResolvedAt == nil {
+			t.Fatalf("test %s has no ResolvedAt (history would fall back to now)", ck.Subject.Skill)
+		}
+	}
+	if !skilltest.SeesInHistory(acro, f.playerUUID) || !skilltest.SeesInHistory(acro, f.bystanderUUID) {
+		t.Errorf("Acrobatics: owner/bystander do not see it in history; viewers %+v resolvedAt %v", acro.Viewers, acro.ResolvedAt)
+	}
+	if !skilltest.SeesInHistory(vision, f.playerUUID) {
+		t.Errorf("Vision (skipped): owner does not see it in history; viewers %+v resolvedAt %v", vision.Viewers, vision.ResolvedAt)
+	}
+	proj, ok := skilltest.ProjectChainFor(&ch, skilltest.ChainReader{
+		Player: f.playerUUID, Perceives: true, History: true,
+		Owns: func(c uuid.UUID) bool { return c == f.attackerID },
+	})
+	if !ok || len(proj.Tests) != 2 {
+		t.Fatalf("owner's history projection = %+v (ok %v), want both tests", proj, ok)
+	}
+}
+
+// TestOwnQueueKeepsTheDeclarationAsSent: antes de a corrente acontecer o dono só tem a
+// declaração como a mandou; uma mudança do mestre na fila não aparece no match_full_state dele.
+func TestOwnQueueKeepsTheDeclarationAsSent(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	sendWS(t, master, "edit_chain_test", map[string]any{
+		"testId": m.Chain.Tests[0].ID, "subject": map[string]any{"skill": "Vision"},
+	})
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	player.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("owner: no match_full_state on reconnect")
+	}
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OwnQueue == nil || len(*full.OwnQueue) != 1 || (*full.OwnQueue)[0].Chain == nil {
+		t.Fatalf("owner: ownQueue without the declared chain: %+v", full.OwnQueue)
+	}
+	raw, _ := json.Marshal((*full.OwnQueue)[0].Chain)
+	if !strings.Contains(string(raw), "Acrobatics") || strings.Contains(string(raw), "Vision") {
+		t.Fatalf("owner: declared chain = %s, want Acrobatics as he sent it (the master's Vision is not his)", raw)
+	}
+}
+
+// TestSkippedMoveLeavesThePlayersOpenedAction: o movimento que a corrente pulou na abertura não
+// vai ao jogador (turn_opened e openTurn do match_full_state); o mestre fica com move e effect.
+// Vale o valor da abertura: a marca do mestre que desfaz a queda depois não devolve o move (a
+// peça nunca andou, §17.3d).
+func TestSkippedMoveLeavesThePlayersOpenedAction(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.seedStatusBoard(t, statusNPCBehindWall)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{
+		"tests": chainTests("Acrobatics"),
+		"chain": []map[string]any{{"kind": "test", "test": 0}, {"kind": "move"}, {"kind": "attack"}},
+		"move":  map[string]any{"category": string(enum.Dash), "position": [3]int{15, 4, 0}},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	if got := unmarshalTurnOpened(t, mc); got.Action.Move == nil {
+		t.Fatal("master: turn_opened lost the move (he keeps it with the effect)")
+	}
+	if got := unmarshalTurnOpened(t, pc); got.Action.Move != nil {
+		t.Fatalf("owner: turn_opened carries the move the chain skipped: %+v", got.Action.Move)
+	}
+
+	// O mestre desliga a queda depois: o movimento continua fora para o jogador.
+	no := matchsession.BreaksNo
+	f.editChainTest(t, m.Chain.Tests[0].ID, matchsession.ChainTestEdit{Breaks: &no})
+	chatBarrier(t, master, mc, pc, bc)
+
+	player.Close() //nolint:errcheck
+	late := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer late.Close()   //nolint:errcheck
+	readMessage(t, late) // room_state
+	lc := collectFrom(late)
+	if !lc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("owner: no match_full_state on reconnect")
+	}
+	var full game.MatchFullStatePayload
+	if err := json.Unmarshal([]byte(payloadOf(t, lc, game.MsgTypeMatchFullState)), &full); err != nil {
+		t.Fatal(err)
+	}
+	if full.OpenTurn == nil || full.OpenTurn.Action.Move != nil {
+		t.Fatalf("owner: openTurn after reconnect = %+v, want no move (skipped at the opening)", full.OpenTurn)
+	}
+}

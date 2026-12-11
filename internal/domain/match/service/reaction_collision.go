@@ -94,6 +94,14 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 		return out
 	}
 
+	if in.Reaction != nil && in.Reaction.Chain.Skipped {
+		// A reação caiu na corrente (spec §17.3e): o golpe chega sem esquiva, sem repelir e sem
+		// fuga, mas a defesa padrão do corpo ainda o ampara — e é ROLADA, para qualquer tipo,
+		// inclusive os que normalmente abrem mão dela. Um status que a tirou (WithoutDefaultDefense)
+		// continua tirando.
+		return deriveDefaultDefense(in, calc, out, true)
+	}
+
 	if in.Kind == action.ReactRepel {
 		return resolveRepel(in, calc)
 	}
@@ -142,6 +150,13 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 		// Escaping and repelling give up the automatic defense. Miss, and the blow lands whole.
 		return out
 	}
+	return deriveDefaultDefense(in, calc, out, false)
+}
+
+// deriveDefaultDefense lê a defesa padrão e fecha o resultado (Defense, a falta de dados, Defended).
+// rolled força a defesa a ser rolada (StatusRoll.RolledOnly): é como ela é lida numa reação que
+// caiu na corrente (spec §17.3e), que não tem mais esquiva, repelir nem fuga para ser lida.
+func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOutcome, rolled bool) ReactionOutcome {
 	if in.Reaction != nil && in.Reaction.WithoutDefaultDefense {
 		// Um status tirou a defesa padrão (domínio de defesa travado): nada a amparar.
 		return out
@@ -154,6 +169,10 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 		defenseCond = in.Reaction.DefaultDefense.Context.Condition
 		defenseAttempts = in.Reaction.DefaultDefense.Attempts
 	}
+	status := StatusRollOf(in.Effects, statuseffect.Test{
+		Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense,
+	})
+	status.RolledOnly = status.RolledOnly || rolled
 	out.Defense = calc.Derive(in.Rules, defenseAttempts, RollInput{
 		SkillName:  enum.Defense.String(),
 		SkillValue: skillValueOf(in.Target, enum.Defense.String()),
@@ -161,9 +180,7 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 		Condition:  defenseCond,
 		// A Guarda aberta deixa a defesa padrão só rolada (RolledOnly): sem dados, ela pede o
 		// conjunto pela falta abaixo, e a sessão o tira.
-		Status: StatusRollOf(in.Effects, statuseffect.Test{
-			Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense,
-		}),
+		Status: status,
 	})
 	// "defense" numa reação que mantém a padrão endereça a DefaultDefense, que a sessão cria
 	// se ainda não existe (resolveRollCheck).
@@ -246,6 +263,7 @@ func deriveReflex(in ReactionInput, calc RollCalculator) RollOutcome {
 		Dimension: match.DimDodge,
 		AgainstID: &in.AttackerID,
 		Status:    StatusRollOf(in.Effects, reflexTest(in.Kind)),
+		Bonus:     chainBonusOf(in.Reaction),
 	})
 }
 
@@ -287,10 +305,19 @@ func deriveEvasion(in ReactionInput, calc RollCalculator) RollOutcome {
 		Ledger:    in.Ledger,
 		Dimension: match.DimDodge,
 		AgainstID: &in.AttackerID,
+		Bonus:     chainBonusOf(in.Reaction),
 		Status: StatusRollOf(in.Effects, statuseffect.Test{
 			Skill: enum.Evasion, Domains: []statuseffect.Domain{statuseffect.DomainDodge}, Reaction: statuseffect.ReactionEvasion,
 		}),
 	})
+}
+
+// chainBonusOf é a margem da corrente de testes da reação; uma reação ausente não tem corrente.
+func chainBonusOf(r *action.Action) int {
+	if r == nil {
+		return 0
+	}
+	return r.Chain.Bonus
 }
 
 func isClosedKind(k action.ReactionKind) bool {
@@ -321,6 +348,7 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 		SkillValue: skillValueOf(in.Target, enum.Repel.String()),
 		Condition:  cond,
 		AgainstID:  &in.AttackerID,
+		Bonus:      chainBonusOf(in.Reaction),
 		// O repelir está em ataque E defesa (R1): é atacar o ataque, e o golpe que você ia dar
 		// contra quem te ataca pode virar o repelir sem penalidade. É um teste só — recebe o que
 		// pesa no ataque e o que pesa na defesa, e um mesmo status pesa uma vez (R4, RollEffectOf).

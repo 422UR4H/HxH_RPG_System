@@ -542,3 +542,55 @@ por seguir direto do spec; o dono pode rever.
   (modo 4) e qualquer "procurar em segredo" — é rolada pelo **servidor**, nunca enviada ao jogador
   para clicar, também quando o personagem é de jogador. Por quê: o jogador nem sabe que houve teste,
   então não há clique. Vale para as fases seguintes.
+
+## 17. Respostas às lacunas da fase 2 (2026-12-10)
+
+Perguntas do tech lead ao planejar a fase 2 (plano `docs/superpowers/plans/2026-12-10-skill-tests-phase-2.md`).
+Valem como parte do spec. **[Claude]** = respondido pela sessão de PO sem levar ao dono, por seguir
+do spec; o dono pode rever.
+
+- **1. Quem passa e quem recebe a margem** [Claude]:
+  - a) **Movimento sem teste** não dá nem recebe margem: ela passa por cima dele até o próximo teste.
+    (O salto, quando existir, terá CD: refinamento do movimento.)
+  - b) **Ataque:** usa a margem que recebe (no acerto, contra cada alvo) e não passa nada adiante.
+    Errar o golpe **não** derruba a corrente.
+  - c) **Na reação**, a margem vai para a **esquiva** (nas esquivas e nas fugas) ou para o
+    **Repelir**; não vai para a defesa padrão nem para o movimento da fuga.
+  - d) **Na reação**, os testes vêm sempre **antes** da esquiva ou do repelir; só a ordem dos testes
+    entre si muda.
+- **2. Teste sem CD** [Claude]: o jogador não manda CD. Enquanto o mestre não a der, o teste mostra só
+  o total, não passa margem e não derruba a corrente. O mestre dá a CD antes ou depois de abrir.
+- **3. Patamar do 10:**
+  - a) A corrente **acontece quando o mestre abre a ação**: aí entra a Guarda aberta (gravada quando
+    o turno fecha) e o que vem depois não acontece. [Claude]
+  - b) Sem salto e queda nesta fase, o sistema aplica **só a Guarda aberta**; Caído e dano ficam com
+    o mestre, à mão. [Claude]
+  - c) Cada teste tem a marca **"derruba a corrente"**: o sistema a liga sozinho quando falta 10 ou
+    mais; o mestre a desliga (tira as consequências, §5.5) ou a liga num teste que falhou por menos
+    (o Caído que faz o ataque falhar, §5.3). [Claude]
+  - d) Mudança do mestre depois de abrir que afeta um movimento já feito: a peça **não volta nem anda
+    sozinha**; o mestre a arrasta. [Claude]
+  - e) **"Leva o dano de cara" na reação** [dono, 2026-12-10]: o golpe **pega**, sem esquiva e sem
+    repelir, mas a **defesa do corpo ainda reduz** o dano, como em todo golpe que pega (§4.5). Como
+    ele já sai da falha com Guarda aberta, essa defesa é **rolada**. Por quê: tirar também a defesa
+    faria o mesmo golpe machucar mais só porque ele tentou esquivar.
+- **4. Quem vê os testes da corrente** [Claude]: além da regra da ação (§5.6), vale a **tabela do
+  "Público"** da §16 (ex.: um "procurar" com Visão: só o mestre e o dono). Modos: os da §4.3 **menos
+  o "explícito"**, porque ninguém vê nada antes de o mestre abrir.
+- **5. Negar um teste enviado sozinho** [Claude, pelo "negado é negado" do dono, P15]: a barra **não
+  volta**, como quando o jogador cancela; a ação vai para as canceladas com a causa "negado pelo
+  mestre".
+- **6. Teste na reação** [Claude]: não muda o custo da reação (a esquiva com Acrobacia custa o mesmo
+  que sem). O teste compõe a reação, como compõe a ação (§5.6).
+- **7. Finta** [Claude; provisório]:
+  - a) O alvo resiste com **Visão passiva** (valor base), com o total da Finta como CD; o mestre
+    troca a perícia.
+  - b) Nesta fase a finta **só decide quem a vê**; não muda o golpe.
+  - c) A finta fica **fora da corrente**: não passa margem ao ataque.
+  - **O que a finta faz no golpe** (o efeito mecânico de enganar o alvo) **ainda não foi decidido**:
+    fica para conversar com o dono. O desenho não deve impedir que ela passe a pesar no golpe ou na
+    reação do alvo.
+- **8. Card "configurando a reação"** [Claude]: some se o jogador fecha o painel sem enviar; só avisa
+  o mestre, sem impedir que ele feche o turno.
+- **9. "Cada parte na vez da sua barra"** [Claude]: fica fora da fase 2 (depende das duas barras,
+  §5.4). A corrente é sempre uma lista explícita, na ordem do toque, que o jogador reordena.

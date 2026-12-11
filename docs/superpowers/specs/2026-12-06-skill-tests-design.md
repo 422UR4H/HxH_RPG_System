@@ -565,3 +565,56 @@ the owner, because it follows directly from the spec; the owner may review.
   (mode 4) and any "search in secret" — is rolled by the **server**, never sent to the player to
   click, also when the character is a player's. Why: the player does not even know there was a test,
   so there is no click. Holds for the later phases.
+
+## 17. Answers to the phase 2 gaps (2026-12-10)
+
+The tech lead's questions while planning phase 2 (plan `docs/superpowers/plans/2026-12-10-skill-tests-phase-2.md`).
+They are part of the spec. **[Claude]** = answered by the PO session without taking it to the owner,
+because it follows from the spec; the owner may review.
+
+- **1. Who passes and who receives the margin** [Claude]:
+  - a) **A movement without a test** neither gives nor receives margin: it passes over it to the next
+    test. (The jump, when it exists, will have a DC: movement refinement.)
+  - b) **Attack:** uses the margin it receives (on the hit, against each target) and passes nothing
+    on. Missing the blow does **not** bring the chain down.
+  - c) **In a reaction**, the margin goes to the **dodge** (in dodges and escapes) or to **Repel**;
+    not to the default defense nor to the escape's movement.
+  - d) **In a reaction**, the tests always come **before** the dodge or the repel; only the order of
+    the tests among themselves changes.
+- **2. Test without a DC** [Claude]: the player sends no DC. Until the master gives it, the test shows
+  only the total, passes no margin and does not bring the chain down. The master gives the DC before
+  or after opening.
+- **3. The 10 threshold:**
+  - a) The chain **happens when the master opens the action**: Open guard comes in then (recorded when
+    the turn closes) and what comes after does not happen. [Claude]
+  - b) Without jump and fall in this phase, the system applies **only Open guard**; Prone and damage
+    stay with the master, by hand. [Claude]
+  - c) Each test has a **"breaks the chain"** mark: the system turns it on by itself on a shortfall of
+    10 or more; the master turns it off (removes the consequences, §5.5) or on for a test that failed
+    by less (the Prone that makes the attack fail, §5.3). [Claude]
+  - d) A master change after opening that affects a movement already made: the piece **does not go
+    back nor move by itself**; the master drags it. [Claude]
+  - e) **"Takes the damage straight away" in a reaction** [owner, 2026-12-10]: the blow **lands**, with
+    no dodge and no repel, but the **body's defense still reduces** the damage, as with every blow
+    that lands (§4.5). Since the failure already leaves Open guard, that defense is **rolled**. Why:
+    removing the defense too would make the same blow hurt more just because they tried to dodge.
+- **4. Who sees the chain's tests** [Claude]: besides the action rule (§5.6), the **"Public" table** of
+  §16 holds (e.g.: a "search" with Vision: only the master and the owner). Modes: those of §4.3
+  **minus "explicit"**, because nobody sees anything before the master opens.
+- **5. Denying a test sent alone** [Claude, by the owner's "denied is denied", P15]: the bar **does not
+  come back**, as when the player cancels; the action goes to the cancelled ones with the cause
+  "denied by the master".
+- **6. A test in a reaction** [Claude]: it does not change the reaction's cost (a dodge with Acrobatics
+  costs the same as without). The test composes the reaction, as it composes the action (§5.6).
+- **7. Feint** [Claude; provisional]:
+  - a) The target resists with **passive Vision** (base value), with the Feint's total as the DC; the
+    master swaps the skill.
+  - b) In this phase the feint **only decides who sees it**; it does not change the blow.
+  - c) The feint stays **out of the chain**: it passes no margin to the attack.
+  - **What the feint does to the blow** (the mechanical effect of deceiving the target) **is not
+    decided yet**: to be discussed with the owner. The design must not prevent it from weighing on
+    the blow or on the target's reaction later.
+- **8. "Configuring the reaction" card** [Claude]: it disappears if the player closes the panel without
+  sending; it only warns the master, without preventing the master from closing the turn.
+- **9. "Each part on its own bar's turn"** [Claude]: out of phase 2 (it depends on the two bars, §5.4).
+  The chain is always an explicit list, in tap order, that the player reorders.

@@ -89,6 +89,7 @@ func (c *Check) clone() *Check {
 	}
 	out.Viewers = slices.Clone(c.Viewers)
 	out.ResolvedAt = clonePtr(c.ResolvedAt)
+	out.BreaksOverride = clonePtr(c.BreaksOverride)
 	return &out
 }
 

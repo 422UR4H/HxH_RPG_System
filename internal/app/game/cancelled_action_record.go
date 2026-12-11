@@ -40,14 +40,21 @@ type cancelledWrite struct {
 // statusCauseLocked monta a de um status). The caller MUST hold r.mu for writing, and r.session
 // must not be nil.
 func (r *Room) holdCancelledActionLocked(act *action.Action, by uuid.UUID, cause *cancelledaction.BlockedBy) *cancelledWrite {
-	return r.holdCancelledActionInLocked(act, by, cause, r.openTurnIDLocked(), nil)
+	return r.holdCancelledActionInLocked(act, by, cause, false, r.openTurnIDLocked(), nil)
+}
+
+// holdDeniedActionLocked é holdCancelledActionLocked para a ação só de teste que o mestre negou
+// (tirou o único teste dela da fila): mesmo registro e mesma regra de gravação, com denied e sem
+// causa de status. Mesmas exigências de trava.
+func (r *Room) holdDeniedActionLocked(act *action.Action, by uuid.UUID) *cancelledWrite {
+	return r.holdCancelledActionInLocked(act, by, nil, true, r.openTurnIDLocked(), nil)
 }
 
 // holdCancelledActionInLocked é holdCancelledActionLocked com o turno (uuid.Nil = nenhum) e o
 // round (nil = o ativo) ditos por quem chama: a morte no fechamento cancela no turno que FECHOU,
 // e o registro vai na transação dele (recordDeathsLocked).
 func (r *Room) holdCancelledActionInLocked(
-	act *action.Action, by uuid.UUID, cause *cancelledaction.BlockedBy, turnID uuid.UUID, round *roundentity.Round,
+	act *action.Action, by uuid.UUID, cause *cancelledaction.BlockedBy, denied bool, turnID uuid.UUID, round *roundentity.Round,
 ) *cancelledWrite {
 	sess := r.session
 	rd := sess.GetActiveRound()
@@ -64,7 +71,7 @@ func (r *Room) holdCancelledActionInLocked(
 	rec := cancelledaction.Record{
 		UUID: act.GetID(), MatchUUID: r.matchUUID, SceneUUID: sc.GetID(), RoundUUID: rd.GetID(),
 		ActorUUID: act.GetActorID(), CancelledBy: by, Action: *act,
-		CancelledAt: time.Now().UTC(), Blocked: cause,
+		CancelledAt: time.Now().UTC(), Blocked: cause, Denied: denied,
 	}
 	if turnID != uuid.Nil {
 		rec.TurnUUID = &turnID

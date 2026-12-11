@@ -131,6 +131,49 @@ type checkBody struct {
 	AutoFailKinds []string         `json:"autoFailKinds,omitempty"`
 	Consequence   *consequenceBody `json:"consequence,omitempty"`
 	ResolvedAt    *time.Time       `json:"resolvedAt,omitempty"`
+
+	// Campos do teste de corrente (zeros num teste de lote, por isso omitempty).
+	NoDifficulty   bool   `json:"noDifficulty,omitempty"`
+	Display        string `json:"display,omitempty"`
+	Public         bool   `json:"public,omitempty"`
+	Bonus          int    `json:"bonus,omitempty"`
+	BreaksOverride *bool  `json:"breaksOverride,omitempty"`
+	Breaks         bool   `json:"breaks,omitempty"`
+}
+
+// stepBody é um passo de actions.chain.
+type stepBody struct {
+	Kind   string     `json:"kind"`
+	TestID *uuid.UUID `json:"testId,omitempty"`
+}
+
+func encodeSteps(steps []skilltest.Step) ([]byte, error) {
+	body := make([]stepBody, 0, len(steps))
+	for _, st := range steps {
+		sb := stepBody{Kind: string(st.Kind)}
+		if st.TestID != uuid.Nil {
+			id := st.TestID
+			sb.TestID = &id
+		}
+		body = append(body, sb)
+	}
+	return json.Marshal(body)
+}
+
+func decodeSteps(raw []byte) ([]skilltest.Step, error) {
+	var body []stepBody
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
+	var out []skilltest.Step
+	for _, sb := range body {
+		st := skilltest.Step{Kind: skilltest.StepKind(sb.Kind)}
+		if sb.TestID != nil {
+			st.TestID = *sb.TestID
+		}
+		out = append(out, st)
+	}
+	return out, nil
 }
 
 func encodeBatch(b skilltest.Batch) ([]byte, error) {
@@ -164,7 +207,9 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		Primary: nilIfEmpty(c.Attempts.Primary), Extra: nilIfEmpty(c.Attempts.Extra),
 		Producer: string(c.Producer), State: string(c.State),
 		Outcome: encodeOutcome(c.Outcome), Consequence: encodeConsequence(c.Consequence),
-		ResolvedAt: utcPtr(c.ResolvedAt),
+		ResolvedAt:   utcPtr(c.ResolvedAt),
+		NoDifficulty: c.NoDifficulty, Display: string(c.Display), Public: c.Public, Bonus: c.Bonus,
+		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
 	}
 	for _, d := range c.Failure.Statuses {
 		body.Failure.Statuses = append(body.Failure.Statuses, encodeDraft(d))
@@ -207,6 +252,8 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	}
 	c.Consequence = decodeConsequence(body.Consequence)
 	c.ResolvedAt = utcPtr(body.ResolvedAt)
+	c.NoDifficulty, c.Display, c.Public = body.NoDifficulty, skilltest.DisplayMode(body.Display), body.Public
+	c.Bonus, c.BreaksOverride, c.Breaks = body.Bonus, body.BreaksOverride, body.Breaks
 	return nil
 }
 

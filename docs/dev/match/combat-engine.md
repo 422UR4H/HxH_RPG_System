@@ -954,13 +954,28 @@ acontecem. O mestre pode mudar essa margem ou deixar a corrente seguir mesmo ass
 > seguinte, porque ela não tem relação nenhuma com a velocidade com que o personagem age — o
 > ciclo dela fecha dentro do turno.
 
-⛔ **Nada disso está em código.** `match_session.go` rola cada `Skill` e deriva o total dela
-(`deriveSkills`: dados, valor, condição do mestre e status, na chegada e a cada edição ou mudança
-de status), mas **nenhum desfecho lê esse total**; a única leitura de `Skills` em toda a colisão é a `Evasion` da esquiva fechada,
-por nome. O que acontece com quem falha (guarda aberta, caído, dano igual à diferença) segue
-em aberto por decisão do dono do produto — o sistema propõe um padrão, o mestre substitui.
+**Em código desde a fase 2 dos testes de perícia** (2026-12). O teste da corrente **não** é uma
+`action.Skill`: é um `skilltest.Check` guardado na **sessão**, por id de ação (`skilltest` importa
+`action`, então `action` não pode importá-lo). `Action.Skills` segue como estava (a `Evasion` das
+fechadas e o `skills` do `edit_action`) e **não entra na corrente**; `deriveSkills` e o que diz o
+parágrafo sobre "nenhum desfecho lê o total" continuam valendo para ele. A corrente decide o desfecho
+por um resumo sem fio que a ação carrega, `action.ChainEffect`:
 
-**O que sobra de uma corrente bem-sucedida também segue em aberto, de propósito.** Por
+| Campo | Quem lê | O que faz |
+|---|---|---|
+| `Tests` | `Bars()` (`chargesActionBar`) | quantos testes a corrente tem; um teste sozinho é uma ação e gasta a barra de ação (na fila acompanha as edições do mestre; no turno aberto fica como foi cobrada) |
+| `Bonus` | `TurnResolver` (acerto, `Bonus` do `HitRoll`) e `reaction_collision.go` (esquiva ou repelir) | a margem que chega ao ataque ou à reação |
+| `Skipped` | `TurnResolver` (o golpe não rola) e `ResolveReaction` | o ataque não acontece; na reação, o golpe **pega** sem esquiva nem repelir, com a defesa do corpo ainda reduzindo (rolada, por causa da Guarda aberta) |
+| `MoveSkipped`, `InteractSkipped` | a sala, ao abrir o turno | a peça não anda; a interação não acontece |
+
+Quem calcula é `skilltest.Chain.Walk` (puro, sem dado): percorre os passos, passa a margem de teste em
+teste, marca `Breaks` quando falta 10 ou mais (ou pela marca do mestre) e marca `skipped` o que vem
+depois. O ataque usa a margem e não passa nada; errar o golpe não derruba a corrente. Detalhes e as
+decisões T1–T15 em [`skill-tests.md`](skill-tests.md#fase-2--a-corrente-t1t15). A Guarda aberta que a
+queda põe entra pelo caminho de status comum, na abertura da ação.
+
+**O que sobra de uma corrente bem-sucedida também segue em aberto, de propósito** (a margem só
+passa de teste em teste **dentro** da ação; nada atravessa para o round seguinte). Por
 enquanto fica a cargo do mestre: ele concede vantagem no próximo teste do jogador, ou numa
 reação que está por vir, e se vê se um padrão automático é sequer necessário. Definir um
 default antes de saber disso seria escrever regra por simetria.
@@ -1047,10 +1062,11 @@ condição que o `edit_action` aceita e que muda um desfecho**. O contrato
 | `skillName: "Evasion"` | `deriveEvasion` | rolada; entra na esquiva fechada e na reserva |
 | `moveSpeed` de fuga | `deriveSpeeds` | rolada no Dash, passiva no Shift; decide `movePassed` |
 | `speed`, `moveSpeed` da ação, `feint`, outras perícias | — | aceitas e guardadas; **não mudam o desfecho** |
+| testes da corrente (`edit_chain_test`, não `edit_action`) | `skilltest.Chain.Walk` → `ChainEffect` | mudam o desfecho pela margem e pelo patamar do 10; ver "A corrente de testes" |
 
 `speed` mexeria na economia, que não se refaz (acima); o `moveSpeed` da própria ação já gastou o
 movimento na abertura e nada testa contra ele; a finta não tem resolução; e nenhum desfecho lê o
-total das perícias (derivado, mas a corrente de testes não está em código). A tela do mestre esconde o que
+total das perícias de `Action.Skills` (derivado; o teste da corrente é outra coisa, ver "A corrente de testes"). A tela do mestre esconde o que
 não muda nada, mas o motor guarda tudo — a regra pode crescer sem mudar o wire.
 
 **`DefaultDefense`, e não `Defense`.** A defesa padrão é passiva e não tem componente na ação

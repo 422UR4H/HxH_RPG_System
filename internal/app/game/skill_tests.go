@@ -55,10 +55,14 @@ func skillTestErrorCode(err error) string {
 	case errors.Is(err, matchsession.ErrCharSheetNotFound):
 		return "unknown_character"
 	case errors.Is(err, matchsession.ErrSkillTestInvalid),
+		errors.Is(err, matchsession.ErrChainInvalid),
+		errors.Is(err, matchsession.ErrChainNotOpen),
 		errors.Is(err, skilltest.ErrInvalidSubject),
 		errors.Is(err, skilltest.ErrInvalidDisplayMode):
 		return "skill_test_invalid"
-	case errors.Is(err, matchsession.ErrSkillTestNotFound):
+	case errors.Is(err, matchsession.ErrSkillTestNotFound),
+		errors.Is(err, matchsession.ErrChainTestNotFound),
+		errors.Is(err, matchsession.ErrActionNotOnTurn):
 		return "skill_test_not_found"
 	case errors.Is(err, matchsession.ErrSkillTestAlreadyRolled),
 		errors.Is(err, matchsession.ErrSkillTestConcluded),
@@ -414,8 +418,8 @@ type skillTestRun struct {
 	afterLocked func(*matchsession.MatchSession)
 }
 
-// grantSkillTestViewersLocked dá a cada teste do lote novo os seus leitores (D3), com GrantedAt =
-// now: modo secreto, ninguém; "Público" desligado, só o dono (um PC; o NPC não tem jogador);
+// grantSkillTestViewersLocked dá a cada teste do lote novo os seus leitores (D3, testViewersLocked —
+// a mesma regra da corrente), com GrantedAt = now: modo secreto, ninguém; "Público" desligado, só o dono (um PC; o NPC não tem jogador);
 // ligado, o dono e cada jogador da sessão (conectado ou não) que enxerga o personagem agora. O
 // mestre nunca é linha. Faz parte da criação: a Version não sobe. O retrato devolvido é refeito
 // com os leitores. Os leitores são tomados DEPOIS da consequência do próprio pedido (o caso de uso
@@ -432,26 +436,10 @@ func (r *Room) grantSkillTestViewersLocked(s *matchsession.MatchSession, change 
 	if live == nil || live.Display == skilltest.DisplaySecret {
 		return
 	}
-	players := s.PlayerIDs()
-	sort.Slice(players, func(i, j int) bool { return players[i].String() < players[j].String() })
-	owners := s.GetCharToPlayer()
+	players := r.sortedPlayersLocked()
 	for _, c := range live.Checks {
-		owner := owners[c.CharacterID.String()]
-		var vs []skilltest.Viewer
-		if owner != uuid.Nil && owner != r.masterUUID {
-			vs = append(vs, skilltest.Viewer{PlayerID: owner, GrantedAt: now})
-		}
-		if live.Public {
-			for _, pid := range players {
-				if pid == r.masterUUID || pid == owner {
-					continue
-				}
-				if r.seesCharacterLocked(pid, c.CharacterID) {
-					vs = append(vs, skilltest.Viewer{PlayerID: pid, GrantedAt: now})
-				}
-			}
-		}
-		c.Viewers = vs
+		// A mesma regra por teste da corrente (testViewersLocked).
+		c.Viewers = r.testViewersLocked(c.CharacterID, live.Display, live.Public, players, now)
 	}
 	change.Batch = live.Clone()
 }

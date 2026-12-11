@@ -172,3 +172,34 @@ func TestCheckResolved(t *testing.T) {
 		}
 	}
 }
+
+func TestViewForNoDifficulty(t *testing.T) {
+	c := rolledCheck()
+	c.NoDifficulty = true
+	for _, mode := range []skilltest.DisplayMode{skilltest.DisplayExplicit, skilltest.DisplayAfterRoll, skilltest.DisplayHidden} {
+		v, ok := skilltest.ViewFor(c, mode, true)
+		if !ok {
+			t.Fatalf("mode %s: expected view", mode)
+		}
+		if v.Total == nil || *v.Total != 18 {
+			t.Errorf("mode %s: expected total 18, got %v", mode, v.Total)
+		}
+		if v.Difficulty != nil || v.Margin != nil || v.Passed != nil {
+			t.Errorf("mode %s: difficulty, margin and passed must be absent", mode)
+		}
+	}
+}
+
+func TestViewForSkipped(t *testing.T) {
+	c := rolledCheck()
+	c.State = skilltest.StateSkipped
+	v, ok := skilltest.ViewFor(c, skilltest.DisplayAfterRoll, true)
+	if !ok {
+		t.Fatal("expected view")
+	}
+	want := skilltest.CheckView{ID: c.ID, CharacterID: c.CharacterID, Subject: c.Subject, State: skilltest.StateSkipped}
+	if v.ID != want.ID || v.CharacterID != want.CharacterID || v.Subject != want.Subject || v.State != want.State ||
+		v.Producer != "" || v.Total != nil || v.Difficulty != nil || v.Passed != nil || v.Margin != nil || v.Dice != nil {
+		t.Errorf("skipped view must carry only id, character, subject, state: %+v", v)
+	}
+}
