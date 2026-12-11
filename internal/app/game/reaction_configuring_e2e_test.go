@@ -287,15 +287,15 @@ func TestPerceivedFeintSurvivesAMasterEditOnReconnect(t *testing.T) {
 		t.Fatalf("target owner: the feint was not perceived; errors: %v", errorCodes(t, bc))
 	}
 	var feintCheck uuid.UUID
-	for _, ch := range f.session.Chains() {
-		for _, ck := range ch.FeintChecks {
-			feintCheck = ck.ID
+	f.inRoomLock(t, func() {
+		for _, ch := range f.session.Chains() {
+			for _, ck := range ch.FeintChecks {
+				feintCheck = ck.ID
+			}
 		}
-	}
+	})
 	minus := -100
-	if _, _, err := f.session.EditChainTest(feintCheck, matchsession.ChainTestEdit{Modifier: &minus}); err != nil {
-		t.Fatalf("edit the feint check: %v", err)
-	}
+	f.editChainTest(t, feintCheck, matchsession.ChainTestEdit{Modifier: &minus})
 	chatBarrier(t, master, mc, pc, bc)
 
 	blind.Close() //nolint:errcheck

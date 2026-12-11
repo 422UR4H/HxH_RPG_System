@@ -118,13 +118,26 @@ func chainTests(skills ...string) []map[string]any {
 	return out
 }
 
-// editChainTest faz, direto na sessão, o que o comando do mestre da Tarefa 8 fará pelo fio. A
-// sala está parada (barreira antes): nenhum comando corre junto.
+// editChainTest faz, direto na sessão, o que o comando edit_chain_test faz pelo fio, sob a trava
+// da sala (inRoomLock): a barreira antes não basta, porque todo comando ainda recolhe as correntes
+// depois de responder (drainChainsAfterCommand) e correria junto com a edição.
 func (f *combatFixture) editChainTest(t *testing.T, testID uuid.UUID, e matchsession.ChainTestEdit) {
 	t.Helper()
-	if _, _, err := f.session.EditChainTest(testID, e); err != nil {
+	var err error
+	f.inRoomLock(t, func() { _, _, err = f.session.EditChainTest(testID, e) })
+	if err != nil {
 		t.Fatalf("edit chain test: %v", err)
 	}
+}
+
+// inRoomLock roda fn sob a trava de escrita da sala viva da partida.
+func (f *combatFixture) inRoomLock(t *testing.T, fn func()) {
+	t.Helper()
+	room, ok := f.hub.GetRoom(f.matchUUID)
+	if !ok {
+		t.Fatal("no live room for the match")
+	}
+	room.WithSessionLockForTest(fn)
 }
 
 // breakAt dá ao teste a CD que deixa a margem em margin (o total previsto que o mestre viu).

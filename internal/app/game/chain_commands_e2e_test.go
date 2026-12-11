@@ -509,13 +509,17 @@ func TestSeatedChainTestFollowsTheDeclaredReaction(t *testing.T) {
 	}
 	openNext(t, master, mc)
 	chatBarrier(t, master, mc, pc, bc)
-	turn := f.session.GetActiveRound().CurrentTurn()
-	actionID := turn.ActionRef().GetID()
-	seated := turn.SeatedFor(f.victimID)
-	if seated == nil {
+	var actionID, seatedID uuid.UUID
+	f.inRoomLock(t, func() {
+		turn := f.session.GetActiveRound().CurrentTurn()
+		actionID = turn.ActionRef().GetID()
+		if seated := turn.SeatedFor(f.victimID); seated != nil {
+			seatedID = seated.GetID()
+		}
+	})
+	if seatedID == uuid.Nil {
 		t.Fatal("no seated default reaction for the victim")
 	}
-	seatedID := seated.GetID()
 
 	n := len(chainUpdates(t, mc))
 	sendWS(t, master, "add_chain_test", map[string]any{
@@ -553,7 +557,12 @@ func TestSeatedChainTestFollowsTheDeclaredReaction(t *testing.T) {
 	if !gone || !carried {
 		t.Fatalf("master: updates after the declaration = %+v, want the seated chain emptied and the test on %s", chainUpdates(t, mc)[n:], reactionID)
 	}
-	if c := f.session.Chain(reactionID); c == nil || c.Test(testID) == nil {
-		t.Fatalf("session: the declared reaction's chain = %+v, want the master's test", c)
+	var carriedInSession bool
+	f.inRoomLock(t, func() {
+		c := f.session.Chain(reactionID)
+		carriedInSession = c != nil && c.Test(testID) != nil
+	})
+	if !carriedInSession {
+		t.Fatal("session: the declared reaction's chain lacks the master's test")
 	}
 }

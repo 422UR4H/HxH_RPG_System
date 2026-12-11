@@ -119,6 +119,7 @@ func (s *scriptedFaces) RollDie(_ enum.DieSides) int {
 
 type combatFixture struct {
 	server     *httptest.Server
+	hub        *game.Hub // the live room is hub.GetRoom(matchUUID) (inRoomLock)
 	matchUUID  uuid.UUID
 	masterUUID uuid.UUID
 	playerUUID uuid.UUID
@@ -320,6 +321,7 @@ func newCombatFixture(t *testing.T, opts ...combatOpt) *combatFixture {
 
 	hub := game.NewHub()
 	go hub.Run()
+	f.hub = hub
 
 	// The close writes the board in the turn's own transaction: the mock hands it to the SAME
 	// stores the room loads from, so a restart sees what a close persisted.
@@ -435,6 +437,7 @@ func (f *combatFixture) restart(t *testing.T) {
 
 	hub := game.NewHub()
 	go hub.Run()
+	f.hub = hub
 
 	// The close writes the board in the turn's own transaction: the mock hands it to the SAME
 	// stores the room loads from, so a restart sees what a close persisted.
