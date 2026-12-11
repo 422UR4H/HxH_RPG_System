@@ -40,6 +40,10 @@ func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 		ID: c.ID, CharacterID: c.CharacterID, Subject: c.Subject,
 		State: c.State, Producer: c.Producer,
 	}
+	if c.State == StateSkipped {
+		// Não aconteceu: só o esqueleto, sem produtor nem dados.
+		return CheckView{ID: c.ID, CharacterID: c.CharacterID, Subject: c.Subject, State: c.State}, true
+	}
 	if c.State == StateSwapRequested {
 		if mode == DisplayExplicit {
 			d := c.Difficulty.Value
@@ -52,7 +56,7 @@ func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 		return v, true
 	}
 	resolved := c.Resolved()
-	if mode == DisplayExplicit || (mode == DisplayAfterRoll && resolved) {
+	if !c.NoDifficulty && (mode == DisplayExplicit || (mode == DisplayAfterRoll && resolved)) {
 		d := c.Difficulty.Value
 		v.Difficulty = &d
 	}

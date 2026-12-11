@@ -137,3 +137,19 @@ func TestAction_OrderSpeed(t *testing.T) {
 		t.Errorf("no bars = %d, want 0", got)
 	}
 }
+
+func TestBarsMoveWithChainTestChargesActionBar(t *testing.T) {
+	withMove := moveOnly(10)
+	withMove.Chain.Tests = 1
+	got := withMove.Bars()
+	if len(got) != 2 || got[0] != action.BarAction || got[1] != action.BarMove {
+		t.Errorf("move + chain test: got %v", got)
+	}
+	testOnly := attackOnly(5)
+	testOnly.Attack = nil
+	testOnly.Chain.Tests = 1
+	got = testOnly.Bars()
+	if len(got) != 1 || got[0] != action.BarAction {
+		t.Errorf("chain test only: got %v", got)
+	}
+}

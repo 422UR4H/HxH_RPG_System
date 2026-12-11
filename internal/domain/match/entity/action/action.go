@@ -44,6 +44,9 @@ type Action struct {
 	WithoutReflexDodge    bool
 	WithoutDefaultDefense bool
 
+	// Chain é o que a corrente de testes decidiu (ver ChainEffect). Posto só pela MatchSession.
+	Chain ChainEffect
+
 	// ReactionKind is set only on a reaction, and it is what decides the cost — never the
 	// shape. It is deliberately a field rather than a constructor parameter: NewAction already
 	// takes twelve positional arguments and is called from dozens of sites, and growing it
