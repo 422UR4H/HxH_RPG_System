@@ -127,7 +127,7 @@ aberto: **a Tarefa 10 espera por ele** (ver lá); se ele entrar antes de qualque
 | Resolvedor | `internal/domain/match/service/roll_calculator.go`, `turn_resolver.go`, `reaction_collision.go` |
 | Sessão | `internal/domain/match/matchsession/chain.go`, `chain_master.go`, `chain_happen.go` (novos), `match_session.go`, `error.go` |
 | Caso de uso | `internal/application/match/chain_tests.go` (novo) |
-| Banco | `migrations/20261210000000_skill_test_chains.sql`, `internal/gateway/pg/skilltest/` (`chain.go` novo, `codec.go`), `internal/gateway/pg/round/persist_turn_close.go`, `internal/application/match/i_repository.go` |
+| Banco | `migrations/20261212000000_skill_test_chains.sql`, `internal/gateway/pg/skilltest/` (`chain.go` novo, `codec.go`), `internal/gateway/pg/round/persist_turn_close.go`, `internal/application/match/i_repository.go` |
 | Fio | `internal/app/wire/skilltestwire/chain.go` (novo), `internal/app/game/message.go` |
 | Sala | `internal/app/game/chain.go`, `chain_commands.go`, `reaction_configuring.go` (novos), `room.go`, `turn_writes.go`, `action_mapper.go`, `skill_tests.go` |
 | Histórico | `internal/application/match/get_match_history.go`, `internal/app/api/match/get_match_history.go` |
@@ -507,7 +507,7 @@ Regras:
 ### Task 6: Banco — migração, gateway da corrente, fechamento de turno
 
 **Files:**
-- Create: `migrations/20261210000000_skill_test_chains.sql`
+- Create: `migrations/20261212000000_skill_test_chains.sql`
 - Create: `internal/gateway/pg/skilltest/chain.go`; Modify: `codec.go`, `repository.go`, `skilltest_integration_test.go`
 - Modify: `internal/application/match/i_repository.go` (`TurnCloseData.Chains`), `internal/gateway/pg/round/persist_turn_close.go`
 - Modify: `internal/gateway/pg/actioncodec/actioncodec.go` só se precisar (ver abaixo)
@@ -709,7 +709,7 @@ e seguir. Se **aberto**: seguir **sem** depender dele (coluna própria abaixo) e
 previsto. Não esperar.
 
 **Files:**
-- Create: `migrations/20261210000001_cancelled_actions_denied.sql` (`ALTER TABLE cancelled_actions ADD COLUMN denied BOOLEAN NOT NULL DEFAULT false`)
+- Create: `migrations/20261212000001_cancelled_actions_denied.sql` (`ALTER TABLE cancelled_actions ADD COLUMN denied BOOLEAN NOT NULL DEFAULT false`)
 - Modify: `internal/domain/cancelledaction/record.go`, `internal/gateway/pg/cancelledaction/repository.go` (+ integração), o registro na sala (`cancelled_action_record.go` se o #122 entrou; senão onde o `cancel_action` monta o registro), `internal/application/match/get_match_history.go` + `internal/app/api/match/get_match_history.go`
 - Test: integração do gateway; e2e `TestDeniedActionRecordedAsDenied`; histórico `TestHistoryShowsDenied`.
 

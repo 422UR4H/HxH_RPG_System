@@ -185,7 +185,7 @@ func (r *Room) runChainCommand(
 		// Como o cancelar do mestre: sai da fila, vai a cancelled_actions (turno aberto: retido
 		// para o fechamento; fora de turno: gravado antes do aviso).
 		var ids []uuid.UUID
-		cancelWrites, ids = r.holdCancelledActionsLocked([]*action.Action{change.Denied}, client.userUUID)
+		cancelWrites, ids = r.holdCancelledActionsLocked([]*action.Action{change.Denied}, client.userUUID, nil)
 		deniedID = ids[0]
 		deniedOwner = session.GetCharToPlayer()[change.Denied.GetActorID().String()]
 	}

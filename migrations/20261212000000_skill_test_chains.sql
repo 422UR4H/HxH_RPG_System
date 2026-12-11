@@ -1,4 +1,4 @@
--- migrations/20261210000000_skill_test_chains.sql
+-- migrations/20261212000000_skill_test_chains.sql
 -- +goose Up
 -- +goose StatementBegin
 BEGIN;
