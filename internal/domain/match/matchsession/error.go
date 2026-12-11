@@ -103,3 +103,10 @@ var (
 // cada uma chega com a sua frase (errtext.Wrap) e continua casando com este sentinela. A sala o
 // leva ao código skill_test_invalid.
 var ErrChainInvalid = errtext.Sentence("A corrente de testes não está certa.")
+
+var (
+	// ErrChainTestNotFound: o teste da corrente já saiu (ou a ação saiu, e a corrente foi junto).
+	ErrChainTestNotFound = errtext.Sentence("Esse teste não existe mais.")
+	// ErrChainNotOpen: acrescentar e reordenar só existem no turno aberto (spec §5.5, T11).
+	ErrChainNotOpen = errtext.Sentence("Só dá para acrescentar ou reordenar depois de abrir a ação.")
+)

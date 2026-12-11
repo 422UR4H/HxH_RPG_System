@@ -1,0 +1,345 @@
+package matchsession
+
+import (
+	"slices"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/google/uuid"
+)
+
+// O que o mestre faz com a corrente de testes (spec fase 2, §5.5): editar e remover a qualquer
+// momento, acrescentar e reordenar só no turno aberto. Toda mudança valida tudo antes de mudar ou
+// rolar qualquer coisa e anda a corrente depois (walkChain). Tudo roda sob o r.mu de quem chama.
+
+// BreaksMark é a marca "derruba" do mestre num teste da corrente.
+type BreaksMark string
+
+const (
+	BreaksAuto BreaksMark = "auto" // a regra: faltar 10 ou mais derruba
+	BreaksYes  BreaksMark = "yes"
+	BreaksNo   BreaksMark = "no"
+)
+
+// ChainTestEdit é o que o mestre muda num teste da corrente; campo nil = não dito.
+type ChainTestEdit struct {
+	Subject        *skilltest.Subject
+	Difficulty     *skilltest.Difficulty // Value ou Dice (os dados da CD rolam uma vez, agora)
+	Bias, Modifier *int
+	Display        *skilltest.DisplayMode // afterRoll | hidden | secret (explicit é recusado)
+	Public         *bool
+	Breaks         *BreaksMark
+}
+
+const feintCheckRefusal = "No teste contra a finta, só a perícia, o viés e o modificador mudam."
+
+// findChainTest acha um teste da corrente (ou o do alvo contra a finta) pelo id.
+func (s *MatchSession) findChainTest(id uuid.UUID) (c *skilltest.Chain, ck *skilltest.Check, feint bool) {
+	for _, c := range s.chains {
+		if ck := c.Test(id); ck != nil {
+			return c, ck, false
+		}
+		for _, f := range c.FeintChecks {
+			if f.ID == id {
+				return c, f, true
+			}
+		}
+	}
+	return nil, nil, false
+}
+
+// validChainTestEdit confere a edição inteira, sem mudar nada. feint: o teste contra a finta só
+// aceita assunto, viés e modificador (a CD é a finta).
+func validChainTestEdit(e ChainTestEdit, feint bool) error {
+	if feint && (e.Difficulty != nil || e.Display != nil || e.Public != nil || e.Breaks != nil) {
+		return skillTestInvalid(feintCheckRefusal)
+	}
+	if e.Subject != nil {
+		if err := validSkillTestSubject(*e.Subject); err != nil {
+			return err
+		}
+	}
+	if e.Difficulty != nil {
+		if err := validSkillTestDifficulty(e.Difficulty); err != nil {
+			return err
+		}
+	}
+	if e.Display != nil {
+		switch *e.Display {
+		case skilltest.DisplayAfterRoll, skilltest.DisplayHidden, skilltest.DisplaySecret:
+		case skilltest.DisplayExplicit:
+			return skillTestInvalid("O teste da corrente não mostra a CD antes da rolagem.")
+		default:
+			return skillTestInvalid("Esse modo de mostrar o teste não existe.")
+		}
+	}
+	if e.Breaks != nil {
+		switch *e.Breaks {
+		case BreaksAuto, BreaksYes, BreaksNo:
+		default:
+			return skillTestInvalid("Essa marca de queda não existe.")
+		}
+	}
+	return nil
+}
+
+// applyChainTestEdit escreve a edição já validada. Trocar assunto ou viés não re-rola: os dados
+// ficam em Attempts e a leitura tira só os que faltam. A CD de dados rola uma vez, aqui.
+func (s *MatchSession) applyChainTestEdit(ck *skilltest.Check, e ChainTestEdit) {
+	if e.Subject != nil {
+		ck.Subject = *e.Subject
+	}
+	if e.Difficulty != nil {
+		ck.Difficulty = s.rollSkillTestDifficulty(*e.Difficulty)
+		ck.NoDifficulty = false
+	}
+	if e.Bias != nil {
+		ck.Condition.Bias = *e.Bias
+	}
+	if e.Modifier != nil {
+		ck.Condition.Modifier = *e.Modifier
+	}
+	if e.Display != nil {
+		ck.Display = *e.Display
+	}
+	if e.Public != nil {
+		ck.Public = *e.Public
+	}
+	if e.Breaks != nil {
+		switch *e.Breaks {
+		case BreaksYes:
+			ck.BreaksOverride = new(bool)
+			*ck.BreaksOverride = true
+		case BreaksNo:
+			ck.BreaksOverride = new(bool)
+		default:
+			ck.BreaksOverride = nil
+		}
+	}
+}
+
+// EditChainTest muda um teste da corrente (ou o do alvo contra a finta) a qualquer momento: na
+// fila, no turno aberto ou depois de a corrente acontecer.
+func (s *MatchSession) EditChainTest(testID uuid.UUID, e ChainTestEdit) (*skilltest.Chain, ChainHappening, error) {
+	c, ck, feint := s.findChainTest(testID)
+	if ck == nil {
+		return nil, ChainHappening{}, ErrChainTestNotFound
+	}
+	if err := validChainTestEdit(e, feint); err != nil {
+		return nil, ChainHappening{}, err
+	}
+	s.applyChainTestEdit(ck, e)
+	if feint {
+		// O teste contra a finta não está nos passos: o Walk não o lê. Relê-se aqui, passivo
+		// (Visão passiva), com os mesmos dados.
+		if ck.State == skilltest.StateRolled {
+			out := s.deriveSkillTest(ck, true)
+			ck.Outcome = &out
+		}
+		return c, ChainHappening{}, nil
+	}
+	s.walkChain(c.ActionID)
+	return c, ChainHappening{}, nil
+}
+
+// settleChainCount põe a corrente e o efeito dela na ação em ordem depois de um teste sair: a
+// corrente sem teste nenhum (nem de finta, nem Guarda aberta posta por ela) vai embora. Na fila a
+// barra de ação ainda não foi cobrada, então Chain.Tests acompanha; no turno aberto ela já foi, e
+// a conta fica como está (reação: a barra vem do tipo, e Tests só acompanha).
+func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) {
+	empty := len(c.Tests) == 0 && len(c.FeintChecks) == 0 && c.GuardEffectID == nil
+	if a == nil {
+		if empty {
+			s.dropChain(c.ActionID)
+		}
+		return
+	}
+	queued := s.queuedAction(a.GetID()) != nil
+	if queued || a.ReactToID != uuid.Nil {
+		a.Chain.Tests = len(c.Tests)
+	}
+	if empty {
+		s.dropChain(c.ActionID)
+		a.Chain = action.ChainEffect{Tests: a.Chain.Tests}
+	} else {
+		s.walkChainOn(c.ActionID, a)
+	}
+	if queued {
+		s.deriveSpeeds(a, a.SystemBias)
+	}
+}
+
+// RemoveChainTest tira um teste da corrente a qualquer momento. denied != nil quando era o único
+// teste de uma ação só de teste NA FILA: a ação saiu da fila (nada volta, §17.5; negar não
+// marca troca) e volta aqui para a sala gravá-la como negada. Num turno aberto a ação fica (já
+// aconteceu). A corrente devolvida é a de antes de sair da sessão (a sala a anuncia); o teste
+// contra a finta não sai.
+func (s *MatchSession) RemoveChainTest(testID uuid.UUID) (*skilltest.Chain, *action.Action, ChainHappening, error) {
+	c, ck, feint := s.findChainTest(testID)
+	if ck == nil || feint {
+		return nil, nil, ChainHappening{}, ErrChainTestNotFound
+	}
+	a := s.liveAction(c.ActionID)
+	var denied *action.Action
+	if a != nil && s.queuedAction(a.GetID()) != nil && len(c.Tests) == 1 && a.Feint == nil &&
+		len(c.Steps) == 1 && c.Steps[0].Kind == skilltest.StepTest {
+		denied = a
+	}
+	c.Tests = slices.DeleteFunc(c.Tests, func(t *skilltest.Check) bool { return t.ID == testID })
+	c.Steps = slices.DeleteFunc(c.Steps, func(st skilltest.Step) bool {
+		return st.Kind == skilltest.StepTest && st.TestID == testID
+	})
+	if denied != nil {
+		// Como o cancelar do jogador: sai da fila, as edições do mestre vão com ela, nada volta.
+		s.dropFromQueue(denied)
+		return c, denied, ChainHappening{}, nil
+	}
+	s.settleChainCount(c, a)
+	return c, nil, ChainHappening{}, nil
+}
+
+// openChainAction acha a ação ou reação do turno aberto; fora dele, ErrChainNotOpen.
+func (s *MatchSession) openChainAction(actionID uuid.UUID) (*action.Action, error) {
+	t := s.openTurn()
+	if t == nil {
+		return nil, ErrChainNotOpen
+	}
+	if a := t.ActionRef(); a.GetID() == actionID {
+		return a, nil
+	}
+	if r := t.ReactionRef(actionID); r != nil {
+		return r, nil
+	}
+	if s.queuedAction(actionID) != nil {
+		return nil, ErrChainNotOpen
+	}
+	return nil, ErrActionNotOnTurn
+}
+
+// defaultChainSteps é a corrente de uma ação ou reação sem testes: só os passos que ela já tem.
+func defaultChainSteps(a *action.Action) []skilltest.Step {
+	if a.ReactToID != uuid.Nil {
+		return []skilltest.Step{{Kind: skilltest.StepReaction}}
+	}
+	var steps []skilltest.Step
+	if a.Move != nil {
+		steps = append(steps, skilltest.Step{Kind: skilltest.StepMove})
+	}
+	if a.Attack != nil {
+		steps = append(steps, skilltest.Step{Kind: skilltest.StepAttack})
+	}
+	if a.Interact != nil {
+		steps = append(steps, skilltest.Step{Kind: skilltest.StepInteract})
+	}
+	return steps
+}
+
+// AddChainTest acrescenta um teste à corrente da ação ou reação, só no turno aberto. position é o
+// índice em Steps onde ele entra (reação: entre os testes, antes do passo reaction). Sem corrente,
+// ela nasce com a ordem padrão. O sistema rola agora (Producer system); ChainTestEdit.Subject é
+// ignorado (o assunto vem em subject).
+func (s *MatchSession) AddChainTest(
+	actionID uuid.UUID, subject skilltest.Subject, position int, e ChainTestEdit,
+) (*skilltest.Chain, *skilltest.Check, ChainHappening, error) {
+	a, err := s.openChainAction(actionID)
+	if err != nil {
+		return nil, nil, ChainHappening{}, err
+	}
+	e.Subject = &subject
+	if err := validChainTestEdit(e, false); err != nil {
+		return nil, nil, ChainHappening{}, err
+	}
+	c := s.chains[actionID]
+	steps := defaultChainSteps(a)
+	tests := 0
+	if c != nil {
+		steps, tests = c.Steps, len(c.Tests)
+	}
+	if tests >= maxChainTests {
+		return nil, nil, ChainHappening{}, chainInvalid("Uma corrente aceita até 10 testes.")
+	}
+	last := len(steps) // reação: o passo final fica depois do teste
+	if a.ReactToID != uuid.Nil {
+		last--
+	}
+	if position < 0 || position > last {
+		return nil, nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
+	}
+
+	origin := skilltest.OriginAction
+	if a.ReactToID != uuid.Nil {
+		origin = skilltest.OriginReaction
+	}
+	if c == nil {
+		c = &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin, Steps: steps}
+	}
+	ck := &skilltest.Check{
+		ID: uuid.New(), CharacterID: a.GetActorID(),
+		Origin:       skilltest.Origin{Kind: origin, ActionID: a.GetID()},
+		Subject:      subject,
+		NoDifficulty: true,
+		Display:      skilltest.DisplayAfterRoll,
+		Public:       skilltest.PublicByDefault(subject, nil),
+		Producer:     skilltest.ProducerSystem,
+		State:        skilltest.StateAwaiting,
+		Attempts:     service.RollCalculator{}.Roll(s.rules, s.rollSource),
+	}
+	e.Subject = nil
+	s.applyChainTestEdit(ck, e)
+	c.Tests = append(c.Tests, ck)
+	c.Steps = slices.Insert(c.Steps, position, skilltest.Step{Kind: skilltest.StepTest, TestID: ck.ID})
+	s.storeChain(c)
+	if a.ReactToID != uuid.Nil {
+		a.Chain.Tests = len(c.Tests)
+	}
+	s.walkChainOn(actionID, a)
+	return c, ck, ChainHappening{}, nil
+}
+
+// stepKey identifica um passo para comparar ordens (cada passo uma vez).
+func stepKey(st skilltest.Step) string {
+	if st.Kind == skilltest.StepTest {
+		return "test:" + st.TestID.String()
+	}
+	return string(st.Kind)
+}
+
+// ReorderChain muda a ordem dos passos, só no turno aberto. Ação: order traz todos os passos
+// atuais, cada um uma vez. Reação: só os testes (o passo reaction fica por último, sempre).
+func (s *MatchSession) ReorderChain(actionID uuid.UUID, order []skilltest.Step) (*skilltest.Chain, ChainHappening, error) {
+	a, err := s.openChainAction(actionID)
+	if err != nil {
+		return nil, ChainHappening{}, err
+	}
+	c := s.chains[actionID]
+	if c == nil {
+		return nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
+	}
+	next := slices.Clone(order)
+	current := slices.Clone(c.Steps)
+	if a.ReactToID != uuid.Nil {
+		// A reação não tem ordem própria: os testes vêm antes dela.
+		if slices.ContainsFunc(next, func(st skilltest.Step) bool { return st.Kind != skilltest.StepTest }) {
+			return nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
+		}
+		current = current[:len(current)-1]
+	}
+	keys := func(steps []skilltest.Step) []string {
+		out := make([]string, len(steps))
+		for i, st := range steps {
+			out[i] = stepKey(st)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if !slices.Equal(keys(next), keys(current)) {
+		return nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
+	}
+	if a.ReactToID != uuid.Nil {
+		next = append(next, skilltest.Step{Kind: skilltest.StepReaction})
+	}
+	c.Steps = next
+	s.walkChainOn(actionID, a)
+	return c, ChainHappening{}, nil
+}

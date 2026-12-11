@@ -883,9 +883,12 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		// the resolver actually reads — and its carrier is created on first edit. Everywhere
 		// else it keeps naming the declared Defense component, as before. Uma reação que caiu na
 		// corrente (Chain.Skipped) também a lê — rolada, para qualquer tipo menos o "nada" —, então
-		// "defense" nela endereça a DefaultDefense.
+		// "defense" nela endereça a DefaultDefense. O endereço não pode depender de a corrente
+		// estar caída agora: a marca "derruba" do mestre vira Skipped depois da edição, e o
+		// desfazer dela (a captura) tem de achar o mesmo portador. Por isso vale para toda
+		// reação com corrente (Chain.Tests) e para a que já tem o portador.
 		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() ||
-			(a.Chain.Skipped && a.ReactionKind != action.ReactNothing)) {
+			((a.Chain.Skipped || a.Chain.Tests > 0 || a.DefaultDefense != nil) && a.ReactionKind != action.ReactNothing)) {
 			if a.DefaultDefense == nil {
 				a.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 			}

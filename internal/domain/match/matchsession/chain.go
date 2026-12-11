@@ -17,6 +17,16 @@ import (
 // dados caem uma vez no envio, a sessão a anda a cada mudança (skilltest.Chain.Walk, puro) e ela
 // sai quando a ação sai sem fechamento (dropEdits). Tudo aqui roda sob o r.mu de quem chama.
 
+// ChainHappening é o que a corrente fez quando aconteceu, ou depois, por uma edição do mestre:
+// as escritas de status da Guarda aberta, as correntes que a sala deve anunciar (e dar aos
+// leitores) e os testes contra a finta que passaram agora. Cada comando do mestre o devolve; a
+// sala é quem grava e difunde. Vazio quando nada disso mudou.
+type ChainHappening struct {
+	Writes []statuseffect.Write
+	Chains []uuid.UUID
+	Feints []uuid.UUID
+}
+
 // maxChainTests é o limite de testes de uma corrente (T15).
 const maxChainTests = 10
 
