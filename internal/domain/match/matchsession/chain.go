@@ -181,6 +181,50 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 	return c
 }
 
+// carrySeatedChain leva os testes da corrente da reação sentada (os que o mestre acrescentou)
+// para a corrente c da reação que o alvo declarou (nil = ele não mandou testes; ela nasce com o
+// passo da reação). É uma mudança de dono, nunca uma cópia: os mesmos testes, com os dados que
+// já caíram, agora com a origem na reação nova, entram depois dos testes do jogador e antes do
+// passo da reação. A declaração do dono (c.Declared) não muda. Se a corrente da sentada já tinha
+// acontecido, a nova a herda (o instante, a Guarda e a marca de quebra), como a reação declarada
+// herda a abertura da sentada (Turn.ReplaceSeated), e a sala é avisada para dar os leitores.
+func (s *MatchSession) carrySeatedChain(seatedID uuid.UUID, r *action.Action, c *skilltest.Chain) *skilltest.Chain {
+	sc := s.chains[seatedID]
+	if sc == nil || len(sc.Tests) == 0 {
+		return c
+	}
+	if c == nil {
+		c = &skilltest.Chain{
+			ActionID: r.GetID(), ActorID: r.GetActorID(), Origin: skilltest.OriginReaction,
+			Steps: []skilltest.Step{{Kind: skilltest.StepReaction}},
+		}
+	}
+	var steps []skilltest.Step
+	for _, st := range sc.Steps {
+		if st.Kind == skilltest.StepTest && sc.Test(st.TestID) != nil {
+			steps = append(steps, st)
+		}
+	}
+	at := slices.IndexFunc(c.Steps, func(st skilltest.Step) bool { return st.Kind == skilltest.StepReaction })
+	if at < 0 {
+		at = len(c.Steps)
+	}
+	c.Steps = slices.Insert(c.Steps, at, steps...)
+	for _, t := range sc.Tests {
+		t.Origin.ActionID = r.GetID()
+		c.Tests = append(c.Tests, t)
+	}
+	sc.Tests = nil
+	if sc.HappenedAt != nil && c.HappenedAt == nil {
+		c.HappenedAt = sc.HappenedAt
+		c.GuardEffectID, sc.GuardEffectID = sc.GuardEffectID, nil
+		c.WasBroken = sc.WasBroken
+		c.MoveSkippedAtHappen = sc.MoveSkippedAtHappen
+		s.addChainHappening(ChainHappening{Chains: []uuid.UUID{r.GetID()}})
+	}
+	return c
+}
+
 // storeChain guarda a corrente viva, na ordem de chegada. nil não faz nada.
 func (s *MatchSession) storeChain(c *skilltest.Chain) { s.storeChainAt(c, len(s.chainOrder)) }
 

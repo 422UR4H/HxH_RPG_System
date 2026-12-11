@@ -620,3 +620,38 @@ func (r *Room) ownDeclaredChainLocked(id uuid.UUID) *skilltestwire.Chain {
 func moveSkippedAtOpen(ch *skilltest.Chain) bool {
 	return ch != nil && ch.HappenedAt != nil && ch.MoveSkippedAtHappen
 }
+
+// seatedChainLocked é a corrente da reação sentada de actorID no turno atual (nil sem ela) e quem
+// lia algum teste dela, colhidos antes de a reação declarada a substituir. O chamador segura r.mu.
+func (r *Room) seatedChainLocked(actorID uuid.UUID) (*skilltest.Chain, []uuid.UUID) {
+	if r.session == nil || r.session.GetActiveRound() == nil {
+		return nil, nil
+	}
+	t := r.session.GetActiveRound().CurrentTurn()
+	if t == nil {
+		return nil, nil
+	}
+	seated := t.SeatedFor(actorID)
+	if seated == nil {
+		return nil, nil
+	}
+	ch := r.session.Chain(seated.GetID())
+	if ch == nil {
+		return nil, nil
+	}
+	return ch, r.chainReadersLocked()[ch.ActionID]
+}
+
+// goneSeatedChainLocked é o action_chain_updated da corrente da reação sentada que saiu da sessão
+// (a reação declarada a substituiu e levou os testes): o mestre a recebe vazia e quem a lia, a
+// forma "sumida". Nada se a sentada não tinha corrente ou ela ainda está na sessão. O chamador
+// segura r.mu.
+func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) []skillTestDelivery {
+	if ch == nil || r.session.Chain(ch.ActionID) != nil {
+		return nil
+	}
+	gone := ch.Clone()
+	gone.Tests = nil
+	gone.Steps = slices.DeleteFunc(gone.Steps, func(st skilltest.Step) bool { return st.Kind == skilltest.StepTest })
+	return r.chainDeliveryLocked(&gone, readers, true)
+}

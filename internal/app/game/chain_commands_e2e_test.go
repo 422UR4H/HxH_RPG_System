@@ -492,3 +492,68 @@ func TestEditHidingLastReadableTestUpdatesReaders(t *testing.T) {
 		}
 	}
 }
+
+// TestSeatedChainTestFollowsTheDeclaredReaction: o teste que o mestre pôs na reação sentada não
+// se perde quando o alvo declara a reação dele: o mestre recebe a corrente da reação nova com o
+// teste e a da sentada vazia (a forma "sumida").
+func TestSeatedChainTestFollowsTheDeclaredReaction(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, nil)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 1, 2*time.Second) {
+		t.Fatalf("master: the attack never queued; errors: %v", errorCodes(t, mc))
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	turn := f.session.GetActiveRound().CurrentTurn()
+	actionID := turn.ActionRef().GetID()
+	seated := turn.SeatedFor(f.victimID)
+	if seated == nil {
+		t.Fatal("no seated default reaction for the victim")
+	}
+	seatedID := seated.GetID()
+
+	n := len(chainUpdates(t, mc))
+	sendWS(t, master, "add_chain_test", map[string]any{
+		"actionId": seatedID, "subject": map[string]any{"skill": "Vision"}, "position": 0,
+	})
+	awaitChainCount(t, "master", mc, n+1)
+	added := lastChainUpdate(t, "master", mc)
+	if added.ActionID != seatedID || len(added.Chain.Tests) != 1 {
+		t.Fatalf("master: chain after add = %+v, want the seated reaction's test", added)
+	}
+	testID := added.Chain.Tests[0].ID
+
+	n = len(chainUpdates(t, mc))
+	sword := "Sword"
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: actionID, ReactionKind: "repel",
+		Repel: &game.RepelPayload{Weapon: &sword},
+	})
+	if !pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+		t.Fatalf("the reactor never got reaction_attached; errors: %v", errorCodes(t, pc))
+	}
+	reactionID := lastReactionAttached(t, pc).ReactionID
+	awaitChainCount(t, "master", mc, n+2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	var gone, carried bool
+	for _, u := range chainUpdates(t, mc)[n:] {
+		switch u.ActionID {
+		case seatedID:
+			gone = len(u.Chain.Tests) == 0
+		case reactionID:
+			carried = len(u.Chain.Tests) == 1 && u.Chain.Tests[0].ID == testID
+		}
+	}
+	if !gone || !carried {
+		t.Fatalf("master: updates after the declaration = %+v, want the seated chain emptied and the test on %s", chainUpdates(t, mc)[n:], reactionID)
+	}
+	if c := f.session.Chain(reactionID); c == nil || c.Test(testID) == nil {
+		t.Fatalf("session: the declared reaction's chain = %+v, want the master's test", c)
+	}
+}

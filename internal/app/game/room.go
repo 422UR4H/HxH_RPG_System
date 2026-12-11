@@ -2916,6 +2916,9 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()
+	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
+	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
+	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID())
 	result, err := r.deps.AttachReactionUC.Execute(context.Background(), session, client.userUUID, reaction, chain)
 	resAge := r.stampResolutionLocked()
 	var turnID uuid.UUID
@@ -2924,6 +2927,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	var cancelledIDs []uuid.UUID
 	var errText string
 	var masterChain *skillTestDelivery
+	var goneSeated []skillTestDelivery
 	if err != nil {
 		errText = r.actionErrorMessageLocked(err, client.userUUID)
 	}
@@ -2943,6 +2947,12 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 			Chain:             r.declaredChainLocked(reaction.GetID()),
 		}
 		masterChain = r.masterChainDeliveryLocked(reaction.GetID())
+		goneSeated = r.goneSeatedChainLocked(seatedChain, seatedReaders)
+		if c := session.Chain(reaction.GetID()); c != nil && c.HappenedAt != nil {
+			// A corrente herdou o "aconteceu" da sentada: ela vai a todos pelo recolhimento do fim
+			// do comando (drainChainsAfterCommand), o mestre incluído — uma cópia só.
+			masterChain = nil
+		}
 	}
 	// A reação do personagem substituiu a sentada: as âncoras presas a ela a seguem.
 	followed := r.followAnchorsLocked()
@@ -2963,6 +2973,9 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// A corrente da reação, com a previsão, só ao mestre (o dono tem a declaração no ack).
 	if masterChain != nil {
 		masterChain.client.SendMessage(masterChain.msg)
+	}
+	for _, d := range goneSeated {
+		d.client.SendMessage(d.msg)
 	}
 	// Depois do reaction_attached (que nomeia o consumido): um action_cancelled por movimento
 	// empilhado que caiu com ele, ao mestre e ao dono do reator. Com o turno aberto (sempre, numa

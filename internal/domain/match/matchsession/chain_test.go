@@ -471,3 +471,69 @@ func TestStatusRestoredActionKeepsItsChain(t *testing.T) {
 		t.Fatalf("arrival order lost: %d chains", len(order))
 	}
 }
+
+// TestDeclaredReactionCarriesTheSeatedChainTests: o teste que o mestre acrescentou à reação
+// sentada vai para a reação que o alvo declarou (como inheritSeated leva dados e edições): com os
+// mesmos dados, depois dos testes do jogador e antes do passo da reação.
+func TestDeclaredReactionCarriesTheSeatedChainTests(t *testing.T) {
+	f := newChainFixture(t)
+	_, react := f.reactionRig(t)
+	seated := f.s.GetActiveRound().CurrentTurn().SeatedFor(f.chars[1])
+	if seated == nil {
+		t.Fatal("no seated default reaction for the target")
+	}
+	seatedID := seated.GetID()
+	_, added, _, err := f.s.AddChainTest(seatedID, skilltest.Subject{Skill: enum.Vision}, 0, matchsession.ChainTestEdit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dice := added.Attempts
+
+	r, err := react(&matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.s.Chain(seatedID) != nil {
+		t.Fatal("the seated reaction's chain is still in the session")
+	}
+	c := f.s.Chain(r.GetID())
+	want := []skilltest.StepKind{skilltest.StepTest, skilltest.StepTest, skilltest.StepReaction}
+	if c == nil || !sameKinds(stepKinds(c), want) {
+		t.Fatalf("chain = %+v, want steps %v", c, want)
+	}
+	if c.Steps[1].TestID != added.ID || c.Tests[0].Subject.Skill != enum.Acrobatics {
+		t.Fatalf("steps = %+v, want the player's Acrobatics then the master's Vision", c.Steps)
+	}
+	carried := c.Test(added.ID)
+	if carried == nil || carried.Origin.ActionID != r.GetID() || !reflect.DeepEqual(carried.Attempts, dice) {
+		t.Fatalf("carried test = %+v, want it re-keyed to the reaction with the same dice", carried)
+	}
+	// A declaração do dono é só o que ele mandou: o teste do mestre não entra nela.
+	if c.Declared == nil || len(c.Declared.Tests) != 1 || c.Declared.Tests[0].Subject.Skill != enum.Acrobatics {
+		t.Fatalf("declaration = %+v, want only the player's own test", c.Declared)
+	}
+}
+
+// TestDeclaredReactionWithoutTestsCarriesTheSeatedChain: sem testes do jogador, a corrente da
+// sentada passa inteira para a reação declarada.
+func TestDeclaredReactionWithoutTestsCarriesTheSeatedChain(t *testing.T) {
+	f := newChainFixture(t)
+	_, react := f.reactionRig(t)
+	seatedID := f.s.GetActiveRound().CurrentTurn().SeatedFor(f.chars[1]).GetID()
+	_, added, _, err := f.s.AddChainTest(seatedID, skilltest.Subject{Skill: enum.Vision}, 0, matchsession.ChainTestEdit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := react(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := f.s.Chain(r.GetID())
+	if c == nil || len(c.Tests) != 1 || c.Tests[0].ID != added.ID || c.ActionID != r.GetID() ||
+		!sameKinds(stepKinds(c), []skilltest.StepKind{skilltest.StepTest, skilltest.StepReaction}) {
+		t.Fatalf("chain = %+v, want the seated chain carried to the declared reaction", c)
+	}
+	if c.Declared != nil {
+		t.Fatalf("declaration = %+v, want none (the player declared no test)", c.Declared)
+	}
+}

@@ -1769,6 +1769,11 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
 	}
+	if seatedID != uuid.Nil {
+		// Os testes que o mestre pôs na sentada seguem para a reação declarada, como os dados e
+		// as edições (inheritSeated); a sentada sai sem eles logo abaixo (dropEdits).
+		chain = s.carrySeatedChain(seatedID, r, chain)
+	}
 	s.storeChain(chain)
 	if seatedID != uuid.Nil {
 		t.ReplaceSeated(seatedID, r.GetID())
