@@ -124,6 +124,10 @@ type Check struct {
 	Bonus          int         // a margem que chegou a este teste (entra no total)
 	BreaksOverride *bool       // a marca do mestre; nil = automático
 	Breaks         bool        // resultado: este teste derrubou a corrente (Walk escreve)
+	// ViewersFixed: só em memória (não é gravado). Os leitores já foram fixados pela sala (no
+	// instante em que a corrente aconteceu, ou em que o teste foi acrescentado depois): mudar
+	// "Público" ou o modo depois não tira nem dá linhas (a regra da fase 1, quem viu, viu).
+	ViewersFixed bool
 }
 
 // Resolved diz se o teste já tem desfecho: rolou ou ficou sem rolar.

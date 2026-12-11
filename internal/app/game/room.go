@@ -2145,6 +2145,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	case MsgTypeConcludeSkillTestBatch:
 		r.handleConcludeSkillTestBatch(client, incoming.Payload)
 
+	case MsgTypeEditChainTest:
+		r.handleEditChainTest(client, incoming.Payload)
+	case MsgTypeRemoveChainTest:
+		r.handleRemoveChainTest(client, incoming.Payload)
+	case MsgTypeAddChainTest:
+		r.handleAddChainTest(client, incoming.Payload)
+	case MsgTypeReorderChain:
+		r.handleReorderChain(client, incoming.Payload)
+
 	case MsgTypeAddNPC:
 		// Puts an NPC into the match mid-game. It lives ALONGSIDE the REST POST /npcs, it does
 		// not replace it: REST builds the roster before there is a room, this verb is for the

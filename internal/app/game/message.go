@@ -186,6 +186,11 @@ const (
 	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
 	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
 	MsgTypeActionChainUpdated MessageType = "action_chain_updated"
+	// Cliente → servidor, só o mestre: edita, tira, acrescenta e reordena os testes da corrente.
+	MsgTypeEditChainTest   MessageType = "edit_chain_test"
+	MsgTypeRemoveChainTest MessageType = "remove_chain_test"
+	MsgTypeAddChainTest    MessageType = "add_chain_test"
+	MsgTypeReorderChain    MessageType = "reorder_chain"
 )
 
 type Message struct {
@@ -1835,6 +1840,49 @@ type DecideSkillTestSwapPayload struct {
 type ConcludeSkillTestBatchPayload struct {
 	BatchID     uuid.UUID `json:"batchId"`
 	RollMissing *bool     `json:"rollMissing"`
+}
+
+// EditChainTestPayload é o edit_chain_test (só o mestre): o que vier muda, o que faltar fica.
+// displayMode é afterRoll | hidden | secret; breaks é "auto" | "yes" | "no".
+type EditChainTestPayload struct {
+	TestID      uuid.UUID                   `json:"testId"`
+	Subject     *SkillTestSubjectPayload    `json:"subject,omitempty"`
+	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias        *int                        `json:"bias,omitempty"`
+	Modifier    *int                        `json:"modifier,omitempty"`
+	DisplayMode *string                     `json:"displayMode,omitempty"`
+	Public      *bool                       `json:"public,omitempty"`
+	Breaks      *string                     `json:"breaks,omitempty"`
+}
+
+// RemoveChainTestPayload é o remove_chain_test (só o mestre).
+type RemoveChainTestPayload struct {
+	TestID uuid.UUID `json:"testId"`
+}
+
+// AddChainTestPayload é o add_chain_test (só o mestre, só no turno aberto). position é o índice
+// do passo da corrente onde o teste entra.
+type AddChainTestPayload struct {
+	ActionID    uuid.UUID                   `json:"actionId"`
+	Subject     SkillTestSubjectPayload     `json:"subject"`
+	Position    *int                        `json:"position"`
+	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias        *int                        `json:"bias,omitempty"`
+	Modifier    *int                        `json:"modifier,omitempty"`
+	DisplayMode *string                     `json:"displayMode,omitempty"`
+	Public      *bool                       `json:"public,omitempty"`
+}
+
+// ChainOrderStepPayload é um passo da ordem nova do reorder_chain (testId só no passo test).
+type ChainOrderStepPayload struct {
+	Kind   string     `json:"kind"`
+	TestID *uuid.UUID `json:"testId,omitempty"`
+}
+
+// ReorderChainPayload é o reorder_chain (só o mestre, só no turno aberto).
+type ReorderChainPayload struct {
+	ActionID uuid.UUID               `json:"actionId"`
+	Order    []ChainOrderStepPayload `json:"order"`
 }
 
 // SkillTestPrivateByDefaultPayload é a tabela de assuntos que nascem com "Público" desligado

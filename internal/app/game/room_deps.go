@@ -138,6 +138,9 @@ type RoomDeps struct {
 	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
 	// troca, concluir). nil: a sala recusa esses comandos (game_error).
 	SkillTestsUC appmatch.ISkillTests
+	// ChainTestsUC são os comandos do mestre sobre a corrente de testes de uma ação ou reação
+	// (editar, tirar, acrescentar, reordenar). nil: a sala recusa esses comandos (game_error).
+	ChainTestsUC appmatch.IChainTests
 	// SkillTestRepo grava, fora de turno, os lotes de testes com os status e as barras do mesmo
 	// comando (uma transação). nil: a sala cai no flushStatusEffects e não grava os lotes fora de
 	// turno (com turno aberto, eles seguem com o fechamento pelo RoundRepo).

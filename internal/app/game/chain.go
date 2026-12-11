@@ -242,15 +242,21 @@ func (r *Room) sortedPlayersLocked() []uuid.UUID {
 }
 
 // grantChainViewersLocked fixa os leitores de cada teste da corrente pela regra da fase 1
-// (testViewersLocked), no instante em que ela acontece ou muda depois. Quem já lia continua, com
-// o GrantedAt de quando passou a ler (quem viu, viu); quem passa a ler agora entra com now. Os
-// testes contra a finta são da Tarefa 9. O chamador segura r.mu (escrita).
+// (testViewersLocked), uma vez por teste: no instante em que a corrente acontece, ou em que o mestre
+// acrescenta o teste depois. Um teste já fixado (ViewersFixed) não muda mais. Os testes contra a
+// finta são da Tarefa 9. O chamador segura r.mu (escrita).
 func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 	if ch == nil || r.session == nil {
 		return
 	}
 	players := r.sortedPlayersLocked()
 	for _, t := range ch.Tests {
+		if t.ViewersFixed {
+			// Quem lê um teste é fixado quando ele passa a ser visto; mudar "Público" ou o modo
+			// depois (edit_chain_test) não tira nem dá linhas.
+			continue
+		}
+		t.ViewersFixed = true
 		for _, v := range r.testViewersLocked(t.CharacterID, t.Display, t.Public, players, now) {
 			if !slices.ContainsFunc(t.Viewers, func(o skilltest.Viewer) bool { return o.PlayerID == v.PlayerID }) {
 				t.Viewers = append(t.Viewers, v)

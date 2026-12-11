@@ -158,6 +158,7 @@ func main() {
 			StatusEffectsUC:     match.NewStatusEffectsUC(),
 			StatusEffectRepo:    statusEffectRepository,
 			SkillTestsUC:        match.NewSkillTestsUC(),
+			ChainTestsUC:        match.NewChainTestsUC(),
 			SkillTestRepo:       skillTestRepository,
 			UserPrefRepo:        pguserpref.NewRepository(pgPool),
 		},

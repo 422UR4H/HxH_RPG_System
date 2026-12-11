@@ -55,10 +55,14 @@ func skillTestErrorCode(err error) string {
 	case errors.Is(err, matchsession.ErrCharSheetNotFound):
 		return "unknown_character"
 	case errors.Is(err, matchsession.ErrSkillTestInvalid),
+		errors.Is(err, matchsession.ErrChainInvalid),
+		errors.Is(err, matchsession.ErrChainNotOpen),
 		errors.Is(err, skilltest.ErrInvalidSubject),
 		errors.Is(err, skilltest.ErrInvalidDisplayMode):
 		return "skill_test_invalid"
-	case errors.Is(err, matchsession.ErrSkillTestNotFound):
+	case errors.Is(err, matchsession.ErrSkillTestNotFound),
+		errors.Is(err, matchsession.ErrChainTestNotFound),
+		errors.Is(err, matchsession.ErrActionNotOnTurn):
 		return "skill_test_not_found"
 	case errors.Is(err, matchsession.ErrSkillTestAlreadyRolled),
 		errors.Is(err, matchsession.ErrSkillTestConcluded),

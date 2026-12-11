@@ -77,6 +77,7 @@ func newSkillTestFixture(t *testing.T, store *fakeSkillTestStore, statusStore *f
 	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
 		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
 		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
 		if statusStore != nil {
 			d.StatusEffectRepo = statusStore
 		}

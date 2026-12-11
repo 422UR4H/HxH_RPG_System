@@ -2,6 +2,7 @@ package matchsession
 
 import (
 	"slices"
+	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -278,6 +279,13 @@ func (s *MatchSession) AddChainTest(
 	}
 	if c == nil {
 		c = &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin, Steps: steps}
+		// A ação do turno aberto (e a reação já aberta) aconteceu: a corrente que nasce agora, com
+		// o teste que o mestre acrescenta, nasce acontecida; a da reação ainda fechada acontece
+		// quando ela abrir (happenChain).
+		if t := s.openTurn(); a == t.ActionRef() || t.IsOpened(a.GetID()) {
+			now := s.now().Truncate(time.Microsecond)
+			c.HappenedAt = &now
+		}
 	}
 	ck := &skilltest.Check{
 		ID: uuid.New(), CharacterID: a.GetActorID(),
