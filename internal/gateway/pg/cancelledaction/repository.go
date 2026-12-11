@@ -38,12 +38,12 @@ func (r *Repository) Insert(ctx context.Context, rec cancelledaction.Record) err
 	const q = `
 		INSERT INTO cancelled_actions
 			(uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at,
-			 blocked_by, blocked_by_owner)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 blocked_by, blocked_by_owner, denied)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
 	_, err = r.q.Exec(ctx, q,
 		rec.UUID, rec.MatchUUID, rec.SceneUUID, rec.RoundUUID, rec.TurnUUID, rec.ActorUUID,
-		rec.CancelledBy, raw, rec.CancelledAt, blockedBy, blockedByOwner,
+		rec.CancelledBy, raw, rec.CancelledAt, blockedBy, blockedByOwner, rec.Denied,
 	)
 	if err != nil {
 		return fmt.Errorf("insert cancelled action: %w", err)
@@ -72,7 +72,7 @@ func blockedColumns(b *cancelledaction.BlockedBy) (all, owner []string) {
 func (r *Repository) ListByMatch(ctx context.Context, matchUUID uuid.UUID) ([]cancelledaction.Record, error) {
 	const q = `
 		SELECT uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at,
-			blocked_by, blocked_by_owner
+			blocked_by, blocked_by_owner, denied
 		FROM cancelled_actions
 		WHERE match_uuid = $1
 		ORDER BY cancelled_at, uuid
@@ -90,7 +90,7 @@ func (r *Repository) ListByMatch(ctx context.Context, matchUUID uuid.UUID) ([]ca
 		var blockedBy, blockedByOwner *[]string
 		if err := rows.Scan(
 			&rec.UUID, &rec.MatchUUID, &rec.SceneUUID, &rec.RoundUUID, &rec.TurnUUID, &rec.ActorUUID,
-			&rec.CancelledBy, &raw, &rec.CancelledAt, &blockedBy, &blockedByOwner,
+			&rec.CancelledBy, &raw, &rec.CancelledAt, &blockedBy, &blockedByOwner, &rec.Denied,
 		); err != nil {
 			return nil, fmt.Errorf("scan cancelled action: %w", err)
 		}

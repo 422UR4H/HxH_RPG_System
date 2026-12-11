@@ -133,6 +133,8 @@ type HistoryEventResponse struct {
 	// Os dois omitidos num cancel_action do jogador ou do mestre.
 	ByStatus  bool     `json:"byStatus,omitempty"`
 	BlockedBy []string `json:"blockedBy,omitempty"`
+	// Denied: o mestre negou a ação só de teste (tirou o único teste da fila); nunca com byStatus.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // HistoryStatusEffectResponse é um evento de efeito de status já decidido para este leitor
@@ -452,7 +454,7 @@ func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool)
 			UUID: ca.UUID, Kind: string(e.Kind),
 			CreatedAt: e.At.Format(time.RFC3339Nano),
 			ActorID:   &actor,
-			ByStatus:  ca.ByStatus, BlockedBy: ca.BlockedBy,
+			ByStatus:  ca.ByStatus, BlockedBy: ca.BlockedBy, Denied: ca.Denied,
 		}
 		// The cut the use case granted, as an actionwire level; anything else — the zero value
 		// included — keeps the action off the wire even if one were set.

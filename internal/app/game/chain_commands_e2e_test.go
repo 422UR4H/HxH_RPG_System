@@ -219,6 +219,42 @@ func TestRemoveOnlyTestDeniesQueuedAction(t *testing.T) {
 	}
 }
 
+// A ação só de teste negada é gravada como negada (denied), sem causa de status, e o aviso ao
+// mestre e ao dono leva denied: true.
+func TestDeniedActionRecordedAsDenied(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendWS(t, player, "enqueue_action", map[string]any{
+		"actorId": f.attackerID.String(),
+		"speed":   map[string]any{"bar": 0, "rollCheck": map[string]any{"skillName": "Legerity"}},
+		"tests":   chainTests("Acrobatics"),
+	})
+	if !awaitCount(pc, game.MsgTypeActionEnqueued, 1, 2*time.Second) {
+		t.Fatalf("owner: the action was not enqueued; errors: %v", errorCodes(t, pc))
+	}
+	awaitChainCount(t, "master", mc, 1)
+	m := lastChainUpdate(t, "master", mc)
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	if !awaitCount(mc, game.MsgTypeActionCancelled, 1, 2*time.Second) || !awaitCount(pc, game.MsgTypeActionCancelled, 1, 2*time.Second) {
+		t.Fatal("master or owner got no action_cancelled")
+	}
+	chatBarrier(t, master, mc, pc, bc)
+	for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+		var p game.ActionCancelledPayload
+		if err := json.Unmarshal([]byte(payloadOf(t, c, game.MsgTypeActionCancelled)), &p); err != nil || !p.Denied || p.ByStatus || len(p.BlockedBy) != 0 {
+			t.Fatalf("%s: action_cancelled = %+v (%v), want denied and not by status", who, p, err)
+		}
+	}
+	recs := f.cancelled.await(t, 1, 2*time.Second)
+	if len(recs) != 1 || !recs[0].Denied || recs[0].Blocked != nil || recs[0].CancelledBy != f.masterUUID {
+		t.Fatalf("cancelled_actions = %+v, want one record: denied, no status cause, by the master", recs)
+	}
+}
+
 func TestReorderChainAfterOpen(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)

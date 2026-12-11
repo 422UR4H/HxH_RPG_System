@@ -1161,7 +1161,7 @@ func (r *Room) recordDeathsLocked(
 		owner := owners[a.GetActorID().String()]
 		cause := r.statusCauseLocked(a.GetActorID(), owner, drops[i].Kinds)
 		// Com o turno dito, o registro fica retido para ele: nada a gravar agora.
-		r.holdCancelledActionInLocked(a, r.masterUUID, cause, turnID, closedIn)
+		r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, turnID, closedIn)
 		// cause nunca é nil: statusCauseLocked sempre devolve uma causa.
 		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}

@@ -461,6 +461,7 @@ Campos novos fora dos eventos: `scenes[].briefFinalDescription`, `scenes[].story
 | `action` | só em `actionCancelled`: a ação como estava na fila, no formato de `turns[].action` cortado por leitor (tabela abaixo). A entrada inteira só vai ao mestre e ao dono do personagem |
 | `byStatus` | só em `actionCancelled`: `true` quando um status tirou a ação da fila (aplicado/editado pelo mestre, ou o Morto no fechamento) — ao mestre e ao dono, mesmo sem `blockedBy`. **Ausente** num `cancel_action` de quem declarou |
 | `blockedBy` | só em `actionCancelled` com `byStatus`: os tipos de status (valores do fio, ex. `"stunned"`) que derrubaram a ação, **que este leitor vê** — o mestre todos, o dono os que via no instante. **Ausente** quando o dono não via nenhum |
+| `denied` | só em `actionCancelled`: `true` quando o mestre negou uma ação só de teste (tirou o único teste dela da fila) — ao mestre e ao dono. Nunca vem com `byStatus`; **ausente** nos demais cancelamentos. O `action_cancelled` ao vivo leva o mesmo `denied: true` |
 
 **Formato de uma master action** (`turns[].masterActions[]` e `events[].masterAction`):
 

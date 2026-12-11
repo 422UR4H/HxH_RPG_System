@@ -852,6 +852,7 @@ func cancelledActionFor(c cancelledaction.Record, viewer service.Viewer) *Histor
 	}
 	a := c.Action
 	out.Action = &a
+	out.Denied = c.Denied
 	// A causa é a do instante do cancelamento (uma revelação posterior não a muda).
 	if c.Blocked != nil {
 		out.ByStatus = true

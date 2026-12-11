@@ -298,6 +298,8 @@ type HistoryCancelledAction struct {
 	// no instante do cancelamento: todos para o mestre, os que o dono via para o dono.
 	ByStatus  bool
 	BlockedBy []string
+	// Denied: o mestre negou a ação só de teste (tirou o único teste dela); nunca com ByStatus.
+	Denied bool
 }
 
 // CancelledActionCut is how much of a cancelled action its reader may see. The zero value

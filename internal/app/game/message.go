@@ -293,6 +293,9 @@ type ActionCancelledPayload struct {
 	// no fechamento), ao mestre e ao dono — true mesmo quando o blockedBy do dono sai vazio (ele
 	// sabe que foi um status, não qual); omitido no cancel_action.
 	ByStatus bool `json:"byStatus,omitempty"`
+	// Denied diz que o mestre negou a ação só de teste (tirou o único teste dela); ao mestre e
+	// ao dono. Nunca vem com byStatus; omitido no cancel_action.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // ActionEnqueuedPayload acks the sender's own enqueue AND names the action.

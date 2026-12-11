@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -184,9 +183,11 @@ func (r *Room) runChainCommand(
 	if change.Denied != nil {
 		// Como o cancelar do mestre: sai da fila, vai a cancelled_actions (turno aberto: retido
 		// para o fechamento; fora de turno: gravado antes do aviso).
-		var ids []uuid.UUID
-		cancelWrites, ids = r.holdCancelledActionsLocked([]*action.Action{change.Denied}, client.userUUID, nil)
-		deniedID = ids[0]
+		r.clearClockMergeLocked() // um cancelamento fecha a janela de fusão do relógio
+		if w := r.holdDeniedActionLocked(change.Denied, client.userUUID); w != nil {
+			cancelWrites = append(cancelWrites, w)
+		}
+		deniedID = change.Denied.GetID()
 		deniedOwner = session.GetCharToPlayer()[change.Denied.GetActorID().String()]
 	}
 
@@ -226,7 +227,7 @@ func (r *Room) runChainCommand(
 		r.writeCancelledAction(w)
 	}
 	if deniedID != uuid.Nil {
-		msg := NewServerMessage(MsgTypeActionCancelled, ActionCancelledPayload{ActionID: deniedID})
+		msg := NewServerMessage(MsgTypeActionCancelled, ActionCancelledPayload{ActionID: deniedID, Denied: true})
 		r.sendToMaster(msg)
 		if ownerClient != nil {
 			ownerClient.SendMessage(msg)
