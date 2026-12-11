@@ -184,8 +184,8 @@ func TestViewForNoDifficulty(t *testing.T) {
 		if v.Total == nil || *v.Total != 18 {
 			t.Errorf("mode %s: expected total 18, got %v", mode, v.Total)
 		}
-		if v.Difficulty != nil || v.Margin != nil {
-			t.Errorf("mode %s: difficulty and margin must be absent", mode)
+		if v.Difficulty != nil || v.Margin != nil || v.Passed != nil {
+			t.Errorf("mode %s: difficulty, margin and passed must be absent", mode)
 		}
 	}
 }

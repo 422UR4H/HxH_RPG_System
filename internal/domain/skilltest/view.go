@@ -63,8 +63,10 @@ func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 	if !resolved {
 		return v, true
 	}
-	passed := c.Passed()
-	v.Passed = &passed
+	if !c.NoDifficulty {
+		passed := c.Passed()
+		v.Passed = &passed
+	}
 	if c.State != StateRolled || c.Outcome == nil {
 		return v, true
 	}
