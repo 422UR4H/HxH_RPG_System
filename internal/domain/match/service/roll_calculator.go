@@ -38,6 +38,9 @@ type RollInput struct {
 	// Status é o que os efeitos de status do personagem fazem com este teste — a quarta
 	// origem de viés, ao lado do sistema, do mestre e do ledger. O zero não muda nada.
 	Status StatusRoll
+	// Bonus é a margem da corrente de testes que chega a este teste (ChainEffect.Bonus): um
+	// ajuste fixo do sistema, somado ao modificador líquido antes do crítico, como o do mestre.
+	Bonus int
 }
 
 // StatusRoll é a leitura, para um teste, dos efeitos de status de quem testa
@@ -60,7 +63,7 @@ type RollOutcome struct {
 	Dice              []int // os dados MANTIDOS; vazio num teste passivo sem viés
 	DiceTotal         int
 	Bias              int // viés líquido acumulado (sistema + mestre + ledger + status), limitado a ±MaxBiasLevels
-	Modifier          int // ajuste fixo líquido acumulado (mestre + ledger + status)
+	Modifier          int // ajuste fixo líquido acumulado (mestre + ledger + status + margem da corrente)
 	Passive           bool
 	Total             int
 	IsCritical        bool
@@ -141,7 +144,7 @@ func (rc RollCalculator) RollDice(sides []enum.DieSides, src RollSource) []int {
 func (rc RollCalculator) Derive(
 	rules match.MatchRules, attempts action.RollAttempts, in RollInput,
 ) RollOutcome {
-	bias, modifier := in.SystemBias+in.Status.Bias, in.Status.Penalty
+	bias, modifier := in.SystemBias+in.Status.Bias, in.Status.Penalty+in.Bonus
 	if in.Condition != nil {
 		bias += in.Condition.Bias
 		modifier += in.Condition.Modifier

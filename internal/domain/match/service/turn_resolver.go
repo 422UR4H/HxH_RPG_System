@@ -345,7 +345,8 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 		// the per-step guard fire for every target: the actor is one character shared by
 		// every step, so N identical entries would be N copies of a single fact — and
 		// without their sheet the walk has nothing to derive anyway.
-		if a.Attack != nil && !tr.actorSheetMissing(in, a, res) {
+		// Uma corrente que caiu antes do ataque o desfaz: ele não acontece (nenhum passo, nenhum golpe).
+		if a.Attack != nil && !a.Chain.Skipped && !tr.actorSheetMissing(in, a, res) {
 			chain := tr.seedChain(in, a)
 			landings := in.Turn.EscapeLandings()
 			for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {
@@ -413,7 +414,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					// Rubble takes nothing: no blow lands on it, no passage is left to open.
 					continue
 				}
-				if a.Attack != nil {
+				if a.Attack != nil && !a.Chain.Skipped {
 					raw, err := tr.rawDamage(in, a)
 					if err != nil {
 						raw = 0
@@ -431,7 +432,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 						Kind:            WallResultKindAttack,
 					})
 				}
-				if a.Interact != nil {
+				if a.Interact != nil && !a.Chain.InteractSkipped {
 					updated, ok := ApplyWallInteract(wall, a.Interact, false)
 					wr := WallResult{UpdatedWall: updated, Kind: WallResultKindInteract}
 					if !ok {
@@ -733,6 +734,7 @@ func (tr TurnResolver) deriveHit(
 		SkillValue: skill + tr.actorWeaponProficiency(in, a),
 		Condition:  a.Attack.Hit.Context.Condition,
 		AgainstID:  against,
+		Bonus:      a.Chain.Bonus, // a margem da corrente
 		// TODO(finta): quando a finta ganhar resolução, o teste dela é do conjunto ataque — recebe tudo o que pesa no ataque (Test{Skill: Feint, Domains: ataque}).
 		Status: StatusRollOf(in.Effects[a.GetActorID()], statuseffect.Test{
 			Skill: skillNameOf(a.Attack.Hit.SkillName), Domains: []statuseffect.Domain{statuseffect.DomainAttack},

@@ -875,8 +875,11 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 	case action.FieldDefense:
 		// On a reaction that keeps the default defense, "defense" names THAT one — the passive
 		// the resolver actually reads — and its carrier is created on first edit. Everywhere
-		// else it keeps naming the declared Defense component, as before.
-		if a.ReactionKind != "" && a.ReactionKind.KeepsDefault() {
+		// else it keeps naming the declared Defense component, as before. Uma reação que caiu na
+		// corrente (Chain.Skipped) também a lê — rolada, para qualquer tipo menos o "nada" —, então
+		// "defense" nela endereça a DefaultDefense.
+		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() ||
+			(a.Chain.Skipped && a.ReactionKind != action.ReactNothing)) {
 			if a.DefaultDefense == nil {
 				a.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 			}
