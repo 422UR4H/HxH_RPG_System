@@ -129,45 +129,51 @@ func (s *MatchSession) EditChainTest(testID uuid.UUID, e ChainTestEdit) (*skillt
 	if err := validChainTestEdit(e, feint); err != nil {
 		return nil, ChainHappening{}, err
 	}
+	wasPassed := ck.Passed()
 	s.applyChainTestEdit(ck, e)
 	if feint {
 		// O teste contra a finta não está nos passos: o Walk não o lê. Relê-se aqui, passivo
-		// (Visão passiva), com os mesmos dados.
+		// (Visão passiva), com os mesmos dados. Quem passa a passar entra em Feints.
+		var h ChainHappening
 		if ck.State == skilltest.StateRolled {
-			out := s.deriveSkillTest(ck, true)
-			ck.Outcome = &out
+			s.readFeintCheck(ck)
+			if !wasPassed && ck.Passed() {
+				h.Feints = []uuid.UUID{ck.ID}
+			}
 		}
-		return c, ChainHappening{}, nil
+		return c, h, nil
 	}
-	s.walkChain(c.ActionID)
-	return c, ChainHappening{}, nil
+	return c, s.walkChainByID(c.ActionID), nil
 }
 
-// settleChainCount põe a corrente e o efeito dela na ação em ordem depois de um teste sair: a
-// corrente sem teste nenhum (nem de finta, nem Guarda aberta posta por ela) vai embora. Na fila a
-// barra de ação ainda não foi cobrada, então Chain.Tests acompanha; no turno aberto ela já foi, e
-// a conta fica como está (reação: a barra vem do tipo, e Tests só acompanha).
-func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) {
-	empty := len(c.Tests) == 0 && len(c.FeintChecks) == 0 && c.GuardEffectID == nil
+// settleChainCount põe a corrente e o efeito dela na ação em ordem depois de um teste sair. A
+// corrente anda primeiro: se ela já tinha acontecido e deixou de quebrar, a Guarda aberta que
+// pôs sai antes de a corrente, agora sem teste nenhum (nem de finta, nem Guarda posta por ela),
+// ir embora. Na fila a barra de ação ainda não foi cobrada, então Chain.Tests acompanha; no
+// turno aberto ela já foi, e a conta fica como está (reação: a barra vem do tipo, e Tests só
+// acompanha).
+func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) ChainHappening {
+	var h ChainHappening
 	if a == nil {
-		if empty {
+		h = s.walkChainByID(c.ActionID)
+		if len(c.Tests) == 0 && len(c.FeintChecks) == 0 && c.GuardEffectID == nil {
 			s.dropChain(c.ActionID)
 		}
-		return
+		return h
 	}
 	queued := s.queuedAction(a.GetID()) != nil
 	if queued || a.ReactToID != uuid.Nil {
 		a.Chain.Tests = len(c.Tests)
 	}
-	if empty {
+	h = s.walkChainOn(c.ActionID, a)
+	if len(c.Tests) == 0 && len(c.FeintChecks) == 0 && c.GuardEffectID == nil {
 		s.dropChain(c.ActionID)
 		a.Chain = action.ChainEffect{Tests: a.Chain.Tests}
-	} else {
-		s.walkChainOn(c.ActionID, a)
 	}
 	if queued {
 		s.deriveSpeeds(a, a.SystemBias)
 	}
+	return h
 }
 
 // RemoveChainTest tira um teste da corrente a qualquer momento. denied != nil quando era o único
@@ -195,8 +201,7 @@ func (s *MatchSession) RemoveChainTest(testID uuid.UUID) (*skilltest.Chain, *act
 		s.dropFromQueue(denied)
 		return c, denied, ChainHappening{}, nil
 	}
-	s.settleChainCount(c, a)
-	return c, nil, ChainHappening{}, nil
+	return c, nil, s.settleChainCount(c, a), nil
 }
 
 // openChainAction acha a ação ou reação do turno aberto; fora dele, ErrChainNotOpen.
@@ -293,8 +298,7 @@ func (s *MatchSession) AddChainTest(
 	if a.ReactToID != uuid.Nil {
 		a.Chain.Tests = len(c.Tests)
 	}
-	s.walkChainOn(actionID, a)
-	return c, ck, ChainHappening{}, nil
+	return c, ck, s.walkChainOn(actionID, a), nil
 }
 
 // stepKey identifica um passo para comparar ordens (cada passo uma vez).
@@ -340,6 +344,5 @@ func (s *MatchSession) ReorderChain(actionID uuid.UUID, order []skilltest.Step) 
 		next = append(next, skilltest.Step{Kind: skilltest.StepReaction})
 	}
 	c.Steps = next
-	s.walkChainOn(actionID, a)
-	return c, ChainHappening{}, nil
+	return c, s.walkChainOn(actionID, a), nil
 }

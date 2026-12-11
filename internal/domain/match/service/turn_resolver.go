@@ -735,7 +735,7 @@ func (tr TurnResolver) deriveHit(
 		Condition:  a.Attack.Hit.Context.Condition,
 		AgainstID:  against,
 		Bonus:      a.Chain.Bonus, // a margem da corrente
-		// TODO(finta): quando a finta ganhar resolução, o teste dela é do conjunto ataque — recebe tudo o que pesa no ataque (Test{Skill: Feint, Domains: ataque}).
+		// TODO(finta): o total da finta já é derivado na sessão (matchsession.deriveFeint, com os status do conjunto ataque — Test{Skill: Feint, Domains: ataque}) e dá a CD dos testes de Visão dos alvos. O peso dele no golpe ou na reação do alvo segue em aberto (spec §17.7): quando decidido, este golpe lê o total pronto, sem mudar quem o deriva.
 		Status: StatusRollOf(in.Effects[a.GetActorID()], statuseffect.Test{
 			Skill: skillNameOf(a.Attack.Hit.SkillName), Domains: []statuseffect.Domain{statuseffect.DomainAttack},
 		}),

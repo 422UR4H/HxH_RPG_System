@@ -122,6 +122,10 @@ type MatchSession struct {
 	// leitura (PeekTurnResolution).
 	chains     map[uuid.UUID]*skilltest.Chain
 	chainOrder []uuid.UUID
+	// chainPending é o que as correntes fizeram num caminho que não devolve ChainHappening (uma
+	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
+	// (TakeChainHappening).
+	chainPending ChainHappening
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -1209,6 +1213,13 @@ type TurnTransition struct {
 	// aplicado deixou abaixo do mínimo do HP e que ainda não estava morto (death.go). O evento de
 	// cada uma (ChangeApplied) sai só com a mudança; a sala o carimba e o grava com o turno.
 	Deaths []statuseffect.Write
+	// OpenedChain é o que a corrente da ação aberta fez ao acontecer (chain_happen.go): a Guarda
+	// aberta posta, a corrente a anunciar e os testes contra a finta que passaram. Se
+	// OpenedChain.Chains traz a ação, a peça dela não anda quando Chain.MoveSkipped.
+	OpenedChain ChainHappening
+	// ClosedChains é o mesmo para as reações do turno que fechou e que ninguém abriu: a corrente
+	// delas acontece no fechamento, antes da resolução final.
+	ClosedChains ChainHappening
 	// DeathDrops são as ações da fila que os mortos deste fechamento tinham e que o Morto tirou,
 	// em ordem — a sala as grava como canceladas pelo mestre, como as de qualquer status.
 	DeathDrops []StatusDrop
@@ -1308,6 +1319,7 @@ func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
 		s.stampOpened(opened)
 		s.seatDefaultReactions(opened)
 		tr.Opened = opened
+		tr.OpenedChain = s.happenChain(opened.ActionRef())
 		tr.OpenedResolution = s.ResolveTurn(opened)
 		return tr, nil
 	}
@@ -1344,6 +1356,7 @@ func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
 	s.stampOpened(opened)
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
+	tr.OpenedChain = s.happenChain(opened.ActionRef())
 	tr.OpenedResolution = s.ResolveTurn(opened)
 	return tr, nil
 }
@@ -1398,6 +1411,7 @@ func (s *MatchSession) PullAction(id uuid.UUID) (*TurnTransition, error) {
 	s.stampOpened(opened)
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
+	tr.OpenedChain = s.happenChain(opened.ActionRef())
 	tr.OpenedResolution = s.ResolveTurn(opened)
 	return tr, nil
 }
@@ -1496,6 +1510,8 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	}
 	tr.Closed = s.roundOrch.CloseTurn(s.activeRound, time.Now())
 	s.clock.RaiseLimit(clock.LimitTurn, s.now())
+	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
+	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
 	tr.Damaged = s.applyResolution(tr.ClosedResolution)
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
@@ -2002,16 +2018,30 @@ func (s *MatchSession) chargeReactionBars(r *action.Action) {
 // only knows the ID it asked for, and looking it up a second time would be a second lookup
 // free to drift from the one that actually opened it. The pointer aliases the turn's own
 // reaction, so a caller that outlives the lock must copy what it needs, not keep it.
+//
+// A corrente da reação acontece ao abrir (OpenReactionWithChain). Este caminho a deixa para a
+// sala recolher depois (TakeChainHappening): quem quer o que ela fez na mão usa o outro.
 func (s *MatchSession) OpenReaction(reactionID uuid.UUID) (*action.Action, *service.TurnResolution, error) {
+	r, res, h, err := s.OpenReactionWithChain(reactionID)
+	if err == nil {
+		s.addChainHappening(h)
+	}
+	return r, res, err
+}
+
+// OpenReactionWithChain é OpenReaction que devolve também o que a corrente da reação fez ao
+// acontecer: a Guarda aberta posta, a corrente a anunciar e os testes contra a finta que
+// passaram. Só a primeira abertura faz a corrente acontecer.
+func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Action, *service.TurnResolution, ChainHappening, error) {
 	t := s.activeRound.CurrentTurn()
 	if t == nil {
-		return nil, nil, service.ErrNoCurrentTurn
+		return nil, nil, ChainHappening{}, service.ErrNoCurrentTurn
 	}
 	if t.GetFinishedAt() != nil {
-		return nil, nil, ErrTurnAlreadyClosed
+		return nil, nil, ChainHappening{}, ErrTurnAlreadyClosed
 	}
 	if !t.OpenReactionAt(reactionID, s.now().Truncate(time.Microsecond)) {
-		return nil, nil, ErrReactionNotFound
+		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	if r := t.ReactionRef(reactionID); r != nil {
 		if status, ok := s.statuses[r.GetActorID()]; ok {
@@ -2019,7 +2049,12 @@ func (s *MatchSession) OpenReaction(reactionID uuid.UUID) (*action.Action, *serv
 			status.BarFor(action.BarMove).Reveal(reactionID)
 		}
 	}
-	return t.ReactionRef(reactionID), s.ResolveTurn(t), nil
+	live := t.ReactionRef(reactionID)
+	var h ChainHappening
+	if live != nil {
+		h = s.happenChain(live)
+	}
+	return live, s.ResolveTurn(t), h, nil
 }
 
 // CloseOpenTurn ends the turn under the baton explicitly, and it is the SAME path the two

@@ -35,6 +35,10 @@ type Chain struct {
 	FeintChecks       []*Check // um por alvo personagem, nascem na abertura
 	HappenedAt        *time.Time
 	GuardEffectID     *uuid.UUID // a Guarda aberta que a corrente pôs
+	// WasBroken: a corrente já estava quebrada na última leitura depois de acontecer. A Guarda
+	// aberta entra na passagem de "não quebrada" para "quebrada", não a cada leitura: a que o
+	// mestre tirou não volta sozinha.
+	WasBroken bool
 }
 
 // Test acha um teste da corrente pelo id; nil se não existe.

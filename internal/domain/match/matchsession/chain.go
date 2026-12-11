@@ -260,19 +260,33 @@ func (s *MatchSession) liveAction(id uuid.UUID) *action.Action {
 	return t.ReactionRef(id)
 }
 
-// walkChain anda a corrente da ação e escreve o resultado no ChainEffect da ação viva (o
-// Tests fica). Não rola dado: o Walk só deriva (um viés que cresceu tira só os que faltam).
+// walkChain anda a corrente da ação e deixa o que ela fez (a Guarda aberta posta ou tirada, a
+// finta que passou) para a sala recolher (TakeChainHappening). Os comandos que devolvem
+// ChainHappening usam walkChainByID.
 func (s *MatchSession) walkChain(actionID uuid.UUID) {
-	if a := s.liveAction(actionID); a != nil {
-		s.walkChainOn(actionID, a)
-	}
+	s.addChainHappening(s.walkChainByID(actionID))
 }
 
-func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) {
+// walkChainByID anda a corrente da ação (viva, ou só a Guarda dela se a ação já saiu) e devolve o
+// que ela fez. Nada aqui rola dado: o Walk só deriva (um viés que cresceu tira só os que faltam).
+func (s *MatchSession) walkChainByID(actionID uuid.UUID) ChainHappening {
+	if a := s.liveAction(actionID); a != nil {
+		return s.walkChainOn(actionID, a)
+	}
+	if c := s.chains[actionID]; c != nil {
+		return ChainHappening{Writes: s.syncChainGuard(c, s.now().Truncate(time.Microsecond))}
+	}
+	return ChainHappening{}
+}
+
+// walkChainOn anda a corrente e escreve o resultado no ChainEffect da ação. Depois de a corrente
+// acontecer acompanha também a CD dos testes contra a finta e a Guarda aberta.
+func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappening {
 	c := s.chains[id]
 	if c == nil {
-		return
+		return ChainHappening{}
 	}
+	now := s.now().Truncate(time.Microsecond)
 	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
 	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
 		out := s.deriveSkillTestWithBonus(t, false, bonus)
@@ -281,11 +295,15 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) {
 			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds
 		}
 		return out
-	}, s.now().Truncate(time.Microsecond))
+	}, now)
 	a.Chain = action.ChainEffect{
 		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
 		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
 	}
+	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}
+	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
+	h.Writes = s.syncChainGuard(c, now)
+	return h
 }
 
 // walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo
@@ -295,8 +313,8 @@ func (s *MatchSession) walkTurnChains(t *turn.Turn) {
 		return
 	}
 	act := t.ActionRef()
-	s.walkChainOn(act.GetID(), act)
+	s.addChainHappening(s.walkChainOn(act.GetID(), act))
 	for _, r := range t.GetReactions() {
-		s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID()))
+		s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
 	}
 }
