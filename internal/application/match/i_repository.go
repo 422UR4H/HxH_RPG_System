@@ -66,6 +66,10 @@ type TurnCloseData struct {
 	// gravação que falhou traz só o retrato mais novo de cada lote. Esvaziado da sala junto com
 	// StatusEffects.
 	SkillTests []skilltest.Batch
+	// Chains são as correntes de testes das ações e reações do turno (com os testes de finta),
+	// gravadas nesta transação DEPOIS das linhas de actions (o teste referencia a ação). Só o
+	// que aconteceu com o turno: a fila nunca é gravada.
+	Chains []skilltest.Chain
 	// Board is the match's board as this close left it — the turn's move, its escapes and the
 	// master's changes inside it — and Memories every player's fog memory with it, written in
 	// this same transaction: the board on disk and the turns on disk never disagree. Board nil
@@ -247,6 +251,16 @@ type HistoryEvent struct {
 	SkillTestBatch *HistorySkillTestBatch
 }
 
+// HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
+// jogador, os testes e os passos que skilltest.ProjectChainFor deixou passar (Steps, só do
+// jogador; o mestre lê os de Chain).
+type HistoryChain struct {
+	Chain  skilltest.Chain
+	Master bool
+	Steps  []skilltest.Step
+	Tests  []skilltest.ChainTest
+}
+
 // HistorySkillTestBatch é um lote de testes de perícia já decidido para este leitor: o mestre
 // recebe o lote inteiro (Master = true, Batch com todos os testes); o jogador, só o cabeçalho do
 // lote (Batch sem Checks) e os testes de que é leitor, cada um cortado pelo modo de mostrar
@@ -294,6 +308,8 @@ type HistoryCancelledAction struct {
 	// no instante do cancelamento: todos para o mestre, os que o dono via para o dono.
 	ByStatus  bool
 	BlockedBy []string
+	// Denied: o mestre negou a ação só de teste (tirou o único teste dela); nunca com ByStatus.
+	Denied bool
 }
 
 // CancelledActionCut is how much of a cancelled action its reader may see. The zero value
@@ -367,6 +383,10 @@ type HistoryTurn struct {
 	// ConcealedBy são os efeitos Escondido que ainda escondem algo deste turno de alguém — só
 	// para o mestre (o front oferece "revelar"); nil para os demais.
 	ConcealedBy []uuid.UUID
+	// ActionChain e ReactionChains são as correntes de testes da ação e de cada reação (pelo id),
+	// já projetadas para este leitor; nil/ausente = nada a mostrar (sem corrente, ou ele não a lê).
+	ActionChain    *HistoryChain
+	ReactionChains map[uuid.UUID]HistoryChain
 
 	// The three fields below are what this reader may see of WHERE pieces went — set by the
 	// use case from the views above, applied by the REST mapping after actionwire.From, exactly

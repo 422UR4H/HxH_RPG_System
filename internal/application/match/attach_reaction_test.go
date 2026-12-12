@@ -47,7 +47,7 @@ func TestAttachReactionUC(t *testing.T) {
 
 		reaction := action.NewAction(chars[1], nil, actionID, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 		uc := match.NewAttachReactionUC()
-		result, err := uc.Execute(context.Background(), session, playerB, reaction)
+		result, err := uc.Execute(context.Background(), session, playerB, reaction, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -70,7 +70,7 @@ func TestAttachReactionUC(t *testing.T) {
 
 		reaction := action.NewAction(chars[0], nil, uuid.New(), nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 		uc := match.NewAttachReactionUC()
-		_, err := uc.Execute(context.Background(), session, playerA, reaction)
+		_, err := uc.Execute(context.Background(), session, playerA, reaction, nil)
 		if !errors.Is(err, service.ErrReactionNotCompatible) {
 			t.Errorf("expected ErrReactionNotCompatible, got %v", err)
 		}
@@ -96,7 +96,7 @@ func TestAttachReactionUC(t *testing.T) {
 
 		reaction := action.NewAction(chars[1], nil, actionID, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 		uc := match.NewAttachReactionUC()
-		_, err := uc.Execute(context.Background(), session, playerB, reaction)
+		_, err := uc.Execute(context.Background(), session, playerB, reaction, nil)
 		if !errors.Is(err, matchsession.ErrTurnAlreadyClosed) {
 			t.Errorf("expected ErrTurnAlreadyClosed, got %v", err)
 		}

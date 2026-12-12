@@ -461,6 +461,7 @@ Campos novos fora dos eventos: `scenes[].briefFinalDescription`, `scenes[].story
 | `action` | só em `actionCancelled`: a ação como estava na fila, no formato de `turns[].action` cortado por leitor (tabela abaixo). A entrada inteira só vai ao mestre e ao dono do personagem |
 | `byStatus` | só em `actionCancelled`: `true` quando um status tirou a ação da fila (aplicado/editado pelo mestre, ou o Morto no fechamento) — ao mestre e ao dono, mesmo sem `blockedBy`. **Ausente** num `cancel_action` de quem declarou |
 | `blockedBy` | só em `actionCancelled` com `byStatus`: os tipos de status (valores do fio, ex. `"stunned"`) que derrubaram a ação, **que este leitor vê** — o mestre todos, o dono os que via no instante. **Ausente** quando o dono não via nenhum |
+| `denied` | só em `actionCancelled`: `true` quando o mestre negou uma ação só de teste (tirou o único teste dela da fila) — ao mestre e ao dono. Nunca vem com `byStatus`; **ausente** nos demais cancelamentos. O `action_cancelled` ao vivo leva o mesmo `denied: true` |
 
 **Formato de uma master action** (`turns[].masterActions[]` e `events[].masterAction`):
 
@@ -652,6 +653,32 @@ Dentro de `rounds[].events` o item é `{ uuid, kind: "statusEffect", createdAt, 
 - **Lacuna conhecida:** um evento fora de turno num round que nunca virou linha (reinício antes
   de a linha do round ser garantida) não tem onde ficar na árvore e sai do histórico, com log.
 
+### Corrente de testes — `turns[].action.chain` e `turns[].reactions[].chain` (fase 2)
+
+Chave **opcional** `chain` na ação e em cada reação do turno: ausente quando a ação/reação não tem
+corrente gravada **ou** o leitor não tem nada a ver com ela. A forma é a do `chain` do
+[`action_chain_updated`](match-skill-tests.md#162-action_chain_updated) (`origin`, `actorId`, `steps`,
+`tests`, `feintChecks` só do mestre, `happened: true`); contrato completo em
+[`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
+
+| Leitor | O que vê |
+|---|---|
+| **Mestre** | todos os testes (`MasterCheck`), os testes contra a finta (`feintChecks`) e `steps`. **Sem `effect`**: o efeito da corrente na ação não é gravado, então o histórico do mestre não o tem (ao vivo ele vem no `action_chain_updated`) |
+| **Jogador** | só os testes de que é leitor **desde antes de o teste acontecer** (`granted_at <= resolvedAt`, `skilltest.SeesInHistory`: o passado só com revelação), cortados por `ViewFor` e pelo `display` do teste; teste secreto nunca vai a jogador. Os `steps` só levam o passo `test` dos testes que ele lê (o de um teste que ele não lê não vem). `bonus`/`breaks` só nos testes em que ele vê a margem. `autoFailedBy` sai sempre `[]`. Quem a sala fez leitor de um teste da corrente ganha a linha no instante do próprio teste, então o vê no histórico |
+| **Jogador que não lê nenhum teste mas percebe o ator** | `chain` com `steps` só das partes da ação (sem passo `test`) e **`tests: []`** |
+| **Quem não percebe o ator nem lê teste** | sem `chain` |
+
+Detalhes:
+
+- A corrente de uma ação **cancelada ou negada** não é gravada (só o `actionCancelled`; ver `denied`
+  acima).
+- **A finta** de um turno fechado já é mostrada a todos os que veem a ação; o `feintChecks` (testes dos
+  alvos contra ela) é só do mestre.
+- Um teste `skipped` (veio depois da queda) chega como esqueleto (`state: "skipped"`, sem total). Ele
+  também tem `resolvedAt` (o instante em que a corrente o pulou), e a regra do `granted_at` vale como para
+  os outros.
+- Um turno que não foi gravado (reinício) não tem corrente.
+
 ### Testes de perícia no histórico — `kind: "skillTestBatch"` e `turns[].skillTestBatches`
 
 Cada lote de testes de perícia que o mestre pediu ([`match-skill-tests.md`](match-skill-tests.md);
@@ -695,10 +722,10 @@ e cada item de `turns[].skillTestBatches` tem essa mesma forma (sem o envelope):
   (no WS a sala filtra pelos efeitos vistos naquele momento).
 - Quem não é da partida, ou um jogador que não lê nada, recebe `skillTestBatches: []` e nenhum evento.
 
-**Pendência conhecida:** o histórico decide por "este jogador está na lista de leitores", e **ainda não
-lê o instante em que cada leitor passou a ver** (`skill_test_viewers.granted_at`). Hoje todo leitor nasce
-no pedido, então o resultado é exato; a fase 2 (finta, que concede a visão depois) precisa passar a ler
-esse instante. Ver [`../match/skill-tests.md`](../match/skill-tests.md).
+**O histórico lê `granted_at`** (fase 2, T13): um leitor só conta se `skill_test_viewers.granted_at <=
+resolvedAt` do teste (`skilltest.SeesInHistory`, a regra única de lotes e de correntes). Lotes da fase 1
+nascem com todos os leitores no pedido, então o resultado deles não mudou. Ver
+[`../match/skill-tests.md`](../match/skill-tests.md).
 
 ### Ações de quem estava Escondido
 

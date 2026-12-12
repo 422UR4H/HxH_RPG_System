@@ -220,6 +220,41 @@ func TestCancelledAction(t *testing.T) {
 		}
 	})
 
+	t.Run("denied round-trips: false by default, true when the master denied", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		masterStr := pgtest.InsertTestUser(t, pool, "gm-cd", "gm-cd@test.com", "pass")
+		campaignUUID := pgtest.InsertTestCampaign(t, pool, masterStr, "CD Campaign")
+		matchStr := pgtest.InsertTestMatch(t, pool, masterStr, campaignUUID, "CD Match")
+		sceneStr := pgtest.InsertTestScene(t, pool, matchStr, "Battle")
+		roundStr := pgtest.InsertTestRound(t, pool, sceneStr, "Race")
+		sheetStr := pgtest.InsertTestCharacterSheet(t, pool, &masterStr, nil, nil, "Gon")
+		matchUUID, sheetUUID := uuid.MustParse(matchStr), uuid.MustParse(sheetStr)
+
+		build := func(at time.Time, denied bool) cancelledaction.Record {
+			act := action.NewAction(sheetUUID, nil, uuid.Nil, nil, action.ActionSpeed{Bar: 1}, nil, nil, nil, nil, nil, nil, nil)
+			return cancelledaction.Record{
+				UUID: act.GetID(), MatchUUID: matchUUID,
+				SceneUUID: uuid.MustParse(sceneStr), RoundUUID: uuid.MustParse(roundStr),
+				ActorUUID: sheetUUID, CancelledBy: uuid.MustParse(masterStr),
+				Action: *act, CancelledAt: at, Denied: denied,
+			}
+		}
+		at := time.Now().UTC().Truncate(time.Microsecond)
+		plain, denied := build(at, false), build(at.Add(time.Second), true)
+		for _, rec := range []cancelledaction.Record{plain, denied} {
+			if err := repo.Insert(ctx, rec); err != nil {
+				t.Fatalf("Insert: %v", err)
+			}
+		}
+		got, err := repo.ListByMatch(ctx, matchUUID)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("ListByMatch = %d records, %v; want 2", len(got), err)
+		}
+		if got[0].Denied || !got[1].Denied || got[1].Blocked != nil {
+			t.Errorf("denied = [%v %v], blocked of the denied = %+v; want [false true], nil", got[0].Denied, got[1].Denied, got[1].Blocked)
+		}
+	})
+
 	t.Run("an actor that is not a sheet is refused", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		masterStr := pgtest.InsertTestUser(t, pool, "gm-ca2", "gm-ca2@test.com", "pass")

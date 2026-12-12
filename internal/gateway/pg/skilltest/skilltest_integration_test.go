@@ -12,12 +12,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
+	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
+	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 )
 
@@ -339,4 +344,114 @@ func TestSkillTestRepository(t *testing.T) {
 			t.Fatalf("load open of another match = %+v (%v), want none", got, err)
 		}
 	})
+}
+
+// chainFixture grava (via PersistTurnClose) um turno com uma ação do personagem A e devolve a
+// corrente montada: [move, test(sem CD), test(CD 15, derruba), attack] + um teste de finta do
+// personagem B com um leitor.
+func chainFixture(fx fixture, actionID uuid.UUID, at time.Time) skilltest.Chain {
+	origin := skilltest.Origin{Kind: skilltest.OriginAction, ActionID: actionID}
+	t1 := &skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.sheetA, Origin: origin,
+		Subject: skilltest.Subject{Skill: enum.Vitality}, NoDifficulty: true,
+		Display: skilltest.DisplayHidden, Public: false,
+		Producer: skilltest.ProducerPlayer, State: skilltest.StateRolled,
+		Attempts: action.RollAttempts{Primary: []int{4}},
+		Outcome:  &service.RollOutcome{SkillName: "Vitality", Total: 12, Dice: []int{4}, Rolled: []int{4}},
+	}
+	yes := true
+	t2 := &skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.sheetA, Origin: origin,
+		Subject: skilltest.Subject{Attribute: enum.Agility}, Difficulty: skilltest.Difficulty{Value: 15},
+		Display: skilltest.DisplayAfterRoll, Public: true, Bonus: -3, BreaksOverride: &yes, Breaks: true,
+		Producer: skilltest.ProducerSystem, State: skilltest.StateSkipped,
+		Viewers: []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at.Add(time.Second)}},
+	}
+	feint := &skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.sheetB,
+		Origin:  skilltest.Origin{Kind: skilltest.OriginFeint, ActionID: actionID},
+		Subject: skilltest.Subject{Skill: enum.Tact}, Difficulty: skilltest.Difficulty{Value: 11},
+		Producer: skilltest.ProducerSystem, State: skilltest.StateRolled,
+		Viewers: []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at.Add(2 * time.Second)}},
+	}
+	return skilltest.Chain{
+		ActionID: actionID, ActorID: fx.sheetA, Origin: skilltest.OriginAction,
+		Steps: []skilltest.Step{
+			{Kind: skilltest.StepMove},
+			{Kind: skilltest.StepTest, TestID: t1.ID},
+			{Kind: skilltest.StepTest, TestID: t2.ID},
+			{Kind: skilltest.StepAttack},
+		},
+		Tests: []*skilltest.Check{t1, t2}, FeintChecks: []*skilltest.Check{feint},
+	}
+}
+
+func persistTurn(t *testing.T, repo *roundrepo.Repository, fx fixture, chains func(actionID uuid.UUID) []skilltest.Chain) uuid.UUID {
+	t.Helper()
+	sc := sceneentity.NewScene(enum.Battle, "Arena")
+	rnd := roundentity.NewRound(enum.Free)
+	act := action.NewAction(fx.sheetA, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	copyAct := *act
+	tr := turnentity.NewTurn(copyAct)
+	tr.Close(time.Now())
+	err := repo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
+		Scene: sc, Round: rnd, Turn: tr, Action: act, MatchUUID: fx.match, Chains: chains(act.GetID()),
+	})
+	if err != nil {
+		t.Fatalf("PersistTurnClose: %v", err)
+	}
+	return act.GetID()
+}
+
+func TestChainsRoundTrip(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	at := now()
+	var want skilltest.Chain
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(id uuid.UUID) []skilltest.Chain {
+		want = chainFixture(fx, id, at)
+		return []skilltest.Chain{want}
+	})
+
+	got, err := pgskilltest.NewRepository(pool).ListChainsForMatch(context.Background(), fx.match)
+	if err != nil {
+		t.Fatalf("ListChainsForMatch: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 chain, got %d", len(got))
+	}
+	if !reflect.DeepEqual(got[actionID], want) {
+		t.Errorf("chain differs:\n got  %+v\n want %+v", got[actionID], want)
+	}
+
+	// Os testes de corrente não aparecem nos lotes.
+	open, err := pgskilltest.NewRepository(pool).LoadOpen(context.Background(), fx.match)
+	if err != nil || len(open) != 0 {
+		t.Errorf("LoadOpen = %v, %v; want empty", open, err)
+	}
+}
+
+func TestChainCheckConstraint(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	ctx := context.Background()
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(uuid.UUID) []skilltest.Chain { return nil })
+
+	insert := func(origin string, batch, act *uuid.UUID) error {
+		_, err := pool.Exec(ctx, `
+			INSERT INTO skill_tests (uuid, batch_uuid, match_uuid, character_sheet_uuid, ordinal, state, body, origin_kind, action_uuid)
+			VALUES ($1, $2, $3, $4, 0, 'awaiting', '{}', $5, $6)`,
+			uuid.New(), batch, fx.match, fx.sheetA, origin, act)
+		return err
+	}
+	if err := insert("action", nil, nil); err == nil {
+		t.Error("a chain test without action_uuid must be refused")
+	}
+	other := uuid.New()
+	if err := insert("action", &other, &actionID); err == nil {
+		t.Error("a chain test with batch_uuid must be refused")
+	}
+	if err := insert("reaction", nil, &actionID); err != nil {
+		t.Errorf("a valid chain test must be accepted: %v", err)
+	}
 }

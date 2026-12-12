@@ -41,7 +41,8 @@ func (a *Action) Bars() []Bar {
 // opposed to being pure movement.
 func (a *Action) chargesActionBar() bool {
 	return a.Attack != nil || a.Defense != nil || a.Dodge != nil || a.Repel != nil ||
-		a.Interact != nil || a.Feint != nil || len(a.Skills) > 0
+		a.Interact != nil || a.Feint != nil || len(a.Skills) > 0 ||
+		a.Chain.Tests > 0
 }
 
 // ChargesActionBar reports whether the action is paid from the action bar. Only such an

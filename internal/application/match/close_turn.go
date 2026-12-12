@@ -22,6 +22,9 @@ type CloseTurnResult struct {
 	// Refused is the unopened reactions that blocked the close. Non-empty means nothing was
 	// closed: the master has to send it again with Confirm.
 	Refused []action.Action
+	// ClosedChains é o que as correntes das reações que ninguém abriu fizeram ao acontecer no
+	// fechamento (matchsession.TurnTransition.ClosedChains).
+	ClosedChains matchsession.ChainHappening
 }
 
 type ICloseTurn interface {
@@ -66,11 +69,12 @@ func (uc *CloseTurnUC) Execute(
 		return nil, err
 	}
 	return &CloseTurnResult{
-		ClosedTurn: tr.Closed,
-		Resolution: tr.ClosedResolution,
-		Damaged:    tr.Damaged,
-		Deaths:     tr.Deaths,
-		DeathDrops: tr.DeathDrops,
+		ClosedTurn:   tr.Closed,
+		Resolution:   tr.ClosedResolution,
+		Damaged:      tr.Damaged,
+		Deaths:       tr.Deaths,
+		DeathDrops:   tr.DeathDrops,
+		ClosedChains: tr.ClosedChains,
 	}, nil
 }
 

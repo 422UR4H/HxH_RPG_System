@@ -37,6 +37,9 @@ type Record struct {
 	// Morto no fechamento); nil quando foi um cancel_action do jogador ou do mestre. Fixada no
 	// instante do cancelamento: uma revelação posterior não a muda.
 	Blocked *BlockedBy
+	// Denied é true quando o mestre negou uma ação só de teste ao tirar o único teste dela da
+	// fila (CancelledBy é o mestre). Nunca vem junto de Blocked: negar não é causa de status.
+	Denied bool
 }
 
 // BlockedBy são os tipos de status que derrubaram uma ação, cortados por leitor no instante do

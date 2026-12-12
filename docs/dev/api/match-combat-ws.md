@@ -106,6 +106,8 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`cancel_action`](#cancel_action) | jogador (as ações do próprio personagem); o mestre (as dos NPCs) |
 | [`open_reaction`](#open_reaction) | mestre |
 | [`edit_action`](#edit_action) | mestre |
+| `edit_chain_test` · `remove_chain_test` · `add_chain_test` · `reorder_chain` | mestre — ver [`match-skill-tests.md` §16.4](match-skill-tests.md#164-os-quatro-comandos-do-mestre) |
+| `configuring_reaction` | dono de um alvo da ação aberta — ver [`match-skill-tests.md` §16.7](match-skill-tests.md#167-o-card-configurando-a-reação) |
 | [`close_turn`](#close_turn) | mestre |
 | [`change_round_mode`](#change_round_mode) | mestre |
 | [`change_scene`](#change_scene) | mestre |
@@ -141,6 +143,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`npc_added`](#npc_added) | **só o mestre** |
 | [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
+| `action_chain_updated` · `feint_perceived` · `reaction_configuring` | a corrente de testes (fase 2): por destinatário / dono do alvo / só o mestre — ver [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação) |
 | `skill_test_batch_updated` | por destinatário (mestre sempre, lote inteiro; jogador só os testes que lê) — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
 | [`match_full_state`](#match_full_state) | quem conecta/reconecta, enquanto há sessão viva |
@@ -201,7 +204,10 @@ porque uma ação plausível carregue todas.
 |---|---|
 | `actorId` | **Obrigatório.** UUID da **ficha**, não do jogador. |
 | `targetId` | Lista, apesar do nome no singular. Alvos podem ser personagens **ou paredes** (`wall_segment`). |
-| `skills[].difficulty` | CD proposta pelo cliente. A corrente de testes ainda **não é executada** pelo motor (ver §8). |
+| `skills[]` | **Legado.** Continua aceito (a `Evasion` das esquivas fechadas e o `edit_action` ainda o usam), mas **não faz parte da corrente de testes** e nenhum desfecho o lê. Teste de perícia dentro da ação vai em `tests`. |
+| `skills[].difficulty` | CD proposta pelo cliente; **legado** (ver `skills[]`). Nenhuma margem atravessa por aqui. |
+| `tests` | **Fase 2.** Os testes da corrente, na ordem do toque: lista de `subject` (`skill` **ou** `attribute`, `face` só no `Tact`). Os dados caem no envio. Contrato: [`match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação`](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação). |
+| `chain` | **Fase 2.** A ordem dos passos (`{ kind: move\|attack\|interact\|test, test: <índice> }`); ausente = movimento, testes, ataque, interação. Recusada na reação. Até 10 testes; erro `skill_test_invalid`. O ack `action_enqueued` traz a declaração (`chain`). |
 | `speed` | **Descartado.** `bar` é derivado do conteúdo por `Action.Bars()`; a perícia é Legerity, e só numa ação que cobra a barra de ação (`bars` contém `action`). Numa ação que **não** a cobra (movimento puro, `closedEscape`) o `speed` sai **vazio** — `rollCheck.skillName` `""`, sem tentativas, `result` 0 — e a velocidade dela é o `move.speed`. No regime Free a fila abre pela velocidade das barras da ação (a menor das duas numa ação combinada). `edit_action` no campo `speed` de uma ação assim dá `ErrConditionTargetMissing`. |
 | `move.category` | Só **`Dash`** e `Shift` são aceitos. `Back`, `Roll`, `Slide`, `Jump`, `FlatJump` são **recusados** — a fatia de movimento é que vai exercê-los. |
 | `move.from` | **Ignorado** (B6, spec §4.3 "B5, B6 e B10"). O servidor é dono do tabuleiro: a origem que ele checa é a **posição da PRÓPRIA peça do ator**, lida do board no instante do enfileiramento — nunca o que o payload manda aqui. Sem peça no tabuleiro, não há origem e não há checagem nenhuma. **Movimento empilhado** (2026-11-06, D3): se o personagem já tem um movimento na fila, a origem é o **destino do último deles** — ver [Movimentos empilhados](#movimentos-empilhados) logo abaixo. |
@@ -278,8 +284,9 @@ abre: o turno resolve sem mudar a parede — sem `wall_state_changed`. Não é r
 enfileiramento de propósito: quem tenta abrir descobre que está trancada **tentando**. `close`
 fecha sempre, trancada ou não. A mão do mestre ignora a tranca.
 
-**`lockpick` e `examine` não mudam nada ainda**: exigem um teste de perícia, e a corrente de testes
-não é executada (ver [§10](#10-o-que-este-contrato-ainda-não-entrega)). A ação é declarada e
+**`lockpick` e `examine` não mudam nada ainda**: exigem um teste de perícia: o jogador pode mandá-lo junto em `tests`
+([corrente](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)), mas o **sucesso da
+interação** continua sendo julgado pelo mestre (nenhuma regra liga o teste ao desfecho da parede). A ação é declarada e
 aparece para o mestre; quando ele julga que deu certo, destranca pela mão dele (`unlock`).
 
 `open`/`close`/`toggle` só valem para **passagem** em pé (`door`, `window`, `secret_door`, não
@@ -330,6 +337,12 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > um que entra ganha uma. Nenhum dado cai ao sentar.
 
 O payload é o mesmo `ActionPayload`, com `reactToId` e `reactionKind` obrigatórios.
+
+**Testes na reação (fase 2).** `tests` marca perícias junto da reação (os dados caem no envio); a margem
+passa à esquiva/repelir, o patamar do 10 faz a reação falhar (o golpe pega, a defesa do corpo ainda
+reduz) e **o custo da reação não muda**. `chain` é **recusado** numa reação (a ordem é sempre testes,
+depois a reação). O ack `reaction_attached` traz `chain` (a declaração). Contrato completo:
+[`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
 
 ```json
 {
@@ -1245,6 +1258,9 @@ completo em §7).
 { "type": "action_enqueued", "payload": { "actionId": "33333333-3333-4333-8333-333333333333" } }
 ```
 
+Com testes (`tests`) o payload ganha `chain`: **a declaração** (`origin`, `actorId`, `steps`, `tests[{id,
+subject}]`, `happened: false`) — sem dado, total nem margem. Ver [`match-skill-tests.md` §16.1](match-skill-tests.md#161-o-envio).
+
 **Deixou de ser `{}`.** Nomeia a MESMA ação que `action_queued` acabou de nomear para o
 mestre. Sem o ID, o navegador de quem enviou não tinha como se referir ao que acabou de
 mandar: não cancelava ([`cancel_action`](#cancel_action)), não destacava na barra geral, não sabia que a próxima a abrir era
@@ -1363,6 +1379,11 @@ estava na fila, ela sai e o servidor manda este mesmo `action_cancelled` **ao me
 ação** (ação de NPC: só ao mestre), seguido de `bars_updated`. Fica registrada como cancelada
 **pelo mestre**. Esse caso leva `blockedBy` (os status que derrubaram a ação, filtrados por quem
 vê; ausente no `cancel_action`) e `byStatus: true` (ausente no `cancel_action`) — ver o link acima.
+
+**Negada pelo mestre (fase 2).** Quando o mestre tira o único teste de uma ação só de teste que está na
+fila (`remove_chain_test`), o mesmo `action_cancelled` sai ao mestre e ao dono com **`denied: true`**
+(nunca junto de `byStatus`; omitido no `cancel_action`). **A barra não volta.** Ver
+[`match-skill-tests.md` §16.5](match-skill-tests.md#165-negar).
 
 **Disparado por:** `cancel_action` aceito — **um por ação** cancelada: a pedida e cada
 [movimento empilhado](#movimentos-empilhados) que caiu com ela, em ordem de cadeia, todos antes do
@@ -2098,8 +2119,8 @@ junto é de turno aberto.
   `wall_hp_changed` sai no fechamento (antes: na abertura).
 - `kind: "interact"`: a parede **como a abertura a deixou** (a interação continua caindo na
   abertura, com o passo que chega nela). `failure` quando nada mudou: `"locked"` (personagem
-  tentou abrir passagem trancada), `"noRoll"` (`lockpick`/`examine`: a corrente de testes ainda
-  não roda), `"notApplicable"` (o resto).
+  tentou abrir passagem trancada), `"noRoll"` (`lockpick`/`examine`: nenhuma regra liga
+  o teste de perícia ao desfecho da parede), `"notApplicable"` (o resto).
 - Parede **destruída** não entra: um golpe ou uma interação nela não produz resultado.
 
 **Um `payout` é um modificador acumulado no personagem**, escrito na ficha dele no fechamento
@@ -2636,6 +2657,8 @@ continuam, porque isso o dono já sabia que declarou.
 |---|---|
 | `scene` | O payload de [`scene_changed`](#scene_changed) **inteiro** — `sceneId`/`category`/`briefInitialDescription`, os mesmos nomes, a mesma struct. Não é uma segunda forma para os mesmos três valores. **Ausente** (`omitempty`) quando a partida não tem cena ativa — `Scene *SceneChangedPayload` com `omitempty` **omite a chave inteira**, não emite `null`; em TypeScript o campo é `scene?: SceneChangedPayload`, não `scene: SceneChangedPayload \| null`. Leia `scene === undefined` como "sem cena", não como "cena sem nome". `category` é minúscula (`"battle"`/`"roleplay"`) e é validada contra o enum — ver `change_scene`. |
 | `roundMode` | O regime do round ativo — `"Free"` ou `"Race"`, os mesmos valores de [`round_mode_changed`](#round_mode_changed). Vem `""` quando não há round ativo. Público: vai para todo mundo que conecta. |
+| `chains` | **Fase 2.** Sempre lista. As correntes de testes como o `action_chain_updated` as projeta para quem conecta (mestre: todas; jogador: só as já acontecidas que percebe/lê). [`match-skill-tests.md` §16.8](match-skill-tests.md#168-reconexão). |
+| `configuringReactions` | **Só o mestre** (ausente para o jogador). Os cards "configurando a reação" ligados do turno atual: `{ turnId, actorId }`. |
 | `clock` | O estado do relógio da história (`seq`, `storyAt`, `running`, `limitAt`, `limitReason`), o mesmo de `clock_changed.clock`, com o `seq` corrente. **`storyAt: null` = hora não definida** (o mestre recebe o diálogo obrigatório). Tempos naïve, sem fuso — nunca passe por `Date`. Ver [`match-clock.md`](match-clock.md#3-o-estado-do-relógio). Ausente sem sessão. |
 | `passiveValue` | O valor base do conjunto de dados — o que um teste passivo lê em vez de rolar (**11** no 2D10, **10** no D20). O editor do mestre o nomeia ao avisar que um viés faz o teste passivo rolar contra ele. Ausente sem sessão. (2026-10-12.) |
 | `bars` | O `bars_updated` **inteiro**, reaproveitado — não é uma segunda forma para manter em sincronia com a primeira. **Projetado para este destinatário**: o mestre recebe a visão dele, o jogador a de jogador (ver [`bars_updated`](#bars_updated)) — **e `bars.characters` é por jogador**: só os personagens que ele é dono ou enxerga. |
@@ -3202,7 +3225,9 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 | Lacuna | Consequência para o front |
 |---|---|
 | **`turn_opened.actionType` é sempre `""`** | Não ramifique por ele. |
-| **A corrente de testes de `skills` não é executada** | `skills[].difficulty` é aceito e persistido, mas nenhuma margem atravessa de um teste para o próximo. A edição de perícias muda uma lista que ainda não decide nada. |
+| **`skills[]` é legado** | `skills[].difficulty` é aceito e persistido, mas **não é a corrente**: nenhuma margem atravessa por ele e nenhum desfecho o lê (a `Evasion` das fechadas é a exceção, por nome). A corrente de testes existe desde a fase 2 e usa `tests`/`chain` ([contrato](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)). |
+| **A finta não pesa no golpe** | A finta só decide quem a vê (spec §17.7, provisório); o efeito dela no golpe ou na reação do alvo não foi decidido. |
+| **A corrente da fila se perde no reinício** | Como a fila inteira e o turno aberto: a corrente só é gravada com o fechamento do turno. |
 | **`ReboundDamage` nunca é aplicado ao ator** | Viaja no registro do turno, não vira dano. |
 | **Armadura reduz zero** | Não existe entidade de armadura. A linha está codificada porque a forma importa. |
 | **Remoção de NPC ao vivo não existe** | Tirar um NPC de uma sessão VIVA esbarra em ação dele na fila, turno aberto com ele como ator/alvo, reação pendente — regras que ninguém decidiu ainda. O REST `DELETE /matches/{uuid}/npcs/{sheet_uuid}` (ver [`match-npcs.md`](match-npcs.md)) continua funcionando, mas só vale para a próxima vez que a sala nascer: uma partida em andamento não some com o NPC removido, e não existe verbo de WS equivalente a `add_npc` no sentido contrário. |

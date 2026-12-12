@@ -219,63 +219,69 @@ func MasterBatchOf(b *skilltest.Batch) MasterBatch {
 		Tests: make([]MasterTest, 0, len(b.Checks)),
 	}
 	for _, c := range b.Checks {
-		t := MasterTest{
-			ID: c.ID, CharacterID: c.CharacterID, Subject: SubjectOf(c.Subject),
-			State: string(c.State), Producer: string(c.Producer),
-			Difficulty: DifficultyView{
-				Value: c.Difficulty.Value, Dice: SidesOf(c.Difficulty.Dice),
-				Rolled: append([]int(nil), c.Difficulty.Rolled...),
-			},
-			Bias: c.Condition.Bias, Modifier: c.Condition.Modifier,
-			Outcome: OutcomeOf(c.Outcome), ResolvedAt: c.ResolvedAt,
-		}
-		if len(c.Failure.Statuses) > 0 || c.Failure.Damage != nil {
-			fv := &FailureView{}
-			for _, d := range c.Failure.Statuses {
-				fv.Statuses = append(fv.Statuses, DraftOf(d))
-			}
-			if dm := c.Failure.Damage; dm != nil {
-				fv.Damage = &DamageView{
-					Value: dm.Fixed, Dice: SidesOf(dm.Dice), Rolled: append([]int(nil), dm.Rolled...),
-					Defendable: dm.Defendable, HalfOnSuccess: dm.HalfOnSuccess,
-				}
-			}
-			t.Failure = fv
-		}
-		if c.SwapTo != nil {
-			s := SubjectOf(*c.SwapTo)
-			t.SwapTo = &s
-		}
-		if c.Resolved() {
-			passed := c.Passed()
-			t.Passed = &passed
-			if m, ok := c.Margin(); ok {
-				t.Margin = &m
-			}
-		}
-		if c.Outcome != nil && c.Outcome.AutoFailed {
-			kinds := make([]string, 0, len(c.AutoFailKinds))
-			for _, k := range c.AutoFailKinds {
-				kinds = append(kinds, string(k))
-			}
-			t.AutoFailedBy = &kinds
-		}
-		if cons := c.Consequence; cons != nil {
-			cp := &Consequence{Applied: append([]uuid.UUID(nil), cons.Applied...), Died: cons.Died}
-			for _, k := range cons.Skipped {
-				cp.Skipped = append(cp.Skipped, string(k))
-			}
-			if d := cons.Damage; d != nil {
-				cp.Damage = &DamageResultView{
-					Raw: d.Raw, Defense: d.Defense, Final: d.Final, NewHP: d.NewHP,
-					DefenseRoll: OutcomeOf(d.DefenseRoll),
-				}
-			}
-			t.Consequence = cp
-		}
-		out.Tests = append(out.Tests, t)
+		out.Tests = append(out.Tests, MasterTestOf(c))
 	}
 	return out
+}
+
+// MasterTestOf é um teste inteiro, como o mestre o vê (de lote ou de corrente).
+func MasterTestOf(c *skilltest.Check) MasterTest {
+	t := MasterTest{
+		ID: c.ID, CharacterID: c.CharacterID, Subject: SubjectOf(c.Subject),
+		State: string(c.State), Producer: string(c.Producer),
+		Difficulty: DifficultyView{
+			Value: c.Difficulty.Value, Dice: SidesOf(c.Difficulty.Dice),
+			Rolled: append([]int(nil), c.Difficulty.Rolled...),
+		},
+		Bias: c.Condition.Bias, Modifier: c.Condition.Modifier,
+		Outcome: OutcomeOf(c.Outcome), ResolvedAt: c.ResolvedAt,
+	}
+	if len(c.Failure.Statuses) > 0 || c.Failure.Damage != nil {
+		fv := &FailureView{}
+		for _, d := range c.Failure.Statuses {
+			fv.Statuses = append(fv.Statuses, DraftOf(d))
+		}
+		if dm := c.Failure.Damage; dm != nil {
+			fv.Damage = &DamageView{
+				Value: dm.Fixed, Dice: SidesOf(dm.Dice), Rolled: append([]int(nil), dm.Rolled...),
+				Defendable: dm.Defendable, HalfOnSuccess: dm.HalfOnSuccess,
+			}
+		}
+		t.Failure = fv
+	}
+	if c.SwapTo != nil {
+		s := SubjectOf(*c.SwapTo)
+		t.SwapTo = &s
+	}
+	// Sem CD (teste de corrente) não há "passou": só o total.
+	if c.Resolved() && !c.NoDifficulty {
+		passed := c.Passed()
+		t.Passed = &passed
+		if m, ok := c.Margin(); ok {
+			t.Margin = &m
+		}
+	}
+	if c.Outcome != nil && c.Outcome.AutoFailed {
+		kinds := make([]string, 0, len(c.AutoFailKinds))
+		for _, k := range c.AutoFailKinds {
+			kinds = append(kinds, string(k))
+		}
+		t.AutoFailedBy = &kinds
+	}
+	if cons := c.Consequence; cons != nil {
+		cp := &Consequence{Applied: append([]uuid.UUID(nil), cons.Applied...), Died: cons.Died}
+		for _, k := range cons.Skipped {
+			cp.Skipped = append(cp.Skipped, string(k))
+		}
+		if d := cons.Damage; d != nil {
+			cp.Damage = &DamageResultView{
+				Raw: d.Raw, Defense: d.Defense, Final: d.Final, NewHP: d.NewHP,
+				DefenseRoll: OutcomeOf(d.DefenseRoll),
+			}
+		}
+		t.Consequence = cp
+	}
+	return t
 }
 
 // PlayerBatchHeader é o lote de um jogador ainda sem testes: o chamador junta cada teste que o

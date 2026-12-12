@@ -26,7 +26,7 @@ func TestEnqueueActionUC(t *testing.T) {
 		// The actor is the character the player drives, not the player.
 		a := action.NewAction(p.Sheet.UUID, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 		uc := match.NewEnqueueActionUC()
-		if err := uc.Execute(context.Background(), session, playerUUID, a); err != nil {
+		if err := uc.Execute(context.Background(), session, playerUUID, a, nil); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -36,7 +36,7 @@ func TestEnqueueActionUC(t *testing.T) {
 		unknownUUID := uuid.New()
 		a := action.NewAction(unknownUUID, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 		uc := match.NewEnqueueActionUC()
-		err := uc.Execute(context.Background(), session, unknownUUID, a)
+		err := uc.Execute(context.Background(), session, unknownUUID, a, nil)
 		if !errors.Is(err, matchsession.ErrParticipantNotFound) {
 			t.Errorf("expected ErrParticipantNotFound, got %v", err)
 		}

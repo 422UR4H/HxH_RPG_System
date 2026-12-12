@@ -324,13 +324,13 @@ func (m *mockPullActionUCHandler) Execute(_ context.Context, _ *matchsession.Mat
 
 type mockEnqueueActionUCHandler struct{}
 
-func (m *mockEnqueueActionUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action) error {
+func (m *mockEnqueueActionUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action, _ *matchsession.ChainSpec) error {
 	return nil
 }
 
 type mockAttachReactionUCHandler struct{}
 
-func (m *mockAttachReactionUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action) (*appmatch.AttachReactionResult, error) {
+func (m *mockAttachReactionUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _ uuid.UUID, _ *action.Action, _ *matchsession.ChainSpec) (*appmatch.AttachReactionResult, error) {
 	return nil, nil
 }
 

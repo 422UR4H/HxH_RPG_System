@@ -14,6 +14,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -432,6 +433,7 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 			baseQueued: a.Move != nil && a.Move.StackedOn != uuid.Nil && s.IsQueued(a.Move.StackedOn),
 			edits:      s.snapshotEdits(a),
 			derived:    snapshotDerived(a),
+			chain:      s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
 	}
 	for _, a := range removed {
@@ -457,6 +459,11 @@ type StatusDrop struct {
 	baseQueued bool
 	edits      editSnapshot
 	derived    derivedSnapshot
+	// chain é a corrente de testes que a saída esqueceu (com os mesmos dados) e o lugar dela na
+	// ordem de chegada; o desfazer a devolve. nil = a ação não tinha corrente.
+	chain      *skilltest.Chain
+	chainIndex int
+	chainTests int
 }
 
 // derivedSnapshot são os campos que o discardEdits recalcula (pelo deriveSpeeds) numa ação que
@@ -634,12 +641,16 @@ type ReactionDrop struct {
 	seated   bool
 	landing  *[3]int
 	edits    editSnapshot
+	// chain é a corrente de testes da reação que saiu (nil = sem), com o lugar na ordem de chegada.
+	chain      *skilltest.Chain
+	chainIndex int
 }
 
 func (s *MatchSession) snapshotReaction(t *turn.Turn, live *action.Action) ReactionDrop {
 	d := ReactionDrop{
 		TurnID: t.GetID(), Reaction: *live, index: t.ReactionIndex(live.GetID()),
 		seated: t.IsSeated(live.GetID()), edits: s.snapshotEdits(live),
+		chain: s.chains[live.GetID()], chainIndex: s.chainIndex(live.GetID()),
 	}
 	if pos, ok := t.EscapeLandings()[live.GetID()]; ok {
 		d.landing = &pos
@@ -703,6 +714,7 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		live := t.ReactionRef(d.Reaction.GetID())
 		s.reapplyEdits(live, d.edits)
 		s.applyStatusPassives(live)
+		s.storeChainAt(d.chain, d.chainIndex)
 		if replaced != uuid.Nil {
 			s.noteAnchorMove(t.GetID(), replaced, live.GetID())
 		}
@@ -820,7 +832,16 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		}
 		s.reapplyEdits(a, d.edits)
 		restoreDerived(a, d.derived)
+		// A corrente volta com a ação, com os mesmos dados (nada rola de novo), e a ação volta a
+		// cobrar a barra por ela (Chain.Tests antes de qualquer leitura das barras).
+		if d.chain != nil {
+			a.Chain.Tests = d.chainTests
+			s.storeChainAt(d.chain, d.chainIndex)
+		}
 		s.insertByArrival(a, d.arrival)
+		if d.chain != nil {
+			s.walkChain(a.GetID())
+		}
 		restored = append(restored, a)
 		if !slices.Contains(actors, a.GetActorID()) {
 			actors = append(actors, a.GetActorID())

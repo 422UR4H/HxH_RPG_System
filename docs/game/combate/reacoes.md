@@ -199,8 +199,29 @@ Brake e Accelerate estão equilibrados, você para num instante.
 > ainda o que é Nen, mas já dominando o Zetsu, ele rouba a plaqueta de Hisoka exatamente no
 > instante em que Hisoka atacava outra pessoa.
 
+## Reação com teste de perícia
+
+Na configuração da reação (segurar o botão), você também pode **marcar perícias** (Acrobacia, por
+exemplo) junto da esquiva ou do repelir. É um teste de perícia **dentro da reação**: ele compõe a
+reação, ou seja, faz parte dela, e **não muda o custo**. Esquivar com Acrobacia custa o mesmo que
+esquivar sem.
+
+- Os testes acontecem **antes** da esquiva ou do repelir.
+- A **margem** passa à reação (a sobra vira bônus, a falta vira penalidade): vai para a **esquiva**
+  (nas esquivas e nas fugas) ou para o **repelir**. Ela não vai para a defesa padrão nem para o
+  movimento da fuga.
+- **Faltar 10 ou mais** num teste faz a reação **falhar**. Você fica com a guarda aberta e **leva o
+  golpe**, sem esquivar nem repelir. **A defesa do corpo ainda reduz o dano**, como em todo golpe que
+  pega, e, por causa da guarda aberta, ela é **rolada**. Se fosse de outro jeito, o mesmo golpe
+  machucaria mais só porque você tentou esquivar.
+- O mestre pode mudar, acrescentar ou tirar testes da sua reação, como faz na ação.
+
+Enquanto você configura a reação, o mestre vê um aviso de que você está configurando. Se fechar sem
+enviar, o aviso some. Detalhes dos testes em [Testes](../testes.md#testes-dentro-da-ação--a-corrente).
+
 ---
 
 > **🔧 Para Desenvolvedores**
 >
-> Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md)
+> Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md); a corrente de testes:
+> [`docs/dev/match/skill-tests.md`](../../dev/match/skill-tests.md)

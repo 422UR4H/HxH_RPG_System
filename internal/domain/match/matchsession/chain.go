@@ -1,0 +1,365 @@
+package matchsession
+
+import (
+	"slices"
+	"time"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
+)
+
+// A corrente de testes de uma ação ou reação (spec 2026-12-06 §5, fase 2): chega com a ação, os
+// dados caem uma vez no envio, a sessão a anda a cada mudança (skilltest.Chain.Walk, puro) e ela
+// sai quando a ação sai sem fechamento (dropEdits). Tudo aqui roda sob o r.mu de quem chama.
+
+// ChainHappening é o que a corrente fez quando aconteceu, ou depois, por uma edição do mestre:
+// as escritas de status da Guarda aberta, as correntes que a sala deve anunciar (e dar aos
+// leitores) e os testes contra a finta que passaram agora. Cada comando do mestre o devolve; a
+// sala é quem grava e difunde. Vazio quando nada disso mudou.
+type ChainHappening struct {
+	Writes []statuseffect.Write
+	Chains []uuid.UUID
+	Feints []uuid.UUID
+}
+
+// maxChainTests é o limite de testes de uma corrente (T15).
+const maxChainTests = 10
+
+// ChainSpec é a corrente como o jogador a manda (o mapper da sala a monta).
+type ChainSpec struct {
+	Steps []ChainStepSpec     // vazio = ordem padrão (T5)
+	Tests []skilltest.Subject // reação: os testes, na ordem; ação: os sujeitos referidos por Steps
+}
+
+// ChainStepSpec é um passo pedido; Test é o índice em ChainSpec.Tests (só em StepTest).
+type ChainStepSpec struct {
+	Kind skilltest.StepKind
+	Test int
+}
+
+func chainInvalid(msg string) error { return errtext.Wrap(ErrChainInvalid, msg) }
+
+// chainPlan é a corrente validada, ainda sem dados nem ids: ordem dos passos como índices.
+type chainPlan struct {
+	subjects []skilltest.Subject
+	steps    []ChainStepSpec
+	reaction bool
+}
+
+func (p *chainPlan) testCount() int {
+	if p == nil {
+		return 0
+	}
+	return len(p.subjects)
+}
+
+// planChain valida a corrente contra a ação ou reação, sem mudar nem rolar nada. nil, nil = sem
+// corrente (spec nil, ou nenhum teste).
+func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan, error) {
+	if spec == nil {
+		return nil, nil
+	}
+	if len(spec.Tests) > maxChainTests {
+		return nil, chainInvalid("Uma corrente aceita até 10 testes.")
+	}
+	for _, sub := range spec.Tests {
+		if err := validSkillTestSubject(sub); err != nil {
+			return nil, err
+		}
+	}
+	reaction := a.ReactToID != uuid.Nil
+	plan := &chainPlan{subjects: slices.Clone(spec.Tests), reaction: reaction}
+	if reaction {
+		if len(spec.Steps) > 0 {
+			return nil, chainInvalid("A reação não tem ordem: os testes vêm antes dela.")
+		}
+		for i := range spec.Tests {
+			plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepTest, Test: i})
+		}
+		plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepReaction})
+		if len(plan.subjects) == 0 {
+			return nil, nil
+		}
+		return plan, nil
+	}
+	if len(spec.Steps) == 0 {
+		if a.Move != nil {
+			plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepMove})
+		}
+		for i := range spec.Tests {
+			plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepTest, Test: i})
+		}
+		if a.Attack != nil {
+			plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepAttack})
+		}
+		if a.Interact != nil {
+			plan.steps = append(plan.steps, ChainStepSpec{Kind: skilltest.StepInteract})
+		}
+	} else {
+		// Cada componente da ação uma vez, cada teste uma vez, nada a mais.
+		usedKind := map[skilltest.StepKind]bool{}
+		usedTest := make([]bool, len(spec.Tests))
+		for _, st := range spec.Steps {
+			switch st.Kind {
+			case skilltest.StepMove, skilltest.StepAttack, skilltest.StepInteract:
+				has := (st.Kind == skilltest.StepMove && a.Move != nil) ||
+					(st.Kind == skilltest.StepAttack && a.Attack != nil) ||
+					(st.Kind == skilltest.StepInteract && a.Interact != nil)
+				if !has || usedKind[st.Kind] {
+					return nil, chainInvalid("A ordem da corrente não bate com a ação.")
+				}
+				usedKind[st.Kind] = true
+			case skilltest.StepTest:
+				if st.Test < 0 || st.Test >= len(usedTest) || usedTest[st.Test] {
+					return nil, chainInvalid("A ordem da corrente não bate com a ação.")
+				}
+				usedTest[st.Test] = true
+			default:
+				return nil, chainInvalid("A ordem da corrente não bate com a ação.")
+			}
+			plan.steps = append(plan.steps, st)
+		}
+		if (a.Move != nil && !usedKind[skilltest.StepMove]) ||
+			(a.Attack != nil && !usedKind[skilltest.StepAttack]) ||
+			(a.Interact != nil && !usedKind[skilltest.StepInteract]) ||
+			slices.Contains(usedTest, false) {
+			return nil, chainInvalid("A ordem da corrente não bate com a ação.")
+		}
+	}
+	if len(plan.subjects) == 0 {
+		return nil, nil
+	}
+	return plan, nil
+}
+
+// buildChain cria os testes da corrente e rola os dados deles, uma vez, na ordem em que foram
+// enviados. Sem plano devolve nil. O jogador não escolhe a face: o Tato vai sempre no toque
+// (§9.2); só o mestre a troca.
+func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.Chain {
+	if plan == nil {
+		return nil
+	}
+	origin := skilltest.OriginAction
+	if plan.reaction {
+		origin = skilltest.OriginReaction
+	}
+	producer := skilltest.ProducerPlayer
+	if s.isNPCCharacter(a.GetActorID()) {
+		producer = skilltest.ProducerSystem
+	}
+	calc := service.RollCalculator{}
+	c := &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin}
+	ids := make([]uuid.UUID, len(plan.subjects))
+	for i, sub := range plan.subjects {
+		sub.Face = ""
+		ids[i] = uuid.New()
+		c.Tests = append(c.Tests, &skilltest.Check{
+			ID: ids[i], CharacterID: a.GetActorID(),
+			Origin:       skilltest.Origin{Kind: origin, ActionID: a.GetID()},
+			Subject:      sub,
+			NoDifficulty: true,
+			Display:      skilltest.DisplayAfterRoll,
+			Public:       skilltest.PublicByDefault(sub, nil),
+			Producer:     producer,
+			State:        skilltest.StateAwaiting,
+			Attempts:     calc.Roll(s.rules, s.rollSource),
+		})
+	}
+	for _, st := range plan.steps {
+		step := skilltest.Step{Kind: st.Kind}
+		if st.Kind == skilltest.StepTest {
+			step.TestID = ids[st.Test]
+		}
+		c.Steps = append(c.Steps, step)
+	}
+	c.Declare()
+	return c
+}
+
+// carrySeatedChain leva os testes da corrente da reação sentada (os que o mestre acrescentou)
+// para a corrente c da reação que o alvo declarou (nil = ele não mandou testes; ela nasce com o
+// passo da reação). É uma mudança de dono, nunca uma cópia: os mesmos testes, com os dados que
+// já caíram, agora com a origem na reação nova, entram depois dos testes do jogador e antes do
+// passo da reação. A declaração do dono (c.Declared) não muda. Se a corrente da sentada já tinha
+// acontecido, a nova a herda (o instante, a Guarda e a marca de quebra), como a reação declarada
+// herda a abertura da sentada (Turn.ReplaceSeated), e a sala é avisada para dar os leitores.
+func (s *MatchSession) carrySeatedChain(seatedID uuid.UUID, r *action.Action, c *skilltest.Chain) *skilltest.Chain {
+	sc := s.chains[seatedID]
+	if sc == nil || len(sc.Tests) == 0 {
+		return c
+	}
+	if c == nil {
+		c = &skilltest.Chain{
+			ActionID: r.GetID(), ActorID: r.GetActorID(), Origin: skilltest.OriginReaction,
+			Steps: []skilltest.Step{{Kind: skilltest.StepReaction}},
+		}
+	}
+	var steps []skilltest.Step
+	for _, st := range sc.Steps {
+		if st.Kind == skilltest.StepTest && sc.Test(st.TestID) != nil {
+			steps = append(steps, st)
+		}
+	}
+	at := slices.IndexFunc(c.Steps, func(st skilltest.Step) bool { return st.Kind == skilltest.StepReaction })
+	if at < 0 {
+		at = len(c.Steps)
+	}
+	c.Steps = slices.Insert(c.Steps, at, steps...)
+	for _, t := range sc.Tests {
+		t.Origin.ActionID = r.GetID()
+		c.Tests = append(c.Tests, t)
+	}
+	sc.Tests = nil
+	if sc.HappenedAt != nil && c.HappenedAt == nil {
+		c.HappenedAt = sc.HappenedAt
+		c.GuardEffectID, sc.GuardEffectID = sc.GuardEffectID, nil
+		c.WasBroken = sc.WasBroken
+		c.MoveSkippedAtHappen = sc.MoveSkippedAtHappen
+		s.addChainHappening(ChainHappening{Chains: []uuid.UUID{r.GetID()}})
+	}
+	return c
+}
+
+// storeChain guarda a corrente viva, na ordem de chegada. nil não faz nada.
+func (s *MatchSession) storeChain(c *skilltest.Chain) { s.storeChainAt(c, len(s.chainOrder)) }
+
+// chainIndex é o lugar da corrente da ação na ordem de chegada; -1 sem corrente.
+func (s *MatchSession) chainIndex(id uuid.UUID) int { return slices.Index(s.chainOrder, id) }
+
+// storeChainAt guarda a corrente na posição idx da ordem de chegada (devolvida ao lugar de antes
+// pelo desfazer de status).
+func (s *MatchSession) storeChainAt(c *skilltest.Chain, idx int) {
+	if c == nil {
+		return
+	}
+	if s.chains == nil {
+		s.chains = map[uuid.UUID]*skilltest.Chain{}
+	}
+	if _, exists := s.chains[c.ActionID]; !exists {
+		s.chainOrder = slices.Insert(s.chainOrder, min(max(idx, 0), len(s.chainOrder)), c.ActionID)
+	}
+	s.chains[c.ActionID] = c
+}
+
+// dropChain esquece a corrente de uma ação que saiu sem fechamento (via dropEdits).
+func (s *MatchSession) dropChain(id uuid.UUID) {
+	if _, ok := s.chains[id]; !ok {
+		return
+	}
+	delete(s.chains, id)
+	s.chainOrder = slices.DeleteFunc(s.chainOrder, func(x uuid.UUID) bool { return x == id })
+}
+
+// Chain devolve a corrente viva da ação ou reação; nil = sem corrente. O ponteiro é o da sessão.
+func (s *MatchSession) Chain(actionID uuid.UUID) *skilltest.Chain { return s.chains[actionID] }
+
+// Chains devolve as correntes vivas (fila e turno aberto, mais as do turno fechado até a sala
+// gravá-las: ForgetClosedChains), em ordem de chegada.
+func (s *MatchSession) Chains() []*skilltest.Chain {
+	out := make([]*skilltest.Chain, 0, len(s.chainOrder))
+	for _, id := range s.chainOrder {
+		if c := s.chains[id]; c != nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// ForgetClosedChains apaga as correntes de um turno fechado (a ação e as reações dele), depois
+// de a sala montar a gravação. O fechamento em si não apaga: a sala as lê para gravar.
+func (s *MatchSession) ForgetClosedChains(turnID uuid.UUID) {
+	if s.activeRound == nil {
+		return
+	}
+	for _, t := range s.activeRound.Turns() {
+		if t.GetID() != turnID {
+			continue
+		}
+		s.dropChain(t.ActionRef().GetID())
+		for _, r := range t.GetReactions() {
+			s.dropChain(r.GetID())
+		}
+	}
+}
+
+// liveAction acha a ação viva de um id: na fila, ou no turno corrente (aberto ou recém-fechado).
+func (s *MatchSession) liveAction(id uuid.UUID) *action.Action {
+	if a := s.queuedAction(id); a != nil {
+		return a
+	}
+	if s.activeRound == nil {
+		return nil
+	}
+	t := s.activeRound.CurrentTurn()
+	if t == nil {
+		return nil
+	}
+	if a := t.ActionRef(); a.GetID() == id {
+		return a
+	}
+	return t.ReactionRef(id)
+}
+
+// walkChain anda a corrente da ação e deixa o que ela fez (a Guarda aberta posta ou tirada, a
+// finta que passou) para a sala recolher (TakeChainHappening). Os comandos que devolvem
+// ChainHappening usam walkChainByID.
+func (s *MatchSession) walkChain(actionID uuid.UUID) {
+	s.addChainHappening(s.walkChainByID(actionID))
+}
+
+// walkChainByID anda a corrente da ação (viva, ou só a Guarda dela se a ação já saiu) e devolve o
+// que ela fez. Nada aqui rola dado: o Walk só deriva (um viés que cresceu tira só os que faltam).
+func (s *MatchSession) walkChainByID(actionID uuid.UUID) ChainHappening {
+	if a := s.liveAction(actionID); a != nil {
+		return s.walkChainOn(actionID, a)
+	}
+	if c := s.chains[actionID]; c != nil {
+		return ChainHappening{Writes: s.syncChainGuard(c, s.now().Truncate(time.Microsecond))}
+	}
+	return ChainHappening{}
+}
+
+// walkChainOn anda a corrente e escreve o resultado no ChainEffect da ação. Depois de a corrente
+// acontecer acompanha também a CD dos testes contra a finta e a Guarda aberta.
+func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappening {
+	c := s.chains[id]
+	if c == nil {
+		return ChainHappening{}
+	}
+	now := s.now().Truncate(time.Microsecond)
+	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
+	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
+		out := s.deriveSkillTestWithBonus(t, false, bonus)
+		t.AutoFailKinds = nil
+		if out.AutoFailed {
+			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds
+		}
+		return out
+	}, now)
+	a.Chain = action.ChainEffect{
+		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
+		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
+	}
+	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}
+	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
+	h.Writes = s.syncChainGuard(c, now)
+	return h
+}
+
+// walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo
+// (ResolveTurn, sob a trava de escrita; nunca a leitura).
+func (s *MatchSession) walkTurnChains(t *turn.Turn) {
+	if len(s.chains) == 0 {
+		return
+	}
+	act := t.ActionRef()
+	s.addChainHappening(s.walkChainOn(act.GetID(), act))
+	for _, r := range t.GetReactions() {
+		s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
+	}
+}

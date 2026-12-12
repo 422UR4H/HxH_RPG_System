@@ -23,6 +23,11 @@ type PullActionResult struct {
 	// (TurnTransition): a sala carimba os eventos e grava tudo na transação do turno fechado.
 	Deaths     []statuseffect.Write
 	DeathDrops []matchsession.StatusDrop
+	// OpenedChain e ClosedChains são o que as correntes fizeram ao acontecer na abertura e no
+	// fechamento (matchsession.TurnTransition): a sala grava a Guarda aberta, dá os leitores e
+	// anuncia.
+	OpenedChain  matchsession.ChainHappening
+	ClosedChains matchsession.ChainHappening
 }
 
 type IPullAction interface {
@@ -62,6 +67,8 @@ func (uc *PullActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
+		OpenedChain:      tr.OpenedChain,
+		ClosedChains:     tr.ClosedChains,
 	}
 
 	if err != nil {

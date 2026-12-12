@@ -232,7 +232,7 @@ func main() {
 	getMatchHistoryUC := match.NewGetMatchHistoryUC(
 		matchRepo, roundRepo, characterSheetRepo, matchEventRepo, masterActionRepo, cancelledActionRepo,
 	).WithStatusEffectEvents(statusEffectRepo).WithStatusEffectReveals(statusEffectRepo).
-		WithSkillTests(skillTestRepo)
+		WithSkillTests(skillTestRepo).WithChains(skillTestRepo)
 	addMatchNPCUC := match.NewAddMatchNPCUC(matchRepo, characterSheetRepo, matchRepo)
 	removeMatchNPCUC := match.NewRemoveMatchNPCUC(matchRepo, matchRepo)
 	revealStatusEffectUC := match.NewRevealStatusEffectUC(matchRepo, statusEffectRepo, statusEffectRepo)

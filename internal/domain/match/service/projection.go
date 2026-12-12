@@ -22,6 +22,10 @@ type Viewer struct {
 	// percebe um personagem não recebe o id dele como alvo nem o resultado dele (dono do
 	// produto, Q4) — a ação de um ator Escondido é cortada por quem monta a mensagem.
 	Hidden map[uuid.UUID]bool
+	// PerceivedFeints são as ações do turno aberto cuja finta este leitor percebeu: o dono de um
+	// alvo que passou no teste contra ela (T10). Só vale com o turno aberto; depois do fechamento
+	// a finta é de todos. Mapa nil não dá finta a ninguém.
+	PerceivedFeints map[uuid.UUID]bool
 }
 
 // Perceives diz se este leitor percebe o personagem: o mestre e o dono sempre; os demais,
@@ -187,8 +191,9 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 		return a
 	}
 	out := a
-	if !isSettled {
-		// A revealed feint is not a feint — while the swing is still in the air.
+	if !isSettled && !v.PerceivedFeints[a.GetID()] {
+		// A revealed feint is not a feint — while the swing is still in the air. Só o alvo que
+		// passou no teste contra ela a percebe (PerceivedFeints); o terceiro, não.
 		out.Feint = nil
 	}
 	// Trigger stays hidden on both axes. The feint's rule was decided; the trigger's has not

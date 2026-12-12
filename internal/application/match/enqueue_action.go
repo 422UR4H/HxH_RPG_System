@@ -9,7 +9,7 @@ import (
 )
 
 type IEnqueueAction interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, playerUUID uuid.UUID, a *action.Action) error
+	Execute(ctx context.Context, session *matchsession.MatchSession, playerUUID uuid.UUID, a *action.Action, chain *matchsession.ChainSpec) error
 }
 
 type EnqueueActionUC struct{}
@@ -21,6 +21,7 @@ func (uc *EnqueueActionUC) Execute(
 	session *matchsession.MatchSession,
 	playerUUID uuid.UUID,
 	a *action.Action,
+	chain *matchsession.ChainSpec,
 ) error {
-	return session.EnqueueAction(playerUUID, a)
+	return session.EnqueueActionWithChain(playerUUID, a, chain)
 }

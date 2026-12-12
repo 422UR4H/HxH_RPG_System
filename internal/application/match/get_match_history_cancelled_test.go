@@ -248,3 +248,53 @@ func TestGetMatchHistoryCancelledActionCause(t *testing.T) {
 		})
 	}
 }
+
+// A ação negada pelo mestre sai no histórico com denied, para o mestre e para o dono, e nunca
+// como byStatus; a cancelada comum não leva denied.
+func TestHistoryShowsDenied(t *testing.T) {
+	masterUUID, matchUUID, ownerUUID := uuid.New(), uuid.New(), uuid.New()
+	gonSheet := uuid.New()
+	sceneUUID, roundUUID := uuid.New(), uuid.New()
+	base := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	rec := func(sec int, denied bool) cancelledaction.Record {
+		a := actionWithFeint(gonSheet)
+		return cancelledaction.Record{
+			UUID: a.GetID(), MatchUUID: matchUUID, SceneUUID: sceneUUID, RoundUUID: roundUUID,
+			ActorUUID: gonSheet, CancelledBy: masterUUID, Action: a,
+			CancelledAt: base.Add(time.Duration(sec) * time.Second), Denied: denied,
+		}
+	}
+	uc := match.NewGetMatchHistoryUC(
+		&testutil.MockMatchRepo{
+			GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
+				return &matchEntity.Match{UUID: matchUUID, MasterUUID: masterUUID, IsPublic: true}, nil
+			},
+			ListParticipantsByMatchUUIDFn: func(_ context.Context, _ uuid.UUID) ([]*matchEntity.Participant, error) {
+				return []*matchEntity.Participant{{Sheet: csEntity.Summary{UUID: gonSheet, PlayerUUID: &ownerUUID}}}, nil
+			},
+		},
+		&mockHistoryRoundRepo{fn: func(_ context.Context, _ uuid.UUID) ([]match.HistoryScene, error) {
+			return []match.HistoryScene{{
+				UUID: sceneUUID, Category: "battle",
+				Rounds: []match.HistoryRound{{UUID: roundUUID, Mode: "Race", Turns: []match.HistoryTurn{}}},
+			}}, nil
+		}},
+		&mockParticipationChecker{},
+		nil, nil,
+		&fakeCancelledActionLister{recs: []cancelledaction.Record{rec(1, false), rec(2, true)}},
+	)
+	for name, reader := range map[string]uuid.UUID{"master": masterUUID, "owner": ownerUUID} {
+		res, err := uc.Get(context.Background(), matchUUID, reader)
+		if err != nil {
+			t.Fatalf("%s: Get: %v", name, err)
+		}
+		events := res.Scenes[0].Rounds[0].Events
+		if len(events) != 2 || events[0].CancelledAction == nil || events[1].CancelledAction == nil {
+			t.Fatalf("%s: events = %+v, want two cancelled actions", name, events)
+		}
+		if events[0].CancelledAction.Denied || !events[1].CancelledAction.Denied || events[1].CancelledAction.ByStatus {
+			t.Errorf("%s: denied = [%v %v], byStatus of the denied = %v; want [false true], false", name,
+				events[0].CancelledAction.Denied, events[1].CancelledAction.Denied, events[1].CancelledAction.ByStatus)
+		}
+	}
+}

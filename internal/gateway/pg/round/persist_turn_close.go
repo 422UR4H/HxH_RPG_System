@@ -198,6 +198,14 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		}
 	}
 
+	// As correntes de testes da ação e das reações vão depois das linhas de actions: o teste
+	// referencia a ação (action_uuid) e actions.chain é escrito sobre a linha já existente.
+	if len(d.Chains) > 0 {
+		if err := pgskilltest.WriteChains(ctx, tx, matchUUID, d.Chains); err != nil {
+			return fmt.Errorf("PersistTurnClose chains: %w", err)
+		}
+	}
+
 	// The board the close left — the turn's move, its escapes, the master's changes inside it —
 	// and every player's fog memory, in this same transaction: a turn on disk always has its
 	// board on disk, and a turn that is not written leaves the board as the last close did.

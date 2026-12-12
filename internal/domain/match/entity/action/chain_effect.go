@@ -1,0 +1,12 @@
+package action
+
+// ChainEffect é o que a corrente de testes decide para o resolvedor. A corrente mora na
+// sessão (skilltest importa action, então action não pode importá-la); a ação carrega só
+// este resumo, e nenhum fio o mapeia.
+type ChainEffect struct {
+	Tests           int  // quantos testes a corrente tem (a barra de ação, Bars)
+	Bonus           int  // a margem que chega ao ataque / à reação
+	Skipped         bool // o ataque (ou a esquiva/repelir) não acontece
+	MoveSkipped     bool
+	InteractSkipped bool
+}

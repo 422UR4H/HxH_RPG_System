@@ -17,6 +17,7 @@ import (
 	domainMatch "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/google/uuid"
@@ -730,5 +731,69 @@ func TestGetMatchHistoryTimesAreNano(t *testing.T) {
 		if got[0] != wantAt || got[1] != wantFin {
 			t.Errorf("%s createdAt/finishedAt = %q/%q, want %q/%q", name, got[0], got[1], wantAt, wantFin)
 		}
+	}
+}
+
+// TestGetMatchHistoryCarriesTheChain: a corrente da ação e a da reação saem em turns[].action.chain
+// e turns[].reactions[].chain, na forma do action_chain_updated; sem corrente, a chave some.
+func TestGetMatchHistoryCarriesTheChain(t *testing.T) {
+	userUUID, matchUUID := uuid.New(), uuid.New()
+	actor, reactor := uuid.New(), uuid.New()
+	now := time.Now()
+	act := action.NewAction(actor, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	re := action.NewAction(reactor, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	chk := &skilltest.Check{
+		ID: uuid.New(), CharacterID: actor, Subject: skilltest.Subject{Skill: enum.Stealth},
+		State: skilltest.StateRolled, Display: skilltest.DisplayExplicit,
+		Outcome: &service.RollOutcome{Total: 12}, Difficulty: skilltest.Difficulty{Value: 10},
+	}
+	chain := skilltest.Chain{
+		ActionID: act.GetID(), ActorID: actor, Origin: skilltest.OriginAction,
+		Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: chk.ID}}, Tests: []*skilltest.Check{chk},
+	}
+	scenes := []match.HistoryScene{{
+		UUID: uuid.New(), Category: "combat", CreatedAt: now,
+		Rounds: []match.HistoryRound{{
+			UUID: uuid.New(), Mode: "combat", CreatedAt: now,
+			Turns: []match.HistoryTurn{{
+				UUID: uuid.New(), CreatedAt: now, FinishedAt: now,
+				Action: *act, Reactions: []action.Action{*re},
+				ActionChain: &match.HistoryChain{Chain: chain, Master: true},
+			}},
+		}},
+	}}
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"},
+		apiMatch.GetMatchHistoryHandler(&mockGetMatchHistory{
+			fn: func(_ context.Context, _, _ uuid.UUID) (*match.GetMatchHistoryResult, error) {
+				return &match.GetMatchHistoryResult{Scenes: scenes}, nil
+			},
+		}))
+	ctx := context.WithValue(context.Background(), auth.UserIDKey, userUUID)
+	resp := api.GetCtx(ctx, "/matches/"+matchUUID.String()+"/history")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status = %d. Body: %s", resp.Code, resp.Body.String())
+	}
+	var body struct {
+		Scenes []struct {
+			Rounds []struct {
+				Turns []struct {
+					Action struct {
+						Chain map[string]any `json:"chain"`
+					} `json:"action"`
+					Reactions []map[string]any `json:"reactions"`
+				} `json:"turns"`
+			} `json:"rounds"`
+		} `json:"scenes"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	tu := body.Scenes[0].Rounds[0].Turns[0]
+	if tu.Action.Chain["origin"] != "action" || len(tu.Action.Chain["tests"].([]any)) != 1 {
+		t.Errorf("action chain = %v", tu.Action.Chain)
+	}
+	if _, has := tu.Reactions[0]["chain"]; has {
+		t.Errorf("a reaction without a chain must omit the key: %v", tu.Reactions[0])
 	}
 }

@@ -525,6 +525,12 @@ func (s *MatchSession) skillTestReading(c *skilltest.Check) service.StatusRoll {
 // tem — ou um viés que pede mais — tira só os que faltam, uma vez (deriveCheck); os dados ficam
 // no teste (c.Attempts). Reaproveita o deriveCheck emprestando-lhe um RollCheck com eles.
 func (s *MatchSession) deriveSkillTest(c *skilltest.Check, passive bool) service.RollOutcome {
+	return s.deriveSkillTestWithBonus(c, passive, 0)
+}
+
+// deriveSkillTestWithBonus é o deriveSkillTest com a margem da corrente (RollInput.Bonus), que
+// soma ao modificador sem mexer na condição do teste. Bônus 0 é a leitura da fase 1.
+func (s *MatchSession) deriveSkillTestWithBonus(c *skilltest.Check, passive bool, bonus int) service.RollOutcome {
 	var value int
 	if sheet := s.charSheets[c.CharacterID]; sheet != nil {
 		if c.Subject.Skill != "" {
@@ -540,6 +546,7 @@ func (s *MatchSession) deriveSkillTest(c *skilltest.Check, passive bool) service
 		Passive:    passive,
 		Condition:  &c.Condition,
 		Status:     s.skillTestReading(c),
+		Bonus:      bonus,
 	})
 	c.Attempts = rc.Attempts
 	return out

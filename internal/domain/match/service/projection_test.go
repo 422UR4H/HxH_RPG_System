@@ -161,6 +161,39 @@ func TestProjectActionRevealsFeintOnceTheTurnIsSettled(t *testing.T) {
 	}
 }
 
+// TestProjectActionFeintForPerceiver: com o turno aberto, a finta vai também a quem a percebeu
+// (o dono do alvo que passou no teste), e só para aquela ação.
+func TestProjectActionFeintForPerceiver(t *testing.T) {
+	feint := action.RollCheck{SkillName: enum.Feint.String()}
+	a := action.Action{Feint: &feint}
+	other := action.Action{Feint: &feint}
+	perceiver := service.Viewer{PerceivedFeints: map[uuid.UUID]bool{a.GetID(): true}}
+
+	if got := service.ProjectAction(a, perceiver, false); got.Feint == nil {
+		t.Fatal("the target who passed the test did not get the feint")
+	}
+	if got := service.ProjectAction(other, service.Viewer{PerceivedFeints: map[uuid.UUID]bool{uuid.New(): true}}, false); got.Feint != nil {
+		t.Fatal("a perceived feint of ANOTHER action leaked this one")
+	}
+	if got := service.ProjectAction(a, service.Viewer{}, false); got.Feint != nil {
+		t.Fatal("a viewer who perceived nothing got the feint")
+	}
+}
+
+// TestFeintPublicAfterClose: fechado o turno, a finta é de todos, tenha o leitor percebido ou não.
+func TestFeintPublicAfterClose(t *testing.T) {
+	feint := action.RollCheck{SkillName: enum.Feint.String()}
+	a := action.Action{Feint: &feint}
+	for name, v := range map[string]service.Viewer{
+		"stranger":  {},
+		"perceiver": {PerceivedFeints: map[uuid.UUID]bool{a.GetID(): true}},
+	} {
+		if got := service.ProjectAction(a, v, true); got.Feint == nil {
+			t.Errorf("%s: a settled turn hid the feint", name)
+		}
+	}
+}
+
 // TestProjectResolutionKeepsTheRepelPenaltyPublic pins the discriminator that decides whether
 // a payout is a secret: the LABEL, not the field.
 //

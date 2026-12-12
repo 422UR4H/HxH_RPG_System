@@ -136,19 +136,112 @@ rolou" e nada acontece (não há ficha para sofrer a falha).
 
 Não há tempo-limite: o pedido espera o mestre concluir.
 
+## Testes dentro da ação — a corrente
+
+Um teste não precisa vir sozinho. Ao montar a sua ação no painel de ação, você pode **marcar um ou mais
+testes de perícia junto** do movimento, do ataque ou da interação e enviar tudo de uma vez. Um teste de
+perícia dentro de uma ação **compõe a ação, ou seja, faz parte dela**: ele não é um pedido à parte. Um
+teste sozinho também vale: **é uma ação**, entra na fila como qualquer outra e gasta a barra de ação.
+
+**Exemplo.** Salto mortal sobre o alvo com golpe de espada: você marca o **movimento**, o **ataque** e
+**Acrobacia**, e envia. Os dados caem **no instante em que você envia**.
+
+### O que cada um vê
+
+- **Antes de o mestre abrir a ação**, só o mestre vê os testes. Nem você, que enviou, vê o resultado
+  (senão cancelaria ao ver um dado ruim). Você vê só o que marcou.
+- **Depois de o mestre abrir a ação**, a mesa vê os testes junto com o resto da ação, na mesma regra de
+  [quem vê o teste](#quem-vê-o-teste): um teste de percepção, por exemplo, fica só entre o mestre e o
+  dono. O mestre também pode marcar um teste como secreto. Nesses testes não existe o jeito "dificuldade
+  à vista", porque ninguém vê nada antes de a ação abrir.
+
+### A margem passa para o teste seguinte
+
+A sobra de um teste vira **bônus** no teste seguinte da mesma ação; a falta vira **penalidade**.
+Exemplo: Acrobacia contra CD 15. Tirou 20, o ataque ganha **+5**. Tirou 11, o ataque leva **−4**. Tirar
+exatamente a CD passa e não dá nem tira nada (margem zero).
+
+- O **ataque** usa a margem que recebe, mas não passa nada adiante. Errar o golpe **não** derruba o resto.
+- O **movimento** e a **interação** sem teste não dão nem recebem margem: ela passa por cima deles até o
+  próximo teste.
+- Um teste **sem CD** (o mestre ainda não deu a CD) mostra só o total, não passa margem e não derruba o
+  resto. O mestre dá a CD antes ou depois de abrir a ação.
+
+### O patamar do 10: quando o resto falha sozinho
+
+Se faltar **10 ou mais** num teste da ação, **o resto dela falha sozinho**: o que veio antes vale, e o
+que viria depois **não acontece** (nem rola). No salto mortal, se Acrobacia falhou por 12, o ataque nem
+rola; se havia um movimento antes do salto, ele aconteceu.
+
+- O personagem **fica com Guarda aberta** e a **ação conta como usada**.
+- O sistema só põe a Guarda aberta. Outras consequências (um Caído, o dano de uma queda) ficam com o
+  mestre, que as aplica à mão.
+- O mestre pode **desligar** ou **ligar** essa queda em cada teste: tirar as consequências que o
+  personagem pagaria, ou fazer o resto falhar num teste que falhou por menos.
+- Se o mestre muda algo depois de a ação abrir e isso afetaria um movimento que já foi feito, **a peça
+  não volta nem anda sozinha**: o mestre a arrasta.
+
+### A ordem das partes
+
+O padrão é **a ordem em que você tocou** as partes, e a ordem fica à vista para você **reordenar** antes
+de enviar. Quando uma parte acontece "durante" outra (atacar durante um mortal), vale o que começou a
+acontecer primeiro. Por enquanto, cada parte **não** espera a vez da sua própria barra: a ação inteira
+acontece na vez da barra de ação.
+
+### O que o mestre faz com os testes da sua ação
+
+Depois de **abrir a ação** (quando você narra), o mestre vê o resultado previsto e pode:
+
+- **mudar** um teste (perícia, CD, viés, como a mesa o vê);
+- **tirar** um teste, e a ação segue sem ele;
+- **acrescentar** um teste onde quiser (por exemplo, pedir percepção porque o salto deu uma perspectiva
+  nova). Esse teste **o sistema rola na hora**: ninguém precisa apertar nada;
+- **mudar a ordem** das partes.
+
+**Negar.** Se a ação é **só um teste** e o mestre tira esse teste enquanto ela ainda está na fila, a ação
+é **negada**: sai da fila e **a barra não volta**, como quando você mesmo cancela. Ela fica registrada
+como negada pelo mestre.
+
+### A reação também leva teste
+
+No painel da reação você pode marcar perícias (Acrobacia, por exemplo) junto da esquiva ou do repelir.
+Os testes vêm **sempre antes** da esquiva ou do repelir; a margem passa para a **esquiva** (nas esquivas
+e nas fugas) ou para o **repelir**, e não para a defesa padrão nem para o movimento da fuga. O teste
+**não muda o custo** da reação: esquivar com Acrobacia custa o mesmo que esquivar sem. O patamar do 10
+vale: se a corrente cai, **a reação falha**. Nesse caso o personagem **leva o golpe**, sem esquiva e sem
+repelir, **mas a defesa do corpo ainda reduz o dano**, como em todo golpe que pega. Como a falha deixa a
+guarda aberta, essa defesa é **rolada**.
+
+Quando um jogador abre o painel para configurar a reação, o mestre vê um aviso **"fulano está
+configurando a reação"**. Se o jogador fecha o painel sem enviar, o aviso some. O aviso **não impede** o
+mestre de fechar o turno.
+
+### A finta
+
+Um ataque pode levar uma **finta**. Ao abrir a ação, o sistema rola a Finta. Cada alvo que é um
+personagem resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta como dificuldade; o
+mestre pode trocar a perícia desse teste.
+
+- Se o alvo **passa**, ele **vê que o ataque tem uma finta**.
+- Se **não passa**, não vê nada da finta, só o ataque.
+- Quando o turno fecha, **todos** que veem a ação ficam sabendo que houve uma finta.
+
+**Por enquanto isso é provisório:** a finta **só decide quem a vê**. O que ela faz no golpe (o efeito de
+enganar o alvo) **ainda não foi decidido**, e por isso hoje não muda o golpe nem a reação do alvo. Ela
+fica fora da ordem das partes e não passa margem ao ataque.
+
 ## O que ainda vem
 
-Esta página cobre os testes que o **mestre pede**. Ainda não existem: testes **dentro da ação** (juntar
-uma perícia a um golpe ou a um movimento, com a margem de um passando ao seguinte), testes que o
-**sistema** pede sozinho (resistir a um efeito, equilibrar-se), a **percepção** contra quem está
-escondido e **dado físico**.
+Ainda não existem: testes que o **sistema** pede sozinho (resistir a um efeito, equilibrar-se), a
+**percepção** contra quem está escondido, o salto com queda calculada, e **dado físico**.
 
 ---
 
 > **🔧 Para Desenvolvedores**
 >
-> Contrato do fio: [`docs/dev/api/match-skill-tests.md`](../dev/api/match-skill-tests.md). Desenho (decisões D1–D11):
-> [`docs/dev/match/skill-tests.md`](../dev/match/skill-tests.md). Histórico:
+> Contrato do fio: [`docs/dev/api/match-skill-tests.md`](../dev/api/match-skill-tests.md) (a corrente:
+> [§16](../dev/api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)). Desenho (decisões
+> D1–D11 e T1–T15): [`docs/dev/match/skill-tests.md`](../dev/match/skill-tests.md). Histórico:
 > [`docs/dev/api/match-history.md`](../dev/api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
-> Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §16).
+> Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §5, §16, §17).
 > Código-fonte: `internal/domain/skilltest/`.
