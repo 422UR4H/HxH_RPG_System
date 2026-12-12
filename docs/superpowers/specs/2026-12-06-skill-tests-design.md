@@ -618,3 +618,23 @@ because it follows from the spec; the owner may review.
   sending; it only warns the master, without preventing the master from closing the turn.
 - **9. "Each part on its own bar's turn"** [Claude]: out of phase 2 (it depends on the two bars, §5.4).
   The chain is always an explicit list, in tap order, that the player reorders.
+
+### 17.1 The owner's review of PR #123 (2026-12-12)
+
+- **The PR's questions:** G1 (the target still reacts to an attack the chain brought down) and "a
+  reader with no test sees there were tests" **stay as they are**. Both become refinement
+  conversations (tests notes, "Parte 3": the counter-attack and the secret, concealed and
+  semi-concealed modes).
+- **The tech lead's decisions approved:**
+  - the action returned by "Remove and return" comes back with its chain and the same dice;
+  - the master's test on the default reaction carries to the declared reaction;
+  - denying sets no swap mark;
+  - the margin reaches the player only when they see that test's margin;
+  - the skipped movement does not go to the player's history;
+  - a removed test disappears for those who saw it;
+  - the renamed migration.
+- **From the owner:** the test the master put on the default reaction is still **the master's** after
+  the target declares a reaction: the master can remove it. The contract already allows it
+  (`remove_chain_test` works at any time); the phase's front end must offer it.
+- **For the future:** the actions of a character hidden only by fog (not by the Hidden status) show to
+  players, as actions already do today. Changing that is bigger and stays in the pending list.

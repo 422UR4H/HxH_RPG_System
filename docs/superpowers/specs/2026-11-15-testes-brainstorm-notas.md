@@ -608,3 +608,43 @@ Quatro modos, escolhidos pelo mestre no pedido:
   daquilo deixam de importar (podem ser compactados/apagados). Revisar à luz disso o que já existe
   em lista dentro da linha (ex.: `actions.hidden_from`, a lista de visibilidade dos efeitos) — a
   decisão de forma é do tech lead, com o porquê no plano.
+
+---
+
+## Parte 3 — para refinar (ideias do dono ao ler o PR #123, 2026-12-12)
+
+Ainda não são regra; ficam aqui para a conversa de refinamento. Até lá, o comportamento do #123 fica
+como está.
+
+### R1. A reação que vira ataque quando a corrente do atacante cai (G1 do #123)
+
+Hoje: quando a corrente do atacante cai (falha de 10 ou mais) e o ataque não acontece, os alvos
+ainda podem reagir, pagando barra, contra um golpe que não houve. O mestre pode desligar a queda, e
+aí o ataque volta.
+
+Ideias do dono (brutas, a desenhar):
+- **Regra nova:** o alvo pode **transformar a reação num ataque** contra quem falhou. O atacante
+  abriu a guarda (Guarda aberta).
+- Esse ataque continua sendo **a reação**, "empilhada" na ação que falhou. O **dono do turno**
+  continua sendo quem disparou a ação.
+- Só se o alvo quiser, e se for possível (a conversar).
+- **Nome:** "contra-ataque"? "ataque de oportunidade"? O dono não tem certeza.
+- **Casos:**
+  - A esquiva padrão não consome barra: daqui o alvo poderia desferir qualquer ataque a partir da
+    falha.
+  - No repelir, a configuração já montada viraria o ataque.
+  - O jogador pode trocar e tentar outra coisa, com desvantagem, por exemplo.
+  - O mestre pode acrescentar um teste para o alvo poder mudar a configuração do ataque, em vez de
+    usar a que já estava montada.
+- Pode entrar numa fase já desenhada ou numa fase à parte.
+
+### R2. Secreto, oculto e semi-oculto (pergunta 2 do #123)
+
+Hoje: quem vê o personagem mas não lê nenhum teste recebe a corrente só com as partes da ação. Isso
+conta que houve testes, mesmo quando o único é secreto. Fica assim por enquanto [dono].
+
+Ideia do dono:
+- **Secreto:** nem aparece que um teste foi rolado.
+- **Oculto:** aparece que um teste foi rolado, mas sem os detalhes.
+- Talvez um **semi-oculto**, que mostra parte do resultado. Observação da PO: o modo 3 da §4.3
+  ("dificuldade escondida": vê o resultado e passou/falhou, sem a CD) já é uma forma disso.

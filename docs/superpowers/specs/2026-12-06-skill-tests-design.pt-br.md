@@ -594,3 +594,23 @@ do spec; o dono pode rever.
   o mestre, sem impedir que ele feche o turno.
 - **9. "Cada parte na vez da sua barra"** [Claude]: fica fora da fase 2 (depende das duas barras,
   §5.4). A corrente é sempre uma lista explícita, na ordem do toque, que o jogador reordena.
+
+### 17.1 Revisão do PR #123 pelo dono (2026-12-12)
+
+- **Perguntas do PR:** G1 (o alvo ainda reage a um ataque que a corrente derrubou) e "o leitor sem
+  teste vê que houve testes" **ficam como estão**. As duas viram conversas de refinamento (notas dos
+  testes, "Parte 3": o contra-ataque e os modos secreto, oculto e semi-oculto).
+- **Decisões do tech lead aprovadas:**
+  - a ação devolvida pelo "Tirar e devolver" volta com a corrente e os mesmos dados;
+  - o teste do mestre na reação padrão segue para a reação declarada;
+  - negar não põe a marca de troca;
+  - a margem chega ao jogador só quando ele vê a margem daquele teste;
+  - o movimento pulado não vai para o histórico do jogador;
+  - o teste tirado some de quem o via;
+  - a migração renomeada.
+- **Do dono:** o teste que o mestre pôs na reação padrão continua **dele** depois que o alvo declara a
+  reação: o mestre pode tirá-lo. O contrato já permite (`remove_chain_test` vale a qualquer momento);
+  o front da fase tem de oferecer.
+- **Para o futuro:** as ações de um personagem escondido só pela névoa (não pelo status Escondido)
+  aparecem aos jogadores, como já acontece com as ações hoje. Mudar isso é maior e fica nas
+  pendências.
