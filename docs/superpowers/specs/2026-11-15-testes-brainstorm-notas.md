@@ -648,3 +648,8 @@ Ideia do dono:
 - **Oculto:** aparece que um teste foi rolado, mas sem os detalhes.
 - Talvez um **semi-oculto**, que mostra parte do resultado. Observação da PO: o modo 3 da §4.3
   ("dificuldade escondida": vê o resultado e passou/falhou, sem a CD) já é uma forma disso.
+
+### R3. Congelando (conversa de 2026-12-12)
+
+Mora na página viva dos status, [`docs/game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md),
+em "Em construção". A partir de agora, as conversas sobre os status são registradas lá.

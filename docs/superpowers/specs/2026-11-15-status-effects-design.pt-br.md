@@ -1,5 +1,11 @@
 # Efeitos de status — design de produto
 
+> **Registro histórico desde 2026-12-13.** Este spec guarda como os status foram desenhados e por
+> quê, e não se atualiza mais. A regra atual, inclusive o que ainda está em conversa, mora no
+> documento vivo [`docs/game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md).
+> Em conflito, **o documento vivo vale**. Fases ainda não implementadas leem a regra de lá e o
+> porquê daqui.
+
 > Spec de produto, saído do brainstorm de 2026-11-07 a 2026-11-15 (dono do produto + Claude como PO).
 > Fonte completa das decisões, com quem decidiu cada uma: `2026-11-07-status-brainstorm-notas.md`
 > (mesma pasta). Em conflito, **este documento vale**; as notas guardam o histórico e os exemplos.
