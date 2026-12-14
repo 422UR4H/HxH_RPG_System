@@ -19,10 +19,12 @@ applyTo: "docs/**"
 
 - **Living** (always current, updated in the same PR or conversation that changes them):
   `docs/game/` (rules), `docs/dev/` (implementation), `docs/dev/api/` (contracts).
-- **Historical record** (dated, frozen): everything in `docs/superpowers/` — specs, plans,
-  brainstorm notes, dispatch prompts. A spec is edited while its design and implementation are
-  running; once a living doc holds its rules, the spec gets a header saying it is a historical
-  record and points to the living doc, which wins in any conflict. After that, nobody updates it.
+- **Historical record, by definition:** everything in `docs/superpowers/` — specs, plans,
+  brainstorm notes, dispatch prompts. A spec is written and edited while it is being designed; once
+  approved, it is a record of what was decided and why. **Do not annotate specs as historical**: this
+  rule already says so. In any conflict, the living doc wins.
+- **New decisions go to the living docs**, never back into an approved spec: game rules to
+  `docs/game/`, technical answers to `docs/dev/` and the contracts, and the PR description.
 - **A living doc points to living docs.** It cites a spec only as "why it was decided".
 - **Rules under discussion with the owner** live in the living rules page, in a final section
   "Em construção" (e.g. `docs/game/combate/efeitos-de-status.md`). That section is the only

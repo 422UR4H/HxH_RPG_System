@@ -291,12 +291,21 @@ escape tem desvantagem e todo teste de percepção também.
 
 ### Mente (vontade)
 
-**Compelido** — carrega uma conduta imposta ("fugir quando em perigo", medo). O sistema **não
-bloqueia** nada: lembra o mestre quando o personagem age, e ele decide.
+**Compelido** — o personagem é obrigado a seguir uma **conduta**, uma regra de comportamento que
+alguém ou algo lhe impôs. O sistema **não bloqueia** nada: toda vez que o personagem age, ele
+lembra o mestre da conduta, e o mestre decide se a ação vale.
+- **A conduta se escreve como uma ordem curta:** "foge quando estiver em perigo", "não consegue
+  atacar o Gon", "não chega perto do fogo", "protege a rainha a qualquer custo". É ela que aparece
+  no lembrete do mestre: "Killua está Compelido: foge quando estiver em perigo".
+- **Conduta não é apelido.** O apelido é o nome que a mesa vê ("Amedrontado"); a conduta diz o que
+  ele é obrigado a fazer ("não chega perto do Hisoka"). Um status sem conduta não lembraria nada.
+- **Irresistível:** o teste para resistir (Resiliência ou Força de Vontade) falha sozinho. Serve
+  para habilidade de manipulação, como a agulha do Illumi. Sem a marca, o mestre pode pedir o teste.
 - **Quem vê:** o mestre e o jogador do personagem.
-- **Teste:** Resiliência ou Força de Vontade, pela leitura do mestre. O mestre pode marcar a conduta
-  como **irresistível**.
-- **Exemplos:** medo; a agulha do Illumi no Killua.
+- **Exemplos:** medo; a agulha do Illumi no Killua (irresistível, conduta "foge quando estiver em
+  perigo", visível só para o mestre).
+- ⏳ Na tela de aplicar e na de editar, "Conduta" e "Irresistível" ganham o botão "?" com esta
+  explicação, como o de "Quem vê" [dono, 2026-12-13].
 
 **Controlado** — outro (jogador ou mestre) manda no personagem.
 - **Quem vê:** o mestre e o jogador do personagem.
@@ -492,9 +501,15 @@ Em todos, quem aplica o status é o mestre.
 ## Em construção
 
 O que o dono e quem desenha o sistema ainda estão conversando. Quando uma conversa fecha, a regra
-sobe para o corpo da página.
+sobe para o corpo da página. **Quem implementa não implementa nada desta seção.**
 
-### O Congelando (conversa de 2026-12-12 e 2026-12-13)
+### O campo "Conduta" do Compelido
+
+- 💬 Hoje ele é obrigatório e se chama só "Conduta". Proposta: continuar obrigatório e mudar o
+  rótulo para "O que ele é obrigado a fazer", com um exemplo dentro do campo ("ex.: foge quando
+  estiver em perigo").
+
+### O Congelando (conversas de 2026-12-12 e 2026-12-13)
 
 Já combinado [dono]:
 
@@ -521,16 +536,20 @@ Já combinado [dono]:
 - **O frio mexe nos sentidos só pelo tato:** ele deixa o toque dormente. Visão e audição ficam.
 - **O "congelado" no meio do caminho** (ficar Paralisado pelo gelo) é de cada habilidade de gelo,
   não do Congelando.
+- **Como se rola** [dono, 2026-12-13]: a cada round em que a barra sobe, o personagem rola a perícia
+  do **próximo degrau** contra o **valor da barra**. Falhou, desce um degrau; passou, fica onde está.
+  A própria barra é a dificuldade, então não existem degraus marcados na barra.
+- **A barra de frio é bem maior que a de afogamento** [dono]: morrer de frio demora muito mais que
+  morrer afogado. O frio tem uma **intensidade**, e é ela que decide quão rápido a barra sobe.
 
 Falta conversar, nesta ordem:
 
-1. **Quando e contra o quê se rola:** a cada round ou só ao cruzar um degrau? Contra o valor da
-   barra, como no afogamento?
-2. **Onde ficam os degraus:** com quanto de barra cada status entra.
-3. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
+1. **A calibração:** a intensidade do frio e quanto a barra sobe por round. O Claude propõe, com base
+   na realidade (quanto tempo se aguenta em água gelada, em neve, num frio seco).
+2. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
    cada um sai do seu jeito?
-4. **O nome da família nova** que junta o Asfixiando e o Congelando.
-5. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
+3. **O nome da família nova** que junta o Asfixiando e o Congelando.
+4. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
    Nen. Como fica o teste para quem não a tem?
 
 ### Fila de conversas (ordem do dono, 2026-12-12)

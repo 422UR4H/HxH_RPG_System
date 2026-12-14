@@ -1,11 +1,5 @@
 # Status effects — product design
 
-> **Historical record since 2026-12-13.** This spec keeps how the status effects were designed and
-> why, and is no longer updated. The current rule, including what is still under discussion, lives
-> in the living document [`docs/game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md)
-> (PT-BR). In case of conflict, **the living document wins**. Phases not yet implemented read the
-> rule there and the reasoning here.
-
 > English version of `2026-11-15-status-effects-design.pt-br.md`. The PT-BR file is the one the
 > product owner reviews; in case of conflict, **the PT-BR version wins**.
 > Product spec, born from the brainstorm of 2026-11-07 to 2026-11-15 (product owner + Claude as PO).
