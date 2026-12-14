@@ -54,6 +54,7 @@ func seed(t *testing.T, pool *pgxpool.Pool) fixture {
 // fullCheck preenche todos os campos que a ida e volta precisa devolver.
 func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 	swap := skilltest.Subject{Attribute: enum.Agility}
+	holder := uuid.New()
 	return &skilltest.Check{
 		ID: uuid.New(), CharacterID: sheet,
 		Origin:  skilltest.Origin{Kind: skilltest.OriginRequest, BatchID: batch},
@@ -74,6 +75,32 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 					Faces:    []statuseffect.TouchFace{"palm"},
 					Injuries: map[statuseffect.Domain]statuseffect.InjuryLevel{"physical": "light"},
 				},
+			}, {
+				Kind: statuseffect.KindRestrained,
+				Params: statuseffect.ParamsInput{
+					RestrainedBy:     statuseffect.RestraintThing,
+					Difficulty:       &statuseffect.DifficultyInput{Dice: []int{10, 10}},
+					RolledDifficulty: &statuseffect.Difficulty{Value: 17, Dice: []int{10, 10}, Rolled: []int{9, 8}},
+					DisplayMode:      statuseffect.DisplayHidden,
+				},
+			}, {
+				Kind: statuseffect.KindRestrained,
+				Params: statuseffect.ParamsInput{
+					RestrainedBy:     statuseffect.RestraintThing,
+					Difficulty:       &statuseffect.DifficultyInput{Value: intPtr(12)},
+					RolledDifficulty: &statuseffect.Difficulty{Value: 12},
+				},
+			}, {
+				Kind: statuseffect.KindRestrained,
+				Params: statuseffect.ParamsInput{
+					RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder,
+				},
+			}, {
+				Kind:       statuseffect.KindUnconscious,
+				BringAlong: map[statuseffect.Kind]bool{statuseffect.KindProne: false},
+			}, {
+				Kind:   statuseffect.KindSlowed,
+				Params: statuseffect.ParamsInput{Disadvantage: intPtr(3)},
 			}},
 			Damage: &skilltest.Damage{
 				Fixed: 2, Dice: []enum.DieSides{enum.D10}, Rolled: []int{7},
