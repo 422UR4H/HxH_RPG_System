@@ -46,60 +46,300 @@ escondido, inclusive a quem não enxergava o personagem e as ações de quem est
 Exemplo: o Assassino estava Escondido e atacou o Gon; a mesa viu só "Desconhecido". Depois da
 luta, o mestre revela, e o histórico passa a mostrar a todos que o Assassino atacou o Gon.
 
-## Os status, um por frase
+## Como ler esta página
 
-Cada um cabe numa frase. Os que têm um **número** mostram esse número ao lado do nome; quem
-registra o número é o mestre.
+Esta página é o lugar dos status. Ela muda a cada conversa de regra entre o dono e quem desenha
+o sistema. O que ainda está em conversa fica no fim, em [Em construção](#em-construção).
 
-**Consciência e corpo**
+- ✅ **Decidido:** vale na mesa.
+- ⏳ **O sistema ainda não faz sozinho:** a regra vale, mas hoje quem a aplica é o mestre.
+- 💬 **Em conversa:** pode mudar. O detalhe está em [Em construção](#em-construção).
 
-- **Paralisado** — o ataque, a defesa, o movimento ou a esquiva marcados não obedecem; a mente está inteira. O mestre marca quais (padrão: os quatro). Se o movimento está travado, o personagem não se desloca. Tem um número: quanto falta para se recuperar.
-- **Atônito** — a mente trava: o personagem não age e não reage. Tem um número: quanto falta para se recuperar.
-- **Atordoado** — fora de ação: não age, não reage e não usa os sentidos (todo teste de sentido falha sozinho). Tem um número: quanto falta para se recuperar.
-- **Inconsciente** — além de estar atordoado, está sem consciência. Traz o Caído junto (o mestre pode tirar o Caído, por exemplo se o inconsciente é carregado por um aliado ou posto sentado).
-- **Preso** — não se desloca e não escapa de um golpe correndo; age e reage normalmente. Vale para agarrão, rede, fios, escombros, gelo.
+## Os números de um status
 
-**Parte do corpo**
+Alguns status têm um número. Ele não se comporta igual em todos, e o tipo dele diz como muda:
 
-- **Lesionado** — o ataque, a defesa, o movimento ou a esquiva marcados estão machucados (desvantagem nos testes) ou inutilizados (o sistema avisa o mestre quando uma ação usa aquilo, e ele decide). **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão. Atravessa o fim da batalha: socorro na hora não devolve o uso, e o mestre decide quando sai.
-- **Lento** — penalidade na velocidade do movimento. Quanto isso muda a distância percorrida ainda não está definido.
+- **Pontos para sair** (Atordoado, Paralisado, Atônito; sentido e Debilitado que saem quando o
+  corpo se recupera): ⏳ **descem** a cada teste de recuperação. Zerou, o status sai.
+- **Intensidade** (Sangrando, Queimando, Envenenado): a cada round entra numa barra, e cada 10 na
+  barra tira 1 de Vida. **Desce** quando alguém trata.
+- **Dificuldade fixa (CD)** (Preso por algo): **não desce** com as tentativas. Quem tenta sair
+  precisa vencê-la num teste só. O que a muda é o mundo: alguém cortando a corda aos poucos, alguém
+  somando força. Por enquanto, **só o mestre a muda**, editando o status. ⏳ Regras automáticas podem
+  vir depois.
+- **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
+- **Penalidade** (sentido prejudicado, Debilitado): um número tirado do resultado do teste. **Fica
+  igual** até o mestre mudar.
+- **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lesionado machucado, Lento): ⏳ o
+  mestre escolhe **quantos níveis** de desvantagem o status dá, de 1 até 10 (o limite de um teste).
+  O padrão é 1. Cada nível é um dado a mais (ver
+  [Vantagem e desvantagem](../dados.md#vantagem-e-desvantagem)). Hoje a tela dá só um nível.
 
-**Sentidos**
+## Como os status se ligam
 
-- **Sentido afetado** (Visão, Audição, Olfato, Tato ou Paladar) — **prejudicado:** desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do sentido falha sozinho. Há um status por sentido; ele sobe de prejudicado para anulado, não se duplica. A **Visão anulada** pesa também no ataque, na defesa e na esquiva (uma desvantagem em cada). "Cego" ou "Ofuscado" são apelidos da Visão anulada.
-- **O Tato tem três faces:** toque, equilíbrio e preempção (sentir o perigo antes). O mestre marca livremente uma, duas ou as três. O **equilíbrio** afetado pesa sozinho em ataque, defesa, esquiva e movimento. Um teste de Tato pedido numa ação conta como **toque**: só pesa se o toque estiver afetado. Os outros sentidos não têm faces.
+Um status pode se ligar a outro de três jeitos. A diferença é: **o outro pode sair sozinho?**
 
-**Testes**
+- **Contém.** O de dentro já faz parte do de fora e **nunca sai enquanto o de fora fica**. Por isso
+  ele não aparece separado: seria repetir. ✅
+  - **Morto** contém o **Inconsciente**.
+  - **Inconsciente** contém o **Atordoado**.
+  - **Atordoado** contém o **Paralisado** (o corpo todo), o **Atônito** e todos os sentidos anulados.
+  - **Controlado** contém o **Compelido**.
+- **Traz junto.** O outro costuma vir junto, mas **pode sair** enquanto o primeiro fica. Por isso
+  ele aparece separado, e o mestre o tira quando quiser.
+  - **Inconsciente** traz o **Caído**. Carregado por um aliado ou posto sentado, sai o Caído e fica o
+    Inconsciente. ✅
+  - ⏳ Ao aplicar, a tela mostra o que vem junto ("o Caído vem junto", já marcado), e o mestre
+    desmarca ali mesmo se não quiser [dono]. Vale para tudo o que é "traz junto". Hoje o sistema
+    põe o Caído sempre, e o mestre o tira depois.
+- **Leva a.** Com o tempo, um teste ou uma regra põe o próximo status. Ninguém aplica os dois
+  juntos.
 
-- **Debilitado** — desvantagem em todo teste da Aptidão marcada, inclusive nas resistências. Na mesa aparece como **Corpo debilitado** (Aptidão Física), **Mente debilitada** (Mental) ou **Espírito debilitado** (Espiritual). Um por Aptidão; os três convivem. O mestre pode trocar a desvantagem por um número. Os testes de Nen entram quando o Nen existir.
+```text
+Vida abaixo de 0 ──Vitalidade falha──► Inconsciente ──Vida passa do limite──► Morto
+        └─────────Cura falha───────► Sangrando ──tira Vida──► (volta ao começo)
 
-**Vida**
+Asfixiando ──Respiração falha──► barra de afogamento ──Vitalidade falha──► Inconsciente
+                                                     └──15 min de história inconsciente──► morte
 
-- **Sangrando**, **Queimando**, **Congelando**, **Envenenado** — cada um tem um número por round (começa em 1), que a mesa vê e o mestre edita. Saem quando o mestre os tira. **Veneno é fonte, não status:** um veneno pode pôr Envenenado, Paralisado, Debilitado, Visão anulada ou Inconsciente, conforme o que a história diz; "Envenenado" é só o número do veneno.
+Congelando 💬 ──o frio avança──► Lento + Tato (toque) ──► Corpo debilitado ──► Mente debilitada
+                             ──► Espírito debilitado ──► Inconsciente ──► morte
 
-**Ar**
+Tato (equilíbrio) afetado ──falha no equilíbrio, ao levar golpe ou ao mover──► Caído
+Falha por 10 ou mais num teste da corrente ──► Guarda aberta (o sistema põe)
+No ar + (Atordoado ou Inconsciente) ──► o sistema avisa o mestre (queda); não decide sozinho
+Preso por alguém, e quem segura fica Atordoado, cai, morre ou se afasta ──► o sistema sugere "Soltar"
+```
 
-- **Asfixiando** — sem ar. O status existe e todos o veem; o fôlego e o afogamento ainda não são calculados pelo sistema.
+⏳ Quase nenhuma dessas setas é automática hoje: o mestre aplica. As exceções são a morte pela
+Vida, a Guarda aberta da corrente e o aviso do Preso.
 
-**Guarda** (a posição em que o personagem está)
+**Fontes que não são status.** Elas põem status, mas não aparecem na lista:
+- **Veneno** pode pôr Envenenado, Paralisado, Debilitado, Visão anulada ou Inconsciente, conforme
+  a história.
+- **Dano recebido** pode pôr o Atordoado. ⏳ Tenacidade contra o dano final.
 
-- **Caído** — no chão: tem desvantagem na esquiva por reflexo, no repelir e nos dois testes do escape (provisório, até o movimento ser redesenhado).
-- **No ar** — não muda a trajetória; sem esquiva por reflexo e sem escapar.
-- **Guarda aberta** — descuidado: sem esquiva por reflexo, sem repelir, a defesa só vale rolada e o escape tem desvantagem. **Sai sozinha quando a batalha acaba**, isto é, quando o mestre tira a mesa do turno disputado e a põe no turno livre. O mestre também pode tirá-la antes.
+## Os status, um a um
 
-**Mente**
+Cada status começa pela frase do mestre: o que ele precisa lembrar sem abrir o livro. Depois vêm
+o número (se houver), quem vê por padrão, como entra, como sai e com quem ele se liga. Hoje,
+**quem aplica é o mestre**, em todos; o ⏳ marca o que o sistema fará sozinho.
 
-- **Compelido** — carrega uma conduta imposta ("fugir quando em perigo", medo). O sistema **não bloqueia** nada: lembra o mestre quando o personagem age, e ele decide. O mestre pode marcar a conduta como **irresistível**. Medo é Compelido.
-- **Controlado** — outro (jogador ou mestre) manda no personagem. Por enquanto o status só diz **quem** controla; o outro ainda não declara as ações pelo sistema.
-- **Não existe mecânica de provocação:** provoca-se na interpretação. **Confuso e Alucinando também não são status:** são combinações do que já existe.
+### Consciência e corpo
 
-**Presença**
+**Paralisado** — o ataque, a defesa, o movimento ou a esquiva marcados não obedecem; a mente está
+inteira.
+- **Número:** os pontos para sair.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Entra:** choque, veneno, o gelo de uma habilidade, ou o mestre. Por padrão, marca as quatro
+  partes.
+- **Sai:** ⏳ teste de Tenacidade no começo de cada round, que desconta dos pontos.
+- **Na mesa:** com o movimento marcado, não se desloca. O jogador ainda monta a ação, porque a mente
+  funciona; só não envia o que usa uma parte travada. Só o Atordoado, o Atônito, o Inconsciente e o Morto travam o
+  painel de vez.
 
-- **Escondido** — quem não o percebeu não o vê em lugar nenhum. Para essas pessoas ele some do mapa, das barras do round, da lista de personagens e das ações que fizer enquanto escondido. O mestre esconde e revela; ao revelar, o que ficou oculto pode aparecer no histórico. Vale para NPC e para jogador.
+**Atônito** — a mente trava: o personagem não age e não reage.
+- **Número:** os pontos para sair.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Entra:** pavor, a insanidade de alguém (o Kastro diante do Hisoka).
+- **Sai:** ⏳ teste de Resiliência no começo de cada round.
 
-**Morto** — o personagem morreu: contém o Inconsciente (não age, não reage, os sentidos falham) e todos o veem. Ver [Vida negativa e morte](#vida-negativa-e-morte).
+**Atordoado** — fora de ação: não age, não reage e não usa os sentidos (todo teste de sentido falha
+sozinho).
+- **Número:** os pontos para sair. Um atordoamento novo soma nos pontos.
+- **Quem vê:** todos.
+- **Entra:** ⏳ dano recebido: Tenacidade contra o dano final; falhou, entra com a diferença.
+- **Sai:** ⏳ teste de Tenacidade no começo de cada round. Zerou, sai e já age naquele round. A sobra
+  do teste que zerou vira bônus na ação seguinte.
+- **Contém:** o Paralisado (o corpo todo), o Atônito e todos os sentidos anulados.
 
-### Apelidos
+**Inconsciente** — além de estar Atordoado, está sem consciência.
+- **Quem vê:** todos.
+- **Entra:** ⏳ Vida abaixo de 0 (Vitalidade contra o valor negativo); afogamento.
+- **Sai:** quando a causa passa: a Vida volta a 0 ou mais, alguém reanima, ou o mestre.
+- **Contém:** o Atordoado. **Traz junto:** o Caído.
+
+**Preso** — não se desloca e não foge correndo; age e reage normalmente. Vale para agarrão, rede,
+fios, escombros, gelo.
+- **Quem vê:** todos.
+- **Preso por alguém:** sair é uma disputa contra o Agarrar de quem segura; no empate, continua
+  preso. Quem segura pode soltar.
+- **Preso por algo:** ⏳ o status guarda a **dificuldade da coisa**, que não desce com as tentativas
+  (ver [Os números de um status](#os-números-de-um-status)). Exemplo: o Uvogin nas correntes do
+  Kurapika. Ele tenta e não quebra, e as correntes não vão cedendo aos poucos. Mas, se alguém
+  somasse o próprio Nen à força dele, o teste poderia passar. Hoje o status não guarda essa
+  dificuldade: o mestre a dá a cada tentativa.
+- **Sai:** por uma ação que o jogador declara (Forçar, Deslizar, ou outra que ele montar). A
+  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar.
+
+### Parte do corpo
+
+**Lesionado** — o ataque, a defesa, o movimento ou a esquiva marcados estão **machucados**
+(desvantagem nos testes) ou **inutilizados** (o sistema avisa o mestre quando uma ação usa aquilo, e
+ele decide).
+- **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e
+  defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Sai:** só com cura (habilidade, item, cura depois da partida). Socorro na hora não devolve o uso.
+  Até haver cura, o mestre decide quando sai.
+
+### Velocidade
+
+**Lento** — o corpo está lento: desvantagem nos testes de **Agilidade** (Rapidez, Aceleração, Freio)
+e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
+- **Por quê:** um corpo lento demora para se deslocar e para golpear. Como a velocidade do movimento
+  e a do ataque saem desses testes, o personagem lento já age depois.
+- **Destreza fica de fora:** ela é controle fino (Reflexo, Precisão, Furtividade), não velocidade.
+- **Soma com o Corpo debilitado** [dono]: os dois juntos dão duas desvantagens num teste de
+  Agilidade. Nenhum dos dois engole o outro.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Sai:** pela causa.
+- **Não é do Lento:** proibir dash ou salto. Isso é do Lesionado com o movimento inutilizado.
+- ⏳ **Em aberto até o redesenho do movimento:** se ele também encurta a distância percorrida.
+- **Vem de:** 💬 o primeiro degrau do Congelando.
+
+### Sentidos
+
+**Sentido afetado** (Visão, Audição, Olfato, Tato, Paladar) — **prejudicado:** desvantagem e/ou um
+número nos testes daquele sentido; **anulado:** o teste do sentido falha sozinho.
+- **Um por sentido.** Sobe de prejudicado para anulado; não se duplica.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Visão anulada:** pesa também no ataque, na defesa e na esquiva (uma desvantagem em cada).
+  "Cego" e "Ofuscado" são apelidos dela.
+- **O Tato tem três faces:** toque, equilíbrio e preempção (sentir o perigo antes). O mestre marca
+  uma, duas ou as três.
+  - O **equilíbrio** afetado pesa sozinho em ataque, defesa, esquiva e movimento. ⏳ Também pede um
+    teste ao levar golpe e ao mover; a falha põe o Caído.
+  - Um teste de Tato pedido numa ação conta como **toque**.
+  - Os outros sentidos não têm faces.
+- **Três saídas:**
+  1. **Enquanto a causa durar** (escuridão, fumaça, venda): sem teste.
+  2. **Até o corpo se recuperar** (clarão, estouro, areia): ⏳ teste a cada round com a perícia da
+     origem, descontando dos pontos para sair. O clarão sai vencendo a Tenacidade.
+  3. **Até ser tratado** (olho perfurado): é ferimento.
+
+### Testes
+
+**Debilitado** — desvantagem em todo teste da Aptidão marcada, inclusive nas resistências.
+- **Na mesa:** **Corpo debilitado** (Física), **Mente debilitada** (Mental), **Espírito debilitado**
+  (Espiritual). Um por Aptidão; os três convivem.
+- **Número:** opcional. O mestre troca a desvantagem por um número, ou soma os dois.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Sai:** pela causa, com as três saídas dos sentidos.
+- **Vem de:** veneno; 💬 os degraus do Congelando.
+
+### Vida
+
+Os desta família têm uma **intensidade** (ver [Os números de um status](#os-números-de-um-status)).
+A intensidade soma quando o status é aplicado de novo. Ao aplicar, o padrão é **10**, ou seja, 1 de
+Vida por round. ⏳ A perda por round e por tempo da história ainda não é calculada.
+
+**Sangrando** — perde Vida a cada round, pela intensidade, até ser socorrido.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Entra:** ⏳ Vida abaixo de 0 (a Cura falhou: intensidade 10; quem já sangrava soma 10); dano ou
+  habilidade que corta. Fontes diferentes somam.
+- **Sai:** ⏳ primeiros socorros (Ligeireza, Precisão ou Forçar; kit médico dá bônus) ou a Cura do
+  próprio inconsciente a cada round. O resultado do teste sai da intensidade.
+
+**Queimando** — perde Vida a cada round, pela intensidade, até apagar.
+- **Quem vê:** todos.
+- **Entra:** ⏳ Tenacidade contra a fonte, uma vez só.
+- **Sai:** alguém apaga (rolar no chão, água, abafar).
+
+**Envenenado** — perde Vida a cada round, pela intensidade.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Entra:** ⏳ Tenacidade contra o veneno, uma vez só.
+- **Sai:** antídoto, tratamento ou o tempo do veneno.
+- **Veneno é fonte, não status:** o mesmo veneno pode pôr outros status.
+
+**Congelando** — hoje: perde Vida a cada round, pela intensidade, enquanto está no frio.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Entra:** ⏳ Tenacidade contra o frio, uma vez só.
+- **Sai:** sai do frio ou se aquece.
+- 💬 **Vai mudar:** deixa a família da Vida e passa a ter uma barra de frio e uma escada de status.
+  Ver [Em construção](#em-construção).
+
+### Ar (💬 o nome da família vai mudar)
+
+**Asfixiando** — sem ar: segura o fôlego e, quando falha, começa a se afogar.
+- **Quem vê:** todos.
+- ⏳ **Fôlego:** Respiração contra uma dificuldade que sobe 1 a cada 10 segundos.
+- ⏳ **Falhou:** surge a **barra de afogamento**, que sobe 1 a cada 10 segundos e não tira Vida.
+- ⏳ **Debatendo-se:** Vitalidade contra a barra. Falhou, Inconsciente.
+- ⏳ **Inconsciente:** alguém reanima (Forçar contra a barra). Sem isso, 15 minutos de história
+  inconsciente são a morte.
+- **Sai:** volta a respirar.
+
+### Guarda (a posição em que o personagem está)
+
+**Caído** — no chão: só rola ou desliza; esquiva por reflexo e repelir com desvantagem, e os dois
+testes do escape também (provisório, até o movimento ser redesenhado).
+- **Quem vê:** todos.
+- **Entra:** falha de equilíbrio, golpe, o jogador se joga no chão; o Inconsciente traz junto.
+- **Sai:** levanta-se com o movimento (⏳ o custo vem com o redesenho do movimento).
+
+**No ar** — não muda a trajetória; sem esquiva por reflexo e sem escapar.
+- **Quem vê:** todos.
+- **Entra e sai:** ⏳ o sistema põe durante o salto e tira ao pousar. Não vale para o dash.
+
+**Guarda aberta** — descuidado: sem esquiva por reflexo, sem repelir, a defesa só vale rolada, o
+escape tem desvantagem e todo teste de percepção também.
+- **Quem vê:** todos.
+- **Entra:** o mestre; o sistema, quando alguém falha por 10 ou mais num teste da corrente.
+- **Sai:** sozinha, quando a batalha acaba (o mestre tira a mesa do turno disputado e a põe no turno
+  livre). O mestre também pode tirá-la antes.
+
+### Mente (vontade)
+
+**Compelido** — o personagem é obrigado a seguir uma **conduta**, uma regra de comportamento que
+alguém ou algo lhe impôs. O sistema **não bloqueia** nada: toda vez que o personagem age, ele
+lembra o mestre da conduta, e o mestre decide se a ação vale.
+- **A conduta se escreve como uma ordem curta:** "foge quando estiver em perigo", "não consegue
+  atacar o Gon", "não chega perto do fogo", "protege a rainha a qualquer custo". É ela que aparece
+  no lembrete do mestre: "Killua está Compelido: foge quando estiver em perigo".
+- **Conduta não é apelido.** O apelido é o nome que a mesa vê ("Amedrontado"); a conduta diz o que
+  ele é obrigado a fazer ("não chega perto do Hisoka"). Um status sem conduta não lembraria nada.
+- **Irresistível:** o teste para resistir (Resiliência ou Força de Vontade) falha sozinho. Serve
+  para habilidade de manipulação, como a agulha do Illumi. Sem a marca, o mestre pode pedir o teste.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Exemplos:** medo; a agulha do Illumi no Killua (irresistível, conduta "foge quando estiver em
+  perigo", visível só para o mestre).
+- ⏳ Na tela de aplicar e na de editar, "Conduta" e "Irresistível" ganham o botão "?" com esta
+  explicação, como o de "Quem vê" [dono, 2026-12-13].
+
+**Controlado** — outro (jogador ou mestre) manda no personagem.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Hoje:** o status só diz quem controla. ⏳ A declaração das ações pelo outro vem com as
+  habilidades.
+- **Contém:** o Compelido, porque quem controla tudo pode impor qualquer conduta.
+
+**Não existe mecânica de provocação:** provoca-se na interpretação. **Confuso e Alucinando também
+não são status:** são combinações do que já existe.
+
+### Presença
+
+**Escondido** — quem não o percebeu não o vê em lugar nenhum.
+- **Quem vê:** o mestre e o jogador do personagem. Para quem não o percebeu, ele some do mapa, das
+  barras do round, da lista de personagens e das ações que fizer enquanto escondido.
+- **Entra:** ⏳ Furtividade contra a percepção de cada um. Hoje, o mestre esconde.
+- **Sai:** é percebido, age às claras, ou o mestre revela. Ao revelar, o que ficou oculto pode
+  aparecer no histórico.
+- Vale para NPC e para jogador.
+
+### Morto
+
+**Morto** — o personagem morreu.
+- **Quem vê:** todos, seguindo a névoa do mapa.
+- **Entra:** só pela regra. Não se aplica à mão. Ver [Vida negativa e morte](#vida-negativa-e-morte).
+- **Sai:** só o mestre desfaz.
+- **Contém:** o Inconsciente. Não traz o Caído.
+
+### Em espera
+
+- **Fadiga:** posta a partir da Stamina.
+- **Queda:** dano pela altura. Espera o movimento.
+
+## Apelidos
 
 Sugestões que o mestre pode usar (são só texto): Visão — Cego, Ofuscado · Audição — Surdo, Zumbido ·
 Tato (equilíbrio) — Tonto, Vertigem · Tato (toque) — Dormente · Corpo debilitado — Enjoado,
@@ -135,9 +375,9 @@ Um status dentro de outro contém tudo o que o de fora faz. O que não se encaix
 │ PARTE DO CORPO                              │ Congelando │ Envenenado  │  │
 │ ┌─ Lesionado: inutilizado ────────────┐     └──────────────────────────┘  │
 │ │ ┌─ Lesionado: machucado ─────────┐  │                                   │
-│ │ │ ┌─ Lento ───────────────────┐  │  │     AR                            │
-│ │ │ │ (só velocidade do mov.)   │  │  │     ┌─ Asfixiando ─────────────┐  │
-│ │ │ └───────────────────────────┘  │  │     │ fôlego → afogamento      │  │
+│ │ │ desvantagem na parte marcada   │  │     AR                            │
+│ │ │                                │  │     ┌─ Asfixiando ─────────────┐  │
+│ │ │                                │  │     │ fôlego → afogamento      │  │
 │ │ └────────────────────────────────┘  │     └──────────────────────────┘  │
 │ └─────────────────────────────────────┘                                   │
 │                                             GUARDA (posição)              │
@@ -147,6 +387,7 @@ Um status dentro de outro contém tudo o que o de fora faz. O que não se encaix
 │ │ └────────────────────────────────┘  │     └────────┘└───────┘└────────┘ │
 │ └─────────────────────────────────────┘                                   │
 │                                                                           │
+│ VELOCIDADE: Lento (desvantagem em Agilidade e Celeridade)                 │
 │ PRESENÇA: Escondido (quem não o percebeu não o vê em lugar nenhum)        │
 │ EM ESPERA: Fadiga                                                         │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -156,7 +397,8 @@ Como ler o desenho:
 
 - **Atordoado = Paralisado (o corpo inteiro) + Atônito + todos os sentidos anulados.** O Atônito é a metade "mente travada"; o Paralisado, a metade "corpo travado". Diferem na origem.
 - **Preso** é a parte "não se desloca" que o Paralisado de movimento também tem; mas o Preso mantém todas as reações.
-- **Lento** é a parte de movimento do Lesionado machucado.
+- **Lento** fica fora dos encaixes: ele pesa em Agilidade e Celeridade e **soma** com o Corpo debilitado e com o Lesionado. Nenhum engole o outro.
+- **Congelando** ainda aparece na Vida; ele vai mudar de família (ver [Em construção](#em-construção)).
 - **Controlado contém Compelido:** quem controla tudo pode impor qualquer conduta.
 - **Caído, No ar e Guarda aberta não se contêm:** são posições independentes. Estar Caído **não** quer dizer estar de Guarda aberta.
 
@@ -184,7 +426,7 @@ Quando um status afeta um teste, o sistema soma isso ao cálculo da rolagem, jun
 mestre. O que cada um faz:
 
 - **Lesionado:** uma desvantagem em todo teste da parte machucada (o repelir é teste de ataque **e** de defesa).
-- **Lento:** a penalidade tira da velocidade do movimento, inclusive a de uma fuga.
+- **Lento:** desvantagem em todo teste de Agilidade e de Celeridade, inclusive a velocidade de uma fuga.
 - **Sentido prejudicado:** a desvantagem e/ou o número do status nos testes daquele sentido.
 - **Sentido anulado:** o teste do sentido falha sozinho. A Visão anulada ainda dá uma desvantagem no ataque, na defesa e na esquiva.
 - **Tato (equilíbrio) afetado:** a desvantagem ou o número pesam em todo teste de ataque, defesa, esquiva e movimento. Com o equilíbrio anulado, é uma desvantagem em cada.
@@ -193,7 +435,7 @@ mestre. O que cada um faz:
 - **Caído:** uma desvantagem na esquiva por reflexo e no repelir, e nos dois testes do escape (provisório).
 - **Guarda aberta:** sem esquiva por reflexo e sem repelir; a defesa padrão só vale rolada; uma desvantagem nos dois testes do escape.
 
-**Um status pesa uma vez só em cada teste**, mesmo que alcance mais de uma coisa que o teste é (a
+**Um status pesa uma vez só em cada teste** (com o número de níveis que o mestre escolheu), mesmo que alcance mais de uma coisa que o teste é (a
 Visão anulada no repelir dá uma desvantagem, não duas). **Status diferentes somam:** Caído e
 Guarda aberta no escape dão duas desvantagens.
 
@@ -256,6 +498,71 @@ Em todos, quem aplica o status é o mestre.
 - **A agulha do Illumi no Killua:** Compelido irresistível, com a conduta "fugir quando em perigo", visível só para o mestre. Não é controle direto.
 - **O Gon e a plaqueta do Hisoka:** com vantagem dupla, o teste tem a chance de crítico do D20 sem o erro crítico dele. É assim que a ousadia do Gon cabe numa rolagem comum.
 
+## Em construção
+
+O que o dono e quem desenha o sistema ainda estão conversando. Quando uma conversa fecha, a regra
+sobe para o corpo da página. **Quem implementa não implementa nada desta seção.**
+
+### O campo "Conduta" do Compelido
+
+- 💬 Hoje ele é obrigatório e se chama só "Conduta". Proposta: continuar obrigatório e mudar o
+  rótulo para "O que ele é obrigado a fazer", com um exemplo dentro do campo ("ex.: foge quando
+  estiver em perigo").
+
+### O Congelando (conversas de 2026-12-12 e 2026-12-13)
+
+Já combinado [dono]:
+
+- **Não tira Vida direto.** Ganha uma **barra de frio** própria, que sobe pela intensidade do frio.
+  A velha regra "hipotermia tira Vida" cai.
+- **Muda de família:** sai da Vida e vai para a do Asfixiando. A família "Ar" ganha um nome mais
+  amplo, que cubra os dois.
+- **Uma escada de status.** Conforme o frio avança, o personagem desce um degrau por vez, e cada
+  degrau tem seu teste de resistência:
+
+  | Degrau | O que entra | Perícia do teste |
+  |---|---|---|
+  | Entrar | Congelando | Tenacidade |
+  | 1 | Lento + Tato (toque) prejudicado, os dedos dormentes | Tenacidade |
+  | 2 | Corpo debilitado | Energia |
+  | 3 | Mente debilitada | Resiliência |
+  | 4 | Espírito debilitado | Força de Vontade |
+  | 5 | Inconsciente | Vitalidade |
+  | 6 | morte | sem teste: o tempo inconsciente no frio, como no afogamento |
+
+  O dono escolheu os degraus; as perícias e o Tato do degrau 1 foram propostos pelo Claude e
+  aprovados pelo dono. Os status dos degraus **somam**: no degrau 2, um teste de Agilidade tem a
+  desvantagem do Lento e a do Corpo debilitado.
+- **O frio mexe nos sentidos só pelo tato:** ele deixa o toque dormente. Visão e audição ficam.
+- **O "congelado" no meio do caminho** (ficar Paralisado pelo gelo) é de cada habilidade de gelo,
+  não do Congelando.
+- **Como se rola** [dono, 2026-12-13]: a cada round em que a barra sobe, o personagem rola a perícia
+  do **próximo degrau** contra o **valor da barra**. Falhou, desce um degrau; passou, fica onde está.
+  A própria barra é a dificuldade, então não existem degraus marcados na barra.
+- **A barra de frio é bem maior que a de afogamento** [dono]: morrer de frio demora muito mais que
+  morrer afogado. O frio tem uma **intensidade**, e é ela que decide quão rápido a barra sobe.
+
+Falta conversar, nesta ordem:
+
+1. **A calibração:** a intensidade do frio e quanto a barra sobe por round. O Claude propõe, com base
+   na realidade (quanto tempo se aguenta em água gelada, em neve, num frio seco).
+2. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
+   cada um sai do seu jeito?
+3. **O nome da família nova** que junta o Asfixiando e o Congelando.
+4. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
+   Nen. Como fica o teste para quem não a tem?
+
+### Fila de conversas (ordem do dono, 2026-12-12)
+
+1. O Congelando (acima).
+2. O efeito da Finta no golpe.
+3. O contra-ataque, quando a corrente do atacante cai.
+4. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar.
+5. Testes secretos, ocultos e semi-ocultos.
+6. Ações de quem só está na névoa.
+7. A nova rolagem depois de um reinício no meio do turno.
+8. As configurações da partida.
+
 ---
 
 > **🔧 Para Desenvolvedores**
@@ -274,7 +581,13 @@ Em todos, quem aplica o status é o mestre.
 >
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >
-> - TODO (Lento): a distância percorrida, junto do redesenho do movimento (spec §5.3).
+> - TODO (Lento): hoje o `slowed` não pesa em nada; a regra nova (2026-12-13) é desvantagem nos testes de Agilidade e Celeridade. Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
+>
+> - TODO (traz junto): o painel de aplicar mostra o que vem junto (o Caído do Inconsciente), já marcado, e o mestre desmarca; o `apply_status_effect` precisa aceitar não trazer (hoje o efeito colateral é sempre aplicado).
+>
+> - TODO (níveis de desvantagem): Debilitado, sentido prejudicado, Lesionado machucado e Lento com 1 a 10 níveis escolhidos pelo mestre (padrão 1); hoje é um nível só.
+>
+> - TODO (Preso por algo): o `restrained` guardar a dificuldade fixa da coisa, editável pelo mestre (spec dos testes §10.2); hoje `params: {}`.
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >

@@ -15,6 +15,22 @@ applyTo: "docs/**"
 
 **Key rule:** `docs/game/` = ONLY game rules (zero code refs, printable as rulebook). Technical details → `docs/dev/`.
 
+## Living docs vs historical record (owner, 2026-12-13)
+
+- **Living** (always current, updated in the same PR or conversation that changes them):
+  `docs/game/` (rules), `docs/dev/` (implementation), `docs/dev/api/` (contracts).
+- **Historical record, by definition:** everything in `docs/superpowers/` — specs, plans,
+  brainstorm notes, dispatch prompts. A spec is written and edited while it is being designed; once
+  approved, it is a record of what was decided and why. **Do not annotate specs as historical**: this
+  rule already says so. In any conflict, the living doc wins.
+- **New decisions go to the living docs**, never back into an approved spec: game rules to
+  `docs/game/`, technical answers to `docs/dev/` and the contracts, and the PR description.
+- **A living doc points to living docs.** It cites a spec only as "why it was decided".
+- **Rules under discussion with the owner** live in the living rules page, in a final section
+  "Em construção" (e.g. `docs/game/combate/efeitos-de-status.md`). That section is the only
+  non-final content allowed in `docs/game/`; when a conversation closes, its rule moves up into the
+  page body. Dev TODOs stay in the `🔧 Para Desenvolvedores` footer.
+
 ## Conventions
 
 - **Game docs:** PT-BR, player-friendly language (no thechnical jargon for devs)
