@@ -52,8 +52,9 @@ type audienceRow struct {
 
 func encodeParams(p statuseffect.Params) ([]byte, error) {
 	row := paramsRow{
-		Level: string(p.Level), Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
-		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
+		Level: string(p.Level), Points: p.Points, HPPerRound: p.Intensity, Penalty: p.Penalty,
+		// Provisório (fase 3, Tarefa 2): armazenamento antigo; a Tarefa 3 grava os níveis.
+		Disadvantage: p.Disadvantage > 0, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID,
 	}
 	for _, d := range p.Domains {
@@ -77,8 +78,8 @@ func decodeParams(raw []byte) (statuseffect.Params, error) {
 		return statuseffect.Params{}, err
 	}
 	p := statuseffect.Params{
-		Level: statuseffect.SenseLevel(row.Level), Points: row.Points, HPPerRound: row.HPPerRound,
-		Penalty: row.Penalty, Disadvantage: row.Disadvantage, Conduct: row.Conduct,
+		Level: statuseffect.SenseLevel(row.Level), Points: row.Points, Intensity: row.HPPerRound,
+		Penalty: row.Penalty, Disadvantage: levelOfBool(row.Disadvantage), Conduct: row.Conduct,
 		Irresistible: row.Irresistible, ControllerID: row.ControllerID,
 	}
 	for _, d := range row.Domains {
@@ -276,4 +277,13 @@ func (r *Repository) ListBySheets(
 		return nil, fmt.Errorf("iterate status effects: %w", err)
 	}
 	return out, nil
+}
+
+// levelOfBool lê a desvantagem antiga gravada (true = 1 nível). Provisório (fase 3, Tarefa 2);
+// a Tarefa 3 troca o armazenamento.
+func levelOfBool(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

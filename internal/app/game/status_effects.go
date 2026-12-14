@@ -75,8 +75,8 @@ func statusEffectErrorText(err error) string {
 
 func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error) {
 	in := statuseffect.ParamsInput{
-		Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
-		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
+		Points: p.Points, Intensity: p.HPPerRound, Penalty: p.Penalty,
+		Disadvantage: statuswire.LevelsOfBool(p.Disadvantage), Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID,
 	}
 	for _, s := range p.Domains {

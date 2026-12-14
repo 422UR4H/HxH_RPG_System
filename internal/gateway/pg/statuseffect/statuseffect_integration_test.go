@@ -52,7 +52,7 @@ func TestWrite(t *testing.T) {
 		at := now()
 		e := statuseffect.Effect{
 			ID: uuid.New(), CharacterID: sheet, Kind: statuseffect.KindBleeding,
-			Params:    statuseffect.Params{HPPerRound: 1},
+			Params:    statuseffect.Params{Intensity: 1},
 			Alias:     "corte",
 			Audience:  &statuseffect.Audience{Everyone: true},
 			AppliedAt: at, UpdatedAt: at,
@@ -61,7 +61,7 @@ func TestWrite(t *testing.T) {
 			t.Fatalf("insert: %v", err)
 		}
 		edited := e
-		edited.Params.HPPerRound = 3
+		edited.Params.Intensity = 3
 		edited.Alias = ""
 		edited.Audience = nil
 		edited.AppliedAt = at.Add(time.Hour) // imutável: deve ser ignorado
@@ -212,7 +212,7 @@ func TestWrite(t *testing.T) {
 		// Uma barra que o banco recusa (fora de INT) desfaz também o efeito: uma transação só.
 		err := repo.Write(ctx, []statuseffect.Write{{Effect: statuseffect.Effect{
 			ID: uuid.New(), CharacterID: sheet, Kind: statuseffect.KindBleeding,
-			Params: statuseffect.Params{HPPerRound: 1}, AppliedAt: now(), UpdatedAt: now(),
+			Params: statuseffect.Params{Intensity: 1}, AppliedAt: now(), UpdatedAt: now(),
 		}}}, bars(1<<40))
 		if err == nil {
 			t.Fatal("expected an error from the bar write")
@@ -343,13 +343,13 @@ func Full(sheet uuid.UUID, at time.Time, ctrl uuid.UUID) []statuseffect.Write {
 		mk(statuseffect.KindSense, func(e *statuseffect.Effect) {
 			e.Sense = statuseffect.SenseTact
 			e.Params = statuseffect.Params{
-				Level: statuseffect.SenseImpaired, Disadvantage: true,
+				Level: statuseffect.SenseImpaired, Disadvantage: 1,
 				Faces: []statuseffect.TouchFace{statuseffect.FaceBalance, statuseffect.FaceTouch},
 			}
 		}),
 		mk(statuseffect.KindWeakened, func(e *statuseffect.Effect) {
 			e.Aptitude = statuseffect.AptitudeMental
-			e.Params = statuseffect.Params{Disadvantage: true}
+			e.Params = statuseffect.Params{Disadvantage: 1}
 			e.Alias = "fadiga"
 		}),
 		mk(statuseffect.KindCompelled, func(e *statuseffect.Effect) {
@@ -591,7 +591,7 @@ func TestListEventsByMatch(t *testing.T) {
 	t.Run("removed keeps its snapshot", func(t *testing.T) {
 		f := newEventFixture(t, pool, "le3")
 		e := statuseffect.Effect{ID: uuid.New(), CharacterID: f.sheet, Kind: statuseffect.KindBleeding,
-			Params: statuseffect.Params{HPPerRound: 2}, Alias: "corte", AppliedAt: now(), UpdatedAt: now()}
+			Params: statuseffect.Params{Intensity: 2}, Alias: "corte", AppliedAt: now(), UpdatedAt: now()}
 		if err := repo.Write(ctx, []statuseffect.Write{
 			{Effect: e, Event: f.event(statuseffect.ChangeApplied, now())},
 			{Delete: true, Effect: e, Event: f.event(statuseffect.ChangeRemoved, now().Add(time.Second))},

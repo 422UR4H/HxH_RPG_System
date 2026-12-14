@@ -188,8 +188,8 @@ func DraftOf(d statuseffect.Draft) FailureStatus {
 	}
 	in := d.Params
 	p.Params = statuswire.Params{
-		Level: string(in.Level), Points: in.Points, HPPerRound: in.HPPerRound, Penalty: in.Penalty,
-		Disadvantage: in.Disadvantage, Conduct: in.Conduct, Irresistible: in.Irresistible,
+		Level: string(in.Level), Points: in.Points, HPPerRound: in.Intensity, Penalty: in.Penalty,
+		Disadvantage: statuswire.BoolOfLevels(in.Disadvantage), Conduct: in.Conduct, Irresistible: in.Irresistible,
 		ControllerID: in.ControllerID,
 	}
 	for _, dm := range in.Domains {

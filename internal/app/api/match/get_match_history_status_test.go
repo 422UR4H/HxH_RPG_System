@@ -23,7 +23,7 @@ func TestGetMatchHistoryCarriesStatusEffects(t *testing.T) {
 	act := action.NewAction(uuid.New(), nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 	prone := statuseffect.Effect{ID: uuid.New(), CharacterID: pc, Kind: statuseffect.KindProne, AppliedAt: now}
 	poisoned := statuseffect.Effect{ID: uuid.New(), CharacterID: pc, Kind: statuseffect.KindPoisoned,
-		Params: statuseffect.Params{HPPerRound: 1}, AppliedAt: now}
+		Params: statuseffect.Params{Intensity: 1}, AppliedAt: now}
 
 	tree := func(master bool) []match.HistoryScene {
 		out := match.HistoryStatusEffect{UUID: uuid.New(), Change: statuseffect.ChangeApplied, Effect: prone, HappenedAt: now}

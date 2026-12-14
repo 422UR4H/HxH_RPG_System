@@ -61,7 +61,7 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 				TurnID: turn, Listing: listing, Views: vs, HappenedAt: at(sec),
 			},
 			Effect: statuseffect.Effect{ID: effectID, CharacterID: pc, Kind: statuseffect.KindPoisoned,
-				Params: statuseffect.Params{HPPerRound: 1}, Audience: &listing, AppliedAt: at(sec)},
+				Params: statuseffect.Params{Intensity: 1}, Audience: &listing, AppliedAt: at(sec)},
 		}
 	}
 
@@ -161,7 +161,7 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 		if got[0].Effect.Audience != nil || got[0].Public != nil {
 			t.Fatalf("player got the visibility: %+v/%v", got[0].Effect.Audience, got[0].Public)
 		}
-		if got[0].Effect.Params.HPPerRound != 1 {
+		if got[0].Effect.Params.Intensity != 1 {
 			t.Fatalf("snapshot lost: %+v", got[0].Effect)
 		}
 	})

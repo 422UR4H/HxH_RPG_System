@@ -189,8 +189,9 @@ func TestStatusEffects_ApplyHiddenOnPC(t *testing.T) {
 
 	m := lastStatusUpdate(t, mc).StatusEffects
 	assertKinds(t, "master", m, "poisoned")
-	if m[0].Params.HPPerRound == nil || *m[0].Params.HPPerRound != 1 {
-		t.Fatalf("master: hpPerRound = %v, want 1", m[0].Params.HPPerRound)
+	// A intensidade padrão é 10 (fase 3); o fio ainda a leva em hpPerRound até a Tarefa 4.
+	if m[0].Params.HPPerRound == nil || *m[0].Params.HPPerRound != 10 {
+		t.Fatalf("master: hpPerRound = %v, want 10", m[0].Params.HPPerRound)
 	}
 	if m[0].Public == nil || *m[0].Public {
 		t.Fatalf("master: public = %v, want false", m[0].Public)

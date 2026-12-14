@@ -1,10 +1,12 @@
 package statuseffect
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"github.com/google/uuid"
 )
 
@@ -18,6 +20,40 @@ func cloneAll(es []Effect) []Effect {
 	return out
 }
 
+// bringsAlong é o que cada status traz junto ao ser aplicado.
+var bringsAlong = map[Kind][]Kind{
+	KindUnconscious: {KindProne},
+}
+
+// BringsAlong diz o que o status traz junto ao ser aplicado (hoje: Inconsciente traz Caído).
+func BringsAlong(k Kind) []Kind {
+	return slices.Clone(bringsAlong[k])
+}
+
+// validBringAlong recusa uma chave de "traz junto" que o tipo não traz.
+func validBringAlong(d Draft) error {
+	for k := range d.BringAlong {
+		if !slices.Contains(bringsAlong[d.Kind], k) {
+			return errtext.Wrap(ErrInvalidParams, "Esse efeito não traz "+k.Label()+".")
+		}
+	}
+	return nil
+}
+
+// wantsAlong diz se o mestre deixou o tipo vir junto (ausente = vem).
+func wantsAlong(d Draft, k Kind) bool {
+	v, ok := d.BringAlong[k]
+	return !ok || v
+}
+
+// notSelfHolder recusa o Preso em que o personagem segura a si mesmo.
+func notSelfHolder(p Params, characterID uuid.UUID) error {
+	if p.HolderID != nil && *p.HolderID == characterID {
+		return errtext.Wrap(ErrInvalidParams, "Um personagem não segura a si mesmo.")
+	}
+	return nil
+}
+
 func normAlias(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if utf8.RuneCountInString(s) > maxAliasRunes {
@@ -27,11 +63,18 @@ func normAlias(s string) (string, error) {
 }
 
 // Apply aplica um efeito ao conjunto atual do personagem. Devolve o novo
-// conjunto e o que foi acrescentado (Inconsciente traz Caído, se ainda não há).
+// conjunto e o que foi acrescentado (Inconsciente traz Caído, se ainda não há e o mestre não o
+// deixou de fora em BringAlong).
 // Nunca altera current; falha sem devolver conjunto.
 func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.UUID, now time.Time) (next, added []Effect, err error) {
+	if err := validBringAlong(d); err != nil {
+		return nil, nil, err
+	}
 	params, err := Normalize(d.Kind, d.Sense, d.Aptitude, d.Params)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := notSelfHolder(params, characterID); err != nil {
 		return nil, nil, err
 	}
 	alias, err := normAlias(d.Alias)
@@ -55,7 +98,7 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 		}
 	}
 	added = []Effect{e}
-	if d.Kind == KindUnconscious && !has(current, Identity{Kind: KindProne}) {
+	if d.Kind == KindUnconscious && wantsAlong(d, KindProne) && !has(current, Identity{Kind: KindProne}) {
 		// Inconsciente traz Caído, com parâmetros, apelido e audiência padrão.
 		added = append(added, Effect{
 			ID: newID(), CharacterID: characterID, Kind: KindProne,
@@ -85,6 +128,9 @@ func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect
 	if p.Params != nil {
 		params, err := Normalize(e.Kind, e.Sense, e.Aptitude, *p.Params)
 		if err != nil {
+			return nil, Effect{}, err
+		}
+		if err := notSelfHolder(params, e.CharacterID); err != nil {
 			return nil, Effect{}, err
 		}
 		e.Params = params

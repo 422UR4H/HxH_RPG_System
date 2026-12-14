@@ -60,7 +60,7 @@ func TestApply(t *testing.T) {
 			t.Fatalf("next=%d added=%d", len(next), len(added))
 		}
 		e := added[0]
-		if e.CharacterID != char || e.Kind != statuseffect.KindBleeding || e.Params.HPPerRound != 1 {
+		if e.CharacterID != char || e.Kind != statuseffect.KindBleeding || e.Params.Intensity != 10 {
 			t.Errorf("unexpected effect %+v", e)
 		}
 		if e.ID == uuid.Nil || !e.AppliedAt.Equal(fixedNow) || !e.UpdatedAt.Equal(fixedNow) {
@@ -153,6 +153,91 @@ func TestApply(t *testing.T) {
 		}
 		if cur[:2][1].Kind != "" {
 			t.Errorf("shared backing array was written")
+		}
+	})
+}
+
+func TestApply_BringAlong(t *testing.T) {
+	char := uuid.New()
+	unconscious := func(bring map[statuseffect.Kind]bool) statuseffect.Draft {
+		return statuseffect.Draft{Kind: statuseffect.KindUnconscious, BringAlong: bring}
+	}
+	tests := []struct {
+		name    string
+		draft   statuseffect.Draft
+		want    []statuseffect.Kind
+		wantMsg string
+	}{
+		{name: "prone false brings only the unconscious",
+			draft: unconscious(map[statuseffect.Kind]bool{statuseffect.KindProne: false}),
+			want:  []statuseffect.Kind{statuseffect.KindUnconscious}},
+		{name: "absent brings both", draft: unconscious(nil),
+			want: []statuseffect.Kind{statuseffect.KindUnconscious, statuseffect.KindProne}},
+		{name: "prone true brings both",
+			draft: unconscious(map[statuseffect.Kind]bool{statuseffect.KindProne: true}),
+			want:  []statuseffect.Kind{statuseffect.KindUnconscious, statuseffect.KindProne}},
+		{name: "a kind the unconscious does not bring",
+			draft:   unconscious(map[statuseffect.Kind]bool{statuseffect.KindStunned: false}),
+			wantMsg: "Esse efeito não traz Atordoado."},
+		{name: "bringAlong on a kind that brings nothing",
+			draft:   statuseffect.Draft{Kind: statuseffect.KindProne, BringAlong: map[statuseffect.Kind]bool{statuseffect.KindProne: true}},
+			wantMsg: "Esse efeito não traz Caído."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			next, added, err := statuseffect.Apply(nil, char, tt.draft, counterID(), fixedNow)
+			if tt.wantMsg != "" {
+				if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != tt.wantMsg || next != nil {
+					t.Fatalf("want ErrInvalidParams %q, got %v (next=%v)", tt.wantMsg, err, next)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(kinds(added), tt.want) || len(next) != len(tt.want) {
+				t.Fatalf("added=%v next=%d, want %v", kinds(added), len(next), tt.want)
+			}
+		})
+	}
+}
+
+func TestBringsAlong(t *testing.T) {
+	if got := statuseffect.BringsAlong(statuseffect.KindUnconscious); !reflect.DeepEqual(got, []statuseffect.Kind{statuseffect.KindProne}) {
+		t.Errorf("unconscious brings %v, want [prone]", got)
+	}
+	if got := statuseffect.BringsAlong(statuseffect.KindProne); len(got) != 0 {
+		t.Errorf("prone brings %v, want nothing", got)
+	}
+}
+
+func TestApply_RestrainedHolderSelf(t *testing.T) {
+	char := uuid.New()
+	other := uuid.New()
+	held := func(holder uuid.UUID) statuseffect.Draft {
+		return statuseffect.Draft{Kind: statuseffect.KindRestrained, Params: statuseffect.ParamsInput{
+			RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}}
+	}
+	const wantMsg = "Um personagem não segura a si mesmo."
+
+	t.Run("apply refuses the character holding itself", func(t *testing.T) {
+		next, _, err := statuseffect.Apply(nil, char, held(char), counterID(), fixedNow)
+		if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != wantMsg || next != nil {
+			t.Fatalf("err=%v next=%v", err, next)
+		}
+	})
+	t.Run("apply accepts another holder", func(t *testing.T) {
+		_, added, err := statuseffect.Apply(nil, char, held(other), counterID(), fixedNow)
+		if err != nil || added[0].Params.HolderID == nil || *added[0].Params.HolderID != other {
+			t.Fatalf("err=%v added=%+v", err, added)
+		}
+	})
+	t.Run("edit refuses the character holding itself", func(t *testing.T) {
+		cur := mustApply(t, nil, char, statuseffect.Draft{Kind: statuseffect.KindRestrained}, counterID())
+		in := held(char).Params
+		next, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &in}, fixedNow)
+		if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != wantMsg || next != nil {
+			t.Fatalf("err=%v next=%v", err, next)
 		}
 	})
 }

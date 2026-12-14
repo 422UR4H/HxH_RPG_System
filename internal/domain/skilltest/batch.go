@@ -1,6 +1,7 @@
 package skilltest
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -115,11 +116,25 @@ func cloneDraft(d statuseffect.Draft) statuseffect.Draft {
 		}
 	}
 	p.Points = clonePtr(d.Params.Points)
-	p.HPPerRound = clonePtr(d.Params.HPPerRound)
+	p.Intensity = clonePtr(d.Params.Intensity)
 	p.Penalty = clonePtr(d.Params.Penalty)
 	p.Disadvantage = clonePtr(d.Params.Disadvantage)
 	p.Irresistible = clonePtr(d.Params.Irresistible)
 	p.ControllerID = clonePtr(d.Params.ControllerID)
+	p.HolderID = clonePtr(d.Params.HolderID)
+	if d.Params.Difficulty != nil {
+		in := *d.Params.Difficulty
+		in.Value = clonePtr(in.Value)
+		in.Dice = slices.Clone(in.Dice)
+		p.Difficulty = &in
+	}
+	if d.Params.RolledDifficulty != nil {
+		rd := d.Params.RolledDifficulty.Clone()
+		p.RolledDifficulty = &rd
+	}
+	if d.BringAlong != nil {
+		c.BringAlong = maps.Clone(d.BringAlong)
+	}
 	if d.Audience != nil {
 		a := *d.Audience
 		a.Players = slices.Clone(a.Players)

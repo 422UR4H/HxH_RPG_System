@@ -13,12 +13,18 @@ type Params struct {
 	Level        SenseLevel
 	Faces        []TouchFace
 	Points       int
-	HPPerRound   int
+	Intensity    int // família da Vida: 10 de intensidade = 1 de Vida por round
 	Penalty      int
-	Disadvantage bool
+	Disadvantage int // níveis de desvantagem (sentido prejudicado, Debilitado, Lento)
 	Conduct      string
 	Irresistible bool
 	ControllerID *uuid.UUID
+	// Preso: por quem (personagem ou coisa), quem segura (só por personagem), a CD da coisa
+	// (nil = não definida) e quem vê a CD (só por coisa).
+	RestrainedBy Restraint
+	HolderID     *uuid.UUID
+	Difficulty   *Difficulty
+	DisplayMode  DifficultyDisplay
 }
 
 // ParamsInput é o que o mestre envia; ponteiro nil = não informado.
@@ -28,12 +34,19 @@ type ParamsInput struct {
 	Level        SenseLevel
 	Faces        []TouchFace
 	Points       *int
-	HPPerRound   *int
+	Intensity    *int
 	Penalty      *int
-	Disadvantage *bool
+	Disadvantage *int
 	Conduct      string
 	Irresistible *bool
 	ControllerID *uuid.UUID
+	RestrainedBy Restraint
+	HolderID     *uuid.UUID
+	Difficulty   *DifficultyInput // a CD como o mestre a mandou
+	// RolledDifficulty é a CD já resolvida (DifficultyInput.Roll) por quem tem os dados; o
+	// Normalize não rola e recusa Difficulty sem ela.
+	RolledDifficulty *Difficulty
+	DisplayMode      DifficultyDisplay
 }
 
 // Identity distingue efeitos de um mesmo personagem: tipo + variante.
@@ -81,6 +94,14 @@ func (e Effect) Clone() Effect {
 		id := *e.Params.ControllerID
 		c.Params.ControllerID = &id
 	}
+	if e.Params.HolderID != nil {
+		id := *e.Params.HolderID
+		c.Params.HolderID = &id
+	}
+	if e.Params.Difficulty != nil {
+		d := e.Params.Difficulty.Clone()
+		c.Params.Difficulty = &d
+	}
 	c.Audience = cloneAudience(e.Audience)
 	return c
 }
@@ -113,6 +134,9 @@ type Draft struct {
 	Params   ParamsInput
 	Alias    string
 	Audience *Audience
+	// BringAlong diz o que este status traz junto (BringsAlong); nil = traz tudo. Uma chave
+	// false deixa aquele tipo de fora.
+	BringAlong map[Kind]bool
 }
 
 // Patch é a edição de um efeito existente.

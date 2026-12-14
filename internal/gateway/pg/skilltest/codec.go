@@ -307,8 +307,8 @@ func decodeDamage(b *damageBody) *skilltest.Damage {
 func encodeDraft(d statuseffect.Draft) draftBody {
 	p := d.Params
 	pb := paramsBody{
-		Level: string(p.Level), Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
-		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
+		Level: string(p.Level), Points: p.Points, HPPerRound: p.Intensity, Penalty: p.Penalty,
+		Disadvantage: boolOfLevels(p.Disadvantage), Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID,
 	}
 	for _, x := range p.Domains {
@@ -341,8 +341,8 @@ func encodeDraft(d statuseffect.Draft) draftBody {
 func decodeDraft(b draftBody) statuseffect.Draft {
 	p := b.Params
 	pi := statuseffect.ParamsInput{
-		Level: statuseffect.SenseLevel(p.Level), Points: p.Points, HPPerRound: p.HPPerRound,
-		Penalty: p.Penalty, Disadvantage: p.Disadvantage, Conduct: p.Conduct,
+		Level: statuseffect.SenseLevel(p.Level), Points: p.Points, Intensity: p.HPPerRound,
+		Penalty: p.Penalty, Disadvantage: levelsOfBool(p.Disadvantage), Conduct: p.Conduct,
 		Irresistible: p.Irresistible, ControllerID: p.ControllerID,
 	}
 	for _, x := range p.Domains {
@@ -446,4 +446,25 @@ func utcPtr(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
+}
+
+// Provisório (fase 3, Tarefa 2): o fio/armazenamento ainda tem a forma antiga
+// (desvantagem bool, hpPerRound); as Tarefas 3 e 4 trocam este mapeamento.
+func levelsOfBool(b *bool) *int {
+	if b == nil {
+		return nil
+	}
+	n := 0
+	if *b {
+		n = 1
+	}
+	return &n
+}
+
+func boolOfLevels(n *int) *bool {
+	if n == nil {
+		return nil
+	}
+	b := *n > 0
+	return &b
 }

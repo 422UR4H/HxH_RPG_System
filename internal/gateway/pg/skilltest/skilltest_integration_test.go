@@ -65,7 +65,7 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 		Failure: skilltest.Failure{
 			Statuses: []statuseffect.Draft{{
 				Kind: statuseffect.KindBleeding, Alias: "corte",
-				Params:   statuseffect.ParamsInput{HPPerRound: intPtr(2), Disadvantage: boolPtr(true)},
+				Params:   statuseffect.ParamsInput{Intensity: intPtr(2), Disadvantage: intPtr(1)},
 				Audience: &statuseffect.Audience{Players: []uuid.UUID{viewer}},
 			}, {
 				Kind: statuseffect.KindSense, Sense: statuseffect.Sense("sight"),

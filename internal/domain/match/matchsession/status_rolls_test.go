@@ -68,24 +68,33 @@ func skillEntry(t *testing.T, a *action.Action, name enum.SkillName) action.Skil
 	return action.Skill{}
 }
 
-func slowedOf(charID uuid.UUID, penalty int) statuseffect.Effect {
-	return effectOf(charID, statuseffect.KindSlowed, statuseffect.Params{Penalty: penalty})
+func slowedOf(charID uuid.UUID, levels int) statuseffect.Effect {
+	return effectOf(charID, statuseffect.KindSlowed, statuseffect.Params{Disadvantage: levels})
+}
+
+// dashRolled é um dash com os dados do movimento já caídos (9 e 8).
+func dashRolled(actor uuid.UUID) *action.Action {
+	a := dashBy(actor)
+	a.Move.Speed = &action.RollCheck{Attempts: action.RollAttempts{Primary: []int{9, 8}}}
+	return a
 }
 
 func TestStatusEffectsOnSessionRolls(t *testing.T) {
-	t.Run("slowed lowers queued move speed and reorders", func(t *testing.T) {
+	// O Lento põe os seus níveis de desvantagem no teste de Agilidade da velocidade de movimento
+	// (Accelerate no dash): o extra cai do monte (countingSource, face 5) e o par mantido é o pior.
+	t.Run("slowed puts its levels on queued move speed and reorders", func(t *testing.T) {
 		f := newRollsFixture(t)
-		first := mustEnqueue(t, f.s, f.playerA, dashBy(f.a))
-		second := mustEnqueue(t, f.s, f.playerB, dashBy(f.b))
+		first := mustEnqueue(t, f.s, f.playerA, dashRolled(f.a))
+		second := mustEnqueue(t, f.s, f.playerB, dashRolled(f.b))
 		before := first.Move.FinalSpeed
 		if before != second.Move.FinalSpeed {
 			t.Fatalf("speeds = %d and %d, want a tie (the earlier wins)", before, second.Move.FinalSpeed)
 		}
 
-		changeStatus(f.s, f.a, slowedOf(f.a, 3))
+		changeStatus(f.s, f.a, slowedOf(f.a, 1))
 
-		if first.Move.FinalSpeed != before-3 {
-			t.Errorf("FinalSpeed = %d, want %d (Lento 3)", first.Move.FinalSpeed, before-3)
+		if first.Move.FinalSpeed != before-4 {
+			t.Errorf("FinalSpeed = %d, want %d (Lento 1: o pior par de 9, 8, 5)", first.Move.FinalSpeed, before-4)
 		}
 		if second.Move.FinalSpeed != before {
 			t.Errorf("the other character's FinalSpeed = %d, want %d untouched", second.Move.FinalSpeed, before)
@@ -98,17 +107,14 @@ func TestStatusEffectsOnSessionRolls(t *testing.T) {
 
 	t.Run("removing slowed restores the speed", func(t *testing.T) {
 		f := newRollsFixture(t)
-		a := mustEnqueue(t, f.s, f.playerA, dashBy(f.a))
-		before, rolls := a.Move.FinalSpeed, f.src.rolls
+		a := mustEnqueue(t, f.s, f.playerA, dashRolled(f.a))
+		before := a.Move.FinalSpeed
 
 		changeStatus(f.s, f.a, slowedOf(f.a, 2))
 		changeStatus(f.s, f.a)
 
 		if a.Move.FinalSpeed != before {
 			t.Errorf("FinalSpeed = %d, want %d back", a.Move.FinalSpeed, before)
-		}
-		if f.src.rolls != rolls {
-			t.Errorf("dice rolled = %d, want %d: a penalty draws nothing", f.src.rolls, rolls)
 		}
 	})
 

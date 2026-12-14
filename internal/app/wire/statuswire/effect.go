@@ -116,7 +116,7 @@ func paramsOf(e statuseffect.Effect) Params {
 	case statuseffect.KindSense:
 		out.Level = string(p.Level)
 		if p.Level == statuseffect.SenseImpaired {
-			out.Disadvantage = boolp(p.Disadvantage)
+			out.Disadvantage = boolp(p.Disadvantage > 0)
 			out.Penalty = intp(p.Penalty)
 		}
 		if e.Sense == statuseffect.SenseTact {
@@ -125,10 +125,10 @@ func paramsOf(e statuseffect.Effect) Params {
 			}
 		}
 	case statuseffect.KindWeakened:
-		out.Disadvantage = boolp(p.Disadvantage)
+		out.Disadvantage = boolp(p.Disadvantage > 0)
 		out.Penalty = intp(p.Penalty)
 	case statuseffect.KindBleeding, statuseffect.KindBurning, statuseffect.KindFreezing, statuseffect.KindPoisoned:
-		out.HPPerRound = intp(p.HPPerRound)
+		out.HPPerRound = intp(p.Intensity)
 	case statuseffect.KindCompelled:
 		out.Conduct = p.Conduct
 		out.Irresistible = boolp(p.Irresistible)
@@ -147,4 +147,28 @@ func domainsOf(ds []statuseffect.Domain) []string {
 		out = append(out, string(d))
 	}
 	return out
+}
+
+// Provisório (fase 3, Tarefa 2): o fio/armazenamento ainda tem a forma antiga
+// (desvantagem bool, hpPerRound); as Tarefas 3 e 4 trocam este mapeamento.
+
+// LevelsOfBool lê a desvantagem antiga do fio (true = 1 nível, false = 0).
+func LevelsOfBool(b *bool) *int {
+	if b == nil {
+		return nil
+	}
+	n := 0
+	if *b {
+		n = 1
+	}
+	return &n
+}
+
+// BoolOfLevels escreve os níveis na forma antiga do fio (> 0 = true).
+func BoolOfLevels(n *int) *bool {
+	if n == nil {
+		return nil
+	}
+	b := *n > 0
+	return &b
 }

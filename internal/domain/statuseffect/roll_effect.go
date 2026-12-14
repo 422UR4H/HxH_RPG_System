@@ -42,12 +42,16 @@ type RollEffect struct {
 // por conjunto lesionado) diz até onde ele alcança, não quanto pesa. Num teste em dois conjuntos
 // (o repelir) as peças de conjunto do MESMO efeito contam uma vez, pela maior desvantagem e pela
 // maior penalidade entre elas. Efeitos diferentes continuam somando, e as peças dos outros
-// escopos (aptidão, sentido, velocidade de movimento) e as de reação seguem como antes.
+// escopos (aptidão, sentido, atributos) e as de reação seguem como antes.
 func RollEffectOf(effects []Effect, t Test) RollEffect {
 	var r RollEffect
 	apt := AptitudeOfSkill(t.Skill)
 	if t.Skill == "" {
 		apt = AptitudeOfAttribute(t.Attribute)
+	}
+	attr := AttributeOfSkill(t.Skill)
+	if t.Skill == "" {
+		attr = t.Attribute
 	}
 	sense, isSense := SenseOfSkill(t.Skill)
 	for _, e := range effects {
@@ -64,7 +68,7 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 					}
 					continue
 				}
-				if scopeReaches(p.Scope, apt, sense, isSense, t.Face, t.MoveSpeed) {
+				if scopeReaches(p.Scope, apt, attr, sense, isSense, t.Face) {
 					r.Bias -= p.Disadvantage
 					r.Penalty -= p.Penalty
 					r.Kinds = addKind(r.Kinds, e.Kind)
@@ -100,14 +104,14 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 
 // scopeReaches diz se um escopo que não é de conjunto alcança o teste (os de conjunto são lidos
 // à parte, uma vez por efeito — R4 em RollEffectOf).
-func scopeReaches(s Scope, apt Aptitude, sense Sense, isSense bool, face TouchFace, moveSpeed bool) bool {
+func scopeReaches(s Scope, apt Aptitude, attr enum.AttributeName, sense Sense, isSense bool, face TouchFace) bool {
 	switch {
 	case s.Aptitude != "":
 		return s.Aptitude == apt
 	case s.Sense != "":
 		return senseReaches(s, sense, isSense, face)
-	case s.MoveSpeed:
-		return moveSpeed
+	case len(s.Attributes) > 0:
+		return attr != "" && slices.Contains(s.Attributes, attr)
 	}
 	return false
 }
@@ -138,6 +142,34 @@ func AptitudeOfSkill(s enum.SkillName) Aptitude {
 		return AptitudeSpiritual
 	}
 	return AptitudePhysical
+}
+
+// AttributeOfSkill diz o atributo da perícia, pelos grupos de enum/skill_name.go; sem perícia,
+// sem atributo.
+func AttributeOfSkill(s enum.SkillName) enum.AttributeName {
+	switch s {
+	case enum.Vitality, enum.Energy, enum.Defense:
+		return enum.Resistance
+	case enum.Force, enum.Grab, enum.Charge:
+		return enum.Strength
+	case enum.Quickness, enum.Accelerate, enum.Brake:
+		return enum.Agility
+	case enum.Legerity, enum.Repel, enum.Feint:
+		return enum.Celerity
+	case enum.Acrobatics, enum.Evasion, enum.Sneak:
+		return enum.Flexibility
+	case enum.Reflex, enum.Accuracy, enum.Stealth:
+		return enum.Dexterity
+	case enum.Vision, enum.Hearing, enum.Smell, enum.Tact, enum.Taste:
+		return enum.Sense
+	case enum.Heal, enum.Breath, enum.Tenacity:
+		return enum.Constitution
+	case enum.Focus, enum.WillPower, enum.SelfKnowledge:
+		return enum.Flame
+	case enum.Coa, enum.Mop, enum.Aop:
+		return enum.Conscience
+	}
+	return ""
 }
 
 // AptitudeOfAttribute diz a aptidão que pesa sobre o atributo: os oito físicos são físicos, os
