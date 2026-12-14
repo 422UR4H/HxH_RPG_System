@@ -590,7 +590,11 @@ passivo/falha automática), o servidor aplica a falha **na hora**, no mesmo coma
 - Sucesso que aplica status: não existe (o mestre aplica na mão).
 
 **Status da falha.** Aplicados como o `apply_status_effect` os aplicaria (Inconsciente traz Caído; o
-`applied` lista os dois). **Um status que o personagem já tem é pulado, sem erro** (fica o que já está; o
+`applied` lista os dois). Cada status da falha tem o formato do `apply_status_effect` sem
+`characterIds` nem `actionId`, **inclusive `bringAlong`** (`{"prone": false}` no Inconsciente não traz
+o Caído) e os parâmetros da fase 3 ([`match-status-effects.md` §4](match-status-effects.md#4-parâmetros-por-tipo)).
+Um Preso por coisa com a CD em dados (`difficulty: {"dice": […]}`) rola a CD **quando a falha vale**,
+uma vez por personagem que falhou. **Um status que o personagem já tem é pulado, sem erro** (fica o que já está; o
 resto da falha vale e o lote segue); o `kind` pulado vai em `consequence.skipped` (ex.: `"skipped": ["prone"]`, **e não** em `applied`, que fica ausente se nada novo entrou) — **só o mestre** vê.
 
 **Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a

@@ -1,6 +1,6 @@
 # Match / Efeitos de status — Protocolo WebSocket
 
-**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole). Contrato de handoff para o front. Cada nome, campo e código
+**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole; **fase 3 dos testes, PR 1 (2026-12-13):** níveis de desvantagem, o Lento novo, a intensidade, o Preso por personagem ou por coisa, `bringAlong` e `releaseSuggested` — ver [Mudanças da fase 3, PR 1](#mudanças-da-fase-3-pr-1)). Contrato de handoff para o front. Cada nome, campo e código
 abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `sight.go`,
 `internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`,
 `sight_e2e_test.go`, `status_block_e2e_test.go`). **Se achar divergência, o bug é do contrato**:
@@ -39,7 +39,7 @@ O que o servidor **faz** com um efeito já nesta fase:
   ([§6](#morto-dead)).
 
 O que **não** faz: nenhum dano por round, nenhuma recuperação, nenhum teste automático. Os
-parâmetros dessas peças (`hpPerRound`, `points`) são guardados e mostrados, mas ainda não pesam.
+parâmetros dessas peças (`intensity`, `points`) são guardados e mostrados, mas ainda não pesam.
 `points` (a intensidade de Paralisado, Atônito e Atordoado) é **opcional**: ausente = não definida,
 o status não se recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
 Lista completa em [§10](#10-o-que-ainda-não-existe).
@@ -148,28 +148,63 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 | `stupefied` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `stunned` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `injured` | `injuries` (mapa `domínio → hurt\|disabled`) | sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. |
-| `slowed` | `penalty` (int) | sim | ≥ 1 |
+| `slowed` | `disadvantage` (int, níveis) | não | padrão **1**; de 1 a 10. **Não aceita mais `penalty`** |
 | `sense` | `level`, `disadvantage`, `penalty`, `faces` | `level` sim; `faces` só no Tato | veja abaixo |
 | `weakened` | `disadvantage`, `penalty` | — | veja abaixo |
-| `bleeding` `burning` `freezing` `poisoned` | `hpPerRound` (int) | não | padrão **1**; ≥ 1 |
+| `bleeding` `burning` `freezing` `poisoned` | `intensity` (int) | não | padrão **10**; ≥ 1. Substitui o `hpPerRound` (que valia 1 por padrão): 10 de intensidade = 1 de Vida por round |
+| `restrained` | `by`, `holderId`, `difficulty`, `difficultyDisplayMode` | `holderId` só com `by: "character"` | veja [Preso](#preso-restrained) abaixo |
 | `compelled` | `conduct` (texto), `irresistible` (bool) | `conduct` sim | `conduct` 1–255 caracteres depois de aparado; `irresistible` padrão `false` |
 | `controlled` | `controllerId` (uuid) | não | se vier: personagem **da sessão**; pode ser o próprio alvo — controlar a si mesmo |
-| `unconscious` `restrained` `prone` `airborne` `openGuard` `asphyxiating` `hidden` `dead` | — (nenhum) | — | enviar `params: {}`; qualquer campo é recusado |
+| `unconscious` `prone` `airborne` `openGuard` `asphyxiating` `hidden` `dead` | — (nenhum) | — | enviar `params: {}`; qualquer campo é recusado |
 
 **`sense`.** O envio exige `sense` no corpo do comando (não em `params`).
 
-- `level: "impaired"` (prejudicado): `disadvantage` (padrão `true`) e `penalty` (≥ 0, padrão 0).
-  Ao menos um dos dois precisa valer algo: `disadvantage: false` com `penalty` 0/ausente é
-  recusado.
-- `level: "nullified"` (anulado): **nenhum dos dois pode ser enviado — nem `false`, nem `0`**.
+- `level: "impaired"` (prejudicado): `disadvantage` (**níveis**, inteiro de 0 a 10, padrão **1**) e
+  `penalty` (≥ 0, padrão 0). Ao menos um dos dois precisa valer algo: `disadvantage: 0` com
+  `penalty` 0/ausente é recusado.
+- `level: "nullified"` (anulado): **nenhum dos dois pode ser enviado — nem `0`**.
   Um sentido anulado recusa `disadvantage`/`penalty` mesmo quando mandados "neutros": omita-os.
   Na saída também não vêm.
 - `faces`: **só com `sense: "tact"`**, obrigatório, subconjunto não vazio de
   `touch`/`balance`/`preemption`, sem repetição, sai na ordem `touch, balance, preemption`. Em
   outro sentido, `faces` é recusado.
 
-**`weakened`.** O envio exige `aptitude`. `disadvantage` (padrão `true`) e `penalty` (≥ 0): ao
-menos um dos dois precisa valer algo. Não existe "debilitado anulado".
+**`weakened`.** O envio exige `aptitude`. `disadvantage` (níveis, 0 a 10, padrão **1**) e
+`penalty` (≥ 0): ao menos um dos dois precisa valer algo. Não existe "debilitado anulado".
+
+**Níveis de desvantagem (`disadvantage`).** Desde a fase 3 é um **inteiro**: quantos níveis de
+desvantagem o status dá, de 1 a 10 (o limite de um teste); cada nível é um dado a mais
+([§6](#o-que-pesa-nas-rolagens)). Vale para o sentido prejudicado, o Debilitado e o Lento; nos dois
+primeiros, `0` = só a penalidade. **`true`/`false` não existem mais**: um `bool` é recusado com
+`invalid_payload`. O **Lesionado** (`injured`) continua com 1 nível por parte machucada, sem campo
+(a forma dos níveis dele está em conversa).
+
+### Preso (`restrained`)
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `by` | `"character"` \| `"thing"` | **preso por** um personagem (um agarrão) ou por uma coisa (rede, escombros, fios, correntes). Padrão `"thing"`. Os Presos aplicados antes da fase 3 voltam como `"thing"`, sem CD. |
+| `holderId` | uuid | **quem segura**. Obrigatório com `by: "character"`, recusado com `"thing"`. Personagem **da sessão** (PJ ou NPC) e **não** o próprio preso. |
+| `difficulty` | entrada: `{ "value": int }` **ou** `{ "dice": [lados…] }` | **a CD da coisa** (só com `"thing"`; recusada com `"character"`). Opcional: ausente = **não definida** (o mestre a dá depois, editando). `value` de 0 a 999; `dice` com 1 a 10 dados de lados 4, 6, 8, 10, 12 ou 20 — o servidor **rola uma vez**, na hora em que o mestre a define (aplicar ou editar), e o número fica até ele editar. Os dois juntos, ou `{}`, são recusados. Mesmo formato da CD do pedido de teste ([`match-skill-tests.md`](match-skill-tests.md#request_skill_test)). |
+| `difficultyDisplayMode` | `"explicit"` \| `"afterRoll"` \| `"hidden"` | **quem vê a CD** (só com `"thing"`). Padrão `"afterRoll"`. A CD **não** segue a regra "quem vê o status vê o número": ver abaixo. |
+
+**A CD não desce com as tentativas.** Ela é fixa; o que a muda é o mundo (alguém cortando a corda,
+alguém somando força), e por enquanto só o mestre, editando. Na edição, `params` substitui o
+conjunto inteiro (como em todo efeito): reenvie `{ "value": <a CD de agora> }` para mantê-la;
+`{ "dice": […] }` rola de novo; sem `difficulty`, ela volta a não definida.
+
+**Na saída**, o **mestre** recebe `difficulty: { value, dice?, rolled? }` (`dice` = os lados e
+`rolled` = as faces que caíram, só numa CD rolada — segredo do mestre) e `difficultyDisplayMode`.
+O **jogador** recebe só `difficulty: { value }`, e **só** no modo `"explicit"`; nos modos
+`"afterRoll"` e `"hidden"` ele não recebe a CD (a tentativa de sair, que mostraria a CD depois da
+rolagem, ainda não existe no sistema), e nunca recebe `dice`, `rolled` nem `difficultyDisplayMode`.
+O histórico (`GET /history`) faz o mesmo corte.
+
+**Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
+(Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe.
+
+**O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver
+[§8](#8-status_effects_updated).
 
 **Sobre `controlled`:** `controllerId` aponta um personagem (de jogador ou NPC); a UI para
 escolher quem controla é do front.
@@ -186,6 +221,9 @@ que está sendo controlado ("Você está sendo controlado."). Quando passa a per
 **Sobre os padrões de `params` na entrada de edição:** `edit_status_effect.params` **substitui o
 conjunto inteiro** (não é um merge) e é normalizado do mesmo jeito: reenvie os campos
 obrigatórios.
+
+**Campos desconhecidos são ignorados**, não recusados: um `hpPerRound` mandado por um front antigo
+não chega a lugar nenhum e a intensidade fica no padrão (10).
 
 ## 5. Cliente → servidor
 
@@ -217,11 +255,14 @@ qualquer personagem recusa, nenhum recebe.
 | `alias` | string | não | até 60 caracteres depois de aparado; `""` = sem apelido |
 | `visibility` | objeto | não | ausente = padrão do tipo; `{"mode":"owner"}` = o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
 | `actionId` | uuid | não | a action a que esta mudança pertence, no histórico: a **ação do turno aberto** ou **uma reação dele** (anexada, aberta ou sentada). Ausente = do turno (ou do round) como um todo. Sem turno aberto, ou um id que não é dele → `status_effect_invalid`. Os três comandos aceitam o mesmo campo. |
+| `bringAlong` | objeto `kind → bool` | não | o que este status **traz junto** ("traz junto", abaixo). Ausente = traz tudo. `{"prone": false}` = não trazer o Caído. Só valem chaves que esse `kind` traz (hoje só `unconscious` traz `prone`); qualquer outra → `status_effect_invalid` (`Esse efeito não traz <estado>.`). |
 
-**Efeito colateral — Inconsciente traz Caído.** Aplicar `unconscious` num personagem que ainda
-não tem `prone` aplica também um `prone` (parâmetros, apelido e lista padrão). O mestre pode
-remover o Caído e manter só o Inconsciente (remover um não remove o outro). Os dois chegam em
-`status_effects_updated`; nenhuma mensagem separada anuncia o segundo.
+**Traz junto — Inconsciente traz Caído.** Aplicar `unconscious` num personagem que ainda
+não tem `prone` aplica também um `prone` (parâmetros, apelido e lista padrão), **a não ser que o
+mestre mande `bringAlong: {"prone": false}`** (a tela mostra "o Caído vem junto", já marcado, e o
+mestre desmarca). O mestre pode também remover o Caído depois e manter só o Inconsciente (remover
+um não remove o outro). Os dois chegam em `status_effects_updated`; nenhuma mensagem separada
+anuncia o segundo.
 
 **O que mais acontece** ([§6](#6-o-que-um-efeito-bloqueia)): cada ação pendente do personagem que
 o conjunto novo recusa sai da fila (`action_cancelled`); uma reação **não aberta** que ele não
@@ -517,11 +558,11 @@ que cada efeito faz a qual teste, para a UI poder explicar:
 | Efeito | O que faz |
 |---|---|
 | `injured` (`hurt` ou `disabled`) | 1 desvantagem em **todo** teste do domínio ferido (o repelir é teste de ataque **e** de defesa). |
-| `slowed` | penalidade (−`penalty`) na velocidade de movimento, inclusive a de uma fuga. |
-| `sense` **prejudicado** | a `disadvantage` (1 nível) e a `penalty` nos testes da perícia do sentido. No Tato só a face **toque** pesa: um teste de Tato declarado numa ação é lido como toque (provisório, spec §16.4 item 38). |
+| `slowed` | `disadvantage` níveis em **todo** teste de **Agilidade** (Rapidez, Aceleração, Freio) e de **Celeridade** (Ligeireza, Repelir, Finta), inclusive os testes de atributo Agilidade e Celeridade. Na prática: a velocidade de ação (Ligeireza), a de movimento (Aceleração no dash, Freio no shift — inclusive a de uma fuga), o repelir e a finta. **Não** pesa em Destreza (Reflexo, Precisão, Furtividade). |
+| `sense` **prejudicado** | a `disadvantage` (os níveis) e a `penalty` nos testes da perícia do sentido. No Tato só a face **toque** pesa: um teste de Tato declarado numa ação é lido como toque (provisório, spec §16.4 item 38). |
 | `sense` **anulado** | **falha automática** nos testes da perícia do sentido (não rola, `total` 0, `autoFailed`). A **Visão** anulada põe também 1 desvantagem no acerto, na defesa e na esquiva. |
-| `sense` Tato com a face `balance` | a desvantagem/penalidade (anulado: 1 desvantagem) pesa em **todo** teste de ataque, defesa, esquiva e movimento. Não há teste de equilíbrio automático ([§10](#10-o-que-ainda-não-existe)). |
-| `weakened` | `disadvantage` e `penalty` em **toda** perícia da aptidão: acerto, esquiva por reflexo, evasão, defesa, repelir, velocidade de ação, de movimento e `skills[]`. As perícias do conjunto espiritual (Focus, WillPower, SelfKnowledge, Coa, Mop, Aop) são espirituais; **toda outra perícia é física**; não há perícia mental. |
+| `sense` Tato com a face `balance` | os níveis/penalidade (anulado: 1 desvantagem) pesam em **todo** teste de ataque, defesa, esquiva e movimento. Não há teste de equilíbrio automático ([§10](#10-o-que-ainda-não-existe)). |
+| `weakened` | `disadvantage` (os níveis) e `penalty` em **toda** perícia da aptidão: acerto, esquiva por reflexo, evasão, defesa, repelir, velocidade de ação, de movimento e `skills[]`. As perícias do conjunto espiritual (Focus, WillPower, SelfKnowledge, Coa, Mop, Aop) são espirituais; **toda outra perícia é física**; não há perícia mental. |
 | `stunned`, `unconscious`, `dead` | falha automática em **todo** teste de perícia de sentido (os cinco). |
 | `prone` | 1 desvantagem na esquiva por reflexo e no repelir, e nos **dois** testes (reflexo e movimento) dos três escapes. **Provisório** (TODO até o redesenho do movimento: a regra por tipo de escape — "rolar" talvez sem penalidade — é só um ponto possível desse desenho, não regra). |
 | `openGuard` | **sem** esquiva por reflexo e **sem** repelir (proibidos); a defesa padrão passa a ser **só rolada** (nunca passiva); 1 desvantagem nos dois testes dos três escapes. |
@@ -533,7 +574,7 @@ mais forte — a Visão anulada dá 1 desvantagem no repelir, não 2. Efeitos di
 anulada + `injured` no ataque = 2). Num teste de um domínio só nada muda. A finta não tem total
 derivado e não recebe nada (quando tiver, será teste de ataque).
 
-Como entram: cada desvantagem é **um nível** de viés, que se soma aos do mestre e do sistema (cada
+Como entram: cada nível de desvantagem é **um nível** de viés, que se soma aos do mestre e do sistema (cada
 nível cancela um do sinal oposto; teto de 10). A penalidade soma ao modificador. A falha
 automática vence tudo: não há dado nem crítico. O dado de um teste **nunca é rolado de novo**; um
 viés que cresce tira só os dados que faltam, uma vez ([`match-combat-ws.md`](match-combat-ws.md#o-teste-de-dados-vantagem-desvantagem-e-crítico)).
@@ -822,22 +863,44 @@ Visão de um **jogador** (sem `visibility`/`public`):
 | `.alias` | string | ausente = sem apelido |
 | `.appliedAt` | string | instante **real** RFC 3339 (pode ir para `new Date`) |
 | `.visibility` | objeto | **só o mestre**: `{ mode, playerIds? }` |
+| `.releaseSuggested` | string[] | **só o mestre**, só num `restrained` com `by: "character"`; ausente quando vazio. Ver abaixo |
 | `.public` | bool | **só o mestre**: `true` se o efeito está **listado para todo jogador** (modo `public`, padrão do tipo público, ou a regra de mesa); `players: [x]` e `owner` dão `false`. A visão (névoa) ainda se aplica a cada jogador por cima; é a "visão à parte" para o mestre mostrar um selo "público" |
 
 Exemplo de `params` por tipo na saída:
 
 ```json
-{ "kind": "sense", "sense": "tact", "params": { "level": "impaired", "disadvantage": true, "penalty": 0, "faces": ["balance"] } }
+{ "kind": "sense", "sense": "tact", "params": { "level": "impaired", "disadvantage": 1, "penalty": 0, "faces": ["balance"] } }
 { "kind": "sense", "sense": "vision", "params": { "level": "nullified" } }
-{ "kind": "weakened", "aptitude": "physical", "params": { "disadvantage": true, "penalty": 2 } }
+{ "kind": "weakened", "aptitude": "physical", "params": { "disadvantage": 1, "penalty": 2 } }
 { "kind": "injured", "params": { "injuries": { "attack": "disabled", "dodge": "hurt" } } }
-{ "kind": "bleeding", "params": { "hpPerRound": 1 } }
+{ "kind": "bleeding", "params": { "intensity": 10 } }
+{ "kind": "slowed", "params": { "disadvantage": 2 } }
+{ "kind": "restrained", "params": { "by": "thing", "difficulty": { "value": 17, "dice": [10, 10], "rolled": [9, 8] }, "difficultyDisplayMode": "afterRoll" } }
+{ "kind": "restrained", "params": { "by": "character", "holderId": "55555555-5555-4555-8555-555555555555" }, "releaseSuggested": ["stunned"] }
 { "kind": "compelled", "params": { "conduct": "fugir do fogo", "irresistible": false } }
 { "kind": "controlled", "params": { "controllerId": "55555555-5555-4555-8555-555555555555" } }
 ```
 
 Numa edição de lista (de `hidden` para `public`, por exemplo) quem **ganha** o efeito recebe a
 lista nova; quem o **perde** recebe a lista sem ele (talvez `[]`).
+
+### `releaseSuggested` — o aviso "Soltar"
+
+Num Preso **por personagem**, o mestre recebe no próprio efeito o que aconteceu com **quem segura**
+que sugere soltar o preso, na ordem abaixo (pode ter mais de um):
+
+| Valor | Quando |
+|---|---|
+| `stunned` | quem segura está Atordoado ou Inconsciente |
+| `prone` | quem segura está Caído |
+| `dead` | quem segura está Morto |
+| `movedAway` | a peça de quem segura **não está numa casa vizinha** da peça do preso. Sem tabuleiro, ou sem peça de um dos dois, nunca aparece |
+
+Quando muda (quem segura caiu, levantou, se afastou, voltou), o mestre recebe um
+`status_effects_updated` **do preso** com a lista nova (o campo some quando esvazia). A tela trata a
+passagem de vazio para cheio como o aviso, com **"Soltar"** como opção padrão — soltar é
+`remove_status_effect` do Preso; o sistema **nunca solta sozinho**. Vem no `match_full_state` do
+mestre, então o aviso sobrevive à reconexão. Os jogadores nunca recebem o campo.
 
 ## 9. Reconexão
 
@@ -875,7 +938,10 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Testes automáticos** (resistência ao entrar, teste de equilíbrio do Tato, Recuperação,
   Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
   exibidos.
-- **Dano e Recuperação por round** (`hpPerRound`, `points`): guardados e mostrados, sem efeito.
+- **Dano e Recuperação por round** (`intensity`, `points`): guardados e mostrados, sem efeito
+  (chegam na fase 3, PR 2).
+- **Sair do Preso por teste**: a CD da coisa é guardada e mostrada; a tentativa de sair ainda é do
+  mestre (ele lê o teste da ação e tira o Preso).
   Tampouco existe um comando do mestre para **editar o HP** diretamente: o HP só muda pelo dano do
   fechamento do turno e pela volta do Morto (`remove_status_effect` com `hp`).
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
@@ -967,7 +1033,7 @@ não grava evento algum.
 | `match_already_ended` | `A partida já terminou.` | partida encerrada |
 | `invalid_payload` | frase em português que diz o que está errado (ex.: `Escolha ao menos um personagem.`) | ver [§5](#apply_status_effect) |
 | `unknown_character` | `Esse personagem não está na partida.` | id de ficha fora da sessão |
-| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Os pontos do efeito precisam ser 1 ou mais.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
+| `status_effect_invalid` | frase em português (ex.: `O Morto entra só pela regra.`, `A desvantagem vai de 0 a 10 níveis.`, `O Lento vai de 1 a 10 níveis.`, `A intensidade precisa ser 1 ou mais.`, `Um personagem não segura a si mesmo.`, `Quem segura precisa estar na partida.`, `Escolha a CD por número ou por dados, não os dois.`, `Esse efeito não traz caído.`, `Só a remoção do Morto aceita HP.`, `O HP precisa ficar entre -40 e 55.`, `Esta ficha não tem barra de vida.`, `Os pontos do efeito precisam ser 1 ou mais.`, `Esse efeito não tem pontos.`, `Esse efeito não existe.`, `Um jogador foi escolhido duas vezes.`, `Para escolher jogadores, marque a opção de jogadores específicos.`, `Escolha a ação do turno aberto ou uma reação dela.`, `Só dá para mudar a ligação do efeito com um turno aberto.`) | parâmetro/lista inválidos; `actionId` sem turno aberto ou fora dele (`relink` inclusive) |
 | `status_effect_exists` | `O personagem já está <estado>.` (ex.: `O personagem já está paralisado.`; sentido/aptidão: `O personagem já está com a visão afetada.`) | repetição de `(kind, variante)`; o `error` traz `characterIds` (todos do lote que já têm), único código com esse campo |
 | `status_effect_not_found` | `Esse efeito não está mais no personagem.` (relink: `Esse efeito não tem mudança neste turno.`) | edit/remove de id desconhecido; `relink` de efeito sem mudança neste turno |
 | `blocked_by_status` | `<nick> não pode <o que> porque está <estado>.`; sem nenhum status visível ao remetente: `Você não pode <o que> devido a um status desconhecido.` | `enqueue_action`, `attach_reaction` |
@@ -984,3 +1050,19 @@ Escondido" e o endpoint do mestre `POST /matches/{matchUuid}/status-effects/{eff
 Do lado do fio WS: `actionId` nos três comandos, `relink_status_effect`, `turnActionId` e
 `cancelledActionIds`/`swappedReactionIds` (só o mestre) e o desfazer no turno (com a devolução
 das ações e das reações trocadas), em §5 e §8.
+
+## Mudanças da fase 3, PR 1
+
+Resumo para o front (2026-12-13). Tudo acima já está escrito na forma nova.
+
+| Antes | Agora |
+|---|---|
+| `disadvantage: true \| false` (sentido prejudicado, Debilitado) | `disadvantage: 0–10` (níveis; padrão 1). `bool` é recusado (`invalid_payload`) |
+| `slowed.params.penalty` (penalidade na velocidade de movimento) | `slowed.params.disadvantage` (níveis, 1–10, padrão 1) em todo teste de Agilidade e Celeridade; `penalty` é recusado |
+| `hpPerRound` (padrão 1) | `intensity` (padrão 10; 10 = 1 de Vida por round). Os efeitos gravados foram convertidos (×10) |
+| `restrained` sem parâmetros | `by`, `holderId`, `difficulty`, `difficultyDisplayMode` ([Preso](#preso-restrained)) |
+| Inconsciente sempre traz o Caído | `bringAlong: {"prone": false}` no `apply_status_effect` (e no status da falha de um teste) |
+| — | `releaseSuggested` (só o mestre) no Preso por personagem |
+
+Os dados gravados (efeitos, eventos do histórico, status das falhas de teste) foram migrados para a
+forma nova: o front nunca recebe a forma antiga, nem no histórico.
