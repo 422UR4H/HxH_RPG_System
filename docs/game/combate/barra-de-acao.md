@@ -23,7 +23,8 @@ item do chão — **sem o mestre ter que aprovar cada gesto**. Ninguém está di
 primeiro, porque não há luta acontecendo.
 
 Mas não é liberdade sem limite: **a partir da terceira ação do seu personagem, a ação vai
-para a fila** e o mestre libera, ou não.
+para a fila** e o mestre libera, ou não. ⏳ O sistema ainda não faz: hoje é o mestre quem segura
+as ações a mais.
 
 Isso não existe só para conter quem quer mexer a peça sem parar. Se vários jogadores querem
 agir ao mesmo tempo, é aí que o mestre percebe — e pode **virar para o turno disputado** para
@@ -204,3 +205,5 @@ No round **livre** não há preço nem média, então não há barra para acompa
 > **🔧 Para Desenvolvedores**
 >
 > Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md)
+>
+> - TODO (trava da 3ª ação no turno livre): regra decidida (spec do motor de batalha §5, Fase 3) e ainda não implementada. Nada em `internal/` conta as ações de um personagem no round livre para mandar a terceira à fila.

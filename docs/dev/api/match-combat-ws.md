@@ -744,6 +744,10 @@ independente — mande só o que muda.
 
 - **`skills` e `targetIds` substituem a lista inteira**: não há merge parcial, porque o wire não
   tem identidade por entrada.
+- **A ação editada é a ação** (PO, 2026-12-14): alvos editados no turno aberto mudam a ação viva,
+  e o jogador que recarrega já os recebe no `openTurn.action` do `match_full_state`, antes do
+  fechamento. É o esperado. (Na fila é diferente: `targetIds` numa ação ainda não aberta é
+  recusado.)
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
   como estão.
@@ -3245,3 +3249,36 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 | **Remoção de NPC ao vivo não existe** | Tirar um NPC de uma sessão VIVA esbarra em ação dele na fila, turno aberto com ele como ator/alvo, reação pendente — regras que ninguém decidiu ainda. O REST `DELETE /matches/{uuid}/npcs/{sheet_uuid}` (ver [`match-npcs.md`](match-npcs.md)) continua funcionando, mas só vale para a próxima vez que a sala nascer: uma partida em andamento não some com o NPC removido, e não existe verbo de WS equivalente a `add_npc` no sentido contrário. |
 | **A semântica de `Z` está em aberto** | `PieceMovedPayload.Z` é altura virtual em metros; `Move.Position[2]` é o índice `z` da grade — grandezas possivelmente diferentes, nunca reconciliadas. Por isso o servidor preserva o `Z` que a peça já tinha em vez de escrever `Move.Position[2]` sobre ele. Bloqueia qualquer cliente que queira escrever elevação até a pergunta "`Move.Position[2]` é metro ou índice de grade?" ser respondida. Vale para todo caminho que aplica movimento (ação de turno e reação, na abertura ou no fechamento) — é o mesmo `applyMove`. |
 | **Colisão contra parede ainda não foi desenhada** | Não é omissão de validação: ainda não existe a regra que decide o que acontece quando um personagem colide com uma parede — compartilhar o slot, ser bloqueado, ou quebrar a parede no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Até essa regra existir, o comportamento observável é a peça atravessando: a única checagem existente (`move=true`, `open=false`) roda no `enqueue_action`, quando `move.from` é não-zero — não de novo quando o movimento é de fato aplicado, na abertura do turno ou no fechamento. Vale para os DOIS momentos que deslocam peça — a ação do turno na abertura e a fuga no fechamento (para o destino, ou para a queda que o mestre escolheu): o deslocamento de uma reação nunca passa por essa checagem, porque `enqueue_action` roteia para reação (quando `reactToId` é não-zero) antes de alcançar o código que valida, e `attach_reaction`, enviado direto, entra sem essa checagem também. O front não deve tratar isso como bug a reportar — é regra de jogo que falta ser escrita. |
+
+## 11. Em construção
+
+### O mestre age por personagem de jogador
+
+Decidido pelo dono (2026-11-30); ainda não implementado (hoje vale o §2: ficha de jogador
+continua negada ao mestre):
+
+- **Habilitar por personagem, por partida.** Na aba "Partida" do mestre, em "Configurações da
+  mesa", ele liga "agir por" para cada personagem de jogador. Nasce desligado e vale só naquela
+  partida. Não existe contagem ("na 2ª vez vira padrão" foi descartado).
+- Habilitado, o personagem se comporta para o mestre como um NPC (entra nas pílulas "Agir por",
+  tocar na peça liga a etiqueta "agindo"). Desabilitado, o mestre só olha.
+- **O jogador vê** a ação que o mestre declarou pelo personagem dele (exceção explícita ao
+  segredo das ações pendentes).
+- **Só o mestre cancela** a ação que ele mesmo enviou.
+- **O registro de que foi o mestre quem agiu** por aquele personagem é gravado e legível no
+  histórico.
+- Não trocar o dono em `charToPlayer`: névoa, visões e posse do jogador saem dali. É uma
+  permissão a mais, com o autor da ação gravado à parte.
+
+Em aberto com o dono (com a recomendação de quem escreveu o despacho):
+
+1. Com o personagem habilitado, o jogador ainda pode agir por ele ao mesmo tempo? (sim: os dois
+   enviam, cada um cancela só o que enviou)
+2. O mestre também reage pelo personagem habilitado? (sim, pela mesma permissão)
+3. Como o registro aparece? ("Mestre, por Gon" na fila, nas ações declaradas e no histórico,
+   para quem já vê aquela ação)
+4. O jogador é avisado quando o mestre liga ou desliga a permissão? (um aviso curto na pilha de
+   avisos da mesa)
+5. O que acontece com as ações já na fila quando o mestre desliga? (ficam)
+
+Por que foi decidido: `System_X_System_React/docs/superpowers/specs/2026-11-30-master-acts-for-player-prompt.md`.

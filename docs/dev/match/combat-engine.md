@@ -290,7 +290,8 @@ tinha mandado scape se desloca —, só que sem chance de ser atingido. A reaç�
 no sentido mecânico, não no narrativo.
 
 > ⚠️ **O mestre pode permitir que o ataque siga mesmo após um repelir bem-sucedido.** É
-> sobreposição de regra padrão, não exceção codificada.
+> sobreposição de regra padrão, não exceção codificada. ⏳ **Ainda não existe:** nenhum comando
+> do mestre muda o desfecho da cadeia (o spec da Fase 5, §2, deixou isso de fora).
 
 **A armadura reduz duas vezes:** para o alvo que a veste **e** para quem vem depois. Vale igual
 para o **Nen**, que funciona como armadura — quando existir.

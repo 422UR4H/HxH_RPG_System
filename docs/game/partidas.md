@@ -101,6 +101,19 @@ jogadores inscritos) se conectam em tempo real ao servidor de jogo. O fluxo:
 - **Pública**: qualquer jogador pode visualizar
 - **Privada**: só o mestre e os jogadores com ficha aceita na campanha a veem
 
+## Em construção
+
+### O histórico revelado no fim da partida
+
+Direção do dono (2026-10-05): quando a partida acaba, quem participou dela passa a ver o
+histórico **inteiro**, inclusive o que ficou escondido durante o jogo. Ainda não existe: hoje
+cada um continua vendo, depois do fim, só o que via durante a partida. Falta decidir:
+
+1. Quem conta como participante: só quem teve personagem inscrito, ou também quem assistiu?
+2. O que é só do mestre (o cálculo, as condições que ele pôs, as ações canceladas dos outros)
+   também se revela, ou só o que foi escondido pela visão e pelo Escondido?
+3. A revelação chega também pela conexão ao vivo, ou só ao abrir o histórico de novo?
+
 ---
 
 > **🔧 Para Desenvolvedores**
