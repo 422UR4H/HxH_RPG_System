@@ -306,6 +306,8 @@ lembra o mestre da conduta, e o mestre decide se a ação vale.
   perigo", visível só para o mestre).
 - ⏳ Na tela de aplicar e na de editar, "Conduta" e "Irresistível" ganham o botão "?" com esta
   explicação, como o de "Quem vê" [dono, 2026-12-13].
+- **A conduta é obrigatória** [dono, 2026-12-14]. ⏳ O campo passa a se chamar "O que ele é obrigado
+  a fazer", com um exemplo dentro dele ("ex.: foge quando estiver em perigo").
 
 **Controlado** — outro (jogador ou mestre) manda no personagem.
 - **Quem vê:** o mestre e o jogador do personagem.
@@ -502,12 +504,6 @@ Em todos, quem aplica o status é o mestre.
 
 O que o dono e quem desenha o sistema ainda estão conversando. Quando uma conversa fecha, a regra
 sobe para o corpo da página. **Quem implementa não implementa nada desta seção.**
-
-### O campo "Conduta" do Compelido
-
-- 💬 Hoje ele é obrigatório e se chama só "Conduta". Proposta: continuar obrigatório e mudar o
-  rótulo para "O que ele é obrigado a fazer", com um exemplo dentro do campo ("ex.: foge quando
-  estiver em perigo").
 
 ### O Congelando (conversas de 2026-12-12 e 2026-12-13)
 
