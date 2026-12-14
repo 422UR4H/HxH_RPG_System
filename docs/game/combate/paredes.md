@@ -9,7 +9,7 @@ As paredes do mapa tático são alvos válidos para ações de jogadores. Toda a
 | `wall` / `terrain` | Parede sólida ou terreno. Pode ser atacada (se tiver HP). |
 | `door` | Porta. Pode ser aberta, fechada ou atacada. |
 | `window` | Janela. Comporta-se como porta para fins de ação. |
-| `secret_door` | Porta secreta. Invisível para jogadores até o mestre revelá-la; revelada, é uma porta como as outras (abrir, fechar, trancar, arrombar). |
+| `secret_door` | Porta secreta. Para os jogadores, é uma **parede comum** até o mestre revelá-la: mesma vida, mesmo material, e pode ser atacada como parede. Revelada (para todos de uma vez), é uma porta como as outras (abrir, fechar, trancar, arrombar). |
 
 ## Ações Disponíveis por Tipo
 
@@ -51,6 +51,21 @@ indestrutível também cai. Com um NPC escolhido, o mestre age só através do N
 Vira entulho: não bloqueia movimento nem visão, e não aceita mais nenhuma ação (abrir, fechar,
 arrombar, atacar).
 
+## Visão
+
+O jogador vê do tabuleiro só o que os personagens dele veem; o mestre vê tudo (e pode ver pelos
+olhos de um personagem — ver [O mestre](o-mestre.md#ver-pelos-olhos-de-um-personagem)).
+
+- **Bloqueiam a visão:** parede, porta e janela **fechadas**, e porta secreta.
+- **Deixam ver através:** porta ou janela **aberta** e parede **destruída**.
+- **Terreno** (borda de penhasco) bloqueia só de um lado — o movimento e a visão.
+- **O jogador lembra das paredes que já viu.** Fora da visão, elas continuam na tela,
+  esmaecidas. Lembra da parede inteira, mesmo que tenha visto só uma ponta dela. Peças não são
+  lembradas: um personagem fora da visão some da tela.
+- Existe um modo "ao vivo", em que nada é lembrado: a parede some ao sair da visão. Hoje toda
+  partida usa o modo que lembra; escolher o modo será uma **configuração da partida**, feita pelo
+  mestre (dono, 2026-08-06), e ainda não existe.
+
 ## Quando o dano cai
 
 O dano de um ataque numa parede cai no **fechamento** do turno, junto com o dano nos personagens.
@@ -63,6 +78,15 @@ Cada parede tem:
 - **HP** — pontos de vida atuais
 - **HP Máximo** — `0` significa indestrutível
 - **Resistência** — subtrai do dano bruto do ataque
+
+Ao desenhar a parede, o mestre escolhe o material, que dá a vida e a resistência iniciais:
+
+| Material | HP | Resistência |
+|---|---|---|
+| Pedra (`stone`) | 100 | 5 |
+| Madeira (`wood`) | 40 | 2 |
+| Ferro (`iron`) | 500 | 15 |
+| Mágico (`magical`) | 80 | 0 |
 
 Fórmula: `dano efetivo = max(0, dano bruto − resistência)`
 

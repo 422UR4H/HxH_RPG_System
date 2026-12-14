@@ -62,6 +62,22 @@ A **desvantagem do sistema** (a de quem troca uma ação declarada) vale do mesm
 passivo de quem trocou rola contra o valor médio e fica com o pior. Se o mestre der vantagem a esse
 teste, as duas se anulam e o valor médio volta a valer.
 
+## Ajustar o turno que está acontecendo
+
+Com o turno aberto, o mestre ajusta qualquer rolagem da ação e das reações a ela: dá ou tira
+vantagem, soma um ajuste e anota o motivo (dono, 2026-10-09).
+
+- **Muda o desfecho, nunca o que já foi pago.** As barras gastas e a ordem já jogada não voltam
+  atrás. Por isso mexer na velocidade da ação que está acontecendo não muda nada no turno.
+- **Nada é rolado de novo.** Um dado que já caiu continua valendo; a vantagem só decide quais
+  dados contam (ver [Vantagem num teste passivo](#vantagem-num-teste-passivo)).
+- **O dano aceita ajuste, não vantagem.** O dano rola um conjunto só de dados. Um ajuste negativo
+  nunca deixa o dano abaixo de zero.
+- **Desfazer é voltar ao zero.** Tirar a vantagem, o ajuste e o motivo devolve a rolagem ao que
+  era, como se o mestre nunca tivesse mexido.
+- **Só o mestre vê o ajuste enquanto o turno está aberto.** Fechado, a mesa vê o resultado já
+  ajustado, nunca o ajuste em si.
+
 ## Ajustar uma ação que ainda está na fila
 
 O mestre pode ajustar uma ação **antes de ela agir**, enquanto ainda espera na fila: dar ou tirar
@@ -82,7 +98,8 @@ agora: a névoa fora do campo de visão dele, as paredes que estão à vista e a
 
 É a visão do personagem **neste momento**, não a tela do jogador. O jogador lembra das paredes
 que já viu; o personagem visto pelo mestre não lembra de nada — só existe o que está à vista
-agora. Se o personagem anda, se uma porta abre ou fecha, ou se outra peça entra no campo de
+agora. Uma porta secreta ainda não revelada aparece como parede comum, como o jogador a veria
+(dono, 2026-11-04). Se o personagem anda, se uma porta abre ou fecha, ou se outra peça entra no campo de
 visão dele, a visão acompanha.
 
 Sem ninguém escolhido, o mestre volta a ver o tabuleiro inteiro. E enquanto arruma o tabuleiro,
@@ -151,6 +168,18 @@ Afogando, Estrangulado · Lesionado — livre ("braço quebrado").
   revela quando quiser, inclusive depois que a partida acabou, e ao revelar o passado aparece.
   Ampliar quem percebe um Escondido **não** revela o que já passou: só o mestre revela.
   Sobre o Escondido, ver [o capítulo dos status](efeitos-de-status.md).
+
+## Encerrar o turno
+
+**O turno só fecha quando o mestre encerra**, com ou sem reações. Não há confirmação de ação:
+abrir já vale como aval, e passar a vez é o que confirma as edições.
+
+Se ainda há reações enviadas que ele **não abriu**, o sistema pede confirmação. Elas entram no
+cálculo do mesmo jeito; o que perdem é o momento de o dono narrar.
+
+**Editar uma ação já aberta muda o resultado, nunca as barras.** O que a ação já cobrou, a
+velocidade que ela registrou e a ordem em que as ações já aconteceram ficam como estão: as
+barras já foram mostradas à mesa, e o sistema não volta atrás no que já foi jogado.
 
 ## O que os jogadores enxergam
 

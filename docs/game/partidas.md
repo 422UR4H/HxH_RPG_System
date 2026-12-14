@@ -12,6 +12,7 @@ Uma **Partida** é uma sessão de jogo individual dentro de uma campanha. Repres
 | É Pública | Se a partida aparece nas listagens públicas |
 | Início do Jogo (real) | Data e hora real de quando a sessão acontecerá |
 | Início da História | Data ficcional onde esta sessão se passa |
+| Hora na História (opcional) | Hora ficcional em que a sessão começa; se ficar vazia, o mestre a informa ao começar (ver [O Relógio da História](tempo.md)) |
 
 ## Regras de Criação
 
@@ -22,6 +23,14 @@ Uma **Partida** é uma sessão de jogo individual dentro de uma campanha. Repres
 - Apenas o mestre da campanha pode criar partidas nela
 - O **início da história** deve ser após o início da história da campanha
 - Se a campanha tem data de fim, o início da história deve ser antes dela
+
+## Editar, excluir e encerrar
+
+- Só o mestre edita a partida, e só **antes de ela começar**; depois de começar (ou de encerrada),
+  nada mais se edita. A campanha da partida nunca muda.
+- Só o mestre exclui, e também só antes de começar; as inscrições vão junto.
+- Só o mestre encerra, de dentro da mesa, e não dá para desfazer. Regras do encerramento em
+  [O Relógio da História](tempo.md#encerrando-a-partida).
 
 ## Inscrição de Personagens
 
@@ -39,9 +48,11 @@ A inscrição começa com status **pendente**. O mestre da campanha deve **aceit
 - **Rejeitada** → o personagem não participará (pode ser revertido pelo mestre)
 - **Pendente** → aguardando decisão do mestre
 
-O mestre pode mudar a decisão a qualquer momento antes do início da partida. Apenas personagens com inscrição **aceita** entram no lobby da partida.
+O mestre pode mudar a decisão a qualquer momento antes do início da partida. Apenas personagens com inscrição **aceita** entram no lobby da partida. Quando a partida começa, as inscrições ainda pendentes são rejeitadas e as aceitas viram os participantes da partida.
 
-O mestre também pode **expulsar** um jogador do lobby durante a partida, rejeitando automaticamente sua inscrição.
+O mestre também pode **expulsar** um jogador do lobby, antes de a partida começar, rejeitando automaticamente sua inscrição. Depois que a partida começa, ninguém mais expulsa.
+
+Depois que a partida começa, as inscrições ficam travadas: não dá mais para se inscrever, aceitar nem rejeitar.
 
 ### Restrições
 - A ficha deve estar aceita na campanha da partida
@@ -77,7 +88,10 @@ Ver `docs/game/cenas-e-turnos.md` para detalhes completos.
 Quando uma partida é iniciada pelo mestre, todos os participantes (mestre e
 jogadores inscritos) se conectam em tempo real ao servidor de jogo. O fluxo:
 
-1. Jogadores entram no **lobby** da partida
+1. O mestre abre o **lobby** da partida ao entrar nele, e os jogadores entram depois. Antes de
+   o mestre abrir, o jogador é avisado de que o lobby não está aberto. O mestre pode **cancelar** o
+   lobby, e todos saem. Não há número mínimo de jogadores nem aviso de "pronto": quem decide a
+   hora de começar é o mestre.
 2. Mestre clica **"Iniciar Partida"** → todos recebem o evento
 3. A partida roda em tempo real com troca de mensagens bidirecionais
 4. Cenas, turnos, rodadas e ações são transmitidos pela conexão em tempo real
@@ -85,7 +99,7 @@ jogadores inscritos) se conectam em tempo real ao servidor de jogo. O fluxo:
 ## Visibilidade
 
 - **Pública**: qualquer jogador pode visualizar
-- **Privada**: apenas o mestre pode visualizar
+- **Privada**: só o mestre e os jogadores com ficha aceita na campanha a veem
 
 ---
 

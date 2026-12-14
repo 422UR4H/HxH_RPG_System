@@ -28,6 +28,44 @@ recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `p
 | 404 | Campanha não encontrada |
 | 500 | Erro interno |
 
+## GET /public/campaigns — Campanhas públicas de outros mestres
+
+**Auth:** JWT
+
+Para o jogador descobrir campanhas onde submeter a ficha. Lista as campanhas **públicas** cujo
+master **não** é o usuário, ordenadas pela partida agendada mais próxima no futuro; campanhas sem
+partida futura vêm no fim, sem `nextGameScheduledAt`.
+
+### Response 200
+
+```json
+{
+  "campaigns": [
+    {
+      "uuid": "...",
+      "name": "...",
+      "briefInitialDescription": "...",
+      "isPublic": true,
+      "callLink": "...",
+      "storyStartAt": "...",
+      "storyCurrentAt": "...",
+      "createdAt": "...",
+      "updatedAt": "...",
+      "nextGameScheduledAt": "2026-07-20T19:30:00Z"
+    }
+  ]
+}
+```
+
+Mesmo resumo de `GET /campaigns`, mais `nextGameScheduledAt` (RFC 3339; omitido quando não há
+partida futura). Lista vazia = `[]`.
+
+| Status | Situação |
+|---|---|
+| 200 | Lista (pode ser vazia) |
+| 401 | Sem JWT |
+| 500 | Erro interno |
+
 ## DELETE /campaigns/{uuid} — Deletar campanha
 
 **Auth:** JWT (master da campanha)

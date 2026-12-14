@@ -7,7 +7,7 @@ abaixo foi conferido contra `internal/app/game/message.go`, `clock.go`, `end_mat
 Complementa [`match-combat-ws.md`](match-combat-ws.md) (envelope, `error`, `match_full_state`) e
 [`match-history.md`](match-history.md). A regra de jogo está em
 [`../../game/tempo.md`](../../game/tempo.md); o desenho e o porquê, em
-[`../match/clock.md`](../match/clock.md); o spec, em
+[`../match/clock.md`](../match/clock.md). Por que foi decidido:
 `docs/superpowers/specs/2026-11-08-story-clock-design.pt-br.md`.
 
 **Servidor:** `cmd/game/` · mesmo socket e mesmo envelope de `match-combat-ws.md` §1.

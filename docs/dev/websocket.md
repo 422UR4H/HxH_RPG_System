@@ -23,7 +23,10 @@ Constantes do Client:
 | `writeWait`      | 10s     |
 | `pongWait`       | 60s     |
 | `pingPeriod`     | 54s     |
-| `maxMessageSize` | 4096 B  |
+| `maxMessageSize` | 1 MiB   |
+
+`maxMessageSize` era 4096 B e derrubava o mestre no meio do envio de um mapa real (~5,8 KB);
+ver [fog-of-war-postmortem.md](fog-of-war-postmortem.md), causa 4.
 
 ## Máquina de Estados
 
@@ -32,7 +35,13 @@ Lobby → Playing → Closed
 ```
 
 - **Lobby** → **Playing**: Apenas o mestre pode iniciar (`StartMatch`). Valida `userUUID == masterUUID` e `state == RoomStateLobby`. Chama `StartMatchUC.Start` que persiste `game_start_at` no banco e rejeita enrollments pendentes.
-- **Playing** → **Closed**: Sala fecha quando o último client desconecta ou via `Hub.Stop()`.
+- **Playing** → **Closed**: Sala fecha quando o último client desconecta, no `end_match` (todos recebem `match_ended` + close 4002) ou via `Hub.Stop()`.
+- Só a conexão do **mestre** cria a sala (abre o lobby). O jogador que conecta sem sala recebe `lobby_not_open` + close 4001; o mestre pode cancelar o lobby (`cancel_lobby` → `lobby_closed`). Contrato: [`api/game-lobby.md`](api/game-lobby.md).
+
+As tabelas abaixo são o núcleo original do protocolo. As mensagens do lobby, do mapa e da mesa
+estão nos contratos: [`api/game-lobby.md`](api/game-lobby.md), [`api/maps.md`](api/maps.md)
+(névoa e paredes), [`api/match-maps.md`](api/match-maps.md) e
+[`api/match-combat-ws.md`](api/match-combat-ws.md).
 
 Estados definidos como `RoomState string`: `"lobby"`, `"playing"`, `"closed"`.
 

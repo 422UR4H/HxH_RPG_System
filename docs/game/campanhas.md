@@ -25,8 +25,22 @@ Uma **Campanha** é uma série de partidas conectadas por uma narrativa contínu
 
 ## Visibilidade
 
-- **Pública**: qualquer jogador logado pode visualizar
-- **Privada**: apenas o mestre pode visualizar
+- **Pública**: qualquer jogador logado pode visualizar, e ela aparece na lista de campanhas
+  públicas para quem procura onde jogar (a lista não mostra as campanhas do próprio jogador e vem
+  ordenada pela próxima partida marcada)
+- **Privada**: só o mestre e os jogadores com ficha aceita nela a veem. "Privada" só a tira da
+  lista pública; quem participa continua vendo e jogando
+
+## Editar e excluir
+
+- Só o mestre edita. Uma campanha encerrada não se edita mais.
+- Enquanto nenhuma partida dela começou, tudo se edita. Depois que a primeira partida começa,
+  **nome** e **início da história** ficam travados; descrições, visibilidade e link de chamada
+  continuam livres.
+- A **data atual da história** nunca volta para trás nem fica antes do início da história. Ela
+  também avança sozinha quando uma partida é encerrada (ver [O Relógio da História](tempo.md)).
+- Só o mestre exclui, e só enquanto nenhuma partida da campanha começou. Excluir leva junto as
+  partidas não começadas e as submissões de fichas pendentes.
 
 ## Submissão de Fichas
 
@@ -41,6 +55,12 @@ Jogadores submetem fichas de personagem para participar de uma campanha. O mestr
 - O jogador deve ser dono da ficha
 - A ficha não pode estar já submetida em outra campanha
 - O mestre não pode submeter sua própria ficha à sua campanha
+
+### Editar e excluir a ficha
+- Enquanto a ficha está **livre** (sem campanha e sem submissão pendente), o dono a edita por
+  inteiro ou a exclui.
+- Depois de submetida ou aceita, o dono só troca avatar, capa e a descrição; a ficha não pode
+  mais ser excluída.
 
 ## Hierarquia
 

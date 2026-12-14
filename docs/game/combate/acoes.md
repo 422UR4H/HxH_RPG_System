@@ -47,6 +47,14 @@ O sistema usa uma fila de prioridade ordenada por velocidade para resolver as a�
 - É possível consultar a próxima ação sem removê-la
 - Uma ação específica pode ser cancelada e removida da fila
 
+**Quem cancela o quê** (dono, 2026-10-10). Cada um cancela só o que declarou: o jogador, as ações
+dos personagens dele; o mestre, as dos NPCs. O mestre não cancela a ação de um jogador. Só se
+cancela a ação que ainda espera na fila: a que já começou é o turno, e a que uma reação já gastou
+saiu da fila. Nada volta à barra, porque a ação na fila ainda não pagou nada. Cancelar tem um
+custo, o mesmo de trocar de ação (ver [Reações](reacoes.md#se-você-já-tinha-declarado-uma-ação)).
+A ação cancelada fica no histórico da partida, e só o mestre e quem a declarou a veem (dono,
+2026-11-20).
+
 ### Fluxo de uma Rodada
 
 1. Os jogadores declaram suas ações — **a qualquer momento**, inclusive durante o turno dos
@@ -135,6 +143,35 @@ Um ataque contém:
 - **Dano** — rolagem de dano se acertou
 - **Carga** — rolagem opcional para ataques carregados
 - **Velocidade Relativa** — diferença de velocidade entre ator e alvo (bônus/penalidade)
+
+### Dano
+
+- **O dano rola os dados da arma**, não os 2 D10 dos testes: os dados da arma, mais o dano fixo
+  dela, mais a perícia **Forçar** do atacante. Sem arma, vale o **Punho**. Ninguém escolhe a
+  perícia do dano: é a arma que dá o dano. Os dados de cada arma estão em [Armas](../armas.md).
+- **A margem do acerto não entra no dano** (dono, 2026-08-16): *"esse sistema já é muito
+  punitivo"*. É o único lugar do sistema em que a margem não atravessa, e é de propósito;
+  somar a margem ao dano pode ser estudado depois dos testes de mesa.
+- **A defesa só tira dano se o alvo conseguir defender.** Não é redução automática.
+- **O dano é calculado durante o turno, para o mestre ver, e aplicado uma vez só, quando o
+  turno fecha.**
+- **O dano é público; a vida, não.** Quando o turno fecha, todos veem o dano; os pontos de vida
+  de um personagem só o mestre e o jogador dele veem.
+
+### Ataque em vários alvos
+
+Um golpe com vários alvos não se resolve de uma vez: **é uma cadeia**. O mestre abre um alvo por
+vez, cada um diz como reagiu, e o que sobra do golpe passa para o próximo (dono, 2026-08-14):
+
+| O alvo… | O que chega no próximo |
+|---|---|
+| esquivou | o golpe inteiro — desviar não gasta o golpe |
+| repeliu | nada — o golpe para ali (quem vem depois ainda reage, mas não é mais atingido) |
+| defendeu | o golpe, menos a defesa da arma com que ele defendeu |
+| foi atingido | o golpe, menos a armadura dele |
+
+**A ordem em que o mestre abre as reações muda o resultado.** As reações chegam a ele na ordem
+da velocidade, mas ele abre na ordem que quiser — e isso é decisão de jogo, não de ritmo.
 
 ## Contexto de Rolagem
 

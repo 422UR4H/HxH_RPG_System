@@ -342,13 +342,16 @@ A definição executável é o par de goldens `internal/domain/map/service/testd
 
 ### Defaults por tipo (aplicados pelo frontend ao criar o segmento)
 
-| `wallType` | `move` | `sense` | `direction` | `material` padrão |
-|---|---|---|---|---|
-| `wall` | `true` | `full` | `both` | `stone` |
-| `door` | `true` | `full` | `both` | `wood` |
-| `window` | `true` | `none` | `both` | `wood` |
-| `secret_door` | `true` | `full` | `both` | `stone` |
-| `terrain` | `true` | `none` | `left` | — |
+Fonte: `newWallAttrs` (front, `src/features/tactical-map/utils/walls.ts`). Todo tipo nasce com
+`move: true`, `sense: "full"`, `open: false`, `locked: false`, `destroyed: false`; `direction` é
+`"left"` para `terrain` e `"both"` para os outros. O material é o escolhido no editor (começa em
+`stone`), e dá `hp`/`maxHp`/`resistance`: `stone` 100/5, `wood` 40/2, `iron` 500/15, `magical`
+80/0. O editor não tem controle de `sense`: janela fechada e terreno bloqueiam a visão (o terreno
+só de um lado).
+
+`sense: "sight"` e `"full"` bloqueiam a visão do mesmo jeito; a diferença (o som passa em
+`sight`) fica reservada para percepção sonora futura. Não bloqueiam a visão: `sense: "none"`,
+`open: true` ou `destroyed: true` (`ToLOSWalls`).
 
 ### Notas gerais de validação (backend)
 
@@ -616,6 +619,12 @@ Enviado apenas aos clientes que conseguem **ver** a parede afetada — qualquer 
 #### `wall_state_changed`
 
 Para uma `secret_door` **não revelada**, o evento é enviado **apenas ao master**. Para paredes reveladas ou outros tipos, é broadcast normal a todos.
+
+**Vazamento conhecido (adiado):** como vai a todos, um jogador que lembra de uma porta fica
+sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
+parede, não o *estado* visto; guardar o estado é evolução futura (o valor de `Seen` em
+`PlayerMemory` passaria a carregar o retrato). Por que foi adiado:
+`docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md` §6.
 
 ---
 

@@ -3143,15 +3143,27 @@ fim da rodada vai na transação desse mesmo fechamento.
 
 <a id="reinício-recarga-queda"></a>
 
-Tabela completa (fila, barras, histórico, NPC, duas abas) em
-`docs/superpowers/specs/2026-09-27-combat-closure-back-design.md` §5. Aqui, só as três
-linhas que este contrato — o tabuleiro, a fila e o turno aberto — precisa dizer sozinho:
+**A regra que todo desenho responde** (tech lead, 2026-09-27): depois de um reinício do servidor,
+uma recarga do cliente ou uma queda de conexão, no meio de qualquer coisa, **cliente e servidor
+voltam a concordar**, sem ação manual de ninguém. O servidor é a fonte do que descreve a partida
+(fila, histórico, posições, turno aberto); o cliente se reconcilia a cada conexão. **Perder estado
+pode ser aceitável; divergir, não** — se algo se perde, todo cliente fica sabendo. **Reconciliar
+nunca re-sorteia:** o cliente não reenvia sozinho o que o servidor perdeu (por que:
+`docs/superpowers/specs/2026-09-20-front-combat-phases.md` §0.2).
+
+O que cada estado da partida faz numa recarga do cliente e num reinício do servidor (desenho:
+`docs/superpowers/specs/2026-09-27-combat-closure-back-design.md` §5):
 
 | Estado | Recarregar o cliente / reconectar | Reiniciar o servidor |
 |---|---|---|
 | Tabuleiro (posições, paredes, fog) | `map_full_state` do servidor (ver [`maps.md`](maps.md#map_full_state)) | **volta** de `match_boards` + `player_memories` (B3) |
 | Fila | mestre: `queue`; dono: `ownQueue` (B12) — ambos em [`match_full_state`](#match_full_state) | **perdida** — `ownQueue` volta `[]`; o cliente descarta o rascunho com aviso e devolve para quem declarou. **Ninguém reenvia sozinho** |
 | Turno aberto, reações anexadas, master actions feitas dentro dele | `openTurn` em [`match_full_state`](#match_full_state) com `action` e `reactions` (abertas); `ownReactions` com as suas; mestre recebe `resolution` | **perdido inteiro** — o turno só persiste ao FECHAR, e tudo o que aconteceu dentro dele vai junto: a peça da action volta para onde o último fechamento a deixou, as master actions do mestre feitas com o turno aberto (peça, parede, nota) não chegam a ser gravadas (ver abaixo), e as reações e o que elas consumiram vão junto |
+| Escolha do mestre para um escape (`escapeLanding`) | vem na `resolution` do mestre | perdida com o turno aberto |
+| Barras | [`bars_updated`](#bars_updated) com o `seq` atual | **zeradas** — vivem só em memória: perdidas, nunca divergentes |
+| HP (vida, estamina, aura da ficha) | [`character_hp_changed`](#character_hp_changed) ao vivo; a ficha por REST | **volta** de `character_sheets` como o último fechamento **gravado** a deixou (ver abaixo) |
+| Histórico | REST ([`match-history.md`](match-history.md)) | REST — nada que já fechou se perde; master actions fora de turno gravadas no instante, as de dentro de um turno com o fechamento dele |
+| NPC posto no mapa | — | reinscrito, idempotente, no `Init` da sessão ([`match-npcs.md`](match-npcs.md)); sobrevive mesmo quando o turno em que foi posto se perde |
 | Relógio da história | `match_full_state.clock`; rodando, o cliente conta a partir do recebimento | **volta pausado** no último checkpoint (grava a cada 60 s rodando); perde ≤ 1 min, nunca soma o tempo parado. Ver [`match-clock.md` §7](match-clock.md#7-reconexão-reinício-queda) |
 | Duas abas (mesma conta conecta de novo) | a última vence — a antiga recebe [`connection_replaced`](#connection_replaced) e é fechada pelo servidor (B4) | — |
 | `Register` numa sala que já fechou (`Run` retornou) | não trava — `ErrRoomClosed`; o mestre tenta uma vez mais contra uma sala nova (`GetOrCreateRoom`), o jogador recebe `lobby_not_open` (B7) — **exceto** se a partida acabou nessa janela: jogador **e** mestre recebem `match_ended` + close 4002, sem retry ([`game-lobby.md`](game-lobby.md)) | — |

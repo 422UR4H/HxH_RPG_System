@@ -1096,8 +1096,10 @@ mappings:
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
-      - path: docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md
+      - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
+      - path: docs/game/combate/paredes.md
+        confidence: possibly_affected
     notes: FogMode enum, PlayerMemory (FeatureKind, FeatureRef) — fog domain entities; memory is now per observed wall id, not per grid cell; any change affects WS payload semantics documented in maps.md
 
   - code_path: internal/domain/match/service/visibility.go

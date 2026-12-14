@@ -151,6 +151,13 @@ falso negativo (parede vista cujo centro de célula nunca entrou no polígono er
 esquecida) e falso positivo (trecho ocluído numa célula iluminada era lembrado). Em modo
 `live` não há memória — a parede some ao sair da visão.
 
+**O teste que revela é o teste que grava** (2026-08-05): `FilterMapState` e `SeenWalls` usam a
+mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há
+caminho em que uma parede apareça para o jogador sem entrar na memória.
+`TestSeenWallsAgreesWithFilterMapState` quebra se alguém mexer num lado e esquecer o outro. A
+memória é da parede **inteira**: quem viu uma ponta de um vão longo lembra dele todo (aceito; uma
+máscara por trecho seria evolução futura).
+
 O servidor **não** envia dado de memória ao cliente. O cliente desenha todas as paredes
 que recebeu e usa o polígono de visibilidade para decidir o brilho de cada pixel: nítido
 dentro da linha de visão, esmaecido fora dela.
