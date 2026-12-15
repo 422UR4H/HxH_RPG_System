@@ -16,9 +16,8 @@ type Test struct {
 	Face TouchFace
 	// Domains são os conjuntos da ação em que o teste está; vazio quando não é teste de conjunto
 	// (velocidade de ação, skills[]). O repelir é o único teste em dois: ataque E defesa (R1).
-	Domains   []Domain
-	Reaction  Reaction // "" quando não é reação
-	MoveSpeed bool
+	Domains  []Domain
+	Reaction Reaction // "" quando não é reação
 }
 
 // RollEffect é o que os status de um personagem fazem a UM teste. Penalty é assinado: a

@@ -109,7 +109,7 @@ func TestRollEffectOf(t *testing.T) {
 			se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindProne}}},
 		{"prone ignores evasion", []se.Effect{{Kind: se.KindProne}}, se.Test{Reaction: se.ReactionEvasion}, se.RollEffect{}},
 		{"open guard escape disadvantage on both tests", []se.Effect{{Kind: se.KindOpenGuard}},
-			se.Test{Reaction: se.ReactionEscape, MoveSpeed: true},
+			se.Test{Reaction: se.ReactionEscape},
 			se.RollEffect{Bias: -1, Kinds: []se.Kind{se.KindOpenGuard}}},
 		{"open guard default defense rolled only", []se.Effect{{Kind: se.KindOpenGuard}},
 			se.Test{Domains: []se.Domain{se.DomainDefense}, Reaction: se.ReactionDefense},
@@ -261,7 +261,7 @@ func TestRollEffectOf_Slowed(t *testing.T) {
 		{Skill: enum.Quickness}, {Skill: enum.Accelerate}, {Skill: enum.Brake},
 		{Skill: enum.Legerity}, {Skill: enum.Repel}, {Skill: enum.Feint},
 		{Attribute: enum.Agility}, {Attribute: enum.Celerity},
-		{Skill: enum.Accelerate, Domains: []se.Domain{se.DomainMovement}, MoveSpeed: true},
+		{Skill: enum.Accelerate, Domains: []se.Domain{se.DomainMovement}},
 	}
 	for _, tt := range reached {
 		name := string(tt.Skill) + string(tt.Attribute)

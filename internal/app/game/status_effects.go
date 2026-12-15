@@ -74,10 +74,16 @@ func statusEffectErrorText(err error) string {
 // ─── fio → domínio ──────────────────────────────────────────────────────────
 
 func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error) {
+	// by e difficultyDisplayMode passam crus: o domínio os confere (status_effect_invalid).
 	in := statuseffect.ParamsInput{
-		Points: p.Points, Intensity: p.HPPerRound, Penalty: p.Penalty,
-		Disadvantage: statuswire.LevelsOfBool(p.Disadvantage), Conduct: p.Conduct, Irresistible: p.Irresistible,
-		ControllerID: p.ControllerID,
+		Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
+		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
+		ControllerID: p.ControllerID, RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
+		DisplayMode: statuseffect.DifficultyDisplay(p.DifficultyDisplayMode),
+	}
+	// A CD chega como o mestre a mandou; quem rola é a sessão (rolled na entrada é ignorado).
+	if dc := p.Difficulty; dc != nil {
+		in.Difficulty = &statuseffect.DifficultyInput{Value: dc.Value, Dice: append([]int(nil), dc.Dice...)}
 	}
 	for _, s := range p.Domains {
 		d, err := statuseffect.ParseDomain(s)
@@ -158,6 +164,16 @@ func draftOf(p ApplyStatusEffectPayload) (statuseffect.Draft, error) {
 	if p.Visibility != nil {
 		if d.Audience, err = audienceOf(*p.Visibility); err != nil {
 			return d, err
+		}
+	}
+	if len(p.BringAlong) > 0 {
+		d.BringAlong = make(map[statuseffect.Kind]bool, len(p.BringAlong))
+		for ks, v := range p.BringAlong {
+			k, err := statuseffect.ParseKind(ks)
+			if err != nil {
+				return d, err
+			}
+			d.BringAlong[k] = v
 		}
 	}
 	return d, nil
@@ -767,11 +783,11 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 		}
 		w := statuswire.From(e)
 		// O jogador que não percebe o controlador só sabe que está sendo controlado (decisão
-		// do dono 2026-12-06): o controllerId de um Escondido para ele não sai. Quando o
-		// Escondido muda, o syncSight reprojeta todo personagem com efeitos e a lista nova sai.
-		if !isMaster && e.Kind == statuseffect.KindControlled && w.Params.ControllerID != nil &&
-			r.hiddenFromLocked(pid, *w.Params.ControllerID) {
-			w.Params.ControllerID = nil
+		// do dono 2026-12-06): o controllerId de um Escondido para ele não sai, nem o holderId
+		// do Preso; a CD do Preso segue o modo de mostrar. Quando o Escondido muda, o syncSight
+		// reprojeta todo personagem com efeitos e a lista nova sai.
+		if !isMaster {
+			statuswire.ForPlayer(&w, func(id uuid.UUID) bool { return r.hiddenFromLocked(pid, id) })
 		}
 		if isMaster {
 			w.TurnActionID = r.pendingAnchorLocked(e.ID)

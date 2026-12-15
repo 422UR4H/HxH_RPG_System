@@ -29,15 +29,28 @@ func TestFrom(t *testing.T) {
 		{"stunned", statuseffect.Effect{Kind: statuseffect.KindStunned, Params: statuseffect.Params{Points: 4}},
 			`{"points":4}`},
 		{"unconscious", statuseffect.Effect{Kind: statuseffect.KindUnconscious}, `{}`},
-		{"restrained", statuseffect.Effect{Kind: statuseffect.KindRestrained}, `{}`},
+		{"restrained by a thing without a difficulty", statuseffect.Effect{Kind: statuseffect.KindRestrained,
+			Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintThing, DisplayMode: statuseffect.DisplayAfterRoll}},
+			`{"by":"thing","difficultyDisplayMode":"afterRoll"}`},
+		{"restrained by a thing with a rolled difficulty", statuseffect.Effect{Kind: statuseffect.KindRestrained,
+			Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintThing, DisplayMode: statuseffect.DisplayHidden,
+				Difficulty: &statuseffect.Difficulty{Value: 17, Dice: []int{10, 10}, Rolled: []int{9, 8}}}},
+			`{"by":"thing","difficulty":{"value":17,"dice":[10,10],"rolled":[9,8]},"difficultyDisplayMode":"hidden"}`},
+		{"restrained by a thing with a number difficulty", statuseffect.Effect{Kind: statuseffect.KindRestrained,
+			Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintThing, DisplayMode: statuseffect.DisplayExplicit,
+				Difficulty: &statuseffect.Difficulty{Value: 0}}},
+			`{"by":"thing","difficulty":{"value":0},"difficultyDisplayMode":"explicit"}`},
+		{"restrained by a character", statuseffect.Effect{Kind: statuseffect.KindRestrained,
+			Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &ctrl}},
+			`{"by":"character","holderId":"00000000-0000-0000-0000-0000000000cc"}`},
 		{"injured", statuseffect.Effect{Kind: statuseffect.KindInjured, Params: statuseffect.Params{
 			Injuries: map[statuseffect.Domain]statuseffect.InjuryLevel{statuseffect.DomainMovement: statuseffect.InjuryDisabled}}},
 			`{"injuries":{"movement":"disabled"}}`},
-		{"slowed", statuseffect.Effect{Kind: statuseffect.KindSlowed, Params: statuseffect.Params{Penalty: 2}},
-			`{"penalty":2}`},
+		{"slowed", statuseffect.Effect{Kind: statuseffect.KindSlowed, Params: statuseffect.Params{Disadvantage: 2}},
+			`{"disadvantage":2}`},
 		{"sense impaired", statuseffect.Effect{Kind: statuseffect.KindSense, Sense: statuseffect.SenseVision,
 			Params: statuseffect.Params{Level: statuseffect.SenseImpaired, Disadvantage: 1}},
-			`{"level":"impaired","penalty":0,"disadvantage":true}`},
+			`{"level":"impaired","penalty":0,"disadvantage":1}`},
 		{"sense nullified drops disadvantage and penalty", statuseffect.Effect{Kind: statuseffect.KindSense,
 			Sense: statuseffect.SenseHearing, Params: statuseffect.Params{Level: statuseffect.SenseNullified, Disadvantage: 1}},
 			`{"level":"nullified"}`},
@@ -46,15 +59,15 @@ func TestFrom(t *testing.T) {
 			`{"level":"nullified","faces":["balance"]}`},
 		{"weakened", statuseffect.Effect{Kind: statuseffect.KindWeakened, Aptitude: statuseffect.AptitudeMental,
 			Params: statuseffect.Params{Penalty: 1}},
-			`{"penalty":1,"disadvantage":false}`},
+			`{"penalty":1,"disadvantage":0}`},
 		{"bleeding", statuseffect.Effect{Kind: statuseffect.KindBleeding, Params: statuseffect.Params{Intensity: 1}},
-			`{"hpPerRound":1}`},
+			`{"intensity":1}`},
 		{"burning", statuseffect.Effect{Kind: statuseffect.KindBurning, Params: statuseffect.Params{Intensity: 2}},
-			`{"hpPerRound":2}`},
+			`{"intensity":2}`},
 		{"freezing", statuseffect.Effect{Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 1}},
-			`{"hpPerRound":1}`},
+			`{"intensity":1}`},
 		{"poisoned", statuseffect.Effect{Kind: statuseffect.KindPoisoned, Params: statuseffect.Params{Intensity: 3}},
-			`{"hpPerRound":3}`},
+			`{"intensity":3}`},
 		{"asphyxiating", statuseffect.Effect{Kind: statuseffect.KindAsphyxiating}, `{}`},
 		{"prone", statuseffect.Effect{Kind: statuseffect.KindProne}, `{}`},
 		{"airborne", statuseffect.Effect{Kind: statuseffect.KindAirborne}, `{}`},
@@ -112,6 +125,45 @@ func TestVisibilityOf(t *testing.T) {
 			got, _ := json.Marshal(statuswire.VisibilityOf(c.in))
 			if string(got) != c.want {
 				t.Fatalf("got %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// TestForPlayer: o corte do jogador é um só, para a sala e para o histórico. A CD do Preso só sai
+// no modo explicit, e só o número; dice, rolled e o modo nunca; quem segura e quem controla
+// Escondidos para ele não saem.
+func TestForPlayer(t *testing.T) {
+	holder := uuid.New()
+	thing := func(mode statuseffect.DifficultyDisplay) statuseffect.Effect {
+		return statuseffect.Effect{Kind: statuseffect.KindRestrained, Params: statuseffect.Params{
+			RestrainedBy: statuseffect.RestraintThing, DisplayMode: mode,
+			Difficulty: &statuseffect.Difficulty{Value: 17, Dice: []int{10, 10}, Rolled: []int{9, 8}}}}
+	}
+	byChar := statuseffect.Effect{Kind: statuseffect.KindRestrained, Params: statuseffect.Params{
+		RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}}
+	ctrl := statuseffect.Effect{Kind: statuseffect.KindControlled, Params: statuseffect.Params{ControllerID: &holder}}
+	hidden := func(id uuid.UUID) bool { return id == holder }
+	cases := []struct {
+		name   string
+		effect statuseffect.Effect
+		hidden func(uuid.UUID) bool
+		params string
+	}{
+		{"explicit keeps only the value", thing(statuseffect.DisplayExplicit), nil, `{"by":"thing","difficulty":{"value":17}}`},
+		{"afterRoll drops the difficulty", thing(statuseffect.DisplayAfterRoll), nil, `{"by":"thing"}`},
+		{"hidden drops the difficulty", thing(statuseffect.DisplayHidden), nil, `{"by":"thing"}`},
+		{"perceived holder stays", byChar, nil, `{"by":"character","holderId":"` + holder.String() + `"}`},
+		{"hidden holder is cut", byChar, hidden, `{"by":"character"}`},
+		{"hidden controller is cut", ctrl, hidden, `{}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := statuswire.From(c.effect)
+			statuswire.ForPlayer(&w, c.hidden)
+			got, _ := json.Marshal(w.Params)
+			if string(got) != c.params {
+				t.Fatalf("params = %s, want %s", got, c.params)
 			}
 		})
 	}

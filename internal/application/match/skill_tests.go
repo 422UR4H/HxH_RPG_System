@@ -85,6 +85,9 @@ func checkFailureDrafts(s *matchsession.MatchSession, masterUUID uuid.UUID, req 
 			if err := checkController(s, d.Params.ControllerID); err != nil {
 				return err
 			}
+			if err := checkHolder(s, d.Params.HolderID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -179,6 +182,10 @@ func (uc *SkillTestsUC) consequenceOf(
 	changed := false
 	if hasStatuses {
 		for _, d := range c.Failure.Statuses {
+			// A CD em dados rola agora, uma vez para este personagem (d é cópia do status).
+			if err := s.RollStatusDifficulty(&d.Params); err != nil {
+				return nil, fmt.Errorf("roll skill test failure status %s difficulty for %s: %w", d.Kind, c.CharacterID, err)
+			}
 			next, added, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
 			if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 				// D6: o que o personagem já tem fica como está; o resto da falha vale.

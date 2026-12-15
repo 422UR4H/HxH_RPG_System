@@ -3,6 +3,7 @@
 package statuswire
 
 import (
+	"slices"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -12,17 +13,31 @@ import (
 // Params são os parâmetros de um efeito no fio. Na entrada, ponteiro nil = não informado; na
 // saída, só os campos que o tipo possui, com os padrões já aplicados.
 type Params struct {
-	Domains      []string          `json:"domains,omitempty"`
-	Injuries     map[string]string `json:"injuries,omitempty"`
-	Level        string            `json:"level,omitempty"`
-	Faces        []string          `json:"faces,omitempty"`
-	Points       *int              `json:"points,omitempty"`
-	HPPerRound   *int              `json:"hpPerRound,omitempty"`
-	Penalty      *int              `json:"penalty,omitempty"`
-	Disadvantage *bool             `json:"disadvantage,omitempty"`
-	Conduct      string            `json:"conduct,omitempty"`
-	Irresistible *bool             `json:"irresistible,omitempty"`
-	ControllerID *uuid.UUID        `json:"controllerId,omitempty"`
+	Domains   []string          `json:"domains,omitempty"`
+	Injuries  map[string]string `json:"injuries,omitempty"`
+	Level     string            `json:"level,omitempty"`
+	Faces     []string          `json:"faces,omitempty"`
+	Points    *int              `json:"points,omitempty"`
+	Intensity *int              `json:"intensity,omitempty"`
+	Penalty   *int              `json:"penalty,omitempty"`
+	// Disadvantage são níveis (0–10); um bool no fio é erro de tipo (invalid_payload).
+	Disadvantage *int       `json:"disadvantage,omitempty"`
+	Conduct      string     `json:"conduct,omitempty"`
+	Irresistible *bool      `json:"irresistible,omitempty"`
+	ControllerID *uuid.UUID `json:"controllerId,omitempty"`
+	// Preso: por quem ("character" | "thing"), quem segura, a CD da coisa e quem a vê.
+	By                    string      `json:"by,omitempty"`
+	HolderID              *uuid.UUID  `json:"holderId,omitempty"`
+	Difficulty            *Difficulty `json:"difficulty,omitempty"`
+	DifficultyDisplayMode string      `json:"difficultyDisplayMode,omitempty"`
+}
+
+// Difficulty é a CD do Preso no fio. Na entrada, { value } ou { dice: [lados…] }; na saída do
+// mestre, { value, dice?, rolled? } (dice e rolled só numa CD rolada); na do jogador, { value }.
+type Difficulty struct {
+	Value  *int  `json:"value,omitempty"`
+	Dice   []int `json:"dice,omitempty"`
+	Rolled []int `json:"rolled,omitempty"`
 }
 
 // Visibility é a lista de quem vê um efeito. Mode: "default" (padrão do tipo), "public"
@@ -112,11 +127,11 @@ func paramsOf(e statuseffect.Effect) Params {
 			out.Injuries[string(d)] = string(l)
 		}
 	case statuseffect.KindSlowed:
-		out.Penalty = intp(p.Penalty)
+		out.Disadvantage = intp(p.Disadvantage)
 	case statuseffect.KindSense:
 		out.Level = string(p.Level)
 		if p.Level == statuseffect.SenseImpaired {
-			out.Disadvantage = boolp(p.Disadvantage > 0)
+			out.Disadvantage = intp(p.Disadvantage)
 			out.Penalty = intp(p.Penalty)
 		}
 		if e.Sense == statuseffect.SenseTact {
@@ -125,10 +140,20 @@ func paramsOf(e statuseffect.Effect) Params {
 			}
 		}
 	case statuseffect.KindWeakened:
-		out.Disadvantage = boolp(p.Disadvantage > 0)
+		out.Disadvantage = intp(p.Disadvantage)
 		out.Penalty = intp(p.Penalty)
 	case statuseffect.KindBleeding, statuseffect.KindBurning, statuseffect.KindFreezing, statuseffect.KindPoisoned:
-		out.HPPerRound = intp(p.Intensity)
+		out.Intensity = intp(p.Intensity)
+	case statuseffect.KindRestrained:
+		out.By = string(p.RestrainedBy)
+		if p.HolderID != nil {
+			id := *p.HolderID
+			out.HolderID = &id
+		}
+		if d := p.Difficulty; d != nil {
+			out.Difficulty = &Difficulty{Value: intp(d.Value), Dice: slices.Clone(d.Dice), Rolled: slices.Clone(d.Rolled)}
+		}
+		out.DifficultyDisplayMode = string(p.DisplayMode)
 	case statuseffect.KindCompelled:
 		out.Conduct = p.Conduct
 		out.Irresistible = boolp(p.Irresistible)
@@ -149,26 +174,29 @@ func domainsOf(ds []statuseffect.Domain) []string {
 	return out
 }
 
-// Provisório (fase 3, Tarefa 2): o fio/armazenamento ainda tem a forma antiga
-// (desvantagem bool, hpPerRound); as Tarefas 3 e 4 trocam este mapeamento.
-
-// LevelsOfBool lê a desvantagem antiga do fio (true = 1 nível, false = 0).
-func LevelsOfBool(b *bool) *int {
-	if b == nil {
-		return nil
+// ForPlayer corta, num efeito já no fio, o que um jogador não recebe — o mesmo corte para a sala
+// e para o histórico. A CD do Preso só sai no modo "explicit", e só o número (dice, rolled e o
+// modo são do mestre). hidden diz se um personagem está Escondido para o jogador: quem segura e
+// quem controla Escondidos para ele não saem. nil = ninguém está (o histórico ainda não sabe
+// quem cada leitor percebia).
+func ForPlayer(w *Effect, hidden func(uuid.UUID) bool) {
+	p := &w.Params
+	if p.Difficulty != nil {
+		if p.DifficultyDisplayMode == string(statuseffect.DisplayExplicit) && p.Difficulty.Value != nil {
+			v := *p.Difficulty.Value
+			p.Difficulty = &Difficulty{Value: &v}
+		} else {
+			p.Difficulty = nil
+		}
 	}
-	n := 0
-	if *b {
-		n = 1
+	p.DifficultyDisplayMode = ""
+	if hidden == nil {
+		return
 	}
-	return &n
-}
-
-// BoolOfLevels escreve os níveis na forma antiga do fio (> 0 = true).
-func BoolOfLevels(n *int) *bool {
-	if n == nil {
-		return nil
+	if p.HolderID != nil && hidden(*p.HolderID) {
+		p.HolderID = nil
 	}
-	b := *n > 0
-	return &b
+	if p.ControllerID != nil && hidden(*p.ControllerID) {
+		p.ControllerID = nil
+	}
 }
