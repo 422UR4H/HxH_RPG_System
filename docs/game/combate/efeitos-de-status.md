@@ -593,6 +593,10 @@ Falta conversar, nesta ordem:
 >
 > - TODO (níveis de desvantagem): o Lesionado machucado ainda dá um nível só (a forma, um número para o status ou um por parte, está com o dono); Debilitado, sentido prejudicado e Lento já têm 1 a 10 níveis (`disadvantage`).
 >
+> - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
+>
+> - TODO (Congelando): segue como hoje, sem dano automático por round, até fechar a conversa em [Em construção](#em-construção).
+>
 > - TODO (Preso por algo): o `restrained` guarda a dificuldade fixa e quem segura (fase 3, PR 1); falta o teste de sair usá-la sozinho (lacuna L1 do plano da fase 3).
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).

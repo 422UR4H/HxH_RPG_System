@@ -115,6 +115,9 @@ func (e Effect) Pieces() []Piece {
 	case KindWeakened:
 		return []Piece{penaltyPiece(Scope{Aptitude: e.Aptitude}, p)}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
+		// TODO(Congelando): fica como está (perde Vida pela intensidade, sem dano automático por
+		// round) até fechar a conversa da seção "Em construção" de docs/game/combate/efeitos-de-status.md
+		// (degraus do frio, família nova com o Asfixiando).
 		return []Piece{{Kind: PieceLosesHP, Intensity: p.Intensity}}
 	case KindAsphyxiating:
 		// Fôlego e afogamento: fase posterior (spec §5.3 Ar).

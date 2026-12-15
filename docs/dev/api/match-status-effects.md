@@ -257,7 +257,7 @@ qualquer personagem recusa, nenhum recebe.
 | `alias` | string | não | até 60 caracteres depois de aparado; `""` = sem apelido |
 | `visibility` | objeto | não | ausente = padrão do tipo; `{"mode":"owner"}` = o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
 | `actionId` | uuid | não | a action a que esta mudança pertence, no histórico: a **ação do turno aberto** ou **uma reação dele** (anexada, aberta ou sentada). Ausente = do turno (ou do round) como um todo. Sem turno aberto, ou um id que não é dele → `status_effect_invalid`. Os três comandos aceitam o mesmo campo. |
-| `bringAlong` | objeto `kind → bool` | não | o que este status **traz junto** ("traz junto", abaixo). Ausente = traz tudo. `{"prone": false}` = não trazer o Caído. Só valem chaves que esse `kind` traz (hoje só `unconscious` traz `prone`); qualquer outra → `status_effect_invalid` (`Esse efeito não traz <estado>.`). |
+| `bringAlong` | objeto `kind → bool` | não | o que este status **traz junto** ("traz junto", abaixo). Ausente = traz tudo. `{"prone": false}` = não trazer o Caído. Só valem chaves que esse `kind` traz (hoje só `unconscious` traz `prone`); qualquer outra → `status_effect_invalid` (`Esse efeito não traz <estado>.`; uma chave que não é tipo nenhum sai como `Esse efeito não existe.`). |
 
 **Traz junto — Inconsciente traz Caído.** Aplicar `unconscious` num personagem que ainda
 não tem `prone` aplica também um `prone` (parâmetros, apelido e lista padrão), **a não ser que o
