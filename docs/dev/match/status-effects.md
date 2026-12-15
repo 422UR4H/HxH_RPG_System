@@ -254,6 +254,32 @@ ganhou, antes de barras e status.
 Barras também são por jogador (`BarsViewFor(isMaster, sees)`; cache de dedupe por jogador) e
 `npc_added` vai só ao mestre (decisão 3).
 
+### O aviso "Soltar" (`releaseSuggested`)
+
+Num Preso por personagem (`Params.RestrainedBy == RestraintCharacter`), a projeção do **mestre**
+põe no efeito do preso `statuswire.Effect.ReleaseSuggested`, calculado por `releaseReasonsLocked`
+(`status_effects.go`) a cada projeção, sem estado guardado: os efeitos de quem segura
+(`HolderID`) dão `stunned` (Atordoado ou Inconsciente), `prone` e `dead` — cada um pelo que ele
+tem, então o Morto da regra lê só `dead` —, e as peças dão `movedAway` (`movedAwayLocked`: a peça
+de quem segura a mais de um passo da do preso por `mapservice.SlotDistance`, o espelho do
+`slotDistance` do front — quadrado conta a diagonal, hex é a distância axial; sem tabuleiro ou
+sem peça de um dos dois, nunca). Ordem fixa `stunned, prone, dead, movedAway`; vazio = ausente.
+O jogador nunca o recebe: `statuswire.ForPlayer` o corta, e o histórico (REST) nunca o põe.
+
+A projeção do preso muda quando **outro** personagem muda, então há dois pontos de reacerto,
+ambos apoiados no dedupe de `statusViews` (o jogador, cuja lista não muda, não recebe nada):
+
+- **Status de quem segura** — `syncStatusViews` é o ponto único: antes de projetar, a lista de
+  personagens ganha os presos que algum deles segura (`withHeldLocked`). Cobre o comando do
+  mestre, a falha de teste de perícia e o fim da batalha (via `announceStatusChange`) e a morte no
+  fechamento (`announceDeaths`).
+- **Peça de quem segura** — `syncSight` (adiado em `relayPieceMove`/`relayPieceRemoved`: arrasto,
+  movimento aberto, fuga fechada, peça removida) já reprojeta todo personagem com efeitos, o preso
+  incluído.
+
+O `match_full_state` do mestre usa a mesma projeção, então o aviso sobrevive à reconexão. O
+sistema nunca solta sozinho: soltar é o `remove_status_effect` do mestre.
+
 ## Quando se grava, e como se cura
 
 Regra da casa (spec §10): **dentro de um turno aberto nada é gravado antes do fechamento.** O

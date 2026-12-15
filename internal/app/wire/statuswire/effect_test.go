@@ -160,7 +160,12 @@ func TestForPlayer(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := statuswire.From(c.effect)
+			// O aviso "Soltar" é só do mestre: o corte do jogador sempre o tira.
+			w.ReleaseSuggested = []string{"stunned"}
 			statuswire.ForPlayer(&w, c.hidden)
+			if w.ReleaseSuggested != nil {
+				t.Fatalf("releaseSuggested = %v, want cut", w.ReleaseSuggested)
+			}
 			got, _ := json.Marshal(w.Params)
 			if string(got) != c.params {
 				t.Fatalf("params = %s, want %s", got, c.params)

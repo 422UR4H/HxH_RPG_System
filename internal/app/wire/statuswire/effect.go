@@ -72,6 +72,10 @@ type Effect struct {
 	// reações não abertas que ESTE efeito tirou do turno aberto (a sentada entrou no lugar) e
 	// que o mesmo restoreCancelledActions ainda pode devolver. Ausente fora da janela.
 	SwappedReactionIDs []uuid.UUID `json:"swappedReactionIds,omitempty"`
+	// ReleaseSuggested é só da sala e só do mestre, num Preso por personagem: o que aconteceu
+	// com quem segura e sugere soltar o preso ("stunned", "prone", "dead", "movedAway", nessa
+	// ordem). Ausente quando vazio; o histórico nunca o põe e ForPlayer o corta.
+	ReleaseSuggested []string `json:"releaseSuggested,omitempty"`
 }
 
 // From é o efeito no fio, sem Visibility nem Public (quem é mestre as põe).
@@ -190,6 +194,8 @@ func ForPlayer(w *Effect, hidden func(uuid.UUID) bool) {
 		}
 	}
 	p.DifficultyDisplayMode = ""
+	// O aviso "Soltar" é só do mestre.
+	w.ReleaseSuggested = nil
 	if hidden == nil {
 		return
 	}
