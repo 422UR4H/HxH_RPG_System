@@ -13,7 +13,7 @@ Hub (1)
 ```
 
 - **Hub** — gerencia salas em `map[uuid.UUID]*Room` protegido por `sync.RWMutex`. `GetOrCreateRoom` cria a sala (recebendo UCs de domínio) e inicia sua goroutine (`go room.Run()`). `Stop()` encerra todas as salas.
-- **Room** — event loop baseado em `select` com canais: `broadcast`, `register`, `unregister`, `stop`. Cada sala roda em sua própria goroutine. Possui UCs injetados (`IStartMatch`, `IKickPlayer`) para operações de domínio com persistência.
+- **Room** — event loop baseado em `select` com canais: `broadcast`, `register`, `unregister`, `stop`. Cada sala roda em sua própria goroutine. Recebe toda dependência externa num struct só, `RoomDeps` (`room_deps.go`: `StartMatchUC`, `KickPlayerUC`, carga e gravação do tabuleiro etc.); campo `nil` = capacidade ausente. Ver `.github/instructions/game-server.instructions.md`.
 - **Client** — encapsula `gorilla/websocket.Conn` com duas goroutines: `ReadPump` (lê mensagens do WS e delega a `room.handleClientMessage`) e `WritePump` (escreve do canal `send` e envia pings). **Ninguém fecha `send`:** encerrar uma conexão (desconexão, troca de conexão, expulsão, fim de partida) é `Close()`/`CloseWith()`, que fecham o `done`; a `WritePump` esvazia a fila e só então escreve o quadro de fechamento. Fechar `send` derrubaria o processo (`send on closed channel`) se outra goroutine estivesse enviando naquele instante.
 
 Constantes do Client:
@@ -93,8 +93,20 @@ Payloads auxiliares:
 
 1. **Autenticação** — token via query param (`?token=`) ou header (`Authorization: Bearer`).
 2. **Parse** — extrai `match_uuid` do query param.
-3. **Autorização** — verifica se é mestre (`GetMatchMaster`) ou jogador inscrito (`EnrollmentChecker`).
+3. **Autorização** — verifica se é mestre (`GetMatchMaster`) ou jogador com inscrição **aceita** (`EnrollmentChecker`; `IsPlayerEnrolledInMatch` filtra `status = 'accepted'`).
 4. **Upgrade** — HTTP → WebSocket via gorilla upgrader.
+
+Falhas antes do upgrade respondem em HTTP, nunca pelo socket: token inválido → 401;
+`match_uuid` ausente ou malformado → 400; partida inexistente → 404; nem mestre nem inscrito
+aceito → 403; falha ao ler o fim da partida → 500. Depois do upgrade, recusas viram mensagem +
+quadro de fechamento (`lobby_not_open`/4001, `match_ended`/4002).
+
+**Quem mandou é a conexão, não o payload.** O JWT é validado **uma vez**, no handshake; a
+conexão segue viva mesmo depois que o token expira (renovar pelo socket é futuro). Toda
+autorização usa o `userUUID` do `Client`; `senderId` e `timestamp` de uma mensagem são sempre
+carimbados pelo servidor (`NewServerMessage`/`NewClientMessage`), e os do cliente são ignorados.
+**Reconexão** é uma conexão nova na mesma sala: recebe o estado atual (`room_state`,
+`map_full_state` e, com a partida iniciada, `match_full_state`), sem replay de mensagens perdidas.
 5. **Client** — cria `Client` com `userUUID`, `nickname`, `conn`, canal `send`.
 6. **Registro** — registra client na Room (canal `register`).
 7. **Goroutines** — inicia `go ReadPump()` e `go WritePump()`.
@@ -106,8 +118,7 @@ Payloads auxiliares:
 Dependências do handler:
 - `MatchRepository` — busca dados da partida e mestre.
 - `EnrollmentChecker` — verifica inscrição do jogador.
-- `IStartMatch` — UC de domínio para iniciar partida (persiste no banco).
-- `IKickPlayer` — UC de domínio para expulsar jogador (rejeita enrollment no banco).
+- `RoomDeps` — repassado à sala (inclui `IStartMatch` e `IKickPlayer`, abaixo).
 
 Servidor (`Server`) usa chi router com duas rotas:
 - `GET /ws` — HandleWebSocket

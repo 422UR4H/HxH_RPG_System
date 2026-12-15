@@ -69,7 +69,7 @@ A ação cancelada fica no histórico da partida, e só o mestre e quem a declar
 > A fila **nunca esvazia por si só** — ela é permanentemente viva. Quem não declarou nada
 > apenas não age naquele round.
 
-Detalhes da economia de turno em [Barra de Ação](barra-de-acao.md); catálogo completo de
+Detalhes da economia do round em [Barra de Ação](barra-de-acao.md); catálogo completo de
 respostas em [Reações](reacoes.md).
 
 ### Vários movimentos na fila

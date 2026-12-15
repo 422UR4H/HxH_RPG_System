@@ -51,11 +51,27 @@ indestrutível também cai. Com um NPC escolhido, o mestre age só através do N
 Vira entulho: não bloqueia movimento nem visão, e não aceita mais nenhuma ação (abrir, fechar,
 arrombar, atacar).
 
+## Movimento
+
+Uma ação de movimento não atravessa parede. O movimento vai em linha reta do meio da casa de onde parte
+até o meio da casa de destino; se essa linha cruza uma parede de pé, a ação é recusada já na
+declaração.
+
+- **Deixam passar:** porta ou janela **aberta** e parede **destruída** (entulho).
+- **Terreno** (borda de penhasco) barra só quem vem de um dos lados.
+- Vale também para o personagem não jogador que o mestre move por uma ação. O mestre, arrumando
+  o tabuleiro pela mão dele, não é barrado.
+- A parede é conferida quando a ação é declarada. Se a peça sai do lugar antes de a ação
+  acontecer, ela não é conferida de novo.
+
 ## Visão
 
 O jogador vê do tabuleiro só o que os personagens dele veem; o mestre vê tudo (e pode ver pelos
 olhos de um personagem — ver [O mestre](o-mestre.md#ver-pelos-olhos-de-um-personagem)).
 
+- **No lobby não há névoa:** o jogador vê o tabuleiro inteiro para se posicionar, menos as peças
+  que o mestre escondeu; porta secreta continua parecendo parede comum. A névoa começa quando a
+  partida começa.
 - **Bloqueiam a visão:** parede, porta e janela **fechadas**, e porta secreta.
 - **Deixam ver através:** porta ou janela **aberta** e parede **destruída**.
 - **Terreno** (borda de penhasco) bloqueia só de um lado — o movimento e a visão.

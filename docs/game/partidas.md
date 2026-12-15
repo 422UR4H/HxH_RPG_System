@@ -70,15 +70,15 @@ A plataforma oferece uma listagem de partidas públicas futuras (upcoming). Esta
 ```
 Partida
 ├── Cenas — roleplay ou battle
-│   └── Turnos — modo free ou race
-│       └── Rodadas — ação de um personagem
+│   └── Rounds — livre ou disputado
+│       └── Turnos — ação de um personagem
 │           └── Ações e Reações
 └── Eventos de Jogo
 ```
 
 A categorização de cenas (roleplay vs battle) serve para classificação e
-leitura histórica. O modo do turno (free vs race) é independente da
-categoria da cena — embora o esperado seja roleplay/free e battle/race, o
+leitura histórica. O modo do round (livre vs disputado) é independente da
+categoria da cena — embora o esperado seja roleplay/livre e battle/disputado, o
 mestre pode configurar diferente.
 
 Ver `docs/game/cenas-e-turnos.md` para detalhes completos.
@@ -94,7 +94,7 @@ jogadores inscritos) se conectam em tempo real ao servidor de jogo. O fluxo:
    hora de começar é o mestre.
 2. Mestre clica **"Iniciar Partida"** → todos recebem o evento
 3. A partida roda em tempo real com troca de mensagens bidirecionais
-4. Cenas, turnos, rodadas e ações são transmitidos pela conexão em tempo real
+4. Cenas, rounds, turnos e ações são transmitidos pela conexão em tempo real
 
 ## Visibilidade
 
