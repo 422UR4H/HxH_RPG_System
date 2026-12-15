@@ -55,7 +55,7 @@ func decodeSnapshot(raw []byte) (statuseffect.Effect, error) {
 		Alias: row.Alias, AppliedAt: row.AppliedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}
 	var err error
-	if e.Params, err = decodeParams(row.Params); err != nil {
+	if e.Params, err = decodeParams(statuseffect.Kind(row.Kind), row.Params); err != nil {
 		return statuseffect.Effect{}, fmt.Errorf("params: %w", err)
 	}
 	if len(row.Audience) > 0 {

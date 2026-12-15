@@ -32,7 +32,7 @@ func withReaction(tn *turn.Turn, r *action.Action) {
 func weakenedPhysical() statuseffect.Effect {
 	return statuseffect.Effect{
 		Kind: statuseffect.KindWeakened, Aptitude: statuseffect.AptitudePhysical,
-		Params: statuseffect.Params{Disadvantage: true},
+		Params: statuseffect.Params{Disadvantage: 1},
 	}
 }
 

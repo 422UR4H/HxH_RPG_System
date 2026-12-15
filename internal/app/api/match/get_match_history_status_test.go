@@ -23,7 +23,7 @@ func TestGetMatchHistoryCarriesStatusEffects(t *testing.T) {
 	act := action.NewAction(uuid.New(), nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 	prone := statuseffect.Effect{ID: uuid.New(), CharacterID: pc, Kind: statuseffect.KindProne, AppliedAt: now}
 	poisoned := statuseffect.Effect{ID: uuid.New(), CharacterID: pc, Kind: statuseffect.KindPoisoned,
-		Params: statuseffect.Params{HPPerRound: 1}, AppliedAt: now}
+		Params: statuseffect.Params{Intensity: 1}, AppliedAt: now}
 
 	tree := func(master bool) []match.HistoryScene {
 		out := match.HistoryStatusEffect{UUID: uuid.New(), Change: statuseffect.ChangeApplied, Effect: prone, HappenedAt: now}
@@ -114,7 +114,7 @@ func TestGetMatchHistoryCarriesStatusEffects(t *testing.T) {
 		}
 		in := ro.Turns[0].StatusEffects
 		if len(in) != 1 || in[0].Change != "removed" || in[0].TurnID == nil || *in[0].TurnID != turnUUID ||
-			in[0].ActionID == nil || *in[0].ActionID != anchor || string(in[0].StatusEffect.Params) != `{"hpPerRound":1}` {
+			in[0].ActionID == nil || *in[0].ActionID != anchor || string(in[0].StatusEffect.Params) != `{"intensity":1}` {
 			t.Fatalf("turn status events = %+v", in)
 		}
 	})
@@ -285,5 +285,69 @@ func TestGetMatchHistoryHiddenTargetsHit(t *testing.T) {
 	}
 	if body := getHistory(t, tree(0)); strings.Contains(string(body), "hiddenTargetsHit") {
 		t.Fatalf("a zero count reached the wire: %s", body)
+	}
+}
+
+// TestGetMatchHistoryRestrainedDifficultyCut: a CD do Preso tem no histórico o mesmo corte da
+// sala (statuswire.ForPlayer): o jogador só recebe { value } no modo explicit, nunca dice,
+// rolled nem o modo; o mestre recebe tudo.
+func TestGetMatchHistoryRestrainedDifficultyCut(t *testing.T) {
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	pc := uuid.New()
+	tree := func(mode statuseffect.DifficultyDisplay, master bool) []match.HistoryScene {
+		ev := match.HistoryStatusEffect{UUID: uuid.New(), Change: statuseffect.ChangeApplied, HappenedAt: now,
+			Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: pc, Kind: statuseffect.KindRestrained, AppliedAt: now,
+				Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintThing, DisplayMode: mode,
+					Difficulty: &statuseffect.Difficulty{Value: 17, Dice: []int{10, 10}, Rolled: []int{9, 8}}}}}
+		if master {
+			pub := true
+			ev.Public = &pub
+		}
+		return []match.HistoryScene{{
+			UUID: uuid.New(), Category: "battle", CreatedAt: now,
+			Rounds: []match.HistoryRound{{
+				UUID: uuid.New(), Mode: "Race", CreatedAt: now,
+				Events: []match.HistoryEvent{{Kind: match.HistoryEventStatusEffect, At: now, StatusEffect: &ev}},
+			}},
+		}}
+	}
+	params := func(t *testing.T, body []byte) string {
+		t.Helper()
+		var w struct {
+			Scenes []struct {
+				Rounds []struct {
+					Events []struct {
+						StatusEffect struct {
+							StatusEffect struct {
+								Params json.RawMessage `json:"params"`
+							} `json:"statusEffect"`
+						} `json:"statusEffect"`
+					} `json:"events"`
+				} `json:"rounds"`
+			} `json:"scenes"`
+		}
+		if err := json.Unmarshal(body, &w); err != nil {
+			t.Fatalf("unmarshal: %v\n%s", err, body)
+		}
+		return string(w.Scenes[0].Rounds[0].Events[0].StatusEffect.StatusEffect.Params)
+	}
+	cases := []struct {
+		name   string
+		mode   statuseffect.DifficultyDisplay
+		master bool
+		want   string
+	}{
+		{"player explicit", statuseffect.DisplayExplicit, false, `{"by":"thing","difficulty":{"value":17}}`},
+		{"player afterRoll", statuseffect.DisplayAfterRoll, false, `{"by":"thing"}`},
+		{"player hidden", statuseffect.DisplayHidden, false, `{"by":"thing"}`},
+		{"master hidden", statuseffect.DisplayHidden, true,
+			`{"by":"thing","difficulty":{"value":17,"dice":[10,10],"rolled":[9,8]},"difficultyDisplayMode":"hidden"}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := params(t, getHistory(t, tree(c.mode, c.master))); got != c.want {
+				t.Fatalf("params = %s, want %s", got, c.want)
+			}
+		})
 	}
 }

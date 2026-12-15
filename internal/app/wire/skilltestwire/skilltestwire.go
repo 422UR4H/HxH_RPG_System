@@ -32,6 +32,8 @@ type FailureStatus struct {
 	Params     statuswire.Params      `json:"params"`
 	Alias      string                 `json:"alias,omitempty"`
 	Visibility *statuswire.Visibility `json:"visibility,omitempty"`
+	// BringAlong é o "traz junto" do apply_status_effect (ex.: {"prone": false}); ausente = tudo.
+	BringAlong map[string]bool `json:"bringAlong,omitempty"`
 }
 
 // PlayerBatch é o lote como um jogador o vê: só os testes de que ele é leitor.
@@ -188,9 +190,20 @@ func DraftOf(d statuseffect.Draft) FailureStatus {
 	}
 	in := d.Params
 	p.Params = statuswire.Params{
-		Level: string(in.Level), Points: in.Points, HPPerRound: in.HPPerRound, Penalty: in.Penalty,
+		Level: string(in.Level), Points: in.Points, Intensity: in.Intensity, Penalty: in.Penalty,
 		Disadvantage: in.Disadvantage, Conduct: in.Conduct, Irresistible: in.Irresistible,
-		ControllerID: in.ControllerID,
+		ControllerID: in.ControllerID, By: string(in.RestrainedBy), HolderID: in.HolderID,
+		DifficultyDisplayMode: string(in.DisplayMode),
+	}
+	// A CD como o mestre a pediu (número ou dados): a da falha só rola quando a falha vale.
+	if dc := in.Difficulty; dc != nil {
+		p.Params.Difficulty = &statuswire.Difficulty{Value: dc.Value, Dice: append([]int(nil), dc.Dice...)}
+	}
+	if len(d.BringAlong) > 0 {
+		p.BringAlong = make(map[string]bool, len(d.BringAlong))
+		for k, v := range d.BringAlong {
+			p.BringAlong[string(k)] = v
+		}
 	}
 	for _, dm := range in.Domains {
 		p.Params.Domains = append(p.Params.Domains, string(dm))

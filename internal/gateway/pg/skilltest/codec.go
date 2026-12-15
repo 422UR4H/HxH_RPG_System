@@ -3,6 +3,7 @@ package pgskilltest
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -55,12 +56,19 @@ type paramsBody struct {
 	Level        string            `json:"level,omitempty"`
 	Faces        []string          `json:"faces,omitempty"`
 	Points       *int              `json:"points,omitempty"`
-	HPPerRound   *int              `json:"hpPerRound,omitempty"`
+	Intensity    *int              `json:"intensity,omitempty"`
 	Penalty      *int              `json:"penalty,omitempty"`
-	Disadvantage *bool             `json:"disadvantage,omitempty"`
+	Disadvantage *int              `json:"disadvantage,omitempty"`
 	Conduct      string            `json:"conduct,omitempty"`
 	Irresistible *bool             `json:"irresistible,omitempty"`
 	ControllerID *uuid.UUID        `json:"controllerId,omitempty"`
+	By           string            `json:"by,omitempty"`
+	HolderID     *uuid.UUID        `json:"holderId,omitempty"`
+	// Difficulty é a CD do Preso por coisa. Com rolled, é a CD já rolada (RolledDifficulty) e os
+	// dice dizem também como o mestre a pediu; sem rolled e com dice, é o pedido ainda não rolado;
+	// só value é a CD por número (pedida e resolvida são a mesma).
+	Difficulty  *difficultyBody `json:"difficulty,omitempty"`
+	DisplayMode string          `json:"difficultyDisplayMode,omitempty"`
 }
 
 type audienceBody struct {
@@ -76,6 +84,8 @@ type draftBody struct {
 	Params   paramsBody    `json:"params"`
 	Alias    string        `json:"alias,omitempty"`
 	Audience *audienceBody `json:"audience,omitempty"`
+	// BringAlong: o que o status traz junto (kind → bool); ausente = traz tudo.
+	BringAlong map[string]bool `json:"bringAlong,omitempty"`
 }
 
 type failureBody struct {
@@ -307,9 +317,10 @@ func decodeDamage(b *damageBody) *skilltest.Damage {
 func encodeDraft(d statuseffect.Draft) draftBody {
 	p := d.Params
 	pb := paramsBody{
-		Level: string(p.Level), Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
+		Level: string(p.Level), Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
-		ControllerID: p.ControllerID,
+		ControllerID: p.ControllerID, By: string(p.RestrainedBy), HolderID: p.HolderID,
+		Difficulty: encodeDraftDifficulty(p), DisplayMode: string(p.DisplayMode),
 	}
 	for _, x := range p.Domains {
 		pb.Domains = append(pb.Domains, string(x))
@@ -327,6 +338,12 @@ func encodeDraft(d statuseffect.Draft) draftBody {
 		Kind: string(d.Kind), Sense: string(d.Sense), Aptitude: string(d.Aptitude),
 		Params: pb, Alias: d.Alias,
 	}
+	if d.BringAlong != nil {
+		out.BringAlong = make(map[string]bool, len(d.BringAlong))
+		for k, v := range d.BringAlong {
+			out.BringAlong[string(k)] = v
+		}
+	}
 	if a := d.Audience; a != nil {
 		ab := audienceBody{Everyone: a.Everyone, Owner: a.Owner}
 		if a.Players != nil {
@@ -341,10 +358,17 @@ func encodeDraft(d statuseffect.Draft) draftBody {
 func decodeDraft(b draftBody) statuseffect.Draft {
 	p := b.Params
 	pi := statuseffect.ParamsInput{
-		Level: statuseffect.SenseLevel(p.Level), Points: p.Points, HPPerRound: p.HPPerRound,
+		Level: statuseffect.SenseLevel(p.Level), Points: p.Points, Intensity: p.Intensity,
 		Penalty: p.Penalty, Disadvantage: p.Disadvantage, Conduct: p.Conduct,
 		Irresistible: p.Irresistible, ControllerID: p.ControllerID,
+		RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
+		DisplayMode: statuseffect.DifficultyDisplay(p.DisplayMode),
 	}
+	// Um Preso gravado sem "by" (antes da fase 3) é por coisa.
+	if statuseffect.Kind(b.Kind) == statuseffect.KindRestrained && pi.RestrainedBy == "" {
+		pi.RestrainedBy = statuseffect.RestraintThing
+	}
+	pi.Difficulty, pi.RolledDifficulty = decodeDraftDifficulty(p.Difficulty)
 	for _, x := range p.Domains {
 		pi.Domains = append(pi.Domains, statuseffect.Domain(x))
 	}
@@ -360,6 +384,12 @@ func decodeDraft(b draftBody) statuseffect.Draft {
 	out := statuseffect.Draft{
 		Kind: statuseffect.Kind(b.Kind), Sense: statuseffect.Sense(b.Sense),
 		Aptitude: statuseffect.Aptitude(b.Aptitude), Params: pi, Alias: b.Alias,
+	}
+	if b.BringAlong != nil {
+		out.BringAlong = make(map[statuseffect.Kind]bool, len(b.BringAlong))
+		for k, v := range b.BringAlong {
+			out.BringAlong[statuseffect.Kind(k)] = v
+		}
 	}
 	if a := b.Audience; a != nil {
 		aud := &statuseffect.Audience{Everyone: a.Everyone, Owner: a.Owner}
@@ -446,4 +476,37 @@ func utcPtr(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
+}
+
+// encodeDraftDifficulty grava a CD rolada, se houver; senão o pedido (número ou dados).
+func encodeDraftDifficulty(p statuseffect.ParamsInput) *difficultyBody {
+	if r := p.RolledDifficulty; r != nil {
+		return &difficultyBody{Value: r.Value, Dice: nilIfEmpty(r.Dice), Rolled: nilIfEmpty(r.Rolled)}
+	}
+	in := p.Difficulty
+	if in == nil {
+		return nil
+	}
+	b := &difficultyBody{Dice: nilIfEmpty(in.Dice)}
+	if in.Value != nil {
+		b.Value = *in.Value
+	}
+	return b
+}
+
+// decodeDraftDifficulty refaz o pedido e a CD rolada (ver paramsBody.Difficulty). Uma CD por
+// número volta com as duas: resolver um número é ele mesmo.
+func decodeDraftDifficulty(b *difficultyBody) (*statuseffect.DifficultyInput, *statuseffect.Difficulty) {
+	if b == nil {
+		return nil, nil
+	}
+	if len(b.Dice) > 0 {
+		in := &statuseffect.DifficultyInput{Dice: slices.Clone(b.Dice)}
+		if len(b.Rolled) == 0 {
+			return in, nil
+		}
+		return in, &statuseffect.Difficulty{Value: b.Value, Dice: b.Dice, Rolled: b.Rolled}
+	}
+	v := b.Value
+	return &statuseffect.DifficultyInput{Value: &v}, &statuseffect.Difficulty{Value: b.Value}
 }

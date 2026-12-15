@@ -55,11 +55,12 @@ const (
 
 // Scope delimita o alcance de uma peça; só um campo é usado por vez.
 type Scope struct {
-	Domain    Domain
-	Aptitude  Aptitude
-	Sense     Sense
-	Face      TouchFace // junto de Sense = Tact
-	MoveSpeed bool
+	Domain   Domain
+	Aptitude Aptitude
+	Sense    Sense
+	Face     TouchFace // junto de Sense = Tact
+	// Attributes alcança os testes de perícia desses atributos e os testes desses atributos.
+	Attributes []enum.AttributeName
 }
 
 // TestRef aponta o teste: uma perícia ou, sem perícia, um atributo.
@@ -77,7 +78,7 @@ type Piece struct {
 	Scope        Scope
 	Disadvantage int // níveis de desvantagem (testPenalty)
 	Penalty      int
-	HPPerRound   int
+	Intensity    int // losesHp
 	Test         TestRef
 	Points       int
 	Triggers     []Trigger
@@ -108,13 +109,16 @@ func (e Effect) Pieces() []Piece {
 	case KindInjured:
 		return injuredPieces(p.Injuries)
 	case KindSlowed:
-		return []Piece{{Kind: PieceTestPenalty, Scope: Scope{MoveSpeed: true}, Penalty: p.Penalty}}
+		return []Piece{{Kind: PieceTestPenalty, Scope: Scope{Attributes: []enum.AttributeName{enum.Agility, enum.Celerity}}, Disadvantage: p.Disadvantage}}
 	case KindSense:
 		return sensePieces(e.Sense, p)
 	case KindWeakened:
 		return []Piece{penaltyPiece(Scope{Aptitude: e.Aptitude}, p)}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
-		return []Piece{{Kind: PieceLosesHP, HPPerRound: p.HPPerRound}}
+		// TODO(Congelando): fica como está (perde Vida pela intensidade, sem dano automático por
+		// round) até fechar a conversa da seção "Em construção" de docs/game/combate/efeitos-de-status.md
+		// (degraus do frio, família nova com o Asfixiando).
+		return []Piece{{Kind: PieceLosesHP, Intensity: p.Intensity}}
 	case KindAsphyxiating:
 		// Fôlego e afogamento: fase posterior (spec §5.3 Ar).
 		return []Piece{{Kind: PieceCounter}}
@@ -209,15 +213,8 @@ func injuredPieces(injuries map[Domain]InjuryLevel) []Piece {
 	return out
 }
 
-func disadvantageLevels(p Params) int {
-	if p.Disadvantage {
-		return 1
-	}
-	return 0
-}
-
 func penaltyPiece(s Scope, p Params) Piece {
-	return Piece{Kind: PieceTestPenalty, Scope: s, Disadvantage: disadvantageLevels(p), Penalty: p.Penalty}
+	return Piece{Kind: PieceTestPenalty, Scope: s, Disadvantage: p.Disadvantage, Penalty: p.Penalty}
 }
 
 func sensePieces(s Sense, p Params) []Piece {

@@ -62,6 +62,36 @@ func runMigrations(t *testing.T, dbURL string) {
 	}
 }
 
+// MigrateTo leva o banco de teste até a versão dada do goose, para cima ou para baixo. Serve ao
+// teste de uma migração de dados: desce para antes dela, grava linhas no formato antigo e sobe.
+// Quem desce precisa subir de volta (t.Cleanup com MigrateTo(t, math.MaxInt64)), senão os
+// pacotes seguintes acham o banco velho.
+func MigrateTo(t *testing.T, version int64) {
+	t.Helper()
+	db, err := sql.Open("pgx", GetDatabaseURL())
+	if err != nil {
+		t.Fatalf("failed to open DB for migrations: %v", err)
+	}
+	defer db.Close() //nolint:errcheck
+
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatalf("failed to set goose dialect: %v", err)
+	}
+	current, err := goose.GetDBVersion(db)
+	if err != nil {
+		t.Fatalf("failed to read goose version: %v", err)
+	}
+	switch {
+	case current > version:
+		err = goose.DownTo(db, findMigrationsDir(), version)
+	case current < version:
+		err = goose.UpTo(db, findMigrationsDir(), version)
+	}
+	if err != nil {
+		t.Fatalf("failed to migrate to %d: %v", version, err)
+	}
+}
+
 func findMigrationsDir() string {
 	// All integration test packages are at internal/gateway/pg/<pkg>/,
 	// so migrations is always 4 levels up from the test working directory.

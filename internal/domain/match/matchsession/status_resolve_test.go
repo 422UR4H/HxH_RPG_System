@@ -36,7 +36,7 @@ func TestResolveTurnReadsStatusEffects(t *testing.T) {
 		f.session.SetStatusEffects(map[uuid.UUID][]statuseffect.Effect{
 			f.attacker: {{
 				CharacterID: f.attacker, Kind: statuseffect.KindWeakened,
-				Aptitude: statuseffect.AptitudePhysical, Params: statuseffect.Params{Disadvantage: true},
+				Aptitude: statuseffect.AptitudePhysical, Params: statuseffect.Params{Disadvantage: 1},
 			}},
 		})
 		rolls := f.source.rolls

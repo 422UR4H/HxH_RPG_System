@@ -285,7 +285,7 @@ func TestDefaultReaction_DodgeAnswerKeepsTheDefaultDefenseDice(t *testing.T) {
 	f := newDefaultFixture(t)
 	weak := statuseffect.Effect{
 		ID: uuid.New(), CharacterID: f.c, Kind: statuseffect.KindWeakened,
-		Aptitude: statuseffect.AptitudePhysical, Params: statuseffect.Params{Disadvantage: true},
+		Aptitude: statuseffect.AptitudePhysical, Params: statuseffect.Params{Disadvantage: 1},
 	}
 	changeStatus(f.session, f.c, weak)
 	seated := f.seatedOf(t, f.c)

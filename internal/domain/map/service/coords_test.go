@@ -94,3 +94,29 @@ func TestGridLocalBounds_Square(t *testing.T) {
 		t.Fatalf("got (%v,%v,%v,%v)", minX, minY, maxX, maxY)
 	}
 }
+
+func TestSlotDistance(t *testing.T) {
+	sq := entity.GridShape{Kind: entity.GridKindSquare, CellSize: 64}
+	hex := entity.GridShape{Kind: entity.GridKindHex, CellSize: 32}
+	for _, tc := range []struct {
+		name           string
+		g              entity.GridShape
+		a1, b1, a2, b2 int
+		want           int
+	}{
+		{"square same cell", sq, 3, 3, 3, 3, 0},
+		{"square side", sq, 3, 3, 4, 3, 1},
+		{"square diagonal", sq, 3, 3, 4, 4, 1},
+		{"square two away", sq, 3, 3, 3, 5, 2},
+		{"hex neighbour (+1,-1)", hex, 2, 2, 3, 1, 1},
+		{"hex neighbour (-1,+1)", hex, 2, 2, 1, 3, 1},
+		{"hex not neighbour (+1,+1)", hex, 2, 2, 3, 3, 2},
+		{"hex three away", hex, 0, 0, 3, -1, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SlotDistance(tc.a1, tc.b1, tc.a2, tc.b2, tc.g); got != tc.want {
+				t.Fatalf("SlotDistance = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
