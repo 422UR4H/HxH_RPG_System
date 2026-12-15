@@ -972,7 +972,8 @@ func TestStatusParamsMigration(t *testing.T) {
 		want := []statuseffect.ParamsInput{
 			{Intensity: intPtr(30)},
 			{Level: statuseffect.SenseImpaired, Disadvantage: intPtr(1)},
-			{Penalty: intPtr(1)},
+			// No rascunho, ausente = padrão 1: o false vira 0 para não passar a aplicar 1 nível.
+			{Penalty: intPtr(1), Disadvantage: intPtr(0)},
 			{Disadvantage: intPtr(1)},
 			{RestrainedBy: statuseffect.RestraintThing},
 		}
@@ -1035,7 +1036,7 @@ func TestStatusParamsMigration(t *testing.T) {
 			SELECT jsonb_agg(s->'params' ORDER BY o)
 			FROM skill_tests, jsonb_array_elements(body->'failure'->'statuses') WITH ORDINALITY AS a(s, o)
 			WHERE uuid = $1`, testID)
-		want := decoded(t, `[{"hpPerRound": 3}, {"level": "impaired", "disadvantage": true}, {"penalty": 1}, {"penalty": 1}, {}]`)
+		want := decoded(t, `[{"hpPerRound": 3}, {"level": "impaired", "disadvantage": true}, {"disadvantage": false, "penalty": 1}, {"penalty": 1}, {}]`)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("failure statuses: got %v, want %v", got, want)
 		}

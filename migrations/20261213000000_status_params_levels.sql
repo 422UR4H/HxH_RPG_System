@@ -5,7 +5,8 @@ BEGIN;
 
 -- Fase 3 dos testes de perícia, PR 1: os parâmetros gravados dos efeitos de status mudam de forma.
 --   hpPerRound: n        -> intensity: n*10 (10 de intensidade = 1 de Vida por round)
---   disadvantage: true   -> disadvantage: 1 (níveis); disadvantage: false -> chave removida
+--   disadvantage: true   -> disadvantage: 1 (níveis); disadvantage: false -> chave removida no
+--                           efeito e no evento, 0 no rascunho da falha (lá ausente = padrão 1)
 --   Lento (slowed)       -> {"disadvantage": 1} (a penalidade sai; o Lento passou a ser desvantagem)
 -- O Preso sem "by" continua sem ele: o gateway o lê como "thing".
 -- Os parâmetros moram em três lugares, todos no formato de armazenamento do gateway:
@@ -34,10 +35,22 @@ BEGIN
 END;
 $f$ LANGUAGE plpgsql;
 
+-- Os status da falha são rascunhos (ParamsInput): neles a desvantagem ausente vale o padrão (antes
+-- true, agora 1 nível). Por isso o false do rascunho vira 0 e fica, em vez de sair; ausente segue
+-- ausente. Os outros booleanos do rascunho (irresistible: ausente = false) não mudam de forma.
+CREATE OR REPLACE FUNCTION pg_temp.draft_params_up(p JSONB, kind TEXT) RETURNS JSONB AS $f$
+BEGIN
+  IF jsonb_typeof(p) = 'object' AND p->'disadvantage' = 'false'::jsonb THEN
+    p := jsonb_set(p, '{disadvantage}', '0'::jsonb);
+  END IF;
+  RETURN pg_temp.status_params_up(p, kind);
+END;
+$f$ LANGUAGE plpgsql;
+
 CREATE OR REPLACE FUNCTION pg_temp.failure_statuses_up(statuses JSONB) RETURNS JSONB AS $f$
   SELECT COALESCE(jsonb_agg(
            CASE WHEN jsonb_typeof(s) = 'object' AND s ? 'params'
-             THEN jsonb_set(s, '{params}', pg_temp.status_params_up(s->'params', s->>'kind'))
+             THEN jsonb_set(s, '{params}', pg_temp.draft_params_up(s->'params', s->>'kind'))
              ELSE s END
            ORDER BY o), '[]'::jsonb)
   FROM jsonb_array_elements(statuses) WITH ORDINALITY AS a(s, o);
@@ -62,7 +75,8 @@ COMMIT;
 -- +goose StatementBegin
 BEGIN;
 
--- O inverso: intensity -> hpPerRound = max(1, intensity/10); níveis >= 1 -> true (0 sai); Lento ->
+-- O inverso: intensity -> hpPerRound = max(1, intensity/10); níveis >= 1 -> true (0 sai; no rascunho
+-- da falha, 0 -> false); Lento ->
 -- {"penalty": 1}. O que a forma antiga não tinha sai: by, holderId, difficulty,
 -- difficultyDisplayMode e o bringAlong dos status da falha.
 CREATE OR REPLACE FUNCTION pg_temp.status_params_down(p JSONB, kind TEXT) RETURNS JSONB AS $f$
@@ -88,10 +102,21 @@ BEGIN
 END;
 $f$ LANGUAGE plpgsql;
 
+-- No rascunho, 0 nível volta a ser false (a chave fica); ausente segue ausente.
+CREATE OR REPLACE FUNCTION pg_temp.draft_params_down(p JSONB, kind TEXT) RETURNS JSONB AS $f$
+BEGIN
+  IF jsonb_typeof(p) = 'object' AND jsonb_typeof(p->'disadvantage') = 'number'
+     AND (p->>'disadvantage')::int = 0 THEN
+    p := jsonb_set(p, '{disadvantage}', 'false'::jsonb);
+  END IF;
+  RETURN pg_temp.status_params_down(p, kind);
+END;
+$f$ LANGUAGE plpgsql;
+
 CREATE OR REPLACE FUNCTION pg_temp.failure_statuses_down(statuses JSONB) RETURNS JSONB AS $f$
   SELECT COALESCE(jsonb_agg(
            CASE WHEN jsonb_typeof(s) = 'object' AND s ? 'params'
-             THEN jsonb_set(s - 'bringAlong', '{params}', pg_temp.status_params_down(s->'params', s->>'kind'))
+             THEN jsonb_set(s - 'bringAlong', '{params}', pg_temp.draft_params_down(s->'params', s->>'kind'))
              WHEN jsonb_typeof(s) = 'object' THEN s - 'bringAlong'
              ELSE s END
            ORDER BY o), '[]'::jsonb)
