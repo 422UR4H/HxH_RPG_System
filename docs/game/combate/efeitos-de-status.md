@@ -65,15 +65,18 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
   barra tira 1 de Vida. **Desce** quando alguém trata.
 - **Dificuldade fixa (CD)** (Preso por algo): **não desce** com as tentativas. Quem tenta sair
   precisa vencê-la num teste só. O que a muda é o mundo: alguém cortando a corda aos poucos, alguém
-  somando força. Por enquanto, **só o mestre a muda**, editando o status. ⏳ Regras automáticas podem
-  vir depois.
+  somando força. Por enquanto, **só o mestre a muda**, editando o status. O mestre a digita ou a
+  rola (rolada, vale até ele editar) e escolhe quem a vê: todos, só depois da tentativa, ou ninguém.
+  ⏳ Regras automáticas podem vir depois.
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
 - **Penalidade** (sentido prejudicado, Debilitado): um número tirado do resultado do teste. **Fica
   igual** até o mestre mudar.
-- **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lesionado machucado, Lento): ⏳ o
+- **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lento; ⏳ Lesionado machucado): o
   mestre escolhe **quantos níveis** de desvantagem o status dá, de 1 até 10 (o limite de um teste).
   O padrão é 1. Cada nível é um dado a mais (ver
-  [Vantagem e desvantagem](../dados.md#vantagem-e-desvantagem)). Hoje a tela dá só um nível.
+  [Vantagem e desvantagem](../dados.md#vantagem-e-desvantagem)). No Debilitado e no sentido
+  prejudicado, o mestre pode deixar zero níveis e usar só a penalidade. O Lesionado ainda dá um
+  nível só.
 
 ## Como os status se ligam
 
@@ -89,9 +92,9 @@ Um status pode se ligar a outro de três jeitos. A diferença é: **o outro pode
   ele aparece separado, e o mestre o tira quando quiser.
   - **Inconsciente** traz o **Caído**. Carregado por um aliado ou posto sentado, sai o Caído e fica o
     Inconsciente. ✅
-  - ⏳ Ao aplicar, a tela mostra o que vem junto ("o Caído vem junto", já marcado), e o mestre
-    desmarca ali mesmo se não quiser [dono]. Vale para tudo o que é "traz junto". Hoje o sistema
-    põe o Caído sempre, e o mestre o tira depois.
+  - Ao aplicar, a tela mostra o que vem junto ("o Caído vem junto", já marcado), e o mestre
+    desmarca ali mesmo se não quiser [dono]. Vale para tudo o que é "traz junto". Depois, o mestre
+    também pode tirar o Caído e deixar o Inconsciente.
 - **Leva a.** Com o tempo, um teste ou uma regra põe o próximo status. Ninguém aplica os dois
   juntos.
 
@@ -162,13 +165,16 @@ sozinho).
 **Preso** — não se desloca e não foge correndo; age e reage normalmente. Vale para agarrão, rede,
 fios, escombros, gelo.
 - **Quem vê:** todos.
-- **Preso por alguém:** sair é uma disputa contra o Agarrar de quem segura; no empate, continua
-  preso. Quem segura pode soltar.
-- **Preso por algo:** ⏳ o status guarda a **dificuldade da coisa**, que não desce com as tentativas
+- **Preso por alguém:** o status guarda **quem segura**. Sair é uma disputa contra o Agarrar de
+  quem segura; no empate, continua preso. Quem segura pode soltar. Se quem segura fica Atordoado (ou
+  Inconsciente), cai, morre ou sai da casa vizinha, o sistema avisa o mestre e sugere **"Soltar"**;
+  quem decide é o mestre.
+- **Preso por algo:** o status guarda a **dificuldade da coisa**, que não desce com as tentativas
   (ver [Os números de um status](#os-números-de-um-status)). Exemplo: o Uvogin nas correntes do
   Kurapika. Ele tenta e não quebra, e as correntes não vão cedendo aos poucos. Mas, se alguém
-  somasse o próprio Nen à força dele, o teste poderia passar. Hoje o status não guarda essa
-  dificuldade: o mestre a dá a cada tentativa.
+  somasse o próprio Nen à força dele, o teste poderia passar. O mestre pode deixar a dificuldade
+  em branco e dá-la depois. ⏳ A tentativa de sair ainda é lida pelo mestre: ele confere o teste
+  contra a dificuldade e tira o Preso.
 - **Sai:** por uma ação que o jogador declara (Forçar, Deslizar, ou outra que ele montar). A
   narração tem de combinar com a perícia escolhida. Um aliado também pode libertar.
 
@@ -187,6 +193,7 @@ ele decide).
 
 **Lento** — o corpo está lento: desvantagem nos testes de **Agilidade** (Rapidez, Aceleração, Freio)
 e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
+- **Número:** os níveis de desvantagem (ver [Os números de um status](#os-números-de-um-status)).
 - **Por quê:** um corpo lento demora para se deslocar e para golpear. Como a velocidade do movimento
   e a do ataque saem desses testes, o personagem lento já age depois.
 - **Destreza fica de fora:** ela é controle fino (Reflexo, Precisão, Furtividade), não velocidade.
@@ -200,8 +207,8 @@ e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
 
 ### Sentidos
 
-**Sentido afetado** (Visão, Audição, Olfato, Tato, Paladar) — **prejudicado:** desvantagem e/ou um
-número nos testes daquele sentido; **anulado:** o teste do sentido falha sozinho.
+**Sentido afetado** (Visão, Audição, Olfato, Tato, Paladar) — **prejudicado:** níveis de
+desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do sentido falha sozinho.
 - **Um por sentido.** Sobe de prejudicado para anulado; não se duplica.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Visão anulada:** pesa também no ataque, na defesa e na esquiva (uma desvantagem em cada).
@@ -223,7 +230,8 @@ número nos testes daquele sentido; **anulado:** o teste do sentido falha sozinh
 **Debilitado** — desvantagem em todo teste da Aptidão marcada, inclusive nas resistências.
 - **Na mesa:** **Corpo debilitado** (Física), **Mente debilitada** (Mental), **Espírito debilitado**
   (Espiritual). Um por Aptidão; os três convivem.
-- **Número:** opcional. O mestre troca a desvantagem por um número, ou soma os dois.
+- **Número:** os níveis de desvantagem (padrão 1) e, se quiser, uma penalidade. O mestre troca a
+  desvantagem pelo número (zero níveis), ou soma os dois.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** pela causa, com as três saídas dos sentidos.
 - **Vem de:** veneno; 💬 os degraus do Congelando.
@@ -426,11 +434,11 @@ Quando um status afeta um teste, o sistema soma isso ao cálculo da rolagem, jun
 mestre. O que cada um faz:
 
 - **Lesionado:** uma desvantagem em todo teste da parte machucada (o repelir é teste de ataque **e** de defesa).
-- **Lento:** desvantagem em todo teste de Agilidade e de Celeridade, inclusive a velocidade de uma fuga.
-- **Sentido prejudicado:** a desvantagem e/ou o número do status nos testes daquele sentido.
+- **Lento:** os níveis de desvantagem em todo teste de Agilidade e de Celeridade, inclusive a velocidade de uma fuga.
+- **Sentido prejudicado:** os níveis de desvantagem e/ou o número do status nos testes daquele sentido.
 - **Sentido anulado:** o teste do sentido falha sozinho. A Visão anulada ainda dá uma desvantagem no ataque, na defesa e na esquiva.
 - **Tato (equilíbrio) afetado:** a desvantagem ou o número pesam em todo teste de ataque, defesa, esquiva e movimento. Com o equilíbrio anulado, é uma desvantagem em cada.
-- **Debilitado:** a desvantagem e/ou o número pesam em todo teste de perícia da Aptidão marcada: acerto, esquiva, defesa, repelir, as velocidades e os testes avulsos. Foco, Força de Vontade, Autoconhecimento, CoA, MOP e AOP são espirituais; as demais perícias são físicas; a Aptidão Mental não tem perícias.
+- **Debilitado:** os níveis de desvantagem e/ou o número pesam em todo teste de perícia da Aptidão marcada: acerto, esquiva, defesa, repelir, as velocidades e os testes avulsos. Foco, Força de Vontade, Autoconhecimento, CoA, MOP e AOP são espirituais; as demais perícias são físicas; a Aptidão Mental não tem perícias.
 - **Atordoado, Inconsciente e Morto:** todo teste de sentido falha sozinho.
 - **Caído:** uma desvantagem na esquiva por reflexo e no repelir, e nos dois testes do escape (provisório).
 - **Guarda aberta:** sem esquiva por reflexo e sem repelir; a defesa padrão só vale rolada; uma desvantagem nos dois testes do escape.
@@ -581,13 +589,11 @@ Falta conversar, nesta ordem:
 >
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >
-> - TODO (Lento): hoje o `slowed` não pesa em nada; a regra nova (2026-12-13) é desvantagem nos testes de Agilidade e Celeridade. Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
+> - TODO (Lento): pesa nos testes de Agilidade e Celeridade desde a fase 3 dos testes (PR 1). Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
 >
-> - TODO (traz junto): o painel de aplicar mostra o que vem junto (o Caído do Inconsciente), já marcado, e o mestre desmarca; o `apply_status_effect` precisa aceitar não trazer (hoje o efeito colateral é sempre aplicado).
+> - TODO (níveis de desvantagem): o Lesionado machucado ainda dá um nível só (a forma, um número para o status ou um por parte, está com o dono); Debilitado, sentido prejudicado e Lento já têm 1 a 10 níveis (`disadvantage`).
 >
-> - TODO (níveis de desvantagem): Debilitado, sentido prejudicado, Lesionado machucado e Lento com 1 a 10 níveis escolhidos pelo mestre (padrão 1); hoje é um nível só.
->
-> - TODO (Preso por algo): o `restrained` guardar a dificuldade fixa da coisa, editável pelo mestre (spec dos testes §10.2); hoje `params: {}`.
+> - TODO (Preso por algo): o `restrained` guarda a dificuldade fixa e quem segura (fase 3, PR 1); falta o teste de sair usá-la sozinho (lacuna L1 do plano da fase 3).
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >

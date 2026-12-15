@@ -201,7 +201,9 @@ rolagem, ainda não existe no sistema), e nunca recebe `dice`, `rolled` nem `dif
 O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
-(Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe.
+(Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. O histórico
+(`GET /history`) ainda não faz esse corte, como no `controllerId` (pendência conhecida, ver
+`match-history.md`).
 
 **O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver
 [§8](#8-status_effects_updated).
@@ -894,7 +896,7 @@ que sugere soltar o preso, na ordem abaixo (pode ter mais de um):
 | `stunned` | quem segura está Atordoado ou Inconsciente |
 | `prone` | quem segura está Caído |
 | `dead` | quem segura está Morto |
-| `movedAway` | a peça de quem segura **não está numa casa vizinha** da peça do preso. Sem tabuleiro, ou sem peça de um dos dois, nunca aparece |
+| `movedAway` | a peça de quem segura **não está numa casa vizinha** da peça do preso (na grade quadrada a diagonal conta como vizinha, 8 casas; na hexagonal, as 6). Sem tabuleiro, ou sem peça de um dos dois, nunca aparece |
 
 Quando muda (quem segura caiu, levantou, se afastou, voltou), o mestre recebe um
 `status_effects_updated` **do preso** com a lista nova (o campo some quando esvazia). A tela trata a
