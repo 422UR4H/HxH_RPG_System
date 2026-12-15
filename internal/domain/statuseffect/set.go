@@ -49,7 +49,7 @@ func wantsAlong(d Draft, k Kind) bool {
 // notSelfHolder recusa o Preso em que o personagem segura a si mesmo.
 func notSelfHolder(p Params, characterID uuid.UUID) error {
 	if p.HolderID != nil && *p.HolderID == characterID {
-		return errtext.Wrap(ErrInvalidParams, "Um personagem não segura a si mesmo.")
+		return ErrSelfHolder
 	}
 	return nil
 }

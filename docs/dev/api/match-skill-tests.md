@@ -596,6 +596,11 @@ o Caído) e os parâmetros da fase 3 ([`match-status-effects.md` §4](match-stat
 Um Preso por coisa com a CD em dados (`difficulty: {"dice": […]}`) rola a CD **quando a falha vale**,
 uma vez por personagem que falhou. **Um status que o personagem já tem é pulado, sem erro** (fica o que já está; o
 resto da falha vale e o lote segue); o `kind` pulado vai em `consequence.skipped` (ex.: `"skipped": ["prone"]`, **e não** em `applied`, que fica ausente se nada novo entrou) — **só o mestre** vê.
+**Quem segura não testa.** Um Preso por personagem (`by: "character"`) na falha não pode ter como
+`holderId` um dos personagens do lote: o `request_skill_test` é recusado (`status_effect_invalid`, `Quem
+segura não pode estar entre os que testam.`), antes de algum dado cair. Se ainda assim chegar à falha um
+Preso em que o personagem seguraria a si mesmo, ele é **pulado** para esse personagem (`skipped`), como o
+status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a regra é só do pedido.)
 
 **Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a
 **Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
@@ -719,6 +724,7 @@ português escrita para a tela**; o front só deve depender do `code`. Os textos
 | `skill_test_invalid` | `Escolha a perícia ou o atributo.` | `decision: "replace"` sem `subject` |
 | `skill_test_invalid` | `Essa decisão não existe.` | `decision` fora de `accept`/`deny`/`replace` |
 | `status_effect_invalid` | frase em português do status | item de `failure.statuses` com `kind` desconhecido ou parâmetros inválidos — [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature) |
+| `status_effect_invalid` | `Quem segura não pode estar entre os que testam.` | `failure.statuses[]` com Preso `by: "character"` cujo `holderId` é um dos `characters` do lote ([§9](#9-o-que-a-falha-causa)) |
 | `unknown_character` | `Esse personagem não está na partida.` | `characterId` que não é ficha da sessão; ou o personagem do teste já saiu da partida (rolar, decidir troca) |
 | `skill_test_not_found` | `Esse teste não existe mais.` | teste ou lote que não está na partida: id desconhecido **ou lote já concluído** (sai da memória na conclusão) |
 | `skill_test_state` | `Esse teste já foi rolado.` | `roll_skill_test` de um teste que não está `awaiting` (clique duplo, reenvio; também um NPC, que já nasceu `rolled`) |
