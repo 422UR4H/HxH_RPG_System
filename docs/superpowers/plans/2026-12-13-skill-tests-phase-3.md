@@ -34,7 +34,7 @@ nada da seção "Em construção"). Por quê: `docs/superpowers/specs/2026-12-06
 | 3. Banco: migração dos parâmetros gravados + gateway | feito (94a8bc70) |
 | 4. Fio, sessão e caso de uso: CD rolada, quem segura, corte do jogador, `bringAlong` | feito (52dfa971) |
 | 5. Sala: `releaseSuggested` (o aviso "Soltar") | feito (9052892b) |
-| 6. Docs vivos, verificação, PR 1 | docs feitos; verificação e PR em curso |
+| 6. Docs vivos, verificação, PR 1 | feito (PR aberto) |
 | 7+. PR 2 (esboço) | espera L1–L11 |
 
 ## Global Constraints
