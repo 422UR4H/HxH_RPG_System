@@ -110,7 +110,7 @@ mesmo jeito de sempre — completo para o mestre, recortado por linha de visão 
 Quem move ou remove uma peça pelo socket, e o que o servidor valida, mudou de "o cliente
 decide" para o servidor ser a autoridade — inclusive recusando os dois verbos por completo
 fora do lobby. Contrato completo (tabela mestre/jogador × lobby/partida, payloads, mensagens
-de erro) em [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-cliente--servidor).
+de erro) em [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server).
 
 #### `map_state_sync` (obsoleto desde B14)
 
@@ -151,7 +151,7 @@ falso negativo (parede vista cujo centro de célula nunca entrou no polígono er
 esquecida) e falso positivo (trecho ocluído numa célula iluminada era lembrado). Em modo
 `live` não há memória — a parede some ao sair da visão.
 
-**O teste que revela é o teste que grava** (2026-08-05): `FilterMapState` e `SeenWalls` usam a
+**O teste que revela é o teste que grava** (desenho aprovado em 2026-08-05; por que foi decidido: `docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md`): `FilterMapState` e `SeenWalls` usam a
 mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há
 caminho em que uma parede apareça para o jogador sem entrar na memória.
 `TestSeenWallsAgreesWithFilterMapState` quebra se alguém mexer num lado e esquecer o outro. A

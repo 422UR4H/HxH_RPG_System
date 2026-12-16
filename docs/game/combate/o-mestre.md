@@ -171,11 +171,13 @@ Afogando, Estrangulado · Lesionado — livre ("braço quebrado").
 
 ## Encerrar o turno
 
-**O turno só fecha quando o mestre encerra**, com ou sem reações. Não há confirmação de ação:
-abrir já vale como aval, e passar a vez é o que confirma as edições.
+**O turno só fecha por ordem do mestre**: quando ele encerra o turno ou quando abre a próxima
+ação, com ou sem reações. Não há confirmação de ação: abrir já vale como aval, e passar a vez é o
+que confirma as edições.
 
-Se ainda há reações enviadas que ele **não abriu**, o sistema pede confirmação. Elas entram no
-cálculo do mesmo jeito; o que perdem é o momento de o dono narrar.
+Se ele **encerra** o turno com reações enviadas que ainda não abriu, o sistema pede confirmação.
+Elas entram no cálculo do mesmo jeito; o que perdem é o momento de o dono narrar. Abrir a próxima
+ação fecha o turno sem perguntar.
 
 **Editar uma ação já aberta muda o resultado, nunca as barras.** O que a ação já cobrou, a
 velocidade que ela registrou e a ordem em que as ações já aconteceram ficam como estão: as
@@ -185,6 +187,30 @@ barras já foram mostradas à mesa, e o sistema não volta atrás no que já foi
 
 **A ação editada é a ação.** Quando o mestre muda alguma coisa, o que a mesa vê é o resultado
 já com a mudança — não a versão do jogador com uma correção pendurada.
+
+## Em construção
+
+### O mestre age pelo personagem de um jogador
+
+Decidido pelo dono (2026-11-30), ainda não existe. Serve para quando um jogador precisa sair no
+meio da sessão:
+
+- O mestre **habilita, por personagem e por partida**, agir por um personagem de jogador. Nasce
+  desligado e vale só naquela partida.
+- Habilitado, o mestre age por ele como age por um NPC. Desabilitado, só olha, como hoje.
+- **O jogador vê** a ação que o mestre declarou pelo personagem dele.
+- **Só o mestre cancela** a ação que ele mesmo declarou.
+- Fica registrado que foi o mestre quem agiu por aquele personagem, e isso aparece no histórico.
+
+Falta decidir com o dono (entre parênteses, a recomendação de quem levantou a pergunta):
+
+1. Com o personagem habilitado, o jogador ainda pode agir por ele ao mesmo tempo? (sim: os dois
+   declaram, e cada um cancela só o que declarou)
+2. O mestre também reage pelo personagem habilitado? (sim)
+3. Como o registro aparece? ("Mestre, por Gon" na fila, nas ações declaradas e no histórico, para
+   quem já vê aquela ação)
+4. O jogador é avisado quando o mestre liga ou desliga a permissão? (um aviso curto na mesa)
+5. O que acontece com as ações já na fila quando o mestre desliga? (ficam)
 
 ---
 

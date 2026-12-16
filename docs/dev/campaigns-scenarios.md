@@ -101,7 +101,7 @@ controllers recebam apenas erros do domínio.
 ---
 
 > TODO (excluir campanha): `character_sheets.campaign_uuid` não tem FK para `campaigns`; a
-> cascata cobre só `matches` e `submissions`. Excluída a campanha, a ficha aceita nela continua
+> cascata cobre só `matches`, `submissions` e `maps`. Excluída a campanha, a ficha aceita nela continua
 > apontando para uma campanha que não existe mais. Recomendação: soltar a ficha
 > (`campaign_uuid = NULL`) na mesma transação. É código, fica para um PR próprio.
 

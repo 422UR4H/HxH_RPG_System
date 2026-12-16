@@ -2667,8 +2667,8 @@ continuam, porque isso o dono já sabia que declarou.
 | `passiveValue` | O valor base do conjunto de dados — o que um teste passivo lê em vez de rolar (**11** no 2D10, **10** no D20). O editor do mestre o nomeia ao avisar que um viés faz o teste passivo rolar contra ele. Ausente sem sessão. (2026-10-12.) |
 | `bars` | O `bars_updated` **inteiro**, reaproveitado — não é uma segunda forma para manter em sincronia com a primeira. **Projetado para este destinatário**: o mestre recebe a visão dele, o jogador a de jogador (ver [`bars_updated`](#bars_updated)) — **e `bars.characters` é por jogador**: só os personagens que ele é dono ou enxerga. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
-| `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão-match_full_state). |
-| `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão-match_full_state). |
+| `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
+| `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `skillTestPrivateByDefault` | **Só o mestre** (ausente para o jogador). A tabela dos assuntos de teste que nascem com "Público" desligado: `{ skills, attributes, tactFaces }`. Ver [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público). |
 | `bars.seq` | ⚠️ **É o contador CORRENTE, não um novo.** O cliente guarda o maior `seq` já aplicado e descarta qualquer coisa menor; estampar um número novo aqui zeraria essa guarda numa reconexão — o primeiro `bars_updated` atrasado a chegar depois seria aplicado por cima de um estado mais novo. É por isso que a proteção do cliente contra snapshot atrasado atravessa a reconexão: o contador nunca reinicia — **nem quando a sala é recriada** (o servidor reiniciou, ou a sala esvaziou e se fechou): uma sala nova começa o contador no relógio, em microssegundos, acima de qualquer `seq` da sala que ela substitui. O número é grande (ordem de 10¹⁵) e cabe exato num `number` do JavaScript. |
 | `openTurn` | Ausente (`omitempty`) **para todo destinatário** — jogador ou mestre — quando a mesa está em "fechado e nada aberto", estado em que ela pode legitimamente estar. Quando presente, vai para **todo mundo** que conecta: quem é o ator da vez não é segredo. |
@@ -2719,7 +2719,7 @@ motor de combate acrescenta:
 > `forbidden` para mestre **e** jogador, sem excecão: o mestre passa a mover/pôr/tirar peça
 > por `enqueue_master_action` (`move`/`remove`), e o jogador só move agindo. Ver o contrato
 > completo (quem pode enviar o quê, na lobby, e a validação de posse) em
-> [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-cliente--servidor). O
+> [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). O
 > restante desta seção — a tabela de fog, o `senderId`, o `map_full_state` extra do dono — é
 > sobre o `piece_moved` **servidor → cliente** que os dois momentos abaixo emitem, o que
 > continua acontecendo em pleno combate.
@@ -3059,7 +3059,7 @@ vale para o REST.
 | `unknown_type` | `"Não reconheço essa operação."` | `type` fora do catálogo. |
 | `invalid_payload` | O `payload` não casa com a struct daquele `type`. A mensagem nomeia qual. | Todas. |
 | `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
-| `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-cliente--servidor). | `piece_moved`, `piece_removed`. |
+| `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). | `piece_moved`, `piece_removed`. |
 | `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
 | `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
 | `status_effect_invalid` · `status_effect_exists` · `status_effect_not_found` · `unknown_character` · `restore_refused` | Comandos de efeitos de status (`restore_refused`: uma ação ou reação que o desfazer não pôde devolver, só ao mestre) — gatilhos em [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature). | `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
@@ -3254,31 +3254,11 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 
 ### O mestre age por personagem de jogador
 
-Decidido pelo dono (2026-11-30); ainda não implementado (hoje vale o §2: ficha de jogador
-continua negada ao mestre):
+A regra (dono, 2026-11-30) e as cinco perguntas em aberto estão na página viva:
+[O mestre › Em construção](../../game/combate/o-mestre.md#em-construção). Ainda não implementado:
+hoje vale o §2 (ficha de jogador continua negada ao mestre).
 
-- **Habilitar por personagem, por partida.** Na aba "Partida" do mestre, em "Configurações da
-  mesa", ele liga "agir por" para cada personagem de jogador. Nasce desligado e vale só naquela
-  partida. Não existe contagem ("na 2ª vez vira padrão" foi descartado).
-- Habilitado, o personagem se comporta para o mestre como um NPC (entra nas pílulas "Agir por",
-  tocar na peça liga a etiqueta "agindo"). Desabilitado, o mestre só olha.
-- **O jogador vê** a ação que o mestre declarou pelo personagem dele (exceção explícita ao
-  segredo das ações pendentes).
-- **Só o mestre cancela** a ação que ele mesmo enviou.
-- **O registro de que foi o mestre quem agiu** por aquele personagem é gravado e legível no
-  histórico.
-- Não trocar o dono em `charToPlayer`: névoa, visões e posse do jogador saem dali. É uma
-  permissão a mais, com o autor da ação gravado à parte.
-
-Em aberto com o dono (com a recomendação de quem escreveu o despacho):
-
-1. Com o personagem habilitado, o jogador ainda pode agir por ele ao mesmo tempo? (sim: os dois
-   enviam, cada um cancela só o que enviou)
-2. O mestre também reage pelo personagem habilitado? (sim, pela mesma permissão)
-3. Como o registro aparece? ("Mestre, por Gon" na fila, nas ações declaradas e no histórico,
-   para quem já vê aquela ação)
-4. O jogador é avisado quando o mestre liga ou desliga a permissão? (um aviso curto na pilha de
-   avisos da mesa)
-5. O que acontece com as ações já na fila quando o mestre desliga? (ficam)
-
-Por que foi decidido: `System_X_System_React/docs/superpowers/specs/2026-11-30-master-acts-for-player-prompt.md`.
+Restrição técnica para quando for feito: **não trocar o dono em `charToPlayer`** (névoa, visões e
+posse do jogador saem dali). É uma permissão a mais, por personagem e por partida, com o autor da
+ação gravado à parte. Por que foi decidido:
+`System_X_System_React/docs/superpowers/specs/2026-11-30-master-acts-for-player-prompt.md`.

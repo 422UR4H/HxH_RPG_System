@@ -31,7 +31,7 @@ feita](reacoes.md#do-que-cada-ação-é-feita).
 
 ## Velocidade da Ação
 
-A velocidade determina a **ordem de resolução** das ações na rodada. Composta por:
+A velocidade determina a **ordem de resolução** das ações no round. Composta por:
 - **Barra** — valor base de velocidade
 - **Rolagem de Verificação** — resultado da rolagem de velocidade
 
@@ -50,12 +50,13 @@ O sistema usa uma fila de prioridade ordenada por velocidade para resolver as a�
 **Quem cancela o quê** (dono, 2026-10-10). Cada um cancela só o que declarou: o jogador, as ações
 dos personagens dele; o mestre, as dos NPCs. O mestre não cancela a ação de um jogador. Só se
 cancela a ação que ainda espera na fila: a que já começou é o turno, e a que uma reação já gastou
-saiu da fila. Nada volta à barra, porque a ação na fila ainda não pagou nada. Cancelar tem um
-custo, o mesmo de trocar de ação (ver [Reações](reacoes.md#se-você-já-tinha-declarado-uma-ação)).
+saiu da fila. Nada volta à barra, porque a ação na fila ainda não pagou nada. No round disputado, cancelar
+tem um custo, o mesmo de trocar de ação (ver [Reações](reacoes.md#se-você-já-tinha-declarado-uma-ação));
+no round livre, não.
 A ação cancelada fica no histórico da partida, e só o mestre e quem a declarou a veem (dono,
 2026-11-20).
 
-### Fluxo de uma Rodada
+### Fluxo de um Round
 
 1. Os jogadores declaram suas ações — **a qualquer momento**, inclusive durante o turno dos
    outros. Só o **round 0** tem um momento reservado para isso.
@@ -82,7 +83,7 @@ sequência:
 - **O segundo sempre acontece depois do primeiro**, mesmo que tenha rolado mais rápido. Ele espera
   o primeiro acontecer e só então entra na vez, já com o custo do primeiro contado na barra; não
   há penalidade além disso.
-  Se o primeiro fica para a próxima rodada, o segundo fica junto. O mestre também não pode
+  Se o primeiro fica para o próximo round, o segundo fica junto. O mestre também não pode
   antecipar o segundo antes do primeiro.
 - **Cancelar o primeiro cancela os que vêm depois dele.** Cancelar um do meio leva só os que vêm
   depois; os anteriores continuam.
@@ -169,6 +170,9 @@ vez, cada um diz como reagiu, e o que sobra do golpe passa para o próximo (dono
 | repeliu | nada — o golpe para ali (quem vem depois ainda reage, mas não é mais atingido) |
 | defendeu | o golpe, menos a defesa da arma com que ele defendeu |
 | foi atingido | o golpe, menos a armadura dele |
+
+⏳ Hoje nada disso diminui o golpe: a armadura ainda não existe, e toda arma tem defesa 0. Quem
+defende ou é atingido passa o golpe inteiro adiante.
 
 **A ordem em que o mestre abre as reações muda o resultado.** As reações chegam a ele na ordem
 da velocidade, mas ele abre na ordem que quiser — e isso é decisão de jogo, não de ritmo.

@@ -80,7 +80,7 @@ Presente em `match_full_state.clock` e em `clock_changed.clock`:
 | `limitReason` | string | Por que o limite está ali: `start` · `turn` · `scene` · `roundMode` · `round`. Vazio (`""`) enquanto a hora não está definida. |
 
 **Quando o limite sobe** (e com qual motivo): início da partida/hora definida (`start`); turno
-que **abre** (`turn`, só em memória até o turno fechar — ver [§6](#6-o-que-persiste-e-em-qual-transação));
+que **abre** (`turn`, só em memória até o turno fechar — ver [§7](#o-que-persiste-em-qual-transação));
 round contado que fecha (`round`); troca de regime (`roundMode`); troca de cena e fim da partida
 (`scene`). O limite = o `storyAt` daquele momento. Tempo real correndo **não** sobe o limite.
 
@@ -256,7 +256,7 @@ Em seguida `bars_updated`, como antes.
 `Feche o turno aberto antes de encerrar o round.` · `clock_below_limit` ·
 `clock_long_skip_unconfirmed`.
 
-**Sucesso:** o servidor grava tudo numa transação ([§6](#6-o-que-persiste-e-em-qual-transação)),
+**Sucesso:** o servidor grava tudo numa transação ([§7](#o-que-persiste-em-qual-transação)),
 **e só então** aplica o fim na sessão, manda [`match_ended`](#match_ended) à mesa inteira, fecha
 **toda** conexão com o código **4002** (`"match ended"`) e para a sala. Se a gravação falha:
 `game_error` `"could not end the match"`, a sessão fica intacta e a sala segue — o mestre pode tentar

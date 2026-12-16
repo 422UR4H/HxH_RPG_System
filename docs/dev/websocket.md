@@ -97,7 +97,7 @@ Payloads auxiliares:
 4. **Upgrade** — HTTP → WebSocket via gorilla upgrader.
 
 Falhas antes do upgrade respondem em HTTP, nunca pelo socket: token inválido → 401;
-`match_uuid` ausente ou malformado → 400; partida inexistente → 404; nem mestre nem inscrito
+`match_uuid` ausente ou malformado → 400; partida inexistente → 404 (qualquer erro de `GetMatchMaster` vira 404, inclusive falha de banco); nem mestre nem inscrito
 aceito → 403; falha ao ler o fim da partida → 500. Depois do upgrade, recusas viram mensagem +
 quadro de fechamento (`lobby_not_open`/4001, `match_ended`/4002).
 

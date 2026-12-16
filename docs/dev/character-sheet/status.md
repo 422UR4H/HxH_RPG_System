@@ -348,7 +348,7 @@ Nen (criados via `BuildHalfSheet`) terão apenas HP e SP no mapa do Manager.
 
 Quando uma regra muda, o `max` recalculado pode ficar abaixo do `curr` gravado — e
 `SetCurrent` recusaria (`ErrInvalidValue`), quebrando a leitura da ficha. Na hidratação
-(`Wrap` em `internal/gateway/pg/sheet/read_character_sheet.go`, depois de restaurar tudo,
+(`wrap` em `internal/gateway/pg/sheet/read_character_sheet.go`, depois de restaurar tudo,
 inclusive proficiências), `normalizeStatus` corrige por barra:
 
 - `curr <= newMax`: nada muda.

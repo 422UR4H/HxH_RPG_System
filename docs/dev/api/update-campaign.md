@@ -44,7 +44,7 @@ clear a text field must send `""` explicitly (omitting it changes nothing).
 | `isPublic` | ✅ | ✅ |
 | `callLink` | ✅ | ✅ |
 
-**`storyCurrentAt` non-regression (both modes):** if the campaign already has a `storyCurrentAt` value, the new value must be ≥ the current one. If the current value is null, any value ≥ `storyStartAt` is accepted. The value is never earlier than `storyStartAt`. (The code checks both rules regardless of mode — `internal/application/campaign/update_campaign.go`; the 2026-05-28 spec had "free" in free mode, the code won.) Ending a match also advances it, never backwards (`docs/game/tempo.md`).
+**`storyCurrentAt` non-regression (both modes):** if the campaign already has a `storyCurrentAt` value, the new value must be ≥ the current one. If the current value is null, any value ≥ `storyStartAt` is accepted. The new `storyCurrentAt` is checked against the **stored** `storyStartAt` (`update_campaign.go`); changing only `storyStartAt` is not checked against the stored `storyCurrentAt`, so that pair can still end up inverted (a code gap, not a rule). (The code checks both rules regardless of mode — `internal/application/campaign/update_campaign.go`; the 2026-05-28 spec had "free" in free mode, the code won.) Ending a match also advances it, never backwards (`docs/game/tempo.md`).
 
 ## Success Response `200 OK`
 

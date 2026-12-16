@@ -99,10 +99,10 @@ Ao desenhar a parede, o mestre escolhe o material, que dá a vida e a resistênc
 
 | Material | HP | Resistência |
 |---|---|---|
-| Pedra (`stone`) | 100 | 5 |
-| Madeira (`wood`) | 40 | 2 |
-| Ferro (`iron`) | 500 | 15 |
-| Mágico (`magical`) | 80 | 0 |
+| Pedra | 100 | 5 |
+| Madeira | 40 | 2 |
+| Ferro | 500 | 15 |
+| Mágico | 80 | 0 |
 
 Fórmula: `dano efetivo = max(0, dano bruto − resistência)`
 

@@ -23,8 +23,8 @@ item do chão — **sem o mestre ter que aprovar cada gesto**. Ninguém está di
 primeiro, porque não há luta acontecendo.
 
 Mas não é liberdade sem limite: **a partir da terceira ação do seu personagem, a ação vai
-para a fila** e o mestre libera, ou não. ⏳ O sistema ainda não faz: hoje é o mestre quem segura
-as ações a mais.
+para a fila** e o mestre libera, ou não. ⏳ O sistema ainda não faz: hoje, também no round livre,
+toda ação espera o mestre abrir.
 
 Isso não existe só para conter quem quer mexer a peça sem parar. Se vários jogadores querem
 agir ao mesmo tempo, é aí que o mestre percebe — e pode **virar para o round disputado** para

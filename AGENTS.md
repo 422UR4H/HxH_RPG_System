@@ -115,8 +115,8 @@ front (`npm run sync:sheet-fixtures`) and fix its engine if its parity test fail
 
 ## Known Issues
 
-**Motor de batalha — Fases 1 a 5 implementadas** (mais reações e regência do combate no front,
-Fases 7 e 8). Ver `docs/dev/match/combat-engine.md`; o que ainda está oco, em
+**Motor de batalha — Fases 1 a 5 do motor implementadas**; as fases 6 a 8 do combate no front
+(fechamento, reações, regência) trouxeram os pacotes de back descritos abaixo. Ver `docs/dev/match/combat-engine.md`; o que ainda está oco, em
 `docs/dev/match/flows/05-lacunas.md` (por que foi decidido:
 `docs/superpowers/specs/2026-08-16-combat-engine-design.md`).
 Uma coisa parece lacuna e é **deliberada**:

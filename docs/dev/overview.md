@@ -41,7 +41,9 @@ case, a use case never imports a handler (match domain architecture, 2026-05-11;
 
 1. `domain/` (entities and domain services) imports nothing from `application/`, `app/` or `gateway/`
 2. `application/` (use cases) imports `domain/` and declares its repository interfaces
-   (`i_repository.go`); it knows no HTTP, WebSocket or JSON, so it is testable with mocks alone
+   (`i_repository.go`); it knows no HTTP, WebSocket or JSON, so it is testable with mocks alone.
+   Known exception today: many use cases import `gateway/pg/*` just to compare "not found" errors
+   (e.g. `internal/application/map/get_map.go`); don't add new imports of that kind
 3. `gateway/` implements those interfaces; `gateway/pg/model` is imported by `gateway/` alone
    (see `AGENTS.md`, "Code Conventions")
 4. `app/` (delivery: `api/` REST, `game/` WebSocket) calls use cases; it holds no game rules

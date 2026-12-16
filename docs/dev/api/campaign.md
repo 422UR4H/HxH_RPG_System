@@ -57,8 +57,11 @@ partida futura vêm no fim, sem `nextGameScheduledAt`.
 }
 ```
 
-Mesmo resumo de `GET /campaigns`, mais `nextGameScheduledAt` (RFC 3339; omitido quando não há
-partida futura). Lista vazia = `[]`.
+Mesmo resumo de `GET /campaigns`, mais `nextGameScheduledAt` (omitido quando não há partida
+futura). `briefFinalDescription` e `storyEndAt` só aparecem quando preenchidos. Formatos das datas
+(`list_public_upcoming_campaigns.go`): `storyStartAt`, `storyCurrentAt` e `storyEndAt` em
+`YYYY-MM-DD`; `createdAt`/`updatedAt` no formato HTTP (RFC 1123, `http.TimeFormat`);
+`nextGameScheduledAt` em RFC 3339. Lista vazia = `[]`.
 
 | Status | Situação |
 |---|---|
