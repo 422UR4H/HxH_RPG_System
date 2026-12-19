@@ -40,6 +40,15 @@ type OpenNextActionResult struct {
 	LedgerChanged []uuid.UUID
 }
 
+// ChangedLedgers é o LedgerChanged de um resultado que pode ser nil (o comando que falhou sem
+// fechar nada): a sala o lê sem checar o ponteiro.
+func (r *OpenNextActionResult) ChangedLedgers() []uuid.UUID {
+	if r == nil {
+		return nil
+	}
+	return r.LedgerChanged
+}
+
 type IOpenNextAction interface {
 	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID) (*OpenNextActionResult, error)
 }

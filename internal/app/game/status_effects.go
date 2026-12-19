@@ -548,7 +548,9 @@ func (r *Room) requeuedLocked(
 // no acumulador da sessão (TakeLedgerChanged) — que é sempre esvaziado aqui, mesmo depois de um
 // comando que falhou: o retrato before é de antes do comando, então o que mudou nele ainda
 // aparece na comparação, e um conjunto deixado para o próximo comando chegaria com o retrato
-// já mudado e não mandaria nada. before é o queuedSnapshotLocked tirado antes do comando, na
+// já mudado e não mandaria nada. Atenção: os comandos de hoje chamam este helper antes de olhar o
+// erro, mas anunciam depois dele e voltam cedo num erro — um comando futuro que anote o ledger e
+// depois falhe perderia a re-descrição ao mestre (o conjunto já foi esvaziado aqui). before é o queuedSnapshotLocked tirado antes do comando, na
 // mesma seção crítica. O chamador segura r.mu (escrita) e session não é nil.
 func (r *Room) requeuedByLedgerLocked(
 	session *matchsession.MatchSession, before map[uuid.UUID][]byte, transitioned []uuid.UUID,

@@ -34,6 +34,15 @@ type PullActionResult struct {
 	LedgerChanged []uuid.UUID
 }
 
+// ChangedLedgers é o LedgerChanged de um resultado que pode ser nil (o comando que falhou sem
+// fechar nada): a sala o lê sem checar o ponteiro.
+func (r *PullActionResult) ChangedLedgers() []uuid.UUID {
+	if r == nil {
+		return nil
+	}
+	return r.LedgerChanged
+}
+
 type IPullAction interface {
 	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, actionID uuid.UUID) (*PullActionResult, error)
 }

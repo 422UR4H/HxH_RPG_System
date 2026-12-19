@@ -494,7 +494,8 @@ func TestPersistTurnCloseWritesTheSettledResolution(t *testing.T) {
 			Ladder: service.LadderOutcome{Rung: service.RungNearMiss, Margin: -4, Difference: 4},
 			Payouts: []match.Modifier{{
 				Amount: -4, Applies: match.DimActionSpeed, Source: match.SourceSystem,
-				Against: payoutScope, ExpiresAt: match.LifetimeEndOfRound,
+				// A vida real dos pagamentos do duelo (dono e PO, 2026-12-19): até o próximo ato do dono.
+				Against: payoutScope, ExpiresAt: match.LifetimeNextOwnAct,
 				Reason: "parry penalty",
 			}},
 		}},
@@ -539,6 +540,10 @@ func TestPersistTurnCloseWritesTheSettledResolution(t *testing.T) {
 	// survive, or a ScopeOnly modifier would read back applying to nobody or to everybody.
 	if cr.Payouts[0].Against.Kind() != payoutScope.Kind() || cr.Payouts[0].Against.ID() != fx.attackerSheet {
 		t.Fatalf("the payout's non-anyone scope did not survive: %+v", cr.Payouts[0].Against)
+	}
+	if cr.Payouts[0].ExpiresAt != match.LifetimeNextOwnAct {
+		t.Fatalf("the payout's lifetime did not survive: got %q, want %q",
+			cr.Payouts[0].ExpiresAt, match.LifetimeNextOwnAct)
 	}
 	// RollOutcome carries a []int (Dice), so it is not comparable with == — reflect.DeepEqual
 	// is the straightforward way to assert every field round-tripped, dice slice included.

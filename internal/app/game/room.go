@@ -1039,12 +1039,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
-			var ledger []uuid.UUID
-			if result != nil {
-				ledger = result.LedgerChanged
-			}
 			// Também o fim do round que este comando fez (CloseRound só anota no acumulador).
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, ledger)
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, result.ClosedRound, result.Deaths, result.DeathDrops)
@@ -1281,11 +1277,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
-			var ledger []uuid.UUID
-			if result != nil {
-				ledger = result.LedgerChanged
-			}
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, ledger)
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
@@ -1724,11 +1716,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				context.Background(), session, r.masterUUID, client.userUUID, payload.Confirm)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
-			var ledger []uuid.UUID
-			if result != nil {
-				ledger = result.LedgerChanged
-			}
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, ledger)
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if err == nil && result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)

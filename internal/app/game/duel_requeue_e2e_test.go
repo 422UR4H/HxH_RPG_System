@@ -224,3 +224,104 @@ func awaitQueuedFor(t *testing.T, c *collector, actionID uuid.UUID, n int, d tim
 	}
 	return false
 }
+
+// O mestre puxa uma das ações da vítima (pull_action): ela abre e gasta o bônus, e a OUTRA ação
+// dela na fila volta à velocidade sem ele, re-descrita ao mestre.
+func TestDuelRequeue_PullSpendsTheBonusAndRedescribesTheOther(t *testing.T) {
+	f := newCombatFixture(t)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc := collectFrom(master)
+
+	ids := f.repelWithGreatSuccess(t, master, player, mc, 2)
+	plain := queuedSpeed(t, mc, ids[1])
+	closeTurnAndAwait(t, master, mc)
+	for _, id := range ids {
+		if !awaitQueuedFor(t, mc, id, 2, 2*time.Second) {
+			t.Fatalf("the master never got the bonus on %v", id)
+		}
+	}
+
+	opened := mc.count(game.MsgTypeTurnOpened)
+	sendWS(t, master, string(game.MsgTypePullAction), game.PullActionPayload{ActionID: ids[0]})
+	if !awaitCount(mc, game.MsgTypeTurnOpened, opened+1, 2*time.Second) {
+		t.Fatalf("the pulled action never opened; errors: %v", errorCodes(t, mc))
+	}
+	if !awaitQueuedFor(t, mc, ids[1], 3, 2*time.Second) {
+		t.Fatal("the master never got the other queued action without the spent bonus")
+	}
+	if got := queuedSpeed(t, mc, ids[1]); got != plain {
+		t.Fatalf("the other action's speed after the pull = %d, want %d (no bonus left)", got, plain)
+	}
+}
+
+// A vítima, com o bônus e duas ações na fila, responde a um ataque novo do atacante com um
+// repelir (reação que usa velocidade de ação): o envio gasta o bônus — attach_reaction só anota
+// no acumulador da sessão — e a ação dela que sobrou na fila volta à velocidade sem ele. O
+// repelir consome uma das ações da fila; a que sobra é a que o mestre recebe re-descrita.
+func TestDuelRequeue_AttachedReactionSpendsTheBonus(t *testing.T) {
+	f := newCombatFixture(t)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	ids := f.repelWithGreatSuccess(t, master, player, mc, 2)
+	plain := map[uuid.UUID]int{ids[0]: queuedSpeed(t, mc, ids[0]), ids[1]: queuedSpeed(t, mc, ids[1])}
+	closeTurnAndAwait(t, master, mc)
+	for _, id := range ids {
+		if !awaitQueuedFor(t, mc, id, 2, 2*time.Second) {
+			t.Fatalf("the master never got the bonus on %v", id)
+		}
+	}
+
+	// Um ataque novo do atacante, puxado para abrir antes das ações (mais rápidas) da vítima.
+	f.setRollSource(faceSource(1))
+	queued := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttack(t, player)
+	if !awaitCount(mc, game.MsgTypeActionQueued, queued+1, 2*time.Second) {
+		t.Fatalf("the second attack never reached the queue; errors: %v", errorCodes(t, mc))
+	}
+	attackID := lastActionQueuedID(t, mc)
+	opened := mc.count(game.MsgTypeTurnOpened)
+	sendWS(t, master, string(game.MsgTypePullAction), game.PullActionPayload{ActionID: attackID})
+	if !awaitCount(mc, game.MsgTypeTurnOpened, opened+1, 2*time.Second) {
+		t.Fatalf("the second attack never opened; errors: %v", errorCodes(t, mc))
+	}
+	for _, id := range ids {
+		if got := queuedSpeed(t, mc, id); got <= plain[id] {
+			t.Fatalf("%v speed before the reaction = %d, want the bonus over %d", id, got, plain[id])
+		}
+	}
+	counts := map[uuid.UUID]int{ids[0]: queuedCountFor(t, mc, ids[0]), ids[1]: queuedCountFor(t, mc, ids[1])}
+
+	attached := mc.count(game.MsgTypeReactionAttached)
+	sword := "Sword"
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: attackID, ReactionKind: "repel",
+		Repel: &game.RepelPayload{Weapon: &sword},
+	})
+	if !awaitCount(mc, game.MsgTypeReactionAttached, attached+1, 2*time.Second) {
+		t.Fatalf("the repel never attached; errors: %v", errorCodes(t, mc))
+	}
+	consumed := lastReactionAttached(t, pc).ConsumedActionIDs
+	if len(consumed) != 1 {
+		t.Fatalf("consumedActionIds = %v, want one of the victim's queued actions", consumed)
+	}
+	var left uuid.UUID
+	switch consumed[0] {
+	case ids[0]:
+		left = ids[1]
+	case ids[1]:
+		left = ids[0]
+	default:
+		t.Fatalf("the repel consumed %v, want one of %v", consumed[0], ids)
+	}
+	if !awaitQueuedFor(t, mc, left, counts[left]+1, 2*time.Second) {
+		t.Fatal("the master never got the remaining queued action without the spent bonus")
+	}
+	if got := queuedSpeed(t, mc, left); got != plain[left] {
+		t.Fatalf("the remaining action's speed after the reaction = %d, want %d (no bonus left)", got, plain[left])
+	}
+}
