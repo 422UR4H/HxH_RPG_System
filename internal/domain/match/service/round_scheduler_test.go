@@ -642,3 +642,55 @@ func TestRoundScheduler_ProvisionalPricesIsRaceOnly(t *testing.T) {
 		t.Errorf("ProvisionalPrices in a Free round = %v, want nil", got)
 	}
 }
+
+// TestRoundScheduler_Admits é o portão de UMA ação, o mesmo que SelectNext aplica (a sessão o lê
+// no fechamento de um round disputado para saber se o dono do bônus do repelir ainda podia agir).
+func TestRoundScheduler_Admits(t *testing.T) {
+	sch := service.RoundScheduler{}
+	p1, p2 := uuid.New(), uuid.New()
+	// O preço das duas barras congela em 10 com duas ações de p2.
+	priced := func() (service.ScheduleInput, *fakeBars, *action.PriorityQueue) {
+		bars := newFakeBars()
+		r := round.NewRound(enum.Race)
+		q := action.NewActionPriorityQueue(nil)
+		q.Insert(attackAt(p2, 10))
+		q.Insert(moveAt(p2, 10))
+		in := service.ScheduleInput{Queue: &q, Round: r, Bars: bars}
+		sch.FreezeAt(in.Round, sch.ProvisionalPrices(in))
+		return in, bars, &q
+	}
+	cases := []struct {
+		name  string
+		build func(bars *fakeBars) *action.Action
+		want  bool
+	}{
+		{"a first action that reaches the price", func(*fakeBars) *action.Action { return attackAt(p1, 12) }, true},
+		{"a first action below the price", func(*fakeBars) *action.Action { return attackAt(p1, 4) }, false},
+		{"carry rescues a slow first action", func(b *fakeBars) *action.Action {
+			b.setCarry(p1, action.BarAction, 8)
+			return attackAt(p1, 4)
+		}, true},
+		{"a second action whose leftover is below the price", func(b *fakeBars) *action.Action {
+			b.act(attackAt(p1, 15)) // sobra 15 − 10 = 5
+			return attackAt(p1, 30)
+		}, false},
+		{"an investida must clear both bars", func(*fakeBars) *action.Action { return chargeAt(p1, 4, 12) }, false},
+		{"an investida that clears both", func(*fakeBars) *action.Action { return chargeAt(p1, 12, 12) }, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in, bars, _ := priced()
+			if got := sch.Admits(in, tc.build(bars)); got != tc.want {
+				t.Errorf("Admits = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("a Free round admits everything", func(t *testing.T) {
+		q := action.NewActionPriorityQueue(nil)
+		in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Free), Bars: newFakeBars()}
+		if !sch.Admits(in, attackAt(p1, 1)) {
+			t.Error("no economy in Free: nothing gates")
+		}
+	})
+}

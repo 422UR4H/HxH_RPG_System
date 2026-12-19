@@ -3,8 +3,10 @@ package matchsession
 import (
 	"slices"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/google/uuid"
 )
 
@@ -104,4 +106,84 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 	out := s.ledgerChanged
 	s.ledgerChanged = nil
 	return out
+}
+
+// closeRaceRoundForDuels é o item 2b no fim de um round disputado, lido ANTES de settleBars (que
+// zera as velocidades do round): cada personagem com mecânicas do fluxo disputado vivas perde as
+// que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Devolve quem perdeu alguma; quem
+// chama re-deriva as ações deles na fila depois de o round novo existir.
+func (s *MatchSession) closeRaceRoundForDuels() []uuid.UUID {
+	if s.activeRound.GetMode() != enum.Race {
+		return nil // R4: o round livre nunca derruba no fechamento
+	}
+	turns := s.activeRound.TurnCount()
+	var changed []uuid.UUID
+	for charID, status := range s.statuses {
+		if !status.Ledger.HasOwnAct() {
+			continue
+		}
+		if status.Ledger.CloseRaceRound(s.couldActAtRoundClose(charID), turns) {
+			changed = append(changed, charID)
+		}
+	}
+	return changed
+}
+
+// couldActAtRoundClose é o "podia agir" do item 2b, medido só na barra de AÇÃO (R2) — a de
+// movimento quase sempre está aberta, e contá-la faria a exceção nunca valer:
+//   - com ação pendente que cobra a barra de ação: podia se o portão do agendador admite alguma
+//     delas (o mesmo de SelectNext, a combinada nas duas barras);
+//   - senão, se já agiu nela neste round e ela tem preço: podia se a sobra paga o preço (o
+//     portão da segunda ação);
+//   - senão (não agiu nela, ou ela nunca teve preço): podia.
+//
+// Os status não entram: quem não agiu por um status também perde (dono e PO, item 2b).
+func (s *MatchSession) couldActAtRoundClose(charID uuid.UUID) bool {
+	in := s.scheduleInput()
+	in.Provisional = s.scheduler.ProvisionalPrices(in)
+	pending := false
+	for _, a := range s.activeQueue.All() {
+		if a.GetActorID() != charID || !a.ChargesActionBar() {
+			continue
+		}
+		if s.scheduler.Admits(in, a) {
+			return true
+		}
+		pending = true
+	}
+	if pending {
+		return false
+	}
+	carry, acted := s.BarState(charID, action.BarAction)
+	price, frozen := s.activeRound.Price(action.BarAction)
+	if len(acted) == 0 || !frozen {
+		return true
+	}
+	return service.BarEconomy{}.Balance(carry, acted, price) >= float64(price)
+}
+
+// dropDuelModifiers é o item 2c: a batalha acabou (disputado → livre), a cena trocou ou a partida
+// acabou — o fluxo parou para todos. Tira as mecânicas do fluxo disputado de todo personagem e
+// devolve quem as tinha. Com rederive, as ações deles na fila são re-derivadas já, com o round
+// que está ativo (os dados que já caíram ficam; só o bônus sai) e o conjunto é anotado para a
+// sala.
+func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
+	var changed []uuid.UUID
+	for charID, status := range s.statuses {
+		if status.Ledger.DropOwnAct() {
+			changed = append(changed, charID)
+		}
+	}
+	if rederive {
+		s.rederiveChanged(changed)
+	}
+	return changed
+}
+
+// rederiveChanged re-deriva as ações na fila de quem teve o ledger mudado e os anota para a sala.
+func (s *MatchSession) rederiveChanged(chars []uuid.UUID) {
+	for _, charID := range chars {
+		s.noteLedgerChanged(charID)
+		s.rederiveQueuedSpeeds(charID)
+	}
 }

@@ -415,6 +415,9 @@ func (s *MatchSession) ChangeScene(
 		return nil, nil, nil, err
 	}
 
+	// A cena troca: o fluxo disputado para (item 2c). A fila fica, então as ações dela são
+	// re-derivadas ainda no round que fecha, com o regime em que os dados delas caíram.
+	s.dropDuelModifiers(true)
 	pause := s.closeRoundAndClock(clock.PauseScene, sc.StoryAt, real, time.Now())
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	storyNow := s.clock.Now(real)
@@ -485,6 +488,9 @@ func (s *MatchSession) EndMatchAt(storyAt time.Time, confirmLong bool, real time
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	s.activeScene.SetStoryFinishedAt(s.clock.Now(real))
 	s.activeQueue = action.NewActionPriorityQueue(nil)
+	// A partida acabou: o fluxo disputado para (item 2c). A fila já foi descartada, então não há
+	// ação a re-derivar nem a descrever de novo.
+	s.dropDuelModifiers(false)
 	s.ended = true
 	return &MatchEnd{
 		Scene: s.activeScene, Round: s.activeRound, Pause: pause,
@@ -501,6 +507,11 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 	}
 	if s.activeRound.GetMode() == mode {
 		return nil, nil
+	}
+	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
+		// A batalha acabou: o fluxo disputado para (item 2c). Antes de trocar o regime, para a
+		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
+		s.dropDuelModifiers(true)
 	}
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)
@@ -2158,6 +2169,8 @@ func (s *MatchSession) CloseRound() (*round.Round, error) {
 	if s.activeRound.HasOpenTurn() {
 		return nil, ErrRoundHasOpenTurn
 	}
+	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
+	dropped := s.closeRaceRoundForDuels()
 	s.settleBars()
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
@@ -2172,6 +2185,9 @@ func (s *MatchSession) CloseRound() (*round.Round, error) {
 	closed := s.roundOrch.CloseRound(s.activeRound, time.Now())
 	s.activeRound = round.NewRound(mode)
 	s.roundPersisted = false
+	// Com o round novo de pé: as ações que esperam na fila perdem o que caiu (a sala recolhe o
+	// conjunto por TakeLedgerChanged).
+	s.rederiveChanged(dropped)
 	return closed, nil
 }
 
