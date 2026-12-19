@@ -343,8 +343,8 @@ antes nas conjuntas; a tabela da proficiência conjunta da classe tem coeficient
 > e Aptidão Espiritual nível 0. Pela fórmula de hoje (`CommonSkill.GetValueForTest` =
 > nível da perícia + `SpiritualAttribute.GetPower`; `GetPower` = nível + `int(Ability.GetBonus())`
 > + buff; `GetBonus` = (pontos de personagem + nível da aptidão) / 2), o valor de teste fica
-> **`int(pontos de personagem / 2)` + buffs**: os pontos de personagem fazem a diferença. Pode
-> haver outro parâmetro que o dono ainda não lembra; confirmar com ele ao implementar.
+> **`int(pontos de personagem / 2)` + buffs**: os pontos de personagem fazem a diferença. Nada novo
+> entra no cálculo: é o valor de teste que o código já calcula para toda perícia (dono, 2026-12-19).
 
 **Método:** `BuildHalfSheet(profile, charClass)`
 

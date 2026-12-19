@@ -709,11 +709,40 @@ como o das tabelas do Congelando e os da Conduta e do Irresistível do Compelido
 - 💬 Quais status ganham o "?". Proposta do Claude: Congelando, Asfixiando, Compelido, Controlado e
   Preso por algo (a CD fixa). Fecha quando a tela for desenhada.
 
+### A Finta no golpe (conversa de 2026-12-19)
+
+Hoje a finta vai junto de um ataque e só decide quem a vê (ver [Testes](../testes.md#a-finta)).
+Já combinado [dono]:
+
+- **A finta é uma ação inteira.** O jogador marca a Finta nos testes da ação e a envia com o que
+  quiser: um ataque, um ataque com movimento ou só movimento. **Tudo o que vai numa ação com a Finta
+  marcada é falso.** A ação de verdade, se houver, é a que ele manda em seguida.
+- **Funciona como a corrente, com o patamar do 10** (o mesmo do repelir): a Finta é rolada contra a
+  percepção do alvo, e a diferença, de sucesso ou de falha por menos de 10, entra no acerto.
+- **Quem percebe a finta vê no card da ação que ela é uma finta**, e não precisa reagir a ela como se
+  fosse de verdade.
+- **Depois da finta, o ator faz o que quiser:** um ataque de verdade, só movimento, ou nada. Exemplo:
+  contra o Hisoka, o Gon finta um soco, faz vários movimentos sem atacar, pula para trás, levanta um
+  bloco do piso com um soco e se esconde nos escombros para acertar o Hisoka depois.
+- **Só movimento também é finta:** como o crossover do basquete, que derruba o marcador quando é bem
+  feito. Com um crítico, o oponente pode cair.
+- **Várias fintas seguidas** são permitidas. Elas ficam mais difíceis ou, melhor, gastam tempo (as
+  barras de ação). Fecha no fim desta conversa.
+- **Patamar e degrau** [dono]: "patamar" é uma faixa com regra em cima (o 10 do repelir e da
+  corrente); "degrau" é de 1 em 1, o valor que vem do dado.
+
+Falta conversar:
+
+1. Onde a diferença entra e quanto tempo ela dura.
+2. O que a falha por 10 ou mais faz.
+3. O crítico (o oponente cair) e o erro crítico.
+4. As fintas seguidas e o gasto das barras.
+
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
 O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 
-1. O efeito da Finta no golpe.
+1. O efeito da Finta no golpe (acima).
 2. O contra-ataque, quando a corrente do atacante cai.
 3. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar.
 4. Testes secretos, ocultos e semi-ocultos.
