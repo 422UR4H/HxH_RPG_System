@@ -2059,7 +2059,10 @@ func TestMatchSession_FreeRoundLeavesNoResidueForRace(t *testing.T) {
 }
 
 func TestMatchSession_ModifiersExpireOnClose(t *testing.T) {
-	t.Run("a next-turn bonus survives its own turn and dies with the following one", func(t *testing.T) {
+	t.Run("a duel modifier survives other characters' turns and is spent by its owner's own act", func(t *testing.T) {
+		// A vida das mecânicas do fluxo disputado não é o relógio da partida (dono, 2026-12-19):
+		// o fechamento do turno de outro personagem não as toca; a primeira ação do dono que usa
+		// velocidade de ação as gasta quando abre. Detalhe em duel_modifiers_test.go.
 		playerA, playerB := uuid.New(), uuid.New()
 		s, chars := sessionWithParticipants(playerA, playerB)
 
@@ -2072,21 +2075,20 @@ func TestMatchSession_ModifiersExpireOnClose(t *testing.T) {
 			Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel bonus",
 		})
 
-		// Turn 1 closes: the bonus is demoted, not dropped — it is earned for the NEXT turn.
-		s.EnqueueAction(playerA, makeActionWithSpeed(chars[0], 10)) //nolint:errcheck
+		// Two turns of B open and close: A's bonus is untouched.
+		s.EnqueueAction(playerB, makeActionWithSpeed(chars[1], 10)) //nolint:errcheck
 		mustOpen(t, s)
 		s.EnqueueAction(playerB, makeActionWithSpeed(chars[1], 9)) //nolint:errcheck
 		mustOpen(t, s)                                             // opening the next turn closes the first
-
 		if got := status.Ledger.TotalAmount(match.DimActionSpeed, nil); got != 5 {
-			t.Fatalf("after one close = %d, want 5 — the bonus is for the next turn", got)
+			t.Fatalf("after B's turns = %d, want 5 — another character's turn does not touch it", got)
 		}
 
-		// Turn 2 closes: now it is spent.
+		// A's own action opens: now it is spent.
 		s.EnqueueAction(playerA, makeActionWithSpeed(chars[0], 8)) //nolint:errcheck
 		mustOpen(t, s)
 		if got := status.Ledger.TotalAmount(match.DimActionSpeed, nil); got != 0 {
-			t.Fatalf("after two closes = %d, want 0 — the bonus lasted exactly one turn", got)
+			t.Fatalf("after A's action opened = %d, want 0 — the owner's own act spends it", got)
 		}
 	})
 
@@ -2402,10 +2404,12 @@ func TestMatchSession_ReactionCost(t *testing.T) {
 // coupling test the repel bonus never had: resolveRepel banks a great-success bonus
 // ScopeOnly(attacker) into the target's ledger (write path, reaction_collision.go), and
 // deriveSpeeds is the only production reader of a DimActionSpeed ledger (read path,
-// match_session.go). Before AgainstID was threaded through deriveSpeeds, Scope.AppliesTo(nil)
-// answered false for scopeOnly on every single read, so the bonus counted against nobody,
-// ever — the catalogue's highest payout did nothing. This proves the two paths agree: the
-// bonus counts against the exact opponent it was earned against, and nobody else.
+// match_session.go). Before the targets were threaded through deriveSpeeds, the ledger was read
+// against nobody (hoje Scope.AppliesToAny com um conjunto vazio), which answers false for
+// scopeOnly on every single read, so the bonus counted against nobody, ever — the catalogue's
+// highest payout did nothing. This proves the two paths agree: the bonus counts against the
+// exact opponent it was earned against, and nobody else. As duas ações de X esperam na fila sem
+// abrir, então nenhuma gasta o bônus (ele só é gasto quando a ação abre).
 func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 	matchUUID := uuid.New()
 	playerA, playerX, playerC := uuid.New(), uuid.New(), uuid.New()
@@ -2464,8 +2468,8 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 		t.Fatalf("OpenReaction: %v", err)
 	}
 
-	// Close turn 1: applyResolution writes the bonus into X's ledger, and AdvanceTurn demotes
-	// it from "next turn" to live for what follows — turn 2.
+	// Close turn 1: applyResolution writes the bonus into X's ledger, where it stays until X's
+	// own next act that uses action speed (LifetimeNextOwnAct).
 	if _, err := s.OpenNextAction(); err != nil && !errors.Is(err, service.ErrQueueEmpty) {
 		t.Fatalf("OpenNextAction (closing turn 1): %v", err)
 	}

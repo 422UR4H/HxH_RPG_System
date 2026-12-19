@@ -1,0 +1,529 @@
+package matchsession_test
+
+import (
+	"slices"
+	"testing"
+
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/google/uuid"
+)
+
+// Os testes deste arquivo provam a vida das mecânicas do fluxo disputado na sessão (dono e PO,
+// 2026-12-19): o bônus do repelir, a penalidade do aparar e a reserva da esquiva fechada são do
+// personagem que os ganhou e duram até a próxima ação ou reação DELE que usa velocidade de ação.
+// A ação gasta quando abre, a reação quando é enviada; enquanto espera na fila, a ação já carrega
+// o bônus — e por isso ele pode mudar quem abre a seguir.
+
+// freeSpeed é a actionSpeed passiva de uma ficha sem XP num round livre: 11 (a média de 2D10) + 0
+// de Legerity.
+const freeSpeed = 11
+
+// duelRig é uma sessão com três personagens de ficha real (X, Y e Z) e dados determinísticos.
+type duelRig struct {
+	s          *matchsession.MatchSession
+	x, y, z    uuid.UUID
+	px, py, pz uuid.UUID
+}
+
+func newDuelRig(t *testing.T, mode enum.RoundMode) *duelRig {
+	t.Helper()
+	matchUUID := uuid.New()
+	px, py, pz := uuid.New(), uuid.New(), uuid.New()
+	parts := []*match.Participant{
+		makeParticipant(matchUUID, &px), makeParticipant(matchUUID, &py), makeParticipant(matchUUID, &pz),
+	}
+	sheets := map[uuid.UUID]*csSheet.CharacterSheet{}
+	for _, p := range parts {
+		sheets[p.Sheet.UUID] = buildPlainSheet(t)
+	}
+	s := matchsession.NewMatchSession(matchUUID, sheets, parts)
+	if mode == enum.Race {
+		if _, err := s.SetRoundMode(enum.Race); err != nil {
+			t.Fatalf("SetRoundMode: %v", err)
+		}
+	}
+	// Dado 1 por padrão: o acerto de um ataque fica em 2 e a esquiva passiva (11) o evita, então
+	// ninguém toma dano e nenhuma morte mexe na fila.
+	s.SetRollSource(fixedSource{face: 1})
+	return &duelRig{
+		s: s, x: parts[0].Sheet.UUID, y: parts[1].Sheet.UUID, z: parts[2].Sheet.UUID,
+		px: px, py: py, pz: pz,
+	}
+}
+
+func (r *duelRig) status(t *testing.T, char uuid.UUID) *match.CharacterStatus {
+	t.Helper()
+	st, err := r.s.GetCharacterStatus(char)
+	if err != nil {
+		t.Fatalf("GetCharacterStatus: %v", err)
+	}
+	return st
+}
+
+func (r *duelRig) grant(t *testing.T, char uuid.UUID, m match.Modifier) {
+	t.Helper()
+	r.status(t, char).Ledger.Add(m)
+}
+
+func (r *duelRig) holdsOwnAct(t *testing.T, char uuid.UUID) bool {
+	t.Helper()
+	return r.status(t, char).Ledger.HasOwnAct()
+}
+
+func (r *duelRig) enqueue(t *testing.T, player uuid.UUID, a *action.Action) *action.Action {
+	t.Helper()
+	if err := r.s.EnqueueAction(player, a); err != nil {
+		t.Fatalf("EnqueueAction: %v", err)
+	}
+	return a
+}
+
+func (r *duelRig) attach(t *testing.T, player uuid.UUID, re *action.Action) *service.TurnResolution {
+	t.Helper()
+	res, err := r.s.AttachReaction(player, re)
+	if err != nil {
+		t.Fatalf("AttachReaction: %v", err)
+	}
+	return res
+}
+
+// liveReaction é a reação como o turno aberto a guarda (AttachReaction guarda uma cópia).
+func (r *duelRig) liveReaction(t *testing.T, id uuid.UUID) *action.Action {
+	t.Helper()
+	live := r.s.GetActiveRound().CurrentTurn().ReactionRef(id)
+	if live == nil {
+		t.Fatalf("reaction %v is not on the open turn", id)
+	}
+	return live
+}
+
+func repelBonus(against uuid.UUID, amount int) match.Modifier {
+	return match.Modifier{
+		Amount: amount, Applies: match.DimActionSpeed, Source: match.SourceSystem,
+		Against: match.ScopeOnly(against), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel: great success bonus",
+	}
+}
+
+func parryPenalty(amount int) match.Modifier {
+	return match.Modifier{
+		Amount: -amount, Applies: match.DimActionSpeed, Source: match.SourceSystem,
+		Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel: near miss penalty",
+	}
+}
+
+func dodgeReserve(allBut uuid.UUID, amount int) match.Modifier {
+	return match.Modifier{
+		Amount: amount, Applies: match.DimDodge, Source: match.SourceSystem,
+		Against: match.ScopeAllBut(allBut), ExpiresAt: match.LifetimeNextOwnAct, Reason: "closed dodge reserve",
+	}
+}
+
+// presetAttack é um ataque com o acerto e o dano já rolados, para o desfecho não depender da fonte.
+func presetAttack(actor uuid.UUID, hit [2]int, targets ...uuid.UUID) *action.Action {
+	atk := &action.Attack{
+		Hit:    action.RollCheck{SkillName: enum.Accuracy.String(), Attempts: action.RollAttempts{Primary: []int{hit[0], hit[1]}}},
+		Damage: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{1, 1}}},
+	}
+	return action.NewAction(actor, targets, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, atk, nil, nil, nil, nil)
+}
+
+func repelTo(actor, actionID uuid.UUID, dice [2]int) *action.Action {
+	r := makeReactionTo(actor, actionID)
+	r.ReactionKind = action.ReactRepel
+	r.Repel = &action.Repel{RollCheck: action.RollCheck{
+		SkillName: enum.Repel.String(), Attempts: action.RollAttempts{Primary: []int{dice[0], dice[1]}},
+	}}
+	return r
+}
+
+func dodgeTo(actor, actionID uuid.UUID, kind action.ReactionKind) *action.Action {
+	r := action.NewAction(actor, nil, actionID, nil, action.ActionSpeed{}, nil, nil, nil, nil,
+		&action.Dodge{RollCheck: action.RollCheck{SkillName: enum.Reflex.String()}}, nil, nil)
+	r.ReactionKind = kind
+	if kind.Displaces() {
+		r.Move = &action.Move{Category: enum.Dash}
+	}
+	return r
+}
+
+func pureMove(actor uuid.UUID) *action.Action {
+	return action.NewAction(actor, nil, uuid.Nil, nil, action.ActionSpeed{},
+		nil, &action.Move{Category: enum.Shift}, nil, nil, nil, nil, nil)
+}
+
+func dodgeTotalOf(t *testing.T, res *service.TurnResolution, char uuid.UUID) int {
+	t.Helper()
+	if res == nil {
+		t.Fatal("no resolution")
+	}
+	for _, cr := range res.CharacterResults {
+		if cr.TargetID == char {
+			return cr.Dodge.Total
+		}
+	}
+	t.Fatalf("no character result for %v", char)
+	return 0
+}
+
+// TestDuelModifiers_RepelBonusReordersTheQueueInTime é o caso "agir num turno em que não agiria"
+// (item 4): o bônus nasce no fechamento do turno e a ação de X que espera na fila já o carrega na
+// escolha seguinte, abrindo antes de Z.
+//
+// Números (fichas sem XP, Legerity 0): Y ataca X a 9+9 = 18; Z tem uma ação a 3+3 = 6 (o preço
+// congela em 6). X repele (velocidade 9+9 = 18, cobrada na hora) e depois manda um ataque em Y a
+// 2+2 = 4. Com o repelir 9+9 contra o acerto 3+2 a margem é 13: sucesso grande, +13 contra Y. A
+// chave de X é média(18, 4+13) − 6 = 11,5 contra os 6 de Z; sem bônus seria média(18, 4) − 6 = 5.
+func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
+	cases := []struct {
+		name       string
+		repelDice  [2]int
+		wantSpeed  int
+		wantOpener func(r *duelRig) uuid.UUID
+	}{
+		{"a great success makes X open before Z", [2]int{9, 9}, 4 + 13, func(r *duelRig) uuid.UUID { return r.x }},
+		{"a plain success leaves X after Z", [2]int{4, 4}, 4, func(r *duelRig) uuid.UUID { return r.z }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			r.s.SetRollSource(fixedSource{face: 9})
+			yAtk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{3, 2}, r.x))
+			r.s.SetRollSource(fixedSource{face: 3})
+			r.enqueue(t, r.pz, bareAction(r.z))
+			if opened := mustOpenNext(t, r.s).Opened; opened == nil || opened.ActionRef().GetActorID() != r.y {
+				t.Fatalf("first opener should be Y")
+			}
+
+			r.s.SetRollSource(fixedSource{face: 9})
+			rep := repelTo(r.x, yAtk.GetID(), tc.repelDice)
+			r.attach(t, r.px, rep)
+			r.s.SetRollSource(fixedSource{face: 2})
+			xAtk := r.enqueue(t, r.px, attackOn(r.x, r.y))
+			if xAtk.Speed.Result != 4 {
+				t.Fatalf("X's attack speed at enqueue = %d, want 4 (the bonus is not born yet)", xAtk.Speed.Result)
+			}
+			if _, _, err := r.s.OpenReaction(rep.GetID()); err != nil {
+				t.Fatalf("OpenReaction: %v", err)
+			}
+
+			tr := mustOpenNext(t, r.s)
+			if tr.Opened == nil {
+				t.Fatal("nothing opened")
+			}
+			opened := tr.Opened.GetAction()
+			if want := tc.wantOpener(r); opened.GetActorID() != want {
+				t.Fatalf("opened actor = %v, want %v (X=%v, Z=%v)", opened.GetActorID(), want, r.x, r.z)
+			}
+			speed := opened.Speed.Result
+			if opened.GetActorID() != r.x {
+				speed = r.s.PendingActions()[0].Speed.Result
+			}
+			if speed != tc.wantSpeed {
+				t.Errorf("X's attack speed = %d, want %d", speed, tc.wantSpeed)
+			}
+			if opened.GetActorID() == r.x {
+				if r.holdsOwnAct(t, r.x) {
+					t.Error("X's attack opened: the bonus must be spent")
+				}
+				if !slices.Contains(tr.LedgerChanged, r.x) {
+					t.Errorf("LedgerChanged = %v, want X in it (born and spent)", tr.LedgerChanged)
+				}
+			}
+		})
+	}
+}
+
+// TestDuelModifiers_BonusLivesUntilTheOwnersOwnAct: o turno de outro personagem e a troca de round
+// não tocam no bônus (X reagiu com uma esquiva grátis, então o round não o derruba); a primeira
+// ação de X que usa velocidade de ação o gasta.
+func TestDuelModifiers_BonusLivesUntilTheOwnersOwnAct(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.grant(t, r.x, repelBonus(r.y, 7))
+
+	r.s.SetRollSource(fixedSource{face: 9})
+	yAtk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+	r.s.SetRollSource(fixedSource{face: 4})
+	r.enqueue(t, r.pz, bareAction(r.z))
+	mustOpenNext(t, r.s) // Y
+	r.attach(t, r.px, dodgeTo(r.x, yAtk.GetID(), action.ReactDodge))
+	if !r.holdsOwnAct(t, r.x) {
+		t.Fatal("a free dodge must not spend the bonus")
+	}
+	mustOpenNext(t, r.s) // Z: o turno de Y fecha
+	if !r.holdsOwnAct(t, r.x) {
+		t.Fatal("other characters' turns must not touch X's bonus")
+	}
+	closeRoundWhenNoActionCanPay(t, r.s)
+	if !r.holdsOwnAct(t, r.x) {
+		t.Fatal("the bonus must survive the round change")
+	}
+
+	r.s.SetRollSource(fixedSource{face: 2})
+	first := r.enqueue(t, r.px, attackOn(r.x, r.y))
+	if first.Speed.Result != 4+7 {
+		t.Fatalf("queued speed = %d, want %d — the queued action already carries the bonus", first.Speed.Result, 4+7)
+	}
+	tr := mustOpenNext(t, r.s)
+	if tr.Opened == nil || tr.Opened.ActionRef().GetID() != first.GetID() {
+		t.Fatal("X's attack should open")
+	}
+	if r.holdsOwnAct(t, r.x) {
+		t.Fatal("X's attack opened: the bonus must be gone")
+	}
+	if !slices.Contains(tr.LedgerChanged, r.x) {
+		t.Errorf("LedgerChanged = %v, want X (spent)", tr.LedgerChanged)
+	}
+	second := r.enqueue(t, r.px, attackOn(r.x, r.y))
+	if second.Speed.Result != 4 {
+		t.Errorf("next action speed = %d, want 4 — nothing left to carry", second.Speed.Result)
+	}
+}
+
+func TestDuelModifiers_WhomTheActAims(t *testing.T) {
+	t.Run("a bonus against Y does not count on an action against Z, and is still spent by it", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		a := r.enqueue(t, r.px, attackOn(r.x, r.z))
+		if a.Speed.Result != freeSpeed {
+			t.Fatalf("speed against Z = %d, want %d", a.Speed.Result, freeSpeed)
+		}
+		mustOpen(t, r.s)
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("the first act using action speed spends the bonus, whoever it aims at")
+		}
+		if b := r.enqueue(t, r.px, attackOn(r.x, r.y)); b.Speed.Result != freeSpeed {
+			t.Errorf("speed against Y after spending = %d, want %d", b.Speed.Result, freeSpeed)
+		}
+	})
+
+	t.Run("an area action whose targets include Y gets the bonus", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		if a := r.enqueue(t, r.px, attackOn(r.x, r.z, r.y)); a.Speed.Result != freeSpeed+7 {
+			t.Errorf("speed = %d, want %d", a.Speed.Result, freeSpeed+7)
+		}
+	})
+
+	t.Run("the parry penalty counts against anyone, then is spent", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, parryPenalty(4))
+		a := r.enqueue(t, r.px, attackOn(r.x, r.z))
+		if a.Speed.Result != freeSpeed-4 {
+			t.Fatalf("speed = %d, want %d", a.Speed.Result, freeSpeed-4)
+		}
+		mustOpen(t, r.s)
+		if b := r.enqueue(t, r.px, attackOn(r.x, r.y)); b.Speed.Result != freeSpeed {
+			t.Errorf("speed after spending = %d, want %d", b.Speed.Result, freeSpeed)
+		}
+	})
+
+	t.Run("accumulated ones: the first act spends all, reading the bonus against its target plus the penalties", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		r.grant(t, r.x, repelBonus(r.z, 5))
+		r.grant(t, r.x, parryPenalty(2))
+		a := r.enqueue(t, r.px, attackOn(r.x, r.y))
+		if a.Speed.Result != freeSpeed+7-2 {
+			t.Fatalf("speed = %d, want %d", a.Speed.Result, freeSpeed+7-2)
+		}
+		mustOpen(t, r.s)
+		if r.holdsOwnAct(t, r.x) {
+			t.Error("one act spends every accumulated modifier")
+		}
+	})
+}
+
+func TestDuelModifiers_WhatSpends(t *testing.T) {
+	t.Run("a pure move neither spends nor uses", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		r.enqueue(t, r.px, pureMove(r.x))
+		mustOpen(t, r.s)
+		if !r.holdsOwnAct(t, r.x) {
+			t.Fatal("a pure move must not spend the bonus")
+		}
+		if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed+7 {
+			t.Errorf("speed = %d, want %d", a.Speed.Result, freeSpeed+7)
+		}
+	})
+
+	t.Run("pulling an action spends, and the owner's other queued actions lose the bonus", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		first := r.enqueue(t, r.px, attackOn(r.x, r.y))
+		second := r.enqueue(t, r.px, attackOn(r.x, r.y))
+		if second.Speed.Result != freeSpeed+7 {
+			t.Fatalf("both queued actions carry the bonus while they wait; got %d", second.Speed.Result)
+		}
+		tr, err := r.s.PullAction(first.GetID())
+		if err != nil {
+			t.Fatalf("PullAction: %v", err)
+		}
+		if got := tr.Opened.GetAction().Speed.Result; got != freeSpeed+7 {
+			t.Errorf("opened speed = %d, want %d — it opens with what it spent", got, freeSpeed+7)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("the pulled action spends the bonus")
+		}
+		if second.Speed.Result != freeSpeed {
+			t.Errorf("the other queued action = %d, want %d — re-derived without the spent bonus", second.Speed.Result, freeSpeed)
+		}
+		if !slices.Contains(tr.LedgerChanged, r.x) {
+			t.Errorf("LedgerChanged = %v, want X", tr.LedgerChanged)
+		}
+	})
+
+	t.Run("a cancelled queued action does not spend", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		a := r.enqueue(t, r.px, attackOn(r.x, r.y))
+		if _, err := r.s.CancelAction(r.px, a.GetID()); err != nil {
+			t.Fatalf("CancelAction: %v", err)
+		}
+		if !r.holdsOwnAct(t, r.x) {
+			t.Fatal("cancelling must not spend the bonus")
+		}
+	})
+}
+
+func TestDuelModifiers_Reactions(t *testing.T) {
+	// openYAttack abre um ataque de Y em X num round livre.
+	openYAttack := func(t *testing.T, r *duelRig) *action.Action {
+		t.Helper()
+		a := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+		mustOpen(t, r.s)
+		return a
+	}
+
+	t.Run("the seated default reaction does not spend", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		openYAttack(t, r)
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatalf("CloseOpenTurn: %v", err)
+		}
+		if !r.holdsOwnAct(t, r.x) {
+			t.Fatal("the reaction the system seated is not X's act")
+		}
+	})
+
+	t.Run("a free dodge neither spends nor uses", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		atk := openYAttack(t, r)
+		r.attach(t, r.px, dodgeTo(r.x, atk.GetID(), action.ReactDodge))
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatalf("CloseOpenTurn: %v", err)
+		}
+		if !r.holdsOwnAct(t, r.x) {
+			t.Fatal("a free reaction must not spend the bonus")
+		}
+	})
+
+	t.Run("a repel against Y spends, and its own speed carries the bonus through a re-derive", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		atk := openYAttack(t, r)
+		rep := repelTo(r.x, atk.GetID(), [2]int{1, 1})
+		r.attach(t, r.px, rep)
+		if got := r.liveReaction(t, rep.GetID()).Speed.Result; got != freeSpeed+7 {
+			t.Fatalf("repel speed = %d, want %d — the reaction aims at Y, its attacker", got, freeSpeed+7)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("a repel uses action speed: it spends the bonus when sent")
+		}
+		if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
+			t.Errorf("TakeLedgerChanged = %v, want X", changed)
+		}
+		// A edição do mestre re-deriva a velocidade: ela continua lendo o que a reação gastou.
+		ma := action.NewMasterAction()
+		ma.ActionID = rep.GetID()
+		ma.Conditions = []action.ConditionEdit{{Field: action.FieldSpeed, Condition: action.RollCondition{Modifier: 3}}}
+		if _, err := r.s.ApplyMasterAction(ma, uuid.New()); err != nil {
+			t.Fatalf("ApplyMasterAction: %v", err)
+		}
+		if got := r.liveReaction(t, rep.GetID()).Speed.Result; got != freeSpeed+7+3 {
+			t.Errorf("re-derived repel speed = %d, want %d", got, freeSpeed+7+3)
+		}
+	})
+
+	t.Run("an action consumed by a reaction: the reaction spends", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		r.enqueue(t, r.px, attackOn(r.x, r.y))
+		atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+		if _, err := r.s.PullAction(atk.GetID()); err != nil {
+			t.Fatalf("PullAction: %v", err)
+		}
+		rep := repelTo(r.x, atk.GetID(), [2]int{1, 1})
+		r.attach(t, r.px, rep)
+		if len(r.s.PendingActions()) != 0 {
+			t.Fatalf("pending = %d, want 0 — the repel consumed X's queued attack", len(r.s.PendingActions()))
+		}
+		if got := r.liveReaction(t, rep.GetID()).Speed.Result; got != freeSpeed+7 {
+			t.Errorf("repel speed = %d, want %d", got, freeSpeed+7)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Error("the reaction that took the action's place spends the bonus")
+		}
+	})
+}
+
+func TestDuelModifiers_ClosedDodgeReserve(t *testing.T) {
+	t.Run("read by any later dodge against a third party until X acts with action speed", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, dodgeReserve(r.y, 5))
+
+		r.enqueue(t, r.pz, presetAttack(r.z, [2]int{1, 1}, r.x))
+		withReserve := dodgeTotalOf(t, mustOpenNext(t, r.s).OpenedResolution, r.x)
+
+		r.enqueue(t, r.pz, presetAttack(r.z, [2]int{1, 1}, r.x))
+		if got := dodgeTotalOf(t, mustOpenNext(t, r.s).OpenedResolution, r.x); got != withReserve {
+			t.Fatalf("dodge in a later turn = %d, want %d — the seated default reads the reserve and does not spend it", got, withReserve)
+		}
+
+		r.enqueue(t, r.px, attackOn(r.x, r.z))
+		mustOpenNext(t, r.s) // o ataque de X gasta a reserva
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("X's attack spends the reserve")
+		}
+		r.enqueue(t, r.pz, presetAttack(r.z, [2]int{1, 1}, r.x))
+		without := dodgeTotalOf(t, mustOpenNext(t, r.s).OpenedResolution, r.x)
+		if withReserve-without != 5 {
+			t.Errorf("dodge with reserve %d, without %d: want a difference of 5", withReserve, without)
+		}
+	})
+
+	t.Run("a standard escape against a third party spends it and still reads it in its own resolution", func(t *testing.T) {
+		closedDodge := func(t *testing.T, reserve bool) (int, *duelRig) {
+			t.Helper()
+			r := newDuelRig(t, enum.Free)
+			if reserve {
+				r.grant(t, r.x, dodgeReserve(r.y, 5))
+			}
+			atk := r.enqueue(t, r.pz, presetAttack(r.z, [2]int{1, 1}, r.x))
+			mustOpen(t, r.s)
+			// Dados 4 na esquiva da fuga: longe do 1 e do 10, o total é só a soma.
+			r.s.SetRollSource(fixedSource{face: 4})
+			r.attach(t, r.px, dodgeTo(r.x, atk.GetID(), action.ReactEscape))
+			tr, err := r.s.CloseOpenTurn()
+			if err != nil {
+				t.Fatalf("CloseOpenTurn: %v", err)
+			}
+			return dodgeTotalOf(t, tr.ClosedResolution, r.x), r
+		}
+		with, r := closedDodge(t, true)
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("a standard escape uses action speed: it spends the reserve")
+		}
+		without, _ := closedDodge(t, false)
+		if with-without != 5 {
+			t.Errorf("escape dodge with reserve %d, without %d: want a difference of 5", with, without)
+		}
+	})
+}

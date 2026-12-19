@@ -112,9 +112,14 @@ type ResolveInput struct {
 	// earlier turn only does anything if a later resolution can see it. nil, or a missing
 	// entry, reads as an empty ledger: Resolve stays pure either way.
 	Statuses map[uuid.UUID]*match.CharacterStatus
-	Targets  TargetReader // nil disables target routing
-	Rules    match.MatchRules
-	Weapons  *item.WeaponsManager
+	// ActLedgers é o que cada reação enviada gastou das mecânicas do fluxo disputado, pelo id
+	// da reação (a sessão os guarda no gasto). Uma reação com entrada aqui lê este ledger no
+	// lugar do vivo do alvo: a reserva da esquiva fechada que uma fuga gastou continua pesando
+	// na esquiva dela. Lido, nunca escrito; nil = nenhuma gastou.
+	ActLedgers map[uuid.UUID]*match.ModifierLedger
+	Targets    TargetReader // nil disables target routing
+	Rules      match.MatchRules
+	Weapons    *item.WeaponsManager
 	// Effects são os efeitos de status de cada personagem, pela mesma chave de Sheets. Pesam
 	// nas rolagens que a resolução deriva (statuseffect.RollEffectOf): o acerto lê os do
 	// atacante, a reação os do alvo. nil, ou uma entrada ausente, é "sem efeitos".
@@ -630,6 +635,11 @@ func (tr TurnResolver) resolveCharacterStep(
 	var ledger *match.ModifierLedger
 	if st, ok := in.Statuses[step.targetID]; ok && st != nil {
 		ledger = &st.Ledger
+	}
+	if step.reaction != nil {
+		if l, ok := in.ActLedgers[step.reaction.GetID()]; ok {
+			ledger = l
+		}
 	}
 	out := ResolveReaction(ReactionInput{
 		Kind:       kind,
