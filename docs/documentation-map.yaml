@@ -919,7 +919,19 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
-    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master)
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até a próxima ação ou reação do dono (LifetimeNextOwnAct)
+
+  - code_path: internal/domain/match/matchsession/duel_modifiers.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:

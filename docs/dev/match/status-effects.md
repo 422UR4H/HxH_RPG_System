@@ -181,8 +181,10 @@ Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-1
   `closeOpenTurn`): `applyResolution` → `applyDeaths` (aplica o `dead` a cada ficha danificada que
   ficou abaixo do mínimo e ainda não estava morta, e tira da fila o que ela tinha pelo mesmo caminho
   de qualquer status) → `advanceLedgers`. O resultado vai em `TurnTransition.Deaths` (as gravações,
-  uma aplicação por morto) e `DeathDrops` (as ações que saíram da fila). Se a ação que o agendador
-  tinha escolhido para abrir era de quem morreu, `open_next_action` escolhe de novo.
+  uma aplicação por morto) e `DeathDrops` (as ações que saíram da fila). `open_next_action` e
+  `pull_action` fecham o turno **antes** de escolher (2026-12-19, ver `combat-engine.md`, "Até quando
+  vale um modificador do duelo"), então a ação de quem morreu já saiu da fila quando o agendador
+  escolhe.
 - **Sala.** `recordDeathsLocked` carimba os eventos como os de qualquer mudança, **mas no turno que
   fechou** (e no round dele) e os guarda em `turnWrites.deaths`, que o `persistClosedTurn` leva em
   `TurnCloseData`: o Morto entra **na transação do turno que o causou**. As ações derrubadas são
@@ -395,9 +397,11 @@ cancelada depois da saída e uma que abriu antes dela parecem iguais na fila de 
 cadeia, nunca garfo. A aceita volta ao mesmo lugar (`insertByArrival` + `PriorityQueue.InsertAt`,
 pela ordem de chegada), com as edições do mestre de novo (`reapplyEdits`: valor editado, capturas,
 dados retirados) e os valores derivados escritos de volta como estavam antes da saída
-(`restoreDerived`) — **não** derivados de novo: o ledger só muda no fechamento de um turno
-(pagamentos, `AdvanceTurn`), e um turno fechado entre o enqueue e a saída daria outra velocidade,
-outro lugar na ordem do Race; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
+(`restoreDerived`) — **não** derivados de novo: um turno fechado entre o enqueue e a saída daria
+outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de um turno, quando o
+próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,
+"Até quando vale um modificador do duelo"; uma ação devolvida pode, então, voltar com um bônus que
+ele já gastou no mesmo turno); `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
 devolvida apaga o seu registro em `turnWrites.cancelledActions` e sai do registro de todo efeito
 (`forgetRestored`). Uma recusa por outro status (`RestoreRefusal.BlockedBy`) passa o `StatusDrop`
 ao registro de cada efeito desse tipo aplicado no mesmo turno (`passToBlockerLocked`): desfazer

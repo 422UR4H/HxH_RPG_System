@@ -693,7 +693,7 @@ Repelir, com CD = resultado do ataque:
 
 | Margem | Desfecho |
 |---|---|
-| `≥ CD + 10` | dano zero **e** bônus = a diferença, contra **aquele alvo**, no próximo turno |
+| `≥ CD + 10` | dano zero **e** bônus = a diferença, contra **aquele alvo**, até a próxima ação ou reação dele |
 | `CD … CD+9` | dano zero |
 | `CD−10 … CD−1` | aparou: **dano zero** + penalidade = a diferença, contra **qualquer um** |
 | `< CD − 10` | recebe o ataque |
@@ -710,6 +710,70 @@ com outra natureza; a da esquiva fechada é de esquiva. Cada modificador diz o q
 Disso emerge a mecânica de
 duelo sem ninguém programar duelo: dois personagens que se enfrentam aceleram um contra o
 outro e passam a trocar golpes mais rápido que o resto da batalha.
+
+### Até quando vale um modificador do duelo
+
+Regra do dono e da PO (2026-12-19; a regra de jogo está em
+[`reacoes.md`](../../game/combate/reacoes.md), "Até quando valem"). O bônus do repelir, a
+penalidade do aparar e a reserva da esquiva fechada são **do personagem que os ganhou** e são
+mecânicas do **fluxo disputado**: valem até a próxima ação ou reação dele, ou até o fluxo parar
+para ele. Os três nascem `match.LifetimeNextOwnAct` (`next_own_act`). Não há relógio nem contagem
+de turnos da partida: quem os tira são três operações do `ModifierLedger`, chamadas pela sessão.
+
+**Gastar (`SpendOwnAct`).** A primeira ação ou reação dele **que usa a velocidade de ação**
+(`ChargesActionBar()`) tira todos de uma vez. A ação gasta quando o mestre a abre
+(`OpenNextAction`/`PullAction`, logo depois de `recordActed`); a reação, quando é anexada
+(`AttachReactionWithChain`, logo depois de `deriveSpeeds`/`chargeReactionBars` — a velocidade dela
+já os leu). Ação cancelada, adiada ou que nunca abre não gasta; a ação da fila que uma reação
+consome sai junto com a reação, que é quem gasta. O ato que gasta **continua lendo o que gastou**:
+a sessão guarda o livro gasto por id do ato (`MatchSession.spent`, limpo no fechamento do turno), e
+`deriveSpeeds` e o resolvedor (`ResolveInput.ActLedgers`, por id de reação) o leem no lugar do
+livro vivo — uma fuga padrão contra um terceiro gasta a reserva e ainda esquiva com ela.
+
+**Contra quem.** A velocidade de uma ação é lida contra **o conjunto** dos alvos
+(`RollInput.AgainstIDs`; `Scope.AppliesToAny`); numa reação, mais o autor da ação a que ela
+responde. O bônus (`ScopeOnly(repelido)`) conta se o repelido está entre eles — um ataque em área
+que o inclui conta. A penalidade (`ScopeAnyone`) conta sempre. A reserva (`ScopeAllBut(atacante)`)
+segue lida em toda esquiva contra quem não é aquele atacante (decisão do controlador R1, a
+confirmar: reação padrão e esquivas livres inclusive).
+
+**O que não usa velocidade de ação** — o movimento puro e as reações livres (`dodge`,
+`closedDodge`, `nothing`, `default` declarada, `closedEscape`) — não gasta nem usa: só marca que ele
+**agiu** (`MarkActed`), para o fim do round. A reação padrão **sentada** pelo sistema não faz nada.
+
+**Na fila, a tempo.** O bônus nasce no fechamento do turno (`applyResolution`, com
+`AddEarned(m, turnos do round)`), e a sessão re-deriva **na hora** a velocidade das ações dele que
+estão na fila; gastar e sumir também re-derivam. O agendador lê a velocidade na escolha, então a
+ordem e o porteiro mudam com ela: é isso que deixa o personagem agir num turno em que não agiria.
+Por isso `OpenNextAction` e `PullAction` **fecham o turno antes de escolher** (e de medir o preço
+provisório): antes, a escolha vinha primeiro e o bônus nascido no fechamento chegava tarde.
+
+**Sumir quando o fluxo para (`CloseRaceRound`).** No fim de um round **disputado**, some o que ele
+não usou se ele **podia agir** e **não agiu nem reagiu** depois de ganhar, por qualquer motivo
+(status incluído). "Podia agir" é lido na **barra de ação** (decisão R2, a confirmar): não podia
+se tinha ação na fila que o porteiro recusa, ou se já agiu no round e o troco ficou abaixo do
+preço; senão podia (`couldActAtRoundClose`, com o mesmo porteiro do `SelectNext`:
+`RoundScheduler.Admits`). O round em que ganhou só conta se **pelo menos um turno abriu depois** (R3, a
+confirmar): quem ganha no último turno, que fecha o round no mesmo `open_next_action`, não teve
+janela. O que fica zera a marca e conta o round seguinte do começo.
+
+**Sumir de vez (`DropOwnAct`).** Fim da batalha (`SetRoundMode` de `Race` para `Free`), troca de
+cena e fim da partida (`dropDuelModifiers`). A fila é re-derivada **antes** de trocar o regime, para
+as velocidades guardarem os dados que já caíram (depois, viraria o valor passivo do livre).
+
+**O mestre vê.** Todo comando que faz nascer, gastar ou sumir (`open_next_action`, `pull_action`,
+`close_turn`, `attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre, em
+`action_queued`, só as ações da fila cuja descrição mudou (a sessão junta quem mudou em
+`TakeLedgerChanged`/`TurnTransition.LedgerChanged`; a sala compara com o retrato de antes do
+comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
+
+**Round livre** (R4, a confirmar): os modificadores nascem como no disputado e o fim de um round
+livre não os tira — mas zera a janela do round (`ResetRoundWindow`), como todo fechamento: num round
+disputado seguinte eles enfrentam o fim de round como qualquer outro, contado do começo daquele
+round. Trocar de `Free` para `Race` no meio do round mantém a janela (é o mesmo round).
+
+**Reinício do servidor:** perde-os, como perde as barras e a fila (nada disso é gravado). O
+`expiresAt` dos payouts gravados em `turns.resolution` é só registro do histórico.
 
 ### O tipo da reação é declarado, não inferido
 
@@ -1676,17 +1740,13 @@ distinção que fechou o "conflito no Bias" registrado no fim da seção "Reaç�
 Scope` diz **contra quem**, com três formas — `ScopeAnyone`, `ScopeOnly(id)`,
 `ScopeAllBut(id)` — porque um ponteiro nulo-ou-um-alvo não consegue expressar "todo mundo menos
 o duelista atual", que é exatamente a reserva da esquiva fechada. `ExpiresAt Lifetime` diz **por
-quanto tempo**, e ganhou o degrau que faltava: `LifetimeNextTurn`, ao lado de `EndOfTurn` e
-`EndOfRound`.
-
-`next_turn` **não usa relógio nenhum** — é demoção. `ModifierLedger.AdvanceTurn` (chamado por
-`MatchSession.advanceLedgers`, depois de `applyResolution`, no fechamento do turno) descarta
-todo `EndOfTurn` e rebaixa todo `NextTurn` para `EndOfTurn`. Um bônus nascido no turno N fica
-vivo até o fechamento de N+1: exatamente o intervalo que o bônus do repelir precisa. `Expire`
-continua existindo para `EndOfRound`, chamado por `CloseRound`.
-
-`ExpireModifiers`/`AdvanceTurn` **têm chamador agora** — a Fase 3 os deixou órfãos; a Fase 4 os
-ligou nos dois fechamentos, turno e round.
+quanto tempo**: `EndOfTurn`, `EndOfRound` e, para os três modificadores do duelo,
+`LifetimeNextOwnAct` — até a próxima ação ou reação de quem os ganhou, ou até o fluxo disputado parar
+para ele (ver "Até quando vale um modificador do duelo"). A Fase 4 tinha posto ali um
+`LifetimeNextTurn` (demoção em `AdvanceTurn`: vivo até o fechamento do turno seguinte **da
+partida**, de quem fosse); a correção de 2026-12-19 o trocou, porque o bônus quase nunca alcançava
+a ação do próprio personagem. `AdvanceTurn` segue ligado no fechamento do turno e só descarta
+`EndOfTurn`; `Expire(EndOfRound)` segue em `CloseRound`.
 
 ### `open_reaction` / `reaction_opened`, e o `PendingReactions` que os liga
 
@@ -1973,7 +2033,7 @@ código, então adicionar e remover skills muda uma lista que não decide nada.
 | `ReactionKind` | ✅ Fase 4 — sete valores declarados no envio, `Bars()`/`RequiredComponents()`/`Displaces()` no próprio tipo; `enum.DodgeCategory` removida |
 | `service.ResolveReaction` | ✅ Fase 4 — as sete linhas do catálogo, pura, mais a escada do repelir ligada |
 | Cadeia com vários alvos | ✅ Fase 4 — `ChainState.Reduce`/`buildChainOrder`, andando por reação aberta na ordem do mestre, depois pelos alvos restantes. Override do mestre é Fase 5 |
-| Custo da reação | ✅ Fase 4 — cobrado no attach, nunca no open, nunca negado por saldo; `match.Modifier` ganhou `Applies`/`Against`/`ExpiresAt: next_turn` (demoção, sem relógio) |
+| Custo da reação | ✅ Fase 4 — cobrado no attach, nunca no open, nunca negado por saldo; `match.Modifier` ganhou `Applies`/`Against`/`ExpiresAt` (hoje `next_own_act` nos três do duelo — ver "Até quando vale um modificador do duelo") |
 | `open_reaction` | ✅ Fase 4 — `open_reaction`/`reaction_opened`, e `PendingReactions` em `resolution_updated` (master-only) fecha o ciclo — sem isso o ID de uma reação anexada era inalcançável por um cliente real |
 | Persistência do turno | ✅ Fase 4 (fix) — FK de `actor_uuid` para `character_sheets`, reações gravadas com a action, colunas `reaction_kind`/`repel`. ✅ Fase 5 — o resultado assentado também é persistido, em `turns.resolution` |
 | Action History (leitura) | ✅ Fase 5 — `GET /matches/{uuid}/history` lê a árvore Scene→Round→Turn→Action, projetada por destinatário com `service.ProjectAction`/`ProjectResolution`, as mesmas funções da difusão ao vivo |

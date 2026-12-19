@@ -1358,6 +1358,15 @@ redundante com ela.
 um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` que o cliente já tem
 é uma atualização: substitui a entrada, nunca acrescenta outra.**
 
+**Também quando um modificador do duelo muda a velocidade dela** (2026-12-19): o bônus do repelir,
+a penalidade do aparar e a reserva da esquiva fechada nascem no fechamento de um turno, são gastos
+quando o dono abre uma ação ou anexa uma reação, e somem no fim de um round disputado, no fim da
+batalha e na troca de cena ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
+modificador do duelo"). Cada um desses comandos (`open_next_action`, `pull_action`, `close_turn`,
+`attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre **só** as ações da
+fila cuja descrição mudou — podendo chegar **antes** do `turn_closed`/`turn_opened` do mesmo
+comando —, seguidas do `bars_updated` que o comando já manda. O jogador não recebe nada novo.
+
 > **Esta mensagem dispara no instante do enfileiramento (e a cada edição)** — um mestre que estava
 > desconectado nesse momento não a recebe depois. [`match_full_state`.`queue`](#match_full_state)
 > é a versão do MESMO fato que **sobrevive à reconexão**: um payload `action_queued` inteiro
@@ -2044,7 +2053,7 @@ junto é de turno aberto.
             "source": "system",
             "againstKind": "anyone",
             "againstId": "00000000-0000-0000-0000-000000000000",
-            "expiresAt": "next_turn",
+            "expiresAt": "next_own_act",
             "reason": "repel: near miss penalty"
           }
         ]
@@ -2138,7 +2147,7 @@ do turno. Os campos:
 | `source` | `system` ou `master`. |
 | `againstKind` | `anyone` · `only` · `all_but`. **É o ponto do payout**: diz QUEM pode contá-lo. |
 | `againstId` | O personagem em que `only`/`all_but` se apoiam. **Zero UUID** em `anyone` — que é exatamente o que esse caso significa, não um buraco. |
-| `expiresAt` | `end_of_turn` · `next_turn` · `end_of_round`. |
+| `expiresAt` | `next_own_act` · `end_of_turn` · `end_of_round`. Os três payouts do duelo (bônus do repelir, penalidade do aparar, reserva da esquiva fechada) nascem `next_own_act`: valem até a próxima ação ou reação de quem os ganhou que usa a velocidade de ação, ou até o fluxo disputado parar para ele ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um modificador do duelo"). `next_turn` só aparece em turnos gravados antes de 2026-12-19 (a regra antiga); leia-o como `next_own_act`. Nenhum valor é para cálculo no front: só rótulo. |
 | `reason` | Texto para humano. Não parseie. |
 
 > ⚠️ `applies`, `source`, `againstKind` e `expiresAt` são **snake_case**, como `rung`: são
