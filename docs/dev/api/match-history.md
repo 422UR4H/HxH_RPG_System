@@ -454,7 +454,7 @@ Campos novos fora dos eventos: `scenes[].briefFinalDescription`, `scenes[].story
 | Campo | |
 |---|---|
 | `uuid` | do evento (`roundModeChanged`), da master action (`masterAction`) ou da ação cancelada (`actionCancelled` — o id que a ação tinha na fila) |
-| `kind` | `"roundModeChanged"` \| `"masterAction"` \| `"actionCancelled"` \| `"statusEffect"` \| `"clockStarted"` \| `"clockAdjusted"` \| `"clockRealTime"` |
+| `kind` | `"roundModeChanged"` \| `"masterAction"` \| `"actionCancelled"` \| `"statusEffect"` \| `"skillTestBatch"` \| `"clockStarted"` \| `"clockAdjusted"` \| `"clockRealTime"` \| `"statusTick"` ([fase 3, PR 2](#mudanças-da-fase-3-pr-2)) |
 | `createdAt` | quando aconteceu (em `actionCancelled`, quando foi cancelada) |
 | `payload` | em `roundModeChanged`: `{ "from": "Free", "to": "Race" }`; nos três de relógio, como acima |
 | `masterAction` | só em `masterAction`: o mesmo objeto de `turns[].masterActions[]` |
@@ -874,3 +874,84 @@ curl -s -H "Authorization: Bearer $TOKEN_JOGADOR" \
 | 403 | Quem chama não é o mestre da partida (`detail`: `Só o mestre da partida pode revelar.`) |
 | 404 | Partida não encontrada (`detail`: `Partida não encontrada.`), **ou o efeito não é revelável nesta partida**: não tem evento de status em partida alguma (inclusive um efeito aplicado antes do histórico de status existir: ele não pode ser revelado) ou a ficha dele não participa desta partida. Um Escondido aplicado em **outra** partida e ainda ativo nesta é revelável aqui — é ele que o `concealedBy` desta nomeia. `uuid.Nil` é sempre 404 (`detail`: `Esse efeito não está mais no personagem.`) |
 | 500 | Erro interno (`detail`: `Não foi possível revelar agora.`) |
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-19; contrato escrito antes do código): a **cobrança dos status** (cada round
+de status, salto do relógio ou segundo de tempo real em que algo aconteceu) e os **testes automáticos**
+entram no `GET /matches/{uuid}/history`. Regras do fio em
+[`match-status-effects.md`](match-status-effects.md#mudanças-da-fase-3-pr-2),
+[`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2) e
+[`match-clock.md`](match-clock.md#mudanças-da-fase-3-pr-2).
+
+### `kind: "statusTick"` — uma cobrança
+
+Vai **sempre** em `rounds[].events`, no round corrente quando a cobrança aconteceu (o do round disputado
+que fechou, no caso dele), na ordem do tempo entre os outros `kind`:
+
+```json
+{
+  "uuid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "kind": "statusTick",
+  "createdAt": "2026-12-19T15:02:00.123456Z",
+  "statusTick": {
+    "cause": "clock",
+    "from": "2000-01-01T08:30:00",
+    "to": "2000-01-01T08:40:00",
+    "characters": [
+      { "characterId": "22222222-2222-4222-8222-222222222222", "hpLost": 6, "died": false }
+    ],
+    "tests": [ ],
+    "refundedAt": "2026-12-19T15:05:10.000000Z"
+  }
+}
+```
+
+| Campo | Notas |
+|---|---|
+| `uuid` | da cobrança (a linha do livro de cobranças); é o `tickId` dos eventos de status que ela causou |
+| `createdAt` | instante real em que foi cobrada |
+| `cause` | `round` · `clock` · `realTime` |
+| `from`, `to` | naïve (`"2006-01-02T15:04:05"`, nunca `new Date`): o trecho da história cobrado. No round e num segundo de tempo real, `to` = `from` + 1 s |
+| `characters[]` | **só o mestre e o dono**: um item por personagem que perdeu Vida ou morreu ali. O mestre recebe todos; o jogador, **só os personagens dele**. Sempre lista |
+| `.hpLost` | Vida perdida na cobrança (a soma dos segundos) |
+| `.died` | morreu nessa cobrança (o Morto entrou por ela) |
+| `tests[]` | os testes automáticos da cobrança, **como o leitor os lê** (a forma de [`automatic_tests`](match-skill-tests.md#automatic_tests)): o mestre todos; o jogador os de que é leitor, pela regra do `granted_at`. Sempre lista |
+| `refundedAt` | instante real em que o mestre **devolveu** a Vida dessa cobrança ao recuar o relógio; ausente = não devolvida. Vai a quem recebe o evento |
+
+**Quem recebe o evento:** o mestre, sempre. O jogador, só quando sobra algo para ele (um personagem dele em
+`characters` ou um teste que ele lê); senão, a cobrança não existe para ele.
+
+### Eventos de status causados por uma cobrança — `tickId`
+
+O evento `statusEffect` ([acima](#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects))
+ganha **`tickId`**: o `uuid` do `statusTick` que o causou (a Cura ou a recuperação desceu a intensidade ou os
+pontos → `edited`; o efeito zerou → `removed`; a perda matou → `applied` do `dead`). Ausente nos eventos que
+não vêm de uma cobrança. Esses eventos não têm `actionId` e seguem a regra de visibilidade de todo evento de
+status. Uma mudança só da `reserve` não grava evento. Entram em `rounds[].events` (a cobrança do round
+disputado e a do relógio acontecem fora de turno).
+
+A **soma ao reaplicar** (Sangrando, Queimando, Envenenado, Atordoado) grava `edited`; a **corrente contra um
+status** grava `edited` (tratou) ou `removed` (zerou, ou saiu do Preso), com o `actionId` da ação ou da
+reação dona do teste. **Editar para intensidade 0** grava um `removed`.
+
+### O atordoamento pelo dano
+
+| Origem | Onde |
+|---|---|
+| o golpe | **`turns[].automaticTests`** do turno que fechou: lista (sempre lista, `[]` sem teste), cada item na forma de [`automatic_tests`](match-skill-tests.md#automatic_tests) (`cause: "hit"`), como o leitor o lê; e `stun` no alvo da `resolution` (mestre e quem lê o teste, o corte do liquidado — [`match-combat-ws.md`](match-combat-ws.md#mudanças-da-fase-3-pr-2)) |
+| a falha de um teste | **`automaticTests`** do lote (`skillTestBatch.automaticTests` e os itens de `turns[].skillTestBatches`): lista, omitida quando vazia; `cause: "skillTest"`. **É o único campo do lote que o `skill_test_batch_updated` ao vivo não tem** (ao vivo, o teste chega em `automatic_tests`) |
+
+O Atordoado que ele põe ou soma entra como evento `statusEffect` (`applied` ou `edited`) com o `actionId` da
+ação do turno (no golpe) ou sem `actionId` (na falha de um teste).
+
+### Corrente contra um status
+
+Os testes da corrente (`turns[].action.chain`, `turns[].reactions[].chain`) levam **`against`** (o id do
+efeito) a todo leitor do teste, como ao vivo.
+
+### Relógio
+
+`clockRealTime.reason` ganha `dying` e `awaitingMaster`
+([`match-clock.md`](match-clock.md#pausereason--valores-novos)). O formato de `events[]` ganha o `kind`
+`"statusTick"` e o campo `statusTick` (só nele).

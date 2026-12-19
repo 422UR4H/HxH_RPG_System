@@ -1,6 +1,6 @@
 # Match / Efeitos de status — Protocolo WebSocket
 
-**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole; **fase 3 dos testes, PR 1 (2026-12-13):** níveis de desvantagem, o Lento novo, a intensidade, o Preso por personagem ou por coisa, `bringAlong` e `releaseSuggested` — ver [Mudanças da fase 3, PR 1](#mudanças-da-fase-3-pr-1)). Contrato de handoff para o front. Cada nome, campo e código
+**Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole; **fase 3 dos testes, PR 1 (2026-12-13):** níveis de desvantagem, o Lento novo, a intensidade, o Preso por personagem ou por coisa, `bringAlong` e `releaseSuggested` — ver [Mudanças da fase 3, PR 1](#mudanças-da-fase-3-pr-1); **fase 3, PR 2 (2026-12-19, contrato escrito antes do código):** a cobrança por round e pelo relógio, `reserve`, a saída do sentido e do Debilitado, os níveis do Lesionado, reaplicar soma, intensidade 0 na edição, o Atordoado pelo dano e a corrente contra um status — ver [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)). Contrato de handoff para o front. Cada nome, campo e código
 abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `sight.go`,
 `internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`,
 `sight_e2e_test.go`, `status_block_e2e_test.go`). **Se achar divergência, o bug é do contrato**:
@@ -38,8 +38,9 @@ O que o servidor **faz** com um efeito já nesta fase:
 - **Mata** (fase 2): o HP abaixo do mínimo da barra, no fechamento do turno, aplica o `dead`
   ([§6](#morto-dead)).
 
-O que **não** faz: nenhum dano por round, nenhuma recuperação, nenhum teste automático. Os
-parâmetros dessas peças (`intensity`, `points`) são guardados e mostrados, mas ainda não pesam.
+Desde a fase 3, PR 2, também **cobra** a cada round de status: perda de Vida pela intensidade, a Cura
+de quem sangra desacordado e as recuperações pelos pontos, com testes automáticos — ver
+[Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).
 `points` (a intensidade de Paralisado, Atônito e Atordoado) é **opcional**: ausente = não definida,
 o status não se recupera sozinho e segue bloqueando até o mestre definir (edit) ou tirar.
 Lista completa em [§10](#10-o-que-ainda-não-existe).
@@ -147,11 +148,11 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 | `paralyzed` | `domains` (lista), `points` (int) | não | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points`: ausente = **não definida** (o status não se recupera sozinho e segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1. |
 | `stupefied` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `stunned` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
-| `injured` | `injuries` (mapa `domínio → hurt\|disabled`) | sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. |
+| `injured` | `injuries` (mapa `domínio → hurt\|disabled`), `injuryLevels` | `injuries` sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. `injuryLevels` (níveis por parte): [fase 3, PR 2](#parâmetros-novos-e-mudados) |
 | `slowed` | `disadvantage` (int, níveis) | não | padrão **1**; de 1 a 10. **Não aceita mais `penalty`** |
-| `sense` | `level`, `disadvantage`, `penalty`, `faces` | `level` sim; `faces` só no Tato | veja abaixo |
-| `weakened` | `disadvantage`, `penalty` | — | veja abaixo |
-| `bleeding` `burning` `freezing` `poisoned` | `intensity` (int) | não | padrão **10**; ≥ 1. Substitui o `hpPerRound` (que valia 1 por padrão): 10 de intensidade = 1 de Vida por round |
+| `sense` | `level`, `disadvantage`, `penalty`, `faces`, `exit`, `points`, `recoveryTest` | `level` sim; `faces` só no Tato | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
+| `weakened` | `disadvantage`, `penalty`, `exit`, `points`, `recoveryTest` | — | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
+| `bleeding` `burning` `freezing` `poisoned` | `intensity` (int); `reserve` (só leitura, sem o `freezing`) | não | padrão **10**; ≥ 1 (na edição, ≥ 0 sem o `freezing`: [fase 3, PR 2](#editar-para-intensidade-0-e-tirar)). Substitui o `hpPerRound` (que valia 1 por padrão): 10 de intensidade = 1 de Vida por round |
 | `restrained` | `by`, `holderId`, `difficulty`, `difficultyDisplayMode` | `holderId` só com `by: "character"` | veja [Preso](#preso-restrained) abaixo |
 | `compelled` | `conduct` (texto), `irresistible` (bool) | `conduct` sim | `conduct` 1–255 caracteres depois de aparado; `irresistible` padrão `false` |
 | `controlled` | `controllerId` (uuid) | não | se vier: personagem **da sessão**; pode ser o próprio alvo — controlar a si mesmo |
@@ -937,13 +938,13 @@ completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do
 
 Para o front não procurar. **Nada disto está no fio**:
 
-- **Testes automáticos** (resistência ao entrar, teste de equilíbrio do Tato, Recuperação,
-  Inconsciente automático). Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
+- **Testes automáticos** de resistência ao entrar, o teste de equilíbrio do Tato e o Inconsciente
+  automático. (A Recuperação, a Cura de quem sangra e o atordoamento pelo dano chegam na fase 3, PR 2.) Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
   exibidos.
-- **Dano e Recuperação por round** (`intensity`, `points`): guardados e mostrados, sem efeito
-  (chegam na fase 3, PR 2).
-- **Sair do Preso por teste**: a CD da coisa é guardada e mostrada; a tentativa de sair ainda é do
-  mestre (ele lê o teste da ação e tira o Preso).
+- **Dano e Recuperação por round**: chegam na fase 3, PR 2 ([Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)).
+  O **Congelando** continua sem cobrar nada (a barra de frio é um PR seguinte).
+- **Sair do Preso por personagem por teste**: espera o agarrar (fase 4). O Preso **por coisa** sai
+  por um teste da corrente contra ele desde a fase 3, PR 2.
   Tampouco existe um comando do mestre para **editar o HP** diretamente: o HP só muda pelo dano do
   fechamento do turno e pela volta do Morto (`remove_status_effect` com `hp`).
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
@@ -960,9 +961,10 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Push no WebSocket depois de uma revelação**: não existe; o front relê o histórico.
 - **Endpoint de catálogo** de efeitos: não existe; nomes e sugestões são do front.
 - **Configuração de mesa** `PlayerStatusEffectsPublic`: sem comando para ligar.
-- O servidor remove um efeito sozinho **só em um caso: a Guarda aberta no fim da batalha** (ver
-  [Fim da batalha](#fim-da-batalha-guarda-aberta-sai) abaixo). Nenhum outro efeito sai sozinho (nem
-  por troca de cena, nem por fim de round, nem por relógio).
+- O servidor remove um efeito sozinho **por regra** só em um caso: **a Guarda aberta no fim da
+  batalha** (ver [Fim da batalha](#fim-da-batalha-guarda-aberta-sai) abaixo). Desde a fase 3, PR 2, um
+  efeito também sai quando a **cobrança** zera a intensidade ou os pontos dele, e quando um teste da
+  corrente contra ele o trata ou sai do Preso. Nenhum sai por troca de cena nem por fim de round.
 
 ### Fim da batalha: Guarda aberta sai
 
@@ -1068,3 +1070,151 @@ Resumo para o front (2026-12-13). Tudo acima já está escrito na forma nova.
 
 Os dados gravados (efeitos, eventos do histórico, status das falhas de teste) foram migrados para a
 forma nova: o front nunca recebe a forma antiga, nem no histórico.
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-19): **o que roda sozinho**. Regras na página viva
+[`../../game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md); o porquê, no plano
+`docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (decisões E1–E15). O **Congelando**
+(`freezing`) **não perde Vida** neste PR: os parâmetros dele não mudam e ele não cobra nada.
+
+| Antes | Agora |
+|---|---|
+| `intensity` e `points` guardados, sem efeito | **cobrados**: a perda de Vida, a Cura de quem sangra desacordado e as recuperações rodam a cada round de status (abaixo) |
+| — | `reserve` (só leitura) no Sangrando, Queimando e Envenenado |
+| sentido e Debilitado sem saída | `exit`, `points` e `recoveryTest` ([abaixo](#a-saída-do-sentido-e-do-debilitado-exit)) |
+| Lesionado com 1 nível por parte | `injuryLevels` (níveis por parte marcada) |
+| `edit_status_effect` recusava `intensity: 0` | aceita no Sangrando, Queimando e Envenenado: o efeito sai, com o último desconto |
+| reaplicar o que o personagem já tem = `status_effect_exists` | no Sangrando, Queimando, Envenenado e Atordoado **soma** no existente (evento `edited`) |
+| — | o Atordoado pelo dano (Tenacidade contra o dano final), no golpe e na falha de um teste |
+| tratar e sair do Preso lidos pelo mestre | um teste da corrente **contra o efeito** (`against`) — ver [`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2) |
+
+### O round de status
+
+1 round de status = **1 segundo da história** (a regra do relógio). O servidor guarda uma marca por
+partida, **"cobrado até"**, e cobra cada segundo depois dela **uma vez só**:
+
+| Caminho | Quanto cobra | Detalhe |
+|---|---|---|
+| round disputado (`Race`) contado que fecha | 1 | no mesmo instante do `clock_changed` `kind: "round"`; sem prévia (a morte entra direto) |
+| salto do relógio (`adjust_clock`, `set_clock`, `change_scene.storyAt`) | os segundos do salto | com perda de Vida, **prévia** antes ([`match-clock.md`](match-clock.md#mudanças-da-fase-3-pr-2)) |
+| tempo real (relógio rodando) | segundo a segundo | pausa 1 segundo antes da perda que mataria |
+
+**Quem é cobrado:** quem tem algum efeito que cobra e **não está Morto**. O `end_match` **não** cobra o
+salto final. Um efeito aplicado agora só conta a partir do **próximo** segundo: um Sangrando aplicado com
+o round disputado aberto não cobra no fechamento do turno, só no fechamento do round.
+
+**Por segundo, por personagem, nesta ordem:**
+
+1. **Perda de Vida** — para cada Sangrando, Queimando e Envenenado: barra = `reserve` + `intensity`;
+   Vida perdida = barra ÷ 10 (para baixo); a nova `reserve` = o resto (0–9). Vida abaixo do mínimo da
+   barra = **Morto** na hora, como no golpe. Vida abaixo de 0 por aqui **não** pede Vitalidade nem Cura.
+2. **Cura de quem sangra desacordado** — o Inconsciente com Sangrando rola **Cura** (`Heal`); o total sai da `intensity` do Sangrando.
+3. **Recuperações** — com `points` ≥ 1: Atordoado e Paralisado rolam **Tenacidade**, Atônito rola
+   **Resiliência**, sentido e Debilitado com `exit: "recovery"` rolam o `recoveryTest`. O total sai dos
+   `points`.
+
+`intensity` ou `points` ≤ 0 = **o efeito sai**. A intensidade zerada faz o **último desconto**: `reserve`
+de 5 a 9 tira mais 1 de Vida (de 0 a 4, nada). `points` ausente (não definidos) = não se recupera sozinho.
+Quem morre num segundo para ali: não rola nada depois. Os testes desses passos são **testes automáticos**
+([`automatic_tests`](match-skill-tests.md#automatic_tests)); os dados caem uma vez, no instante da cobrança.
+
+**A sobra** (quanto o teste que zerou os `points` passou deles) vira bônus na velocidade da **próxima ação**
+do personagem (metade em cada barra, para baixo) **só na cobrança do round disputado**; no tempo real e no
+salto do relógio ela se perde, e ela também se perde quando o fluxo para (o round volta a livre, troca de
+cena, fim da partida). O bônus entra no total da velocidade, sem campo próprio no fio; o teste mostra a
+sobra em `leftover`.
+
+**O que o front recebe numa cobrança** (só o que mudou; as mensagens de sempre):
+
+| Mensagem | Para quem | Quando |
+|---|---|---|
+| [`character_hp_changed`](match-combat-ws.md#character_hp_changed) | o mestre e o dono | Vida perdida (uma por personagem por cobrança, com o total perdido nela) |
+| `action_cancelled` (`byStatus`) | o mestre e o dono da ação | quem morreu perde a fila, como no fechamento do turno |
+| [`status_effects_updated`](#8-status_effects_updated) | por destinatário, como sempre | `intensity`, `points` ou `reserve` mudaram, um efeito saiu, o Morto entrou |
+| [`automatic_tests`](match-skill-tests.md#automatic_tests) | por leitor | os testes da cobrança |
+
+Ordem, na pista direta de cada destinatário: `character_hp_changed` → `action_cancelled` →
+`status_effects_updated` → `automatic_tests`. A gravação termina **antes** da primeira mensagem (a do
+round disputado e a do salto vão na transação do comando que as causou; com turno aberto, com o
+fechamento dele). Sem garantia de ordem contra o `clock_changed` e o `round_closed`, que vão pela pista
+de broadcast.
+
+### Parâmetros novos e mudados
+
+| `kind` | Campo | Entrada | Saída |
+|---|---|---|---|
+| `bleeding` `burning` `poisoned` | `reserve` (int, 0–9) | **ignorado** (só leitura; a edição mantém a reserva que o efeito tem) | **sempre presente** (`0` inclusive), a quem vê o status. O `freezing` não tem |
+| `bleeding` `burning` `poisoned` | `intensity` | aplicar: ≥ 1, padrão 10 (igual); **editar: ≥ 0** — `0` tira o efeito, com o último desconto | ≥ 1 (um efeito com 0 já saiu) |
+| `sense` `weakened` | `exit`, `points`, `recoveryTest` | [abaixo](#a-saída-do-sentido-e-do-debilitado-exit) | idem |
+| `injured` | `injuryLevels` (mapa parte → int) | opcional; só as partes marcadas em `injuries`; cada uma de 1 a 10; parte ausente = 1 | **sempre presente**, com **todas** as partes marcadas (o padrão 1 já posto), na ordem do mapa |
+
+```json
+{ "kind": "bleeding", "params": { "intensity": 13, "reserve": 7 } }
+{ "kind": "injured", "params": { "injuries": { "attack": "hurt", "movement": "disabled" }, "injuryLevels": { "attack": 1, "movement": 3 } } }
+{ "kind": "sense", "sense": "vision", "params": { "level": "impaired", "disadvantage": 1, "penalty": 0, "exit": "recovery", "points": 12, "recoveryTest": { "skill": "Tenacity" } } }
+{ "kind": "weakened", "aptitude": "mental", "params": { "disadvantage": 2, "penalty": 0, "exit": "cause" } }
+```
+
+**Lesionado:** o nível de uma parte é quantos níveis de desvantagem ela dá nos testes daquela parte (um
+dado a mais por nível); vale para `hurt` e `disabled` (o inutilizado carrega a desvantagem do machucado).
+
+#### A saída do sentido e do Debilitado (`exit`)
+
+| Campo | Valores | Regra |
+|---|---|---|
+| `exit` | `cause` (padrão) · `recovery` · `treatment` | as três saídas da página viva: enquanto a causa durar, até o corpo se recuperar, até ser tratado. Os sentidos e Debilitados gravados antes voltam como `cause` |
+| `points` | int ≥ 1 | **só com `recovery`**; ausente = não definidos (não se recupera sozinho até o mestre definir) |
+| `recoveryTest` | um `subject` ([`match-skill-tests.md` §3](match-skill-tests.md#assunto-subject)): `{ "skill": … }` **ou** `{ "attribute": … }`, `face` só com `Tact` | **só com `recovery`**; ausente = `{ "skill": "Tenacity" }`. Na saída de um `recovery` vem sempre (com o padrão posto) |
+
+Só o `recovery` desconta sozinho. `cause` e `treatment` saem pelo mestre (tirar o efeito).
+
+### Reaplicar soma
+
+`apply_status_effect` num **Sangrando, Queimando, Envenenado** ou **Atordoado** que o personagem já tem
+**não é recusado**: o servidor **edita o existente**, somando a `intensity` (ou os `points`) do pedido. O
+apelido, a lista de quem vê e a `reserve` ficam os do existente; o resto do pedido (`alias`,
+`visibility`, `bringAlong`) é ignorado para esse personagem. Num lote de personagens, quem já tem soma e quem
+não tem recebe o efeito novo — tudo numa transação, como antes. O mesmo vale para o status da falha de um
+teste ([`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2)) e para o Atordoado pelo dano.
+
+- **`points` não definidos** (Atordoado): não definido + N = N; N + não definido = N (nada muda, sem
+  evento nem mensagem).
+- **Histórico:** a soma grava um evento **`edited`** (não `applied`), com o `actionId` do pedido.
+- **Mensagem:** `status_effects_updated` com a lista nova, como numa edição.
+- Os outros tipos seguem recusando com `status_effect_exists`.
+
+### Editar para intensidade 0 e tirar
+
+- `edit_status_effect` com `intensity: 0` num Sangrando, Queimando ou Envenenado tira o efeito **com o
+  último desconto** (`reserve` 5–9 → −1 de Vida). Grava **um** evento `removed`, com o efeito como ficou
+  (`intensity: 0`). Se houve desconto: `character_hp_changed` (mestre e dono) antes do
+  `status_effects_updated`; se ele matou, o Morto entra como no fechamento do turno.
+- `intensity: 0` no `apply_status_effect` e no `freezing` continua recusado
+  (`A intensidade precisa ser 1 ou mais.`).
+- `remove_status_effect` **não** dá desconto.
+
+### O que a cobrança grava no histórico
+
+Cada cobrança vira um evento `statusTick` ([`match-history.md`](match-history.md#mudanças-da-fase-3-pr-2)).
+Os efeitos que ela mexe também ganham eventos `statusEffect`, **sem `actionId`** e com **`tickId`** (o
+`uuid` do `statusTick` que os causou):
+
+| O que a cobrança fez | Evento |
+|---|---|
+| `intensity` ou `points` desceram (Cura, recuperação) | `edited` |
+| só a `reserve` mudou | **nenhum** (a reserva muda a cada segundo; o `statusTick` já conta a Vida perdida) |
+| o efeito saiu (zerou) | `removed` |
+| o Morto entrou | `applied` (`dead`) |
+
+### Erros novos
+
+| `code` | Mensagem | Quando |
+|---|---|---|
+| `status_effect_invalid` | `Essa saída não existe.` | `exit` desconhecido |
+| `status_effect_invalid` | `Só a saída por recuperação tem pontos.` | `points` com `exit` ausente, `cause` ou `treatment` |
+| `status_effect_invalid` | `Só a saída por recuperação tem teste.` | `recoveryTest` sem `exit: "recovery"` |
+| `status_effect_invalid` | `Esse teste de recuperação não existe.` | `recoveryTest` sem `skill` nem `attribute`, com os dois, com nome desconhecido ou `face` fora do `Tact` |
+| `status_effect_invalid` | `Só as partes marcadas têm níveis.` | chave de `injuryLevels` que não está em `injuries` (ou que não é parte) |
+| `status_effect_invalid` | `Os níveis da lesão vão de 1 a 10.` | valor de `injuryLevels` fora da faixa |
+| `status_effect_invalid` | `A intensidade precisa ser 0 ou mais.` | `edit_status_effect` com `intensity` negativa no Sangrando, Queimando ou Envenenado |

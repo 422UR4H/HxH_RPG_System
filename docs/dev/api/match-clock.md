@@ -1,6 +1,6 @@
 # Match / Relógio da história — Protocolo WebSocket e campos REST
 
-**Status:** implementado (back). Contrato de handoff para o front. Cada nome, campo e código
+**Status:** implementado (back); a cobrança dos status pelo relógio (fase 3 dos testes, PR 2) está em [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2), contrato escrito antes do código. Contrato de handoff para o front. Cada nome, campo e código
 abaixo foi conferido contra `internal/app/game/message.go`, `clock.go`, `end_match.go`,
 `room.go` e `handler.go`. **Se achar divergência, o bug é do contrato**: corrija este arquivo.
 
@@ -44,6 +44,7 @@ Hora do dia de início da partida (campo REST `storyStartTime`) é `"HH:MM:SS"`,
 | [`get_combat_summary`](#get_combat_summary) | pede o resumo do combate da cena ativa |
 | [`change_scene`](#change_scene-campos-novos) | (campos novos) fecha a cena com resumo final e hora de fim |
 | [`end_match`](#end_match) | encerra a partida |
+| [`announce_dying`](#announce_dying-mestre--servidor-e-character_dying) | torna pública a mensagem de quem está morrendo (fase 3, PR 2) |
 
 **Servidor → cliente**
 
@@ -53,6 +54,8 @@ Hora do dia de início da partida (campo REST `storyStartTime`) é `"HH:MM:SS"`,
 | [`combat_summary`](#combat_summary) | **só quem pediu** (o mestre) |
 | [`match_ended`](#match_ended) | mesa inteira; também a quem conecta depois do fim |
 | `match_full_state.clock` | quem conecta/reconecta — ver [§7](#7-reconexão-reinício-queda) |
+| [`clock_jump_preview`](#avançar-a-prévia-clock_jump_preview), [`clock_rewind_question`](#recuar-a-pergunta-clock_rewind_question), [`dying_warning`](#tempo-real-a-pausa-antes-da-morte) | **só o mestre** (fase 3, PR 2) |
+| [`character_dying`](#announce_dying-mestre--servidor-e-character_dying) | quem vê o personagem (fase 3, PR 2) |
 
 Nenhuma dessas mensagens tem payload além do descrito. Todo comando do mestre **sem sessão viva**
 (partida em lobby) responde `match_not_started`.
@@ -510,3 +513,187 @@ Detalhes de formato em [`match-history.md`](match-history.md) e [`match.md`](mat
   não encerrada) e, **só encerrada**, `storyEndTime` (`"HH:MM:SS"`, hora do fim na história).
 - Listas/resumos de partida (`GET /matches`, públicas, inscrições, participantes) trazem `gameEndAt`.
 - **Partida encerrada = `gameEndAt` preenchido.** `storyEndAt` (data) deixou de ser o critério.
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-19; contrato escrito antes do código). **O relógio passa a cobrar os
+status**: 1 segundo da história = 1 round de status. O que é cobrado (Vida pela intensidade, a Cura de
+quem sangra desacordado, as recuperações) está em
+[`match-status-effects.md`](match-status-effects.md#o-round-de-status); aqui, o que muda no relógio.
+
+O servidor guarda uma marca por partida, **"cobrado até"** (não vai no fio). Cada segundo depois dela é
+cobrado **uma vez**; o mesmo tempo **nunca** é cobrado duas vezes.
+
+### Campos novos nos comandos
+
+`adjust_clock`, `set_clock` e `change_scene` aceitam, opcionais:
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `confirmPreview` | uuid | confirma a **prévia** de um avanço: o `previewId` do último [`clock_jump_preview`](#avançar-a-prévia-clock_jump_preview). Mande **o mesmo comando** (mesmo `deltaSeconds`/`storyAt`, mesmo `confirmLongSkip`) com ele |
+| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. Ignorado quando o comando não pergunta nada (o `change_scene` nunca recua, então nele o campo nunca pesa) |
+
+As recusas de antes vêm primeiro (`invalid_payload`, `clock_not_set`, `clock_below_limit`,
+`clock_long_skip_unconfirmed`); depois, a prévia ou a pergunta.
+
+### Avançar: a prévia (`clock_jump_preview`)
+
+Um avanço (`adjust_clock`/`set_clock` para a frente, `change_scene` com `storyAt` à frente) em que **alguém
+perderia Vida** **não move o relógio**: o servidor simula o salto segundo a segundo **com dados de
+verdade** e responde **só ao mestre**:
+
+```json
+{
+  "type": "clock_jump_preview",
+  "payload": {
+    "previewId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "from": "2000-01-01T08:30:00",
+    "to": "2000-01-01T08:40:00",
+    "characters": [
+      {
+        "characterId": "22222222-2222-4222-8222-222222222222",
+        "hpLost": 60,
+        "hp": -12,
+        "maxHp": 48,
+        "dies": true,
+        "endingEffects": [ { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "kind": "stunned" } ]
+      }
+    ]
+  }
+}
+```
+
+| Campo | Notas |
+|---|---|
+| `previewId` | o que o mestre devolve em `confirmPreview` |
+| `from`, `to` | naïve: o trecho que seria cobrado (no `change_scene`, inclui o segundo do round contado) |
+| `characters[]` | só quem perde Vida ou tem efeito saindo; sempre lista |
+| `.hpLost` | Vida perdida no trecho (≥ 0) |
+| `.hp`, `.maxHp` | a Vida no fim do trecho (ou no segundo da morte) e o máximo da barra |
+| `.dies` | morre no trecho (para ali: não perde mais nem rola nada) |
+| `.endingEffects[]` | `{ id, kind }` dos efeitos que saem no trecho (zeraram); sempre lista |
+
+**Confirmar:** o mestre manda o mesmo comando com `confirmPreview: <previewId>`. O servidor aplica **a mesma
+simulação** (os mesmos dados; nada re-rola), move o relógio e anuncia como sempre (`clock_changed` e as
+mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser trocada.
+
+- **Prévia velha:** qualquer mudança de efeito de status, Vida ou relógio entre a prévia e a confirmação a
+  invalida → `clock_preview_stale` (`A situação mudou desde a prévia. Peça o salto de novo.`). Pedir de
+  novo (sem `confirmPreview`) simula de novo, **com dados novos**.
+- **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
+  → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
+- **Comando diferente** da prévia (outro destino) com o `previewId` dela → `clock_preview_stale`.
+- **Sem perda de Vida** (só recuperações, Cura, efeitos saindo): o avanço é aplicado **direto**, sem prévia.
+- **Com o tempo real ligado**, a prévia **pausa o relógio** (`clock_changed` `kind: "pause"`,
+  `reason: "awaitingMaster"`): o tempo real cobraria segundos e tornaria a prévia velha. O mestre dá ▶ de
+  novo depois.
+- O **round disputado** que fecha **não** pede prévia; o `end_match` **não cobra** o salto final.
+
+### Recuar: a pergunta (`clock_rewind_question`)
+
+Um recuo (`adjust_clock` negativo, `set_clock` para trás) até `to` quando há **cobranças não devolvidas**
+entre `to` e a marca **não move o relógio**: o servidor responde **só ao mestre**:
+
+```json
+{
+  "type": "clock_rewind_question",
+  "payload": {
+    "from": "2000-01-01T08:40:00",
+    "to": "2000-01-01T08:35:00",
+    "characters": [
+      { "characterId": "22222222-2222-4222-8222-222222222222", "hpRefund": 30, "hp": 18, "maxHp": 48, "revives": true }
+    ]
+  }
+}
+```
+
+| Campo | Notas |
+|---|---|
+| `characters[]` | quem perdeu Vida nas cobranças do trecho; sempre lista |
+| `.hpRefund` | a Vida que volta se o mestre devolver |
+| `.hp`, `.maxHp` | a Vida depois de devolver |
+| `.revives` | uma cobrança do trecho pôs o Morto, e devolver o tira |
+
+O mestre manda **o mesmo comando** com `refundHp`:
+
+- **`true`** — devolve a Vida das cobranças do trecho, tira o Morto que uma delas pôs, e a marca volta para
+  `to`: **avançar de novo cobra de novo** (dados novos). A intensidade, os pontos, os efeitos que saíram e os
+  testes já rolados **ficam como estão**. Mensagens: `clock_changed`, `character_hp_changed` (positivo, mestre e
+  dono), `status_effects_updated` (o Morto que saiu; evento `removed`).
+- **`false`** — só o relógio volta; a marca fica. Avançar de novo **só cobra além** do ponto mais adiantado já
+  cobrado.
+
+Um recuo **sem cobrança** no trecho não pergunta. Com o tempo real ligado, a pergunta pausa o relógio como a
+prévia (`reason: "awaitingMaster"`).
+
+### Tempo real: a pausa antes da morte
+
+Com o relógio rodando e alguém a cobrar, o servidor cobra **segundo a segundo** (as mensagens da cobrança,
+com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo que mataria alguém**, o relógio
+**pausa no segundo anterior**:
+
+- `clock_changed` `kind: "pause"`, **`reason: "dying"`** (mesa inteira, como toda pausa);
+- **`dying_warning`**, **só ao mestre**:
+
+```json
+{ "type": "dying_warning", "payload": { "characterIds": ["22222222-2222-4222-8222-222222222222"], "at": "2000-01-01T08:41:07" } }
+```
+
+`characterIds`: quem morreria; `at` (naïve): o segundo da morte. Volta no `match_full_state` do mestre
+(`dyingWarning`, mesma forma) enquanto o relógio está parado por esse motivo; some no próximo `play_clock`,
+ajuste ou troca de cena.
+
+**Dar ▶ de novo** (`play_clock`) cobra aquele segundo e a morte entra (como no fechamento do turno: `character_hp_changed`
+→ `action_cancelled` → `status_effects_updated` com o Morto).
+
+#### `announce_dying` (mestre → servidor) e `character_dying`
+
+O botão de tornar pública a mensagem:
+
+```json
+{ "type": "announce_dying", "payload": { "characterIds": ["22222222-2222-4222-8222-222222222222"] } }
+```
+
+Manda **`character_dying`** a **cada jogador que vê o personagem agora** (visão e Escondido, a regra das
+barras e dos status), uma mensagem por personagem; o mestre não a recebe:
+
+```json
+{ "type": "character_dying", "payload": { "characterId": "22222222-2222-4222-8222-222222222222" } }
+```
+
+Não grava nada. Aceito para qualquer personagem da sessão (não só os do `dying_warning`).
+
+**Erros de `announce_dying`:** `forbidden` (`Só o mestre pode fazer isso.`) · `match_not_started` ·
+`invalid_payload` (`Não entendi o pedido para anunciar quem está morrendo.`; `characterIds` vazio, com id nulo
+ou repetido: `Escolha ao menos um personagem.`) · `unknown_character` (`Esse personagem não está na partida.`).
+
+### `pause.reason` — valores novos
+
+| `reason` | Causa |
+|---|---|
+| `dying` | o tempo real parou 1 segundo antes de uma morte ([acima](#tempo-real-a-pausa-antes-da-morte)) |
+| `awaitingMaster` | uma prévia de avanço ou uma pergunta de recuo com o tempo real ligado |
+
+Os dois também vão ao histórico (`clockRealTime.reason`).
+
+### `change_scene`
+
+O segundo do round contado (+1 s) é uma cobrança de **round** (`cause: "round"`, sem prévia). Com `storyAt`,
+o trecho todo (o segundo do round e o salto) entra **numa prévia só**, se alguém perde Vida; confirmado, o
+segundo do round é gravado como `round` e o resto como `clock`. A sobra de uma recuperação se perde (a cena
+troca).
+
+### Erros novos
+
+| `code` | Mensagem | Onde |
+|---|---|---|
+| `clock_preview_stale` | `A situação mudou desde a prévia. Peça o salto de novo.` | `adjust_clock`, `set_clock`, `change_scene` com `confirmPreview` de uma prévia que ficou velha ou de outro destino |
+| `invalid_payload` | `Essa prévia não existe mais. Peça o salto de novo.` | `confirmPreview` que não é a prévia de agora (nunca existiu, ou foi trocada) |
+
+### Gravação
+
+A cobrança de um salto grava na transação do próprio comando (relógio, marca, livro de cobranças, Vida das
+fichas, efeitos e eventos, testes automáticos), **antes** das mensagens. O tempo real grava cada segundo em
+que algo aconteceu. A devolução grava a Vida, a saída do Morto e a marca na transação do recuo. Uma gravação
+que falha se cura na próxima, como sempre. A prévia **não** é gravada: um reinício a perde (o mestre pede de
+novo).

@@ -2086,6 +2086,7 @@ junto é de turno aberto.
 | `targets[].projectedDamage` | **Projeção.** O HP só muda no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
 | `targets[].criticalDamage` | `true` quando o acerto crítico **dobrou** o dano final deste alvo (só se havia dano: 0 continua 0 e o campo fica ausente). Cada alvo dobra o que ele mesmo toma; o resíduo que segue na cadeia não é dobrado. Segue a visibilidade do `projectedDamage` (é um fato sobre o dano). **Ausente** quando `false`. |
 | `targets[].dies` | **Só o mestre.** `true` quando, aplicado este dano, o HP do alvo ficaria **abaixo do mínimo** da barra (e ele ainda não está Morto). É **prévia**, por alvo e **não cumulativa** entre os turnos (cada resultado olha o HP atual da ficha); nada é aplicado antes do fechamento. Zerado para todo leitor que não é o mestre, com o turno aberto **ou** liquidado: a mesa sabe da morte pelo status `dead`, através da névoa ([`match-status-effects.md`](match-status-effects.md#morto-dead)). Muda quando o HP muda (inclusive a volta do Morto). **Ausente** quando `false`. |
+| `targets[].stun` | O teste de Tenacidade contra o dano final (fase 3, PR 2): só o mestre com o turno aberto; no liquidado, a quem lê o teste. Ver [Mudanças da fase 3, PR 2](#resolution_updatedtargetsstun--o-atordoamento-depois-do-dano). **Ausente** sem dano final. |
 | `targets[].reaction` | A reação **deste alvo, aberta ou não** — a `default` que o servidor sentou para quem não respondeu inclusive (2026-10-12). **Ausente** só quando o turno não tem reação nenhuma para o alvo (o servidor senta uma para todo personagem que o ataque nomeia, então isso não acontece ao vivo; resoluções gravadas antes de 2026-10-12 não têm a chave para as passivas) — `omitempty` **omite a chave**, não emite `null`; em TypeScript, `reaction?: ReactionResultPayload`. |
 | `reaction.opened` | `true` quando o mestre deu a palavra a ela. Uma não aberta entra no cálculo do mesmo jeito, depois de todas as abertas. |
 | `reaction.rung` | `great_success` · `success` · `near_miss` · `failure` — **snake_case**, diferente de todo o resto do wire. Ausente fora de um aparo. |
@@ -3069,7 +3070,7 @@ vale para o REST.
 | `npc_already_in_match` | O NPC já está na SESSÃO viva (`ErrCharacterAlreadyInSession`) — **não confundir com a duplicata do banco**, que este verbo tolera de propósito (ver [`add_npc`](#add_npc)). | `add_npc`. |
 | `unknown_wall` | `"wall <id> is not on this match's board"` — um `targetId` de parede que o servidor não conhece (B14, spec §4.3, "Última defesa"). O resto do lote em `targetIds` ainda é processado. | `enqueue_master_action` (`interact.kind == "reveal"` e qualquer outro `interact`). |
 | `game_error` | O domínio recusou. A `message` é o texto do erro de domínio (tabelas por mensagem em §4). | Todas as de partida. |
-| `clock_not_set` · `clock_already_set` · `clock_below_limit` · `clock_long_skip_unconfirmed` · `clock_play_in_race` · `clock_already_running` · `match_in_battle` · `match_already_ended` · `not_battle_scene` | Relógio da história, resumo do combate e fim da partida. Gatilho de cada um em [`match-clock.md` §6](match-clock.md#6-catálogo-de-erros). | `open_next_action`, `pull_action`, `change_round_mode`, `change_scene` e os comandos de relógio/`end_match`. |
+| `clock_not_set` · `clock_already_set` · `clock_below_limit` · `clock_long_skip_unconfirmed` · `clock_play_in_race` · `clock_already_running` · `clock_preview_stale` · `match_in_battle` · `match_already_ended` · `not_battle_scene` | Relógio da história, resumo do combate e fim da partida. Gatilho de cada um em [`match-clock.md` §6](match-clock.md#6-catálogo-de-erros). | `open_next_action`, `pull_action`, `change_round_mode`, `change_scene` e os comandos de relógio/`end_match`. |
 | `connection_replaced` | `"Sua conta entrou de novo em outro lugar."` — a mesma conta abriu outra conexão; esta é a antiga, e o servidor a fecha a seguir (B4, spec §4.6). Ver [`connection_replaced`](#connection_replaced). | Não é resposta a mensagem nenhuma — dispara no `register`. |
 
 **`error` nunca é broadcast.** Vai só para quem enviou a mensagem que falhou — **exceto
@@ -3233,3 +3234,81 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 | **Remoção de NPC ao vivo não existe** | Tirar um NPC de uma sessão VIVA esbarra em ação dele na fila, turno aberto com ele como ator/alvo, reação pendente — regras que ninguém decidiu ainda. O REST `DELETE /matches/{uuid}/npcs/{sheet_uuid}` (ver [`match-npcs.md`](match-npcs.md)) continua funcionando, mas só vale para a próxima vez que a sala nascer: uma partida em andamento não some com o NPC removido, e não existe verbo de WS equivalente a `add_npc` no sentido contrário. |
 | **A semântica de `Z` está em aberto** | `PieceMovedPayload.Z` é altura virtual em metros; `Move.Position[2]` é o índice `z` da grade — grandezas possivelmente diferentes, nunca reconciliadas. Por isso o servidor preserva o `Z` que a peça já tinha em vez de escrever `Move.Position[2]` sobre ele. Bloqueia qualquer cliente que queira escrever elevação até a pergunta "`Move.Position[2]` é metro ou índice de grade?" ser respondida. Vale para todo caminho que aplica movimento (ação de turno e reação, na abertura ou no fechamento) — é o mesmo `applyMove`. |
 | **Colisão contra parede ainda não foi desenhada** | Não é omissão de validação: ainda não existe a regra que decide o que acontece quando um personagem colide com uma parede — compartilhar o slot, ser bloqueado, ou quebrar a parede no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Até essa regra existir, o comportamento observável é a peça atravessando: a única checagem existente (`move=true`, `open=false`) roda no `enqueue_action`, quando `move.from` é não-zero — não de novo quando o movimento é de fato aplicado, na abertura do turno ou no fechamento. Vale para os DOIS momentos que deslocam peça — a ação do turno na abertura e a fuga no fechamento (para o destino, ou para a queda que o mestre escolheu): o deslocamento de uma reação nunca passa por essa checagem, porque `enqueue_action` roteia para reação (quando `reactToId` é não-zero) antes de alcançar o código que valida, e `attach_reaction`, enviado direto, entra sem essa checagem também. O front não deve tratar isso como bug a reportar — é regra de jogo que falta ser escrita. |
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-19; contrato escrito antes do código). O detalhe dos status está em
+[`match-status-effects.md`](match-status-effects.md#mudanças-da-fase-3-pr-2); o dos testes automáticos, em
+[`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2).
+
+### `resolution_updated.targets[].stun` — o atordoamento depois do dano
+
+Cada alvo com **dano final > 0** ganha o teste de **Tenacidade contra o dano final**. Ele é rolado **uma
+vez**, na primeira resolução do turno em que o alvo tem dano final > 0, e depois só **relido** contra o dano
+final de cada resolução nova (uma edição do mestre no dano muda a comparação, nunca os dados).
+
+```json
+"stun": {
+  "roll": {
+    "skillValue": 4, "dice": [3, 5], "rolled": [3, 5], "diceTotal": 8,
+    "bias": 0, "modifier": 0, "passive": false, "total": 12,
+    "critical": false, "criticalFailure": false, "autoFailed": false
+  },
+  "total": 12,
+  "finalDamage": 20,
+  "failed": true,
+  "points": 8
+}
+```
+
+| Campo | Notas |
+|---|---|
+| `roll` | a rolagem inteira, na forma do `outcome` dos testes ([`match-skill-tests.md` §5](match-skill-tests.md#visão-do-mestre)): o viés e a penalidade dos status do alvo entram nela |
+| `total` | `roll.total`, o número que se compara |
+| `finalDamage` | a CD: o dano final deste alvo (o `projectedDamage`) |
+| `failed` | `total < finalDamage` |
+| `points` | só com `failed`: `finalDamage − total`, o que entra (ou soma) no Atordoado |
+
+- **Ausente** quando o dano final é 0 (esquivou, aparou até zerar, golpe sem dano).
+- **Turno aberto: só o mestre** (como todo o cálculo aberto). Um alvo com `dies: true` ainda mostra o `stun`
+  ao mestre, mas, se ele morrer no fechamento, o Atordoado não entra.
+- **Liquidado** (`isSettled: true`): vai com a entrada do alvo **só a quem lê o teste de atordoamento** (o
+  dono do alvo e quem vê o Atordoado — a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests))
+  e ao mestre; os outros recebem o alvo sem `stun`. Ausente no liquidado de um alvo que morreu no golpe. O
+  histórico faz o mesmo corte.
+
+### O fechamento do turno
+
+No fechamento (pelos três verbos), **depois do dano**: cada alvo vivo que falhou ganha o Atordoado (ou soma
+nele). A ordem na pista direta passa a ser:
+
+`character_hp_changed` → `action_cancelled` (o Morto) → `status_effects_updated` (o Morto, o Atordoado) →
+[`automatic_tests`](match-skill-tests.md#automatic_tests) (`cause: "hit"`) → `turn_closed` →
+`resolution_updated` (liquidado).
+
+Tudo na transação do fechamento (o Atordoado, o evento `applied`/`edited` dele com o `actionId` da ação do
+turno, o teste).
+
+### O round disputado que fecha cobra
+
+Um round **contado** que fecha (`open_next_action`, o mesmo do `clock_changed` `kind: "round"`) cobra **um
+round de status** de cada personagem com efeito que cobra ([`match-status-effects.md`](match-status-effects.md#o-round-de-status)):
+Vida pela intensidade, a Cura de quem sangra desacordado e as recuperações. **Sem prévia**: uma morte entra
+direto. As mensagens da cobrança (`character_hp_changed` → `action_cancelled` → `status_effects_updated` →
+`automatic_tests` com `cause: "round"`) vêm pela pista direta, **sem ordem garantida** contra o
+`round_closed` e o `clock_changed` (pista de broadcast). Gravada na transação do fim do round
+(`PersistRoundClose`, ou na do fechamento do turno quando o mesmo comando fecha os dois).
+
+**A sobra** de uma recuperação que zerou os pontos nessa cobrança entra na velocidade da **próxima ação**
+daquele personagem (metade em cada barra, para baixo), sem campo próprio: ela aparece no total da
+velocidade. Perde-se quando o round volta a `Free`, na troca de cena e no fim da partida.
+
+### A corrente contra um status
+
+`enqueue_action`, `attach_reaction` e `add_chain_test` aceitam `against` num teste da corrente — ver
+[`match-skill-tests.md`](match-skill-tests.md#a-corrente-contra-um-status-against).
+
+### Erros
+
+Os códigos novos são do relógio (`clock_preview_stale`, [`match-clock.md`](match-clock.md#mudanças-da-fase-3-pr-2));
+as frases novas de `status_effect_invalid` e `skill_test_invalid` estão nos contratos dos status e dos testes.

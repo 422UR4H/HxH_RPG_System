@@ -1,7 +1,9 @@
 # Match / Testes de perícia — Protocolo WebSocket
 
 **Status:** implementado (back, fases 1 e 2 dos testes de perícia; a fase 2, a corrente, está na
-[§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)). Contrato de handoff para o
+[§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação); a fase 3, PR 2 — a corrente contra um status, os
+testes automáticos e o Atordoado pelo dano —, em [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2), contrato
+escrito antes do código). Contrato de handoff para o
 front. Cada nome, campo, valor de enum, código de erro e frase abaixo foi conferido contra
 `internal/app/game/message.go`, `internal/app/game/skill_tests.go`, `internal/app/wire/skilltestwire/`,
 `internal/domain/skilltest/`, `internal/domain/match/matchsession/skill_tests.go` (+ `error.go`),
@@ -671,10 +673,11 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
 
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
-- **Testes que o sistema pede sozinho** (resistência ao entrar num status, equilíbrio do Tato,
-  Recuperação, percepção automática contra o Escondido): fase 3.
-- **Saídas dos status** (dano e recuperação por round, Preso por personagem/coisa, atordoamento depois do
-  dano — o teste de Tenacidade): fase 3. O dano da falha **só tira HP** (e pode matar).
+- **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
+  percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
+  dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
+- **Sair do Preso por personagem** por teste: com o agarrar (fase 4). Tratar e sair do Preso por coisa
+  chegam na fase 3, PR 2 (`against`).
 - **O efeito da finta no golpe**: a finta só decide quem a vê ([§16](#a-finta)); o que ela faz no golpe
   ou na reação do alvo **ainda não foi decidido** (spec §17.7).
 - **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
@@ -1086,3 +1089,197 @@ O resto (`match_not_started`, `match_already_ended`, `unknown_character`, os da 
 `GET /matches/{uuid}/history` traz a corrente em `chain` de cada ação e reação; ver
 [`match-history.md`](match-history.md). O jogador lê o que a regra de `granted_at` deixa (o passado só com
 revelação); o **mestre** recebe os testes **sem `effect`**, porque o `effect` não é gravado.
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-19). Três coisas: **a corrente contra um status** (tratar e sair do Preso),
+**os testes automáticos** (`automatic_tests`) e o que muda no lote (a soma ao reaplicar e o Atordoado
+pelo dano). O resto da fase 3, PR 2 (a cobrança por round, o relógio) está em
+[`match-status-effects.md`](match-status-effects.md#mudanças-da-fase-3-pr-2) e
+[`match-clock.md`](match-clock.md#mudanças-da-fase-3-pr-2).
+
+### A corrente contra um status (`against`)
+
+Um teste da corrente pode dizer **contra qual efeito de status** ele é: `against: <id do efeito>`.
+
+| Onde | Como |
+|---|---|
+| `enqueue_action` / `attach_reaction` | cada item de `tests` aceita `against` ao lado do assunto: `{ "skill": "Legerity", "against": "<effectId>" }` |
+| `add_chain_test` | campo `against` no payload |
+| `edit_chain_test` | **não** muda o `against` (tire o teste e acrescente outro) |
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "tests": [ { "skill": "Force", "against": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } ]
+  }
+}
+```
+
+O efeito pode ser de **qualquer personagem da sessão** (um aliado trata o outro). O assunto é livre: o
+mestre lê se a perícia combina com a narração (primeiros socorros com Ligeireza, Precisão ou Forçar;
+rolar no chão com Acrobacia…).
+
+| Contra | O que o teste faz | CD |
+|---|---|---|
+| Sangrando, Queimando, Envenenado (**tratar**) | o total **sai da `intensity`**; zerou, o efeito sai (com o último desconto: `reserve` 5–9 → −1 de Vida) | **sem CD** (`noDifficulty: true`): não passa margem e não derruba |
+| Preso **por coisa** (**sair**) | passou (`total >= CD`) → o Preso sai | a CD **guardada no efeito no instante em que a corrente acontece**; o modo de mostrar é o `difficultyDisplayMode` do efeito (o `explicit` também, porque o jogador já vê a CD no status). CD não definida nesse instante = teste **sem CD**, e o Preso fica. Passa margem e derruba como todo teste com CD |
+
+- **Quando pesa:** **uma vez**, quando a corrente acontece (o mestre abre a ação ou a reação, ou o turno
+  fecha sem ela ter sido aberta). Mudar a corrente depois (editar, tirar, desligar a queda) **não desfaz**:
+  o mestre edita o status. Um teste `skipped` (veio depois da queda) não pesa.
+- **Rolar no chão** (Acrobacia contra um Queimando) não põe o Caído: o mestre põe.
+- **Mensagens:** as de sempre — `status_effects_updated` (a intensidade nova, ou a lista sem o efeito),
+  `character_hp_changed` se o último desconto tirou Vida. O evento do histórico (`edited` ou `removed`)
+  leva o `actionId` da ação ou da reação dona do teste.
+- **Na volta:** o teste projetado leva **`against`** (o id do efeito) a **todo leitor dele** — no
+  `MasterCheck`, no `PlayerCheck`, na declaração ao dono (`DeclaredTest`), no `match_full_state.chains` e no
+  histórico. Ausente = o teste não é contra efeito nenhum. O front mostra o efeito se o tem na lista do
+  personagem; se não o tem, mostra "contra um efeito" e nunca o deduz.
+
+**Recusas** (todas antes de rolar ou mudar qualquer coisa, como as da corrente):
+
+| `code` | `message` | Quando |
+|---|---|---|
+| `skill_test_invalid` | `Esse efeito não existe.` | o efeito não está na sessão; ou o jogador que envia **não o vê** agora (lista e visão, como no `status_effects_updated`) — a mesma frase, para não dizer que ele existe |
+| `skill_test_invalid` | `Sair do Preso por personagem chega com o agarrar.` | contra um Preso com `by: "character"` |
+| `skill_test_invalid` | `Esse teste não age sobre esse efeito.` | contra qualquer outro tipo (o Congelando inclusive) |
+| `invalid_payload` | a frase do envio de sempre | `against` que não é uuid |
+
+### O status da falha de um teste soma
+
+No lote (`failure.statuses`), um Sangrando, Queimando, Envenenado ou Atordoado que o personagem **já tem**
+não é mais pulado: **soma** no existente (a regra de
+[`match-status-effects.md`](match-status-effects.md#reaplicar-soma)). O id do efeito somado entra em
+`consequence.applied` (e não em `skipped`). Os outros tipos que ele já tem continuam pulados.
+
+### O Atordoado pelo dano
+
+Quando um dano chega à Vida, o alvo rola **Tenacidade** contra o **dano final** (CD = o dano final). Falhou
+(`total < dano final`) → **Atordoado** com `points` = dano final − total, somando no Atordoado que ele já tem.
+Vale em dois lugares; **não** vale para a perda por round.
+
+| Origem | Quando rola | Onde o mestre o vê antes | Quando pesa |
+|---|---|---|---|
+| o golpe (`cause: "hit"`) | uma vez por (turno, alvo), na **primeira** resolução em que o alvo tem dano final > 0; depois só se **relê** contra o dano final novo (os dados não caem de novo) | `resolution_updated.targets[].stun` ([`match-combat-ws.md`](match-combat-ws.md#mudanças-da-fase-3-pr-2)) | no fechamento do turno, depois do dano; quem morreu no golpe não fica Atordoado |
+| a falha de um teste com dano (`cause: "skillTest"`) | logo depois do dano da falha | — (cai na hora) | na hora, depois do dano |
+
+O teste chega como teste automático (abaixo). Dano final 0 = sem teste.
+
+### `automatic_tests`
+
+**Direção:** servidor → cliente. **Destino:** por leitor, em **pista direta**: o **mestre** sempre, com
+todos; cada jogador **conectado** só com os testes de que é leitor. Quem não lê nenhum teste daquela leva
+não recebe nada. Uma mensagem por **leva**: uma cobrança (um round de status, um salto, um segundo de tempo
+real), um fechamento de turno (o atordoamento do golpe) ou uma falha de teste.
+
+Um teste automático é rolado **pelo sistema** (`producer: "system"`, `state: "rolled"`), na hora, uma vez.
+**Não existe comando** sobre ele: o mestre não edita, não tira, não rola de novo.
+
+| Teste | Assunto | Contra (`against`) | CD |
+|---|---|---|---|
+| Cura de quem sangra desacordado | `{ "skill": "Heal" }` | o Sangrando | sem CD: o total sai da `intensity` |
+| recuperação do Atordoado, do Paralisado | `{ "skill": "Tenacity" }` | o efeito | sem CD: o total sai dos `points` |
+| recuperação do Atônito | `{ "attribute": "Resilience" }` | o efeito | sem CD |
+| recuperação do sentido e do Debilitado (`exit: "recovery"`) | o `recoveryTest` do efeito | o efeito | sem CD |
+| atordoamento pelo dano | `{ "skill": "Tenacity" }` | o Atordoado que ele criou ou somou; **ausente** quando passou | o dano final |
+
+**Visão do mestre:**
+
+```json
+{
+  "type": "automatic_tests",
+  "payload": {
+    "tests": [
+      {
+        "id": "77777777-7777-4777-8777-777777777777",
+        "characterId": "11111111-1111-4111-8111-111111111111",
+        "subject": { "skill": "Tenacity" },
+        "state": "rolled",
+        "producer": "system",
+        "difficulty": { "value": 20 },
+        "bias": 0,
+        "modifier": 0,
+        "outcome": {
+          "skillValue": 4, "dice": [3, 5], "rolled": [3, 5], "diceTotal": 8,
+          "bias": 0, "modifier": 0, "passive": false, "total": 12,
+          "critical": false, "criticalFailure": false, "autoFailed": false
+        },
+        "passed": false,
+        "margin": -8,
+        "resolvedAt": "2026-12-19T15:00:41.654321Z",
+        "display": "afterRoll",
+        "origin": "automatic",
+        "cause": "hit",
+        "turnId": "33333333-3333-4333-8333-333333333333",
+        "against": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      }
+    ]
+  }
+}
+```
+
+Card: "Tenacidade 12 contra 20 · Atordoado: 8".
+
+**Visão do jogador** (uma recuperação, que zerou os pontos no round disputado):
+
+```json
+{
+  "type": "automatic_tests",
+  "payload": {
+    "tests": [
+      {
+        "id": "88888888-8888-4888-8888-888888888888",
+        "characterId": "11111111-1111-4111-8111-111111111111",
+        "subject": { "skill": "Tenacity" },
+        "state": "rolled",
+        "producer": "system",
+        "total": 14,
+        "dice": [6, 8],
+        "display": "afterRoll",
+        "noDifficulty": true,
+        "origin": "automatic",
+        "cause": "round",
+        "against": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        "leftover": 5
+      }
+    ]
+  }
+}
+```
+
+Cada item é o teste como o leitor o lê — o **`MasterTest`** ([§5](#visão-do-mestre)) para o mestre, o
+**`PlayerTest`** ([§5](#visão-do-jogador)) para o jogador, cortado pelo mesmo `ViewFor` — mais:
+
+| Campo | Notas |
+|---|---|
+| `display` | sempre `afterRoll` |
+| `noDifficulty` | `true` num teste sem CD (Cura e recuperações); omitido quando `false`. Sem CD não há `passed` nem `margin`; no mestre, `difficulty` vem `{ "value": 0 }` e não vale |
+| `origin` | sempre `"automatic"` |
+| `cause` | `round` · `clock` · `realTime` (a cobrança: round disputado, salto do relógio, tempo real) · `hit` (o golpe) · `skillTest` (a falha de um teste) |
+| `against` | o efeito que pediu o teste ([tabela acima](#automatic_tests)) |
+| `turnId` | só com `cause: "hit"`: o turno que fechou |
+| `batchId` | só com `cause: "skillTest"`: o lote do teste que falhou |
+| `leftover` | a **sobra**: quanto o teste que zerou os `points` passou deles. Só quando ela **vale** (cobrança do round disputado, `cause: "round"`); no salto e no tempo real ela se perde e o campo não vem. Vai a todo leitor do teste (quem lê o teste vê o status e os pontos dele). Vira bônus na velocidade da próxima ação ([`match-status-effects.md`](match-status-effects.md#o-round-de-status)) |
+
+**Quem lê** (fixado no instante, uma vez, como os da corrente):
+
+- **Cura e recuperações:** quem **vê o status** naquele instante — a lista dele e a visão (névoa,
+  Escondido), a mesma regra do `status_effects_updated`. O dono **só se está na lista** (um status escondido
+  do dono não lhe manda o teste). O de um NPC com status só do mestre não chega a jogador nenhum.
+- **Atordoamento pelo dano:** o **dono** do personagem mais quem vê o Atordoado (o que ele criou ou somou)
+  naquele instante; o Atordoado é público por padrão, então em geral quem enxerga o personagem. Quando o
+  teste passa (não há Atordoado), quem veria um Atordoado público: o dono e quem enxerga o personagem. A CD
+  (o dano final) vai a todo leitor: os `points` do Atordoado já a contam (`points` + total).
+
+**Ordem:** o `automatic_tests` de uma leva vem **depois** das mensagens que ela causou na mesma pista
+(`character_hp_changed` → `action_cancelled` → `status_effects_updated` → `automatic_tests`). No fechamento
+do turno, antes do `turn_closed`. Na falha de um teste, depois do `skill_test_batch_updated` do lote.
+
+**Reconexão:** `automatic_tests` não volta no `match_full_state` (o front relê o histórico).
+
+**Histórico:** os testes de uma cobrança ficam no evento `statusTick`; o atordoamento do golpe, em
+`turns[].automaticTests`; o da falha de um teste, em `automaticTests` do lote — ver
+[`match-history.md`](match-history.md#mudanças-da-fase-3-pr-2). O jogador os lê pela regra do `granted_at`.
