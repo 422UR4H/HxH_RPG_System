@@ -722,7 +722,7 @@ de turnos da partida: quem os tira são três operações do `ModifierLedger`, c
 
 **Gastar (`SpendOwnAct`).** A primeira ação ou reação dele **que usa a velocidade de ação**
 (`ChargesActionBar()`) tira todos de uma vez. A ação gasta quando o mestre a abre
-(`OpenNextAction`/`PullAction`, logo depois de `recordActed`); a reação, quando é anexada
+(`OpenNextAction`/`PullAction`, logo depois de a ação abrir); a reação, quando é anexada
 (`AttachReactionWithChain`, logo depois de `deriveSpeeds`/`chargeReactionBars` — a velocidade dela
 já os leu). Ação cancelada, adiada ou que nunca abre não gasta; a ação da fila que uma reação
 consome sai junto com a reação, que é quem gasta. O ato que gasta **continua lendo o que gastou**:
@@ -737,8 +737,9 @@ que o inclui conta. A penalidade (`ScopeAnyone`) conta sempre. A reserva (`Scope
 segue lida em toda esquiva contra quem não é aquele atacante (decisão do controlador R1, a
 confirmar: reação padrão e esquivas livres inclusive).
 
-**O que não usa velocidade de ação** — o movimento puro e as reações livres (`dodge`,
-`closedDodge`, `nothing`, `default` declarada, `closedEscape`) — não gasta nem usa: só marca que ele
+**O que não usa velocidade de ação** — o movimento puro, as reações livres (`dodge`,
+`closedDodge`, `nothing`, `default` declarada) e o `closedEscape`, que cobra só a barra de
+movimento — não gasta nem usa: só marca que ele
 **agiu** (`MarkActed`), para o fim do round. A reação padrão **sentada** pelo sistema não faz nada.
 
 **Na fila, a tempo.** O bônus nasce no fechamento do turno (`applyResolution`, com
@@ -966,7 +967,7 @@ se um dia o servidor precisar forçar, ele força chamando o mesmo encerramento.
 
 | Onde | O quê |
 |---|---|
-| `match.Scope` | só tem `end_of_turn` / `end_of_round`. Um bônus criado no turno N com `end_of_turn` morre no fim do **próprio** N — e o bônus do repelir vale **no próximo turno**. Falta o degrau. |
+| `match.Scope` | só tem `end_of_turn` / `end_of_round`. Um bônus criado no turno N com `end_of_turn` morre no fim do **próprio** N — e o bônus do repelir vale **no próximo turno**. Falta o degrau. (Hoje: `next_own_act`, até o próximo ato do dono — ver "Até quando vale um modificador do duelo".) |
 | `CharacterStatus.ExpireModifiers` | **não tem caller nenhum**. Nada expira hoje. Precisa ser ligado no fechamento de turno e de round. |
 | `Modifier` | ganha `Applies Dimension`, e `AgainstID *uuid.UUID` vira `Against Scope` com três formas — todos / apenas X / **todos menos X** (§ *Modificadores*). |
 | `RollInput.Ledger` (comentário) | ainda afirma que o acumulado *"is always an actionSpeed adjustment, never a hit adjustment"*. Era a invariante generalizada demais. Quem decide a dimensão passa a ser `Modifier.Applies`, não o caller. |
