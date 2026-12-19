@@ -1,4 +1,4 @@
-# Barra de Ação e o Turno Dinâmico
+# Barra de Ação e o Round Dinâmico
 
 > Como o sistema decide quem age, quando, e quantas vezes.
 
@@ -16,28 +16,29 @@ narra, os outros já estão montando o que vão fazer.
 Nem toda cena é uma batalha. O sistema tem dois regimes, e o mestre decide quando virar de um
 para o outro.
 
-### Turno livre
+### Round livre
 
 É o regime da exploração. Você move sua peça, abre uma porta, investiga um canto, pega um
 item do chão — **sem o mestre ter que aprovar cada gesto**. Ninguém está disputando quem age
 primeiro, porque não há luta acontecendo.
 
 Mas não é liberdade sem limite: **a partir da terceira ação do seu personagem, a ação vai
-para a fila** e o mestre libera, ou não.
+para a fila** e o mestre libera, ou não. ⏳ O sistema ainda não faz: hoje, também no round livre,
+toda ação espera o mestre abrir.
 
 Isso não existe só para conter quem quer mexer a peça sem parar. Se vários jogadores querem
-agir ao mesmo tempo, é aí que o mestre percebe — e pode **virar para o turno disputado** para
+agir ao mesmo tempo, é aí que o mestre percebe — e pode **virar para o round disputado** para
 que haja ordem, mesmo fora de uma batalha.
 
 > **Atacar não conta nessa contagem.** Qualquer ação ofensiva dispara iniciativa e já está
-> saindo do turno livre por conta própria.
+> saindo do round livre por conta própria.
 
-No turno livre o deslocamento normalmente é o **Shift**, que não rola dado.
+No round livre o deslocamento normalmente é o **Shift**, que não rola dado.
 
-### Turno disputado
+### Round disputado
 
 É o regime da batalha, e é dele que trata o resto deste documento: velocidade rolada, preço
-de round, barra que se esvazia, ordem que muda. Tudo o que vem abaixo vale quando o turno
+de round, barra que se esvazia, ordem que muda. Tudo o que vem abaixo vale quando o round
 está disputado.
 
 ## Round 0 — o único momento de calma
@@ -59,7 +60,7 @@ posição na fila.
 
 **Um movimento puro não rola velocidade de ação**: ele vale pela sua própria velocidade de
 movimento. Uma ação que ataca, usa uma habilidade, defende ou esquiva rola a velocidade de ação
-normalmente, e uma ação que move e ataca ao mesmo tempo vale pela **menor** das duas. O turno
+normalmente, e uma ação que move e ataca ao mesmo tempo vale pela **menor** das duas. O round
 livre segue a mesma regra: abre primeiro quem tem a maior velocidade.
 
 **Seu personagem só tem uma velocidade por round.** Se ele agir mais de uma vez, a velocidade
@@ -204,3 +205,5 @@ No round **livre** não há preço nem média, então não há barra para acompa
 > **🔧 Para Desenvolvedores**
 >
 > Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md)
+>
+> - TODO (trava da 3ª ação no round livre): regra decidida (spec do motor de batalha §5, Fase 3) e ainda não implementada. Nada em `internal/` conta as ações de um personagem no round livre para mandar a terceira à fila.

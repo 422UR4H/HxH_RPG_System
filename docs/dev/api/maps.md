@@ -33,7 +33,7 @@
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Campanha não encontrada |
-| 422 | `name` vazio ou com emoji (`map name must not contain emoji`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]` |
+| 422 | `name` com menos de 3 caracteres ou com emoji (`O nome do mapa não pode ter emoji.`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]` |
 | 500 | Erro interno |
 
 ---
@@ -89,7 +89,7 @@
 
 ## GET /maps/{id} — Obter mapa
 
-**Auth:** JWT (qualquer participante da campanha)
+**Auth:** JWT (qualquer usuário autenticado — ver Notas)
 
 ### Response 200
 
@@ -128,12 +128,12 @@
 |---|---|
 | 200 | Mapa retornado |
 | 401 | Sem JWT |
-| 404 | Mapa não encontrado ou usuário não é participante da campanha |
+| 404 | Mapa não encontrado |
 | 500 | Erro interno |
 
 ### Notas
 
-- Acessível a todos os participantes da campanha (não apenas o master) para suportar a feature de lobby futura.
+- Aberto a quem não é mestre porque a mesa e o lobby leem por aqui o nome do mapa. `GetMapUC` **não confere** se quem pede participa da campanha: qualquer usuário autenticado com o id recebe a casca (abaixo).
 
 **O que cada papel recebe.** O mestre recebe o mapa completo, sem máscara. Quem não é
 mestre recebe apenas a **casca**: grid, background, nome — com `pieces` e
@@ -204,7 +204,7 @@ no lobby quanto em partida. Ver a seção de eventos WS abaixo.
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Mapa não encontrado |
-| 422 | `name` vazio ou com emoji (`map name must not contain emoji`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]`; em `walls`: `p1 = p2`, `wallType` inválido, `hp < 0`, ou ponta fora do contorno LOCAL da grade (`wall segment out of grid bounds`; ver nota abaixo) |
+| 422 | `name` com menos de 3 caracteres ou com emoji (`O nome do mapa não pode ter emoji.`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]`; em `walls`: `p1 = p2`, `wallType` inválido, `hp < 0`, ou ponta fora do contorno LOCAL da grade (`Uma parede está fora da grade do mapa.`; ver nota abaixo) |
 | 500 | Erro interno |
 
 > **Limites das paredes.** O contorno é o `GridLocalBounds` da grade, em coordenadas LOCAL (pré-transform). Na grade quadrada vai de 0 a `cols·cellSize` × `rows·cellSize`; num hex as células são centradas nos pontos da grade, então o contorno **começa antes de 0** (a partir de `-hexW/2` em x) — uma parede na borda esquerda de um hex tem x negativo e é válida. A checagem tem tolerância de `1e-6` (`wallBoundsTolerance`) para absorver ruído de ponto flutuante do cálculo feito no front. **Bug conhecido do handler (não é contrato):** hoje `update_map.go` mapeia todo erro que não seja 403/404 para 422, inclusive falha do repositório; esta deveria ser 500, como na tabela acima. Não dependa do 422 para erros de infraestrutura.
@@ -228,6 +228,13 @@ Sem body.
 | 403 | Usuário não é o master da campanha |
 | 404 | Mapa não encontrado |
 | 500 | Erro interno |
+
+Um mapa anexado a uma partida, ou base do tabuleiro de uma, **não pode ser apagado**: o banco
+recusa (`ON DELETE RESTRICT` em `match_maps.map_uuid` e `match_boards.map_uuid`). Hoje a recusa
+não tem erro próprio e sai como **500**. Desanexar (`DELETE /matches/{match_uuid}/map`) solta
+`match_maps`, mas **não apaga** a linha de `match_boards` (ver
+[match-maps.md](match-maps.md#o-tabuleiro-da-partida)): um mapa que já virou tabuleiro de uma
+partida continua preso a ela.
 
 ---
 
@@ -342,13 +349,16 @@ A definição executável é o par de goldens `internal/domain/map/service/testd
 
 ### Defaults por tipo (aplicados pelo frontend ao criar o segmento)
 
-| `wallType` | `move` | `sense` | `direction` | `material` padrão |
-|---|---|---|---|---|
-| `wall` | `true` | `full` | `both` | `stone` |
-| `door` | `true` | `full` | `both` | `wood` |
-| `window` | `true` | `none` | `both` | `wood` |
-| `secret_door` | `true` | `full` | `both` | `stone` |
-| `terrain` | `true` | `none` | `left` | — |
+Fonte: `newWallAttrs` (front, `src/features/tactical-map/utils/walls.ts`). Todo tipo nasce com
+`move: true`, `sense: "full"`, `open: false`, `locked: false`, `destroyed: false`; `direction` é
+`"left"` para `terrain` e `"both"` para os outros. O material é o escolhido no editor (começa em
+`stone`), e dá `hp`/`maxHp`/`resistance`: `stone` 100/5, `wood` 40/2, `iron` 500/15, `magical`
+80/0. O editor não tem controle de `sense`: janela fechada e terreno bloqueiam a visão (o terreno
+só de um lado).
+
+`sense: "sight"` e `"full"` bloqueiam a visão do mesmo jeito; a diferença (o som passa em
+`sight`) fica reservada para percepção sonora futura. Não bloqueiam a visão: `sense: "none"`,
+`open: true` ou `destroyed: true` (`ToLOSWalls`).
 
 ### Notas gerais de validação (backend)
 
@@ -616,6 +626,12 @@ Enviado apenas aos clientes que conseguem **ver** a parede afetada — qualquer 
 #### `wall_state_changed`
 
 Para uma `secret_door` **não revelada**, o evento é enviado **apenas ao master**. Para paredes reveladas ou outros tipos, é broadcast normal a todos.
+
+**Vazamento conhecido (adiado):** como vai a todos, um jogador que lembra de uma porta fica
+sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
+parede, não o *estado* visto; guardar o estado é evolução futura (o valor de `Seen` em
+`PlayerMemory` passaria a carregar o retrato). Por que foi adiado:
+`docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md` §6.
 
 ---
 

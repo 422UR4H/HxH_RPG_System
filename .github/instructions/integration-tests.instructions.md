@@ -9,8 +9,8 @@ applyTo: "internal/**"
 | Layer | TDD with | Why |
 |-------|----------|-----|
 | `entity/` | Unit tests | Pure logic, no I/O |
-| `domain/` services (engines → future refactor to domain services) | Unit tests | Pure domain logic integrating entities; no I/O, no mocks needed |
-| `domain/` use cases | Unit tests (mocks) | Orchestrate I/O + domain; mock repos |
+| `domain/` services and `matchsession/` | Unit tests | Pure domain logic integrating entities; no I/O, no mocks needed |
+| `application/` use cases | Unit tests (mocks) | Orchestrate I/O + domain; mock repos (`application/testutil/`) |
 | `gateway/pg/` | **Integration tests** | Real SQL matters; mocks don't catch query bugs |
 | `app/` (handlers) | Unit tests (mocks) | HTTP/WS contract |
 

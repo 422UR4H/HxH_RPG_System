@@ -1,13 +1,15 @@
 # Motor de Batalha — modelo técnico
 
-> Consolidação da sessão de design de 2026-08-14/16. Registro completo, com as citações do
-> dono do produto e as pontas soltas, em
+> Consolidação da sessão de design de 2026-08-14/16. As regras de jogo valem como estão em
+> [`docs/game/combate/`](../../game/combate/); por que foram decididas, com as citações do dono
+> do produto, em
 > [`docs/superpowers/specs/2026-08-14-action-flow-design-notes.md`](../../superpowers/specs/2026-08-14-action-flow-design-notes.md).
 >
-> **Fases 1 a 3 implementadas** (`RollCalculator`, `CharacterStatus`, `MatchRules`, colisão de
-> personagem, as duas barras com preço/média/porteiro duplo e o fechamento automático do
-> round). Reações ativas, cadeia com vários alvos, regência da mesa e projeção por
-> destinatário ainda não existem. Ver [`flows/05-lacunas.md`](flows/05-lacunas.md).
+> **Fases 1 a 5 implementadas** (`RollCalculator`, `CharacterStatus`, `MatchRules`, colisão de
+> personagem, as duas barras com preço/média/porteiro duplo, o fechamento automático do round,
+> reações com a cadeia em área, encerramento explícito do turno, edição do mestre e projeção
+> por destinatário), mais as fases 7 e 8 do combate no front (reações e regência). O que ainda
+> está oco: [`flows/05-lacunas.md`](flows/05-lacunas.md).
 
 ## Princípios
 
@@ -288,7 +290,8 @@ tinha mandado scape se desloca —, só que sem chance de ser atingido. A reaç�
 no sentido mecânico, não no narrativo.
 
 > ⚠️ **O mestre pode permitir que o ataque siga mesmo após um repelir bem-sucedido.** É
-> sobreposição de regra padrão, não exceção codificada.
+> sobreposição de regra padrão, não exceção codificada. ⏳ **Ainda não existe:** nenhum comando
+> do mestre muda o desfecho da cadeia (o spec da Fase 5, §2, deixou isso de fora).
 
 **A armadura reduz duas vezes:** para o alvo que a veste **e** para quem vem depois. Vale igual
 para o **Nen**, que funciona como armadura — quando existir.
@@ -1306,10 +1309,21 @@ sorte.
    entra como `nil` aqui: a diferença acumulada do duelo modifica `actionSpeed`, não o acerto.
 2. **Esquiva por reflexo** — passiva (`Reflexo + valor médio`), grátis, automática.
 3. **Defesa** — só se a esquiva falhar, com CD um degrau menor que o ataque.
-4. **Dano** — §4.7 do spec de design.
+4. **Dano** — `RawDamage` (dados da arma + dano fixo + a perícia Forçar do atacante; sem
+   arma, `enum.Fist`; a margem do acerto **não** entra), menos o que `ApplicableDefense`
+   tira — só se o alvo defendeu. Com vários alvos, o que passa adiante é o de
+   [A cadeia em área](#a-cadeia-em-área--o-que-passa-de-um-alvo-para-o-outro). Regra de jogo
+   em [`acoes.md` § Dano](../../game/combate/acoes.md#dano).
 
 **Empate favorece o defensor** nos dois testes, como na tabela do repelir, onde cair
 exatamente na CD já é linha de defensor.
+
+**A defesa aplicável** (`ApplicableDefense`, forma inicial do aparar, não provisória — dono,
+2026-08-16): só conta se o alvo defendeu. Ataque armado × defesa com arma → nada passa;
+ataque desarmado → subtrai o `Weapon.defense` da arma que defendeu; ataque armado × mãos nuas →
+só valeria contra dano concussivo, e como os tipos de dano não existem, não subtrai nada.
+Armadura e Nen ainda não existem (ver [Armadura reduz zero](#armadura-reduz-zero)); hoje toda
+arma do catálogo tem `defense` 0, então a subtração é inerte — a forma é o que importa.
 
 ### Dry-run: calcula sempre, aplica uma vez
 

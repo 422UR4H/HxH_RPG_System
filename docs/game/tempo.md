@@ -19,7 +19,7 @@ O relógio **não pode voltar** para antes de:
 - a última ação que de fato aconteceu (o limite sobe quando um turno **abre** e quando fecha);
 - a última troca de cena;
 - a última troca de regime (livre ou disputado);
-- o início da partida e cada rodada disputada.
+- o início da partida e cada round disputado.
 
 O mestre vê, no painel, qual é o limite e por quê. Tempo real correndo não sobe o limite: o mestre
 pode voltar o tempo que deixou correr, até o limite.
@@ -44,29 +44,29 @@ junto com o relógio do mundo, um segundo da história por segundo real.
 - Se o servidor cair com o tempo real ligado, o relógio volta parado no último ponto registrado
   (no máximo 1 minuto antes): o tempo em que nada estava rodando nunca conta.
 
-## Uma rodada, um segundo
+## Um round, um segundo
 
-Cada **rodada disputada** em que ao menos uma ação foi aberta **vale 1 segundo** do relógio, somado
-quando a rodada termina. Isso acontece ao vivo, junto com o combate, e o mestre não pode desfazer
-esse mínimo. Rodada em que nenhuma ação foi aberta não conta, e os jogadores não recebem aviso por
-rodada — apenas veem o horário andar.
+Cada **round disputado** em que ao menos uma ação foi aberta **vale 1 segundo** do relógio, somado
+quando o round termina. Isso acontece ao vivo, junto com o combate, e o mestre não pode desfazer
+esse mínimo. Round em que nenhuma ação foi aberta não conta, e os jogadores não recebem aviso por
+round — apenas veem o horário andar.
 
 ## Hiatos
 
-Às vezes uma rodada disputada termina porque **todos já agiram e ninguém declarou a próxima
-ação**, e a história segue com uma nova rodada. Esse intervalo é um **hiato**: ninguém disputou
+Às vezes um round disputado termina porque **todos já agiram e ninguém declarou a próxima
+ação**, e a história segue com um novo round. Esse intervalo é um **hiato**: ninguém disputou
 ações ali — os personagens podem ter conversado, se reposicionado ou procurado uma brecha.
 
 O jogo não sabe quanto tempo o hiato durou; **o mestre se lembra e soma** esse tempo ao relógio. Ao
 encerrar o combate, o mestre vê a lista de hiatos (a última ação antes e a primeira depois de cada
-um) para acertar o horário. Uma rodada que termina com ações ainda esperando na fila não é hiato, e
-a rodada que termina quando o mestre troca de cena logo em seguida também não: ali o combate acabou.
+um) para acertar o horário. Um round que termina com ações ainda esperando na fila não é hiato, e
+o round que termina quando o mestre troca de cena logo em seguida também não: ali o combate acabou.
 
 ## Encerrando um combate
 
-Um combate termina quando o mestre **troca de cena**. Nesse momento ele vê quantas rodadas foram
-contadas e quantos segundos isso deu (já somados), os hiatos, e informa o **horário exato do fim
-do combate** — que não pode ser antes do mínimo (o limite, mais o segundo da rodada em andamento).
+Um combate termina quando o mestre **troca de cena**. Nesse momento ele vê quantos rounds foram
+contados e quantos segundos isso deu (já somados), os hiatos, e informa o **horário exato do fim
+do combate** — que não pode ser antes do mínimo (o limite, mais o segundo do round em andamento).
 Pode ainda escrever uma **descrição final** da cena. Trocar de cena de conversa também permite a
 descrição final, mas sem resumo de combate.
 
@@ -84,7 +84,7 @@ descrição final, mas sem resumo de combate.
 ## Limites desta versão
 
 - Não existe voltar no tempo por habilidade de personagem.
-- Efeitos "por rodada" (como sangramento) usarão a conversão 1 rodada = 1 segundo; eles ainda não
+- Efeitos "por round" (como sangramento) usarão a conversão 1 round = 1 segundo; eles ainda não
   existem.
 
 ---

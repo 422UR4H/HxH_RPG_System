@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Go 1.23 backend for a Hunter × Hunter tabletop RPG. Module: `github.com/422UR4H/HxH_RPG_System`. PostgreSQL (goose migrations). Entry points: REST API (`cmd/api/`) and WebSocket game server (`cmd/game/`).
+Go 1.25 backend for a Hunter × Hunter tabletop RPG. Module: `github.com/422UR4H/HxH_RPG_System`. PostgreSQL (goose migrations). Entry points: REST API (`cmd/api/`) and WebSocket game server (`cmd/game/`).
 
 ## Architecture
 
@@ -29,6 +29,10 @@ Dependency: entity ← domain ← app, entity ← gateway. Entities never import
 - **User vs Player vs Master:** `User` = generic auth entity. Use `Player`/`Master` for role-specific contexts.
 - **Domain Services:** stateless structs in `domain/match/service/` — receive entities, apply RPG rules, return results. No I/O, no state.
 - **Use Cases:** in `application/<feature>/` — orchestrate domain + gateway. No RPG rules.
+- **`internal/gateway/pg/model` is the gateway's own** (table models): only `gateway/` imports it.
+  A read projection both sides need lives in the entity package (e.g. `character_sheet.Summary`),
+  and a repository interface in `application/` speaks domain entities — the gateway maps
+  (2026-05-04; why: spec `2026-05-04-layer-isolation-pg-model-design.md`).
 - XP cascade: skill → attribute → ability → character (`CascadeUpgrade`/`CascadeUpgradeTrigger`)
 - DDD-lite: value objects, entities, domain services, use cases, repository interfaces
 
@@ -36,7 +40,11 @@ Dependency: entity ← domain ← app, entity ← gateway. Entities never import
 
 - Standard `testing` only, no frameworks. Table-driven with `t.Run()`.
 - External test packages: `package foo_test`
-- Mocks: `mocks_test.go` per handler package (Go idiomatic)
+- Mocks: hand-written, function fields, no mock framework. Handlers: `mocks_test.go` per handler
+  package (mocks of the use cases). Use cases: repository mocks in `internal/application/testutil/`
+  (`XxxFn` fields, e.g. `CreateScenarioFn`).
+- Handlers are tested through Huma with `humatest` (validation and routing as in production);
+  auth is injected in the context (`auth.UserIDKey`), the middleware has its own tests.
 - Create documentation alongside tests during all development work
 - **Every feature must have integration tests** (not just unit tests)
 - TDD strategy per layer: see `integration-tests.instructions.md` (loaded for `internal/**`)
@@ -107,12 +115,15 @@ front (`npm run sync:sheet-fixtures`) and fix its engine if its parity test fail
 
 ## Known Issues
 
-**Motor de batalha — Fases 1 e 2 implementadas.** Ver
-`docs/superpowers/specs/2026-08-16-combat-engine-design.md` e `docs/dev/match/combat-engine.md`.
+**Motor de batalha — Fases 1 a 5 do motor implementadas**; as fases 6 a 8 do combate no front
+(fechamento, reações, regência) trouxeram os pacotes de back descritos abaixo. Ver `docs/dev/match/combat-engine.md`; o que ainda está oco, em
+`docs/dev/match/flows/05-lacunas.md` (por que foi decidido:
+`docs/superpowers/specs/2026-08-16-combat-engine-design.md`).
 Uma coisa parece lacuna e é **deliberada**:
 
-- `resolution_updated` é **master-only**. O cálculo é do mestre até o turno encerrar;
-  difusão para a mesa e projeção por destinatário são da Fase 5.
+- O **cálculo** do turno aberto é do mestre: `resolution_updated` vai só a ele até o turno
+  fechar; liquidado, vai à mesa projetado por destinatário (dois eixos, tempo × classe — ver
+  `docs/dev/api/match-combat-ws.md` §6).
 
 **HP ao vivo existe** desde a dívida P2 (documento mestre do front, §4.10): o fechamento de turno — pelos três verbos — emite
 `character_hp_changed` projetado para o mestre e para o dono da ficha, com o HP aplicado, o
@@ -198,6 +209,9 @@ máximo da barra e o dano. Cura e veneno, quando existirem, emitem a MESMA mensa
 **Pendente de configurações de campanha/partida:**
 - `fog_mode` (`live` | `explored`) é persistido em `maps.fog_mode` e honrado por
   `FilterMapState`, mas nenhum endpoint REST o expõe e `room.go` hardcoda `explored`.
-  Será uma configuração de **partida**, escolhida pelo mestre — o mecanismo de
-  configurações ainda não existe no backend. **Não remover** `FogMode`: isso eliminaria
-  o modo `live`. Ver spec do refactor do mapa (repo do front), §3.
+  Será uma configuração de **partida**, escolhida pelo mestre (dono, 2026-08-06) — a resolução
+  `partida ?? mapa ?? explored` já existe (`MatchRules.ResolveFogMode`, ver
+  `docs/dev/match/combat-engine.md`), mas ninguém a chama: persistência e REST da regra são
+  fatia própria. **Não remover** `FogMode`: isso eliminaria o modo `live` (regra de jogo em
+  `docs/game/combate/paredes.md`, "Visão"). Por que foi decidido: spec do refactor do mapa
+  (repo do front), §3.
