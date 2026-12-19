@@ -250,6 +250,41 @@ func TestModifierLedger_CloseRaceRound(t *testing.T) {
 	})
 }
 
+// TestModifierLedger_ResetRoundWindow é o fechamento de um round livre (R4): nada cai, mas a
+// janela do round recomeça, para o round disputado seguinte contar do início dele.
+func TestModifierLedger_ResetRoundWindow(t *testing.T) {
+	t.Run("earned late in a Free round: the next Race round counts from its start", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.AddEarned(ownAct(5), 5)
+		l.ResetRoundWindow()
+		if !l.HasOwnAct() {
+			t.Fatal("the reset never drops")
+		}
+		if dropped := l.CloseRaceRound(true, 3); !dropped {
+			t.Fatal("3 turns opened in the Race round, he could act and did not: drops")
+		}
+	})
+
+	t.Run("a free act in a Free round does not carry into the next round", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(ownAct(5))
+		l.MarkActed()
+		l.ResetRoundWindow()
+		if dropped := l.CloseRaceRound(true, 1); !dropped {
+			t.Fatal("the acted mark belongs to the round that closed")
+		}
+	})
+
+	t.Run("other lifetimes are untouched", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(match.Modifier{Amount: 10, Applies: match.DimActionSpeed, ExpiresAt: match.LifetimeEndOfRound})
+		l.ResetRoundWindow()
+		if l.TotalAmount(match.DimActionSpeed, nil) != 10 {
+			t.Fatal("the reset only touches own-act entries' window")
+		}
+	})
+}
+
 func TestModifierLedger_DropOwnAct(t *testing.T) {
 	l := match.NewModifierLedger()
 	l.Add(ownAct(5))

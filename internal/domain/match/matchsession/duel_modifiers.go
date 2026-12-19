@@ -100,7 +100,8 @@ func (s *MatchSession) noteLedgerChanged(charID uuid.UUID) {
 }
 
 // TakeLedgerChanged devolve, e esquece, os personagens cujo ledger mudou desde a última
-// chamada (sem repetição, na ordem em que mudaram). OpenNextAction, PullAction e CloseOpenTurn
+// chamada: um conjunto, sem repetição e sem ordem garantida (o fechamento de round percorre um
+// mapa). OpenNextAction, PullAction e CloseOpenTurn
 // já o entregam em TurnTransition.LedgerChanged; quem anexa uma reação o recolhe por aqui.
 func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 	out := s.ledgerChanged
@@ -108,21 +109,28 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 	return out
 }
 
-// closeRaceRoundForDuels é o item 2b no fim de um round disputado, lido ANTES de settleBars (que
-// zera as velocidades do round): cada personagem com mecânicas do fluxo disputado vivas perde as
-// que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Devolve quem perdeu alguma; quem
-// chama re-deriva as ações deles na fila depois de o round novo existir.
-func (s *MatchSession) closeRaceRoundForDuels() []uuid.UUID {
+// closeRoundForDuels é o fim de round das mecânicas do fluxo disputado, lido ANTES de
+// settleBars (que zera as velocidades do round). Num round disputado é o item 2b: cada personagem
+// com elas vivas perde as que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Num round
+// livre nada cai (R4), mas a janela do round recomeça (ResetRoundWindow), para o round disputado
+// seguinte contar do início dele. Devolve quem perdeu alguma; quem chama re-deriva as ações deles
+// na fila depois de o round novo existir.
+func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
 	if s.activeRound.GetMode() != enum.Race {
-		return nil // R4: o round livre nunca derruba no fechamento
+		for _, status := range s.statuses {
+			status.Ledger.ResetRoundWindow()
+		}
+		return nil
 	}
+	in := s.scheduleInput()
+	in.Provisional = s.scheduler.ProvisionalPrices(in)
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if !status.Ledger.HasOwnAct() {
 			continue
 		}
-		if status.Ledger.CloseRaceRound(s.couldActAtRoundClose(charID), turns) {
+		if status.Ledger.CloseRaceRound(s.couldActAtRoundClose(in, charID), turns) {
 			changed = append(changed, charID)
 		}
 	}
@@ -137,10 +145,9 @@ func (s *MatchSession) closeRaceRoundForDuels() []uuid.UUID {
 //     portão da segunda ação);
 //   - senão (não agiu nela, ou ela nunca teve preço): podia.
 //
-// Os status não entram: quem não agiu por um status também perde (dono e PO, item 2b).
-func (s *MatchSession) couldActAtRoundClose(charID uuid.UUID) bool {
-	in := s.scheduleInput()
-	in.Provisional = s.scheduler.ProvisionalPrices(in)
+// Os status não entram: quem não agiu por um status também perde (dono e PO, item 2b). in é a
+// entrada do agendador do round que fecha, montada uma vez por closeRoundForDuels.
+func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uuid.UUID) bool {
 	pending := false
 	for _, a := range s.activeQueue.All() {
 		if a.GetActorID() != charID || !a.ChargesActionBar() {

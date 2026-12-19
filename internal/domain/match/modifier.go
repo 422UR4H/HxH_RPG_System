@@ -24,7 +24,7 @@ const (
 // ou no seguinte, ou até o fluxo parar para ele (um round disputado em que podia agir e não
 // agiu nem reagiu; o fim da batalha, a troca de cena, o fim da partida). Não é um relógio nem
 // a contagem de turnos da partida: é implementado pelas operações do ledger SpendOwnAct,
-// MarkActed, CloseRaceRound e DropOwnAct, que a sessão chama nesses momentos.
+// MarkActed, CloseRaceRound, ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
 type Lifetime string
 
 const (
@@ -258,6 +258,17 @@ func (l *ModifierLedger) CloseRaceRound(couldAct bool, turnsInRound int) (droppe
 	}
 	l.entries = kept
 	return dropped
+}
+
+// ResetRoundWindow é o fim de um round livre para o dono: nada cai (R4), mas a janela do round
+// recomeça em toda entrada LifetimeNextOwnAct — o ato grátis e o turno em que ela nasceu são do
+// round que fechou, e o round disputado seguinte conta do início dele.
+func (l *ModifierLedger) ResetRoundWindow() {
+	for i := range l.entries {
+		if l.entries[i].mod.ExpiresAt == LifetimeNextOwnAct {
+			l.entries[i].actedSince, l.entries[i].turnsAtEarn = false, 0
+		}
+	}
 }
 
 // DropOwnAct tira toda entrada LifetimeNextOwnAct: a batalha acabou (disputado → livre), a

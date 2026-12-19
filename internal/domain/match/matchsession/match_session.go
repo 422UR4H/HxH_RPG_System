@@ -2170,7 +2170,7 @@ func (s *MatchSession) CloseRound() (*round.Round, error) {
 		return nil, ErrRoundHasOpenTurn
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
-	dropped := s.closeRaceRoundForDuels()
+	dropped := s.closeRoundForDuels()
 	s.settleBars()
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)

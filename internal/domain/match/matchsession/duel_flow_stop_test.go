@@ -205,6 +205,62 @@ func TestDuelFlowStop_FreeRoundCloseNeverDrops(t *testing.T) {
 	}
 }
 
+// TestDuelFlowStop_FreeCloseResetsTheWindow: o fechamento do round livre não derruba (R4), mas a
+// janela do round recomeça — o modificador ganho no livre enfrenta o 2b num round disputado
+// seguinte, contado do início dele.
+func TestDuelFlowStop_FreeCloseResetsTheWindow(t *testing.T) {
+	// raceRoundWithOneTurnByY troca o round novo para disputado, abre uma ação de Y e fecha o round.
+	raceRoundWithOneTurnByY := func(t *testing.T, r *duelRig) {
+		t.Helper()
+		if _, err := r.s.SetRoundMode(enum.Race); err != nil {
+			t.Fatalf("SetRoundMode: %v", err)
+		}
+		r.s.SetRollSource(fixedSource{face: 9})
+		r.enqueue(t, r.py, bareAction(r.y))
+		mustOpenNext(t, r.s)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("the Race round should close after Y's turn")
+		}
+	}
+	closeFreeRound := func(t *testing.T, r *duelRig) {
+		t.Helper()
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatalf("CloseOpenTurn: %v", err)
+		}
+		if _, err := r.s.CloseRound(); err != nil {
+			t.Fatalf("CloseRound: %v", err)
+		}
+		if !r.holdsOwnAct(t, r.x) {
+			t.Fatal("a Free close never drops (R4)")
+		}
+	}
+
+	t.Run("earned late in a Free round, then a Race round where X does nothing: dropped", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		// Ganho no turno 5 do round livre; o round disputado seguinte terá só 1 turno.
+		r.status(t, r.x).Ledger.AddEarned(repelBonus(r.y, 7), 5)
+		r.enqueue(t, r.py, bareAction(r.y))
+		mustOpen(t, r.s)
+		closeFreeRound(t, r)
+		raceRoundWithOneTurnByY(t, r)
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("the Race round counts from its start: X could act and did nothing")
+		}
+	})
+
+	t.Run("a pure move in a Free round, then a Race round where X does nothing: dropped", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		r.enqueue(t, r.px, pureMove(r.x))
+		mustOpen(t, r.s)
+		closeFreeRound(t, r)
+		raceRoundWithOneTurnByY(t, r)
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("the pure move was acting in the Free round, not in the Race one")
+		}
+	})
+}
+
 func TestDuelFlowStop_BattleEnds(t *testing.T) {
 	t.Run("Race → Free drops it and re-derives X's queued action without it", func(t *testing.T) {
 		r := newDuelRig(t, enum.Race)

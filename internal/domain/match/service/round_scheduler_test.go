@@ -649,7 +649,7 @@ func TestRoundScheduler_Admits(t *testing.T) {
 	sch := service.RoundScheduler{}
 	p1, p2 := uuid.New(), uuid.New()
 	// O preço das duas barras congela em 10 com duas ações de p2.
-	priced := func() (service.ScheduleInput, *fakeBars, *action.PriorityQueue) {
+	priced := func() (service.ScheduleInput, *fakeBars) {
 		bars := newFakeBars()
 		r := round.NewRound(enum.Race)
 		q := action.NewActionPriorityQueue(nil)
@@ -657,7 +657,7 @@ func TestRoundScheduler_Admits(t *testing.T) {
 		q.Insert(moveAt(p2, 10))
 		in := service.ScheduleInput{Queue: &q, Round: r, Bars: bars}
 		sch.FreezeAt(in.Round, sch.ProvisionalPrices(in))
-		return in, bars, &q
+		return in, bars
 	}
 	cases := []struct {
 		name  string
@@ -679,7 +679,7 @@ func TestRoundScheduler_Admits(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			in, bars, _ := priced()
+			in, bars := priced()
 			if got := sch.Admits(in, tc.build(bars)); got != tc.want {
 				t.Errorf("Admits = %v, want %v", got, tc.want)
 			}
