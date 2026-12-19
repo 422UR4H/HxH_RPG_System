@@ -728,10 +728,34 @@ Já combinado [dono]:
   feito. Com um crítico, o oponente pode cair.
 - **Várias fintas seguidas** são permitidas. Elas ficam mais difíceis ou, melhor, gastam tempo (as
   barras de ação). Fecha no fim desta conversa.
+- **A corrente de fintas** [dono, 2026-12-19]: a diferença de uma finta passa para a finta seguinte,
+  como a margem passa de um teste a outro na corrente, e vai somando vitórias e derrotas. A diferença
+  final vai para a próxima ação de verdade.
+- **Para onde vai a diferença final** [dono, 2026-12-19]:
+  - **ataque:** entra no acerto contra o alvo enganado;
+  - **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do
+    movimento e a da ação;
+  - **só movimento:** não gasta a diferença, que espera o próximo golpe;
+  - **a falha** (diferença negativa) também espera e tira do acerto, mesmo que ele tenha se movido
+    no meio. Se ele não atacar, ela não faz nada.
+- **Quanto dura** [dono, 2026-12-19]: é uma mecânica do fluxo disputado, como o bônus do repelir.
+  Qualquer interrupção do fluxo a faz se perder; continuando a corrente de fintas, vale até a próxima
+  ação de verdade.
+- **A finta só de movimento atrapalha o reflexo do oponente** [dono, 2026-12-19]: ele leva uma
+  penalidade na velocidade da ação quando usa uma perícia para se mover (Aceleração ou Freio).
+- **Exemplo, o Gon contra o Hisoka:** o Gon finta um soco e depois faz uma série de fintas de
+  movimento, como se fosse atacar de outra direção. A diferença do soco passa para a primeira finta
+  de movimento, e assim por diante. Se nenhuma finta venceu a Visão do Hisoka, ele só ficou parado,
+  olhando. Se o saldo de vitórias e derrotas deu positivo, esse saldo vai para a ação de pular para
+  trás e levantar o bloco do piso, nas duas velocidades, porque é uma ação composta.
+- **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
+- TODO [dono]: a regra da ação composta (a diferença nas duas velocidades) precisa ser enriquecida
+  quando existirem a ordem das partes de uma ação e as ações compostas.
 
 Falta conversar:
 
-1. Onde a diferença entra e quanto tempo ela dura.
+1. A finta só de movimento: a penalidade no oponente e a diferença que segue na corrente valem
+   juntas? Quanto dura a penalidade?
 2. O que a falha por 10 ou mais faz.
 3. O crítico (o oponente cair) e o erro crítico.
 4. As fintas seguidas e o gasto das barras.
