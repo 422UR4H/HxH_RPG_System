@@ -662,15 +662,52 @@ Já combinado [dono]:
 - **A barra de frio é bem maior que a de afogamento** [dono]: morrer de frio demora muito mais que
   morrer afogado. O frio tem uma **intensidade**, e é ela que decide quão rápido a barra sobe.
 
+#### A intensidade do frio [dono, 2026-12-19]
+
+O **mestre escolhe a intensidade** olhando o lugar e a roupa do personagem. A barra de frio sobe
+**1 ponto a cada intervalo de tempo da história**, e o intervalo vem da intensidade. A cada subida
+o personagem rola o teste do próximo degrau contra o valor da barra (ver "Como se rola", acima).
+
+| Intensidade | Exemplos reais | A barra sobe 1 a cada | Um personagem médio apaga em | Na vida real, a pessoa apaga em |
+|---|---|---|---|---|
+| 1 Frio | água de 16 a 21 °C; ar perto de 0 °C com a roupa molhada | 10 minutos | ~4 horas | 2 a 7 horas |
+| 2 Muito frio | água de 10 a 16 °C; ar a −20 °C com vento, sem agasalho | 4 minutos | ~1h40 | 1 a 2 horas |
+| 3 Gelado | água de 4 a 10 °C | 2 minutos | ~50 minutos | 30 a 60 minutos |
+| 4 Congelante | água de 0 a 4 °C; nevasca sem proteção | 1 minuto | ~25 minutos | 15 a 30 minutos |
+| 5 Extremo | mar polar, abaixo de 0 °C | 30 segundos | ~12 minutos | menos de 15 minutos |
+
+- **De onde vêm os números.** A coluna da vida real é a tabela de sobrevivência em água fria da
+  guarda costeira americana. Um personagem médio rola uns 21 (uns 11 nos dados e uns 10 de perícia):
+  começa a falhar quando a barra passa de uns 18 e chega ao Inconsciente com a barra perto de 25.
+  Então ele apaga depois de **umas 25 subidas**.
+- **Personagem forte aguenta mais.** Quem rola uns 40 só começa a falhar com a barra perto de 40: na
+  água de 0 a 4 °C, aguenta uns 50 minutos, o dobro do médio.
+- **A morte (degrau 6):** **30 subidas da barra com o personagem inconsciente.** Escala sozinha com a
+  intensidade: na água de 0 a 4 °C, a morte vem uns 55 minutos depois de entrar (na vida real, 30 a
+  90); no frio de nível 1, umas 9 horas (na vida real, 2 a 40).
+- **Comparado ao afogamento:** a barra de afogamento sobe 1 a cada 10 segundos. O frio mais forte é 3
+  vezes mais lento; o mais fraco, 60 vezes.
+- **Roupa e vento** são uma dica para o mestre escolher, não uma regra: roupa molhada e vento pesam
+  para cima, roupa de frio pesa para baixo.
+- **Uma habilidade de gelo** (Nen) pode ter um intervalo próprio, que o mestre digita.
+- **Na tela** [dono, 2026-12-19]: ao aplicar o Congelando, o mestre escolhe a intensidade, e um
+  botão "?" ao lado mostra esta tabela.
+
 Falta conversar, nesta ordem:
 
-1. **A calibração:** a intensidade do frio e quanto a barra sobe por round. O Claude propõe, com base
-   na realidade (quanto tempo se aguenta em água gelada, em neve, num frio seco).
-2. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
+1. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
    cada um sai do seu jeito?
-3. **O nome da família nova** que junta o Asfixiando e o Congelando.
-4. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
+2. **O nome da família nova** que junta o Asfixiando e o Congelando.
+3. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
    Nen. Como fica o teste para quem não a tem?
+
+### O botão "?" nos status mais complexos [dono, 2026-12-19]
+
+Na aba de status, ao aplicar, os status mais complexos ganham um "?" que explica como funcionam,
+como o da tabela de intensidade do Congelando e os da Conduta e do Irresistível do Compelido.
+
+- 💬 Quais status ganham o "?". Proposta do Claude: Congelando, Asfixiando, Compelido, Controlado e
+  Preso por algo (a CD fixa). Fecha quando a tela for desenhada.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
