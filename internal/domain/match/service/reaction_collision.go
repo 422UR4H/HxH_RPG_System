@@ -341,9 +341,13 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 
 	var attempts action.RollAttempts
 	var cond *action.RollCondition
+	// madeWith é com o que o repelir foi feito: o bônus do sucesso grande só é usado por um golpe
+	// contra o mesmo oponente com a mesma arma (dono, 2026-12-19; match.ModifierLedger.Act).
+	var madeWith match.MadeWith
 	if in.Reaction != nil && in.Reaction.Repel != nil {
 		attempts = in.Reaction.Repel.Attempts
 		cond = in.Reaction.Repel.Context.Condition
+		madeWith.Weapon = in.Reaction.Repel.Weapon
 	}
 	out.Repel = calc.Derive(in.Rules, attempts, RollInput{
 		SkillName:  enum.Repel.String(),
@@ -374,6 +378,7 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 			Against:   match.ScopeOnly(in.AttackerID),
 			ExpiresAt: match.LifetimeNextOwnAct,
 			Reason:    "repel: great success bonus",
+			MadeWith:  &madeWith,
 		})
 	case RungSuccess:
 		out.Avoided = true

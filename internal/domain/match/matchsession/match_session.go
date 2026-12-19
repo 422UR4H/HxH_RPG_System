@@ -2468,8 +2468,9 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// engine bias this action actually arrived under, instead of ApplyMasterAction having to
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
-	// O ledger do ato: o que ele gastou, se já gastou (uma ação aberta, uma reação enviada),
-	// senão o vivo do ator — o de uma ação na fila, que já carrega o bônus enquanto espera.
+	// O ledger do ato: o que ele usou, se já agiu (uma ação aberta, uma reação enviada), senão a
+	// vista do vivo do ator — o de uma ação na fila, que já carrega o bônus do repelir enquanto
+	// espera se for usá-lo (golpe no repelido com a mesma arma; ModifierLedger.ViewFor).
 	ledger := s.ledgerFor(a)
 
 	// Contra quem esta actionSpeed é lida. O bônus do repelir é guardado ScopeOnly(quem foi

@@ -11,8 +11,11 @@ import (
 )
 
 // As mecânicas do fluxo disputado — o bônus do repelir, a penalidade do aparar e a reserva da
-// esquiva fechada (match.LifetimeNextOwnAct) — são do personagem que as ganhou e duram até a
-// próxima ação ou reação DELE que usa velocidade de ação (dono e PO, 2026-12-19). Este arquivo é
+// esquiva fechada (match.LifetimeNextOwnAct) — são do personagem que as ganhou e duram até o
+// próximo ato DELE que as gasta (dono e PO, 2026-12-19): a penalidade e a reserva, a próxima ação
+// ou reação que usa velocidade de ação; o bônus do repelir é usado só por um ataque ou repelir
+// contra o oponente repelido com a mesma arma, e perdido por qualquer ato que não seja esse nem
+// uma reação neutra (match.ModifierLedger.Act). Este arquivo é
 // a parte da sessão: quem o ato mira, o gasto no instante certo (a ação quando abre, a reação
 // quando é enviada), o ledger que o ato gasto continua lendo e quem teve o ledger mudado.
 
@@ -32,9 +35,10 @@ func (s *MatchSession) speedTargets(a *action.Action) []uuid.UUID {
 	return out
 }
 
-// ledgerFor é o ledger que as velocidades do ato leem: o que ele gastou, se gastou (uma nova
+// ledgerFor é o ledger que as velocidades do ato leem: o que ele usou, se já agiu (uma nova
 // derivação de uma ação aberta ou de uma reação enviada nunca lê o que foi ganho depois), senão
-// o ledger vivo do ator. nil quando o ator não tem status.
+// a vista do ledger vivo do ator para este ato (ModifierLedger.ViewFor: uma ação na fila só
+// carrega o bônus do repelir que ela usaria). nil quando o ator não tem status.
 //
 // Depois de gastar, o ato lê SÓ o ledger gasto, sem o vivo. Está certo porque hoje só os prêmios
 // do duelo (match.LifetimeNextOwnAct) escrevem no ledger; uma vida futura que precise alcançar um
@@ -44,16 +48,17 @@ func (s *MatchSession) ledgerFor(a *action.Action) *match.ModifierLedger {
 		return l
 	}
 	if status, ok := s.statuses[a.GetActorID()]; ok {
-		return &status.Ledger
+		v := status.Ledger.ViewFor(match.OwnActOf(a, s.speedTargets(a)))
+		return &v
 	}
 	return nil
 }
 
-// spendOwnAct é o ato do personagem (a ação que abriu, a reação que ele mandou). O que usa
-// velocidade de ação gasta tudo que é LifetimeNextOwnAct — guardado em s.spent pelo id do ato,
-// que continua lendo — e re-deriva as outras ações dele na fila, que perdem o que foi gasto. O
-// movimento puro e a reação grátis não gastam, mas contam como "agiu" (MarkActed). A reação
-// padrão sentada pelo sistema nunca passa por aqui.
+// spendOwnAct é o ato do personagem (a ação que abriu, a reação que ele mandou), e o ledger
+// decide o que ele faz com cada mecânica do fluxo disputado (ModifierLedger.Act): o que ele usa
+// fica guardado em s.spent pelo id do ato, que continua lendo; o bônus do repelir que ele perde
+// sai sem ser lido; o resto conta como "agiu". Quando algo saiu, as outras ações dele na fila são
+// re-derivadas e a sala é avisada. A reação padrão sentada pelo sistema nunca passa por aqui.
 func (s *MatchSession) spendOwnAct(a *action.Action) {
 	if a == nil {
 		return
@@ -63,18 +68,16 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	if !ok {
 		return
 	}
-	if !a.ChargesActionBar() {
-		status.Ledger.MarkActed()
+	spent, changed := status.Ledger.Act(match.OwnActOf(a, s.speedTargets(a)))
+	if len(spent.All()) > 0 {
+		if s.spent == nil {
+			s.spent = make(map[uuid.UUID]*match.ModifierLedger)
+		}
+		s.spent[a.GetID()] = &spent
+	}
+	if !changed {
 		return
 	}
-	spent := status.Ledger.SpendOwnAct()
-	if len(spent.All()) == 0 {
-		return
-	}
-	if s.spent == nil {
-		s.spent = make(map[uuid.UUID]*match.ModifierLedger)
-	}
-	s.spent[a.GetID()] = &spent
 	s.noteLedgerChanged(actorID)
 	s.rederiveQueuedSpeeds(actorID)
 }

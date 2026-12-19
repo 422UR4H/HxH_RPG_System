@@ -3,6 +3,7 @@ package match_test
 import (
 	"testing"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/google/uuid"
 )
@@ -148,28 +149,187 @@ func ownAct(amount int) match.Modifier {
 	return match.Modifier{Amount: amount, Applies: match.DimActionSpeed, ExpiresAt: match.LifetimeNextOwnAct}
 }
 
-func TestModifierLedger_SpendOwnAct(t *testing.T) {
+func TestModifierLedger_Act_PenaltyAndReserveKeepTodaysRule(t *testing.T) {
+	t.Run("an act that uses action speed spends every own-act entry that is not a flow bonus", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(ownAct(3))
+		l.Add(match.Modifier{Amount: 10, Applies: match.DimActionSpeed, ExpiresAt: match.LifetimeEndOfRound})
+		l.Add(ownAct(-2))
+
+		spent, changed := l.Act(match.OwnAct{UsesActionSpeed: true})
+
+		if !changed {
+			t.Fatal("spending is a change")
+		}
+		if got := spent.TotalAmount(match.DimActionSpeed, nil); got != 1 {
+			t.Fatalf("spent total = %d, want 1 — the act reads every own-act entry (3 − 2)", got)
+		}
+		if got := len(spent.All()); got != 2 {
+			t.Fatalf("spent entries = %d, want 2", got)
+		}
+		if got := l.TotalAmount(match.DimActionSpeed, nil); got != 10 {
+			t.Fatalf("left total = %d, want 10 — only the end-of-round entry stays", got)
+		}
+		if l.HasOwnAct() {
+			t.Fatal("no own-act entry may survive the spend")
+		}
+		if again, changed := l.Act(match.OwnAct{UsesActionSpeed: true}); len(again.All()) != 0 || changed {
+			t.Fatal("a second act spends nothing")
+		}
+	})
+
+	t.Run("an act without action speed only counts as acted", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.AddEarned(ownAct(-2), 1)
+		if spent, changed := l.Act(match.OwnAct{}); len(spent.All()) != 0 || changed {
+			t.Fatal("a free act spends nothing")
+		}
+		if dropped := l.CloseRaceRound(true, 4); dropped {
+			t.Fatal("the free act counts as acted for the round close")
+		}
+	})
+}
+
+func swordOf() *enum.WeaponName { w := enum.Sword; return &w }
+
+func flowBonus(against uuid.UUID, amount int, weapon *enum.WeaponName) match.Modifier {
+	return match.Modifier{
+		Amount: amount, Applies: match.DimActionSpeed, Against: match.ScopeOnly(against),
+		ExpiresAt: match.LifetimeNextOwnAct, MadeWith: &match.MadeWith{Weapon: weapon},
+	}
+}
+
+func strike(weapon *enum.WeaponName, against ...uuid.UUID) match.OwnAct {
+	return match.OwnAct{UsesActionSpeed: true, Strike: &match.Strike{With: match.MadeWith{Weapon: weapon}, Against: against}}
+}
+
+// TestModifierLedger_Act_RepelBonus: o bônus do repelir (dono, 2026-12-19) é usado só por um
+// ataque ou um repelir contra o oponente repelido, com o que repeliu; as reações padrão, a
+// esquiva, a esquiva fechada e o não fazer nada o deixam; qualquer outro ato o perde.
+func TestModifierLedger_Act_RepelBonus(t *testing.T) {
+	o, other := uuid.New(), uuid.New()
+	sword, katana := swordOf(), func() *enum.WeaponName { w := enum.Katana; return &w }()
+
+	cases := []struct {
+		name     string
+		bonusW   *enum.WeaponName
+		act      match.OwnAct
+		wantUsed bool // gasto e lido pelo ato
+		wantKept bool // continua no ledger
+	}{
+		{"an attack on O with the same weapon uses it", sword, strike(sword, o), true, false},
+		{"bare hands both: nil equals nil", nil, strike(nil, o), true, false},
+		{"an area attack that includes O uses it", sword, strike(sword, other, o), true, false},
+		{"an attack on someone else only loses it", sword, strike(sword, other), false, false},
+		{"another weapon loses it", sword, strike(katana, o), false, false},
+		{"bare hands against a sword bonus loses it", sword, strike(nil, o), false, false},
+		{"a sword against a bare-hands bonus loses it", nil, strike(sword, o), false, false},
+		{"a neutral reaction keeps it", sword, match.OwnAct{Neutral: true}, false, true},
+		{"an act with action speed that is no strike loses it", sword, match.OwnAct{UsesActionSpeed: true}, false, false},
+		{"a free act that is not neutral (pure move, closed escape) loses it", sword, match.OwnAct{}, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := match.NewModifierLedger()
+			l.AddEarned(flowBonus(o, 7, tc.bonusW), 1)
+
+			spent, changed := l.Act(tc.act)
+
+			if got := spent.TotalAmount(match.DimActionSpeed, []uuid.UUID{o}); (got == 7) != tc.wantUsed {
+				t.Errorf("spent against O = %d, used = %v", got, tc.wantUsed)
+			}
+			if l.HasOwnAct() != tc.wantKept {
+				t.Errorf("kept = %v, want %v", l.HasOwnAct(), tc.wantKept)
+			}
+			if changed == tc.wantKept {
+				t.Errorf("changed = %v, want %v", changed, !tc.wantKept)
+			}
+			if tc.wantKept {
+				if dropped := l.CloseRaceRound(true, 4); dropped {
+					t.Error("a neutral act still counts as acted for the round close")
+				}
+			}
+		})
+	}
+}
+
+func TestModifierLedger_Act_SeveralBonuses(t *testing.T) {
+	o1, o2 := uuid.New(), uuid.New()
+	sword := swordOf()
+
+	t.Run("each bonus is classified on its own: one used, the other lost, the penalty spent", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(flowBonus(o1, 7, sword))
+		l.Add(flowBonus(o2, 5, sword))
+		l.Add(ownAct(-2))
+
+		spent, _ := l.Act(strike(sword, o1))
+
+		if got := spent.TotalAmount(match.DimActionSpeed, []uuid.UUID{o1}); got != 7-2 {
+			t.Errorf("spent against O1 = %d, want %d", got, 7-2)
+		}
+		if got := spent.TotalAmount(match.DimActionSpeed, []uuid.UUID{o2}); got != -2 {
+			t.Errorf("spent against O2 = %d, want -2 — the bonus against O2 was lost, never read", got)
+		}
+		if l.HasOwnAct() {
+			t.Error("nothing survives: one used, one lost, the penalty spent")
+		}
+	})
+
+	t.Run("an attack that hits both with the repelling weapon uses both", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(flowBonus(o1, 7, sword))
+		l.Add(flowBonus(o2, 5, sword))
+		spent, _ := l.Act(strike(sword, o1, o2))
+		if got := spent.TotalAmount(match.DimActionSpeed, []uuid.UUID{o1, o2}); got != 12 {
+			t.Errorf("spent = %d, want 12", got)
+		}
+	})
+
+	t.Run("a neutral act keeps bonuses and the penalty", func(t *testing.T) {
+		l := match.NewModifierLedger()
+		l.Add(flowBonus(o1, 7, sword))
+		l.Add(ownAct(-2))
+		if _, changed := l.Act(match.OwnAct{Neutral: true}); changed {
+			t.Fatal("a neutral act changes nothing")
+		}
+		if len(l.All()) != 2 {
+			t.Fatalf("entries = %d, want 2", len(l.All()))
+		}
+	})
+}
+
+// TestModifierLedger_ViewFor: o que uma ação na fila lê enquanto espera — o bônus do repelir só
+// se ela o usaria; o resto como hoje.
+func TestModifierLedger_ViewFor(t *testing.T) {
+	o := uuid.New()
+	sword := swordOf()
 	l := match.NewModifierLedger()
-	l.Add(ownAct(3))
-	l.Add(match.Modifier{Amount: 10, Applies: match.DimActionSpeed, ExpiresAt: match.LifetimeEndOfRound})
+	l.Add(flowBonus(o, 7, sword))
 	l.Add(ownAct(-2))
 
-	spent := l.SpendOwnAct()
+	if v := l.ViewFor(strike(sword, o)); v.TotalAmount(match.DimActionSpeed, []uuid.UUID{o}) != 5 {
+		t.Errorf("same weapon on O reads %d, want 5", v.TotalAmount(match.DimActionSpeed, []uuid.UUID{o}))
+	}
+	if v := l.ViewFor(strike(nil, o)); v.TotalAmount(match.DimActionSpeed, []uuid.UUID{o}) != -2 {
+		t.Errorf("another weapon on O reads %d, want -2", v.TotalAmount(match.DimActionSpeed, []uuid.UUID{o}))
+	}
+	if len(l.All()) != 2 {
+		t.Error("ViewFor never changes the ledger")
+	}
+}
 
-	if got := spent.TotalAmount(match.DimActionSpeed, nil); got != 1 {
-		t.Fatalf("spent total = %d, want 1 — the act reads every own-act entry (3 − 2)", got)
+func TestMadeWith_Same(t *testing.T) {
+	a, b := enum.Sword, enum.Sword
+	k := enum.Katana
+	if !(match.MadeWith{Weapon: &a}).Same(match.MadeWith{Weapon: &b}) {
+		t.Error("same weapon by value")
 	}
-	if got := len(spent.All()); got != 2 {
-		t.Fatalf("spent entries = %d, want 2", got)
+	if !(match.MadeWith{}).Same(match.MadeWith{}) {
+		t.Error("bare hands both")
 	}
-	if got := l.TotalAmount(match.DimActionSpeed, nil); got != 10 {
-		t.Fatalf("left total = %d, want 10 — only the end-of-round entry stays", got)
-	}
-	if l.HasOwnAct() {
-		t.Fatal("no own-act entry may survive the spend")
-	}
-	if again := l.SpendOwnAct(); len(again.All()) != 0 {
-		t.Fatal("a second act spends nothing")
+	if (match.MadeWith{Weapon: &a}).Same(match.MadeWith{Weapon: &k}) || (match.MadeWith{}).Same(match.MadeWith{Weapon: &a}) {
+		t.Error("different weapons, or a weapon against bare hands, are not the same")
 	}
 }
 

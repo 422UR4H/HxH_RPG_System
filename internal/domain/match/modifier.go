@@ -1,6 +1,9 @@
 package match
 
-import "github.com/google/uuid"
+import (
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/google/uuid"
+)
 
 // Dimension is WHAT a Modifier modifies.
 //
@@ -20,11 +23,13 @@ const (
 //
 // LifetimeNextOwnAct é o das mecânicas do fluxo disputado — o bônus do repelir, a penalidade
 // do aparar e a reserva da esquiva fechada (dono, 2026-12-19). Elas são do personagem que as
-// ganhou e duram até a PRÓXIMA ação ou reação DELE que usa velocidade de ação, no mesmo round
-// ou no seguinte, ou até o fluxo parar para ele (um round disputado em que podia agir e não
-// agiu nem reagiu; o fim da batalha, a troca de cena, o fim da partida). Não é um relógio nem
-// a contagem de turnos da partida: é implementado pelas operações do ledger SpendOwnAct,
-// MarkActed, CloseRaceRound, ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
+// ganhou e duram até o PRÓXIMO ato DELE que as gasta, no mesmo round ou no seguinte, ou até o
+// fluxo parar para ele (um round disputado em que podia agir e não agiu nem reagiu; o fim da
+// batalha, a troca de cena, o fim da partida). A penalidade e a reserva são gastas pela próxima
+// ação ou reação dele que usa velocidade de ação; o bônus do repelir (um bônus de fluxo, com
+// MadeWith) tem regra própria — ver ModifierLedger.Act. Não é um relógio nem a contagem de
+// turnos da partida: é implementado pelas operações do ledger Act, MarkActed, CloseRaceRound,
+// ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
 type Lifetime string
 
 const (
@@ -133,6 +138,28 @@ type Modifier struct {
 	Against   Scope
 	ExpiresAt Lifetime
 	Reason    string // surfaced in the Action History and in the audit trail
+	// MadeWith marca um bônus de fluxo — hoje só o do repelir (dono, 2026-12-19): com o que o
+	// ato que o ganhou foi feito. Ele só é usado por um ataque ou um repelir contra Against feito
+	// com a mesma coisa; nil = não é bônus de fluxo (a penalidade, a reserva). Fica na memória da
+	// sessão: o wire e a gravação dos payouts não o levam.
+	MadeWith *MadeWith
+}
+
+// MadeWith é com o que um ato foi feito, para o bônus de fluxo saber se o ato seguinte é "o
+// mesmo golpe". Hoje é só a arma (nil = mãos nuas). Quando as habilidades existirem, uma
+// habilidade pode permitir armas diferentes, e o bônus seguirá a habilidade antes da arma (com
+// o mestre decidindo a troca de arma dentro dela): é este tipo que ganha o campo, e Same a
+// regra, sem mexer em quem o usa.
+type MadeWith struct {
+	Weapon *enum.WeaponName
+}
+
+// Same diz se dois atos foram feitos com a mesma coisa: a mesma arma, ou mãos nuas nos dois.
+func (m MadeWith) Same(o MadeWith) bool {
+	if m.Weapon == nil || o.Weapon == nil {
+		return m.Weapon == nil && o.Weapon == nil
+	}
+	return *m.Weapon == *o.Weapon
 }
 
 // ModifierLedger is the accumulated difference a character carries: the bonuses and
@@ -213,25 +240,53 @@ func (l *ModifierLedger) AdvanceTurn() {
 	l.dropWhere(func(e ledgerEntry) bool { return e.mod.ExpiresAt == LifetimeEndOfTurn })
 }
 
-// SpendOwnAct é a primeira ação ou reação do dono que usa velocidade de ação: tira TODAS as
-// entradas LifetimeNextOwnAct e as devolve num ledger novo, que o ato gasto continua lendo
-// (o bônus contra quem ele mira, mais as penalidades). As outras vidas ficam.
-func (l *ModifierLedger) SpendOwnAct() ModifierLedger {
-	var spent ModifierLedger
+// Act é um ato do dono (a ação que abriu, a reação que ele mandou) e decide, entrada por
+// entrada LifetimeNextOwnAct, o que ele faz com ela:
+//   - bônus de fluxo (MadeWith != nil, o do repelir): USADO por um golpe (ataque ou repelir) contra
+//     o oponente dele feito com a mesma coisa; MANTIDO por um ato neutro (as reações padrão, a
+//     esquiva, a esquiva fechada, não fazer nada), que conta como "agiu"; PERDIDO por qualquer
+//     outro ato — sai sem ser lido por ele;
+//   - as outras (a penalidade do aparar, a reserva da esquiva fechada): gastas por um ato que usa
+//     velocidade de ação; senão o ato só conta como "agiu".
+//
+// spent é o que o ato usou e continua lendo (o ato nunca lê um bônus que perdeu). changed diz se
+// alguma entrada saiu do ledger (usada, gasta ou perdida).
+func (l *ModifierLedger) Act(act OwnAct) (spent ModifierLedger, changed bool) {
 	kept := l.entries[:0]
 	for _, e := range l.entries {
-		if e.mod.ExpiresAt == LifetimeNextOwnAct {
-			spent.entries = append(spent.entries, ledgerEntry{mod: e.mod})
+		if e.mod.ExpiresAt != LifetimeNextOwnAct {
+			kept = append(kept, e)
 			continue
 		}
-		kept = append(kept, e)
+		switch {
+		case act.uses(e.mod):
+			spent.entries = append(spent.entries, ledgerEntry{mod: e.mod})
+			changed = true
+		case e.mod.MadeWith != nil && !act.Neutral:
+			changed = true // perdido
+		default:
+			e.actedSince = true
+			kept = append(kept, e)
+		}
 	}
 	l.entries = kept
-	return spent
+	return spent, changed
 }
 
-// MarkActed anota que o dono agiu sem usar velocidade de ação (movimento puro, reação
-// grátis): não gasta nada, mas conta como "agiu" para o fechamento do round.
+// ViewFor é o que um ato ainda não feito (uma ação que espera na fila) lê: o ledger sem os
+// bônus de fluxo que ele não usaria. Uma cópia; o ledger não muda.
+func (l *ModifierLedger) ViewFor(act OwnAct) ModifierLedger {
+	var v ModifierLedger
+	for _, e := range l.entries {
+		if e.mod.MadeWith != nil && e.mod.ExpiresAt == LifetimeNextOwnAct && !act.uses(e.mod) {
+			continue
+		}
+		v.entries = append(v.entries, e)
+	}
+	return v
+}
+
+// MarkActed anota que o dono agiu sem gastar nada: conta como "agiu" para o fechamento do round.
 func (l *ModifierLedger) MarkActed() {
 	for i := range l.entries {
 		if l.entries[i].mod.ExpiresAt == LifetimeNextOwnAct {

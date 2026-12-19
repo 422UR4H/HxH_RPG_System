@@ -107,7 +107,7 @@ func TestDuelFlowStop_RaceRoundClose(t *testing.T) {
 		}
 	})
 
-	t.Run("a pure move after earning keeps it; a whole round of nothing then drops it", func(t *testing.T) {
+	t.Run("a pure move after earning loses the repel bonus", func(t *testing.T) {
 		r := newDuelRig(t, enum.Race)
 		earnRepelBonus(t, r, 3)
 		r.s.SetRollSource(fixedSource{face: 5})
@@ -117,8 +117,24 @@ func TestDuelFlowStop_RaceRoundClose(t *testing.T) {
 		if slices.ContainsFunc(r.s.PendingActions(), func(p *action.Action) bool { return p.GetID() == mv.GetID() }) {
 			t.Fatal("X's pure move should have opened in the round")
 		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("a pure move is neither the repelling blow nor a neutral reaction: the bonus is lost")
+		}
+	})
+
+	t.Run("a pure move keeps the parry penalty; a whole round of nothing then drops it", func(t *testing.T) {
+		r := newDuelRig(t, enum.Race)
+		r.grant(t, r.x, parryPenalty(3))
+		r.s.SetRollSource(fixedSource{face: 5})
+		r.enqueue(t, r.pz, bareAction(r.z))
+		mv := r.enqueue(t, r.px, pureMove(r.x))
+		for !openNextOrCloseRound(t, r.s) {
+		}
+		if slices.ContainsFunc(r.s.PendingActions(), func(p *action.Action) bool { return p.GetID() == mv.GetID() }) {
+			t.Fatal("X's pure move should have opened in the round")
+		}
 		if !r.holdsOwnAct(t, r.x) {
-			t.Fatal("a pure move is not an act that spends, but it is acting: the bonus is kept")
+			t.Fatal("a pure move does not spend the penalty, but it is acting: it is kept")
 		}
 
 		r.s.SetRollSource(fixedSource{face: 5})
@@ -126,7 +142,7 @@ func TestDuelFlowStop_RaceRoundClose(t *testing.T) {
 		for !openNextOrCloseRound(t, r.s) {
 		}
 		if r.holdsOwnAct(t, r.x) {
-			t.Fatal("the next round X could act and did nothing: the bonus is gone")
+			t.Fatal("the next round X could act and did nothing: the penalty is gone")
 		}
 	})
 
@@ -250,7 +266,9 @@ func TestDuelFlowStop_FreeCloseResetsTheWindow(t *testing.T) {
 
 	t.Run("a pure move in a Free round, then a Race round where X does nothing: dropped", func(t *testing.T) {
 		r := newDuelRig(t, enum.Free)
-		r.grant(t, r.x, repelBonus(r.y, 7))
+		// A penalidade: a fuga e o movimento puro perdem o bônus do repelir, mas só contam como
+		// "agiu" para ela.
+		r.grant(t, r.x, parryPenalty(3))
 		r.enqueue(t, r.px, pureMove(r.x))
 		mustOpen(t, r.s)
 		closeFreeRound(t, r)

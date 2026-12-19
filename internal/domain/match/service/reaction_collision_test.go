@@ -175,6 +175,27 @@ func TestResolveReaction(t *testing.T) {
 			t.Fatal("you were left off balance, and anyone can take advantage")
 		}
 	})
+
+	t.Run("the repel bonus remembers what the repel was made with; the penalty does not", func(t *testing.T) {
+		katana := enum.Katana
+		r := reactionWith(action.ReactRepel, nil, nil, []int{10, 10})
+		r.Repel.Weapon = &katana
+		bonus := service.ResolveReaction(reactionInput(t, action.ReactRepel, r, 10)).Payouts[0]
+		if bonus.MadeWith == nil || bonus.MadeWith.Weapon == nil || *bonus.MadeWith.Weapon != enum.Katana {
+			t.Fatalf("MadeWith = %+v, want the katana", bonus.MadeWith)
+		}
+		bare := service.ResolveReaction(reactionInput(t, action.ReactRepel,
+			reactionWith(action.ReactRepel, nil, nil, []int{10, 10}), 10)).Payouts[0]
+		if bare.MadeWith == nil || bare.MadeWith.Weapon != nil {
+			t.Fatalf("MadeWith = %+v, want bare hands (a flow bonus with no weapon)", bare.MadeWith)
+		}
+
+		p := reactionWith(action.ReactRepel, nil, nil, []int{5, 3})
+		p.Repel.Weapon = &katana
+		if penalty := service.ResolveReaction(reactionInput(t, action.ReactRepel, p, 12)).Payouts[0]; penalty.MadeWith != nil {
+			t.Fatal("the parry penalty is general: it is not a flow bonus")
+		}
+	})
 }
 
 // TestResolveReaction_EscapeRequiresBothDodgeAndMove pins B13: an escape is a dodge AND a

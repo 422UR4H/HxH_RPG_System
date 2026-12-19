@@ -103,10 +103,18 @@ func (r *duelRig) liveReaction(t *testing.T, id uuid.UUID) *action.Action {
 	return live
 }
 
+// repelBonus é o bônus de um repelir feito com espada — a arma de attackOn e de repelTo.
 func repelBonus(against uuid.UUID, amount int) match.Modifier {
+	sword := enum.Sword
+	return repelBonusWith(against, amount, &sword)
+}
+
+// repelBonusWith é o bônus de um repelir feito com weapon (nil = mãos nuas).
+func repelBonusWith(against uuid.UUID, amount int, weapon *enum.WeaponName) match.Modifier {
 	return match.Modifier{
 		Amount: amount, Applies: match.DimActionSpeed, Source: match.SourceSystem,
 		Against: match.ScopeOnly(against), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel: great success bonus",
+		MadeWith: &match.MadeWith{Weapon: weapon},
 	}
 }
 
@@ -133,10 +141,17 @@ func presetAttack(actor uuid.UUID, hit [2]int, targets ...uuid.UUID) *action.Act
 	return action.NewAction(actor, targets, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, atk, nil, nil, nil, nil)
 }
 
+// repelTo é um repelir com espada, a arma de attackOn.
 func repelTo(actor, actionID uuid.UUID, dice [2]int) *action.Action {
+	sword := enum.Sword
+	return repelWith(actor, actionID, dice, &sword)
+}
+
+// repelWith é um repelir feito com weapon (nil = mãos nuas).
+func repelWith(actor, actionID uuid.UUID, dice [2]int, weapon *enum.WeaponName) *action.Action {
 	r := makeReactionTo(actor, actionID)
 	r.ReactionKind = action.ReactRepel
-	r.Repel = &action.Repel{RollCheck: action.RollCheck{
+	r.Repel = &action.Repel{Weapon: weapon, RollCheck: action.RollCheck{
 		SkillName: enum.Repel.String(), Attempts: action.RollAttempts{Primary: []int{dice[0], dice[1]}},
 	}}
 	return r
@@ -286,7 +301,7 @@ func TestDuelModifiers_BonusLivesUntilTheOwnersOwnAct(t *testing.T) {
 }
 
 func TestDuelModifiers_WhomTheActAims(t *testing.T) {
-	t.Run("a bonus against Y does not count on an action against Z, and is still spent by it", func(t *testing.T) {
+	t.Run("a bonus against Y does not count on an attack on Z, and that attack loses it", func(t *testing.T) {
 		r := newDuelRig(t, enum.Free)
 		r.grant(t, r.x, repelBonus(r.y, 7))
 		a := r.enqueue(t, r.px, attackOn(r.x, r.z))
@@ -295,7 +310,7 @@ func TestDuelModifiers_WhomTheActAims(t *testing.T) {
 		}
 		mustOpen(t, r.s)
 		if r.holdsOwnAct(t, r.x) {
-			t.Fatal("the first act using action speed spends the bonus, whoever it aims at")
+			t.Fatal("an attack on someone else only loses the bonus")
 		}
 		if b := r.enqueue(t, r.px, attackOn(r.x, r.y)); b.Speed.Result != freeSpeed {
 			t.Errorf("speed against Y after spending = %d, want %d", b.Speed.Result, freeSpeed)
@@ -323,7 +338,7 @@ func TestDuelModifiers_WhomTheActAims(t *testing.T) {
 		}
 	})
 
-	t.Run("accumulated ones: the first act spends all, reading the bonus against its target plus the penalties", func(t *testing.T) {
+	t.Run("accumulated ones: the attack on Y uses Y's bonus and the penalty, and loses Z's bonus", func(t *testing.T) {
 		r := newDuelRig(t, enum.Free)
 		r.grant(t, r.x, repelBonus(r.y, 7))
 		r.grant(t, r.x, repelBonus(r.z, 5))
@@ -334,22 +349,23 @@ func TestDuelModifiers_WhomTheActAims(t *testing.T) {
 		}
 		mustOpen(t, r.s)
 		if r.holdsOwnAct(t, r.x) {
-			t.Error("one act spends every accumulated modifier")
+			t.Error("Y's bonus and the penalty were used, Z's bonus was lost: nothing is left")
 		}
 	})
 }
 
 func TestDuelModifiers_WhatSpends(t *testing.T) {
-	t.Run("a pure move neither spends nor uses", func(t *testing.T) {
+	t.Run("a pure move loses the repel bonus and keeps the penalty", func(t *testing.T) {
 		r := newDuelRig(t, enum.Free)
 		r.grant(t, r.x, repelBonus(r.y, 7))
+		r.grant(t, r.x, parryPenalty(2))
 		r.enqueue(t, r.px, pureMove(r.x))
-		mustOpen(t, r.s)
-		if !r.holdsOwnAct(t, r.x) {
-			t.Fatal("a pure move must not spend the bonus")
+		tr := mustOpenNext(t, r.s)
+		if !slices.Contains(tr.LedgerChanged, r.x) {
+			t.Errorf("LedgerChanged = %v, want X (the bonus was lost)", tr.LedgerChanged)
 		}
-		if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed+7 {
-			t.Errorf("speed = %d, want %d", a.Speed.Result, freeSpeed+7)
+		if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed-2 {
+			t.Errorf("speed = %d, want %d — the bonus is gone, the penalty stays", a.Speed.Result, freeSpeed-2)
 		}
 	})
 
@@ -634,5 +650,221 @@ func TestDuelModifiers_RestoredActionDoesNotCarryASpentBonus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDuelModifiers_RepelBonusWeapon: o bônus do repelir é usado só por um golpe com a arma que
+// repeliu (dono, 2026-12-19). Com outra arma a ação na fila não o carrega, e abri-la o perde.
+func TestDuelModifiers_RepelBonusWeapon(t *testing.T) {
+	t.Run("a queued attack on Y with another weapon does not carry it, and opening it loses it", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7)) // espada
+		bare := attackOn(r.x, r.y)
+		bare.Attack.Weapon = nil
+		a := r.enqueue(t, r.px, bare)
+		if a.Speed.Result != freeSpeed {
+			t.Fatalf("queued speed = %d, want %d — bare hands do not use a sword bonus", a.Speed.Result, freeSpeed)
+		}
+		same := r.enqueue(t, r.px, attackOn(r.x, r.y))
+		if same.Speed.Result != freeSpeed+7 {
+			t.Fatalf("queued sword attack = %d, want %d", same.Speed.Result, freeSpeed+7)
+		}
+		tr, err := r.s.PullAction(a.GetID())
+		if err != nil {
+			t.Fatalf("PullAction: %v", err)
+		}
+		if got := tr.Opened.GetAction().Speed.Result; got != freeSpeed {
+			t.Errorf("opened speed = %d, want %d — a lost bonus never counts in the act that lost it", got, freeSpeed)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("the attack with another weapon loses the bonus")
+		}
+		if !slices.Contains(tr.LedgerChanged, r.x) {
+			t.Errorf("LedgerChanged = %v, want X", tr.LedgerChanged)
+		}
+		if same.Speed.Result != freeSpeed {
+			t.Errorf("the queued sword attack = %d, want %d — re-derived without the lost bonus", same.Speed.Result, freeSpeed)
+		}
+	})
+
+	t.Run("bare hands both: the bare-hands attack uses the bare-hands bonus", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonusWith(r.y, 7, nil))
+		bare := attackOn(r.x, r.y)
+		bare.Attack.Weapon = nil
+		if a := r.enqueue(t, r.px, bare); a.Speed.Result != freeSpeed+7 {
+			t.Errorf("speed = %d, want %d", a.Speed.Result, freeSpeed+7)
+		}
+		if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed {
+			t.Errorf("sword speed = %d, want %d", a.Speed.Result, freeSpeed)
+		}
+	})
+
+	t.Run("a repel against Y with another weapon does not read it and loses it", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+		mustOpen(t, r.s)
+		rep := repelWith(r.x, atk.GetID(), [2]int{1, 1}, nil)
+		r.attach(t, r.px, rep)
+		if got := r.liveReaction(t, rep.GetID()).Speed.Result; got != freeSpeed {
+			t.Errorf("repel speed = %d, want %d", got, freeSpeed)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("a repel with another weapon loses the bonus")
+		}
+		if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
+			t.Errorf("TakeLedgerChanged = %v, want X", changed)
+		}
+	})
+
+	t.Run("a repel against Z with the sword loses the bonus against Y", func(t *testing.T) {
+		r := newDuelRig(t, enum.Free)
+		r.grant(t, r.x, repelBonus(r.y, 7))
+		atk := r.enqueue(t, r.pz, presetAttack(r.z, [2]int{1, 1}, r.x))
+		mustOpen(t, r.s)
+		rep := repelTo(r.x, atk.GetID(), [2]int{1, 1})
+		r.attach(t, r.px, rep)
+		if got := r.liveReaction(t, rep.GetID()).Speed.Result; got != freeSpeed {
+			t.Errorf("repel speed = %d, want %d", got, freeSpeed)
+		}
+		if r.holdsOwnAct(t, r.x) {
+			t.Fatal("a repel against someone else loses the bonus")
+		}
+	})
+}
+
+// TestDuelModifiers_NeutralReactionsKeepTheBonus: as reações padrão, a esquiva, a esquiva fechada
+// e o não fazer nada não mexem no bônus do repelir (dono, 2026-12-19).
+func TestDuelModifiers_NeutralReactionsKeepTheBonus(t *testing.T) {
+	for _, kind := range []action.ReactionKind{action.ReactDefault, action.ReactDodge, action.ReactClosedDodge, action.ReactNothing} {
+		t.Run(string(kind), func(t *testing.T) {
+			r := newDuelRig(t, enum.Free)
+			r.grant(t, r.x, repelBonus(r.y, 7))
+			atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+			mustOpen(t, r.s)
+			r.attach(t, r.px, dodgeTo(r.x, atk.GetID(), kind))
+			if !r.holdsOwnAct(t, r.x) {
+				t.Fatalf("%s must keep the bonus", kind)
+			}
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatalf("CloseOpenTurn: %v", err)
+			}
+			if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed+7 {
+				t.Errorf("speed after %s = %d, want %d", kind, a.Speed.Result, freeSpeed+7)
+			}
+		})
+	}
+}
+
+// TestDuelModifiers_EscapesLoseTheBonus: toda fuga perde o bônus do repelir. A fuga fechada que
+// consome o "andar + atacar Y" da fila é o ato da fuga, não o do ataque: o bônus é perdido.
+func TestDuelModifiers_EscapesLoseTheBonus(t *testing.T) {
+	for _, kind := range []action.ReactionKind{action.ReactEscape, action.ReactEscapeGuard, action.ReactClosedEscape} {
+		t.Run(string(kind), func(t *testing.T) {
+			r := newDuelRig(t, enum.Free)
+			r.grant(t, r.x, repelBonus(r.y, 7))
+			queued := attackOn(r.x, r.y)
+			queued.Move = &action.Move{Category: enum.Shift, Position: [3]int{4, 4, 0}}
+			if kind != action.ReactClosedEscape {
+				queued.Move.Category = enum.Dash
+			}
+			r.enqueue(t, r.px, queued)
+			if queued.Speed.Result != freeSpeed+7 {
+				t.Fatalf("setup: queued speed = %d, want %d", queued.Speed.Result, freeSpeed+7)
+			}
+			atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+			if _, err := r.s.PullAction(atk.GetID()); err != nil {
+				t.Fatalf("PullAction: %v", err)
+			}
+			esc := dodgeTo(r.x, atk.GetID(), kind)
+			if kind == action.ReactClosedEscape {
+				esc.Move = &action.Move{Category: enum.Shift}
+			}
+			r.attach(t, r.px, esc)
+			if slices.ContainsFunc(r.s.PendingActions(), func(p *action.Action) bool { return p.GetID() == queued.GetID() }) {
+				t.Fatal("setup: the escape should consume X's queued move + attack")
+			}
+			if r.holdsOwnAct(t, r.x) {
+				t.Fatalf("%s loses the bonus", kind)
+			}
+			if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
+				t.Errorf("TakeLedgerChanged = %v, want X", changed)
+			}
+		})
+	}
+}
+
+// TestDuelModifiers_RestoredActionCarriesABonusEarnedMeanwhile: um status tira da fila o ataque de
+// X em Y; enquanto ele está fora, X ganha o bônus contra Y com um repelir de espada. Desfeito o
+// status, a ação volta re-derivada (o ledger de X mudou) e carrega o bônus — como as que ficaram
+// na fila.
+func TestDuelModifiers_RestoredActionCarriesABonusEarnedMeanwhile(t *testing.T) {
+	r := newDuelRig(t, enum.Free)
+	walking := r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
+	if walking.Speed.Result != freeSpeed {
+		t.Fatalf("setup: queued speed = %d, want %d", walking.Speed.Result, freeSpeed)
+	}
+	setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindRestrained))
+	drops := r.s.DropRefusedByStatus(r.x)
+	if len(drops) != 1 {
+		t.Fatalf("setup: drops = %d, want 1", len(drops))
+	}
+
+	yAtk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{3, 2}, r.x))
+	mustOpen(t, r.s)
+	rep := repelTo(r.x, yAtk.GetID(), [2]int{9, 9})
+	r.attach(t, r.px, rep)
+	if _, _, err := r.s.OpenReaction(rep.GetID()); err != nil {
+		t.Fatalf("OpenReaction: %v", err)
+	}
+	if _, err := r.s.CloseOpenTurn(); err != nil {
+		t.Fatalf("CloseOpenTurn: %v", err)
+	}
+	bonus := r.status(t, r.x).Ledger.TotalAmount(match.DimActionSpeed, []uuid.UUID{r.y})
+	if bonus <= 0 {
+		t.Fatalf("setup: X should have earned a bonus against Y; ledger reads %d", bonus)
+	}
+
+	setEffects(r.s, r.x)
+	if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
+		t.Fatalf("restored = %v, refused = %+v", idsOf(restored), refused)
+	}
+	if got := walking.Speed.Result; got != freeSpeed+bonus {
+		t.Errorf("restored speed = %d, want %d — the bonus earned while it was out", got, freeSpeed+bonus)
+	}
+}
+
+// TestDuelModifiers_RestoreRederiveKeepsTheSwapDisadvantage: a re-derivação do desfazer usa o viés
+// do sistema com que a ação chegou (a troca: X cancelou antes, no round disputado).
+func TestDuelModifiers_RestoreRederiveKeepsTheSwapDisadvantage(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.grant(t, r.x, repelBonus(r.y, 7))
+	first := r.enqueue(t, r.px, bareAction(r.x))
+	if _, err := r.s.CancelAction(r.px, first.GetID()); err != nil {
+		t.Fatalf("CancelAction: %v", err)
+	}
+	walking := r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
+	standing := r.enqueue(t, r.px, attackOn(r.x, r.y))
+	if walking.SystemBias != -1 {
+		t.Fatalf("setup: SystemBias = %d, want -1 (swap after a cancel in Race)", walking.SystemBias)
+	}
+	setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindRestrained))
+	drops := r.s.DropRefusedByStatus(r.x)
+	if len(drops) != 1 {
+		t.Fatalf("setup: drops = %d, want 1", len(drops))
+	}
+	if _, err := r.s.PullAction(standing.GetID()); err != nil {
+		t.Fatalf("PullAction: %v", err)
+	}
+	if r.holdsOwnAct(t, r.x) {
+		t.Fatal("setup: the pulled attack must use the bonus (the ledger moves)")
+	}
+	setEffects(r.s, r.x)
+	if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
+		t.Fatalf("restored = %v, refused = %+v", idsOf(restored), refused)
+	}
+	if walking.SystemBias != -1 {
+		t.Errorf("restored SystemBias = %d, want -1 — the re-derive keeps the swap disadvantage", walking.SystemBias)
 	}
 }

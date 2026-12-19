@@ -2475,8 +2475,10 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 
 	against := func(targetID uuid.UUID) int {
 		t.Helper()
+		// Um ataque de mãos nuas, como o repelir: só um golpe com o que repeliu carrega o bônus.
+		bare := &action.Attack{Hit: action.RollCheck{SkillName: enum.Accuracy.String()}}
 		act := action.NewAction(charX, []uuid.UUID{targetID}, uuid.Nil, nil, action.ActionSpeed{},
-			nil, nil, nil, nil, nil, nil, nil)
+			nil, nil, bare, nil, nil, nil, nil)
 		if err := s.EnqueueAction(playerX, act); err != nil {
 			t.Fatalf("EnqueueAction: %v", err)
 		}
