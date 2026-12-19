@@ -527,3 +527,56 @@ func TestDuelModifiers_ClosedDodgeReserve(t *testing.T) {
 		}
 	})
 }
+
+// TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses: o mestre puxa a ação de X num round
+// disputado, e a puxada fecha o turno em que o bônus nasceu (pullAction fecha antes de medir o
+// preço e de abrir). A ação abre já com o bônus e o gasta. Números do caso do sucesso grande em
+// TestDuelModifiers_RepelBonusReordersTheQueueInTime.
+func TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 9})
+	yAtk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{3, 2}, r.x))
+	r.s.SetRollSource(fixedSource{face: 3})
+	r.enqueue(t, r.pz, bareAction(r.z))
+	mustOpenNext(t, r.s) // Y
+	r.s.SetRollSource(fixedSource{face: 9})
+	rep := repelTo(r.x, yAtk.GetID(), [2]int{9, 9})
+	r.attach(t, r.px, rep)
+	r.s.SetRollSource(fixedSource{face: 2})
+	xAtk := r.enqueue(t, r.px, attackOn(r.x, r.y))
+	if _, _, err := r.s.OpenReaction(rep.GetID()); err != nil {
+		t.Fatalf("OpenReaction: %v", err)
+	}
+	r.s.TakeLedgerChanged() // o que o envio do repelir anotou não interessa aqui
+
+	tr, err := r.s.PullAction(xAtk.GetID())
+	if err != nil {
+		t.Fatalf("PullAction: %v", err)
+	}
+	if got := tr.Opened.GetAction().Speed.Result; got != 4+13 {
+		t.Errorf("pulled speed = %d, want %d — the bonus born in the closed turn", got, 4+13)
+	}
+	if r.holdsOwnAct(t, r.x) {
+		t.Error("the pulled action spends the bonus")
+	}
+	if !slices.Contains(tr.LedgerChanged, r.x) {
+		t.Errorf("LedgerChanged = %v, want X", tr.LedgerChanged)
+	}
+}
+
+// TestDuelModifiers_FailedCommandKeepsTheChangedSet: um comando que falha não entrega o conjunto
+// dos ledgers mudados — ele fica para o próximo comando que dá certo (ou para TakeLedgerChanged).
+func TestDuelModifiers_FailedCommandKeepsTheChangedSet(t *testing.T) {
+	r := newDuelRig(t, enum.Free)
+	r.grant(t, r.x, repelBonus(r.y, 7))
+	atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+	mustOpen(t, r.s)
+	r.attach(t, r.px, repelTo(r.x, atk.GetID(), [2]int{1, 1})) // gasta: X entra no conjunto
+
+	if _, err := r.s.PullAction(uuid.New()); err == nil {
+		t.Fatal("pulling an unknown action must fail")
+	}
+	if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
+		t.Errorf("TakeLedgerChanged after a failed pull = %v, want X kept", changed)
+	}
+}

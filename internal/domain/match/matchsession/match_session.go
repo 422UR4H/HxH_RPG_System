@@ -1309,7 +1309,10 @@ func (s *MatchSession) scheduleInput() service.ScheduleInput {
 
 func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
 	tr, err := s.openNextAction()
-	tr.LedgerChanged = s.TakeLedgerChanged()
+	if err == nil {
+		// Só o comando que deu certo entrega o conjunto; o que falha o deixa para o próximo.
+		tr.LedgerChanged = s.TakeLedgerChanged()
+	}
 	return tr, err
 }
 
@@ -1339,11 +1342,11 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 		return tr, nil
 	}
 
-	// The price a bar WILL freeze at is measured now, after the open turn closed but before
-	// anything is pulled, so the action about to open still counts in the minimum. It is only
-	// FROZEN once an action actually opens (spec 2026-11-04 D7): a command that fails first
-	// must not leak a price. The gate is measured against it through in.Provisional, which
-	// selects exactly as if it had been frozen.
+	// O preço em que cada barra VAI congelar é medido agora, depois de o turno aberto fechar e
+	// antes de qualquer ação sair da fila, para a que vai abrir ainda contar no mínimo. Ele só
+	// CONGELA quando uma ação abre de fato (spec 2026-11-04 D7): um comando que falha antes não
+	// pode vazar preço. O portão é medido contra ele por in.Provisional, que escolhe exatamente
+	// como se já estivesse congelado.
 	in := s.scheduleInput()
 	prov := s.scheduler.ProvisionalPrices(in)
 	in.Provisional = prov
@@ -1408,7 +1411,10 @@ func (s *MatchSession) recordActed(a *action.Action) {
 
 func (s *MatchSession) PullAction(id uuid.UUID) (*TurnTransition, error) {
 	tr, err := s.pullAction(id)
-	tr.LedgerChanged = s.TakeLedgerChanged()
+	if err == nil {
+		// Só o comando que deu certo entrega o conjunto; o que falha o deixa para o próximo.
+		tr.LedgerChanged = s.TakeLedgerChanged()
+	}
 	return tr, err
 }
 
@@ -1547,21 +1553,22 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
 	// reação sentada para ele num ataque novo é um nothing.
 	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, s.now().Truncate(time.Microsecond))
+	// O que era só deste turno morre com ele. Vem DEPOIS do applyResolution, para um modificador
+	// que devia contar neste turno ter contado, e ANTES da re-derivação abaixo, para nenhuma
+	// velocidade da fila levar uma entrada que já morreu.
+	s.advanceLedgers()
 	// O que nasceu neste fechamento já pesa nas ações que esperam na fila: a escolha seguinte
 	// (OpenNextAction/PullAction fecham antes de escolher) lê a velocidade com o bônus.
 	for _, id := range earned {
 		s.noteLedgerChanged(id)
 		s.rederiveQueuedSpeeds(id)
 	}
-	// What was scoped to this turn dies with it. It happens AFTER applyResolution, so a modifier
-	// that was meant to count in this turn still counted.
-	s.advanceLedgers()
 	return tr
 }
 
-// advanceLedgers drops, from every character's ledger, what was scoped to the turn that just
-// closed (LifetimeEndOfTurn). As mecânicas do fluxo disputado não são do relógio da partida: o
-// turno de outro personagem não as toca (duel_modifiers.go).
+// advanceLedgers tira, do ledger de cada personagem, o que era só do turno que acabou de fechar
+// (LifetimeEndOfTurn). As mecânicas do fluxo disputado não são do relógio da partida: o turno de
+// outro personagem não as toca (duel_modifiers.go).
 func (s *MatchSession) advanceLedgers() {
 	for _, status := range s.statuses {
 		status.AdvanceTurn()
@@ -1810,14 +1817,14 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		s.deriveSpeeds(r, systemBias)
 		s.chargeReactionBars(r)
 	}
-	// A reação enviada é o ato do personagem, já com a velocidade lida: a que usa velocidade de
-	// ação gasta (e continua lendo o gasto), a grátis e a só de movimento contam como "agiu". A
-	// padrão sentada pelo sistema nunca passa por aqui; a declarada pelo jogador passa.
-	s.spendOwnAct(r)
-
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
 	}
+	// A reação enviada é o ato do personagem, já com a velocidade lida: a que usa velocidade de
+	// ação gasta (e continua lendo o gasto), a grátis e a só de movimento contam como "agiu". A
+	// padrão sentada pelo sistema nunca passa por aqui; a declarada pelo jogador passa. Só depois
+	// de o anexo dar certo: uma recusa aqui não pode levar o bônus junto.
+	s.spendOwnAct(r)
 	if seatedID != uuid.Nil {
 		// Os testes que o mestre pôs na sentada seguem para a reação declarada, como os dados e
 		// as edições (inheritSeated); a sentada sai sem eles logo abaixo (dropEdits).
