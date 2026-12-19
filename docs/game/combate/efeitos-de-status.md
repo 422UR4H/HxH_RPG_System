@@ -728,8 +728,6 @@ Já combinado [dono]:
   feito. Com um crítico, o oponente pode cair.
 - **Várias fintas seguidas** são permitidas. Elas ficam mais difíceis ou, melhor, gastam tempo (as
   barras de ação). Fecha no fim desta conversa.
-- **Patamar e degrau** [dono]: "patamar" é uma faixa com regra em cima (o 10 do repelir e da
-  corrente); "degrau" é de 1 em 1, o valor que vem do dado.
 
 Falta conversar:
 

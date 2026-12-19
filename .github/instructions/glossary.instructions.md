@@ -34,6 +34,7 @@ Use this glossary for consistent terminology in game documentation.
 | Cascade | Cascata (fluxo de XP) |
 | Turn | Turno (a ação de um personagem, com as reações a ela) |
 | Round | Round (o ciclo de turnos: livre ou disputado) |
+| Ladder rung (`ClimbLadder`, `Rung*`; a faixa com regra, ex.: o 10) | Patamar — nunca "degrau", que é de 1 em 1 (dono, 2026-12-19; ver `docs/game/glossario.md`) |
 | Action | Ação |
 | Reaction | Reação |
 | Campaign | Campanha |
