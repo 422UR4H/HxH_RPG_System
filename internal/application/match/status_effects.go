@@ -40,6 +40,10 @@ type StatusEffectChange struct {
 	// HP são as fichas cujo HP a mudança já moveu na sessão (a remoção do Morto). A sala as
 	// grava com as gravações de status e avisa o mestre e o dono (character_hp_changed).
 	HP []HPChange
+	// LastDiscount é a Vida do último desconto por ficha: a edição para intensidade 0 de um
+	// Sangrando, Queimando ou Envenenado tira o efeito e ainda tira essa Vida (reserva 5–9 → 1).
+	// O caso de uso só a informa; a sala a aplica depois (tarefa seguinte do PR 2). nil = nada.
+	LastDiscount map[uuid.UUID]int
 }
 
 // HPChange é o HP que uma mudança de status deixou numa ficha. Delta é a variação
@@ -173,7 +177,7 @@ func (uc *StatusEffectsUC) Apply(
 		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
-		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
+		next, added, merged, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
 		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
 			if existsCause == nil {
@@ -185,8 +189,16 @@ func (uc *StatusEffectsUC) Apply(
 		if err != nil {
 			return StatusEffectChange{}, err
 		}
+		if merged == nil && len(added) == 0 {
+			// Reaplicar sem somar nada (Atordoado sem pontos): nada muda nesta ficha.
+			continue
+		}
 		nexts[i] = next
 		change.Characters = append(change.Characters, id)
+		if merged != nil {
+			// E11: reaplicar soma no existente, gravado como edição.
+			change.Writes = append(change.Writes, statuseffect.Write{Effect: *merged, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}})
+		}
 		for _, e := range added {
 			change.Writes = append(change.Writes, statuseffect.Write{Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeApplied}})
 			if e.Kind == statuseffect.KindHidden {
@@ -198,7 +210,9 @@ func (uc *StatusEffectsUC) Apply(
 		return StatusEffectChange{}, &StatusEffectExistsError{CharacterIDs: existing, Cause: existsCause}
 	}
 	for i, id := range in.CharacterIDs {
-		s.ReplaceStatusEffects(id, nexts[i])
+		if nexts[i] != nil {
+			s.ReplaceStatusEffects(id, nexts[i])
+		}
 	}
 	return change, nil
 }
@@ -213,7 +227,7 @@ func (uc *StatusEffectsUC) Edit(
 	cur, ok := s.FindStatusEffect(id)
 	if !ok {
 		// Pede ao domínio o erro de não encontrado, para ter uma só redação.
-		_, _, err := statuseffect.Edit(nil, id, p, now)
+		_, _, _, _, err := statuseffect.Edit(nil, id, p, now)
 		return StatusEffectChange{}, err
 	}
 	if p.SetAudience {
@@ -235,11 +249,23 @@ func (uc *StatusEffectsUC) Edit(
 		}
 		p.Params = &in
 	}
-	next, edited, err := statuseffect.Edit(s.StatusEffectsOf(cur.CharacterID), id, p, now)
+	next, edited, removed, lastDiscount, err := statuseffect.Edit(s.StatusEffectsOf(cur.CharacterID), id, p, now)
 	if err != nil {
 		return StatusEffectChange{}, err
 	}
 	s.ReplaceStatusEffects(cur.CharacterID, next)
+	if removed {
+		// E15: intensidade 0 tira o efeito (um evento removed, com o efeito como ficou).
+		change := StatusEffectChange{
+			Characters: []uuid.UUID{cur.CharacterID},
+			Writes:     []statuseffect.Write{{Delete: true, Effect: edited, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}}},
+		}
+		if lastDiscount > 0 {
+			// A sala aplica esta Vida depois (tarefa seguinte do PR 2); aqui só se informa.
+			change.LastDiscount = map[uuid.UUID]int{cur.CharacterID: lastDiscount}
+		}
+		return change, nil
+	}
 	return StatusEffectChange{
 		Characters:    []uuid.UUID{cur.CharacterID},
 		Writes:        []statuseffect.Write{{Effect: edited, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}}},

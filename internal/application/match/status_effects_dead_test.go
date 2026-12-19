@@ -43,7 +43,7 @@ func newDeadFixture(t *testing.T) deadFixture {
 	if err := f.bar.SetCurrent(f.bar.GetMin() - 7); err != nil {
 		t.Fatal(err)
 	}
-	next, added, err := statuseffect.Apply(nil, f.pc, statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New,
+	next, added, _, err := statuseffect.Apply(nil, f.pc, statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New,
 		time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)

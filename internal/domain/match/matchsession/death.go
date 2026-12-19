@@ -38,7 +38,7 @@ func (s *MatchSession) DeathBySystem(charID uuid.UUID, now time.Time) (statuseff
 	if !ok || bar == nil || bar.GetCurrent() >= bar.GetMin() {
 		return statuseffect.Write{}, false
 	}
-	next, added, err := statuseffect.Apply(s.statusEffects[charID], charID,
+	next, added, _, err := statuseffect.Apply(s.statusEffects[charID], charID,
 		statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, now)
 	if err != nil {
 		// O Morto não tem parâmetros nem traz outro efeito: falhar aqui é um defeito.

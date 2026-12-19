@@ -124,7 +124,7 @@ func validSkillTestFailure(f *skilltest.Failure, now time.Time) error {
 			}
 			d.Params.RolledDifficulty = &probe
 		}
-		if _, _, err := statuseffect.Apply(nil, uuid.Nil, d, uuid.New, now); err != nil {
+		if _, _, _, err := statuseffect.Apply(nil, uuid.Nil, d, uuid.New, now); err != nil {
 			return err
 		}
 	}

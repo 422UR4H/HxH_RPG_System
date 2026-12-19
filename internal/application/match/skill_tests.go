@@ -193,9 +193,9 @@ func (uc *SkillTestsUC) consequenceOf(
 			if err := s.RollStatusDifficulty(&d.Params); err != nil {
 				return nil, fmt.Errorf("roll skill test failure status %s difficulty for %s: %w", d.Kind, c.CharacterID, err)
 			}
-			next, added, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
+			next, added, merged, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
 			if errors.Is(err, statuseffect.ErrAlreadyApplied) {
-				// D6: o que o personagem já tem fica como está; o resto da falha vale.
+				// D6: o que o personagem já tem (e não soma, E11) fica como está; o resto da falha vale.
 				cons.Skipped = append(cons.Skipped, d.Kind)
 				continue
 			}
@@ -209,8 +209,20 @@ func (uc *SkillTestsUC) consequenceOf(
 				// O pedido validou cada status: chegar aqui é um defeito.
 				return nil, fmt.Errorf("apply skill test failure status %s to %s: %w", d.Kind, c.CharacterID, err)
 			}
+			if merged == nil && len(added) == 0 {
+				// Reaplicar sem somar nada (Atordoado sem pontos): o que já tem fica como está.
+				cons.Skipped = append(cons.Skipped, d.Kind)
+				continue
+			}
 			s.ReplaceStatusEffects(c.CharacterID, next)
 			changed = true
+			if merged != nil {
+				// E11: reaplicar soma no existente; conta como aplicado, gravado como edição.
+				cons.Applied = append(cons.Applied, merged.ID)
+				status.Writes = append(status.Writes, statuseffect.Write{
+					Effect: *merged, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited},
+				})
+			}
 			for _, e := range added {
 				cons.Applied = append(cons.Applied, e.ID)
 				status.Writes = append(status.Writes, statuseffect.Write{

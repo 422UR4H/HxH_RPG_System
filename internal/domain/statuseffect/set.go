@@ -62,28 +62,38 @@ func normAlias(s string) (string, error) {
 	return s, nil
 }
 
+// sumsOnReapply diz se reaplicar o tipo soma no existente (E11): Sangrando, Queimando e
+// Envenenado somam a intensidade; o Atordoado, os pontos. Os outros são recusados.
+func sumsOnReapply(k Kind) bool {
+	return LosesHP(k) || k == KindStunned
+}
+
 // Apply aplica um efeito ao conjunto atual do personagem. Devolve o novo
 // conjunto e o que foi acrescentado (Inconsciente traz Caído, se ainda não há e o mestre não o
 // deixou de fora em BringAlong).
+// Reaplicar um tipo que soma (sumsOnReapply) num personagem que já o tem não acrescenta nada:
+// merged é o existente com a intensidade (ou os pontos) somada; apelido, audiência e reserva
+// ficam os dele. Pontos não definidos somam como 0: se nada muda, merged é nil e next é igual a
+// current (nada a gravar).
 // Nunca altera current; falha sem devolver conjunto.
-func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.UUID, now time.Time) (next, added []Effect, err error) {
+func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.UUID, now time.Time) (next, added []Effect, merged *Effect, err error) {
 	if err := validBringAlong(d); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	params, err := Normalize(d.Kind, d.Sense, d.Aptitude, d.Params)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := notSelfHolder(params, characterID); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	alias, err := normAlias(d.Alias)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if d.Audience != nil {
 		if err := d.Audience.Validate(); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	e := Effect{
@@ -92,10 +102,24 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 		Params: params, Alias: alias, Audience: cloneAudience(d.Audience),
 		AppliedAt: now, UpdatedAt: now,
 	}
-	for _, c := range current {
-		if c.Identity() == e.Identity() {
-			return nil, nil, wrapAlready(e.Identity())
+	for i, c := range current {
+		if c.Identity() != e.Identity() {
+			continue
 		}
+		if !sumsOnReapply(e.Kind) {
+			return nil, nil, nil, wrapAlready(e.Identity())
+		}
+		next = cloneAll(current)
+		if params.Intensity == 0 && params.Points == 0 {
+			return next, nil, nil, nil
+		}
+		m := c.Clone()
+		m.Params.Intensity += params.Intensity
+		m.Params.Points += params.Points
+		m.UpdatedAt = now
+		next[i] = m
+		out := m.Clone()
+		return next, nil, &out, nil
 	}
 	added = []Effect{e}
 	if d.Kind == KindUnconscious && wantsAlong(d, KindProne) && !has(current, Identity{Kind: KindProne}) {
@@ -106,7 +130,7 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 		})
 	}
 	next = append(cloneAll(current), cloneAll(added)...)
-	return next, added, nil
+	return next, added, nil, nil
 }
 
 func has(es []Effect, id Identity) bool {
@@ -118,42 +142,51 @@ func has(es []Effect, id Identity) bool {
 	return false
 }
 
-// Edit troca os parâmetros (inteiros), o apelido e/ou a audiência de um efeito.
-func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect, edited Effect, err error) {
+// Edit troca os parâmetros (inteiros), o apelido e/ou a audiência de um efeito. A reserva da
+// perda de Vida é só leitura: fica a que o efeito tem.
+// Intensidade 0 num tipo que perde Vida (NormalizeEdit) tira o efeito: removed é true, edited
+// é o efeito como ficou (intensidade 0), next não o tem mais e lastDiscount é a Vida do último
+// desconto (LastDiscount da reserva), que quem chama aplica.
+func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect, edited Effect, removed bool, lastDiscount int, err error) {
 	idx := indexOf(current, id)
 	if idx < 0 {
-		return nil, Effect{}, wrapNotFound()
+		return nil, Effect{}, false, 0, wrapNotFound()
 	}
 	e := current[idx].Clone()
 	if p.Params != nil {
-		params, err := Normalize(e.Kind, e.Sense, e.Aptitude, *p.Params)
+		params, err := NormalizeEdit(e.Kind, e.Sense, e.Aptitude, *p.Params)
 		if err != nil {
-			return nil, Effect{}, err
+			return nil, Effect{}, false, 0, err
 		}
 		if err := notSelfHolder(params, e.CharacterID); err != nil {
-			return nil, Effect{}, err
+			return nil, Effect{}, false, 0, err
 		}
+		params.Reserve = e.Params.Reserve
 		e.Params = params
 	}
 	if p.Alias != nil {
 		alias, err := normAlias(*p.Alias)
 		if err != nil {
-			return nil, Effect{}, err
+			return nil, Effect{}, false, 0, err
 		}
 		e.Alias = alias
 	}
 	if p.SetAudience {
 		if p.Audience != nil {
 			if err := p.Audience.Validate(); err != nil {
-				return nil, Effect{}, err
+				return nil, Effect{}, false, 0, err
 			}
 		}
 		e.Audience = cloneAudience(p.Audience)
 	}
 	e.UpdatedAt = now
 	next = cloneAll(current)
+	if LosesHP(e.Kind) && e.Params.Intensity == 0 {
+		next = append(next[:idx], next[idx+1:]...)
+		return next, e.Clone(), true, LastDiscount(e.Params.Reserve), nil
+	}
 	next[idx] = e
-	return next, e.Clone(), nil
+	return next, e.Clone(), false, 0, nil
 }
 
 // Remove tira um efeito pelo id. Caído e Inconsciente são independentes

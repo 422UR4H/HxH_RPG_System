@@ -3,17 +3,21 @@ package statuseffect
 import (
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"github.com/google/uuid"
 )
 
 // Params são os parâmetros normalizados de um efeito.
 type Params struct {
-	Domains      []Domain
-	Injuries     map[Domain]InjuryLevel
-	Level        SenseLevel
-	Faces        []TouchFace
-	Points       int
-	Intensity    int // família da Vida: 10 de intensidade = 1 de Vida por round
+	Domains   []Domain
+	Injuries  map[Domain]InjuryLevel
+	Level     SenseLevel
+	Faces     []TouchFace
+	Points    int
+	Intensity int // família da Vida: 10 de intensidade = 1 de Vida por round
+	// Reserve é o resto da barra de perda de Vida (0–9): barra = reserva + intensidade. Só
+	// leitura para o mestre; quem a muda é a cobrança (ChargeHP).
+	Reserve      int
 	Penalty      int
 	Disadvantage int // níveis de desvantagem (sentido prejudicado, Debilitado, Lento)
 	Conduct      string
@@ -25,6 +29,12 @@ type Params struct {
 	HolderID     *uuid.UUID
 	Difficulty   *Difficulty
 	DisplayMode  DifficultyDisplay
+	// Sentido e Debilitado: a saída ("" num efeito gravado antes dela = ExitCause) e, só na
+	// saída por recuperação, o teste que a recuperação rola (Points são os pontos dela).
+	Exit         Exit
+	RecoveryTest TestRef
+	// Lesionado: níveis de desvantagem por parte marcada (ausente = 1).
+	InjuryLevels map[Domain]int
 }
 
 // ParamsInput é o que o mestre envia; ponteiro nil = não informado.
@@ -47,6 +57,37 @@ type ParamsInput struct {
 	// Normalize não rola e recusa Difficulty sem ela.
 	RolledDifficulty *Difficulty
 	DisplayMode      DifficultyDisplay
+	Exit             Exit
+	RecoveryTest     *TestRef
+	InjuryLevels     map[Domain]int
+}
+
+// Exit é como um sentido afetado ou um Debilitado sai (as três saídas da página viva).
+type Exit string
+
+const (
+	ExitCause     Exit = "cause"     // enquanto a causa durar (padrão)
+	ExitRecovery  Exit = "recovery"  // até o corpo se recuperar: desconta sozinho pelos pontos
+	ExitTreatment Exit = "treatment" // até ser tratado
+)
+
+// ParseExit lê a saída; vazio = ExitCause.
+func ParseExit(s string) (Exit, error) {
+	switch x := Exit(s); x {
+	case "":
+		return ExitCause, nil
+	case ExitCause, ExitRecovery, ExitTreatment:
+		return x, nil
+	}
+	return "", errtext.Wrap(ErrInvalidParams, "Essa saída não existe.")
+}
+
+// EffectiveExit é a saída do efeito; um gravado antes da saída existir (vazio) sai pela causa.
+func (p Params) EffectiveExit() Exit {
+	if p.Exit == "" {
+		return ExitCause
+	}
+	return p.Exit
 }
 
 // Identity distingue efeitos de um mesmo personagem: tipo + variante.
@@ -88,6 +129,12 @@ func (e Effect) Clone() Effect {
 		c.Params.Injuries = make(map[Domain]InjuryLevel, len(e.Params.Injuries))
 		for d, l := range e.Params.Injuries {
 			c.Params.Injuries[d] = l
+		}
+	}
+	if e.Params.InjuryLevels != nil {
+		c.Params.InjuryLevels = make(map[Domain]int, len(e.Params.InjuryLevels))
+		for d, n := range e.Params.InjuryLevels {
+			c.Params.InjuryLevels[d] = n
 		}
 	}
 	if e.Params.ControllerID != nil {

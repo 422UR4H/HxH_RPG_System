@@ -203,7 +203,7 @@ func (s *MatchSession) syncChainGuard(ch *skilltest.Chain, now time.Time) []stat
 	}
 	if broken && !ch.WasBroken && ch.GuardEffectID == nil &&
 		!slices.ContainsFunc(s.statusEffects[actor], func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
-		next, added, err := statuseffect.Apply(s.statusEffects[actor], actor,
+		next, added, _, err := statuseffect.Apply(s.statusEffects[actor], actor,
 			statuseffect.Draft{Kind: statuseffect.KindOpenGuard}, uuid.New, now)
 		if err == nil && len(added) > 0 {
 			s.ReplaceStatusEffects(actor, next)
