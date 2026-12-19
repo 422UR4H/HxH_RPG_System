@@ -84,6 +84,8 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
   rola (rolada, vale até ele editar) e escolhe quem a vê: todos, só depois da tentativa, ou ninguém.
   ⏳ Regras automáticas podem vir depois.
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
+- **Barra de frio** (Congelando): ⏳ **sobe** no frio, pela intensidade, e **desce** enquanto o
+  personagem se aquece. O valor da barra é a dificuldade dos testes da escada do frio.
 - **Penalidade** (sentido prejudicado, Debilitado): um número tirado do resultado do teste. **Fica
   igual** até o mestre mudar.
 - **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lento, Lesionado): o
@@ -120,8 +122,8 @@ Vida abaixo de 0 ──Vitalidade falha──► Inconsciente ──Vida passa d
 Asfixiando ──Respiração falha──► barra de afogamento ──Vitalidade falha──► Inconsciente
                                                      └──15 min de história inconsciente──► morte
 
-Congelando 💬 ──o frio avança──► Lento + Tato (toque) ──► Corpo debilitado ──► Mente debilitada
-                             ──► Espírito debilitado ──► Inconsciente ──► morte
+Congelando ──a cada teste perdido para a barra de frio──► Lento + Tato (toque) ──► Corpo debilitado
+           ──► Mente debilitada ──► Espírito debilitado ──► Inconsciente ──30 subidas da barra──► morte
 
 Tato (equilíbrio) afetado ──falha no equilíbrio, ao levar golpe ou ao mover──► Caído
 Falha por 10 ou mais num teste da corrente ──► Guarda aberta (o sistema põe)
@@ -312,7 +314,7 @@ e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
 - **Sai:** pela causa.
 - **Não é do Lento:** proibir dash ou salto. Isso é do Lesionado com o movimento inutilizado.
 - ⏳ **Em aberto até o redesenho do movimento:** se ele também encurta a distância percorrida.
-- **Vem de:** 💬 o primeiro degrau do Congelando.
+- **Vem de:** ⏳ o primeiro degrau do Congelando.
 
 ### Sentidos
 
@@ -345,7 +347,7 @@ desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do 
   desvantagem pelo número (zero níveis), ou soma os dois.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** pela causa, com as três saídas dos sentidos.
-- **Vem de:** veneno; 💬 os degraus do Congelando.
+- **Vem de:** veneno; ⏳ os degraus do Congelando.
 
 ### Vida
 
@@ -375,14 +377,11 @@ Vida por round. A perda é cobrada a cada round de status, na batalha e fora del
   ou o tempo do veneno.
 - **Veneno é fonte, não status:** o mesmo veneno pode pôr outros status.
 
-**Congelando** — hoje: perde Vida a cada round, pela intensidade, enquanto está no frio.
-- **Quem vê:** o mestre e o jogador do personagem.
-- **Entra:** ⏳ Tenacidade contra o frio, uma vez só.
-- **Sai:** sai do frio ou se aquece.
-- 💬 **Vai mudar:** deixa a família da Vida e passa a ter uma barra de frio e uma escada de status.
-  Ver [Em construção](#em-construção).
+### Sobrevivência
 
-### Ar (💬 vai se chamar Sobrevivência, ver [Em construção](#em-construção))
+O corpo lutando para continuar vivo contra algo que piora com o tempo: uma barra sobe até derrubar o
+personagem. O nome cobre também o estrangulamento, que não vem do ambiente. (Antes, "Ar". Nome
+provisório [dono, 2026-12-19].)
 
 **Asfixiando** — sem ar: segura o fôlego e, quando falha, começa a se afogar.
 - **Quem vê:** todos.
@@ -392,6 +391,78 @@ Vida por round. A perda é cobrada a cada round de status, na batalha e fora del
 - ⏳ **Inconsciente:** alguém reanima (Forçar contra a barra). Sem isso, 15 minutos de história
   inconsciente são a morte.
 - **Sai:** volta a respirar.
+
+**Congelando** — o frio entra no corpo: uma barra de frio sobe, e a cada teste perdido para ela o
+personagem desce um degrau, do Lento até a morte. ⏳ Nada disto é automático ainda: hoje o mestre
+aplica os status dos degraus na mão.
+- **Quem vê:** o mestre e o jogador do personagem.
+- **Número:** a **barra de frio** (ver [Os números de um status](#os-números-de-um-status)). **Não
+  tira Vida direto** [dono, 2026-12-12]: morrer de frio é descer a escada, não perder Vida.
+- **A situação**, que o mestre escolhe ao aplicar e troca ao editar: **no frio**, com a intensidade
+  de 1 a 5, e a barra sobe; ou **se aquecendo** (Abrigado, Aquecido ou Tratado), e a barra desce. Um
+  "?" ao lado mostra as duas tabelas abaixo [dono, 2026-12-19].
+- **Como se rola** [dono, 2026-12-13]: a cada vez que a barra sobe, o personagem rola a perícia do
+  **próximo degrau** contra o **valor da barra**. Falhou, desce um degrau; passou, fica onde está. A
+  própria barra é a dificuldade, então não há degraus marcados nela.
+- **A escada.** Os status dos degraus **somam**: no degrau 2, um teste de Agilidade tem a desvantagem
+  do Lento e a do Corpo debilitado.
+
+  | Degrau | O que entra | Perícia do teste |
+  |---|---|---|
+  | Entrar | Congelando | Tenacidade |
+  | 1 | Lento + Tato (toque) prejudicado: os dedos dormentes | Tenacidade |
+  | 2 | Corpo debilitado | Energia |
+  | 3 | Mente debilitada | Resiliência |
+  | 4 | Espírito debilitado | Força de Vontade (todo personagem a tem: é do Nen da Chama) |
+  | 5 | Inconsciente | Vitalidade |
+  | 6 | morte | sem teste: **30 subidas da barra** com o personagem inconsciente |
+
+  O dono escolheu os degraus; as perícias e o Tato do degrau 1 foram propostos pelo Claude e
+  aprovados pelo dono.
+- **A intensidade do frio** [dono, 2026-12-19]. O mestre a escolhe olhando o lugar e a roupa. A barra
+  sobe **1 ponto a cada intervalo de tempo da história**:
+
+  | Intensidade | Exemplos reais | A barra sobe 1 a cada | Um personagem médio apaga em | Na vida real, a pessoa apaga em |
+  |---|---|---|---|---|
+  | 1 Frio | água de 16 a 21 °C; ar perto de 0 °C com a roupa molhada | 10 minutos | ~4 horas | 2 a 7 horas |
+  | 2 Muito frio | água de 10 a 16 °C; ar a −20 °C com vento, sem agasalho | 4 minutos | ~1h40 | 1 a 2 horas |
+  | 3 Gelado | água de 4 a 10 °C | 2 minutos | ~50 minutos | 30 a 60 minutos |
+  | 4 Congelante | água de 0 a 4 °C; nevasca sem proteção | 1 minuto | ~25 minutos | 15 a 30 minutos |
+  | 5 Extremo | mar polar, abaixo de 0 °C | 30 segundos | ~12 minutos | menos de 15 minutos |
+
+  - **De onde vêm os números.** A coluna da vida real é a tabela de sobrevivência em água fria da
+    guarda costeira americana. Um personagem médio rola uns 21 (uns 11 nos dados e uns 10 de
+    perícia): começa a falhar quando a barra passa de uns 18 e chega ao Inconsciente com a barra
+    perto de 25, depois de **umas 25 subidas**.
+  - **Personagem forte aguenta mais.** Quem rola uns 40 só começa a falhar com a barra perto de 40:
+    na água de 0 a 4 °C, aguenta uns 50 minutos, o dobro do médio.
+  - **A morte** escala sozinha com a intensidade: na água de 0 a 4 °C, vem uns 55 minutos depois de
+    entrar (na vida real, 30 a 90); no frio de nível 1, umas 9 horas (na vida real, 2 a 40).
+  - **Comparado ao afogamento:** a barra de afogamento sobe 1 a cada 10 segundos. O frio mais forte
+    é 3 vezes mais lento; o mais fraco, 60 vezes.
+  - **Roupa e vento** são uma dica para o mestre escolher, não uma regra: roupa molhada e vento pesam
+    para cima, roupa de frio pesa para baixo.
+  - **Uma habilidade de gelo** (Nen) pode ter um intervalo próprio, que o mestre digita.
+- **Como se sai** [dono, 2026-12-19]. Fora do frio, a barra **para de subir e passa a descer**:
+
+  | Aquecimento | Exemplos | A barra desce 1 a cada |
+  |---|---|---|
+  | Abrigado | lugar seco e coberto, sem fonte de calor | 10 minutos |
+  | Aquecido | fogueira, cobertor, roupa seca perto do fogo | 4 minutos |
+  | Tratado | banho morno, cuidados de quem entende | 2 minutos |
+
+  - **Os status saem na ordem inversa, um a cada 5 pontos que a barra desce, sem teste:** primeiro o
+    Inconsciente, depois o Espírito debilitado, e assim até o Lento e o Tato.
+  - **O Congelando só sai quando a barra chega a zero.**
+  - **Voltou ao frio:** a barra volta a subir de onde está.
+  - **Por quê:** na vida real, quem foi tirado do frio demora bem mais para se recuperar do que
+    demorou para esfriar, e se aquecer de verdade é mais rápido que só se abrigar.
+  - **Exemplo:** o Gon é tirado de um lago gelado já inconsciente, com a barra em 30, e o mestre o
+    põe perto de uma fogueira (Aquecido). Ele acorda em 20 minutos (a barra desce 5); os outros
+    status saem a cada 5 pontos; fica livre do frio em umas 2 horas, quando a barra zera.
+- **O frio mexe nos sentidos só pelo tato:** deixa o toque dormente. Visão e audição ficam.
+- **Não é do Congelando:** ficar "congelado" no meio do caminho (Paralisado pelo gelo). Isso é de
+  cada habilidade de gelo.
 
 ### Guarda (a posição em que o personagem está)
 
@@ -497,14 +568,15 @@ Um status dentro de outro contém tudo o que o de fora faz. O que não se encaix
 │ │ └─────────────────────────────────┘ │     VIDA (só HP)                  │
 │ └─────────────────────────────────────┘     ┌──────────────────────────┐  │
 │                                             │ Sangrando  │ Queimando   │  │
-│ PARTE DO CORPO                              │ Congelando │ Envenenado  │  │
+│ PARTE DO CORPO                              │ Envenenado               │  │
 │ ┌─ Lesionado: inutilizado ────────────┐     └──────────────────────────┘  │
 │ │ ┌─ Lesionado: machucado ─────────┐  │                                   │
-│ │ │ desvantagem na parte marcada   │  │     AR                            │
+│ │ │ desvantagem na parte marcada   │  │     SOBREVIVÊNCIA (uma barra)     │
 │ │ │                                │  │     ┌─ Asfixiando ─────────────┐  │
 │ │ │                                │  │     │ fôlego → afogamento      │  │
-│ │ └────────────────────────────────┘  │     └──────────────────────────┘  │
-│ └─────────────────────────────────────┘                                   │
+│ │ └────────────────────────────────┘  │     ├─ Congelando ─────────────┤  │
+│ └─────────────────────────────────────┘     │ barra de frio → degraus  │  │
+│                                             └──────────────────────────┘  │
 │                                             GUARDA (posição)              │
 │ SENTIDOS (cada um dos cinco)                ┌────────┐┌───────┐┌────────┐ │
 │ ┌─ anulado ───────────────────────────┐     │ Caído  ││ No ar ││ Guarda │ │
@@ -523,7 +595,7 @@ Como ler o desenho:
 - **Atordoado = Paralisado (o corpo inteiro) + Atônito + todos os sentidos anulados.** O Atônito é a metade "mente travada"; o Paralisado, a metade "corpo travado". Diferem na origem.
 - **Preso** é a parte "não se desloca" que o Paralisado de movimento também tem; mas o Preso mantém todas as reações.
 - **Lento** fica fora dos encaixes: ele pesa em Agilidade e Celeridade e **soma** com o Corpo debilitado e com o Lesionado. Nenhum engole o outro.
-- **Congelando** ainda aparece na Vida; ele vai mudar de família (ver [Em construção](#em-construção)).
+- **Congelando** e **Asfixiando** moram juntos na Sobrevivência: os dois têm uma barra que sobe com o tempo.
 - **Controlado contém Compelido:** quem controla tudo pode impor qualquer conduta.
 - **Caído, No ar e Guarda aberta não se contêm:** são posições independentes. Estar Caído **não** quer dizer estar de Guarda aberta.
 
@@ -629,124 +701,25 @@ Em todos, quem aplica o status é o mestre.
 O que o dono e quem desenha o sistema ainda estão conversando. Quando uma conversa fecha, a regra
 sobe para o corpo da página. **Quem implementa não implementa nada desta seção.**
 
-### O Congelando (conversas de 2026-12-12 e 2026-12-13)
-
-Já combinado [dono]:
-
-- **Não tira Vida direto.** Ganha uma **barra de frio** própria, que sobe pela intensidade do frio.
-  A velha regra "hipotermia tira Vida" cai.
-- **Muda de família:** sai da Vida e vai para a do Asfixiando. A família "Ar" ganha um nome mais
-  amplo, que cubra os dois.
-- **Uma escada de status.** Conforme o frio avança, o personagem desce um degrau por vez, e cada
-  degrau tem seu teste de resistência:
-
-  | Degrau | O que entra | Perícia do teste |
-  |---|---|---|
-  | Entrar | Congelando | Tenacidade |
-  | 1 | Lento + Tato (toque) prejudicado, os dedos dormentes | Tenacidade |
-  | 2 | Corpo debilitado | Energia |
-  | 3 | Mente debilitada | Resiliência |
-  | 4 | Espírito debilitado | Força de Vontade |
-  | 5 | Inconsciente | Vitalidade |
-  | 6 | morte | sem teste: o tempo inconsciente no frio, como no afogamento |
-
-  O dono escolheu os degraus; as perícias e o Tato do degrau 1 foram propostos pelo Claude e
-  aprovados pelo dono. Os status dos degraus **somam**: no degrau 2, um teste de Agilidade tem a
-  desvantagem do Lento e a do Corpo debilitado.
-- **O frio mexe nos sentidos só pelo tato:** ele deixa o toque dormente. Visão e audição ficam.
-- **O "congelado" no meio do caminho** (ficar Paralisado pelo gelo) é de cada habilidade de gelo,
-  não do Congelando.
-- **Como se rola** [dono, 2026-12-13]: a cada round em que a barra sobe, o personagem rola a perícia
-  do **próximo degrau** contra o **valor da barra**. Falhou, desce um degrau; passou, fica onde está.
-  A própria barra é a dificuldade, então não existem degraus marcados na barra.
-- **A barra de frio é bem maior que a de afogamento** [dono]: morrer de frio demora muito mais que
-  morrer afogado. O frio tem uma **intensidade**, e é ela que decide quão rápido a barra sobe.
-
-#### A intensidade do frio [dono, 2026-12-19]
-
-O **mestre escolhe a intensidade** olhando o lugar e a roupa do personagem. A barra de frio sobe
-**1 ponto a cada intervalo de tempo da história**, e o intervalo vem da intensidade. A cada subida
-o personagem rola o teste do próximo degrau contra o valor da barra (ver "Como se rola", acima).
-
-| Intensidade | Exemplos reais | A barra sobe 1 a cada | Um personagem médio apaga em | Na vida real, a pessoa apaga em |
-|---|---|---|---|---|
-| 1 Frio | água de 16 a 21 °C; ar perto de 0 °C com a roupa molhada | 10 minutos | ~4 horas | 2 a 7 horas |
-| 2 Muito frio | água de 10 a 16 °C; ar a −20 °C com vento, sem agasalho | 4 minutos | ~1h40 | 1 a 2 horas |
-| 3 Gelado | água de 4 a 10 °C | 2 minutos | ~50 minutos | 30 a 60 minutos |
-| 4 Congelante | água de 0 a 4 °C; nevasca sem proteção | 1 minuto | ~25 minutos | 15 a 30 minutos |
-| 5 Extremo | mar polar, abaixo de 0 °C | 30 segundos | ~12 minutos | menos de 15 minutos |
-
-- **De onde vêm os números.** A coluna da vida real é a tabela de sobrevivência em água fria da
-  guarda costeira americana. Um personagem médio rola uns 21 (uns 11 nos dados e uns 10 de perícia):
-  começa a falhar quando a barra passa de uns 18 e chega ao Inconsciente com a barra perto de 25.
-  Então ele apaga depois de **umas 25 subidas**.
-- **Personagem forte aguenta mais.** Quem rola uns 40 só começa a falhar com a barra perto de 40: na
-  água de 0 a 4 °C, aguenta uns 50 minutos, o dobro do médio.
-- **A morte (degrau 6):** **30 subidas da barra com o personagem inconsciente.** Escala sozinha com a
-  intensidade: na água de 0 a 4 °C, a morte vem uns 55 minutos depois de entrar (na vida real, 30 a
-  90); no frio de nível 1, umas 9 horas (na vida real, 2 a 40).
-- **Comparado ao afogamento:** a barra de afogamento sobe 1 a cada 10 segundos. O frio mais forte é 3
-  vezes mais lento; o mais fraco, 60 vezes.
-- **Roupa e vento** são uma dica para o mestre escolher, não uma regra: roupa molhada e vento pesam
-  para cima, roupa de frio pesa para baixo.
-- **Uma habilidade de gelo** (Nen) pode ter um intervalo próprio, que o mestre digita.
-- **Na tela** [dono, 2026-12-19]: ao aplicar o Congelando, o mestre escolhe a intensidade, e um
-  botão "?" ao lado mostra esta tabela.
-
-#### Como se sai [dono, 2026-12-19]
-
-Fora do frio, a barra **para de subir e passa a descer**. A velocidade depende de como o personagem
-se aquece:
-
-| Aquecimento | Exemplos | A barra desce 1 a cada |
-|---|---|---|
-| Abrigado | lugar seco e coberto, sem fonte de calor | 10 minutos |
-| Aquecido | fogueira, cobertor, roupa seca perto do fogo | 4 minutos |
-| Tratado | banho morno, cuidados de quem entende | 2 minutos |
-
-- **Os status saem na ordem inversa, um a cada 5 pontos que a barra desce, sem teste:** primeiro o
-  Inconsciente, depois o Espírito debilitado, e assim até o Lento e o Tato.
-- **O Congelando só sai quando a barra chega a zero.**
-- **Voltou ao frio:** a barra volta a subir de onde está.
-- **Por quê:** na vida real, quem foi tirado do frio demora bem mais para se recuperar do que demorou
-  para esfriar, e se aquecer de verdade é mais rápido que só se abrigar.
-- **Exemplo:** o Gon é tirado de um lago gelado já inconsciente, com a barra em 30, e o mestre o põe
-  perto de uma fogueira (Aquecido). Ele acorda em 20 minutos (a barra desce 5); os outros status saem
-  a cada 5 pontos; fica livre do frio em umas 2 horas, quando a barra zera.
-- **Quem decide:** o mestre diz em que situação o personagem está: **no frio**, com a intensidade
-  de 1 a 5, ou **se aquecendo**, como Abrigado, Aquecido ou Tratado. Ele troca isso ao editar o
-  status, e é isso que decide se a barra sobe ou desce, e a que velocidade. O "?" mostra as duas
-  tabelas.
-
-#### O nome da família [dono, 2026-12-19, provisório]
-
-A família que junta o Asfixiando e o Congelando se chama **Sobrevivência**: o corpo lutando para
-continuar vivo contra algo que piora com o tempo. O nome cobre também o estrangulamento, que não vem
-do ambiente. O dono aceitou "por enquanto"; pode mudar.
-
-Falta conversar:
-
-1. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
-   Nen. Como fica o teste para quem não a tem?
-
 ### O botão "?" nos status mais complexos [dono, 2026-12-19]
 
 Na aba de status, ao aplicar, os status mais complexos ganham um "?" que explica como funcionam,
-como o da tabela de intensidade do Congelando e os da Conduta e do Irresistível do Compelido.
+como o das tabelas do Congelando e os da Conduta e do Irresistível do Compelido.
 
 - 💬 Quais status ganham o "?". Proposta do Claude: Congelando, Asfixiando, Compelido, Controlado e
   Preso por algo (a CD fixa). Fecha quando a tela for desenhada.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
-1. O Congelando (acima).
-2. O efeito da Finta no golpe.
-3. O contra-ataque, quando a corrente do atacante cai.
-4. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar.
-5. Testes secretos, ocultos e semi-ocultos.
-6. Ações de quem só está na névoa.
-7. A nova rolagem depois de um reinício no meio do turno.
-8. As configurações da partida.
+O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
+
+1. O efeito da Finta no golpe.
+2. O contra-ataque, quando a corrente do atacante cai.
+3. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar.
+4. Testes secretos, ocultos e semi-ocultos.
+5. Ações de quem só está na névoa.
+6. A nova rolagem depois de um reinício no meio do turno.
+7. As configurações da partida.
 
 ---
 
@@ -766,11 +739,11 @@ como o da tabela de intensidade do Congelando e os da Conduta e do Irresistível
 >
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >
-> - TODO (Congelando): segue como hoje, sem dano automático por round, até fechar a conversa em [Em construção](#em-construção).
+> - TODO (Congelando, regra de 2026-12-19): o `freezing` deixa de tirar Vida e passa a ter a barra de frio (sobe 1 por intervalo da intensidade 1–5: 10 min, 4, 2, 1, 30 s de história; desce aquecendo: 10, 4, 2 min), a situação editável (no frio × se aquecendo), a escada de degraus com teste contra a barra a cada subida (Tenacidade, Tenacidade, Energia, Resiliência, Força de Vontade, Vitalidade), a saída na ordem inversa a cada 5 pontos e a morte em 30 subidas inconsciente. Muda para a família Sobrevivência, com o Asfixiando.
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >
-> - TODO (entrada por Tenacidade): Tenacidade só na entrada de fogo, frio e veneno, uma vez; hoje o mestre decide e aplica. A perda por round do Sangrando, Queimando e Envenenado já é cobrada (fase 3, PR 2); a do Congelando segue a conversa em [Em construção](#em-construção).
+> - TODO (entrada por Tenacidade): Tenacidade só na entrada de fogo e veneno, uma vez; hoje o mestre decide e aplica. A perda por round do Sangrando, Queimando e Envenenado já é cobrada (fase 3, PR 2).
 >
 > - TODO (kit médico): o kit dá bônus grande nos primeiros socorros (spec §5.3); hoje é a condição do mestre no teste contra o Sangrando.
 >

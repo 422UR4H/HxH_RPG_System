@@ -71,7 +71,10 @@ Criatividade     Adaptabilidade
 
 ## Atributos Espirituais
 
-Os atributos espirituais representam o poder Nen do personagem e só existem para quem despertou o Nen. Eles não recebem pontos para distribuir: o poder deles vem do nível e do bônus de aptidão.
+Os atributos espirituais representam o poder Nen do personagem. Eles não recebem pontos para distribuir: o poder deles vem do nível e do bônus de aptidão.
+
+- **O Nen da Chama é de todo personagem, desde o início** (dono, 2026-12-19). É a força do espírito, que qualquer um tem e pode treinar (meditando, por exemplo). ⏳ As classes ainda não dão valores a ele nem às suas perícias: isso vem com o balanceamento das classes.
+- **O Nen da Consciência fica travado até o personagem despertar o Nen.** O despertar acontece à medida que ele avança no Nen da Chama. ⏳ O sistema ainda não trava o Nen da Consciência nem o libera pelo Nen da Chama.
 
 | Atributo | Na ficha | Descrição |
 |---|---|---|
@@ -179,3 +182,5 @@ Cada parte da ficha tem uma **velocidade de progressão**: um número que diz qu
 > - Repartição do secundário: `MiddleAttribute.CascadeUpgrade` soma o resto da divisão anterior
 >   (`exp % len(primaryAttrs)`) antes de dividir, para nenhum ponto de XP se perder com o tempo.
 > - Buffs: mapa por atributo, somado em `GetPower` de primários, secundários e espirituais.
+>
+> - TODO (Nen da Chama para todos, 2026-12-19): as classes passam a dar valores ao `Flame` e às perícias dele (`Focus`, `WillPower`, `SelfKnowledge`), junto com o balanceamento das classes (card do dono); o `Conscience` e as perícias dele (`Coa`, `Mop`, `Aop`) ficam travados até o despertar, que vem do avanço no `Flame`. Hoje a ficha completa constrói os dois sem trava. A `HalfSheet` rola os testes do Nen da Chama: ver `docs/dev/character-sheet/factory.md` §5.

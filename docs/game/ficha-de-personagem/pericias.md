@@ -18,7 +18,7 @@ Os [buffs temporários](./atributos.md#buffs-temporarios) também somam no valor
 
 ## Lista Completa de Perícias (32)
 
-Cada perícia física pertence a um atributo físico, primário ou secundário. As perícias espirituais pertencem aos atributos espirituais e só existem para quem despertou o Nen. Não há perícias mentais.
+Cada perícia física pertence a um atributo físico, primário ou secundário. As perícias espirituais pertencem aos atributos espirituais: as do **Nen da Chama** (Foco, Força de Vontade, Autoconhecimento) são de todo personagem, desde o início; as do **Nen da Consciência** (CoA, MOP, AOP) só existem depois que ele desperta o Nen (dono, 2026-12-19; ver [Atributos Espirituais](./atributos.md#atributos-espirituais)). ⏳ O sistema ainda não faz essa separação. Não há perícias mentais.
 
 ### Atributos Físicos
 

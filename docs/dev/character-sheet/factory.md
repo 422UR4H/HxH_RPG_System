@@ -334,7 +334,17 @@ antes nas conjuntas; a tabela da proficiência conjunta da classe tem coeficient
 > **não usam mais** `HalfSheet`: são montadas com `BuildClassSheet` (ficha
 > completa, ver seção 4). `HalfSheet`, `BuildHalfSheet`, `WrapHalf` e
 > `BuildPersonAbilitiesHalf` continuam no código, sem uso pelas classes, e
-> estão marcados para remoção futura. O texto abaixo fica como referência.
+> estavam marcados para remoção futura; o dono agora diz que **talvez permaneçam** (2026-12-19).
+> O texto abaixo fica como referência.
+>
+> **Regra nova, ainda não implementada (dono, 2026-12-19):** a `HalfSheet` continua sem o Nen da
+> Chama, mas **rola os testes dele** (Foco, Força de Vontade, Autoconhecimento, por exemplo a
+> Força de Vontade do degrau 4 do Congelando) com o que lhe cabe: perícia nível 0, `Flame` nível 0
+> e Aptidão Espiritual nível 0. Pela fórmula de hoje (`CommonSkill.GetValueForTest` =
+> nível da perícia + `SpiritualAttribute.GetPower`; `GetPower` = nível + `int(Ability.GetBonus())`
+> + buff; `GetBonus` = (pontos de personagem + nível da aptidão) / 2), o valor de teste fica
+> **`int(pontos de personagem / 2)` + buffs**: os pontos de personagem fazem a diferença. Pode
+> haver outro parâmetro que o dono ainda não lembra; confirmar com ele ao implementar.
 
 **Método:** `BuildHalfSheet(profile, charClass)`
 
