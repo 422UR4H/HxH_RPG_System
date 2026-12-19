@@ -34,6 +34,10 @@ type OpenNextActionResult struct {
 	// anuncia.
 	OpenedChain  matchsession.ChainHappening
 	ClosedChains matchsession.ChainHappening
+	// LedgerChanged são os personagens cujas mecânicas do fluxo disputado nasceram, foram gastas
+	// ou caíram neste comando (matchsession.TurnTransition.LedgerChanged): a sala re-descreve ao
+	// mestre as ações deles na fila.
+	LedgerChanged []uuid.UUID
 }
 
 type IOpenNextAction interface {
@@ -72,6 +76,7 @@ func (uc *OpenNextActionUC) Execute(
 		DeathDrops:       tr.DeathDrops,
 		OpenedChain:      tr.OpenedChain,
 		ClosedChains:     tr.ClosedChains,
+		LedgerChanged:    tr.LedgerChanged,
 	}
 
 	// No action in the queue can still pay its price — none passes the gate that applies to

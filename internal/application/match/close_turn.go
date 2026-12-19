@@ -25,6 +25,10 @@ type CloseTurnResult struct {
 	// ClosedChains é o que as correntes das reações que ninguém abriu fizeram ao acontecer no
 	// fechamento (matchsession.TurnTransition.ClosedChains).
 	ClosedChains matchsession.ChainHappening
+	// LedgerChanged são os personagens cujas mecânicas do fluxo disputado nasceram, foram gastas
+	// ou caíram neste comando (matchsession.TurnTransition.LedgerChanged): a sala re-descreve ao
+	// mestre as ações deles na fila.
+	LedgerChanged []uuid.UUID
 }
 
 type ICloseTurn interface {
@@ -69,12 +73,13 @@ func (uc *CloseTurnUC) Execute(
 		return nil, err
 	}
 	return &CloseTurnResult{
-		ClosedTurn:   tr.Closed,
-		Resolution:   tr.ClosedResolution,
-		Damaged:      tr.Damaged,
-		Deaths:       tr.Deaths,
-		DeathDrops:   tr.DeathDrops,
-		ClosedChains: tr.ClosedChains,
+		ClosedTurn:    tr.Closed,
+		Resolution:    tr.ClosedResolution,
+		Damaged:       tr.Damaged,
+		Deaths:        tr.Deaths,
+		DeathDrops:    tr.DeathDrops,
+		ClosedChains:  tr.ClosedChains,
+		LedgerChanged: tr.LedgerChanged,
 	}, nil
 }
 
