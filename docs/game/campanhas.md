@@ -60,7 +60,8 @@ Jogadores submetem fichas de personagem para participar de uma campanha. O mestr
 - Enquanto a ficha está **livre** (sem campanha e sem submissão pendente), o dono a edita por
   inteiro ou a exclui.
 - Depois de submetida ou aceita, o dono só troca avatar, capa e a descrição; a ficha não pode
-  mais ser excluída.
+  mais ser excluída. ⏳ O sistema ainda não faz: hoje o hexágono Nen se mexe a qualquer momento,
+  mesmo com a ficha submetida ou aceita.
 
 ## Hierarquia
 
@@ -71,9 +72,24 @@ Campanha
 └── Partidas
 ```
 
+## Em construção
+
+### Consolidação de Ficha (dono, 2026-12-19)
+
+Uma regra que ainda vai existir: um momento de **consolidar a ficha**, em que o jogador decide o
+hexágono Nen. Ele escolhe quais categorias quer habilitar ou desabilitar antes de tirar a sua
+categoria Nen na sorte, incluindo o local exato no hexágono, ou já escolhe direto a categoria.
+
+- O hexágono só se mexe nesse momento.
+- Ainda não existe: está para ser construída.
+
 ---
 
 > **🔧 Para Desenvolvedores**
 >
 > Implementação técnica: [`docs/dev/campaigns-scenarios.md`](../dev/campaigns-scenarios.md)
 > Código-fonte: `internal/domain/entity/campaign/`
+>
+> - TODO (hexágono depois da submissão): `POST /charactersheets/{uuid}/nen-hexagon/{method}`
+>   (`internal/app/api/sheet/update_nen_hexagonal_value.go`) não confere campanha nem submissão;
+>   travar a edição do hexágono na ficha submetida ou aceita.

@@ -63,6 +63,8 @@ declaração.
   o tabuleiro pela mão dele, não é barrado.
 - A parede é conferida quando a ação é declarada. Se a peça sai do lugar antes de a ação
   acontecer, ela não é conferida de novo.
+- O **escape** (a reação de fugir para outra casa) também não atravessa parede. ⏳ O sistema
+  ainda não faz: hoje só a ação de movimento é conferida, e a casa do escape não.
 
 ## Visão
 
@@ -106,15 +108,13 @@ Ao desenhar a parede, o mestre escolhe o material, que dá a vida e a resistênc
 
 Fórmula: `dano efetivo = max(0, dano bruto − resistência)`
 
-Se o dano bruto não ultrapassar a resistência, a parede não é danificada. O excesso retorna como **dano rebote** para o atacante (apenas ataques corpo-a-corpo — regra completa em implementação futura).
-
-## Estados Visuais
-
-| Estado | Condição | Visual |
-|---|---|---|
-| Intacta | `hp == maxHp` | Cor cheia, opacidade 1.0 |
-| Danificada | `0 < hp < maxHp` | Tracejada, opacidade 0.8 |
-| Destruída | `destroyed == true` | Pontilhada fina, opacidade 0.4, marcas × |
-| Indestrutível | `maxHp == 0` | Cor cheia, opacidade 1.0 (sem barra de HP) |
+Se o dano bruto não ultrapassar a resistência, a parede não é danificada. O excesso retorna como **dano rebote** para o atacante (apenas ataques corpo-a-corpo — regra completa em implementação futura). ⏳ O sistema ainda não faz:
+hoje o golpe que não passa da resistência só deixa a parede inteira; o atacante não leva nada.
 
 > 🔧 Para Desenvolvedores: `docs/dev/match/turns-rounds.md` — fluxo de Action + TurnResolver.
+>
+> - TODO (escape × parede): a reação de escape não passa pela conferência de parede que a ação de
+>   movimento faz (`IsPathBlocked`).
+> - TODO (dano rebote): prometido acima, não aplicado; o golpe na parede não devolve dano.
+> - Como a parede aparece na tela (intacta, danificada, destruída, indestrutível) é regra do front:
+>   `System_X_System_React/docs/dev/tactical-map/`.

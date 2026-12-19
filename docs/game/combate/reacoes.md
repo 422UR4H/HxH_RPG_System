@@ -161,6 +161,11 @@ ainda tem como sair da situação com estratégia. É daí que nasce o duelo sem
 duelo: dois personagens que se enfrentam aceleram um contra o outro e passam a trocar golpes
 num ritmo próprio, mais rápido que o resto da batalha.
 
+**Até quando valem** (dono, 2026-12-19): o bônus e a penalidade são do próprio personagem que os
+ganhou e duram até a **próxima ação ou reação dele**, no mesmo round ou no seguinte. O bônus só
+conta contra o oponente repelido; a penalidade, contra qualquer um. Com o bônus, ele pode até agir
+num turno em que não agiria. ⏳ O sistema ainda não faz; a correção está a caminho.
+
 ## As esquivas fechadas
 
 **Esquiva fechada** e **escape fechado** são para quem quer esquivar no instante exato. Montar
@@ -244,3 +249,7 @@ enviar, o aviso some. Detalhes dos testes em [Testes](../testes.md#testes-dentro
 >
 > Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md); a corrente de testes:
 > [`docs/dev/match/skill-tests.md`](../../dev/match/skill-tests.md)
+>
+> - TODO (bônus do repelir e penalidade do aparar): hoje valem só no turno seguinte da partida, de
+>   quem for (`LifetimeNextTurn`, `modifier.go`, `AdvanceTurn`); devem durar até a próxima ação ou
+>   reação do próprio personagem. Correção a caminho.

@@ -1,4 +1,4 @@
-# Barra de Ação e o Turno Dinâmico
+# Barra de Ação e o Round Dinâmico
 
 > Como o sistema decide quem age, quando, e quantas vezes.
 

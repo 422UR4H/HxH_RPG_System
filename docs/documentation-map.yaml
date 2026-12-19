@@ -1484,6 +1484,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
+      # Outro repo (o front, System_X_System_React): este caminho não existe aqui.
       - path: System_X_System_React/docs/dev/http-boundary-inventory.md
         confidence: possibly_affected
     notes: >
@@ -1616,6 +1617,7 @@ mappings:
     dev_docs:
       - path: docs/dev/overview.md
         confidence: possibly_affected
+      # Outro repo (o front, System_X_System_React): este caminho não existe aqui.
       - path: System_X_System_React/docs/dev/http-boundary-inventory.md
         confidence: possibly_affected
     game_docs: []
