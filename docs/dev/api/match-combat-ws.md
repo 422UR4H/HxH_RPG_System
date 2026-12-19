@@ -2086,7 +2086,7 @@ junto é de turno aberto.
 | `targets[].projectedDamage` | **Projeção.** O HP só muda no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
 | `targets[].criticalDamage` | `true` quando o acerto crítico **dobrou** o dano final deste alvo (só se havia dano: 0 continua 0 e o campo fica ausente). Cada alvo dobra o que ele mesmo toma; o resíduo que segue na cadeia não é dobrado. Segue a visibilidade do `projectedDamage` (é um fato sobre o dano). **Ausente** quando `false`. |
 | `targets[].dies` | **Só o mestre.** `true` quando, aplicado este dano, o HP do alvo ficaria **abaixo do mínimo** da barra (e ele ainda não está Morto). É **prévia**, por alvo e **não cumulativa** entre os turnos (cada resultado olha o HP atual da ficha); nada é aplicado antes do fechamento. Zerado para todo leitor que não é o mestre, com o turno aberto **ou** liquidado: a mesa sabe da morte pelo status `dead`, através da névoa ([`match-status-effects.md`](match-status-effects.md#morto-dead)). Muda quando o HP muda (inclusive a volta do Morto). **Ausente** quando `false`. |
-| `targets[].stun` | O teste de Tenacidade contra o dano final (fase 3, PR 2): só o mestre com o turno aberto; no liquidado, a quem lê o teste. Ver [Mudanças da fase 3, PR 2](#resolution_updatedtargetsstun--o-atordoamento-depois-do-dano). **Ausente** sem dano final. |
+| `targets[].stun` | O teste de Tenacidade contra o dano final (fase 3, PR 2): só o mestre com o turno aberto; no liquidado, o mestre com o `outcome` e o jogador que lê o teste com a forma cortada. Ver [Mudanças da fase 3, PR 2](#resolution_updatedtargetsstun--o-atordoamento-depois-do-dano). **Ausente** sem dano final. |
 | `targets[].reaction` | A reação **deste alvo, aberta ou não** — a `default` que o servidor sentou para quem não respondeu inclusive (2026-10-12). **Ausente** só quando o turno não tem reação nenhuma para o alvo (o servidor senta uma para todo personagem que o ataque nomeia, então isso não acontece ao vivo; resoluções gravadas antes de 2026-10-12 não têm a chave para as passivas) — `omitempty` **omite a chave**, não emite `null`; em TypeScript, `reaction?: ReactionResultPayload`. |
 | `reaction.opened` | `true` quando o mestre deu a palavra a ela. Uma não aberta entra no cálculo do mesmo jeito, depois de todas as abertas. |
 | `reaction.rung` | `great_success` · `success` · `near_miss` · `failure` — **snake_case**, diferente de todo o resto do wire. Ausente fora de um aparo. |
@@ -3247,24 +3247,31 @@ Cada alvo com **dano final > 0** ganha o teste de **Tenacidade contra o dano fin
 vez**, na primeira resolução do turno em que o alvo tem dano final > 0, e depois só **relido** contra o dano
 final de cada resolução nova (uma edição do mestre no dano muda a comparação, nunca os dados).
 
+Visão do **mestre**:
+
 ```json
 "stun": {
-  "roll": {
+  "outcome": {
     "skillValue": 4, "dice": [3, 5], "rolled": [3, 5], "diceTotal": 8,
     "bias": 0, "modifier": 0, "passive": false, "total": 12,
     "critical": false, "criticalFailure": false, "autoFailed": false
   },
-  "total": 12,
   "finalDamage": 20,
   "failed": true,
   "points": 8
 }
 ```
 
+Visão do **jogador** (só no liquidado, ver abaixo):
+
+```json
+"stun": { "total": 12, "finalDamage": 20, "failed": true, "points": 8 }
+```
+
 | Campo | Notas |
 |---|---|
-| `roll` | a rolagem inteira, na forma do `outcome` dos testes ([`match-skill-tests.md` §5](match-skill-tests.md#visão-do-mestre)): o viés e a penalidade dos status do alvo entram nela |
-| `total` | `roll.total`, o número que se compara |
+| `outcome` | **só o mestre**: a rolagem inteira, com o mesmo nome e a mesma forma do `outcome` do `MasterTest` ([`match-skill-tests.md` §5](match-skill-tests.md#visão-do-mestre)); o número que se compara é `outcome.total`. Por quê: `skillValue`, `bias`, `modifier` e `rolled` são segredos do mestre, e o viés vem dos status do alvo (entregaria um status escondido) |
+| `total` | **só o jogador**: o `outcome.total`, sem o resto da rolagem |
 | `finalDamage` | a CD: o dano final deste alvo (o `projectedDamage`) |
 | `failed` | `total < finalDamage` |
 | `points` | só com `failed`: `finalDamage − total`, o que entra (ou soma) no Atordoado |
@@ -3272,10 +3279,11 @@ final de cada resolução nova (uma edição do mestre no dano muda a comparaç�
 - **Ausente** quando o dano final é 0 (esquivou, aparou até zerar, golpe sem dano).
 - **Turno aberto: só o mestre** (como todo o cálculo aberto). Um alvo com `dies: true` ainda mostra o `stun`
   ao mestre, mas, se ele morrer no fechamento, o Atordoado não entra.
-- **Liquidado** (`isSettled: true`): vai com a entrada do alvo **só a quem lê o teste de atordoamento** (o
-  dono do alvo e quem vê o Atordoado — a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests))
-  e ao mestre; os outros recebem o alvo sem `stun`. Ausente no liquidado de um alvo que morreu no golpe. O
-  histórico faz o mesmo corte.
+- **Liquidado** (`isSettled: true`): o mestre recebe a forma dele; o jogador recebe a forma cortada **só se
+  lê o teste de atordoamento** (quem está na lista do Atordoado que ele criou ou somou — o dono só se estiver
+  nela; a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests)); os outros recebem o alvo sem
+  `stun`. Ausente no liquidado de um alvo que morreu no golpe. O histórico faz o mesmo corte (o `outcome` só
+  ao mestre).
 
 ### O fechamento do turno
 

@@ -457,6 +457,8 @@ Formato `error` de `match-combat-ws.md` §5. Vão **só** a quem enviou. Código
 | `match_in_battle` | `end_match` com a cena ativa de combate | `end_match` |
 | `match_already_ended` | a partida já foi encerrada e **qualquer mensagem de qualquer cliente** chegou depois do fim (o guarda roda no topo de `handleClientMessage`: mestre, jogadores, chat, tudo) — só uma mensagem em voo na corrida o vê, pois a sala fecha as conexões em seguida. **Terminal para o front**: trate como `match_ended` (parar, não reenviar, não reconectar). | qualquer mensagem |
 | `not_battle_scene` | a cena ativa não é combate | `get_combat_summary` |
+| `clock_preview_stale` | fase 3, PR 2: `A situação mudou desde a prévia. Peça o salto de novo.` — `confirmPreview` de uma prévia que ficou velha (mudou efeito, Vida ou relógio) ou com outro destino ([prévia](#avançar-a-prévia-clock_jump_preview)) | `adjust_clock`, `set_clock`, `change_scene` |
+| `invalid_payload` | fase 3, PR 2: `Essa prévia não existe mais. Peça o salto de novo.` — `confirmPreview` que não é a prévia de agora | `adjust_clock`, `set_clock`, `change_scene` |
 
 Reaproveitados: `forbidden` (não é o mestre) · `invalid_payload` (JSON inválido; `deltaSeconds` 0 ou
 `set_clock` para o instante corrente; `storyAt`/`time` fora do formato; `briefFinalDescription` > 255)
@@ -531,7 +533,7 @@ cobrado **uma vez**; o mesmo tempo **nunca** é cobrado duas vezes.
 | Campo | Tipo | Notas |
 |---|---|---|
 | `confirmPreview` | uuid | confirma a **prévia** de um avanço: o `previewId` do último [`clock_jump_preview`](#avançar-a-prévia-clock_jump_preview). Mande **o mesmo comando** (mesmo `deltaSeconds`/`storyAt`, mesmo `confirmLongSkip`) com ele |
-| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. Ignorado quando o comando não pergunta nada (o `change_scene` nunca recua, então nele o campo nunca pesa) |
+| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. **Ignorado** quando o comando não pergunta nada (recuo sem cobrança no trecho, avanço; o `change_scene` nunca recua, então nele o campo nunca pesa). Com cobrança no trecho, um `refundHp` já presente é a resposta: aplicado, sem a pergunta |
 
 As recusas de antes vêm primeiro (`invalid_payload`, `clock_not_set`, `clock_below_limit`,
 `clock_long_skip_unconfirmed`); depois, a prévia ou a pergunta.
@@ -583,6 +585,9 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 - **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
   → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
 - **Comando diferente** da prévia (outro destino) com o `previewId` dela → `clock_preview_stale`.
+- **`confirmPreview` num comando que não pede prévia** (o avanço não tira Vida de ninguém): ignorado, como o
+  `refundHp` sem pergunta — o avanço é aplicado direto. Mas um id que não é a prévia de agora (inclusive
+  quando não há prévia nenhuma) continua `invalid_payload`, antes de tudo.
 - **Sem perda de Vida** (só recuperações, Cura, efeitos saindo): o avanço é aplicado **direto**, sem prévia.
 - **Com o tempo real ligado**, a prévia **pausa o relógio** (`clock_changed` `kind: "pause"`,
   `reason: "awaitingMaster"`): o tempo real cobraria segundos e tornaria a prévia velha. O mestre dá ▶ de
@@ -632,7 +637,10 @@ Com o relógio rodando e alguém a cobrar, o servidor cobra **segundo a segundo*
 com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo que mataria alguém**, o relógio
 **pausa no segundo anterior**:
 
-- `clock_changed` `kind: "pause"`, **`reason: "dying"`** (mesa inteira, como toda pausa);
+- `clock_changed` `kind: "pause"` à mesa inteira, como toda pausa, com o **`reason` projetado por
+  destinatário**: o **mestre** recebe **`reason: "dying"`**; os **jogadores** recebem `reason: "awaitingMaster"`
+  (o mesmo motivo neutro da prévia e da pergunta). Só o [`announce_dying`](#announce_dying-mestre--servidor-e-character_dying)
+  conta à mesa que alguém está morrendo;
 - **`dying_warning`**, **só ao mestre**:
 
 ```json
@@ -671,10 +679,10 @@ ou repetido: `Escolha ao menos um personagem.`) · `unknown_character` (`Esse pe
 
 | `reason` | Causa |
 |---|---|
-| `dying` | o tempo real parou 1 segundo antes de uma morte ([acima](#tempo-real-a-pausa-antes-da-morte)) |
+| `dying` | **só o mestre**: o tempo real parou 1 segundo antes de uma morte ([acima](#tempo-real-a-pausa-antes-da-morte)). Os jogadores recebem `awaitingMaster` no lugar |
 | `awaitingMaster` | uma prévia de avanço ou uma pergunta de recuo com o tempo real ligado |
 
-Os dois também vão ao histórico (`clockRealTime.reason`).
+Os dois também vão ao histórico (`clockRealTime.reason`), com o mesmo corte: o jogador lê `awaitingMaster` onde o mestre lê `dying`.
 
 ### `change_scene`
 

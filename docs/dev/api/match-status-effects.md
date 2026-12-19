@@ -197,8 +197,9 @@ conjunto inteiro (como em todo efeito): reenvie `{ "value": <a CD de agora> }` p
 **Na saída**, o **mestre** recebe `difficulty: { value, dice?, rolled? }` (`dice` = os lados e
 `rolled` = as faces que caíram, só numa CD rolada — segredo do mestre) e `difficultyDisplayMode`.
 O **jogador** recebe só `difficulty: { value }`, e **só** no modo `"explicit"`; nos modos
-`"afterRoll"` e `"hidden"` ele não recebe a CD (a tentativa de sair, que mostraria a CD depois da
-rolagem, ainda não existe no sistema), e nunca recebe `dice`, `rolled` nem `difficultyDisplayMode`.
+`"afterRoll"` e `"hidden"` ele não recebe a CD (no `"afterRoll"`, a CD aparece no teste da tentativa de
+sair, depois da rolagem — o teste da corrente contra o Preso, `against`, desde a
+[fase 3, PR 2](match-skill-tests.md#a-corrente-contra-um-status-against)), e nunca recebe `dice`, `rolled` nem `difficultyDisplayMode`.
 O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
@@ -1147,7 +1148,7 @@ de broadcast.
 | `bleeding` `burning` `poisoned` | `reserve` (int, 0–9) | **ignorado** (só leitura; a edição mantém a reserva que o efeito tem) | **sempre presente** (`0` inclusive), a quem vê o status. O `freezing` não tem |
 | `bleeding` `burning` `poisoned` | `intensity` | aplicar: ≥ 1, padrão 10 (igual); **editar: ≥ 0** — `0` tira o efeito, com o último desconto | ≥ 1 (um efeito com 0 já saiu) |
 | `sense` `weakened` | `exit`, `points`, `recoveryTest` | [abaixo](#a-saída-do-sentido-e-do-debilitado-exit) | idem |
-| `injured` | `injuryLevels` (mapa parte → int) | opcional; só as partes marcadas em `injuries`; cada uma de 1 a 10; parte ausente = 1 | **sempre presente**, com **todas** as partes marcadas (o padrão 1 já posto), na ordem do mapa |
+| `injured` | `injuryLevels` (mapa parte → int) | opcional; só as partes marcadas em `injuries`; cada uma de 1 a 10; parte ausente = 1 | **sempre presente**, com **todas** as partes marcadas (o padrão 1 já posto) |
 
 ```json
 { "kind": "bleeding", "params": { "intensity": 13, "reserve": 7 } }

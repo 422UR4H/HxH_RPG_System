@@ -880,8 +880,9 @@ jogador (a corrente é só do mestre), `chain` some.
   (`chains`) e no histórico.
 - `PlayerCheck` = o teste do jogador da [§5](#visão-do-jogador) mais `display` e `noDifficulty`; um teste
   `skipped` chega só como esqueleto (`state: "skipped"`, sem total nem dados).
-- **`bonus` e `breaks` só chegam ao jogador que vê a margem daquele teste** (modo `afterRoll`, ou `explicit`
-  que a corrente não tem). Em `hidden`, `secret`, troca pedida, teste que não aconteceu ou não rolou, os dois
+- **`bonus` e `breaks` só chegam ao jogador que vê a margem daquele teste** (modo `afterRoll` ou `explicit`; na
+  corrente, o `explicit` só existe no teste contra um Preso por coisa com a CD em modo `explicit` —
+  [fase 3, PR 2](#a-corrente-contra-um-status-against)). Em `hidden`, `secret`, troca pedida, teste que não aconteceu ou não rolou, os dois
   **ficam ausentes**: eles denunciariam a margem. Ausente = não sei; um `0` ou `false` explícito é verdade.
   O bônus de um teste visível **depois** de um oculto aparece como o dele (já está dentro do total visível).
 - **Teste secreto** (`display: "secret"`): nenhum jogador o recebe (como na fase 1).
@@ -1139,7 +1140,9 @@ rolar no chão com Acrobacia…).
   histórico. Ausente = o teste não é contra efeito nenhum. O front mostra o efeito se o tem na lista do
   personagem; se não o tem, mostra "contra um efeito" e nunca o deduz.
 
-**Recusas** (todas antes de rolar ou mudar qualquer coisa, como as da corrente):
+**Recusas** (todas antes de rolar ou mudar qualquer coisa, como as da corrente). **Precedência:**
+`Esse efeito não existe.` (não existe, ou o remetente não o vê) é checada **antes** de qualquer frase que
+dependa do tipo do efeito; uma resposta pelo tipo revelaria um efeito invisível.
 
 | `code` | `message` | Quando |
 |---|---|---|
@@ -1269,8 +1272,9 @@ Cada item é o teste como o leitor o lê — o **`MasterTest`** ([§5](#visão-d
 - **Cura e recuperações:** quem **vê o status** naquele instante — a lista dele e a visão (névoa,
   Escondido), a mesma regra do `status_effects_updated`. O dono **só se está na lista** (um status escondido
   do dono não lhe manda o teste). O de um NPC com status só do mestre não chega a jogador nenhum.
-- **Atordoamento pelo dano:** o **dono** do personagem mais quem vê o Atordoado (o que ele criou ou somou)
-  naquele instante; o Atordoado é público por padrão, então em geral quem enxerga o personagem. Quando o
+- **Atordoamento pelo dano:** quem vê o **Atordoado resultante** naquele instante — a lista dele e a visão.
+  Um Atordoado novo é público por padrão (todos os que enxergam o personagem, o dono inclusive). Quando a
+  falha **soma** num Atordoado que já existe, a lista **dele** decide (o dono só se estiver nela). Quando o
   teste passa (não há Atordoado), quem veria um Atordoado público: o dono e quem enxerga o personagem. A CD
   (o dano final) vai a todo leitor: os `points` do Atordoado já a contam (`points` + total).
 
