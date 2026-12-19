@@ -133,6 +133,11 @@ type MatchSession struct {
 	spent map[uuid.UUID]*match.ModifierLedger
 	// ledgerChanged acumula quem teve o ledger mudado desde a última entrega (TakeLedgerChanged).
 	ledgerChanged []uuid.UUID
+	// ledgerEpoch conta, por personagem, as mudanças nas mecânicas do fluxo disputado
+	// (noteLedgerChanged). A ação que um status tira da fila guarda o valor da saída
+	// (StatusDrop.ledgerEpoch): se ele mudou até o desfazer, a velocidade de antes da saída
+	// carrega um bônus que pode já ter sido gasto, e a ação volta re-derivada.
+	ledgerEpoch map[uuid.UUID]uint64
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.

@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -578,5 +579,60 @@ func TestDuelModifiers_FailedCommandKeepsTheChangedSet(t *testing.T) {
 	}
 	if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
 		t.Errorf("TakeLedgerChanged after a failed pull = %v, want X kept", changed)
+	}
+}
+
+// TestDuelModifiers_RestoredActionDoesNotCarryASpentBonus: um status tira da fila uma ação de X
+// que carregava o bônus; antes de o mestre desfazer o status, X gasta o bônus com outro ato. A
+// ação devolvida não pode trazer o bônus de novo dentro da velocidade de antes da saída (contaria
+// duas vezes). Sem gasto no meio, ela volta exatamente como saiu.
+func TestDuelModifiers_RestoredActionDoesNotCarryASpentBonus(t *testing.T) {
+	cases := []struct {
+		name      string
+		spend     bool
+		wantSpeed int
+	}{
+		{"spent in between: restored without the bonus", true, freeSpeed},
+		{"nothing spent: restored with the speed it had", false, freeSpeed + 7},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Free)
+			r.grant(t, r.x, repelBonus(r.y, 7))
+			// O ataque que anda junto cai com o Preso; o ataque parado fica.
+			walking := r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
+			standing := r.enqueue(t, r.px, attackOn(r.x, r.y))
+			if walking.Speed.Result != freeSpeed+7 {
+				t.Fatalf("setup: queued speed = %d, want %d", walking.Speed.Result, freeSpeed+7)
+			}
+			before := rollsOf(walking)
+
+			setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindRestrained))
+			drops := r.s.DropRefusedByStatus(r.x)
+			if len(drops) != 1 || drops[0].Action.GetID() != walking.GetID() {
+				t.Fatalf("setup: drops = %v, want only the walking attack", idsOf(matchsession.DroppedActions(drops)))
+			}
+			if tc.spend {
+				if _, err := r.s.PullAction(standing.GetID()); err != nil {
+					t.Fatalf("PullAction: %v", err)
+				}
+				if r.holdsOwnAct(t, r.x) {
+					t.Fatal("setup: the pulled attack must spend the bonus")
+				}
+			}
+
+			setEffects(r.s, r.x)
+			if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
+				t.Fatalf("restored = %v, refused = %+v, want the walking attack", idsOf(restored), refused)
+			}
+			if got := walking.Speed.Result; got != tc.wantSpeed {
+				t.Errorf("restored speed = %d, want %d", got, tc.wantSpeed)
+			}
+			if !tc.spend {
+				if got := rollsOf(walking); got != before {
+					t.Errorf("restored with %s, want exactly %s", got, before)
+				}
+			}
+		})
 	}
 }

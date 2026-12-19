@@ -92,8 +92,13 @@ func (s *MatchSession) rederiveQueuedSpeeds(charID uuid.UUID) {
 }
 
 // noteLedgerChanged anota que as mecânicas do fluxo disputado de charID nasceram, foram gastas
-// ou caíram neste comando, para a sala descrever de novo as ações dele na fila.
+// ou caíram neste comando, para a sala descrever de novo as ações dele na fila. Avança também o
+// ledgerEpoch dele, que o desfazer de um status lê (RestoreCancelledByStatus).
 func (s *MatchSession) noteLedgerChanged(charID uuid.UUID) {
+	if s.ledgerEpoch == nil {
+		s.ledgerEpoch = make(map[uuid.UUID]uint64)
+	}
+	s.ledgerEpoch[charID]++
 	if !slices.Contains(s.ledgerChanged, charID) {
 		s.ledgerChanged = append(s.ledgerChanged, charID)
 	}

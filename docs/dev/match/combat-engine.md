@@ -744,7 +744,10 @@ movimento — não gasta nem usa: só marca que ele
 
 **Na fila, a tempo.** O bônus nasce no fechamento do turno (`applyResolution`, com
 `AddEarned(m, turnos do round)`), e a sessão re-deriva **na hora** a velocidade das ações dele que
-estão na fila; gastar e sumir também re-derivam. O agendador lê a velocidade na escolha, então a
+estão na fila; gastar e sumir também re-derivam. A ação que um status tirou da fila e o desfazer
+devolve segue a mesma regra: se os modificadores do duelo do personagem mudaram entre a saída e o
+desfazer, ela volta re-derivada — nunca com um bônus que ele já gastou (`rederiveIfLedgerMoved`; ver
+`status-effects.md`). O agendador lê a velocidade na escolha, então a
 ordem e o porteiro mudam com ela: é isso que deixa o personagem agir num turno em que não agiria.
 Por isso `OpenNextAction` e `PullAction` **fecham o turno antes de escolher** (e de medir o preço
 provisório): antes, a escolha vinha primeiro e o bônus nascido no fechamento chegava tarde.
