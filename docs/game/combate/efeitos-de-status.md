@@ -693,12 +693,35 @@ o personagem rola o teste do próximo degrau contra o valor da barra (ver "Como 
 - **Na tela** [dono, 2026-12-19]: ao aplicar o Congelando, o mestre escolhe a intensidade, e um
   botão "?" ao lado mostra esta tabela.
 
+#### Como se sai [dono, 2026-12-19]
+
+Fora do frio, a barra **para de subir e passa a descer**. A velocidade depende de como o personagem
+se aquece:
+
+| Aquecimento | Exemplos | A barra desce 1 a cada |
+|---|---|---|
+| Abrigado | lugar seco e coberto, sem fonte de calor | 10 minutos |
+| Aquecido | fogueira, cobertor, roupa seca perto do fogo | 4 minutos |
+| Tratado | banho morno, cuidados de quem entende | 2 minutos |
+
+- **Os status saem na ordem inversa, um a cada 5 pontos que a barra desce, sem teste:** primeiro o
+  Inconsciente, depois o Espírito debilitado, e assim até o Lento e o Tato.
+- **O Congelando só sai quando a barra chega a zero.**
+- **Voltou ao frio:** a barra volta a subir de onde está.
+- **Por quê:** na vida real, quem foi tirado do frio demora bem mais para se recuperar do que demorou
+  para esfriar, e se aquecer de verdade é mais rápido que só se abrigar.
+- **Exemplo:** o Gon é tirado de um lago gelado já inconsciente, com a barra em 30, e o mestre o põe
+  perto de uma fogueira (Aquecido). Ele acorda em 20 minutos (a barra desce 5); os outros status saem
+  a cada 5 pontos; fica livre do frio em umas 2 horas, quando a barra zera.
+- **Quem decide:** o mestre diz em que situação o personagem está: **no frio**, com a intensidade
+  de 1 a 5, ou **se aquecendo**, como Abrigado, Aquecido ou Tratado. Ele troca isso ao editar o
+  status, e é isso que decide se a barra sobe ou desce, e a que velocidade. O "?" mostra as duas
+  tabelas.
+
 Falta conversar, nesta ordem:
 
-1. **Como se sai:** ao se aquecer, a barra desce aos poucos e os status saem na ordem inversa? Ou
-   cada um sai do seu jeito?
-2. **O nome da família nova** que junta o Asfixiando e o Congelando.
-3. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
+1. **O nome da família nova** que junta o Asfixiando e o Congelando.
+2. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
    Nen. Como fica o teste para quem não a tem?
 
 ### O botão "?" nos status mais complexos [dono, 2026-12-19]
