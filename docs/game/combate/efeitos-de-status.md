@@ -382,7 +382,7 @@ Vida por round. A perda é cobrada a cada round de status, na batalha e fora del
 - 💬 **Vai mudar:** deixa a família da Vida e passa a ter uma barra de frio e uma escada de status.
   Ver [Em construção](#em-construção).
 
-### Ar (💬 o nome da família vai mudar)
+### Ar (💬 vai se chamar Sobrevivência, ver [Em construção](#em-construção))
 
 **Asfixiando** — sem ar: segura o fôlego e, quando falha, começa a se afogar.
 - **Quem vê:** todos.
@@ -718,10 +718,15 @@ se aquece:
   status, e é isso que decide se a barra sobe ou desce, e a que velocidade. O "?" mostra as duas
   tabelas.
 
-Falta conversar, nesta ordem:
+#### O nome da família [dono, 2026-12-19, provisório]
 
-1. **O nome da família nova** que junta o Asfixiando e o Congelando.
-2. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
+A família que junta o Asfixiando e o Congelando se chama **Sobrevivência**: o corpo lutando para
+continuar vivo contra algo que piora com o tempo. O nome cobre também o estrangulamento, que não vem
+do ambiente. O dono aceitou "por enquanto"; pode mudar.
+
+Falta conversar:
+
+1. **Testes espirituais de quem não despertou o Nen.** A Força de Vontade (degrau 4) é perícia de
    Nen. Como fica o teste para quem não a tem?
 
 ### O botão "?" nos status mais complexos [dono, 2026-12-19]
