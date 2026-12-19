@@ -402,11 +402,13 @@ outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de u
 próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,
 "Até quando vale um modificador do duelo"). A exceção são esses modificadores do duelo: a saída
 guarda um contador do ator (`StatusDrop.ledgerEpoch`, que `noteLedgerChanged` avança a cada vez que
-eles nascem, são gastos ou somem), e, se ele mudou até o desfazer, a velocidade de antes da saída
-carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que nasceu — a ação volta
-então re-derivada pelo mesmo caminho das que ficaram na fila (`rederiveIfLedgerMoved` →
-`deriveSpeeds`, com os mesmos dados e as edições do mestre já de volta). Sem mudança, volta
-exatamente como saiu; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
+eles nascem, são usados, gastos, perdidos ou somem), e, se ele mudou até o desfazer, a velocidade
+de antes da saída carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que
+nasceu — a ação volta então re-derivada pelo mesmo caminho das que ficaram na fila
+(`rederiveIfLedgerMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
+o viés do sistema com que ela chegou, `SystemBias`). **O desfazer só re-deriva quando o ledger do
+duelo do dono mudou (o contador `ledgerEpoch`); senão, mantém os valores de antes da saída.** Sem
+mudança, volta exatamente como saiu; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
 devolvida apaga o seu registro em `turnWrites.cancelledActions` e sai do registro de todo efeito
 (`forgetRestored`). Uma recusa por outro status (`RestoreRefusal.BlockedBy`) passa o `StatusDrop`
 ao registro de cada efeito desse tipo aplicado no mesmo turno (`passToBlockerLocked`): desfazer

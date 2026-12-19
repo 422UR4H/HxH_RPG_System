@@ -716,16 +716,32 @@ outro e passam a trocar golpes mais rápido que o resto da batalha.
 Regra do dono e da PO (2026-12-19; a regra de jogo está em
 [`reacoes.md`](../../game/combate/reacoes.md), "Até quando valem"). O bônus do repelir, a
 penalidade do aparar e a reserva da esquiva fechada são **do personagem que os ganhou** e são
-mecânicas do **fluxo disputado**: valem até a próxima ação ou reação dele, ou até o fluxo parar
+mecânicas do **fluxo disputado**: valem até o próximo ato dele que os gasta, ou até o fluxo parar
 para ele. Os três nascem `match.LifetimeNextOwnAct` (`next_own_act`). Não há relógio nem contagem
-de turnos da partida: quem os tira são três operações do `ModifierLedger`, chamadas pela sessão.
+de turnos da partida: quem os tira são as operações do `ModifierLedger`, chamadas pela sessão.
 
-**Gastar (`SpendOwnAct`).** A primeira ação ou reação dele **que usa a velocidade de ação**
-(`ChargesActionBar()`) tira todos de uma vez. A ação gasta quando o mestre a abre
-(`OpenNextAction`/`PullAction`, logo depois de a ação abrir); a reação, quando é anexada
-(`AttachReactionWithChain`, logo depois de `deriveSpeeds`/`chargeReactionBars` — a velocidade dela
-já os leu). Ação cancelada, adiada ou que nunca abre não gasta; a ação da fila que uma reação
-consome sai junto com a reação, que é quem gasta. O ato que gasta **continua lendo o que gastou**:
+**O ato do dono (`ModifierLedger.Act`).** Cada ação ou reação dele vira um `match.OwnAct`
+(`match.OwnActOf(a, speedTargets(a))`, `internal/domain/match/own_act.go`): se cobra a barra de
+ação, se é **neutra** (`default`, `dodge`, `closedDodge`, `nothing`) e o **golpe** dela
+(`Strike`: um ataque, com `Attack.Weapon` e os alvos; um repelir, com `Repel.Weapon` e o autor do
+ataque repelido). `Act` decide entrada por entrada:
+
+- **O bônus do repelir é um bônus de fluxo** (dono, 2026-12-19): nasce com `Modifier.MadeWith`
+  (`resolveRepel` guarda a arma do repelir; nil = mãos nuas). É **usado** só por um golpe contra o
+  repelido (`Against.AppliesToAny`) com a mesma arma (`MadeWith.Same`: mesma arma, ou mãos nuas nos
+  dois); **mantido** por um ato neutro (que marca "agiu"); **perdido** por qualquer outro — sai do
+  ledger sem entrar no livro gasto, então nunca conta no ato que o perdeu. Vários bônus são
+  classificados um a um. `MadeWith` é o ponto de extensão das habilidades (o bônus seguir a
+  habilidade antes da arma): hoje só tem a arma.
+- **A penalidade e a reserva** seguem como antes: gastas pelo ato que cobra a barra de ação; o que
+  não cobra só marca "agiu".
+
+A ação age quando o mestre a abre (`OpenNextAction`/`PullAction`, logo depois de a ação abrir); a
+reação, quando é anexada (`AttachReactionWithChain`, logo depois de
+`deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Ação cancelada, adiada ou que
+nunca abre não faz nada; a ação da fila que uma reação consome sai junto com a reação, que é o ato
+(um `closedEscape` que consome "andar + atacar o repelido" perde o bônus). O ato **continua lendo
+o que usou**:
 a sessão guarda o livro gasto por id do ato (`MatchSession.spent`, limpo no fechamento do turno), e
 `deriveSpeeds` e o resolvedor (`ResolveInput.ActLedgers`, por id de reação) o leem no lugar do
 livro vivo — uma fuga padrão contra um terceiro gasta a reserva e ainda esquiva com ela.
@@ -733,14 +749,15 @@ livro vivo — uma fuga padrão contra um terceiro gasta a reserva e ainda esqui
 **Contra quem.** A velocidade de uma ação é lida contra **o conjunto** dos alvos
 (`RollInput.AgainstIDs`; `Scope.AppliesToAny`); numa reação, mais o autor da ação a que ela
 responde. O bônus (`ScopeOnly(repelido)`) conta se o repelido está entre eles — um ataque em área
-que o inclui conta. A penalidade (`ScopeAnyone`) conta sempre. A reserva (`ScopeAllBut(atacante)`)
-segue lida em toda esquiva contra quem não é aquele atacante (decisão do controlador R1, a
-confirmar: reação padrão e esquivas livres inclusive).
+que o inclui conta — e o golpe é com a arma dele. A penalidade (`ScopeAnyone`) conta sempre. A
+reserva (`ScopeAllBut(atacante)`) segue lida em toda esquiva contra quem não é aquele atacante,
+reação padrão e esquivas livres inclusive (R1, confirmado pelo dono).
 
-**O que não usa velocidade de ação** — o movimento puro, as reações livres (`dodge`,
-`closedDodge`, `nothing`, `default` declarada) e o `closedEscape`, que cobra só a barra de
-movimento — não gasta nem usa: só marca que ele
-**agiu** (`MarkActed`), para o fim do round. A reação padrão **sentada** pelo sistema não faz nada.
+**Uma ação na fila** lê `ModifierLedger.ViewFor(OwnActOf(a, …))` (em `ledgerFor`): o ledger vivo
+sem os bônus de fluxo que ela não usaria. Só a que vai usar o bônus o carrega na velocidade.
+
+**A reação padrão sentada** pelo sistema não passa por `Act`: não mexe em nada e não conta como
+agir.
 
 **Na fila, a tempo.** O bônus nasce no fechamento do turno (`applyResolution`, com
 `AddEarned(m, turnos do round)`), e a sessão re-deriva **na hora** a velocidade das ações dele que
@@ -754,11 +771,11 @@ provisório): antes, a escolha vinha primeiro e o bônus nascido no fechamento c
 
 **Sumir quando o fluxo para (`CloseRaceRound`).** No fim de um round **disputado**, some o que ele
 não usou se ele **podia agir** e **não agiu nem reagiu** depois de ganhar, por qualquer motivo
-(status incluído). "Podia agir" é lido na **barra de ação** (decisão R2, a confirmar): não podia
+(status incluído). "Podia agir" é lido na **barra de ação** (R2, confirmado pelo dono): não podia
 se tinha ação na fila que o porteiro recusa, ou se já agiu no round e o troco ficou abaixo do
 preço; senão podia (`couldActAtRoundClose`, com o mesmo porteiro do `SelectNext`:
-`RoundScheduler.Admits`). O round em que ganhou só conta se **pelo menos um turno abriu depois** (R3, a
-confirmar): quem ganha no último turno, que fecha o round no mesmo `open_next_action`, não teve
+`RoundScheduler.Admits`). O round em que ganhou só conta se **pelo menos um turno abriu depois** (R3,
+confirmado pelo dono): quem ganha no último turno, que fecha o round no mesmo `open_next_action`, não teve
 janela. O que fica zera a marca e conta o round seguinte do começo.
 
 **Sumir de vez (`DropOwnAct`).** Fim da batalha (`SetRoundMode` de `Race` para `Free`), troca de
@@ -771,7 +788,7 @@ as velocidades guardarem os dados que já caíram (depois, viraria o valor passi
 `TakeLedgerChanged`/`TurnTransition.LedgerChanged`; a sala compara com o retrato de antes do
 comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
 
-**Round livre** (R4, a confirmar): os modificadores nascem como no disputado e o fim de um round
+**Round livre** (R4 fica sem efeito: o dono vai fazer a reação começar um round disputado): os modificadores nascem como no disputado e o fim de um round
 livre não os tira — mas zera a janela do round (`ResetRoundWindow`), como todo fechamento: num round
 disputado seguinte eles enfrentam o fim de round como qualquer outro, contado do começo daquele
 round. Trocar de `Free` para `Race` no meio do round mantém a janela (é o mesmo round).
