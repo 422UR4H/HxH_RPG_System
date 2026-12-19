@@ -344,6 +344,23 @@ AP = NewAuraPoints(spiritualAbility, conscience, mop)  ← condicional: só se s
 AP só é criado quando o personagem possui sistema espiritual. Personagens sem
 Nen (criados via `BuildHalfSheet`) terão apenas HP e SP no mapa do Manager.
 
+### Barra gravada acima do novo máximo (correção proporcional)
+
+Quando uma regra muda, o `max` recalculado pode ficar abaixo do `curr` gravado — e
+`SetCurrent` recusaria (`ErrInvalidValue`), quebrando a leitura da ficha. Na hidratação
+(`wrap` em `internal/gateway/pg/sheet/read_character_sheet.go`, depois de restaurar tudo,
+inclusive proficiências), `normalizeStatus` corrige por barra:
+
+- `curr <= newMax`: nada muda.
+- `newMax == 0`: nada muda (log de anomalia, exceto AP).
+- `oldMax > 0`: `curr = round(newMax * curr / oldMax)`, limitado a `[min, newMax]`.
+- `oldMax <= 0`: `curr = newMax` (personagem tratado como cheio).
+
+A leitura devolve a ficha corrigida na hora; `GetCharacterSheetUC.checkAndNormalize` grava
+`min`/`curr`/`max` das três barras numa goroutine (melhor esforço, só log se falhar). Os
+loaders da mesa recebem o mesmo `wasCorrected` (ver o aviso em `init_match_session.go`).
+Por que foi decidido: `docs/superpowers/specs/2026-05-03-status-inconsistency-design.md`.
+
 ---
 
 ## Erros do Domínio

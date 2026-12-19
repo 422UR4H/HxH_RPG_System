@@ -1,7 +1,7 @@
 # Relógio da história — desenho
 
 Contrato do fio: [`../api/match-clock.md`](../api/match-clock.md). Regra de jogo:
-[`../../game/tempo.md`](../../game/tempo.md). Spec:
+[`../../game/tempo.md`](../../game/tempo.md). Por que foi decidido:
 `docs/superpowers/specs/2026-11-08-story-clock-design.md` (e `.pt-br.md`).
 
 ## Onde o relógio vive

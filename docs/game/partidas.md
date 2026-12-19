@@ -12,6 +12,7 @@ Uma **Partida** é uma sessão de jogo individual dentro de uma campanha. Repres
 | É Pública | Se a partida aparece nas listagens públicas |
 | Início do Jogo (real) | Data e hora real de quando a sessão acontecerá |
 | Início da História | Data ficcional onde esta sessão se passa |
+| Hora na História (opcional) | Hora ficcional em que a sessão começa; se ficar vazia, o mestre a informa ao começar (ver [O Relógio da História](tempo.md)) |
 
 ## Regras de Criação
 
@@ -22,6 +23,14 @@ Uma **Partida** é uma sessão de jogo individual dentro de uma campanha. Repres
 - Apenas o mestre da campanha pode criar partidas nela
 - O **início da história** deve ser após o início da história da campanha
 - Se a campanha tem data de fim, o início da história deve ser antes dela
+
+## Editar, excluir e encerrar
+
+- Só o mestre edita a partida, e só **antes de ela começar**; depois de começar (ou de encerrada),
+  nada mais se edita. A campanha da partida nunca muda.
+- Só o mestre exclui, e também só antes de começar; as inscrições vão junto.
+- Só o mestre encerra, de dentro da mesa, e não dá para desfazer. Regras do encerramento em
+  [O Relógio da História](tempo.md#encerrando-a-partida).
 
 ## Inscrição de Personagens
 
@@ -39,9 +48,11 @@ A inscrição começa com status **pendente**. O mestre da campanha deve **aceit
 - **Rejeitada** → o personagem não participará (pode ser revertido pelo mestre)
 - **Pendente** → aguardando decisão do mestre
 
-O mestre pode mudar a decisão a qualquer momento antes do início da partida. Apenas personagens com inscrição **aceita** entram no lobby da partida.
+O mestre pode mudar a decisão a qualquer momento antes do início da partida. Apenas personagens com inscrição **aceita** entram no lobby da partida. Quando a partida começa, as inscrições ainda pendentes são rejeitadas e as aceitas viram os participantes da partida.
 
-O mestre também pode **expulsar** um jogador do lobby durante a partida, rejeitando automaticamente sua inscrição.
+O mestre também pode **expulsar** um jogador do lobby, antes de a partida começar, rejeitando automaticamente sua inscrição. Depois que a partida começa, ninguém mais expulsa.
+
+Depois que a partida começa, as inscrições ficam travadas: não dá mais para se inscrever, aceitar nem rejeitar.
 
 ### Restrições
 - A ficha deve estar aceita na campanha da partida
@@ -59,15 +70,15 @@ A plataforma oferece uma listagem de partidas públicas futuras (upcoming). Esta
 ```
 Partida
 ├── Cenas — roleplay ou battle
-│   └── Turnos — modo free ou race
-│       └── Rodadas — ação de um personagem
+│   └── Rounds — livre ou disputado
+│       └── Turnos — ação de um personagem
 │           └── Ações e Reações
 └── Eventos de Jogo
 ```
 
 A categorização de cenas (roleplay vs battle) serve para classificação e
-leitura histórica. O modo do turno (free vs race) é independente da
-categoria da cena — embora o esperado seja roleplay/free e battle/race, o
+leitura histórica. O modo do round (livre vs disputado) é independente da
+categoria da cena — embora o esperado seja roleplay/livre e battle/disputado, o
 mestre pode configurar diferente.
 
 Ver `docs/game/cenas-e-turnos.md` para detalhes completos.
@@ -77,15 +88,31 @@ Ver `docs/game/cenas-e-turnos.md` para detalhes completos.
 Quando uma partida é iniciada pelo mestre, todos os participantes (mestre e
 jogadores inscritos) se conectam em tempo real ao servidor de jogo. O fluxo:
 
-1. Jogadores entram no **lobby** da partida
+1. O mestre abre o **lobby** da partida ao entrar nele, e os jogadores entram depois. Antes de
+   o mestre abrir, o jogador é avisado de que o lobby não está aberto. O mestre pode **cancelar** o
+   lobby, e todos saem. Não há número mínimo de jogadores nem aviso de "pronto": quem decide a
+   hora de começar é o mestre.
 2. Mestre clica **"Iniciar Partida"** → todos recebem o evento
 3. A partida roda em tempo real com troca de mensagens bidirecionais
-4. Cenas, turnos, rodadas e ações são transmitidos pela conexão em tempo real
+4. Cenas, rounds, turnos e ações são transmitidos pela conexão em tempo real
 
 ## Visibilidade
 
 - **Pública**: qualquer jogador pode visualizar
-- **Privada**: apenas o mestre pode visualizar
+- **Privada**: só o mestre e os jogadores com ficha aceita na campanha a veem
+
+## Em construção
+
+### O histórico revelado no fim da partida
+
+Direção do dono (2026-10-05): quando a partida acaba, quem participou dela passa a ver o
+histórico **inteiro**, inclusive o que ficou escondido durante o jogo. Ainda não existe: hoje
+cada um continua vendo, depois do fim, só o que via durante a partida. Falta decidir:
+
+1. Quem conta como participante: só quem teve personagem inscrito, ou também quem assistiu?
+2. O que é só do mestre (o cálculo, as condições que ele pôs, as ações canceladas dos outros)
+   também se revela, ou só o que foi escondido pela visão e pelo Escondido?
+3. A revelação chega também pela conexão ao vivo, ou só ao abrir o histórico de novo?
 
 ---
 

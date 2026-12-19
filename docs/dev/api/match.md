@@ -93,8 +93,8 @@
 
 **Auth:** JWT (apenas o mestre)
 
-**Pré-condição:** `game_start_at IS NULL && story_end_at IS NULL`. Após
-`StartMatch` ou encerramento, qualquer PATCH retorna 422.
+**Pré-condição:** `game_start_at IS NULL` e partida não encerrada (`gameEndAt` vazio,
+`Match.IsFinished()`). Após `StartMatch` ou encerramento, qualquer PATCH retorna 422.
 
 ### Request — todos os campos opcionais
 
@@ -280,7 +280,7 @@ Visibilidade por linha:
 | Status | Situação |
 |---|---|
 | 200 | Lista de enrollments |
-| 403 | Acesso negado |
+| 403 | Partida privada e o usuário não é o mestre nem tem ficha na campanha |
 | 404 | Partida não encontrada |
 | 500 | Erro interno |
 
@@ -334,7 +334,7 @@ ao jogador dono da ficha (na própria ficha apenas). Para os demais jogadores (o
 | Status | Situação |
 |---|---|
 | 200 | Lista (pode ser vazia) |
-| 403 | Acesso negado |
+| 403 | Partida privada e o usuário não é o mestre nem tem ficha na campanha |
 | 404 | Partida não encontrada |
 | 500 | Erro interno |
 

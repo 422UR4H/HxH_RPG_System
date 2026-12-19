@@ -71,12 +71,19 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 
 ### Campaign
 
-- **GetCampaign:** Campanhas **privadas** (`IsPublic == false`) só são visíveis para o
-  master (`MasterUUID == userUUID`). Campanhas **públicas** são acessíveis por qualquer
-  usuário autenticado. Caso contrário, retorna `auth.ErrInsufficientPermissions`.
+- **GetCampaign:** passa o master, qualquer usuário autenticado se a campanha é pública, ou
+  quem tem ficha **aceita** nela (`ExistsSheetInCampaign`). Caso contrário,
+  `auth.ErrInsufficientPermissions`. Regra completa e projeção por papel:
+  [`api/campaign.md`](api/campaign.md).
 
 - **ListCampaigns:** `ListCampaignsByMasterUUID` filtra exclusivamente pelo UUID do
-  master — não há listagem pública de campanhas hoje.
+  master.
+
+- **ListPublicUpcomingCampaigns** (`GET /public/campaigns`): campanhas públicas de **outros**
+  masters (as do próprio usuário ficam de fora), ordenadas pela próxima partida agendada
+  (`game_scheduled_at ASC NULLS LAST`; sem partida futura vão para o fim). O "agora" vem do UC
+  (`time.Now()`), nunca `NOW()` no SQL. Índice `idx_matches_campaign_uuid_game_scheduled_at`.
+  Contrato: [`api/campaign.md`](api/campaign.md).
 
 ### Scenario
 
@@ -92,6 +99,11 @@ para erros de domínio. Isso desacopla a camada de domínio do PostgreSQL e gara
 controllers recebam apenas erros do domínio.
 
 ---
+
+> TODO (excluir campanha): `character_sheets.campaign_uuid` não tem FK para `campaigns`; a
+> cascata cobre só `matches`, `submissions` e `maps`. Excluída a campanha, a ficha aceita nela continua
+> apontando para uma campanha que não existe mais. Recomendação: soltar a ficha
+> (`campaign_uuid = NULL`) na mesma transação. É código, fica para um PR próprio.
 
 ## 4. Summary Pattern
 

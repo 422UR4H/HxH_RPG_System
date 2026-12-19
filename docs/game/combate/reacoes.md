@@ -59,6 +59,12 @@ Você decide sem saber se precisava. É aposta — e é por isso que arriscar ex
 automática **não entra** — você toma o dano cheio. A única forma de escapar mantendo a defesa
 é usar o **escape defensivo**.
 
+**O escape só dá certo se os dois testes passarem.** A esquiva e o movimento precisam, cada um,
+alcançar o acerto do atacante. Se qualquer um dos dois falhar, o golpe é lido como se você tivesse
+ficado no lugar. Quem escapa só muda de casa quando o turno fecha: se deu certo, vai para onde
+queria; se falhou, fica onde estava, a não ser que o mestre decida onde você para (dono,
+2026-09-27).
+
 ### Se você já tinha declarado uma ação
 
 Reagir ativamente **consome a ação que você tinha na fila**. E, assim como trocar de ação,
@@ -148,6 +154,18 @@ E note a diferença de alcance: o **bônus** de quem repeliu bem vale só contra
 oponente — você aprendeu a leitura *dele*. Já a **penalidade** de quem aparou vale contra
 todo mundo — você ficou desequilibrado, e qualquer um pode aproveitar.
 
+**O bônus e a penalidade são de velocidade, nunca de acerto** (dono, 2026-08-14). Quem repeliu
+bem age mais rápido contra aquele oponente; não acerta mais fácil. Assim, quem é mais rápido
+ataca mais vezes, mas só ganha chance de acertar de forma indireta, e o personagem mais fraco
+ainda tem como sair da situação com estratégia. É daí que nasce o duelo sem ninguém declarar
+duelo: dois personagens que se enfrentam aceleram um contra o outro e passam a trocar golpes
+num ritmo próprio, mais rápido que o resto da batalha.
+
+**Até quando valem** (dono, 2026-12-19): o bônus e a penalidade são do próprio personagem que os
+ganhou e duram até a **próxima ação ou reação dele**, no mesmo round ou no seguinte. O bônus só
+conta contra o oponente repelido; a penalidade, contra qualquer um. Com o bônus, ele pode até agir
+num turno em que não agiria. ⏳ O sistema ainda não faz; a correção está a caminho.
+
 ## As esquivas fechadas
 
 **Esquiva fechada** e **escape fechado** são para quem quer esquivar no instante exato. Montar
@@ -163,6 +181,12 @@ essa reserva entra em jogo.
 Mecanicamente: a **Evasão** não soma à sua esquiva — ela entra na lógica de Desvantagem, e a
 **diferença entre os dois valores** é o seu bônus. Ou seja, você economiza esquiva
 desnecessária e guarda para quem vier de fora.
+
+**Os outros jogadores não ficam sabendo** (dono, 2026-08-14). Para eles, a esquiva fechada
+aparece como uma esquiva comum, e o escape fechado como um escape: nem o nome da reação, nem o
+teste de Evasão, nem a reserva aparecem — durante o turno e no histórico. O adversário tem que
+**deduzir dos números**: esquivas que sempre passam só um pouco do acerto, um escape que gastou
+uma barra em vez de duas. Deduzir é legítimo; ser informado, não.
 
 > **Kuroro contra Zeno e Silva.** Kuroro esquiva do *Dragon Head* de Zeno sempre no último
 > instante, de propósito, para nunca abrir brecha para Silva atacar. Silva espera uma
@@ -225,3 +249,7 @@ enviar, o aviso some. Detalhes dos testes em [Testes](../testes.md#testes-dentro
 >
 > Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md); a corrente de testes:
 > [`docs/dev/match/skill-tests.md`](../../dev/match/skill-tests.md)
+>
+> - TODO (bônus do repelir e penalidade do aparar): hoje valem só no turno seguinte da partida, de
+>   quem for (`LifetimeNextTurn`, `modifier.go`, `AdvanceTurn`); devem durar até a próxima ação ou
+>   reação do próprio personagem. Correção a caminho.

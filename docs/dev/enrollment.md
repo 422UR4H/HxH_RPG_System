@@ -97,7 +97,7 @@ partida específica (`Match`) daquela campanha.
 4. GetMatch(matchUUID)
    └─ Partida não existe? → ErrMatchNotFound
    └─ GameStartAt != nil? → ErrMatchAlreadyStarted
-   └─ StoryEndAt != nil? → ErrMatchAlreadyFinished
+   └─ IsFinished()? → ErrMatchAlreadyFinished
 
 5. sheetRelationship.CampaignUUID == nil || *CampaignUUID != match.CampaignUUID?
    └─ → ErrCharacterNotInCampaign
@@ -153,7 +153,8 @@ rejected ─accept──▶ accepted
 ```
 
 O mestre pode mudar a decisão a qualquer momento **antes do início da partida**
-(`game_start_at IS NULL`) e **antes do término da história** (`story_end_at IS NULL`).
+(`game_start_at IS NULL`) e com a partida **não encerrada** (`Match.IsFinished()`, ou seja
+`game_end_at IS NULL`; `story_end_at` é só a data da história).
 Operações idempotentes: aceitar um enrollment já aceito ou rejeitar um já
 rejeitado retorna sucesso sem erro.
 
@@ -169,7 +170,7 @@ rejeitado retorna sucesso sem erro.
 3. GetMatch(matchUUID)
    └─ Partida não existe? → ErrMatchNotFound
    └─ GameStartAt != nil? → ErrMatchAlreadyStarted
-   └─ StoryEndAt != nil? → ErrMatchAlreadyFinished
+   └─ IsFinished()? → ErrMatchAlreadyFinished
 
 4. GetCampaignMasterUUID(match.CampaignUUID)
    └─ Campanha não existe? → ErrCampaignNotFound
@@ -185,10 +186,17 @@ rejeitado retorna sucesso sem erro.
 
 Antes de aceitar/rejeitar um enrollment, os UCs verificam:
 - `match.GameStartAt != nil` → a partida já começou, não pode alterar enrollments
-- `match.StoryEndAt != nil` → a partida já terminou
+- `match.IsFinished()` (`GameEndAt != nil`) → a partida já terminou
 
 Estas verificações usam `GetMatch` (que retorna a entidade completa) em vez de
 `GetMatchCampaignUUID`, reutilizando `match.CampaignUUID` diretamente.
+
+### No início da partida
+
+`StartMatchUC` gera `game_start_at` no Go (`time.Now()`) e `Repository.StartMatch`
+(`internal/gateway/pg/match/start_match.go`), numa transação só: grava o início, **rejeita as
+inscrições ainda `pending`** e copia as `accepted` para `match_participants` (`joined_at` =
+início). Por que foi decidido: `docs/superpowers/specs/2026-05-04-match-participants-design.md`.
 
 ### Regra de unicidade parcial
 
@@ -217,7 +225,7 @@ O mestre pode expulsar um jogador de uma partida durante o lobby via WebSocket.
 4. GameStartAt != nil?
    └─ → ErrMatchAlreadyStarted
 
-5. StoryEndAt != nil?
+5. IsFinished()?
    └─ → ErrMatchAlreadyFinished
 
 6. RejectEnrollmentByPlayerAndMatch(playerUUID, matchUUID)

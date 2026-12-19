@@ -25,8 +25,22 @@ Uma **Campanha** é uma série de partidas conectadas por uma narrativa contínu
 
 ## Visibilidade
 
-- **Pública**: qualquer jogador logado pode visualizar
-- **Privada**: apenas o mestre pode visualizar
+- **Pública**: qualquer jogador logado pode visualizar, e ela aparece na lista de campanhas
+  públicas para quem procura onde jogar (a lista não mostra as campanhas do próprio jogador e vem
+  ordenada pela próxima partida marcada)
+- **Privada**: só o mestre e os jogadores com ficha aceita nela a veem. "Privada" só a tira da
+  lista pública; quem participa continua vendo e jogando
+
+## Editar e excluir
+
+- Só o mestre edita. Uma campanha encerrada não se edita mais.
+- Enquanto nenhuma partida dela começou, tudo se edita. Depois que a primeira partida começa,
+  **nome** e **início da história** ficam travados; descrições, visibilidade e link de chamada
+  continuam livres.
+- A **data atual da história** nunca volta para trás nem fica antes do início da história. Ela
+  também avança sozinha quando uma partida é encerrada (ver [O Relógio da História](tempo.md)).
+- Só o mestre exclui, e só enquanto nenhuma partida da campanha começou. Excluir leva junto as
+  partidas não começadas e as submissões de fichas pendentes.
 
 ## Submissão de Fichas
 
@@ -42,6 +56,13 @@ Jogadores submetem fichas de personagem para participar de uma campanha. O mestr
 - A ficha não pode estar já submetida em outra campanha
 - O mestre não pode submeter sua própria ficha à sua campanha
 
+### Editar e excluir a ficha
+- Enquanto a ficha está **livre** (sem campanha e sem submissão pendente), o dono a edita por
+  inteiro ou a exclui.
+- Depois de submetida ou aceita, o dono só troca avatar, capa e a descrição; a ficha não pode
+  mais ser excluída. ⏳ O sistema ainda não faz: hoje o hexágono Nen se mexe a qualquer momento,
+  mesmo com a ficha submetida ou aceita.
+
 ## Hierarquia
 
 ```
@@ -51,9 +72,24 @@ Campanha
 └── Partidas
 ```
 
+## Em construção
+
+### Consolidação de Ficha (dono, 2026-12-19)
+
+Uma regra que ainda vai existir: um momento de **consolidar a ficha**, em que o jogador decide o
+hexágono Nen. Ele escolhe quais categorias quer habilitar ou desabilitar antes de tirar a sua
+categoria Nen na sorte, incluindo o local exato no hexágono, ou já escolhe direto a categoria.
+
+- O hexágono só se mexe nesse momento.
+- Ainda não existe: está para ser construída.
+
 ---
 
 > **🔧 Para Desenvolvedores**
 >
 > Implementação técnica: [`docs/dev/campaigns-scenarios.md`](../dev/campaigns-scenarios.md)
 > Código-fonte: `internal/domain/entity/campaign/`
+>
+> - TODO (hexágono depois da submissão): `POST /charactersheets/{uuid}/nen-hexagon/{method}`
+>   (`internal/app/api/sheet/update_nen_hexagonal_value.go`) não confere campanha nem submissão;
+>   travar a edição do hexágono na ficha submetida ou aceita.
