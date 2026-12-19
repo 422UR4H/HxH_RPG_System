@@ -757,39 +757,58 @@ func TestDuelModifiers_NeutralReactionsKeepTheBonus(t *testing.T) {
 	}
 }
 
-// TestDuelModifiers_EscapesLoseTheBonus: toda fuga perde o bônus do repelir. A fuga fechada que
+// TestDuelModifiers_EscapesLoseTheBonus: toda fuga perde o bônus do repelir, e a própria fuga não
+// o lê na sua velocidade (um bônus perdido nunca conta no ato que o perdeu). A fuga fechada que
 // consome o "andar + atacar Y" da fila é o ato da fuga, não o do ataque: o bônus é perdido.
 func TestDuelModifiers_EscapesLoseTheBonus(t *testing.T) {
+	// escapeAgainstY monta a cena — com ou sem o bônus — e devolve a fuga como o turno a guarda.
+	escapeAgainstY := func(t *testing.T, kind action.ReactionKind, bonus bool) (*duelRig, *action.Action) {
+		t.Helper()
+		r := newDuelRig(t, enum.Free)
+		if bonus {
+			r.grant(t, r.x, repelBonus(r.y, 7))
+		}
+		queued := attackOn(r.x, r.y)
+		queued.Move = &action.Move{Category: enum.Shift, Position: [3]int{4, 4, 0}}
+		if kind != action.ReactClosedEscape {
+			queued.Move.Category = enum.Dash
+		}
+		r.enqueue(t, r.px, queued)
+		want := freeSpeed
+		if bonus {
+			want += 7
+		}
+		if queued.Speed.Result != want {
+			t.Fatalf("setup: queued speed = %d, want %d", queued.Speed.Result, want)
+		}
+		atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+		if _, err := r.s.PullAction(atk.GetID()); err != nil {
+			t.Fatalf("PullAction: %v", err)
+		}
+		esc := dodgeTo(r.x, atk.GetID(), kind)
+		if kind == action.ReactClosedEscape {
+			esc.Move = &action.Move{Category: enum.Shift}
+		}
+		r.attach(t, r.px, esc)
+		if slices.ContainsFunc(r.s.PendingActions(), func(p *action.Action) bool { return p.GetID() == queued.GetID() }) {
+			t.Fatal("setup: the escape should consume X's queued move + attack")
+		}
+		return r, r.liveReaction(t, esc.GetID())
+	}
+
 	for _, kind := range []action.ReactionKind{action.ReactEscape, action.ReactEscapeGuard, action.ReactClosedEscape} {
 		t.Run(string(kind), func(t *testing.T) {
-			r := newDuelRig(t, enum.Free)
-			r.grant(t, r.x, repelBonus(r.y, 7))
-			queued := attackOn(r.x, r.y)
-			queued.Move = &action.Move{Category: enum.Shift, Position: [3]int{4, 4, 0}}
-			if kind != action.ReactClosedEscape {
-				queued.Move.Category = enum.Dash
-			}
-			r.enqueue(t, r.px, queued)
-			if queued.Speed.Result != freeSpeed+7 {
-				t.Fatalf("setup: queued speed = %d, want %d", queued.Speed.Result, freeSpeed+7)
-			}
-			atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
-			if _, err := r.s.PullAction(atk.GetID()); err != nil {
-				t.Fatalf("PullAction: %v", err)
-			}
-			esc := dodgeTo(r.x, atk.GetID(), kind)
-			if kind == action.ReactClosedEscape {
-				esc.Move = &action.Move{Category: enum.Shift}
-			}
-			r.attach(t, r.px, esc)
-			if slices.ContainsFunc(r.s.PendingActions(), func(p *action.Action) bool { return p.GetID() == queued.GetID() }) {
-				t.Fatal("setup: the escape should consume X's queued move + attack")
-			}
+			r, esc := escapeAgainstY(t, kind, true)
 			if r.holdsOwnAct(t, r.x) {
 				t.Fatalf("%s loses the bonus", kind)
 			}
 			if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
 				t.Errorf("TakeLedgerChanged = %v, want X", changed)
+			}
+			// Controle: a mesma fuga sem bônus nenhum (com a mesma troca e os mesmos dados).
+			_, control := escapeAgainstY(t, kind, false)
+			if esc.Speed.Result != control.Speed.Result {
+				t.Errorf("escape speed = %d, want %d — the lost bonus must not count in the escape", esc.Speed.Result, control.Speed.Result)
 			}
 		})
 	}

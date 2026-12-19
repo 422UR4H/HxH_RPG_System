@@ -2072,7 +2072,7 @@ func TestMatchSession_ModifiersExpireOnClose(t *testing.T) {
 		}
 		status.Ledger.Add(match.Modifier{
 			Amount: 5, Applies: match.DimActionSpeed, Source: match.SourceSystem,
-			Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel bonus",
+			Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct, Reason: "duel modifier",
 		})
 
 		// Dois turnos de B abrem e fecham: o bônus de A fica intacto.

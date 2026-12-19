@@ -1836,10 +1836,10 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
 	}
-	// A reação enviada é o ato do personagem, já com a velocidade lida: a que usa velocidade de
-	// ação gasta (e continua lendo o gasto), a grátis e a só de movimento contam como "agiu". A
-	// padrão sentada pelo sistema nunca passa por aqui; a declarada pelo jogador passa. Só depois
-	// de o anexo dar certo: uma recusa aqui não pode levar o bônus junto.
+	// A reação enviada é o ato do personagem, já com a velocidade lida: o ledger decide o que ela
+	// usa (e continua lendo), o que deixa como está (conta como "agiu") e o que perde
+	// (ModifierLedger.Act). A padrão sentada pelo sistema nunca passa por aqui; a declarada pelo
+	// jogador passa. Só depois de o anexo dar certo: uma recusa aqui não pode levar o bônus junto.
 	s.spendOwnAct(r)
 	if seatedID != uuid.Nil {
 		// Os testes que o mestre pôs na sentada seguem para a reação declarada, como os dados e

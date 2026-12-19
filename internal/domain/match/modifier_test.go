@@ -354,7 +354,7 @@ func TestModifierLedger_CloseRaceRound(t *testing.T) {
 	t.Run("a free act keeps the entry, and the kept entry counts afresh next round", func(t *testing.T) {
 		l := match.NewModifierLedger()
 		l.AddEarned(ownAct(5), 1)
-		l.MarkActed()
+		l.Act(match.OwnAct{}) // um ato grátis: conta como "agiu"
 		if dropped := l.CloseRaceRound(true, 4); dropped {
 			t.Fatal("he acted (a free act): the flow did not stop for him")
 		}
@@ -428,7 +428,7 @@ func TestModifierLedger_ResetRoundWindow(t *testing.T) {
 	t.Run("a free act in a Free round does not carry into the next round", func(t *testing.T) {
 		l := match.NewModifierLedger()
 		l.Add(ownAct(5))
-		l.MarkActed()
+		l.Act(match.OwnAct{}) // um ato grátis: conta como "agiu"
 		l.ResetRoundWindow()
 		if dropped := l.CloseRaceRound(true, 1); !dropped {
 			t.Fatal("the acted mark belongs to the round that closed")

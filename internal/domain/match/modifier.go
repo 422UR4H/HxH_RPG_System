@@ -28,7 +28,7 @@ const (
 // batalha, a troca de cena, o fim da partida). A penalidade e a reserva são gastas pela próxima
 // ação ou reação dele que usa velocidade de ação; o bônus do repelir (um bônus de fluxo, com
 // MadeWith) tem regra própria — ver ModifierLedger.Act. Não é um relógio nem a contagem de
-// turnos da partida: é implementado pelas operações do ledger Act, MarkActed, CloseRaceRound,
+// turnos da partida: é implementado pelas operações do ledger Act, CloseRaceRound,
 // ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
 type Lifetime string
 
@@ -173,7 +173,7 @@ type ModifierLedger struct {
 }
 
 // ledgerEntry é um Modifier com o estado do seu ciclo de vida, que só interessa às entradas
-// LifetimeNextOwnAct. actedSince: o dono agiu (um ato grátis, MarkActed) desde que a entrada
+// LifetimeNextOwnAct. actedSince: o dono agiu (um ato que não gastou a entrada, Act) desde que a entrada
 // nasceu ou desde o último fechamento de round. turnsAtEarn: quantos turnos o round já tinha
 // quando ela nasceu — o round em que foi ganha só conta se houve turno depois (R3).
 type ledgerEntry struct {
@@ -284,15 +284,6 @@ func (l *ModifierLedger) ViewFor(act OwnAct) ModifierLedger {
 		v.entries = append(v.entries, e)
 	}
 	return v
-}
-
-// MarkActed anota que o dono agiu sem gastar nada: conta como "agiu" para o fechamento do round.
-func (l *ModifierLedger) MarkActed() {
-	for i := range l.entries {
-		if l.entries[i].mod.ExpiresAt == LifetimeNextOwnAct {
-			l.entries[i].actedSince = true
-		}
-	}
 }
 
 // CloseRaceRound é o fim de um round disputado para o dono. Uma entrada LifetimeNextOwnAct
