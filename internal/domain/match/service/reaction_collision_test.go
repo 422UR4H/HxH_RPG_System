@@ -93,8 +93,8 @@ func TestResolveReaction(t *testing.T) {
 		if p.Applies != match.DimDodge {
 			t.Error("the closed dodge's reserve is dodge, not actionSpeed — that law is the duel's, not the system's")
 		}
-		if p.ExpiresAt != match.LifetimeNextTurn {
-			t.Error("the reserve is kept for whoever comes next turn")
+		if p.ExpiresAt != match.LifetimeNextOwnAct {
+			t.Error("the reserve lasts until the target's next own act, while the flow does not stop")
 		}
 	})
 
@@ -151,6 +151,9 @@ func TestResolveReaction(t *testing.T) {
 				if out.Payouts[0].Applies != match.DimActionSpeed {
 					t.Error("the duel reserve moves actionSpeed — that is what makes two fighters speed up against each other")
 				}
+				if out.Payouts[0].ExpiresAt != match.LifetimeNextOwnAct {
+					t.Error("o bônus e a penalidade duram até a próxima ação ou reação de quem os ganhou")
+				}
 			})
 		}
 	})
@@ -161,14 +164,14 @@ func TestResolveReaction(t *testing.T) {
 		in.AttackerID = attacker
 		bonus := service.ResolveReaction(in).Payouts[0]
 		third := uuid.New()
-		if !bonus.Against.AppliesTo(&attacker) || bonus.Against.AppliesTo(&third) {
+		if !bonus.Against.AppliesToAny([]uuid.UUID{attacker}) || bonus.Against.AppliesToAny([]uuid.UUID{third}) {
 			t.Fatal("you learned to read THAT opponent — the bonus does not generalize")
 		}
 
 		in = reactionInput(t, action.ReactRepel, reactionWith(action.ReactRepel, nil, nil, []int{5, 3}), 12)
 		in.AttackerID = attacker
 		penalty := service.ResolveReaction(in).Payouts[0]
-		if !penalty.Against.AppliesTo(&third) {
+		if !penalty.Against.AppliesToAny([]uuid.UUID{third}) {
 			t.Fatal("you were left off balance, and anyone can take advantage")
 		}
 	})

@@ -14,7 +14,8 @@ import (
 // Ledger does double duty, and both halves are read-only from Resolve's point of view:
 // deriveReflex and deriveEvasion read it (Dimension: DimDodge, AgainstID: the CURRENT
 // attacker) to see a reserve banked by an earlier closed dodge — that is what makes
-// ScopeAllBut(originalAttacker) actually count for whoever comes at this target next turn.
+// ScopeAllBut(originalAttacker) actually count for whoever comes at this target before the
+// target's next own act.
 // The other half is unread here: a reaction's OWN payout (a fresh reserve, a repel's
 // bonus/penalty) is collected on ReactionOutcome.Payouts and written into this same ledger
 // once, at turn close, by MatchSession.applyResolution — never from inside this pure
@@ -202,7 +203,8 @@ func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOut
 // instead — that is the "gamble the roll" the table describes. For the closed variants
 // the worse of Reflex and Evasion counts as the dodge: Evasion does not add to it, it enters
 // the Disadvantage logic. The reserve banked is |Reflex − Evasion|, for whoever comes at this
-// target next turn, excluding the attacker who was just read; a zero gap banks nothing. Every
+// target until the target's next own act (while the disputed flow does not stop for him),
+// excluding the attacker who was just read; a zero gap banks nothing. Every
 // other kind gets no Evasion roll and no reserve.
 //
 // O reflexo volta também à parte: nas fechadas o dodge pode ser a Evasion, e a falta de dados
@@ -231,7 +233,7 @@ func dodgeAndReserve(in ReactionInput, calc RollCalculator) (reflex, dodge, evas
 		Applies:   match.DimDodge,
 		Source:    match.SourceSystem,
 		Against:   match.ScopeAllBut(in.AttackerID),
-		ExpiresAt: match.LifetimeNextTurn,
+		ExpiresAt: match.LifetimeNextOwnAct,
 		Reason:    "closed dodge reserve",
 	}
 	return reflex, dodge, evasion, &m
@@ -258,7 +260,7 @@ func deriveReflex(in ReactionInput, calc RollCalculator) RollOutcome {
 		Condition:  cond,
 		// A closed dodge banked in an earlier turn lives on this same dimension, scoped
 		// AllBut the attacker it was earned against — reading it here, against the CURRENT
-		// attacker, is what lets "whoever comes at this target next turn" actually count.
+		// attacker, is what lets "whoever comes at this target before his next own act" count.
 		Ledger:    in.Ledger,
 		Dimension: match.DimDodge,
 		AgainstID: &in.AttackerID,
@@ -370,7 +372,7 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 			Applies:   match.DimActionSpeed,
 			Source:    match.SourceSystem,
 			Against:   match.ScopeOnly(in.AttackerID),
-			ExpiresAt: match.LifetimeNextTurn,
+			ExpiresAt: match.LifetimeNextOwnAct,
 			Reason:    "repel: great success bonus",
 		})
 	case RungSuccess:
@@ -384,7 +386,7 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 			Applies:   match.DimActionSpeed,
 			Source:    match.SourceSystem,
 			Against:   match.ScopeAnyone(),
-			ExpiresAt: match.LifetimeNextTurn,
+			ExpiresAt: match.LifetimeNextOwnAct,
 			Reason:    "repel: near miss penalty",
 		})
 	case RungFailure:

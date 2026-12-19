@@ -2069,7 +2069,7 @@ func TestMatchSession_ModifiersExpireOnClose(t *testing.T) {
 		}
 		status.Ledger.Add(match.Modifier{
 			Amount: 5, Applies: match.DimActionSpeed, Source: match.SourceSystem,
-			Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextTurn, Reason: "repel bonus",
+			Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct, Reason: "repel bonus",
 		})
 
 		// Turn 1 closes: the bonus is demoted, not dropped — it is earned for the NEXT turn.

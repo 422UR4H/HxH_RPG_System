@@ -209,7 +209,7 @@ func TestProjectResolutionKeepsTheRepelPenaltyPublic(t *testing.T) {
 
 	penalty := match.Modifier{
 		Amount: -3, Applies: match.DimActionSpeed, Source: match.SourceSystem,
-		Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextTurn,
+		Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct,
 		Reason: "repel: near miss penalty",
 	}
 	res := &service.TurnResolution{
@@ -251,7 +251,7 @@ func TestProjectResolutionHidesAClosedDodgeReserveFromAThirdParty(t *testing.T) 
 			ReactionKind: string(action.ReactClosedDodge),
 			Payouts: []match.Modifier{{
 				Amount: 4, Applies: match.DimDodge, Source: match.SourceSystem,
-				Against: match.ScopeAllBut(uuid.New()), ExpiresAt: match.LifetimeNextTurn,
+				Against: match.ScopeAllBut(uuid.New()), ExpiresAt: match.LifetimeNextOwnAct,
 				Reason: "closed dodge reserve",
 			}},
 		}},

@@ -573,6 +573,31 @@ func TestRollCalculator_Derive_Modifiers(t *testing.T) {
 		}
 	})
 
+	t.Run("a set of targets containing the read opponent reads the targeted bonus", func(t *testing.T) {
+		out := calc.Derive(rules, attempts([]int{4, 6}, nil), service.RollInput{
+			SkillValue: 10,
+			Ledger:     &ledger,
+			Dimension:  match.DimActionSpeed,
+			AgainstIDs: []uuid.UUID{other, enemy},
+		})
+		if out.Modifier != 3 { // 5 targeted − 2 general
+			t.Errorf("expected modifier 3, got %d", out.Modifier)
+		}
+	})
+
+	t.Run("AgainstIDs wins over AgainstID", func(t *testing.T) {
+		out := calc.Derive(rules, attempts([]int{4, 6}, nil), service.RollInput{
+			SkillValue: 10,
+			Ledger:     &ledger,
+			Dimension:  match.DimActionSpeed,
+			AgainstID:  &enemy,
+			AgainstIDs: []uuid.UUID{other},
+		})
+		if out.Modifier != -2 {
+			t.Errorf("expected only the general penalty, got %d", out.Modifier)
+		}
+	})
+
 	t.Run("nil condition and nil ledger are neutral", func(t *testing.T) {
 		out := calc.Derive(rules, attempts([]int{4, 6}, nil), service.RollInput{SkillValue: 10})
 		if out.Modifier != 0 || out.Bias != 0 || out.Total != 20 {

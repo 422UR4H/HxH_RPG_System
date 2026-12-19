@@ -583,7 +583,7 @@ func TestResolutionUpdatedPayloadCarriesPayouts(t *testing.T) {
 			Ladder:       service.LadderOutcome{Rung: service.RungNearMiss, Difference: 3},
 			Payouts: []match.Modifier{{
 				Amount: -3, Applies: match.DimActionSpeed, Source: match.SourceSystem,
-				Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextTurn,
+				Against: match.ScopeAnyone(), ExpiresAt: match.LifetimeNextOwnAct,
 				Reason: "repel: near miss penalty",
 			}},
 		}},
@@ -595,7 +595,7 @@ func TestResolutionUpdatedPayloadCarriesPayouts(t *testing.T) {
 	}
 	got := p.Targets[0].Payouts[0]
 	if got.Amount != -3 || got.Applies != string(match.DimActionSpeed) ||
-		got.Source != string(match.SourceSystem) || got.ExpiresAt != string(match.LifetimeNextTurn) ||
+		got.Source != string(match.SourceSystem) || got.ExpiresAt != string(match.LifetimeNextOwnAct) ||
 		got.Reason != "repel: near miss penalty" {
 		t.Errorf("payout = %+v, want the near-miss penalty verbatim", got)
 	}
