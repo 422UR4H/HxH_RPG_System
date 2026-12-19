@@ -939,7 +939,7 @@ reação dona do teste. **Editar para intensidade 0** grava um `removed`.
 
 | Origem | Onde |
 |---|---|
-| o golpe | **`turns[].automaticTests`** do turno que fechou: lista (sempre lista, `[]` sem teste), cada item na forma de [`automatic_tests`](match-skill-tests.md#automatic_tests) (`cause: "hit"`), como o leitor o lê; e `stun` no alvo da `resolution` (o mestre com o `outcome`; o jogador que lê o teste — está na lista do Atordoado resultante — com a forma cortada `{ total, finalDamage, failed, points }`; o corte do liquidado — [`match-combat-ws.md`](match-combat-ws.md#mudanças-da-fase-3-pr-2)) |
+| o golpe | **`turns[].automaticTests`** do turno que fechou: lista (sempre lista, `[]` sem teste), cada item na forma de [`automatic_tests`](match-skill-tests.md#automatic_tests) (`cause: "hit"`), como o leitor o lê; e `stun` no alvo da `resolution` (o mestre com o `outcome`; o jogador que lê o teste — a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests): a lista do Atordoado resultante ou, quando passou, quem veria um Atordoado público — com a forma cortada `{ total, finalDamage, failed, points }`; o corte do liquidado — [`match-combat-ws.md`](match-combat-ws.md#mudanças-da-fase-3-pr-2)) |
 | a falha de um teste | **`automaticTests`** do lote (`skillTestBatch.automaticTests` e os itens de `turns[].skillTestBatches`): **sempre lista** (`[]` sem teste); `cause: "skillTest"`. **É o único campo do lote que o `skill_test_batch_updated` ao vivo não tem** (ao vivo, o teste chega em `automatic_tests`) |
 
 O Atordoado que ele põe ou soma entra como evento `statusEffect` (`applied` ou `edited`) com o `actionId` da

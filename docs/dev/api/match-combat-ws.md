@@ -3280,8 +3280,8 @@ Visão do **jogador** (só no liquidado, ver abaixo):
 - **Turno aberto: só o mestre** (como todo o cálculo aberto). Um alvo com `dies: true` ainda mostra o `stun`
   ao mestre, mas, se ele morrer no fechamento, o Atordoado não entra.
 - **Liquidado** (`isSettled: true`): o mestre recebe a forma dele; o jogador recebe a forma cortada **só se
-  lê o teste de atordoamento** (quem está na lista do Atordoado que ele criou ou somou — o dono só se estiver
-  nela; a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests)); os outros recebem o alvo sem
+  lê o teste de atordoamento** (a regra de [`automatic_tests`](match-skill-tests.md#automatic_tests): a lista do Atordoado que ele criou
+  ou somou, o dono só se estiver nela; quando passou, quem veria um Atordoado público); os outros recebem o alvo sem
   `stun`. Ausente no liquidado de um alvo que morreu no golpe. O histórico faz o mesmo corte (o `outcome` só
   ao mestre).
 
