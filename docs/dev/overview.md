@@ -1,5 +1,17 @@
 # Architecture Overview
 
+## PostgreSQL local e CI
+
+O Compose e a integração usam a imagem `postgres:19`. O volume local
+`postgres19` fica em `/var/lib/postgresql`. A versão do cliente instalado no
+sistema pode ser diferente. Confira o servidor com
+`docker compose exec db psql -U postgres -c 'SHOW server_version'`.
+
+**Antes de trocar a versão principal**, interrompa as gravações e faça um backup
+dos bancos que deseja manter. O volume novo começa vazio. Restaure os dados
+antes de rodar as migrações do projeto e mantenha o volume antigo até conferir a
+restauração. Consulte o [guia de atualização do PostgreSQL](https://www.postgresql.org/docs/19/upgrading.html).
+
 ## Layer Diagram
 
 ```
