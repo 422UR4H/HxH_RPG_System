@@ -9,8 +9,13 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // PersistRoundClose writes round ends and the round the session is in now, in one transaction:
@@ -29,7 +34,7 @@ import (
 // predecessors' ends: the scene never holds two open rounds.
 func (r *Repository) PersistRoundClose(
 	ctx context.Context, matchUUID uuid.UUID, ends []appmatch.RoundEnd, sc *sceneentity.Scene, next *roundentity.Round,
-	clk *clock.Snapshot,
+	clk *clock.Snapshot, w appmatch.RoundCloseWrites,
 ) error {
 	if next == nil {
 		return fmt.Errorf("PersistRoundClose: the round being written is required")
@@ -55,6 +60,15 @@ func (r *Repository) PersistRoundClose(
 	}
 	if err := ensureSceneAndRound(ctx, tx, matchUUID, sc, next); err != nil {
 		return fmt.Errorf("PersistRoundClose next round: %w", err)
+	}
+
+	// A cobrança do round disputado que fechou (e o que uma gravação anterior deixou pendente):
+	// as fichas, os efeitos e seus eventos, o livro e os testes automáticos, nesta transação.
+	if err := writeStatusAndBars(ctx, tx, w.StatusEffects, w.StatusBars); err != nil {
+		return fmt.Errorf("PersistRoundClose %w", err)
+	}
+	if err := writeAutomatic(ctx, tx, matchUUID, w.Automatic); err != nil {
+		return fmt.Errorf("PersistRoundClose %w", err)
 	}
 
 	// O round fechado pode ter movido o relógio (+1 s): vai na mesma transação (nil: não grava).
@@ -86,6 +100,34 @@ func writeRoundEnds(ctx context.Context, q execer, matchUUID uuid.UUID, ends []a
 	for i, e := range ends {
 		if err := ensureSceneAndRound(ctx, q, matchUUID, e.Scene, e.Round); err != nil {
 			return fmt.Errorf("round end %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// writeStatusAndBars grava, na transação tx, gravações de efeitos de status (com os eventos) e
+// barras de fichas pelo Write do pgstatuseffect (vira savepoint). Nada a gravar = nada.
+func writeStatusAndBars(ctx context.Context, tx pgx.Tx, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error {
+	if len(ops) == 0 && len(bars) == 0 {
+		return nil
+	}
+	if err := pgstatuseffect.NewRepository(tx).Write(ctx, ops, bars); err != nil {
+		return fmt.Errorf("status effects: %w", err)
+	}
+	return nil
+}
+
+// writeAutomatic grava, na transação tx, as cobranças dos status (o livro) e depois os testes
+// automáticos: o teste de uma cobrança mora na linha dela, que precisa vir antes.
+func writeAutomatic(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.AutomaticWrites) error {
+	if len(w.Charges) > 0 || len(w.Refunded) > 0 {
+		if err := pgstatustick.WriteTx(ctx, tx, w.Charges, w.Refunded, w.RefundedAt); err != nil {
+			return fmt.Errorf("status ticks: %w", err)
+		}
+	}
+	if len(w.Tests) > 0 {
+		if err := pgskilltest.WriteAutomaticTx(ctx, tx, matchUUID, w.Tests); err != nil {
+			return fmt.Errorf("automatic tests: %w", err)
 		}
 	}
 	return nil

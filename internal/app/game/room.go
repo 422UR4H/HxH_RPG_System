@@ -203,6 +203,14 @@ type Room struct {
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
 	// todas na frente das suas. Protegido por mu; só é descartado com persistMu.
 	unwrittenStatusEffects []statuseffect.Write
+	// unwrittenAutomatic são as cobranças dos status (o livro) e os testes automáticos ainda não
+	// gravados: os de uma cobrança à espera da gravação do round (ou do turno) que a causou e os
+	// que uma gravação falha deixou. Vão no próximo PersistRoundClose ou PersistTurnClose, na
+	// frente do que ele traz. Protegido por mu; só é descartado com persistMu (charge.go).
+	unwrittenAutomatic appmatch.AutomaticWrites
+	// hitStunViewers são, do último turno fechado, os leitores do teste do atordoamento de cada
+	// alvo (turno → alvo → jogadores), para o corte do stun na resolução liquidada. Protegido por mu.
+	hitStunViewers map[uuid.UUID]map[uuid.UUID][]uuid.UUID
 	// unwrittenSkillTests são os retratos de lotes de testes ainda não gravados — os de fora de
 	// turno à espera do flushSkillTests e os que uma gravação falha deixou —, por lote, com o de
 	// maior Version (D4). Protegido por mu; só é descartado com persistMu.
@@ -1030,6 +1038,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
+		var charge chargeNews
 		var closedChains, openedChains chainNews
 		if session != nil {
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
@@ -1037,7 +1046,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, result.ClosedRound, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
+				// A cobrança do round que o mesmo comando fechou (I-1), depois do fechamento do turno.
+				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn)
 				// As correntes que aconteceram no fechamento e na abertura, na mesma seção crítica.
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
@@ -1126,6 +1140,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if result.ClosedTurn == nil {
 				r.persistRoundClose(session, result.ClosedRound)
 			}
+			// A cobrança do round (já gravada com ele, ou pendente), antes do round_closed.
+			r.announceCharge(charge)
 			out := NewServerMessage(MsgTypeRoundClosed, RoundClosedPayload{
 				RoundMode: string(result.ClosedRound.GetMode()),
 			})
@@ -1259,7 +1275,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
@@ -1691,7 +1710,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			if err == nil && result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
 				closedChains, _ = r.transitionChainsLocked(result.ClosedTurn, result.ClosedChains, nil, matchsession.ChainHappening{})
 			}
 		}
@@ -2813,6 +2835,11 @@ func (r *Room) persistClosedTurn(
 	// sessão as esquece já (gravadas ou perdidas com o turno: a linha da ação é deste fechamento).
 	chains := r.closedTurnChainsLocked(t)
 	session.ForgetClosedChains(t.GetID())
+	// O livro e os testes automáticos pendentes (a cobrança do round que fechou junto) na frente dos
+	// testes do atordoamento do golpe deste turno.
+	pendingAuto := r.automaticToWriteLocked()
+	automatic := pendingAuto
+	automatic.Tests = append(slices.Clone(pendingAuto.Tests), inTurn.automaticTests...)
 	r.mu.Unlock()
 
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
@@ -2825,6 +2852,7 @@ func (r *Room) persistClosedTurn(
 		SkillTests:       skillTests,
 		Chains:           chains,
 		ActionHiddenFrom: inTurn.actionHiddenFrom, ReactionHiddenFrom: reactionHiddenFrom,
+		Automatic: automatic,
 	})
 	if err != nil {
 		log.Printf("PersistTurnClose FAILED — turn %s of match %s was NOT persisted, nor the %d master action(s) applied and the %d action(s) cancelled inside it, "+
@@ -2875,6 +2903,7 @@ func (r *Room) persistClosedTurn(
 	r.forgetRoundEndsWrittenLocked(roundEnds)
 	r.dropWrittenStatusEffectsLocked(len(pendingStatus))
 	r.forgetSkillTestsWrittenLocked(skillTests)
+	r.forgetAutomaticWrittenLocked(pendingAuto)
 	markRoundPersistedIfActiveLocked(session, written.GetID())
 	r.mu.Unlock()
 }
@@ -3196,6 +3225,9 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 	}
 	r.sentResolutionAge = max(r.sentResolutionAge, age)
 
+	r.mu.RLock()
+	stunReaders := r.hitStunViewers[turnID]
+	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
 		// The landing gate reads the board and the visibility cache, so the payload is built
 		// under the same RLock as the Viewer; it is sent, as always, after the unlock.
@@ -3204,6 +3236,7 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 		p := newResolutionUpdatedPayload(turnID, domainservice.ProjectResolution(res, v))
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
+		gateSettledStun(&p, res, playerID, isMaster, stunReaders)
 		msg := NewServerMessage(MsgTypeResolutionUpdate, p)
 		return &msg
 	})

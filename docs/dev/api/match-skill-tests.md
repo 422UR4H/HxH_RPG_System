@@ -1149,6 +1149,8 @@ dependa do tipo do efeito; uma resposta pelo tipo revelaria um efeito invisível
 | `skill_test_invalid` | `Esse efeito não existe.` | o efeito não está na sessão; ou o jogador que envia **não o vê** agora (lista e visão, como no `status_effects_updated`) — a mesma frase, para não dizer que ele existe |
 | `skill_test_invalid` | `Sair do Preso por personagem chega com o agarrar.` | contra um Preso com `by: "character"` |
 | `skill_test_invalid` | `Esse teste não age sobre esse efeito.` | contra qualquer outro tipo (o Congelando inclusive) |
+| `skill_test_invalid` | `Esse teste não tem CD: ele trata o efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` num teste de **tratar** (contra Sangrando, Queimando, Envenenado): a CD não existe |
+| `skill_test_invalid` | `A CD de sair do Preso vem do efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` ou `displayMode` num teste de **sair** do Preso por coisa: a CD e o modo são os do efeito |
 | `invalid_payload` | a frase do envio de sempre | `against` que não é uuid |
 
 ### O status da falha de um teste soma

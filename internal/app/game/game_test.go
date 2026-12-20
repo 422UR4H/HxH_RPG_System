@@ -96,7 +96,7 @@ func (m *mockRoundRepoGame) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _
 func (m *mockRoundRepoGame) EnsureSceneAndRound(_ context.Context, _ uuid.UUID, _ *scene.Scene, _ *roundentity.Round) error {
 	return nil
 }
-func (m *mockRoundRepoGame) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []appmatch.RoundEnd, _ *scene.Scene, _ *roundentity.Round, _ *clock.Snapshot) error {
+func (m *mockRoundRepoGame) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []appmatch.RoundEnd, _ *scene.Scene, _ *roundentity.Round, _ *clock.Snapshot, _ appmatch.RoundCloseWrites) error {
 	return nil
 }
 func (m *mockRoundRepoGame) FindMatchHistory(_ context.Context, _ uuid.UUID) ([]appmatch.HistoryScene, error) {

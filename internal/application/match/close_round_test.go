@@ -17,7 +17,7 @@ func TestCloseRoundUC(t *testing.T) {
 	t.Run("returns ErrNotMatchMaster for non-master caller", func(t *testing.T) {
 		session := matchsession.NewMatchSession(uuid.New(), nil, nil)
 		uc := match.NewCloseRoundUC()
-		_, err := uc.Execute(context.Background(), session, masterUUID, uuid.New())
+		_, _, err := uc.Execute(context.Background(), session, masterUUID, uuid.New())
 		if !errors.Is(err, match.ErrNotMatchMaster) {
 			t.Errorf("expected ErrNotMatchMaster, got %v", err)
 		}
@@ -33,7 +33,7 @@ func TestCloseRoundUC(t *testing.T) {
 		session.CloseOpenTurn()              //nolint:errcheck
 
 		uc := match.NewCloseRoundUC()
-		closedRound, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
+		closedRound, _, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -55,7 +55,7 @@ func TestCloseRoundUC(t *testing.T) {
 		// turn is still open — no CloseOpenTurn called
 
 		uc := match.NewCloseRoundUC()
-		_, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
+		_, _, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
 		if !errors.Is(err, matchsession.ErrRoundHasOpenTurn) {
 			t.Errorf("expected ErrRoundHasOpenTurn, got %v", err)
 		}

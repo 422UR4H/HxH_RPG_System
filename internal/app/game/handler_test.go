@@ -439,6 +439,7 @@ type roundCloseCall struct {
 	closed *roundentity.Round
 	next   *roundentity.Round
 	clock  *clock.Snapshot
+	writes appmatch.RoundCloseWrites
 }
 
 // setFailRoundClose makes every later PersistRoundClose fail with err (nil restores success).
@@ -623,13 +624,14 @@ func (m *mockRoundRepoHandler) EnsureSceneAndRound(_ context.Context, _ uuid.UUI
 // PersistRoundClose records round ends and the round written after them, written together.
 func (m *mockRoundRepoHandler) PersistRoundClose(
 	_ context.Context, _ uuid.UUID, ends []appmatch.RoundEnd, sc *scene.Scene, next *roundentity.Round, clk *clock.Snapshot,
+	w appmatch.RoundCloseWrites,
 ) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failRoundClose != nil {
 		return m.failRoundClose
 	}
-	call := roundCloseCall{ends: append([]appmatch.RoundEnd(nil), ends...), scene: sc, next: next, clock: clk}
+	call := roundCloseCall{ends: append([]appmatch.RoundEnd(nil), ends...), scene: sc, next: next, clock: clk, writes: w}
 	if len(ends) > 0 {
 		call.closed = ends[len(ends)-1].Round
 	}

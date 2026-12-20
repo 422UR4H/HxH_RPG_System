@@ -5,6 +5,10 @@ import (
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -61,11 +65,19 @@ func TestStatusEffectsUC_EditToZero(t *testing.T) {
 		name    string
 		reserve int
 	}{
-		{name: "reserve 7 reports the last discount", reserve: 7},
-		{name: "reserve 3 reports nothing", reserve: 3},
+		{name: "reserve 7 costs the last discount", reserve: 7},
+		{name: "reserve 3 costs nothing", reserve: 3},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newSESession(t)
+			// Uma ficha de verdade (com a barra de Vida) para pc1: o último desconto a desce.
+			f.s = matchsession.NewMatchSession(uuid.New(), map[uuid.UUID]*csSheet.CharacterSheet{
+				f.pc1: buildPlainSheet(t), f.pc2: {}, f.npc: {},
+			}, []*match.Participant{
+				{Sheet: csEntity.Summary{UUID: f.pc1, PlayerUUID: &f.p1}},
+				{Sheet: csEntity.Summary{UUID: f.pc2, PlayerUUID: &f.p2}},
+				{Sheet: csEntity.Summary{UUID: f.npc, MasterUUID: &f.master}},
+			})
 			mustApply(t, uc, f, f.pc1, statuseffect.Draft{Kind: statuseffect.KindPoisoned}, now)
 			cur := f.s.StatusEffectsOf(f.pc1)
 			cur[0].Params.Reserve = tt.reserve
@@ -87,8 +99,12 @@ func TestStatusEffectsUC_EditToZero(t *testing.T) {
 			if tt.reserve >= 5 {
 				want = 1
 			}
-			if ch.LastDiscount[f.pc1] != want || (want == 0 && ch.LastDiscount != nil) {
-				t.Errorf("LastDiscount = %v, want %d", ch.LastDiscount, want)
+			// O último desconto já desceu a Vida na sessão (E15) e volta em HP.
+			if want == 0 && len(ch.HP) != 0 {
+				t.Errorf("HP = %+v, want nothing", ch.HP)
+			}
+			if want > 0 && (len(ch.HP) != 1 || ch.HP[0].CharacterID != f.pc1 || ch.HP[0].Delta != -want) {
+				t.Errorf("HP = %+v, want -%d on %s", ch.HP, want, f.pc1)
 			}
 		})
 	}

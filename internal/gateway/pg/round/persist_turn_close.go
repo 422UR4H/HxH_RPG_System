@@ -206,6 +206,12 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		}
 	}
 
+	// As cobranças dos status e os testes automáticos do comando (o atordoamento do golpe, a
+	// cobrança do round que fechou junto), depois das actions: o teste do golpe mora na ação.
+	if err := writeAutomatic(ctx, tx, matchUUID, d.Automatic); err != nil {
+		return fmt.Errorf("PersistTurnClose %w", err)
+	}
+
 	// The board the close left — the turn's move, its escapes, the master's changes inside it —
 	// and every player's fog memory, in this same transaction: a turn on disk always has its
 	// board on disk, and a turn that is not written leaves the board as the last close did.

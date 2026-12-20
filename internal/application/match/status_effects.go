@@ -37,13 +37,10 @@ type StatusEffectChange struct {
 	// HiddenChanged: um efeito escondido entrou, saiu ou teve a audiência trocada (quem o vê
 	// mudou, então a peça e as barras precisam ser reavaliadas).
 	HiddenChanged bool
-	// HP são as fichas cujo HP a mudança já moveu na sessão (a remoção do Morto). A sala as
-	// grava com as gravações de status e avisa o mestre e o dono (character_hp_changed).
+	// HP são as fichas cujo HP a mudança já moveu na sessão (a remoção do Morto; o último
+	// desconto da edição para intensidade 0, E15). A sala as grava com as gravações de status e
+	// avisa o mestre e o dono (character_hp_changed).
 	HP []HPChange
-	// LastDiscount é a Vida do último desconto por ficha: a edição para intensidade 0 de um
-	// Sangrando, Queimando ou Envenenado tira o efeito e ainda tira essa Vida (reserva 5–9 → 1).
-	// O caso de uso só a informa; a sala a aplica depois (tarefa seguinte do PR 2). nil = nada.
-	LastDiscount map[uuid.UUID]int
 }
 
 // HPChange é o HP que uma mudança de status deixou numa ficha. Delta é a variação
@@ -260,9 +257,14 @@ func (uc *StatusEffectsUC) Edit(
 			Characters: []uuid.UUID{cur.CharacterID},
 			Writes:     []statuseffect.Write{{Delete: true, Effect: edited, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}}},
 		}
-		if lastDiscount > 0 {
-			// A sala aplica esta Vida depois (tarefa seguinte do PR 2); aqui só se informa.
-			change.LastDiscount = map[uuid.UUID]int{cur.CharacterID: lastDiscount}
+		// O último desconto (reserva 5–9 → −1 de Vida) pelo caminho do dano; passou do mínimo, o
+		// Morto entra na hora (D8), depois da remoção. A fila do morto sai pela sala, como em toda
+		// mudança de status (o personagem já está em Characters).
+		if dc, death := s.LoseHPBySystem(cur.CharacterID, lastDiscount, now); dc != nil {
+			change.HP = []HPChange{{CharacterID: dc.CharacterID, Sheet: dc.Sheet, NewHP: dc.NewHP, Delta: dc.Delta}}
+			if death != nil {
+				change.Writes = append(change.Writes, *death)
+			}
 		}
 		return change, nil
 	}

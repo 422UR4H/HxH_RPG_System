@@ -93,14 +93,14 @@ type spyCloseRound struct {
 
 func (s *spyCloseRound) Execute(
 	ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID,
-) (*round.Round, error) {
+) (*round.Round, *matchsession.ChargeResult, error) {
 	s.calls++
 	if s.err != nil {
-		return nil, s.err
+		return nil, nil, s.err
 	}
-	r, err := session.CloseRound()
+	r, charge, err := session.CloseRoundWithCharge()
 	s.closed = r
-	return r, err
+	return r, charge, err
 }
 
 // racingSessionWithOneAction builds a Race-mode session — one participant, a factory-built

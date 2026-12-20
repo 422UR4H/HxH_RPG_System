@@ -182,6 +182,9 @@ const (
 	// Servidor → cliente, projetado por destinatário: o lote como ele o vê (o mestre, inteiro; o
 	// jogador, só os testes de que é leitor, cortados pelo modo de mostrar).
 	MsgTypeSkillTestBatchUpdated MessageType = "skill_test_batch_updated"
+	// MsgTypeAutomaticTests: os testes automáticos de uma leva (cobrança, fechamento de turno,
+	// falha de teste), por leitor, na pista direta (charge.go).
+	MsgTypeAutomaticTests MessageType = "automatic_tests"
 	// Servidor → cliente, projetado por destinatário: a corrente de testes de uma ação ou reação
 	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
 	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
@@ -975,6 +978,37 @@ type CharacterResultPayload struct {
 	// follows the rest of the resolution: master-only while the turn is open, projected to
 	// everyone once it is settled (the numbers are public then).
 	Escape *EscapeResultPayload `json:"escape,omitempty"`
+	// Stun é o teste de Tenacidade contra o dano final (E10): ausente sem dano final. Turno
+	// aberto, só o mestre; liquidado, o mestre com o outcome e o jogador que lê o teste com a
+	// forma cortada (total no lugar do outcome); ausente no liquidado de um alvo que morreu.
+	Stun *StunPayload `json:"stun,omitempty"`
+}
+
+// StunPayload é service.StunOutcome no fio: Outcome só ao mestre, Total só ao jogador.
+type StunPayload struct {
+	Outcome     *skilltestwire.Outcome `json:"outcome,omitempty"`
+	Total       *int                   `json:"total,omitempty"`
+	FinalDamage int                    `json:"finalDamage"`
+	Failed      bool                   `json:"failed"`
+	Points      int                    `json:"points,omitempty"`
+}
+
+// stunPayloadOf é a forma do mestre (nil sem teste).
+func stunPayloadOf(st *service.StunOutcome) *StunPayload {
+	if st == nil {
+		return nil
+	}
+	roll := st.Roll
+	return &StunPayload{Outcome: skilltestwire.OutcomeOf(&roll), FinalDamage: st.FinalDamage, Failed: st.Failed, Points: st.Points}
+}
+
+// playerStunPayloadOf é a forma cortada do jogador: o total, sem o resto da rolagem.
+func playerStunPayloadOf(st *service.StunOutcome) *StunPayload {
+	if st == nil {
+		return nil
+	}
+	total := st.Roll.Total
+	return &StunPayload{Total: &total, FinalDamage: st.FinalDamage, Failed: st.Failed, Points: st.Points}
 }
 
 // EscapeResultPayload is service.EscapeResult on the wire. An escape clears its test only if
@@ -1050,6 +1084,7 @@ func newResolutionUpdatedPayload(turnID uuid.UUID, res *service.TurnResolution) 
 			Reaction:        reactionResultPayloadOf(cr),
 			Payouts:         payoutPayloadsOf(cr.Payouts),
 			Escape:          escapeResultPayloadOf(cr.Escape),
+			Stun:            stunPayloadOf(cr.Stun),
 		})
 	}
 	for _, pr := range res.PendingReactions {
@@ -1963,3 +1998,9 @@ type (
 	// MasterSkillTestPayload é um teste inteiro, como o mestre o vê.
 	MasterSkillTestPayload = skilltestwire.MasterTest
 )
+
+// AutomaticTestsPayload é o automatic_tests: cada item é o teste como o leitor o lê
+// (skilltestwire.AutomaticMasterTest para o mestre, AutomaticPlayerTest para o jogador).
+type AutomaticTestsPayload struct {
+	Tests []any `json:"tests"`
+}

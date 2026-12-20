@@ -24,6 +24,10 @@ import (
 // instant — and only its WRITE waits. persistClosedTurn drains it (takeTurnWritesLocked) into
 // TurnCloseData; a new kind of in-turn data adds a field here and its drain there.
 type turnWrites struct {
+	// automaticTests são os testes do atordoamento do golpe (cause hit) que o fechamento deste
+	// turno rolou, já com os leitores: gravados na transação dele, depois da linha da ação (o
+	// contêiner). Perdidos com o turno se o fechamento falha (a ação não vira linha).
+	automaticTests []skilltest.Check
 	// masterActions are the turn's master actions, in the order they were applied.
 	masterActions []masteraction.Record
 	// cancelledActions are the actions cancelled while the turn was open, in the order they were

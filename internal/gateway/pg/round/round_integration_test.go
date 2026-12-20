@@ -28,12 +28,14 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/actioncodec"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -2060,7 +2062,7 @@ func TestFindMatchHistoryKeepsWhatIsNotATurn(t *testing.T) {
 	// B1 ends with no turn: its end and B2's birth go together.
 	roundB1.Close(at(11))
 	roundB2 := roundentity.ReconstructRound(uuid.New(), enum.Race, at(12), false, false)
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sceneB, Round: roundB1}}, sceneB, roundB2, nil); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sceneB, Round: roundB1}}, sceneB, roundB2, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose B1 -> B2: %v", err)
 	}
 	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
@@ -2379,7 +2381,7 @@ func TestPersistRoundClose(t *testing.T) {
 		rd.Close(at(3))
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, _ := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f == nil || !f.Equal(at(3)) {
@@ -2402,7 +2404,7 @@ func TestPersistRoundClose(t *testing.T) {
 		rd.Close(at(3))
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f == nil || open != 1 {
@@ -2422,7 +2424,7 @@ func TestPersistRoundClose(t *testing.T) {
 		// rounds.mode is VARCHAR(16): a longer regime is refused by the database.
 		next := roundentity.ReconstructRound(uuid.New(), enum.RoundMode("a-regime-too-long-for-the-column"), at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose succeeded with a successor the database refuses")
 		}
 		if f, ok, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f != nil || open != 1 {
@@ -2436,7 +2438,7 @@ func TestPersistRoundClose(t *testing.T) {
 		sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at(0))
 		rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at(0), false, false)
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose accepted a round with no finished_at")
 		}
 	})
@@ -2515,7 +2517,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 
 	t.Run("an ensure of the successor goes through PersistRoundClose with the earlier end", func(t *testing.T) {
 		fx, sc, r1, r2 := setup(t)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r1}}, sc, r2, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r1}}, sc, r2, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, r2.GetID(), sc.GetID()); !ok || f != nil || open != 1 {
@@ -2529,7 +2531,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 		sc2 := sceneentity.ReconstructScene(uuid.New(), enum.Roleplay, "Taverna", at(7))
 		r3 := roundentity.ReconstructRound(uuid.New(), enum.Free, at(7), false, false)
 		if err := repo.PersistRoundClose(ctx, fx.matchUUID,
-			[]appmatch.RoundEnd{{Scene: sc, Round: r1}, {Scene: sc, Round: r2}}, sc2, r3, nil); err != nil {
+			[]appmatch.RoundEnd{{Scene: sc, Round: r1}, {Scene: sc, Round: r2}}, sc2, r3, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, r2.GetID(), sc.GetID()); !ok || f == nil || open != 0 {
@@ -2543,7 +2545,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 	t.Run("an end that did not end is refused", func(t *testing.T) {
 		fx, sc, _, r2 := setup(t)
 		open := roundentity.ReconstructRound(uuid.New(), enum.Race, at(1), false, false)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: open}}, sc, r2, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: open}}, sc, r2, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose accepted an end with no finished_at")
 		}
 		act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
@@ -3169,7 +3171,7 @@ func TestPersistRoundCloseWritesCountedDrained(t *testing.T) {
 	next := roundentity.ReconstructRound(uuid.New(), enum.Race, base.Add(time.Minute), false, false)
 	at := time.Date(2000, 1, 1, 0, 0, 1, 0, time.UTC)
 
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, clockSnap(at, at)); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, clockSnap(at, at), appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose: %v", err)
 	}
 	var counted, drained bool
@@ -3224,7 +3226,7 @@ func TestListSceneRoundsForSummary(t *testing.T) {
 	// R2: Free, fechado sem turno. R3: aberto (o ativo) — fora.
 	r2.Close(at(4))
 	r3 := roundentity.ReconstructRound(uuid.New(), enum.Race, at(4), false, false)
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r2}}, sc, r3, nil); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r2}}, sc, r3, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose: %v", err)
 	}
 	// Outra cena, com um round fechado: fora.
@@ -3646,4 +3648,67 @@ func TestPersistTurnCloseWritesTheSkillTestsWithTheTurn(t *testing.T) {
 			t.Fatalf("batch rows = %d, want 0", n)
 		}
 	})
+}
+
+// TestPersistRoundCloseCarriesTheCharge: a cobrança do round disputado (E5) vai na transação do
+// fim do round — o efeito e o evento (com tick_uuid), a linha do livro e o teste automático que
+// mora nela.
+func TestPersistRoundCloseCarriesTheCharge(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at, true, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	rd.Close(at.Add(time.Second))
+	next := roundentity.ReconstructRound(uuid.New(), enum.Race, at.Add(time.Second), true, false)
+
+	e := statuseffect.Effect{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindProne, AppliedAt: at, UpdatedAt: at,
+	}
+	tick := uuid.New()
+	ev := &statuseffect.Event{
+		ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.matchUUID,
+		SceneID: sc.GetID(), RoundID: rd.GetID(), TickID: &tick,
+		Listing: statuseffect.Audience{Everyone: true}, Views: map[uuid.UUID]masteraction.View{},
+		HappenedAt: e.AppliedAt,
+	}
+	ch := statustick.Charge{
+		ID: tick, MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: statustick.CauseRound,
+		From: at, To: at.Add(time.Second), CreatedAt: at,
+		Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: at.Add(time.Second), HP: 1}}}},
+	}
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: tick},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseRound, ResolvedAt: &at,
+	}
+	err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil,
+		appmatch.RoundCloseWrites{
+			StatusEffects: []statuseffect.Write{{Effect: e, Event: ev}},
+			Automatic:     appmatch.AutomaticWrites{Charges: []statustick.Charge{ch}, Tests: []skilltest.Check{ck}},
+		})
+	if err != nil {
+		t.Fatalf("PersistRoundClose: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_ticks WHERE uuid = $1`, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status_ticks rows = %d (%v), want 1", n, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM skill_tests WHERE uuid = $1 AND tick_uuid = $2`, ck.ID, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("automatic skill test rows = %d (%v), want 1 in the tick", n, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_effect_events WHERE uuid = $1 AND tick_uuid = $2`, ev.ID, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status event rows with tick = %d (%v), want 1", n, err)
+	}
+	evs, err := pgstatuseffect.NewRepository(pool).ListEventsByMatch(ctx, fx.matchUUID)
+	if err != nil || len(evs) != 1 || evs[0].Event.TickID == nil || *evs[0].Event.TickID != tick {
+		t.Fatalf("ListEventsByMatch = %+v (%v), want the event with its tick", evs, err)
+	}
 }

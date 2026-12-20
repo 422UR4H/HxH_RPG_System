@@ -82,6 +82,14 @@ func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error
 		ControllerID: p.ControllerID, RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(p.DifficultyDisplayMode),
 	}
+	// A saída do sentido e do Debilitado passa crua (o domínio confere); a reserva é só saída.
+	in.Exit = statuseffect.Exit(p.Exit)
+	in.RecoveryTest = statuswire.RecoveryTestIn(p.RecoveryTest)
+	levels, ok := statuswire.InjuryLevelsIn(p.InjuryLevels)
+	if !ok {
+		return in, errtext.Wrap(statuseffect.ErrInvalidParams, "Só as partes marcadas têm níveis.")
+	}
+	in.InjuryLevels = levels
 	// A CD chega como o mestre a mandou; quem rola é a sessão (rolled na entrada é ignorado).
 	if dc := p.Difficulty; dc != nil {
 		in.Difficulty = &statuseffect.DifficultyInput{Value: dc.Value, Dice: append([]int(nil), dc.Dice...)}
@@ -251,7 +259,7 @@ func (r *Room) handleApplyStatusEffect(client *Client, raw json.RawMessage) {
 		return
 	}
 	in := appmatch.ApplyStatusEffectInput{CharacterIDs: p.CharacterIDs, Draft: draft}
-	r.runStatusEffectChange(client, p.ActionID, false, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Apply(s, r.masterUUID, client.userUUID, in, now)
 	})
 }
@@ -271,7 +279,9 @@ func (r *Room) handleEditStatusEffect(client *Client, raw json.RawMessage) {
 		r.refuseStatusEffect(client, err)
 		return
 	}
-	r.runStatusEffectChange(client, p.ActionID, false, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
+	// aplicação do mesmo turno: o mestre editou, não tirou.
+	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Edit(s, r.masterUUID, client.userUUID, p.StatusEffectID, patch, now)
 	})
 }
@@ -301,7 +311,7 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para remover o efeito."))
 		return
 	}
-	r.runStatusEffectChange(client, p.ActionID, p.RestoreCancelledActions, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
+	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true, restore: p.RestoreCancelledActions}, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Remove(s, r.masterUUID, client.userUUID, p.StatusEffectID, p.HP)
 	})
 }
@@ -315,7 +325,7 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 // O que vem depois do caso de uso (settleStatusChangeLocked + announceStatusChange) é o mesmo
 // de uma mudança do sistema sem cliente (o fim da batalha, endBattleStatusEffectsLocked).
 func (r *Room) runStatusEffectChange(
-	client *Client, actionID *uuid.UUID, restore bool,
+	client *Client, actionID *uuid.UUID, undo statusUndo,
 	op func(*matchsession.MatchSession, time.Time) (appmatch.StatusEffectChange, error),
 ) {
 	if r.deps.StatusEffectsUC == nil {
@@ -344,7 +354,14 @@ func (r *Room) runStatusEffectChange(
 		r.announceChainNews(chains)
 		return
 	}
-	settled := r.settleStatusChangeLocked(session, before, change, statusUndo{allowed: true, restore: restore})
+	if len(change.Writes) == 0 && len(change.HP) == 0 && !change.HiddenChanged {
+		// Nada mudou (um lote de aplicar em que todo efeito já existia): a sala fica calada.
+		chains := r.drainChainHappeningLocked()
+		r.mu.Unlock()
+		r.announceChainNews(chains)
+		return
+	}
+	settled := r.settleStatusChangeLocked(session, before, change, undo)
 	// O status relê as correntes do personagem (rederiveForStatus): a Guarda aberta que uma
 	// corrente acontecida põe ou tira, os leitores e o action_chain_updated, na mesma seção
 	// crítica, anunciados depois da própria mudança.
@@ -571,6 +588,9 @@ type statusInstant struct {
 	// ter dado lugar ao sucessor no mesmo comando.
 	turnID *uuid.UUID
 	round  *roundentity.Round
+	// keepActionID: a âncora de cada evento é a que ele já traz (o teste da corrente contra um
+	// status, E12: a ação ou reação dona do teste), não actionID.
+	keepActionID bool
 }
 
 // stampStatusEventsLocked completa o evento que o caso de uso pôs em cada gravação (só a
@@ -610,7 +630,9 @@ func (r *Room) stampStatusEventsLocked(writes []statuseffect.Write, in statusIns
 		ev.ID = uuid.New()
 		ev.MatchID, ev.SceneID, ev.RoundID = r.session.GetMatchUUID(), sc.GetID(), rd.GetID()
 		ev.TurnID = cloneUUIDPtr(turnID)
-		ev.ActionID = cloneUUIDPtr(in.actionID)
+		if !in.keepActionID {
+			ev.ActionID = cloneUUIDPtr(in.actionID)
+		}
 		ev.Listing = statuseffect.ResolveListing(e, subject, pcPublic)
 		ev.Views = r.sessionPlayerViewsLocked(owner, func(pid uuid.UUID) (masteraction.View, bool) {
 			return masteraction.ViewFull, in.sight[charID][pid] || r.seesCharacterLocked(pid, charID)
@@ -1238,6 +1260,33 @@ func (r *Room) announceRestored(back givenBack) {
 type closedDeaths struct {
 	chars     []uuid.UUID
 	cancelled []cancelledNotice
+	// tests são os testes do atordoamento do golpe (cause hit) do turno turnID, anunciados
+	// depois da lista nova de status (recordTurnCloseLocked).
+	tests  []*skilltest.Check
+	turnID uuid.UUID
+}
+
+// turnCloseStatus é o que um fechamento de turno aplicou de status: o Morto e o Atordoado pelo
+// dano (E10), com as ações da fila que cada um tirou, e os testes do atordoamento.
+type turnCloseStatus struct {
+	deaths, stuns         []statuseffect.Write
+	deathDrops, stunDrops []matchsession.StatusDrop
+	stunTests             []*skilltest.Check
+}
+
+// recordTurnCloseLocked registra o que o fechamento de closed aplicou: o Morto e o Atordoado
+// pelo mesmo caminho (recordDeathsLocked: carimbados no turno que fechou, gravados na transação
+// dele, a fila do personagem registrada como cancelada) e os testes do atordoamento, com os
+// leitores fixados pelo Atordoado resultante (recordHitTestsLocked). O chamador segura r.mu
+// (escrita) e r.session não é nil.
+func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
+	out := r.recordDeathsLocked(closed, closedIn,
+		append(slices.Clone(st.deaths), st.stuns...), append(slices.Clone(st.deathDrops), st.stunDrops...))
+	if closed != nil && len(st.stunTests) > 0 {
+		r.recordHitTestsLocked(closed, st.stunTests, st.stuns)
+		out.tests, out.turnID = st.stunTests, closed.GetID()
+	}
+	return out
 }
 
 // recordDeathsLocked registra os Mortos que o fechamento de closed aplicou (TurnTransition.
@@ -1304,6 +1353,8 @@ func (r *Room) announceDeaths(d closedDeaths) {
 	if len(d.chars) > 0 {
 		r.syncStatusViews(d.chars)
 	}
+	// Os testes do atordoamento do golpe, depois da lista nova de status e antes do turn_closed.
+	r.sendAutomaticTests(d.tests, d.turnID)
 }
 
 // hpChangesOf traduz o HP que uma mudança de status moveu para o formato do dano do fechamento:

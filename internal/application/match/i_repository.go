@@ -120,6 +120,38 @@ type TurnCloseData struct {
 	// before anything here can give birth to the round the session is in now: written alone, that
 	// round would be a second open round next to a stale one. Empty in the normal case.
 	UnwrittenRoundEnds []RoundEnd
+	// Automatic são as cobranças dos status e os testes automáticos que este comando causou (o
+	// atordoamento do golpe, a cobrança do round disputado que o mesmo comando fechou), mais os de
+	// uma gravação anterior que falhou: nesta transação, depois das linhas de actions (o teste do
+	// golpe referencia a ação) e com o livro antes dos testes que moram nele.
+	Automatic AutomaticWrites
+}
+
+// AutomaticWrites é o que as cobranças dos status (E5) e os testes automáticos (E9) gravam, na
+// transação do comando que os causou (um comando do mestre, uma transação). Charges são as linhas
+// novas do livro (pgstatustick.WriteTx; idempotente), Refunded as devolvidas em RefundedAt, Tests
+// os testes automáticos já com os leitores (pgskilltest.WriteAutomaticTx; o contêiner — a linha do
+// livro, a ação do golpe ou o lote — precisa estar gravado antes, na mesma transação). Os testes
+// do atordoamento da falha de um teste não passam por aqui: vão com o lote (Consequence.Stun).
+type AutomaticWrites struct {
+	Charges    []statustick.Charge
+	Refunded   []uuid.UUID
+	RefundedAt time.Time
+	Tests      []skilltest.Check
+}
+
+// Empty diz se não há nada a gravar.
+func (w AutomaticWrites) Empty() bool {
+	return len(w.Charges) == 0 && len(w.Refunded) == 0 && len(w.Tests) == 0
+}
+
+// RoundCloseWrites é o que o PersistRoundClose grava além dos rounds: a cobrança do round disputado
+// que fechou sem turno no mesmo comando (as fichas, os efeitos e seus eventos, o livro e os
+// testes), mais o que uma gravação anterior deixou pendente. Zero = só os rounds e o relógio.
+type RoundCloseWrites struct {
+	StatusEffects []statuseffect.Write
+	StatusBars    []SheetStatusBars
+	Automatic     AutomaticWrites
 }
 
 // RoundEnd is a round that ended, with the scene it ended in — both snapshots, the round carrying
@@ -171,7 +203,8 @@ type IRoundRepository interface {
 	// to a predecessor still open on disk. All rows go through the same idempotent upsert as
 	// EnsureSceneAndRound. When a turn closes in the same command, PersistTurnClose writes them
 	// instead (TurnCloseData.NextRound, UnwrittenRoundEnds).
-	PersistRoundClose(ctx context.Context, matchUUID uuid.UUID, ends []RoundEnd, sc *sceneentity.Scene, next *roundentity.Round, clk *clock.Snapshot) error
+	// w é a cobrança do round disputado que fechou (RoundCloseWrites), na mesma transação.
+	PersistRoundClose(ctx context.Context, matchUUID uuid.UUID, ends []RoundEnd, sc *sceneentity.Scene, next *roundentity.Round, clk *clock.Snapshot, w RoundCloseWrites) error
 	// FindMatchHistory returns the match's scenes, rounds and closed turns as the TREE the
 	// domain already is — Scene -> Round -> Turn -> Action — not a flat list. See
 	// HistoryScene's own doc for why flattening here would be the wrong call. A scene or round

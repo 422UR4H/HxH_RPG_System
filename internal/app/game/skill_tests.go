@@ -386,6 +386,9 @@ func (r *Room) runSkillTestChange(
 		return false
 	}
 	settled := r.settleStatusChangeLocked(session, before, change.Status, statusUndo{allowed: false})
+	// O atordoamento da falha (E10): leitores fixados agora, no teste vivo e no retrato, antes de
+	// o retrato ir para a gravação (o teste mora no lote, Consequence.Stun).
+	stunTests := r.fixSkillTestStunViewersLocked(session, &change.Batch, change.Status.Writes)
 	// A gravação de fora de turno é uma só (flushSkillTests): lote, status e barras.
 	flush := settled.flushNow
 	settled.flushNow = false
@@ -405,7 +408,49 @@ func (r *Room) runSkillTestChange(
 		d.client.SendMessage(d.msg)
 	}
 	r.announceStatusChange(settled)
+	// Depois do skill_test_batch_updated e da lista nova de status: o teste do atordoamento.
+	r.sendAutomaticTests(stunTests, uuid.Nil)
 	return true
+}
+
+// fixSkillTestStunViewersLocked fixa os leitores dos testes do atordoamento (Consequence.Stun) que
+// o comando acabou de rolar — pelo Atordoado resultante, achado nas gravações da mudança — no
+// teste vivo da sessão e copia para o retrato do lote. Devolve os testes do retrato, para o
+// automatic_tests. O chamador segura r.mu (escrita).
+func (r *Room) fixSkillTestStunViewersLocked(
+	session *matchsession.MatchSession, snap *skilltest.Batch, writes []statuseffect.Write,
+) []*skilltest.Check {
+	var live *skilltest.Batch
+	for _, b := range session.SkillTestBatches() {
+		if b.ID == snap.ID {
+			live = b
+			break
+		}
+	}
+	effects := make(map[uuid.UUID]statuseffect.Effect, len(writes))
+	for _, w := range writes {
+		effects[w.Effect.ID] = w.Effect
+	}
+	now := r.now().Truncate(time.Microsecond)
+	var out []*skilltest.Check
+	for i, c := range snap.Checks {
+		if c.Consequence == nil || c.Consequence.Stun == nil || c.Consequence.Stun.ViewersFixed {
+			continue
+		}
+		var src *skilltest.Check
+		if live != nil && i < len(live.Checks) && live.Checks[i].ID == c.ID &&
+			live.Checks[i].Consequence != nil && live.Checks[i].Consequence.Stun != nil {
+			src = live.Checks[i].Consequence.Stun
+		}
+		if src == nil {
+			src = c.Consequence.Stun
+		}
+		r.fixAutomaticViewersLocked(src, effects, now)
+		c.Consequence.Stun.Viewers = slices.Clone(src.Viewers)
+		c.Consequence.Stun.ViewersFixed = true
+		out = append(out, c.Consequence.Stun)
+	}
+	return out
 }
 
 // skillTestRun ajusta o runSkillTestChange de um comando.
