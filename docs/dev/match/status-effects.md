@@ -1,4 +1,4 @@
-# Efeitos de status — desenho (fases 1 e 2)
+# Efeitos de status — desenho
 
 Contrato do fio: [`../api/match-status-effects.md`](../api/match-status-effects.md). Spec:
 `docs/superpowers/specs/2026-11-15-status-effects-design.md` (e `.pt-br.md`). Plano:
@@ -22,6 +22,13 @@ efeitos **pesarem nas rolagens** (vantagem/desvantagem, penalidade, falha autom�
 | Sala: comandos, projeção por destinatário, gravação | `internal/app/game/status_effects.go`, `sight.go`, `room.go`, `master_board.go` |
 | Fio | `internal/app/game/message.go`; forma compartilhada sala + histórico REST em `internal/app/wire/statuswire/` |
 | Histórico: eventos, revelações, âncoras | `domain/statuseffect/event.go`; `gateway/pg/statuseffect/{events,reveals}.go`; `application/match/{get_match_history,reveal_status_effect}.go`; sala: `internal/app/game/status_anchor.go` |
+| Contas puras da cobrança (barra, reserva, desconto, recuperação) | `internal/domain/statuseffect/charge.go` |
+| Livro de cobranças | domínio `internal/domain/statustick/`; gateway `internal/gateway/pg/statustick/` (`WriteTx`, `ListAfter`, `ListForMatch`); migrations `20261219000000_status_ticks.sql`, `20261220000000_status_event_tick.sql` |
+| Motor de cobrança, devolução, sobra | `internal/domain/match/matchsession/charge.go` (+ `CloseRoundWithCharge`/`SimulateSceneChange`/`ChangeSceneWithCharge` em `match_session.go`) |
+| Atordoamento depois do dano | `internal/domain/match/matchsession/stun.go`; resolvedor `service/turn_resolver.go` (`StunOutcome`) |
+| Corrente contra um status | `internal/domain/match/matchsession/chain_against.go`; sala `internal/app/game/chain.go` (`applyAgainstLocked`) |
+| Sala: cobrança, leitores dos automáticos, anúncio | `internal/app/game/charge.go`; pelo relógio, `internal/app/game/clock_charge.go` ([`clock.md`](clock.md#a-cobrança-dos-status-fase-3-dos-testes-pr-2)) |
+| Histórico da cobrança e dos automáticos | `internal/application/match/get_match_history_automatic.go` |
 
 O domínio `statuseffect` não importa nada de fora de `domain/entity`, exceto `domain/masteraction` (o `View` das `views` de um evento de histórico, `event.go`).
 
@@ -41,8 +48,10 @@ não como acaba.
 `ForbiddenReactions` e as `Notes` (aviso de domínio e conduta), cada um com a lista de **quem
 causa** (`...By`, usada na mensagem de `blocked_by_status`). A sessão chama `StatusRefusal`
 em `EnqueueAction` e `AttachReactionWithCancels`, depois de toda validação existente e antes de rolar
-dado, consumir ou cobrar. `losesHp`, `recovery`, `triggeredTest` e `control` são **declaradas e
-testadas, e ainda não lidas** pelo motor. `testPenalty`, `autoFail` e as `reactionRestricted` de
+dado, consumir ou cobrar. `losesHp` e `recovery` são lidas, desde a fase 3 dos testes (PR 2), pelo
+motor de cobrança (`statuseffect.LosesHP`, `RecoveryOf`; ver
+[Fase 3 dos testes, PR 2](#fase-3-dos-testes-pr-2-o-que-roda-sozinho)); `triggeredTest` e `control` são
+**declaradas e testadas, e ainda não lidas** pelo motor. `testPenalty`, `autoFail` e as `reactionRestricted` de
 **desvantagem** e **só rolada** são lidas, desde a fase 2, por `RollEffectOf` ([Rolagens](#rolagens-fase-2)).
 
 Mapa reação ↔ peça (decisão 9 do plano): `default` = esquiva por reflexo + defesa padrão;
@@ -172,14 +181,14 @@ Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); cont
 [`../api/match-status-effects.md`](../api/match-status-effects.md#mudanças-da-fase-3-pr-1).
 
 - **Níveis.** `Params.Disadvantage` é `int` (0–10; o Lento 1–10): `penaltyPiece` põe esse número
-  como `Piece.Disadvantage`, e `RollEffectOf` o soma ao viés como antes. Visão anulada, Tato anulado
-  e o Lesionado continuam com 1 nível fixo (o Lesionado espera a lacuna L8).
+  como `Piece.Disadvantage`, e `RollEffectOf` o soma ao viés como antes. Visão anulada e Tato anulado
+  continuam com 1 nível fixo; o Lesionado ganhou níveis por parte no PR 2 (`InjuryLevels`).
 - **Lento.** Uma peça `testPenalty` de escopo `Attributes: {Agility, Celerity}`. Alcança a velocidade
   de ação (Legerity), a de movimento (Accelerate/Brake, inclusive a das fugas), o repelir, a finta e
   os testes de atributo desses dois. O `Scope.MoveSpeed` e o `Test.MoveSpeed` saíram (só o Lento os
   lia).
 - **Intensidade.** `Params.Intensity` substitui o `HPPerRound` nos quatro da família da Vida (padrão
-  10, ≥ 1). A peça `losesHp` a carrega; **nada a lê ainda** (o PR 2 traz a barra e a reserva).
+  10, ≥ 1). A peça `losesHp` a carrega; o PR 2 a cobra (barra e reserva, abaixo), menos no Congelando.
 - **Preso.** `RestrainedBy` (`character`/`thing`, padrão `thing`), `HolderID` (por personagem; não o
   próprio preso), `Difficulty` (`Value`, `Dice`, `Rolled`) e `DisplayMode` (por coisa). O domínio
   **não rola**: `Normalize` recebe `ParamsInput.RolledDifficulty`, preenchido pela sessão
@@ -195,6 +204,172 @@ Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); cont
   falha em `skill_tests.body`): `hpPerRound n` → `intensity n×10`, `disadvantage true` → `1`, Lento →
   `{"disadvantage": 1}`. O Down faz o inverso (o Lento volta com `penalty: 1`). O teste
   (`TestStatusParamsMigration`) desce o banco de teste com `pgtest.MigrateTo`.
+
+## Fase 3 dos testes, PR 2: o que roda sozinho
+
+Plano `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (E1–E15; respostas do PO L1–L11);
+regras na página viva [`../../game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md#o-tempo-dos-status);
+contrato em [`../api/match-status-effects.md`](../api/match-status-effects.md#mudanças-da-fase-3-pr-2).
+O relógio (prévia, recuo, tempo real) está em [`clock.md`](clock.md#a-cobrança-dos-status-fase-3-dos-testes-pr-2);
+os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status).
+
+### Domínio dos status
+
+- **Contas puras** (`charge.go`): `LosesHP(k)` (Sangrando, Queimando, Envenenado; o Congelando fica de
+  fora, `TODO(Congelando)` em `piece.go`); `ChargeHP(e)` (barra = `Reserve` + `Intensity`, ÷10, o resto
+  é a reserva nova); `LastDiscount(reserve)` (5–9 → 1); `Discount(e, total)` (tratar/Cura: ≤ 0 → sai, com
+  o último desconto); `Recover(e, total)` (≤ 0 → sai, `leftover` = o que passou); `RecoveryOf(e)` lê a
+  peça `PieceRecovery` (fonte única) e só roda com pontos > 0.
+- **Reaplicar soma** (`set.go`, `Apply`): Sangrando, Queimando, Envenenado (intensidade) e Atordoado
+  (pontos) devolvem `merged` = o existente com a soma (`UpdatedAt = now`; id, apelido, audiência e reserva
+  do existente). A soma que não muda nada (Atordoado com pontos + rascunho sem pontos) devolve
+  `merged == nil`, `added` vazio, sem erro: quem chama trata como "nada mudou" (o caso de uso fica calado;
+  o `consequenceOf` da falha põe em `Skipped`). O caso de uso grava `merged` como `edited`.
+- **Editar para 0** (`NormalizeEdit`, separado do `Normalize` da criação): intensidade ≥ 0 no Sangrando,
+  Queimando e Envenenado. `Edit` devolve `removed = true` e `lastDiscount`; o caso de uso tira a Vida por
+  `LoseHPBySystem` (a morte pelo caminho de sempre) e a sala chama `runStatusEffectChange` com
+  `statusUndo{allowed: false}`: uma edição para 0 de um efeito aplicado no mesmo turno **não** é desfazer
+  (grava o `removed` e dá o desconto).
+- **Saída do sentido e do Debilitado:** `Params.Exit` (`cause`/`recovery`/`treatment`; `""` gravado antes
+  lê como `cause` por `EffectiveExit`, sem migração), `Points` e `RecoveryTest` (`TestRef`, que ganhou
+  `Face` para o Tato) só no `recovery`. Com `recovery`, as peças ganham uma `PieceRecovery` no fim.
+- **Lesionado:** `InjuryLevels` (parte → 1–10); `Normalize` o devolve sempre com todas as partes
+  marcadas (padrão 1). Os parâmetros novos vão no `paramsRow` do gateway e no snapshot dos eventos
+  (`omitempty`; ausente lê como antes).
+
+### O motor de cobrança (`matchsession/charge.go`)
+
+- `SimulateCharge(to, cause, stopBeforeDeath) *ChargePlan` simula em **cópias** (efeitos e Vida),
+  segundo a segundo, com dados de verdade (`rollSource`); `ApplyCharge(plan, now)` escreve o estado final
+  **da própria simulação**: os mesmos testes (mesmos ponteiros), nada re-rola. nil = sem relógio ou
+  `to <= marca` (nunca cobra duas vezes); sem ninguém a cobrar, um plano **vazio**, que só anda a marca.
+- **Por segundo** (L4): (a) a perda de **todos** (morte abaixo do mínimo, na hora, sem rolar); depois
+  (b) a Cura do Inconsciente que sangra (`enum.Heal`, `Discount`; o último desconto pode matar: checado de
+  novo, e aí (c) não roda); (c) cada `RecoveryOf` com pontos (`Recover`). A fase (a) de todos vem antes de
+  qualquer dado: o retrato do `stopBeforeDeath` é tirado antes dela, e nenhum dado é descartado. Total
+  negativo conta como 0. O teste lê os status **da simulação** (`deriveSkillTestReading`).
+- **Curto-circuito:** quando ninguém vivo rola nada, o resto é conta (perda acumulada ⌊(r + k·i)/10⌋,
+  morte por busca binária, os segundos de cada ponto perdido): um salto de 48 h custa um laço por ponto de
+  Vida, não por segundo.
+- **Falha automática trava o teste (aceito).** Uma Cura ou recuperação cujo resultado é
+  `Outcome.AutoFailed` (um sentido anulado, por exemplo) rola **uma vez por cobrança** e é pulada no resto
+  dela (`simChar.stalled`); o curto-circuito volta a valer. Um total ≤ 0 por falha crítica ou penalidade
+  **não** trava: rola de novo no segundo seguinte.
+- **Stale:** `ErrChargePlanStale` quando `statusVersion` mudou (sobe em `ReplaceStatusEffects`,
+  `SetStatusEffects`, `applyDamage`, `ApplyCharge`, `Refund`) ou a marca não é mais o `From` do plano.
+- **Ordem do `ApplyCharge`:** marca → efeitos → Vida (`applyDamage`, uma linha por personagem com o total)
+  → sobra (só `round`) → `applyDeaths` (Morto + fila) → `rederiveForStatus` → linha no livro →
+  `ResolvedAt = now` nos testes. O resultado (`ChargeResult`) leva `Writes`, `Damaged`, `Deaths`,
+  `DeathDrops`, `Tests` (sem leitores: a sala os fixa) e `StoppedBeforeDeath`.
+- **Round disputado:** `CloseRoundWithCharge` cobra depois do `AddRoundSecond` e **antes** de fechar o
+  round (a linha leva o id dele; a fila do morto sai antes do próximo round). Um efeito aplicado no meio
+  do round só entra no próximo segundo (a marca já está no segundo de agora).
+- **Troca de cena:** **uma** cobrança `clock` do trecho todo (o segundo do round + o salto até
+  `storyAt`), `SimulateSceneChange` sem mutar e `ChangeSceneWithCharge` conferindo o plano (versão,
+  marca, destino, tipo; nil quando era devido = stale). `drained` é lido **antes** da cobrança.
+
+### O livro de cobranças (`statustick`, `status_ticks`)
+
+Uma linha por cobrança (`Charge`: `Cause` round/clock/realTime, `From`/`To` ingênuos, por personagem as
+perdas segundo a segundo — só os segundos com perda —, `Died`, `DiedAt`, `DeathEffectID`, `RefundedAt`,
+`CreatedAt`; cena e round `NOT NULL`, sem FK: a sessão sempre tem um par ativo quando cobra). A linha é
+**imutável** salvo `refunded_at` (`INSERT … ON CONFLICT DO NOTHING`; devolver só marca o que não foi
+devolvido). A sessão guarda em memória as linhas depois do limite do relógio (antes dele o relógio não
+volta); a poda é preguiçosa (`ApplyCharge`/`RefundPreview`/`Refund`/`LoadCharges`). Na carga,
+`ListAfter(limite)`. O histórico lê `ListForMatch` (devolvidas inclusive). O evento de status de uma
+cobrança leva `status_effect_events.tick_uuid` (migration `20261220000000`), sem `action_uuid`; só a
+reserva mudando não grava evento.
+
+### A devolução
+
+`RefundPreview(to)`/`Refund(to, now)`: soma de volta a Vida das cobranças não devolvidas em (`to`, marca],
+tira o Morto que uma delas pôs (`DeathEffectID` ainda presente e `DiedAt > to`), recua a marca para `to`.
+Intensidade, pontos, efeitos que saíram e testes ficam. Sem nada a devolver = no-op (marca e versão
+intocadas); tudo calculado antes de mutar. **Cobrança que atravessa o `to`:** é devolvida **inteira**
+(`Refunded`) e a parte até `to` vira uma **linha nova** (id novo, mesma causa/cena/round, `CreatedAt` da
+original, só as perdas ≤ `to`, a morte só se `DiedAt ≤ to`); uma parte que não cobrou ninguém não vira
+linha. Os testes da original continuam ligados a ela. Por quê: o livro é imutável, então dividir é
+devolver e gravar o que fica.
+
+### A sobra (`recoveryBonus`)
+
+O `leftover` do teste que zerou os pontos, só na causa `round` (L10), soma em `MatchSession.recoveryBonus`
+(com `TODO(#128)`: juntar ao `LifetimeNextOwnAct` do `ModifierLedger` depois do merge do #128). Consumido
+em `EnqueueActionWithChain` (`TakeRecoveryBonus` → `Action.SplitSpeedBonus`, metade em cada barra →
+`Action.RecoveryBonus`), lido pelo `deriveSpeeds` como `RollInput.Bonus` a cada re-derivação. Perdido em
+`SetRoundMode` Race→Free, `ChangeScene` e `EndMatchAt`. **Perdido num reinício (aceito):** a sobra e o
+`RecoveryBonus` da ação vivem em memória, como a fila.
+
+### Atordoamento depois do dano (`stun.go`)
+
+O resolvedor, com `EffectiveDamage > 0`, deriva Tenacidade do alvo contra o dano final (`StunOutcome`;
+`Failed` = `AutoFailed` ou total < dano; empate passa; `Points` = dano − total, mín. 1) a partir de
+`Turn.StunAttempts(alvo)` (em memória, não gravados) e pede os dados que faltam em `DiceShort`
+(`DiceRef.StunTarget`): rolado uma vez, relido contra o dano final de cada resolução. No fechamento,
+`applyResolution` → `applyDeaths` → `applyStuns` (mesmo `now`): cada alvo vivo que falhou ganha (ou soma
+no) Atordoado (`TurnTransition.Stuns`), a fila que ele recusa sai (`StunDrops`) e um teste automático por
+alvo com dano final > 0 (`StunTests`, contêiner = a ação do turno, `Cause "hit"`). Morto no golpe (ou
+antes): nem Atordoado nem teste; o `Stun` fica na resolução do mestre. Na falha de um teste,
+`StunFromSkillTest` depois do `DamageFromSkillTest` + `DeathBySystem` (contêiner = o lote,
+`Cause "skillTest"`), **também** com a metade do dano de quem passou (`HalfOnSuccess`): a regra é sobre o
+dano tomado. `Consequence.Stun` não vai no corpo do lote: é gravado como automático à parte.
+
+### A corrente contra um status (`chain_against.go`)
+
+`ChainSpec.Against` (paralelo a `Tests`) e `CanSee` (o corte da sala: lista + visão; nil = o mestre);
+`ChainTestEdit.Against` só no `AddChainTest`. O tratar é `NoDifficulty` (o `Walk` já zera a margem e
+ignora "derruba"). A CD de sair do Preso por coisa é **relida quando a corrente acontece**
+(`syncEscapeDifficulties`), com o modo do efeito. Todo teste `against` de uma corrente que aconteceu é
+marcado `AgainstSettled` (em memória) na hora, pesando ou não: mudar a corrente depois nunca o faz pesar
+nem desfaz. Um teste acrescentado pelo mestre a uma corrente que já aconteceu pesa na hora, uma vez. O
+efeito pode ser de qualquer personagem, então as gravações vão em `ChainHappening.AgainstWrites` (com
+`Change` e `ActionID`), a Vida do último desconto em `AgainstHP`, e a morte por ele tira a fila do morto
+(`DeathDrops`, `DeathSwaps`). Efeito que já saiu, ou Preso trocado para "por personagem": pulado em
+silêncio. A sala (`applyAgainstLocked`) carimba e grava pela regra da casa (fora de turno na hora; no
+fechamento, com o turno que fechou).
+
+### Sala: anúncio e gravação
+
+- **Anúncio** (`charge.go`, `recordChargeLocked`/`announceCharge`): `character_hp_changed` →
+  `action_cancelled` → `status_effects_updated` → `automatic_tests`, depois da gravação. Os eventos
+  levam `TickID` = a linha do livro, sem `ActionID`, no round da cobrança. No tempo real, um efeito cuja
+  reserva muda manda `status_effects_updated` (e grava) a cada segundo: é o contrato.
+- **Uma cobrança, uma unidade (ruling).** Escritas, eventos, fichas, linha do livro, testes automáticos e
+  as ações que ela cancelou viajam juntos e nunca meio gravados. Sem turno, vão para
+  `unwrittenStatusEffects` + `unwrittenSheets` + `unwrittenAutomatic` (`AutomaticWrites`: `MatchID`,
+  livro, `Refunded`/`RefundedAt`, testes, `CancelledActions`), e **todo gravador** leva a unidade inteira
+  na sua transação: `PersistRoundClose`, `PersistTurnClose`, `flushSkillTests` (`SkillTestRepo.Write(...,
+  auto)`, com `chargeRoundRowsReady` antes: garante as linhas do round, porque as canceladas apontam para
+  ele), `end_match` (`MatchEndData.Automatic`), `persistClock` e `CloseSceneAndRound`. O gateway é um só,
+  `pgclock.WriteChargeTx` (efeitos e barras, depois livro, testes, canceladas). O `flushStatusEffects`
+  **nunca grava** com uma cobrança pendente: delega ao `flushSkillTests` ou deixa para o próximo gravador.
+- **Com o fechamento do turno no mesmo comando**, a cobrança do round vai no `turnWrites` do turno que
+  fechou (`chargeStatus`, `chargeDamaged`, `chargeAuto`), depois das escritas do turno e dos
+  `automaticTests` dele, na transação do turno; uma falha devolve tudo, inteiro, ao pendente
+  (`keepAutomaticUnwrittenLocked`). As canceladas da cobrança **nunca** apontam para um turno
+  (`turn_uuid` NULL): a cobrança é do round.
+- **Idempotência da cura:** `status_ticks` `ON CONFLICT DO NOTHING`; testes automáticos, upsert;
+  `cancelled_actions` `ON CONFLICT (uuid) DO NOTHING`.
+- **Pelo relógio:** a exceção do turno aberto, a cadência do tempo real e "a marca nunca à frente do
+  livro" estão em [`clock.md`](clock.md#gravação).
+
+### Resíduos aceitos e decisões deliberadas
+
+- **A sobra se perde num reinício** (como a fila).
+- **Um teste que falha sozinho trava** pelo resto da cobrança (acima).
+- **A prévia fica velha** quando o tempo real anda entre ela e a confirmação; o mestre pede de novo
+  ([`clock.md`](clock.md#a-prévia-do-salto)).
+- **A morte imprevisível** pelo último desconto depois da Cura entra na hora, mesmo no tempo real
+  ([`clock.md`](clock.md#tempo-real-e-a-pausa-antes-da-morte)).
+- **Comando de relógio com turno aberto grava a cobrança na hora**, sem `TurnID` nos eventos; **a mesma
+  ficha** com cobrança do relógio e Vida do turno grava a barra atual; **o evento de relógio se perde**
+  quando uma cobrança pendente não pode ser gravada ([`clock.md`](clock.md#gravação)).
+- **Um fechamento de turno que falha perde o teste do atordoamento do golpe** (M-6): a linha da ação não
+  existe. O Atordoado em si não se perde (volta ao pendente pelo caminho do Morto), nem a cobrança do round
+  fechado no mesmo comando.
+- **Os testes do golpe somem do histórico do jogador** junto do turno de um ator Escondido para ele, até
+  o mestre revelar ([`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status)).
+- **O Congelando não cobra nada** (PR 3).
 
 ## Morte (fase 2)
 
@@ -339,11 +514,14 @@ comando dividem a bomba de leitura).
 ### Cadeia de trava
 
 `persistMu` → `r.mu` é o aninhamento permitido de tudo que grava (tabuleiro, fechamento de
-turno, efeitos de status). **Só o `end_match`** segura a cadeia maior: `clockPersistMu` →
-`persistMu` → `r.mu` (precisa de `persistMu` para a cópia e o descarte do prefixo de status não
-correrem contra um `flushStatusEffects`). Não há deadlock porque nada que segura `persistMu`
-toma `clockPersistMu` (`persistClosedTurn`, `flushStatusEffects`, `savePersistedBoard` e o
-recarregar+salvar do `StartMatch` não chamam `persistClock` nem o checkpoint). Nunca se segura
+turno, efeitos de status). A cadeia maior, `clockPersistMu` → `persistMu` → `r.mu`, é segurada pelo
+`end_match` e, desde a fase 3 dos testes (PR 2), pelo **`persistClock`** (que leva a cobrança dos status
+junto do relógio; ver [`clock.md`](clock.md#cadeia-de-trava-e-latência)): os dois precisam de
+`persistMu` para a cópia e o descarte do prefixo de status não correrem contra um
+`flushStatusEffects`. Não há deadlock porque nada que segura `persistMu` toma `clockPersistMu`
+(`persistClosedTurn`, `flushStatusEffects`, `flushSkillTests`, `closeSceneWithCharge`,
+`savePersistedBoard` e o recarregar+salvar do `StartMatch` não chamam `persistClock` nem o
+checkpoint). Nunca se segura
 `r.mu` durante I/O nem ao chamar `dispatchPerPlayer` (que toma `r.mu`).
 
 ## Modo dono, pontos não definidos, `blockedBy` e cards de NPC
@@ -521,9 +699,11 @@ merge. Não é tratado nesta fase.
 
 ## O que não está aqui
 
-Testes automáticos (resistência ao entrar, equilíbrio do Tato, Recuperação, Inconsciente
-automático), dano e recuperação por round, um comando de **editar o HP** do mestre, asfixia e
-Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do
-movimento), revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e
-desfazer depois do fechamento do turno. O sistema não tira efeito nenhum sozinho, exceto a Guarda
-aberta no fim da batalha (acima). Lista no contrato, §10.
+Testes automáticos de resistência ao entrar e de equilíbrio do Tato, o Inconsciente automático
+(Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), sair do Preso por
+personagem (o agarrar, fase 4), um comando de **editar o HP** do mestre, asfixia e Fadiga, "não usa
+habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
+revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e desfazer depois do
+fechamento do turno. O sistema tira um efeito sozinho em três casos: a Guarda aberta no fim da batalha
+(acima), o efeito que zera numa cobrança ou num tratamento, e o Preso por coisa vencido pelo teste da
+corrente (PR 2, acima). Lista no contrato, §10.

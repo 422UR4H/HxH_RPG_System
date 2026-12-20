@@ -102,7 +102,8 @@ status faz está em [Efeitos de Status](efeitos-de-status.md); aqui está só co
 - **Vários personagens de uma vez:** o mesmo status pode ir para vários personagens num só gesto.
   É tudo ou nada: se um deles não puder receber, nenhum recebe.
 - **Quem já tem o status:** aplicar de novo um status que o personagem já tem é recusado. O mestre
-  edita o que já está lá.
+  edita o que já está lá. A exceção são o Sangrando, o Queimando, o Envenenado e o Atordoado: neles,
+  aplicar de novo **soma** a intensidade (ou os pontos) no que já existe.
 - **Morto não se aplica na mão.** Ele entra só pela regra, quando a vida cai abaixo do limite.
 
 ### Editar e tirar

@@ -15,13 +15,17 @@ Três palavras parecidas, três coisas diferentes:
 - **Barras de status** são a Vida, a Stamina e a Aura. Nada a ver com esta página.
 - **Condição** é o ajuste que o mestre faz numa rolagem (um viés ou um número somado). Também é outra coisa.
 
-Mais quatro regras:
+Mais cinco regras:
 
 - **Apelido é texto, não é um status novo.** O mestre pode dar um nome de cena a um status
   ("Enjoado", "Braço quebrado"). A mesa o vê junto do status, mas o sistema não o interpreta: quem
   trava ou pesa é o status, não o apelido. Algumas sugestões estão em [Apelidos](#apelidos).
 - **Existe um Sangrando, nunca dois.** Se duas fontes fazem o mesmo personagem sangrar, elas somam
   no número do Sangrando. Status diferentes convivem.
+- **Aplicar de novo soma** no Sangrando, Queimando, Envenenado (a intensidade) e Atordoado (os
+  pontos), venha do mestre, da falha de um teste ou do atordoamento depois do dano. O status que já
+  estava fica com o apelido e com quem o vê; só o número cresce. Nos outros status, aplicar de novo
+  é recusado: o mestre edita o que já está lá.
 - **Um status dura até sair.** Ele continua valendo fora da batalha e entre uma sessão e outra. Mudar
   de cena não tira nenhum. A única exceção é a Guarda aberta, que sai quando a batalha acaba.
 - **Quem aplica:** hoje, **o mestre**. Ele escolhe o personagem, o status, preenche o que aquele
@@ -60,9 +64,16 @@ o sistema. O que ainda está em conversa fica no fim, em [Em construção](#em-c
 Alguns status têm um número. Ele não se comporta igual em todos, e o tipo dele diz como muda:
 
 - **Pontos para sair** (Atordoado, Paralisado, Atônito; sentido e Debilitado que saem quando o
-  corpo se recupera): ⏳ **descem** a cada teste de recuperação. Zerou, o status sai.
+  corpo se recupera): **descem** a cada teste de recuperação, que o sistema rola a cada round (ver
+  [O tempo dos status](#o-tempo-dos-status)). Zerou, o status sai. Sem pontos definidos, o status não
+  se recupera sozinho: fica até o mestre definir os pontos ou tirá-lo.
 - **Intensidade** (Sangrando, Queimando, Envenenado): a cada round entra numa barra, e cada 10 na
-  barra tira 1 de Vida. **Desce** quando alguém trata.
+  barra tira 1 de Vida. O que sobra na barra (de 0 a 9) é a **reserva**, que fica para o round
+  seguinte. **Desce** quando alguém trata. Exemplo, intensidade 14: no 1º round a barra tem 14, tira
+  1 de Vida e guarda 4; no 2º, 18, tira 1 e guarda 8; no 3º, 22, tira 2 e guarda 2.
+  - **Zerou, sai**, com um **último desconto**: se a reserva estava entre 5 e 9, tira mais 1 de Vida
+    (entre 0 e 4, nada). Vale para o tratamento e para o mestre que edita a intensidade para 0.
+    **Tirar** o status não dá esse desconto.
 - **Dificuldade fixa (CD)** (Preso por algo): **não desce** com as tentativas. Quem tenta sair
   precisa vencê-la num teste só. O que a muda é o mundo: alguém cortando a corda aos poucos, alguém
   somando força. Por enquanto, **só o mestre a muda**, editando o status. O mestre a digita ou a
@@ -71,12 +82,12 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
 - **Penalidade** (sentido prejudicado, Debilitado): um número tirado do resultado do teste. **Fica
   igual** até o mestre mudar.
-- **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lento; ⏳ Lesionado machucado): o
+- **Níveis de desvantagem** (Debilitado, sentido prejudicado, Lento, Lesionado): o
   mestre escolhe **quantos níveis** de desvantagem o status dá, de 1 até 10 (o limite de um teste).
   O padrão é 1. Cada nível é um dado a mais (ver
   [Vantagem e desvantagem](../dados.md#vantagem-e-desvantagem)). No Debilitado e no sentido
-  prejudicado, o mestre pode deixar zero níveis e usar só a penalidade. O Lesionado ainda dá um
-  nível só.
+  prejudicado, o mestre pode deixar zero níveis e usar só a penalidade. No Lesionado, os níveis são
+  **um por parte marcada** [dono, 2026-12-19]: por exemplo, movimento 3 e ataque 1.
 
 ## Como os status se ligam
 
@@ -115,12 +126,96 @@ Preso por alguém, e quem segura fica Atordoado, cai, morre ou se afasta ──�
 ```
 
 ⏳ Quase nenhuma dessas setas é automática hoje: o mestre aplica. As exceções são a morte pela
-Vida, a Guarda aberta da corrente e o aviso do Preso.
+Vida, a perda de Vida do Sangrando, do Queimando e do Envenenado, a Guarda aberta da corrente e o
+aviso do Preso.
 
 **Fontes que não são status.** Elas põem status, mas não aparecem na lista:
 - **Veneno** pode pôr Envenenado, Paralisado, Debilitado, Visão anulada ou Inconsciente, conforme
   a história.
-- **Dano recebido** pode pôr o Atordoado. ⏳ Tenacidade contra o dano final.
+- **Dano recebido** põe o Atordoado: ver [Atordoado depois do dano](#atordoado-depois-do-dano).
+
+## O tempo dos status
+
+**Um round de status é um segundo da história.** É a mesma conta do
+[relógio da história](../tempo.md): cada rodada disputada vale 1 segundo. A cada round de status, o
+sistema cobra os status de cada personagem: a Vida que eles tiram e os testes para sair deles. O
+**mesmo tempo nunca é cobrado duas vezes**.
+
+O tempo dos status passa de três jeitos:
+
+- **Na batalha:** cada rodada disputada que conta (em que alguma ação foi aberta) cobra 1 round
+  quando termina. A morte entra direto, sem aviso.
+- **Quando o mestre avança o relógio** (um salto de tempo, ou a troca de cena): cobra todos os
+  segundos do salto de uma vez. Se alguém perderia Vida, o mestre vê antes quanto cada um perde e
+  confirma. Ver [Avançar e recuar o relógio](../tempo.md#os-status-e-o-relógio).
+- **Com o tempo real ligado:** cobra segundo a segundo. O relógio **para 1 segundo antes** da perda
+  que mataria alguém [dono, 2026-12-19], e o mestre decide o que fazer.
+
+**Quem é cobrado:** quem tem algum status que cobra e **não está Morto**. Encerrar a partida não
+cobra o tempo até o horário final.
+
+**A ordem, a cada round, para cada personagem** [dono, 2026-12-19]:
+
+1. **A perda de Vida** do Sangrando, do Queimando e do Envenenado, pela intensidade (ver
+   [Os números de um status](#os-números-de-um-status)). Se a Vida passa do limite, o personagem
+   **morre ali** e não rola mais nada.
+2. **A Cura de quem sangra desacordado:** o Inconsciente que está Sangrando rola **Cura**, e o
+   resultado sai da intensidade do Sangrando.
+3. **As recuperações:** quem tem pontos para sair rola o teste de recuperação do status, e o
+   resultado sai dos pontos. Atordoado e Paralisado rolam **Tenacidade**; o Atônito, **Resiliência**;
+   o sentido e o Debilitado que saem quando o corpo se recupera, o teste que o mestre escolheu ao
+   aplicar (o padrão é Tenacidade).
+
+Esses testes o **sistema rola sozinho**, na hora, uma vez: ninguém aperta nada, e o mestre não os
+edita. Eles não passam nem falham: o resultado só desconta. Quem vê o status vê o teste dele (o
+dono também, se ele vê o status).
+
+**Um status aplicado no meio do round conta a partir do round seguinte** [dono, 2026-12-19]: um
+Sangrando posto durante uma rodada disputada não tira Vida no fim do turno, só no fim da rodada.
+
+**A sobra da recuperação.** Quando o teste zera os pontos, o que passou deles vira **bônus na
+velocidade da próxima ação** do personagem (numa ação combinada, metade em cada barra, arredondando
+para baixo). Exemplo: Atordoado com 5 pontos; no round seguinte tira 18, sai e ganha +13. A sobra
+**só vale na rodada disputada** [dono, 2026-12-19]: no turno livre e no salto do relógio ela se
+perde. Ela também se perde quando a batalha para (a mesa volta ao turno livre, a cena troca, a
+partida termina).
+
+**Vida abaixo de 0 pela perda de cada round** não pede o teste de Vitalidade nem o de Cura de quem
+cai abaixo de 0 [dono, 2026-12-19]: o personagem só perde Vida, até morrer ou até alguém tratar.
+
+## Atordoado depois do dano
+
+Quando um dano chega à Vida, o alvo rola **Tenacidade** contra o **dano final** (o que de fato saiu da
+Vida). Tirou menos, fica **Atordoado** com pontos iguais à diferença; se já estava Atordoado, os
+pontos somam. Empate passa. O sistema rola sozinho [dono, 2026-12-19].
+
+- **Vale para o golpe** e para o **dano de um teste pedido pelo mestre** (inclusive a metade do dano
+  que quem passou leva). **Não vale** para a perda de Vida de cada round.
+- **No golpe:** o teste é rolado uma vez, quando o mestre vê o cálculo do turno, e o mestre o vê
+  ali. Se ele muda o golpe antes de fechar, o mesmo resultado é comparado com o dano novo: os dados
+  não caem de novo. O Atordoado entra quando o turno fecha, depois do dano. Quem morreu com o golpe
+  não fica Atordoado.
+- **No teste pedido:** logo depois do dano da falha.
+- Exemplo: dano final 20, Tenacidade 12: Atordoado com 8 pontos.
+
+## Tratar e sair: um teste contra o status
+
+Para tratar um status ou sair do Preso, o jogador monta uma ação (ou uma reação) com um teste de
+perícia **contra aquele status** [dono, 2026-12-19]. A perícia é livre: o mestre lê se ela combina com
+a narração (primeiros socorros com Ligeireza, Precisão ou Forçar; rolar no chão com Acrobacia). O
+status pode ser de **outro personagem**: um aliado trata o outro. Só dá para escolher um status que o
+jogador vê.
+
+- **Tratar** o Sangrando, o Queimando ou o Envenenado: o resultado **sai da intensidade**. O teste não
+  tem CD: não passa nem falha, e não derruba o resto da ação. Zerou, o status sai, com o último
+  desconto.
+- **Sair do Preso por algo:** o teste é contra a CD do Preso **no instante em que a ação acontece**,
+  e quem vê a CD é quem vê a do status. Passou, o Preso sai. Se a CD ainda não foi definida, o teste
+  fica sem CD e o Preso fica.
+- **Sair do Preso por alguém** ainda é com o mestre (vem com o agarrar).
+- O teste pesa **uma vez**, quando a ação acontece. Mudar a ação depois não desfaz: o mestre edita o
+  status.
+- **Rolar no chão** contra o Queimando não põe o Caído sozinho: o mestre põe, se quiser.
 
 ## Os status, um a um
 
@@ -136,7 +231,8 @@ inteira.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Entra:** choque, veneno, o gelo de uma habilidade, ou o mestre. Por padrão, marca as quatro
   partes.
-- **Sai:** ⏳ teste de Tenacidade no começo de cada round, que desconta dos pontos.
+- **Sai:** teste de Tenacidade a cada round, que desconta dos pontos (ver
+  [O tempo dos status](#o-tempo-dos-status)).
 - **Na mesa:** com o movimento marcado, não se desloca. O jogador ainda monta a ação, porque a mente
   funciona; só não envia o que usa uma parte travada. Só o Atordoado, o Atônito, o Inconsciente e o Morto travam o
   painel de vez.
@@ -145,15 +241,16 @@ inteira.
 - **Número:** os pontos para sair.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Entra:** pavor, a insanidade de alguém (o Kastro diante do Hisoka).
-- **Sai:** ⏳ teste de Resiliência no começo de cada round.
+- **Sai:** teste de Resiliência a cada round, que desconta dos pontos.
 
 **Atordoado** — fora de ação: não age, não reage e não usa os sentidos (todo teste de sentido falha
 sozinho).
 - **Número:** os pontos para sair. Um atordoamento novo soma nos pontos.
 - **Quem vê:** todos.
-- **Entra:** ⏳ dano recebido: Tenacidade contra o dano final; falhou, entra com a diferença.
-- **Sai:** ⏳ teste de Tenacidade no começo de cada round. Zerou, sai e já age naquele round. A sobra
-  do teste que zerou vira bônus na ação seguinte.
+- **Entra:** dano recebido: Tenacidade contra o dano final; falhou, entra com a diferença (ver
+  [Atordoado depois do dano](#atordoado-depois-do-dano)). Também o mestre.
+- **Sai:** teste de Tenacidade a cada round. Zerou, sai e já age naquele round. Na rodada disputada,
+  a sobra do teste que zerou vira bônus na ação seguinte.
 - **Contém:** o Paralisado (o corpo todo), o Atônito e todos os sentidos anulados.
 
 **Inconsciente** — além de estar Atordoado, está sem consciência.
@@ -173,10 +270,12 @@ fios, escombros, gelo.
   (ver [Os números de um status](#os-números-de-um-status)). Exemplo: o Uvogin nas correntes do
   Kurapika. Ele tenta e não quebra, e as correntes não vão cedendo aos poucos. Mas, se alguém
   somasse o próprio Nen à força dele, o teste poderia passar. O mestre pode deixar a dificuldade
-  em branco e dá-la depois. ⏳ A tentativa de sair ainda é lida pelo mestre: ele confere o teste
-  contra a dificuldade e tira o Preso.
+  em branco e dá-la depois. A tentativa de sair é um teste da ação **contra o Preso**: o sistema o
+  compara com a dificuldade e, se passou, tira o Preso (ver
+  [Tratar e sair](#tratar-e-sair-um-teste-contra-o-status)).
 - **Sai:** por uma ação que o jogador declara (Forçar, Deslizar, ou outra que ele montar). A
-  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar.
+  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar. ⏳ Do Preso por
+  alguém, a tentativa ainda é lida pelo mestre.
 
 ### Parte do corpo
 
@@ -185,6 +284,8 @@ fios, escombros, gelo.
 ele decide).
 - **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e
   defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão.
+- **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). Vale para a
+  parte machucada e para a inutilizada.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** só com cura (habilidade, item, cura depois da partida). Socorro na hora não devolve o uso.
   Até haver cura, o mestre decide quando sai.
@@ -221,9 +322,11 @@ desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do 
   - Os outros sentidos não têm faces.
 - **Três saídas:**
   1. **Enquanto a causa durar** (escuridão, fumaça, venda): sem teste.
-  2. **Até o corpo se recuperar** (clarão, estouro, areia): ⏳ teste a cada round com a perícia da
-     origem, descontando dos pontos para sair. O clarão sai vencendo a Tenacidade.
-  3. **Até ser tratado** (olho perfurado): é ferimento.
+  2. **Até o corpo se recuperar** (clarão, estouro, areia): teste a cada round, descontando dos
+     pontos para sair. O mestre escolhe o teste ao aplicar, pela origem [dono, 2026-12-19]; o padrão
+     é Tenacidade (o clarão sai vencendo a Tenacidade). Sem pontos definidos, não se recupera sozinho.
+  3. **Até ser tratado** (olho perfurado): é ferimento. Sai quando o mestre o tira.
+  - Sem escolha do mestre, vale a primeira: enquanto a causa durar.
 
 ### Testes
 
@@ -240,24 +343,28 @@ desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do 
 
 Os desta família têm uma **intensidade** (ver [Os números de um status](#os-números-de-um-status)).
 A intensidade soma quando o status é aplicado de novo. Ao aplicar, o padrão é **10**, ou seja, 1 de
-Vida por round. ⏳ A perda por round e por tempo da história ainda não é calculada.
+Vida por round. A perda é cobrada a cada round de status, na batalha e fora dela (ver
+[O tempo dos status](#o-tempo-dos-status)). Ela vale para o Sangrando, o Queimando e o Envenenado.
 
 **Sangrando** — perde Vida a cada round, pela intensidade, até ser socorrido.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Entra:** ⏳ Vida abaixo de 0 (a Cura falhou: intensidade 10; quem já sangrava soma 10); dano ou
   habilidade que corta. Fontes diferentes somam.
-- **Sai:** ⏳ primeiros socorros (Ligeireza, Precisão ou Forçar; kit médico dá bônus) ou a Cura do
-  próprio inconsciente a cada round. O resultado do teste sai da intensidade.
+- **Sai:** primeiros socorros, um teste contra o Sangrando (Ligeireza, Precisão ou Forçar; o kit
+  médico é um bônus que o mestre dá), ou a Cura do próprio inconsciente a cada round, que o sistema
+  rola. O resultado do teste sai da intensidade.
 
 **Queimando** — perde Vida a cada round, pela intensidade, até apagar.
 - **Quem vê:** todos.
 - **Entra:** ⏳ Tenacidade contra a fonte, uma vez só.
-- **Sai:** alguém apaga (rolar no chão, água, abafar).
+- **Sai:** alguém apaga (rolar no chão, água, abafar): um teste contra o Queimando, cujo resultado
+  sai da intensidade.
 
 **Envenenado** — perde Vida a cada round, pela intensidade.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Entra:** ⏳ Tenacidade contra o veneno, uma vez só.
-- **Sai:** antídoto, tratamento ou o tempo do veneno.
+- **Sai:** antídoto, tratamento (um teste contra o Envenenado, cujo resultado sai da intensidade)
+  ou o tempo do veneno.
 - **Veneno é fonte, não status:** o mesmo veneno pode pôr outros status.
 
 **Congelando** — hoje: perde Vida a cada round, pela intensidade, enquanto está no frio.
@@ -483,7 +590,8 @@ A regra completa está em [Dados](../dados.md#crítico-e-erro-crítico). O que i
 A Vida não para em zero: ela desce até um limite abaixo de zero, próprio de cada personagem. A
 fórmula está em [Status (Barras de Status)](../ficha-de-personagem/status.md).
 
-- **Passou 1 além do limite, morre.** A morte vale no **fim do turno**.
+- **Passou 1 além do limite, morre.** A morte pelo golpe vale no **fim do turno**; pela perda de
+  cada round, no round de status em que a Vida passou do limite.
 - **A Vida fica onde o golpe a deixou.** Vida 10, limite −16, golpe de 50: o personagem morre com a Vida em −40.
 - **Morto** contém o Inconsciente, mas não traz o Caído, e **não pode ser aplicado à mão**: só entra pela regra.
 - **O mestre vê antes da mesa.** Durante o turno, o cálculo dele avisa "morre". Se ele mudar o golpe antes de fechar o turno, o personagem não morre.
@@ -575,35 +683,27 @@ Falta conversar, nesta ordem:
 
 > **🔧 Para Desenvolvedores**
 >
-> Implementação: [`docs/dev/match/status-effects.md`](../../dev/match/status-effects.md). Contrato: [`docs/dev/api/match-status-effects.md`](../../dev/api/match-status-effects.md).
->
-> - TODO (entrada por Tenacidade): fora do texto do jogador até haver teste de resistência do sistema. Ao levar dano, Tenacidade contra o dano final; falhou, Atordoado com a diferença (spec §6.2). Hoje só o mestre aplica, e digita o número.
->
-> - TODO (Recuperação): fora do texto do jogador até haver teste a cada round. Atordoado, Paralisado e Atônito rolam Tenacidade (o Atônito, Resiliência) no começo de cada round e descontam do número; zerou, sai e age naquele round. A sobra do teste que zerou entra como bônus na primeira ação seguinte (em ação combinada, metade para cada, arredondada para baixo). Ex.: levou 20 de dano tirando 15, ficou com 5; no round seguinte tira 18, sai com +13. Novo atordoamento soma no número (spec §5.3). Idem para o sentido que se recupera, com as três saídas (spec §5.3).
+> Implementação: [`docs/dev/match/status-effects.md`](../../dev/match/status-effects.md) (a cobrança por round: "Fase 3 dos testes, PR 2"; o relógio: [`docs/dev/match/clock.md`](../../dev/match/clock.md)). Contrato: [`docs/dev/api/match-status-effects.md`](../../dev/api/match-status-effects.md).
 >
 > - TODO (habilidades de Nen): "não usa habilidades" no Atônito, Atordoado e Paralisado; o Paralisado pode usar habilidade que não dependa do corpo travado; testes de Nen no Debilitado espiritual (spec §5.3, §13).
 >
 > - TODO (Inconsciente): Vitalidade contra o valor negativo da Vida a cada vez que ela desce mais; ao passar de 0, Cura contra (último dano + |Vida negativa|), falhou, Sangrando 1 por round; quem já sangra faz um teste mais fácil (spec §7).
 >
-> - TODO (sair do Preso): por ação declarada pelo jogador (Forçar, Deslizar, ou montar outra ação livremente); contra alguém, disputa contra o Agarrar de quem segura; contra algo, a dificuldade da coisa. A narração tem de refletir a perícia escolhida (spec §5.3).
+> - TODO (sair do Preso por alguém): disputa contra o Agarrar de quem segura, com o agarrar (fase 4). O Preso por algo já sai pelo teste da corrente contra ele (fase 3, PR 2).
 >
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >
 > - TODO (Lento): pesa nos testes de Agilidade e Celeridade desde a fase 3 dos testes (PR 1). Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
 >
-> - TODO (níveis de desvantagem): o Lesionado machucado ainda dá um nível só (a forma, um número para o status ou um por parte, está com o dono); Debilitado, sentido prejudicado e Lento já têm 1 a 10 níveis (`disadvantage`).
->
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >
 > - TODO (Congelando): segue como hoje, sem dano automático por round, até fechar a conversa em [Em construção](#em-construção).
 >
-> - TODO (Preso por algo): o `restrained` guarda a dificuldade fixa e quem segura (fase 3, PR 1); falta o teste de sair usá-la sozinho (lacuna L1 do plano da fase 3).
->
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >
-> - TODO (dano por round): Sangrando, Queimando, Congelando e Envenenado tiram o número de Vida por round; fora do round, o relógio da história resolve em lote, com aviso ao mestre antes de confirmar (spec §5.3, §10). Tenacidade só na entrada de fogo, frio e veneno.
+> - TODO (entrada por Tenacidade): Tenacidade só na entrada de fogo, frio e veneno, uma vez; hoje o mestre decide e aplica. A perda por round do Sangrando, Queimando e Envenenado já é cobrada (fase 3, PR 2); a do Congelando segue a conversa em [Em construção](#em-construção).
 >
-> - TODO (estancar e socorro): Cura a cada round; cada dezena do resultado tira 1 do sangramento por round. Primeiros socorros com Legerity (padrão em batalha), Precisão ou Forçar; kit médico dá bônus grande (spec §5.3).
+> - TODO (kit médico): o kit dá bônus grande nos primeiros socorros (spec §5.3); hoje é a condição do mestre no teste contra o Sangrando.
 >
 > - TODO (Asfixiando): fôlego com Respiração contra dificuldade que sobe 1 a cada 10 s; falhou, surge a barra de afogamento (sem tirar Vida); Vitalidade contra a barra; reanimar com Forçar; 15 minutos de história inconsciente = morte (spec §5.3, Ar).
 >
@@ -616,8 +716,6 @@ Falta conversar, nesta ordem:
 > - TODO (Compelido e Controlado): teste de Resiliência ou Força de Vontade pedido pelo mestre; o Controlado faz o outro declarar as ações (spec §5.3).
 >
 > - TODO (Escondido): Furtividade contra a percepção de cada observador; hoje o mestre esconde e revela na mão. Visibilidade por jogador (quem percebe) é futura (spec §5.3, §9, §17).
->
-> - TODO (tempo fora do round): a resolução em lote quando o relógio da história avança (Recuperação pelo valor médio; perda de Vida com aviso ao mestre) e a pausa do relógio 1 ou 2 segundos antes de alguém morrer, com botão para tornar a mensagem pública (spec §10).
 >
 > - TODO (revelar barras): o mestre revelar a Vida e a Stamina de um personagem a outros jogadores, por personagem, com atalho para todos os jogadores (NPCs um a um) (spec §11, §16.3 itens 24 e 25).
 >

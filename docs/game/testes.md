@@ -106,7 +106,9 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
 
 - **Um ou mais efeitos de status** (Caído, Atordoado, Envenenado…), como se o mestre os aplicasse na
   hora: veja [Efeitos de status](combate/efeitos-de-status.md). Se o personagem **já tem** aquele
-  efeito, ele fica como está — não é aplicado de novo — e o resto da falha continua valendo.
+  efeito, ele fica como está — não é aplicado de novo — e o resto da falha continua valendo. A
+  exceção são o Sangrando, o Queimando, o Envenenado e o Atordoado: neles, a falha **soma** no que
+  já existe.
 - **Dano**, fixo, de dados ou os dois somados (uma armadilha, um desabamento, uma explosão). Quando o
   dano é de dados, **sorteia-se uma vez só para o pedido**: é a mesma explosão para todos, embora o
   mestre possa dar um dano diferente a um personagem.
@@ -118,6 +120,8 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
     **para baixo** — e a Defesa reduz depois.
   - O dano tira da sua Vida como qualquer outro. Se a Vida cair abaixo do mínimo, o personagem
     **morre** ([Vida negativa e morte](combate/efeitos-de-status.md#vida-negativa-e-morte)).
+  - Depois do dano, o sistema rola a sua **Tenacidade** contra o dano final; tirou menos, você fica
+    **Atordoado** ([Atordoado depois do dano](combate/efeitos-de-status.md#atordoado-depois-do-dano)).
 
 A falha **pesa na hora** em que o resultado aparece — ou, para quem não rolou, quando o mestre
 **conclui** o pedido.
@@ -216,6 +220,13 @@ Quando um jogador abre o painel para configurar a reação, o mestre vê um avis
 configurando a reação"**. Se o jogador fecha o painel sem enviar, o aviso some. O aviso **não impede** o
 mestre de fechar o turno.
 
+### Um teste contra um status
+
+Um teste da ação ou da reação pode ser **contra um status** que você vê, seu ou de outro personagem:
+tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade, sem CD) ou sair do
+Preso por algo (contra a CD do Preso). As regras estão em
+[Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
+
 ### A finta
 
 Um ataque pode levar uma **finta**. Ao abrir a ação, o sistema rola a Finta. Cada alvo que é um
@@ -232,8 +243,11 @@ fica fora da ordem das partes e não passa margem ao ataque.
 
 ## O que ainda vem
 
-Ainda não existem: testes que o **sistema** pede sozinho (resistir a um efeito, equilibrar-se), a
-**percepção** contra quem está escondido, o salto com queda calculada, e **dado físico**.
+O sistema já rola sozinho os testes de recuperação dos status, a Cura de quem sangra desacordado e a
+Tenacidade contra o dano (ver [O tempo dos status](combate/efeitos-de-status.md#o-tempo-dos-status)).
+Ainda não existem: os outros testes que o **sistema** pediria sozinho (resistir a um efeito ao entrar,
+equilibrar-se), a **percepção** contra quem está escondido, o salto com queda calculada, e **dado
+físico**.
 
 ---
 
