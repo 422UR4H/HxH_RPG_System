@@ -16,7 +16,8 @@ func (r *Repository) DeleteMap(ctx context.Context, id uuid.UUID) error {
 	_, err := r.q.Exec(ctx, query, id)
 	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		// ON DELETE RESTRICT retorna 23503 no PostgreSQL 16 e 23001 no 18.
+		if errors.As(err, &pgErr) && (pgErr.Code == "23503" || pgErr.Code == "23001") {
 			switch pgErr.ConstraintName {
 			case "match_maps_map_uuid_fkey", "match_boards_map_uuid_fkey":
 				return repository.ErrMapInUse
