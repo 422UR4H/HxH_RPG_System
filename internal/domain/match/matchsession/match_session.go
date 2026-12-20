@@ -1666,7 +1666,8 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
 	// reação sentada para ele num ataque novo é um nothing.
 	now := s.now().Truncate(time.Microsecond)
-	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, now)
+	// O turno já fechou: nenhuma reação a trocar.
+	tr.Deaths, tr.DeathDrops, _ = s.applyDeaths(tr.Damaged, now)
 	// O atordoamento depois do dano (E10), depois do Morto: quem morreu no golpe não fica Atordoado.
 	tr.Stuns, tr.StunTests, tr.StunDrops = s.applyStuns(tr.Closed, tr.ClosedResolution, now)
 	// O que era só deste turno morre com ele. Vem DEPOIS do applyResolution, para um modificador

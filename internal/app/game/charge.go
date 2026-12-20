@@ -30,22 +30,36 @@ import (
 
 // chargeNews é o que recordChargeLocked deixou para anunciar e gravar sem a trava.
 type chargeNews struct {
+	session   *matchsession.MatchSession
 	damaged   []matchsession.DamagedCharacter
 	cancelled []cancelledNotice
 	chars     []uuid.UUID
 	tests     []*skilltest.Check
+	// O acerto da fila e do turno aberto (settleChargeLocked, I-1 da revisão final): as canceladas
+	// a gravar já (fora de turno), a fila re-descrita ao mestre, as âncoras que seguiram uma
+	// reação refeita e a resolução nova do turno aberto.
+	cancelWrites []*cancelledWrite
+	requeued     []ActionQueuedPayload
+	followed     []uuid.UUID
+	turnID       uuid.UUID
+	res          *domainservice.TurnResolution
+	resAge       uint64
 }
 
 // recordChargeLocked registra uma cobrança na sala: carimba os eventos (TickID = a linha do livro,
 // round = closedIn), guarda efeitos, fichas, livro e testes para a gravação, fixa os leitores dos
 // testes e registra as ações da fila que a morte tirou — no turno que fechou no mesmo comando
-// (closed), ou fora de turno. nil = nada.
+// (closed), ou fora de turno. nil = nada. queuedBefore é a fila que o mestre tinha antes da
+// cobrança (queuedForChargeLocked; nil = quem chama re-descreve a fila por conta própria): uma
+// cobrança do relógio ou do tempo real passa pelo mesmo acerto de toda mudança de status
+// (settleChargeLocked).
 //
 // O chamador segura r.mu (escrita) e r.session não é nil.
 func (r *Room) recordChargeLocked(
 	res *matchsession.ChargeResult, closedIn *roundentity.Round, closed *turnentity.Turn,
+	queuedBefore map[uuid.UUID][]byte,
 ) chargeNews {
-	var out chargeNews
+	out := chargeNews{session: r.session}
 	if res == nil {
 		return out
 	}
@@ -114,6 +128,76 @@ func (r *Room) recordChargeLocked(
 		}
 		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}
+	// A cobrança do round roda sem turno aberto (CloseRound o recusa) e a fila dela é re-descrita
+	// pelo comando que fechou o round; as outras podem correr com um turno aberto.
+	if res.Charge.Cause != matchsession.ChargeRound {
+		r.settleChargeLocked(&out, writes, res.DeathSwaps, queuedBefore)
+	}
+	return out
+}
+
+// queuedForChargeLocked é a fila do mestre antes de uma cobrança, para re-descrever o que ela
+// mudar; nil quando o plano não cobra nada (o tempo real tira um a cada segundo: o retrato só é
+// pago quando há o que comparar). O chamador segura r.mu.
+func (r *Room) queuedForChargeLocked(sess *matchsession.MatchSession, plan *matchsession.ChargePlan) map[uuid.UUID][]byte {
+	if plan == nil || plan.Empty() {
+		return nil
+	}
+	return r.queuedSnapshotLocked(sess)
+}
+
+// settleChargeLocked é, para uma cobrança fora do fechamento do round ou uma devolução, o acerto
+// que settleStatusChangeLocked faz depois de toda mudança de status (I-1 da revisão final):
+//   - a fila re-derivada (uma recuperação que saiu, a intensidade que mudou) volta ao mestre em
+//     action_queued (requeuedLocked contra queuedBefore);
+//   - com turno aberto, a reação sentada dos tocados segue o status novo (dropRefusedByStatusLocked:
+//     um Atordoado que saiu volta a reagir); as âncoras seguem a reação refeita; e o turno tocado
+//     (uma reação trocada pelo Morto, um participante com Vida ou status novos) é resolvido de
+//     novo, com a idade carimbada, para o mestre receber o resolution_updated novo — é por ele que
+//     o mestre vê a troca. As trocas do Morto não vão ao registro do desfazer (noteReactionSwap):
+//     o Morto da cobrança é gravado na hora, fora do turno, e não é desfeito no turno.
+//
+// writes são as escritas da cobrança (efeitos e Morto). O chamador segura r.mu (escrita).
+func (r *Room) settleChargeLocked(
+	n *chargeNews, writes []statuseffect.Write, swaps []matchsession.DeathSwap, queuedBefore map[uuid.UUID][]byte,
+) {
+	s := r.session
+	touched := append(slices.Clone(n.chars), damagedIDs(n.damaged)...)
+	touched = uniqueIDs(touched)
+	turnID := r.openTurnIDLocked()
+	if turnID != uuid.Nil {
+		cw, cancelled, turnTouched := r.dropRefusedByStatusLocked(s, n.chars, changedEffects(writes))
+		n.cancelWrites = append(n.cancelWrites, cw...)
+		n.cancelled = append(n.cancelled, cancelled...)
+		turnTouched = turnTouched || len(swaps) > 0
+		for _, id := range touched {
+			turnTouched = turnTouched || s.TakesPartInOpenTurn(id)
+		}
+		n.followed = r.followAnchorsLocked()
+		if turnTouched {
+			n.turnID = turnID
+			n.res = s.ResolveOpenTurn()
+			n.resAge = r.stampResolutionLocked()
+		}
+	}
+	if queuedBefore != nil {
+		n.requeued = r.requeuedLocked(s, touched, queuedBefore)
+	}
+}
+
+// chargedCharacters são as fichas que uma cobrança tocou (efeitos ou Vida); nil sem cobrança.
+func chargedCharacters(res *matchsession.ChargeResult) []uuid.UUID {
+	if res == nil {
+		return nil
+	}
+	return uniqueIDs(append(append(slices.Clone(res.Characters), damagedIDs(res.Damaged)...), charactersOf(res.Deaths)...))
+}
+
+func damagedIDs(ds []matchsession.DamagedCharacter) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, d.CharacterID)
+	}
 	return out
 }
 
@@ -125,17 +209,27 @@ func charactersOf(writes []statuseffect.Write) []uuid.UUID {
 	return out
 }
 
-// announceCharge anuncia a cobrança, na ordem do contrato. O chamador NÃO segura nenhuma trava, e
-// a cobrança já foi gravada (ou ficou pendente).
+// announceCharge anuncia a cobrança, na ordem do contrato: character_hp_changed →
+// action_cancelled → action_queued (só o mestre) → status_effects_updated → automatic_tests →
+// resolution_updated (só o mestre, com turno aberto tocado). O chamador NÃO segura nenhuma trava,
+// e a cobrança já foi gravada (ou ficou pendente).
 func (r *Room) announceCharge(n chargeNews) {
 	r.broadcastHpChanges(n.damaged)
+	for _, w := range n.cancelWrites {
+		r.writeCancelledAction(w)
+	}
 	if len(n.cancelled) > 0 {
 		r.announceStatusCancelled(n.cancelled)
 	}
-	if len(n.chars) > 0 {
-		r.syncStatusViews(n.chars)
+	r.announceRequeued(n.requeued)
+	if n.session != nil && len(n.requeued) > 0 {
+		r.broadcastBars(n.session)
+	}
+	if chars := uniqueIDs(append(slices.Clone(n.chars), n.followed...)); len(chars) > 0 {
+		r.syncStatusViews(chars)
 	}
 	r.sendAutomaticTests(n.tests, uuid.Nil)
+	r.publishResolution(n.turnID, n.res, n.resAge)
 }
 
 // recordHitTestsLocked fixa os leitores dos testes do atordoamento do golpe (cause hit) pelo

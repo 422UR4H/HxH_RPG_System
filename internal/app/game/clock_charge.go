@@ -167,6 +167,7 @@ func (r *Room) chargeForwardLocked(
 			return clockOutcome{hold: r.previewLocked(sess, kind, to, plan, real)}
 		}
 	}
+	queuedBefore := r.queuedForChargeLocked(sess, plan)
 	res, err := sess.ApplyCharge(plan, real.Truncate(time.Microsecond))
 	if err != nil {
 		return clockOutcome{errCode: previewStale, errText: gameErrorText(err)}
@@ -174,7 +175,7 @@ func (r *Room) chargeForwardLocked(
 	if confirm != nil {
 		r.clockPreview = nil
 	}
-	return clockOutcome{news: r.recordChargeLocked(res, sess.GetActiveRound(), nil)}
+	return clockOutcome{news: r.recordChargeLocked(res, sess.GetActiveRound(), nil, queuedBefore)}
 }
 
 // previewLocked guarda a prévia (troca a anterior) e monta o clock_jump_preview. O chamador segura
@@ -230,19 +231,23 @@ func (r *Room) rewindLocked(
 	if !*refundHp {
 		return clockOutcome{}
 	}
+	queuedBefore := r.queuedSnapshotLocked(sess)
 	rr, err := sess.Refund(to, real.Truncate(time.Microsecond))
 	if err != nil {
 		return clockOutcome{errCode: "game_error", errText: gameErrorText(err)}
 	}
-	return clockOutcome{news: r.recordRefundLocked(sess, rr)}
+	return clockOutcome{news: r.recordRefundLocked(sess, rr, queuedBefore)}
 }
 
 // recordRefundLocked guarda a devolução para a gravação do recuo, como uma cobrança: a saída do
 // Morto (evento removed) nos efeitos pendentes, as fichas, as linhas novas do livro (a parte que
 // fica de uma cobrança que atravessava o ponto) e as devolvidas (refunded_at). Devolve o que
-// anunciar: character_hp_changed (positivo) e status_effects_updated. O chamador segura r.mu
-// (escrita).
-func (r *Room) recordRefundLocked(sess *matchsession.MatchSession, rr *matchsession.RefundResult) chargeNews {
+// anunciar: character_hp_changed (positivo) e status_effects_updated — e, pelo acerto de toda
+// mudança de status (settleChargeLocked), a fila re-descrita e, com turno aberto, a reação sentada
+// de quem voltou a viver e a resolução nova. O chamador segura r.mu (escrita).
+func (r *Room) recordRefundLocked(
+	sess *matchsession.MatchSession, rr *matchsession.RefundResult, queuedBefore map[uuid.UUID][]byte,
+) chargeNews {
 	if rr == nil {
 		return chargeNews{}
 	}
@@ -256,7 +261,9 @@ func (r *Room) recordRefundLocked(sess *matchsession.MatchSession, rr *matchsess
 	r.markSheetsUnwrittenLocked(rr.Healed)
 	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, rr.Charges...)
 	r.holdRefundedLocked(rr.Refunded, rr.RefundedAt)
-	return chargeNews{damaged: rr.Healed, chars: slices.Clone(rr.Characters)}
+	out := chargeNews{session: sess, damaged: rr.Healed, chars: slices.Clone(rr.Characters)}
+	r.settleChargeLocked(&out, writes, nil, queuedBefore)
+	return out
 }
 
 // ─── troca de cena ──────────────────────────────────────────────────────────
@@ -313,6 +320,7 @@ func (r *Room) chargeRealTime() {
 		r.deathAllowedAt = nil
 	}
 	plan := sess.SimulateCharge(target, matchsession.ChargeRealTime, stop)
+	queuedBefore := r.queuedForChargeLocked(sess, plan)
 	res, err := sess.ApplyCharge(plan, real.Truncate(time.Microsecond))
 	if err != nil {
 		// Simulado e aplicado sob a mesma trava: velho aqui é um defeito.
@@ -320,7 +328,7 @@ func (r *Room) chargeRealTime() {
 		log.Printf("real time charge of match %s: %v", r.matchUUID, err)
 		return
 	}
-	news := r.recordChargeLocked(res, sess.GetActiveRound(), nil)
+	news := r.recordChargeLocked(res, sess.GetActiveRound(), nil, queuedBefore)
 	var pause *clock.Pause
 	if plan != nil && plan.StoppedBeforeDeath != nil {
 		pause = sess.Clock().PauseAt(clock.PauseDying, *plan.StoppedBeforeDeath, real)

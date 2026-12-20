@@ -1086,8 +1086,14 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
-			// Também o fim do round que este comando fez (CloseRound só anota no acumulador).
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
+			// Também o fim do round que este comando fez (CloseRound só anota no acumulador) e a
+			// cobrança dele: a recuperação que saiu re-deriva a fila (I-1 da revisão final).
+			var roundCharge *matchsession.ChargeResult
+			if result != nil {
+				roundCharge = result.RoundCharge
+			}
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore,
+				append(result.ChangedLedgers(), chargedCharacters(roundCharge)...))
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
@@ -1095,7 +1101,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
 				})
 				// A cobrança do round que o mesmo comando fechou (I-1), depois do fechamento do turno.
-				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn)
+				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn, nil)
 				// As correntes que aconteceram no fechamento e na abertura, na mesma seção crítica.
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
@@ -1927,14 +1933,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					category, payload.BriefInitialDescription, sceneClose, plan,
 				)
 			}
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
+			// A cobrança da troca de cena também re-deriva a fila de quem ela tocou.
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, chargedCharacters(res))
 			if err == nil && hold == nil {
 				if payload.ConfirmPreview != nil {
 					r.clockPreview = nil
 				}
 				r.dyingWarning, r.deathAllowedAt = nil, nil
 				// A cobrança é do round que fechou (a linha do livro leva o id dele).
-				charge = r.recordChargeLocked(res, oldRound, nil)
+				charge = r.recordChargeLocked(res, oldRound, nil, nil)
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
 				clockSnap = r.clockSnapshotForWriteLocked(session)

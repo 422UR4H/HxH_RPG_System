@@ -58,6 +58,9 @@ type ChargeResult struct {
 	// que o Morto tirou (como no fechamento do turno).
 	Deaths     []statuseffect.Write
 	DeathDrops []StatusDrop
+	// DeathSwaps são as reações não abertas de cada morto que o Morto trocou pela sentada no turno
+	// aberto (só uma cobrança do relógio ou do tempo real pode correr com turno aberto).
+	DeathSwaps []DeathSwap
 	// Tests são os testes automáticos da cobrança (Cura e recuperações), já rolados. Os leitores
 	// ficam para a sala (Viewers vazio, ViewersFixed false).
 	Tests []*skilltest.Check
@@ -603,7 +606,7 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 			res.Recovered = append(res.Recovered, c.id)
 		}
 	}
-	res.Deaths, res.DeathDrops = s.applyDeaths(res.Damaged, now)
+	res.Deaths, res.DeathDrops, res.DeathSwaps = s.applyDeaths(res.Damaged, now)
 	deathEffect := map[uuid.UUID]uuid.UUID{}
 	for _, w := range res.Deaths {
 		deathEffect[w.Effect.CharacterID] = w.Effect.ID
