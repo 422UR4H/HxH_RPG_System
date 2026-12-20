@@ -34,3 +34,20 @@ func (r *Repository) GetMap(ctx context.Context, id uuid.UUID) (*entity.Tactical
 	}
 	return toEntity(m)
 }
+
+func (r *Repository) HasAcceptedEnrollmentForMap(ctx context.Context, mapID, playerID uuid.UUID) (bool, error) {
+	const query = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM match_maps mm
+			JOIN enrollments e ON e.match_uuid = mm.match_uuid
+			JOIN character_sheets cs ON cs.uuid = e.character_sheet_uuid
+			WHERE mm.map_uuid = $1 AND cs.player_uuid = $2 AND e.status = 'accepted'
+		)
+	`
+	var accepted bool
+	if err := r.q.QueryRow(ctx, query, mapID, playerID).Scan(&accepted); err != nil {
+		return false, fmt.Errorf("consultar inscrição aceita para o mapa: %w", err)
+	}
+	return accepted, nil
+}

@@ -213,3 +213,46 @@ func TestMapRepository_WallsRoundTrip(t *testing.T) {
 		t.Error("expected wall[1].Locked = true")
 	}
 }
+
+func TestMapAccessAndDeletion(t *testing.T) {
+	ctx := t.Context()
+	pool := pgtest.SetupTestDB(t)
+	repo := pgmap.NewRepository(pool)
+	master := pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass")
+	player := pgtest.InsertTestUser(t, pool, "player", "player@test.com", "pass")
+	campaign := pgtest.InsertTestCampaign(t, pool, master, "Campanha")
+	sheet := pgtest.InsertTestCharacterSheet(t, pool, &player, nil, &campaign, "Hunter")
+	match := pgtest.InsertTestMatch(t, pool, master, campaign, "Partida")
+	other := pgtest.InsertTestMatch(t, pool, master, campaign, "Outra")
+	id := uuid.MustParse(pgtest.InsertTestMap(t, pool, campaign, "Floresta"))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want bool) {
+		t.Helper()
+		got, err := repo.HasAcceptedEnrollmentForMap(ctx, id, uuid.MustParse(player))
+		if err != nil || got != want {
+			t.Fatalf("acesso=%v esperado=%v erro=%v", got, want, err)
+		}
+	}
+	checkConflict := func() {
+		t.Helper()
+		if err := repo.DeleteMap(ctx, id); !errors.Is(err, repository.ErrMapInUse) {
+			t.Fatalf("erro=%v", err)
+		}
+	}
+	exec("INSERT INTO match_maps(match_uuid,map_uuid) VALUES ($1,$2)", match, id)
+	pgtest.InsertTestEnrollment(t, pool, other, sheet, "accepted")
+	enrollment := pgtest.InsertTestEnrollment(t, pool, match, sheet, "pending")
+	check(false)
+	exec("UPDATE enrollments SET status='accepted' WHERE uuid=$1", enrollment)
+	check(true)
+	checkConflict()
+	exec("INSERT INTO match_boards(match_uuid,map_uuid,grid) VALUES ($1,$2,'{}')", match, id)
+	exec("DELETE FROM match_maps WHERE match_uuid=$1", match)
+	check(false)
+	checkConflict()
+}

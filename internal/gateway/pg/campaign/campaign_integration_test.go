@@ -301,6 +301,25 @@ func TestDeleteCampaign(t *testing.T) {
 	repo := pgCampaign.NewRepository(pool)
 	ctx := context.Background()
 
+	t.Run("release accepted sheet", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		master := pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass")
+		player := pgtest.InsertTestUser(t, pool, "player", "player@test.com", "pass")
+		id := pgtest.InsertTestCampaign(t, pool, master, "Campaign")
+		sheet := pgtest.InsertTestCharacterSheet(t, pool, &player, nil, &id, "Gon")
+
+		if err := repo.DeleteCampaign(ctx, mustParseUUID(t, id)); err != nil {
+			t.Fatal(err)
+		}
+		var released bool
+		if err := pool.QueryRow(ctx, `SELECT campaign_uuid IS NULL FROM character_sheets WHERE uuid = $1`, sheet).Scan(&released); err != nil {
+			t.Fatal(err)
+		}
+		if !released {
+			t.Fatal("a ficha continua vinculada à campanha excluída")
+		}
+	})
+
 	t.Run("happy_path", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		masterUUID := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "delmaster", "delmaster@hunter.com", "pass"))

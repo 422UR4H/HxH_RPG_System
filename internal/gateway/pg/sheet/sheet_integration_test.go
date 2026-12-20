@@ -1113,3 +1113,40 @@ func TestBriefDescriptionWidthOnDriftedDatabase(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdateNenHexagonValueLocked(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := sheet.NewRepository(pool)
+	for _, state := range []string{"accepted", "submitted"} {
+		t.Run(state, func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			ctx := t.Context()
+			master := pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass123")
+			player := pgtest.InsertTestUser(t, pool, "player", "player@test.com", "pass123")
+			campaign := pgtest.InsertTestCampaign(t, pool, master, "Campaign")
+			var accepted *string
+			if state == "accepted" {
+				accepted = &campaign
+			}
+			id := pgtest.InsertTestCharacterSheet(t, pool, &player, nil, accepted, "TestChar")
+			if _, err := pool.Exec(ctx, "UPDATE character_sheets SET curr_hex_value = 3 WHERE uuid = $1", id); err != nil {
+				t.Fatal(err)
+			}
+			if state == "submitted" {
+				if err := pgsubmission.NewRepository(pool).SubmitCharacterSheet(ctx, uuid.MustParse(id), uuid.MustParse(campaign), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := repo.UpdateNenHexagonValue(ctx, id, 4); !errors.Is(err, repository.ErrCharacterSheetNotFree) {
+				t.Error("esperava recusa da gravação")
+			}
+			var value int
+			if err := pool.QueryRow(ctx, "SELECT curr_hex_value FROM character_sheets WHERE uuid = $1", id).Scan(&value); err != nil {
+				t.Fatal(err)
+			}
+			if value != 3 {
+				t.Errorf("o hexágono mudou para %d", value)
+			}
+		})
+	}
+}

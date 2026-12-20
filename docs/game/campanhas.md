@@ -40,7 +40,8 @@ Uma **Campanha** é uma série de partidas conectadas por uma narrativa contínu
 - A **data atual da história** nunca volta para trás nem fica antes do início da história. Ela
   também avança sozinha quando uma partida é encerrada (ver [O Relógio da História](tempo.md)).
 - Só o mestre exclui, e só enquanto nenhuma partida da campanha começou. Excluir leva junto as
-  partidas não começadas e as submissões de fichas pendentes.
+  partidas não começadas e as submissões de fichas pendentes. As fichas aceitas ficam livres
+  para participar de outra campanha.
 
 ## Submissão de Fichas
 
@@ -60,8 +61,7 @@ Jogadores submetem fichas de personagem para participar de uma campanha. O mestr
 - Enquanto a ficha está **livre** (sem campanha e sem submissão pendente), o dono a edita por
   inteiro ou a exclui.
 - Depois de submetida ou aceita, o dono só troca avatar, capa e a descrição; a ficha não pode
-  mais ser excluída. ⏳ O sistema ainda não faz: hoje o hexágono Nen se mexe a qualquer momento,
-  mesmo com a ficha submetida ou aceita.
+  mais ser excluída. O hexágono de Nen também fica bloqueado.
 
 ## Hierarquia
 
@@ -89,7 +89,3 @@ categoria Nen na sorte, incluindo o local exato no hexágono, ou já escolhe dir
 >
 > Implementação técnica: [`docs/dev/campaigns-scenarios.md`](../dev/campaigns-scenarios.md)
 > Código-fonte: `internal/domain/entity/campaign/`
->
-> - TODO (hexágono depois da submissão): `POST /charactersheets/{uuid}/nen-hexagon/{method}`
->   (`internal/app/api/sheet/update_nen_hexagonal_value.go`) não confere campanha nem submissão;
->   travar a edição do hexágono na ficha submetida ou aceita.

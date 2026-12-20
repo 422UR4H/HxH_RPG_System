@@ -17,6 +17,7 @@ var (
 	ErrCharacterSheetHasNoOwner      = domain.NewDomainError(errtext.Sentence("A ficha não tem dono."))
 	ErrInvalidUpdateHexValMethod     = domain.NewDomainError(errtext.Sentence("Essa mudança no hexágono de Nen não é válida."))
 	ErrCharacterSheetNotFreeToManage = domain.NewValidationError(errtext.Sentence("Essa ficha não pode ser gerenciada agora."))
+	ErrNenHexLocked                  = errtext.Wrap(ErrCharacterSheetNotFreeToManage, "Não é possível alterar o hexágono de Nen de uma ficha submetida ou aceita.")
 )
 
 func NewCharacterClassNotFoundError(className string) error {

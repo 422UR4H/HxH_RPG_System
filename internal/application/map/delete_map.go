@@ -40,5 +40,9 @@ func (uc *DeleteMapUC) DeleteMap(ctx context.Context, requesterID, mapID uuid.UU
 		return ErrNotMapMaster
 	}
 
-	return uc.repo.DeleteMap(ctx, mapID)
+	err = uc.repo.DeleteMap(ctx, mapID)
+	if errors.Is(err, repository.ErrMapInUse) {
+		return ErrMapInUse
+	}
+	return err
 }

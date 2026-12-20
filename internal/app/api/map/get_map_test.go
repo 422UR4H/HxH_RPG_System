@@ -68,10 +68,6 @@ func newTestMapWithWalls(campaignID uuid.UUID) *entity.TacticalMap {
 			},
 		},
 		Pieces: []entity.Piece{
-			// Neither piece reaches a non-master caller under the current contract — REST
-			// sends zero pieces regardless of visibility. These two exist so the "0 pieces"
-			// assertion below is checking something real (a map that actually has pieces
-			// to filter out), not a vacuous pass on an already-empty slice.
 			{ID: "p1", CharacterID: "c1", Visible: false},
 			{ID: "p2", CharacterID: "c2", Visible: true},
 		},
@@ -92,12 +88,7 @@ func registerGetMapHandler(t *testing.T, mock mapuc.IGetMap) humatest.TestAPI {
 	return api
 }
 
-// TestGetMap_PlayerGetsShellOnly asserts the non-negotiable guarantee for a non-master
-// caller: the REST response carries the map shell (e.g. grid) but no pieces and no walls
-// at all. The REST process has no access to the visibility polygons (they live in the
-// game server's memory), so it cannot decide which wall or which piece this player may
-// see — and therefore sends none. map_full_state over the WS is what fills the board.
-func TestGetMap_PlayerGetsShellOnly(t *testing.T) {
+func TestGetMap_PlayerGetsNameOnly(t *testing.T) {
 	campaignID := uuid.New()
 	userID := uuid.New()
 	m := newTestMapWithWalls(campaignID)
@@ -122,29 +113,21 @@ func TestGetMap_PlayerGetsShellOnly(t *testing.T) {
 		t.Fatalf("response missing 'map' key, got: %v", body)
 	}
 
-	// A player gets the map shell and nothing else. The REST process has no access to
-	// the visibility polygons (they live in the game server's memory), so it cannot
-	// decide which wall or which piece this player may see — and therefore sends none.
-	// map_full_state over the WS is what fills the board.
-	pieces, ok := mapObj["pieces"].([]any)
-	if !ok {
-		t.Fatalf("pieces missing from response: %v", mapObj)
+	if len(mapObj) != 1 || mapObj["name"] != m.Name {
+		t.Fatalf("jogador deve receber apenas o nome, recebeu %v", mapObj)
 	}
-	if len(pieces) != 0 {
-		t.Fatalf("player must receive no pieces from REST, got %d", len(pieces))
-	}
+}
 
-	walls, ok := mapObj["walls"].([]any)
-	if !ok {
-		t.Fatalf("walls missing from response: %v", mapObj)
+func TestDeleteMapConflict(t *testing.T) {
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodDelete, Path: "/maps/{map_id}"}, mapapi.DeleteMapHandler(deleteMapStub{err: mapuc.ErrMapInUse}))
+	ctx := context.WithValue(t.Context(), auth.UserIDKey, uuid.New())
+	resp := api.DeleteCtx(ctx, "/maps/"+uuid.NewString())
+	var body struct {
+		Detail string `json:"detail"`
 	}
-	if len(walls) != 0 {
-		t.Fatalf("player must receive no walls from REST, got %d", len(walls))
-	}
-
-	// The shell is still there — without it the client cannot draw the map at all.
-	if mapObj["grid"] == nil {
-		t.Fatal("player must still receive the grid")
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil || resp.Code != 409 || body.Detail != "Não é possível excluir um mapa usado em uma partida." {
+		t.Fatalf("resposta %d: %s", resp.Code, resp.Body)
 	}
 }
 

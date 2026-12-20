@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/sheet"
 	charactersheet "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/spiritual"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -85,6 +87,35 @@ func TestUpdateNenHexagonValueHandler(t *testing.T) {
 
 			if resp.Code != tt.wantStatus {
 				t.Errorf("got status %d, want %d. Body: %s", resp.Code, tt.wantStatus, resp.Body.String())
+			}
+		})
+	}
+}
+
+func TestNenHexagonRestrictions(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		pending, initialized bool
+		want                 error
+	}{
+		{"submitted", true, true, charactersheet.ErrNenHexLocked},
+		{"submitted without hexagon", true, false, charactersheet.ErrNenHexLocked},
+		{"free without hexagon", false, false, charactersheet.ErrNenHexNotInitialized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := buildTestCharacterSheet(t)
+			if tc.initialized {
+				s = buildTestCharacterSheetWithHex(t)
+			}
+			get := &mockGetCharacterSheet{fn: func(context.Context, uuid.UUID, uuid.UUID) (*sheetEntity.CharacterSheet, error) { return s, nil }}
+			checker := &testutil.MockSubmissionRepo{ExistsSubmittedCharacterSheetFn: func(_ context.Context, id uuid.UUID) (bool, error) { return tc.pending && id == s.UUID, nil }}
+			uc := charactersheet.NewUpdateNenHexagonValueUC(&testutil.MockCharacterSheetRepo{}, checker)
+			_, api := humatest.New(t)
+			huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/charactersheets/{character_sheet_uuid}/nen-hexagon/{method}"}, sheet.UpdateNenHexagonValueHandler(uc, get))
+			ctx := context.WithValue(t.Context(), auth.UserIDKey, *s.GetPlayerUUID())
+			resp := api.PostCtx(ctx, "/charactersheets/"+s.UUID.String()+"/nen-hexagon/increase")
+			if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), tc.want.Error()) {
+				t.Errorf("esperava 422 com %q, recebi %d %s", tc.want, resp.Code, resp.Body.String())
 			}
 		})
 	}

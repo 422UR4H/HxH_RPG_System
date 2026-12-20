@@ -89,9 +89,17 @@
 
 ## GET /maps/{id} — Obter mapa
 
-**Auth:** JWT (qualquer usuário autenticado — ver Notas)
+**Auth:** JWT do mestre da campanha ou de jogador com inscrição aceita em uma partida que tenha este mapa anexado.
 
-### Response 200
+### Resposta 200 do jogador
+
+```json
+{ "map": { "name": "Floresta do Norte" } }
+```
+
+O jogador recebe só o nome. O lobby e a mesa usam o tabuleiro enviado pelo servidor de jogo por `map_full_state` no WebSocket, inclusive para a grade e o fundo.
+
+### Resposta 200 do mestre
 
 ```json
 {
@@ -126,26 +134,9 @@
 
 | Status | Situação |
 |---|---|
-| 200 | Mapa retornado |
 | 401 | Sem JWT |
-| 404 | Mapa não encontrado |
+| 404 | Mapa inexistente ou sem acesso (`Mapa não encontrado.`). Inscrição pendente, recusada ou aceita apenas em partida sem esse mapa não dá acesso. |
 | 500 | Erro interno |
-
-### Notas
-
-- Aberto a quem não é mestre porque a mesa e o lobby leem por aqui o nome do mapa. `GetMapUC` **não confere** se quem pede participa da campanha: qualquer usuário autenticado com o id recebe a casca (abaixo).
-
-**O que cada papel recebe.** O mestre recebe o mapa completo, sem máscara. Quem não é
-mestre recebe apenas a **casca**: grid, background, nome — com `pieces` e
-`walls` **vazios**.
-
-Isso não é uma limitação temporária. `GET /maps/:id` é servido pelo processo REST
-(`cmd/api`), e o que decide o que um jogador pode ver — os polígonos de visibilidade —
-vive na memória do processo do game server (`cmd/game`), recalculado a cada movimento. O
-REST não tem como filtrar por linha de visão, então não envia tabuleiro nenhum.
-
-O tabuleiro do jogador chega **exclusivamente** por `map_full_state` no WebSocket, tanto
-no lobby quanto em partida. Ver a seção de eventos WS abaixo.
 
 ---
 
@@ -227,11 +218,11 @@ Sem body.
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Mapa não encontrado |
+| 409 | Mapa anexado a uma partida ou usado como base de um tabuleiro (`Não é possível excluir um mapa usado em uma partida.`) |
 | 500 | Erro interno |
 
 Um mapa anexado a uma partida, ou base do tabuleiro de uma, **não pode ser apagado**: o banco
-recusa (`ON DELETE RESTRICT` em `match_maps.map_uuid` e `match_boards.map_uuid`). Hoje a recusa
-não tem erro próprio e sai como **500**. Desanexar (`DELETE /matches/{match_uuid}/map`) solta
+recusa (`ON DELETE RESTRICT` em `match_maps.map_uuid` e `match_boards.map_uuid`). Desanexar (`DELETE /matches/{match_uuid}/map`) solta
 `match_maps`, mas **não apaga** a linha de `match_boards` (ver
 [match-maps.md](match-maps.md#o-tabuleiro-da-partida)): um mapa que já virou tabuleiro de uma
 partida continua preso a ela.
@@ -372,11 +363,7 @@ só de um lado).
 
 ### `GET /maps/:id` — Filtragem por papel
 
-O endpoint é **role-aware**, mas de forma binária, sem máscara campo a campo: o mestre
-recebe o mapa completo, sem máscara; qualquer outro participante recebe apenas a casca
-(`pieces` e `walls` vazios). Ver "O que cada papel recebe" na seção
-`GET /maps/{id} — Obter mapa` acima para o detalhe completo e o porquê (separação de
-processos REST/game server).
+O mestre recebe o mapa completo, e o jogador com inscrição aceita em uma partida que usa o mapa recebe só o nome. Para os demais, a resposta é 404.
 
 A máscara de porta secreta não revelada e a filtragem por LOS/visibilidade não acontecem
 mais na camada REST — são responsabilidade exclusiva do WebSocket, entregues via
