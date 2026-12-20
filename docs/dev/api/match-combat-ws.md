@@ -309,7 +309,7 @@ em geral, nada (a ação pendente é segredo do mestre).
 | `invalid_action` | Erro do mapper: perícia desconhecida, arma desconhecida, `move category "X" is not supported yet`. |
 | `invalid_action` | `interact kind "X" is not a character action` — `lock`, `unlock`, `reveal` ou um valor desconhecido. |
 | `match_not_started` | `"A partida ainda não começou."` — sessão ainda não existe. |
-| `move_blocked` | `"movement blocked by a wall"` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
+| `move_blocked` | `"Uma parede bloqueia o movimento."` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
 | `out_of_reach` | `"wall <id> is out of reach: the actor must stand next to it"` · `"the actor has no piece on the board to reach the wall from"` — `interact` numa parede que a casa final do ator não toca (ver acima). |
 | `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.`. |
 
@@ -481,6 +481,7 @@ de que alguém reagiu.
 | `invalid_action` | `"Escolha o personagem que age."` |
 | `invalid_action` | `reaction "X" must carry a dodge` / `a move` / `a repel`; `reaction kind "X" is not in the catalogue`; `reaction "X" must move with Y, not Z` (categoria de `move` errada — ver a matriz acima); `reaction "X" must not carry a move` (`move` presente numa reação que **não** desloca — `dodge`, `closedDodge` ou `nothing` — checagem de presença, distinta da de categoria acima). |
 | `match_not_started` | Sessão inexistente. |
+| `move_blocked` | O caminho da peça até `move.position` cruza uma parede que bloqueia movimento. A recusa ocorre antes de rolar, cobrar barras ou substituir a reação padrão. Vale também para `enqueue_action` com `reactToId`. |
 | `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem na mesma ação, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
 
 ### `open_next_action`
@@ -723,8 +724,8 @@ caso de um `Move` chegar a outra reação por qualquer outro caminho.
 - **`Z` e o `Kind` do slot** (quadrado/hex) são **preservados**, pela mesma razão documentada em
   [`piece_moved`](#piece_moved-servidor) para o movimento de ação — no destino e na queda
   escolhida pelo mestre. É o mesmo `applyMove` da ação do turno, não um segundo caminho.
-- O deslocamento de uma reação **nunca passa pela checagem de parede** — a colisão contra
-  parede ainda não foi desenhada como regra; ver a última linha de §10.
+- O servidor confere a parede quando recebe o destino da fuga ou a queda escolhida pelo
+  mestre. O fechamento aplica o resultado sem repetir a conferência.
 
 ⚠️ **O movimento de uma AÇÃO não mudou.** Uma ação não tem CD vindo contra ela; a peça dela
 desloca **na abertura do turno**, qualquer que seja a categoria — a posição não pode esperar,
@@ -833,6 +834,9 @@ mesma superfície de edição. `actionId` nomeia a **reação de fuga**:
 - Vale só para uma **reação de fuga do turno aberto** (`escape`, `escapeGuard`,
   `closedEscape`) — anexada, aberta ou não — e para uma posição **dentro da grade** (quando o
   tabuleiro tem dimensões; em hex, a coluna é `q + floor(r/2)`, como no front).
+- Se o caminho da peça até `escapeLanding.position` cruzar uma parede que bloqueia movimento,
+  o mestre recebe `move_blocked`. A edição inteira é recusada e a escolha anterior permanece.
+  Limpar a escolha com `null` dispensa a conferência.
 - Pode ser escolhida **a qualquer momento com o turno aberto**, esteja a fuga passando ou
   falhando agora: ela pode passar a falhar (ou a passar) quando o mestre abre outras reações ou
   edita uma leitura. **Só é usada se, no fechamento, a fuga falhou** — uma fuga que escapa vai
@@ -2821,11 +2825,8 @@ esse ramo.
 
 **O pouso em slot ocupado não entra nessa lista**, e antes entrava: um `Dash` para um slot onde
 já há peça é **aceito** hoje, e o que acontece é a peça ir para lá e **empilhar**. Nada valida
-ocupação em nenhum dos dois momentos — nem na queda que o mestre escolhe. Isso é a mesma classe da colisão com parede, logo abaixo:
-não é validação esquecida, é a regra que ainda não foi escrita — compartilhar o slot, ser
-bloqueado antes de entrar, ou empurrar quem está lá são desfechos possíveis, e nenhum foi
-escolhido. O front **não deve** tratar o empilhamento como bug a reportar, e também não deve
-inventar a regra do seu lado: quem desenhar a colisão decide os dois casos juntos.
+ocupação em nenhum dos dois momentos — nem na queda que o mestre escolhe. A regra de ocupação ainda
+está em aberto. O front deve permitir o empilhamento.
 
 Um ator **sem peça no tabuleiro** não é erro, em nenhum dos dois momentos: não há o que mover,
 nada é emitido e nenhuma mensagem de erro sai. O turno abre (ou fecha) normalmente.
@@ -2838,23 +2839,19 @@ uma peça elevada ao chão a cada passo horizontal cujo `z` de grade for `0`. A 
 "`Move.Position[2]` é metro ou índice de grade?" precisa de resposta antes de qualquer
 cliente escrever `Z`. Ver §10.
 
-⚠️ **Colisão contra parede é uma fatia de regra ainda não desenhada — o efeito hoje é que a
-peça atravessa.** A única checagem existente contra paredes com `move=true` e `open=false`
-acontece no **enfileiramento** (`enqueue_action`, quando o ator TEM peça no tabuleiro — ver a
-tabela em `enqueue_action`), não de novo aqui na abertura. A origem do caminho checado é a
-**posição da própria peça** (B6), nunca o `move.from` que o cliente mandou; o destino é
-`move.position`; e os dois pontos são convertidos para o espaço LOCAL da grade (o mesmo das paredes `p1`/`p2`)
-pelos **centros** dos slots (`mapservice.SlotCenterToLocal`, com a grade da sessão) — B5, e também o que torna a conversão
-certa numa grade hexagonal (B10), onde a fórmula de uma grade quadrada não vale. O caminho de
-reação **nunca passa por essa checagem, nem uma vez**: quando `reactToId` é não-zero,
-`enqueue_action` roteia para o mesmo tratamento de `attach_reaction` e retorna **antes** de
-alcançar o código que valida a parede — esse código só existe no ramo de ação comum.
-`attach_reaction`, enviado direto, também não tem checagem nenhuma no caminho, e a Move de uma
-reação nunca recebe um `from` derivado (fica ausente) — o movimento de um escape só é aplicado
-ao tabuleiro no fechamento do turno (`close_turn`), nunca checado contra parede na declaração.
-Não é validação esquecida: **ainda não existe a regra que decide o que acontece quando um
-personagem colide com uma parede** — compartilhar o slot, ser bloqueado, ou quebrar a parede
-no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Ver §10.
+**Paredes.** A sala usa `mapservice.IsPathBlocked` entre os centros das casas no espaço
+local da grade (`SlotCenterToLocal`). Sem peça, não há caminho para conferir. A origem vem
+do tabuleiro, independentemente do `move.from` enviado pelo cliente.
+
+- Ação de movimento — conferida no enfileiramento. Se houver movimentos empilhados,
+  a origem é o último destino da fila do personagem.
+- Escape — conferido na declaração, da casa atual da peça até `move.position`, mesmo
+  com movimentos na fila. O campo `move.from` da reação continua ausente.
+- Queda — conferida em cada `edit_action` que indica uma casa, da posição atual da peça
+  até `escapeLanding.position`.
+
+O servidor não repete a conferência ao deslocar a peça na abertura ou no fechamento.
+O arrasto direto do mestre continua livre.
 
 ### `error`
 
@@ -3075,7 +3072,7 @@ vale para o REST.
 | `skill_test_invalid` · `skill_test_not_found` · `skill_test_state` (e `forbidden`, `invalid_payload`, `unknown_character`, `status_effect_invalid`, `game_error` com frases próprias) | Comandos de testes de perícia — frases e gatilhos em [`match-skill-tests.md` §14](match-skill-tests.md#14-catálogo-de-erros). | `request_skill_test`, `roll_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch`. |
 | `invalid_action` | Payload bem formado, conteúdo inválido: perícia/arma/categoria de Nen desconhecida, reação sem componente obrigatório, `actorId` ausente, `reactToId`/`reactionKind` desemparelhados, **categoria de cena** fora de `"battle"`/`"roleplay"`; na master action de peça, `targetIds` sem exatamente um id, `move` e `remove` juntos, `remove` de personagem sem peça (`"character has no piece"`), ou **pôr** quando um segundo socket do mestre já criou a peça entre a leitura de posse e a gravação (`"character already has a piece"`). | `enqueue_action`, `attach_reaction`, `edit_action`, `change_scene`, `enqueue_master_action` (peça). |
 | `not_participant` | Pôr no tabuleiro o personagem de um **jogador** que não participa da partida — só o NPC do mestre é inscrito ao ser posto (spec §4.3). | `enqueue_master_action` (`move` de personagem sem peça). |
-| `move_blocked` | `"movement blocked by a wall"` | `enqueue_action` com `move`, quando o ator TEM peça no tabuleiro (a origem checada é a posição dessa peça, nunca `move.from` — B6; num [movimento empilhado](#movimentos-empilhados), o destino do anterior da cadeia). Centros medidos no espaço local da grade. |
+| `move_blocked` | `Uma parede bloqueia o movimento.` | `enqueue_action` com movimento, `attach_reaction` com escape ou `edit_action` com casa de queda. |
 | `out_of_reach` | A parede-alvo de um `interact` não encosta na casa onde a ação deixa o ator (ou ele não tem peça). | `enqueue_action` com `interact`. |
 | `not_found` | Partida ou ficha de personagem não encontrada — mapeia `ErrMatchNotFound`/`ErrCharacterSheetNotFound` de `AddMatchNPCUC`. | `add_npc`, `enqueue_master_action` (pôr NPC). |
 | `invalid_npc` | Ficha não é NPC, não pertence ao mestre nem à campanha, ou a partida já encerrou — mapeia `ErrSheetNotNPC`/`ErrSheetNotOwnedByMaster`/`ErrMatchAlreadyFinished`. | `add_npc`, `enqueue_master_action` (pôr NPC). |
@@ -3257,7 +3254,6 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 | **Armadura reduz zero** | Não existe entidade de armadura. A linha está codificada porque a forma importa. |
 | **Remoção de NPC ao vivo não existe** | Tirar um NPC de uma sessão VIVA esbarra em ação dele na fila, turno aberto com ele como ator/alvo, reação pendente — regras que ninguém decidiu ainda. O REST `DELETE /matches/{uuid}/npcs/{sheet_uuid}` (ver [`match-npcs.md`](match-npcs.md)) continua funcionando, mas só vale para a próxima vez que a sala nascer: uma partida em andamento não some com o NPC removido, e não existe verbo de WS equivalente a `add_npc` no sentido contrário. |
 | **A semântica de `Z` está em aberto** | `PieceMovedPayload.Z` é altura virtual em metros; `Move.Position[2]` é o índice `z` da grade — grandezas possivelmente diferentes, nunca reconciliadas. Por isso o servidor preserva o `Z` que a peça já tinha em vez de escrever `Move.Position[2]` sobre ele. Bloqueia qualquer cliente que queira escrever elevação até a pergunta "`Move.Position[2]` é metro ou índice de grade?" ser respondida. Vale para todo caminho que aplica movimento (ação de turno e reação, na abertura ou no fechamento) — é o mesmo `applyMove`. |
-| **Colisão contra parede ainda não foi desenhada** | Não é omissão de validação: ainda não existe a regra que decide o que acontece quando um personagem colide com uma parede — compartilhar o slot, ser bloqueado, ou quebrar a parede no impacto são desfechos possíveis, e nenhum foi escolhido ainda. Até essa regra existir, o comportamento observável é a peça atravessando: a única checagem existente (`move=true`, `open=false`) roda no `enqueue_action`, quando `move.from` é não-zero — não de novo quando o movimento é de fato aplicado, na abertura do turno ou no fechamento. Vale para os DOIS momentos que deslocam peça — a ação do turno na abertura e a fuga no fechamento (para o destino, ou para a queda que o mestre escolheu): o deslocamento de uma reação nunca passa por essa checagem, porque `enqueue_action` roteia para reação (quando `reactToId` é não-zero) antes de alcançar o código que valida, e `attach_reaction`, enviado direto, entra sem essa checagem também. O front não deve tratar isso como bug a reportar — é regra de jogo que falta ser escrita. |
 
 ## 11. Em construção
 

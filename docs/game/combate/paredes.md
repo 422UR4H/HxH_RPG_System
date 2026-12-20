@@ -63,8 +63,9 @@ declaração.
   o tabuleiro pela mão dele, não é barrado.
 - A parede é conferida quando a ação é declarada. Se a peça sai do lugar antes de a ação
   acontecer, ela não é conferida de novo.
-- O **escape** (a reação de fugir para outra casa) também não atravessa parede. ⏳ O sistema
-  ainda não faz: hoje só a ação de movimento é conferida, e a casa do escape não.
+- O **escape** (a reação de fugir para outra casa) também não atravessa parede.
+  A conferência vale para o destino declarado e, se o escape falhar, para a casa de queda
+  escolhida pelo mestre.
 
 ## Visão
 
@@ -113,8 +114,6 @@ hoje o golpe que não passa da resistência só deixa a parede inteira; o atacan
 
 > 🔧 Para Desenvolvedores: `docs/dev/match/turns-rounds.md` — fluxo de Action + TurnResolver.
 >
-> - TODO (escape × parede): a reação de escape não passa pela conferência de parede que a ação de
->   movimento faz (`IsPathBlocked`).
 > - TODO (dano rebote): prometido acima, não aplicado; o golpe na parede não devolve dano.
 > - Como a parede aparece na tela (intacta, danificada, destruída, indestrutível) é regra do front:
 >   `System_X_System_React/docs/dev/tactical-map/`.

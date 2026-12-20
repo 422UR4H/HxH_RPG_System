@@ -1648,6 +1648,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// belongs to the session's queue, and reading its pointers after the unlock would race
 		// the next command.
 		r.mu.Lock()
+		if r.escapeLandingBlockedLocked(payload) {
+			r.mu.Unlock()
+			client.SendMessage(NewErrorMessage("move_blocked", wallBlockedMessage))
+			return
+		}
 		result, err := r.deps.EditActionUC.Execute(
 			context.Background(), session, r.masterUUID, client.userUUID, ma, escapeLandingEditOf(payload))
 		resAge := r.stampResolutionLocked()
@@ -2953,6 +2958,13 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()
+	// Só o dono pode consultar o caminho da peça. O caso de uso recusa os demais.
+	if reaction.Move != nil && r.ownerOfLocked(reaction.GetActorID()) == client.userUUID &&
+		r.escapeBlockedLocked(reaction.GetActorID(), reaction.Move.Position) {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage("move_blocked", wallBlockedMessage))
+		return
+	}
 	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
 	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
 	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID())
@@ -4560,6 +4572,34 @@ func (r *Room) boardGeometryLocked() (mapentity.GridShape, []mapentity.WallSegme
 	return r.grid, walls
 }
 
+const wallBlockedMessage = "Uma parede bloqueia o movimento."
+
+func (r *Room) pathBlockedLocked(from, to [3]int) bool {
+	grid, walls := r.boardGeometryLocked()
+	fx, fy := mapservice.SlotCenterToLocal(from[0], from[1], grid)
+	tx, ty := mapservice.SlotCenterToLocal(to[0], to[1], grid)
+	return mapservice.IsPathBlocked([2]float64{fx, fy}, [2]float64{tx, ty}, walls)
+}
+
+// O escape parte da peça, mesmo que o personagem tenha movimentos na fila.
+func (r *Room) escapeBlockedLocked(actorID uuid.UUID, to [3]int) bool {
+	from, ok := r.pieceSlotOf(actorID.String())
+	return ok && r.pathBlockedLocked(*from, to)
+}
+
+func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
+	if p.EscapeLanding == nil || p.EscapeLanding.Position == nil {
+		return false
+	}
+	round := r.session.GetActiveRound()
+	if round == nil || !round.HasOpenTurn() {
+		return false
+	}
+	reaction := round.CurrentTurn().ReactionRef(p.ActionID)
+	return reaction != nil && reaction.ReactionKind.Displaces() &&
+		r.escapeBlockedLocked(reaction.GetActorID(), *p.EscapeLanding.Position)
+}
+
 // enqueueRefusalLocked faz as checagens de tabuleiro de uma action declarada — a parede no
 // caminho do movimento e o alcance da mão na parede — e devolve o código e a mensagem da recusa,
 // ou "" quando passa. O caller segura r.mu para escrita, na mesma seção crítica do enqueue.
@@ -4589,12 +4629,8 @@ func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *actio
 			if tail := session.MoveChainTail(a.GetActorID()); tail != nil {
 				origin = tail.Move.Position
 			}
-			grid, walls := r.boardGeometryLocked()
-			to := a.Move.Position
-			fx, fy := mapservice.SlotCenterToLocal(origin[0], origin[1], grid)
-			tx, ty := mapservice.SlotCenterToLocal(to[0], to[1], grid)
-			if mapservice.IsPathBlocked([2]float64{fx, fy}, [2]float64{tx, ty}, walls) {
-				return "move_blocked", "movement blocked by a wall"
+			if r.pathBlockedLocked(origin, a.Move.Position) {
+				return "move_blocked", wallBlockedMessage
 			}
 		}
 	}
