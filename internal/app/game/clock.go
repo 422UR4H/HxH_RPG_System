@@ -577,7 +577,7 @@ func (r *Room) checkpointClock() {
 		return
 	}
 	if running {
-		go r.writeClockCheckpoint(snap, gen)
+		go r.writeClockCheckpoint(sess, snap, gen)
 	}
 }
 
@@ -589,10 +589,28 @@ func (r *Room) checkpointClock() {
 // Sobra uma janela: um fechamento cujo retrato sai depois da comparação e cuja transação termina
 // antes deste Save. Fechá-la exigiria clockPersistMu em PersistTurnClose/PersistRoundClose/
 // CloseSceneAndRound; a próxima gravação do relógio cura.
-func (r *Room) writeClockCheckpoint(snap clock.Snapshot, gen uint64) bool {
+//
+// M-1 da revisão final: a marca "cobrado até" do retrato nunca pode recuar a gravada. Uma cobrança
+// gravada sem o relógio (flushSkillTests, um fechamento de turno) sobe a marca no banco sem mexer
+// em clockWriteGen; por isso, sob persistMu (que todo gravador de cobrança segura), o checkpoint
+// desiste se a marca da sessão já não é a do retrato ou se há cobrança pendente — a próxima
+// gravação do relógio leva tudo.
+func (r *Room) writeClockCheckpoint(sess *matchsession.MatchSession, snap clock.Snapshot, gen uint64) bool {
 	r.clockPersistMu.Lock()
 	defer r.clockPersistMu.Unlock()
 	if r.clockWriteGen.Load() != gen {
+		return false
+	}
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.mu.RLock()
+	var snapMark time.Time
+	if snap.ChargedThrough != nil {
+		snapMark = *snap.ChargedThrough
+	}
+	moved := !sess.Clock().ChargedThrough().Equal(snapMark) || !r.unwrittenAutomatic.Empty()
+	r.mu.RUnlock()
+	if moved {
 		return false
 	}
 	if err := r.deps.ClockRepo.Save(context.Background(), r.matchUUID, snap, nil, appmatch.RoundCloseWrites{}); err != nil {
