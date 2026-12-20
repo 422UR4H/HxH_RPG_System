@@ -107,9 +107,10 @@ type simChar struct {
 	losses         []statustick.Loss
 	diedAt         *time.Time
 	leftover       int
-	// stalled são os efeitos cujo teste (Cura ou recuperação) deu total <= 0 nesta cobrança: um
-	// total assim nunca anda (falha automática), então rola uma vez e é pulado no resto dela, e a
-	// conta do fim pode entrar.
+	// stalled são os efeitos cujo teste (Cura ou recuperação) falhou automaticamente nesta
+	// cobrança (Outcome.AutoFailed: o total é 0 por estrutura e nunca anda), então rola uma vez e
+	// é pulado no resto dela, e a conta do fim pode entrar. Um total <= 0 por azar (falha crítica,
+	// penalidade) não trava: não desconta naquele segundo e rola de novo no seguinte.
 	stalled map[uuid.UUID]bool
 }
 
@@ -175,9 +176,9 @@ func (c *simChar) healTarget() int {
 	return i
 }
 
-// stall marca o efeito como travado quando o total não anda.
-func (c *simChar) stall(id uuid.UUID, total int) {
-	if total > 0 {
+// stall marca o efeito como travado quando o teste falhou automaticamente.
+func (c *simChar) stall(id uuid.UUID, out *service.RollOutcome) {
+	if out == nil || !out.AutoFailed {
 		return
 	}
 	if c.stalled == nil {
@@ -308,7 +309,7 @@ func (s *MatchSession) chargeRolls(p *ChargePlan, c *simChar, t time.Time) {
 	if i := c.healTarget(); i >= 0 {
 		e := c.effects[i]
 		ck := s.automaticCheck(p, c, e, statuseffect.TestRef{Skill: enum.Heal})
-		c.stall(e.ID, ck.Outcome.Total)
+		c.stall(e.ID, ck.Outcome)
 		next, gone, hp := statuseffect.Discount(e, max(ck.Outcome.Total, 0))
 		if gone {
 			c.remove(i, next)
@@ -331,7 +332,7 @@ func (s *MatchSession) chargeRolls(p *ChargePlan, c *simChar, t time.Time) {
 			continue
 		}
 		ck := s.automaticCheck(p, c, e, ref)
-		c.stall(e.ID, ck.Outcome.Total)
+		c.stall(e.ID, ck.Outcome)
 		next, gone, left := statuseffect.Recover(e, max(ck.Outcome.Total, 0))
 		if !gone {
 			c.effects[i] = next

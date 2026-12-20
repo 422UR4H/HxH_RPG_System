@@ -450,12 +450,16 @@ func (s *MatchSession) ChangeSceneWithCharge(
 	if err := s.checkScenePlan(plan, end); err != nil {
 		return nil, nil, nil, nil, err
 	}
+	// "drained" é lido antes da cobrança, como no CloseRoundWithCharge: a fila que a morte da
+	// cobrança esvazia não faz o round fechar como drained.
+	drained := s.activeQueue.IsEmpty()
 	res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
 	if err != nil {
 		// Conferido em checkScenePlan, sob a mesma trava: velho aqui é um defeito.
 		return nil, nil, nil, nil, err
 	}
 	oldScene, oldRound, pause := s.applySceneChange(category, briefDesc, sc, final, real)
+	oldRound.SetDrained(drained)
 	return oldScene, oldRound, pause, res, nil
 }
 

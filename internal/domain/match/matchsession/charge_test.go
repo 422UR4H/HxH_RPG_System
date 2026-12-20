@@ -787,3 +787,72 @@ func TestRefundNothingIsNoOp(t *testing.T) {
 		t.Error("a refund with nothing to refund must not move the mark nor the version")
 	}
 }
+
+// ---- Fix round 2 ----
+
+// Só a falha automática trava: um total <= 0 por falha crítica (ou penalidade) não desconta
+// naquele segundo e rola de novo no seguinte.
+func TestChargeCriticalFailureDoesNotStall(t *testing.T) {
+	f := newChargeFixture(t)
+	src := &scriptedFaces{faces: []int{1, 1, 9}} // 9: sem crítico depois
+	f.s.SetRollSource(src)
+	v, err := f.sheetA.GetValueForTestOfSkill(enum.Heal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bl := bleedingOf(f.a, 40, 0)
+	weak := statuseffect.Effect{ID: uuid.New(), CharacterID: f.a, Kind: statuseffect.KindWeakened,
+		Aptitude: statuseffect.AptitudeOfSkill(enum.Heal), Params: statuseffect.Params{Penalty: v + 2}}
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bl,
+		effectOf(f.a, statuseffect.KindUnconscious, statuseffect.Params{}), weak})
+	p := f.s.SimulateCharge(storyStart.Add(sec(3)), matchsession.ChargeClock, false)
+	tests := p.Tests()
+	if len(tests) != 3 {
+		t.Fatalf("tests = %d, want one Heal per second", len(tests))
+	}
+	first := tests[0].Outcome
+	if !first.IsCriticalFailure || first.AutoFailed || first.Total > 0 {
+		t.Fatalf("fixture: first Heal = %+v, want a critical failure with total <= 0", first)
+	}
+	later := tests[1].Outcome.Total + tests[2].Outcome.Total
+	if later <= 0 {
+		t.Fatalf("fixture: later Heals total %d", later)
+	}
+	mustApply(t, f.s, p)
+	if e, _ := effectByID(f.s, f.a, bl.ID); e.Params.Intensity != 40-later {
+		t.Errorf("intensity = %d, want %d", e.Params.Intensity, 40-later)
+	}
+}
+
+// A troca de cena lê "drained" antes da cobrança: a fila que a morte da cobrança esvazia não
+// faz o round fechar como drained.
+func TestSceneChangeReadsDrainedBeforeTheCharge(t *testing.T) {
+	f := newChargeFixture(t)
+	f.raceWithAction(t)
+	if _, err := f.s.CloseOpenTurn(); err != nil {
+		t.Fatal(err)
+	}
+	// A morre na cobrança e tem a única ação da fila.
+	if err := f.s.EnqueueAction(f.playerA, makeActionWithSpeed(f.a, 5)); err != nil {
+		t.Fatal(err)
+	}
+	setHP(t, f.sheetA, minHP(f.sheetA))
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 50, 0)})
+	if len(f.s.PendingActions()) == 0 {
+		t.Fatal("fixture: the queue must hold A's action")
+	}
+	p, err := f.s.SimulateSceneChange(matchsession.SceneClose{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, old, _, res, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", matchsession.SceneClose{}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res == nil || len(res.DeathDrops) == 0 {
+		t.Fatalf("fixture: the charge must kill A and drop the action: %+v", res)
+	}
+	if old.IsDrained() {
+		t.Error("the round must not read as drained: the queue held an action before the charge")
+	}
+}
