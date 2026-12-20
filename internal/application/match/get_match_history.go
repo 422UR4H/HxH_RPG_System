@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/google/uuid"
 )
@@ -120,6 +122,10 @@ type GetMatchHistoryUC struct {
 	skillTests ISkillTestLister
 	// chains pode ser nil: nenhuma corrente entra.
 	chains IChainLister
+	// statusTicks pode ser nil: nenhuma cobrança dos status entra.
+	statusTicks IStatusTickLister
+	// automaticTests pode ser nil: nenhum teste automático entra.
+	automaticTests IAutomaticTestLister
 }
 
 func NewGetMatchHistoryUC(
@@ -234,6 +240,11 @@ func (uc *GetMatchHistoryUC) Get(
 		}
 		cut.chains = chains
 	}
+	auto, err := uc.readAutomaticTests(ctx, matchUUID)
+	if err != nil {
+		return nil, err
+	}
+	cut.hitTests = auto.byAction
 	projected := make([]HistoryScene, len(scenes))
 	for i, sc := range scenes {
 		projected[i] = sc
@@ -252,7 +263,7 @@ func (uc *GetMatchHistoryUC) Get(
 		}
 	}
 
-	if err := uc.stitch(ctx, matchUUID, projected, viewer, userUUID, cut, sd); err != nil {
+	if err := uc.stitch(ctx, matchUUID, projected, viewer, userUUID, cut, sd, auto); err != nil {
 		return nil, err
 	}
 	return &GetMatchHistoryResult{Scenes: projected, Characters: characters}, nil
@@ -266,6 +277,8 @@ type concealment struct {
 	hidden map[uuid.UUID]bool
 	// chains são as correntes gravadas da partida, por id da ação/reação (só leitura).
 	chains map[uuid.UUID]skilltest.Chain
+	// hitTests são os testes automáticos do golpe (cause hit), pelo id da ação do turno.
+	hitTests map[uuid.UUID][]skilltest.Check
 }
 
 func newConcealment() concealment {
@@ -370,6 +383,10 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	pt.MasterActions = make([]masteraction.Record, 0)
 	pt.StatusEffects = make([]HistoryStatusEffect, 0)
 	pt.SkillTestBatches = make([]HistorySkillTestBatch, 0)
+	// O atordoamento do golpe: os testes do turno (contêiner = a ação) e o stun de cada alvo,
+	// para quem lê o teste dele. Um turno que o leitor perdeu (ator Escondido) leva os dele junto.
+	pt.AutomaticTests = automaticTestsFor(cut.hitTests[tu.Action.GetID()], viewer, userUUID)
+	pt.Stuns = hitStunsFor(pt.AutomaticTests)
 	return pt, true
 }
 
@@ -542,6 +559,7 @@ func shownReactionMovesFor(tu HistoryTurn, viewer service.Viewer, userUUID uuid.
 func (uc *GetMatchHistoryUC) stitch(
 	ctx context.Context, matchUUID uuid.UUID, scenes []HistoryScene,
 	viewer service.Viewer, userUUID uuid.UUID, cut concealment, sd statusData,
+	auto automaticByContainer,
 ) error {
 	var events []matchevent.Event
 	if uc.events != nil {
@@ -575,9 +593,17 @@ func (uc *GetMatchHistoryUC) stitch(
 		}
 		skillTests = bs
 	}
+	var ticks []statustick.Charge
+	if uc.statusTicks != nil {
+		cs, err := uc.statusTicks.ListForMatch(ctx, matchUUID)
+		if err != nil {
+			return err
+		}
+		ticks = cs
+	}
 	statusEvents, latest := sd.recs, sd.latest
 	if len(events) == 0 && len(records) == 0 && len(cancelled) == 0 && len(statusEvents) == 0 &&
-		len(skillTests) == 0 {
+		len(skillTests) == 0 && len(ticks) == 0 {
 		return nil
 	}
 
@@ -604,13 +630,18 @@ func (uc *GetMatchHistoryUC) stitch(
 			continue
 		}
 		ev := e
+		ev.Payload = slices.Clone(e.Payload)
 		switch e.Kind {
 		case matchevent.KindRoundModeChanged:
 			ro.Events = append(ro.Events, HistoryEvent{
 				Kind: HistoryEventRoundModeChanged, At: e.CreatedAt, RoundModeChange: &ev,
 			})
 		case matchevent.KindClockStarted, matchevent.KindClockAdjusted, matchevent.KindClockRealTime:
-			// o relógio é público: todo leitor vê o evento, com o payload como foi gravado
+			// o relógio é público: todo leitor vê o evento, com o payload como foi gravado — salvo
+			// a pausa antes de uma morte, que o jogador lê como awaitingMaster (clockEventFor)
+			if e.Kind == matchevent.KindClockRealTime {
+				ev.Payload = clockEventFor(ev.Payload, viewer.IsMaster)
+			}
 			ro.Events = append(ro.Events, HistoryEvent{
 				Kind: HistoryEventKind(e.Kind), At: e.CreatedAt, ClockChange: &ev,
 			})
@@ -660,6 +691,24 @@ func (uc *GetMatchHistoryUC) stitch(
 		})
 	}
 
+	// As cobranças entram antes dos eventos de status: num empate de instante, a cobrança vem
+	// antes do que ela causou.
+	for _, c := range ticks {
+		ht, ok := statusTickFor(c, auto.byTick[c.ID], viewer, userUUID)
+		if !ok {
+			continue
+		}
+		ro, ok := rounds[c.RoundID]
+		if !ok {
+			log.Printf("GetMatchHistory: match %s — status tick %s points at round %s, which is not in the history; dropped",
+				matchUUID, c.ID, c.RoundID)
+			continue
+		}
+		ro.Events = append(ro.Events, HistoryEvent{
+			Kind: HistoryEventStatusTick, At: c.CreatedAt, StatusTick: &ht,
+		})
+	}
+
 	for _, se := range statusEvents {
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
@@ -673,7 +722,9 @@ func (uc *GetMatchHistoryUC) stitch(
 			continue
 		}
 		hs := statusEventFor(se, viewer.IsMaster, sd.reveals)
-		if se.Event.TurnID != nil {
+		// O que uma cobrança causou vai sempre nos eventos do round, como a cobrança (contrato,
+		// "tickId"): mesmo carimbado com um turno aberto, não é do turno.
+		if se.Event.TurnID != nil && se.Event.TickID == nil {
 			if tu, ok := turns[*se.Event.TurnID]; ok {
 				tu.StatusEffects = append(tu.StatusEffects, hs)
 				continue
@@ -691,7 +742,7 @@ func (uc *GetMatchHistoryUC) stitch(
 	}
 
 	for _, b := range skillTests {
-		hb, ok := skillTestBatchFor(b, viewer, userUUID)
+		hb, ok := skillTestBatchFor(b, auto.byBatch[b.ID], viewer, userUUID)
 		if !ok {
 			continue
 		}
@@ -714,7 +765,8 @@ func (uc *GetMatchHistoryUC) stitch(
 
 	// Stable: the lists arrive ordered by (time, uuid) from their tables, so a tie keeps that
 	// order — and between entries tied to the instant, the one appended first (regime change,
-	// then master action, then cancelled action, then status event) comes first.
+	// then master action, then cancelled action, then status tick, then status event, then skill
+	// test batch) comes first.
 	for _, ro := range rounds {
 		sort.SliceStable(ro.Events, func(a, b int) bool { return ro.Events[a].At.Before(ro.Events[b].At) })
 	}
@@ -735,14 +787,17 @@ func (uc *GetMatchHistoryUC) stitch(
 // skillTestBatchFor é o lote como este leitor o recebe, ou false quando ele não vê teste algum
 // (o lote some). O mestre recebe tudo. O jogador, só os testes em que está nos leitores
 // (D3: quem vê é a tabela, não o modo nem o dono — o pedido já decidiu isso), cada um cortado
-// por skilltest.ViewFor; o dono da ficha é quem vê o pedido de troca.
-func skillTestBatchFor(b skilltest.Batch, viewer service.Viewer, userUUID uuid.UUID) (HistorySkillTestBatch, bool) {
+// por skilltest.ViewFor; o dono da ficha é quem vê o pedido de troca. auto são os testes
+// automáticos do lote (o atordoamento da falha), lidos pela regra deles: um jogador que só lê um
+// deles recebe o cabeçalho do lote com ele (ao vivo, o automatic_tests já lhe deu o batchId).
+func skillTestBatchFor(b skilltest.Batch, auto []skilltest.Check, viewer service.Viewer, userUUID uuid.UUID) (HistorySkillTestBatch, bool) {
+	tests := automaticTestsFor(auto, viewer, userUUID)
 	if viewer.IsMaster {
-		return HistorySkillTestBatch{Batch: b, Master: true}, true
+		return HistorySkillTestBatch{Batch: b, Master: true, AutomaticTests: tests}, true
 	}
 	header := b
 	header.Checks = nil
-	out := HistorySkillTestBatch{Batch: header, Views: []skilltest.CheckView{}}
+	out := HistorySkillTestBatch{Batch: header, Views: []skilltest.CheckView{}, AutomaticTests: tests}
 	for _, c := range b.Checks {
 		if !skilltest.SeesInHistory(c, userUUID) {
 			continue
@@ -751,7 +806,7 @@ func skillTestBatchFor(b skilltest.Batch, viewer service.Viewer, userUUID uuid.U
 			out.Views = append(out.Views, v)
 		}
 	}
-	return out, len(out.Views) > 0
+	return out, len(out.Views) > 0 || len(out.AutomaticTests) > 0
 }
 
 // statusData é o que a requisição leu sobre os efeitos de status: os eventos da partida, a
@@ -871,6 +926,10 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 	if se.Event.ActionID != nil {
 		id := *se.Event.ActionID
 		out.ActionID = &id
+	}
+	if se.Event.TickID != nil {
+		id := *se.Event.TickID
+		out.TickID = &id
 	}
 	if isMaster {
 		public := se.Event.Listing.Everyone

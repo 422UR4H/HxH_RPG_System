@@ -8,52 +8,53 @@ import (
 	"sync"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/docs"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
 	campaignHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/campaign"
 	enrollmentHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/enrollment"
 	mapHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/map"
-	matchmapHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/matchmap"
 	matchHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/match"
+	matchmapHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/matchmap"
+	rulesHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/rules"
 	scenarioHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/scenario"
 	sheetHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/sheet"
 	submissionHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/submission"
-	rulesHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/rules"
 	uploadHandler "github.com/422UR4H/HxH_RPG_System/internal/app/api/upload"
-	"github.com/422UR4H/HxH_RPG_System/docs"
-	"github.com/422UR4H/HxH_RPG_System/internal/application/rules"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/item"
-	r2gw "github.com/422UR4H/HxH_RPG_System/internal/gateway/r2"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain"
 	authUC "github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	cs "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/enrollment"
 	mapuc "github.com/422UR4H/HxH_RPG_System/internal/application/map"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	matchmapuc "github.com/422UR4H/HxH_RPG_System/internal/application/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/rules"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/scenario"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/submission"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain"
 	ccEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_class"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
-	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	"github.com/422UR4H/HxH_RPG_System/internal/application/scenario"
-	"github.com/422UR4H/HxH_RPG_System/internal/application/submission"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/item"
 	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
 	cancelledactionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
-	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
-	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	enrollmentPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
 	mapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
 	masteractionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
-	matcheventPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
-	matchmapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	matchboardPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
+	matcheventPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
+	matchmapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	roundPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	scenarioPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/scenario"
 	sessionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/session"
 	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	submissionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/submission"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/user"
+	r2gw "github.com/422UR4H/HxH_RPG_System/internal/gateway/r2"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	jwtauth "github.com/422UR4H/HxH_RPG_System/pkg/auth"
 	"github.com/ardanlabs/conf/v3"
@@ -61,14 +62,14 @@ import (
 )
 
 type config struct {
-	ServerAddr           string        `conf:"env:SERVER_ADDR,default:localhost:5000"`
-	ServerReadTimeout    time.Duration `conf:"default:30s"`
-	ServerWriteTimeout   time.Duration `conf:"default:30s"`
-	R2AccountID          string        `conf:"env:R2_ACCOUNT_ID"`
-	R2AccessKeyID        string        `conf:"env:R2_ACCESS_KEY_ID,mask"`
-	R2SecretAccessKey    string        `conf:"env:R2_SECRET_ACCESS_KEY,mask"`
-	R2BucketName         string        `conf:"env:R2_BUCKET_NAME"`
-	R2PublicURL          string        `conf:"env:R2_PUBLIC_URL"`
+	ServerAddr         string        `conf:"env:SERVER_ADDR,default:localhost:5000"`
+	ServerReadTimeout  time.Duration `conf:"default:30s"`
+	ServerWriteTimeout time.Duration `conf:"default:30s"`
+	R2AccountID        string        `conf:"env:R2_ACCOUNT_ID"`
+	R2AccessKeyID      string        `conf:"env:R2_ACCESS_KEY_ID,mask"`
+	R2SecretAccessKey  string        `conf:"env:R2_SECRET_ACCESS_KEY,mask"`
+	R2BucketName       string        `conf:"env:R2_BUCKET_NAME"`
+	R2PublicURL        string        `conf:"env:R2_PUBLIC_URL"`
 }
 
 var dryCharacterClasses sync.Map
@@ -232,7 +233,8 @@ func main() {
 	getMatchHistoryUC := match.NewGetMatchHistoryUC(
 		matchRepo, roundRepo, characterSheetRepo, matchEventRepo, masterActionRepo, cancelledActionRepo,
 	).WithStatusEffectEvents(statusEffectRepo).WithStatusEffectReveals(statusEffectRepo).
-		WithSkillTests(skillTestRepo).WithChains(skillTestRepo)
+		WithSkillTests(skillTestRepo).WithChains(skillTestRepo).
+		WithStatusTicks(pgstatustick.NewRepository(pgPool)).WithAutomaticTests(skillTestRepo)
 	addMatchNPCUC := match.NewAddMatchNPCUC(matchRepo, characterSheetRepo, matchRepo)
 	removeMatchNPCUC := match.NewRemoveMatchNPCUC(matchRepo, matchRepo)
 	revealStatusEffectUC := match.NewRevealStatusEffectUC(matchRepo, statusEffectRepo, statusEffectRepo)

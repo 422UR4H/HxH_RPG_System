@@ -274,6 +274,9 @@ const (
 	// HistoryEventSkillTestBatch é um lote de testes de perícia pedido fora de turno (ou de um
 	// turno que não está na árvore).
 	HistoryEventSkillTestBatch HistoryEventKind = "skillTestBatch"
+	// HistoryEventStatusTick é uma cobrança dos status (uma linha do livro, E5), já cortada
+	// para este leitor.
+	HistoryEventStatusTick HistoryEventKind = "statusTick"
 	// Eventos do relógio da história (spec 2026-11-08 §7), com o payload como foi gravado.
 	HistoryEventClockStarted  HistoryEventKind = HistoryEventKind(matchevent.KindClockStarted)
 	HistoryEventClockAdjusted HistoryEventKind = HistoryEventKind(matchevent.KindClockAdjusted)
@@ -294,6 +297,50 @@ type HistoryEvent struct {
 	StatusEffect    *HistoryStatusEffect
 	// SkillTestBatch é o lote de testes, já cortado para este leitor.
 	SkillTestBatch *HistorySkillTestBatch
+	// StatusTick é a cobrança dos status, já cortada para este leitor.
+	StatusTick *HistoryStatusTick
+}
+
+// HistoryStatusTick é uma cobrança dos status (statustick.Charge) como um leitor a recebe: o
+// mestre, todos os personagens e testes; o jogador, só os personagens dele e os testes de que é
+// leitor (skilltest.SeesInHistory). Uma cobrança sem nada para o jogador não chega a ele.
+type HistoryStatusTick struct {
+	ID       uuid.UUID
+	Cause    statustick.Cause
+	From, To time.Time // trecho da história (ingênuo)
+	// Characters: só quem perdeu Vida ou morreu ali. Nunca nil depois do caso de uso.
+	Characters []HistoryTickCharacter
+	// Tests são os testes automáticos da cobrança, como o leitor os lê. Nunca nil.
+	Tests []HistoryAutomaticTest
+	// RefundedAt: o mestre devolveu a Vida dela ao recuar o relógio (nil = não devolvida). A
+	// linha devolvida continua no histórico, marcada (contrato).
+	RefundedAt *time.Time
+	CreatedAt  time.Time
+}
+
+// HistoryTickCharacter é o que uma cobrança fez a um personagem: a Vida perdida (a soma dos
+// segundos) e se o Morto entrou por ela.
+type HistoryTickCharacter struct {
+	CharacterID uuid.UUID
+	HPLost      int
+	Died        bool
+}
+
+// HistoryAutomaticTest é um teste automático (E9) já decidido para este leitor: o mestre o lê
+// inteiro (Master); o jogador, o corte do skilltest.ViewFor no modo afterRoll (View). Check vai
+// sempre (o fio precisa da causa, do contêiner e da sobra), mas só o corte chega ao jogador.
+type HistoryAutomaticTest struct {
+	Check  skilltest.Check
+	Master bool
+	View   skilltest.CheckView
+}
+
+// HistoryStun é o atordoamento do golpe de um alvo, remontado do teste automático (cause hit):
+// o desfecho contra o dano final. Master: o mestre lê a rolagem inteira; o jogador, a forma
+// cortada (o total).
+type HistoryStun struct {
+	Outcome service.StunOutcome
+	Master  bool
 }
 
 // HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
@@ -314,6 +361,9 @@ type HistorySkillTestBatch struct {
 	Batch  skilltest.Batch
 	Master bool
 	Views  []skilltest.CheckView
+	// AutomaticTests são os testes automáticos do lote (o atordoamento da falha de um teste,
+	// cause skillTest), como este leitor os lê. Nunca nil depois do caso de uso.
+	AutomaticTests []HistoryAutomaticTest
 }
 
 // HistoryStatusEffect é um evento de efeito de status já decidido para este leitor
@@ -329,9 +379,11 @@ type HistoryStatusEffect struct {
 	Public *bool
 	// Revealed é só do mestre: uma revelação do mestre cobre este evento (o front oferece
 	// "revelar" quando não). Sem revelações ainda, sempre false.
-	Revealed   *bool
-	TurnUUID   *uuid.UUID
-	ActionID   *uuid.UUID
+	Revealed *bool
+	TurnUUID *uuid.UUID
+	ActionID *uuid.UUID
+	// TickID é a cobrança dos status que causou a mudança; nil fora de uma cobrança.
+	TickID     *uuid.UUID
 	HappenedAt time.Time
 }
 
@@ -397,6 +449,12 @@ type HistoryTurn struct {
 	// SkillTestBatches são os lotes de testes pedidos com este turno aberto, como este leitor os
 	// vê, na ordem do pedido. Nunca nil depois do caso de uso.
 	SkillTestBatches []HistorySkillTestBatch
+	// AutomaticTests são os testes automáticos do golpe deste turno (cause hit), como este leitor
+	// os lê. Nunca nil depois do caso de uso.
+	AutomaticTests []HistoryAutomaticTest
+	// Stuns é o atordoamento do golpe por alvo (TargetID), para quem lê o teste dele; nil quando
+	// nenhum. O registro da resolução não o guarda: vem do teste automático.
+	Stuns map[uuid.UUID]HistoryStun
 
 	// MoveViews is what each player of the session saw LIVE of the action's move — the
 	// verdict turn_opened's move gate reached for them at the opening (actions.move_views):

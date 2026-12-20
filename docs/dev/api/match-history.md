@@ -945,6 +945,10 @@ reação dona do teste. **Editar para intensidade 0** grava um `removed`.
 O Atordoado que ele põe ou soma entra como evento `statusEffect` (`applied` ou `edited`) com o `actionId` da
 ação do turno (no golpe) ou sem `actionId` (na falha de um teste).
 
+Um jogador que lê o atordoamento da falha mas nenhum teste do lote (um lote secreto para ele) recebe o lote
+com `tests: []` e o teste em `automaticTests` (ao vivo, o `automatic_tests` já lhe deu o `batchId`). Um turno
+que some para o leitor (o ator Escondido para ele) leva junto os testes do golpe dele.
+
 ### Corrente contra um status
 
 Os testes da corrente (`turns[].action.chain`, `turns[].reactions[].chain`) levam **`against`** (o id do

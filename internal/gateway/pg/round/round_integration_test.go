@@ -32,10 +32,14 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/actioncodec"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
+	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -3796,5 +3800,109 @@ func TestClockSaveAndSceneCloseCarryTheCharge(t *testing.T) {
 	}
 	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND round_uuid = $2`, scene.ID, rd.GetID()); n != 1 {
 		t.Fatalf("scene charge rows = %d", n)
+	}
+}
+
+// TestHistoryReadsTheChargeBack: ida e volta da cobrança pelo GET /history de verdade (fase 3,
+// PR 2, Task 9) — o que PersistRoundClose gravou (a linha do livro, o teste automático nela, o
+// evento de status com tick_uuid) volta pelo GetMatchHistoryUC ligado aos gateways reais: o
+// evento statusTick no round que fechou, com a Vida perdida e o teste, e o evento de status com
+// o tickId nos eventos do round.
+func TestHistoryReadsTheChargeBack(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at, true, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	rd.Close(at.Add(time.Second))
+	next := roundentity.ReconstructRound(uuid.New(), enum.Race, at.Add(time.Second), true, false)
+
+	tick := uuid.New()
+	charged := at.Add(time.Second)
+	listing := statuseffect.Audience{Everyone: true}
+	e := statuseffect.Effect{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindStunned,
+		Params: statuseffect.Params{Points: 2}, Audience: &listing, AppliedAt: at, UpdatedAt: charged,
+	}
+	ev := &statuseffect.Event{
+		ID: uuid.New(), Change: statuseffect.ChangeEdited, MatchID: fx.matchUUID,
+		SceneID: sc.GetID(), RoundID: rd.GetID(), TickID: &tick,
+		Listing: listing, Views: map[uuid.UUID]masteraction.View{}, HappenedAt: charged,
+	}
+	ch := statustick.Charge{
+		ID: tick, MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: statustick.CauseRound,
+		From: at, To: at.Add(time.Second), CreatedAt: charged,
+		Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: at.Add(time.Second), HP: 3}}}},
+	}
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: tick},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseRound, Against: &e.ID, Leftover: 4, ResolvedAt: &charged,
+		Outcome: &service.RollOutcome{Total: 6, Dice: []int{2, 4}, Rolled: []int{2, 4}, DiceTotal: 6},
+	}
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil,
+		appmatch.RoundCloseWrites{
+			StatusEffects: []statuseffect.Write{{Effect: e, Event: ev}},
+			Automatic:     appmatch.AutomaticWrites{Charges: []statustick.Charge{ch}, Tests: []skilltest.Check{ck}},
+		}); err != nil {
+		t.Fatalf("PersistRoundClose: %v", err)
+	}
+
+	statusRepo := pgstatuseffect.NewRepository(pool)
+	skillRepo := pgskilltest.NewRepository(pool)
+	uc := appmatch.NewGetMatchHistoryUC(
+		matchPg.NewRepository(pool), repo, sheetPg.NewRepository(pool), nil, nil, nil,
+	).WithStatusEffectEvents(statusRepo).WithStatusEffectReveals(statusRepo).
+		WithSkillTests(skillRepo).WithChains(skillRepo).
+		WithStatusTicks(pgstatustick.NewRepository(pool)).WithAutomaticTests(skillRepo)
+	res, err := uc.Get(ctx, fx.matchUUID, fx.masterUUID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	var closed *appmatch.HistoryRound
+	for i := range res.Scenes {
+		for j := range res.Scenes[i].Rounds {
+			if res.Scenes[i].Rounds[j].UUID == rd.GetID() {
+				closed = &res.Scenes[i].Rounds[j]
+			}
+		}
+	}
+	if closed == nil {
+		t.Fatal("the closed round is not in the history")
+	}
+	var gotTick *appmatch.HistoryStatusTick
+	var gotEvent *appmatch.HistoryStatusEffect
+	for _, he := range closed.Events {
+		switch he.Kind {
+		case appmatch.HistoryEventStatusTick:
+			gotTick = he.StatusTick
+		case appmatch.HistoryEventStatusEffect:
+			gotEvent = he.StatusEffect
+		}
+	}
+	if gotTick == nil || gotTick.ID != tick || gotTick.Cause != statustick.CauseRound || gotTick.RefundedAt != nil ||
+		!gotTick.From.Equal(at) || !gotTick.To.Equal(at.Add(time.Second)) {
+		t.Fatalf("statusTick = %+v", gotTick)
+	}
+	if len(gotTick.Characters) != 1 || gotTick.Characters[0] != (appmatch.HistoryTickCharacter{CharacterID: fx.victimSheet, HPLost: 3}) {
+		t.Fatalf("tick characters = %+v", gotTick.Characters)
+	}
+	if len(gotTick.Tests) != 1 || !gotTick.Tests[0].Master {
+		t.Fatalf("tick tests = %+v", gotTick.Tests)
+	}
+	got := gotTick.Tests[0].Check
+	if got.ID != ck.ID || got.Cause != skilltest.CauseRound || got.Leftover != 4 || got.Against == nil || *got.Against != e.ID ||
+		got.Origin.TickID != tick || got.Outcome == nil || got.Outcome.Total != 6 {
+		t.Fatalf("tick test = %+v", got)
+	}
+	if gotEvent == nil || gotEvent.TickID == nil || *gotEvent.TickID != tick {
+		t.Fatalf("status event = %+v, want it with the tickId in the round's events", gotEvent)
 	}
 }
