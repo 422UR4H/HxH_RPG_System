@@ -758,10 +758,16 @@ Já combinado [dono]:
     **Guarda aberta**.
   - Essa Guarda aberta **só o alvo vê**: o teste foi contra a Visão dele, e só ele enxergou através
     da finta.
-  - Vendo isso, o alvo pode **contra-atacar** nesse meio-tempo, com um ataque de verdade, porque sabe
-    da vantagem que tem (ver "O contra-ataque" na fila de conversas).
-  - A corrente de fintas **quebra ali**: a diferença não passa adiante, e a próxima ação começa do
-    zero.
+  - Vendo isso, o alvo pode **contra-atacar** nesse meio-tempo, com um ataque de verdade, ou ao menos
+    agir de forma menos defensiva, porque sabe da vantagem que tem (ver "O contra-ataque" na fila de
+    conversas).
+  - **A corrente de fintas não quebra** [dono, 2026-12-20]: se o alvo não fizer nada, o −12 passa
+    para o próximo teste da corrente, como qualquer diferença. É uma aposta do alvo: deixar quem finta
+    afundar mais, esperando uma brecha maior para o contra-ataque, correndo o risco de a guarda
+    fechar no meio-tempo.
+  - 💬 **Quando a guarda fecha.** Proposta do Claude: quando uma finta seguinte da corrente **passa**
+    (a diferença volta a zero ou mais). Uma melhora pequena (de −12 para −9) não basta: quem finta
+    precisa se recuperar de verdade. Não cria número novo: usa o "passar" que já existe.
 - **A finta de movimento nunca deixa a Guarda aberta** [dono, 2026-12-20]: a guarda se abre no
   momento do ataque, e na finta de movimento não há ataque.
 - **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
@@ -770,8 +776,11 @@ Já combinado [dono]:
 
 Falta conversar:
 
-1. A Guarda aberta da corrente comum: hoje qualquer corrente que falha por 10 ou mais a põe, mesmo
-   sem ataque (só movimento com Acrobacia, ou uma reação). Fica assim, ou só com ataque ou reação?
+1. A Guarda aberta da corrente comum. Hoje qualquer corrente que falha por 10 ou mais a põe. O dono
+   foi "mais na direção" de a guarda só abrir quando o corpo se compromete, e disse que Acrobacia
+   abre. Leitura do Claude, a confirmar: abre quando o teste que caiu é um ataque, uma reação ou uma
+   perícia de corpo (Acrobacia); não abre num teste de percepção nem na finta de movimento, que é
+   fingida e não compromete o corpo. Muda o código de hoje: vira card.
 2. O crítico (o oponente cair) e o erro crítico.
 3. As fintas seguidas e o gasto das barras.
 
