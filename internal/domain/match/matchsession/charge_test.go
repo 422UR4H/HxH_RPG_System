@@ -651,11 +651,16 @@ func TestChargeRefund(t *testing.T) {
 func TestLoadChargesPrunesUpToTheLimit(t *testing.T) {
 	f := newChargeFixture(t)
 	old := statustick.Charge{ID: uuid.New(), From: storyStart.Add(-sec(5)), To: storyStart}
-	refunded := statustick.Charge{ID: uuid.New(), From: storyStart, To: storyStart.Add(sec(5)), RefundedAt: &storyStart}
+	refunded := statustick.Charge{ID: uuid.New(), From: storyStart, To: storyStart.Add(sec(9)), RefundedAt: &storyStart}
 	live := statustick.Charge{ID: uuid.New(), From: storyStart, To: storyStart.Add(sec(5))}
 	f.s.LoadCharges([]statustick.Charge{old, refunded, live})
 	if got := f.s.Charges(); len(got) != 1 || got[0].ID != live.ID {
 		t.Errorf("ledger = %+v, want only the live one", got)
+	}
+	// I-2: um retrato do relógio gravado atrás do livro (o persistClock falhou e o livro foi com
+	// outra gravação) não faz o reinício cobrar de novo: a marca sobe até a cobrança viva.
+	if got, want := f.s.Clock().ChargedThrough(), storyStart.Add(sec(5)); !got.Equal(want) {
+		t.Errorf("ChargedThrough = %v, want %v (the last non-refunded charge)", got, want)
 	}
 }
 

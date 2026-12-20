@@ -636,7 +636,8 @@ func (r *Room) holdSkillTestWriteLocked(b skilltest.Batch) (flushNow bool) {
 // cópia ao descarte, como no flushStatusEffects: descarta o prefixo de status copiado, as fichas
 // copiadas e cada lote copiado que ainda está pendente com a mesma Version (um mais novo que
 // chegou depois fica). Uma falha vai para o log e tudo continua pendente. Sem SkillTestRepo, cai
-// no flushStatusEffects.
+// no flushStatusEffects. A cobrança pendente leva a marca "cobrado até" junto do livro
+// (WriteAutomaticWritesTx a sobe no banco), mesmo sem gravar o retrato do relógio.
 //
 // O chamador NÃO segura nenhuma trava.
 func (r *Room) flushSkillTests() {

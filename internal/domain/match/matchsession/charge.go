@@ -705,12 +705,15 @@ func cloneCharge(c statustick.Charge) statustick.Charge {
 }
 
 // LoadCharges põe no livro em memória as cobranças não devolvidas depois do limite do relógio
-// (a sala as lê com ListAfter no nascimento da sessão).
+// (a sala as lê com ListAfter no nascimento da sessão). Rede de segurança (I-2 da revisão final):
+// a marca "cobrado até" sobe até o fim da última cobrança não devolvida — um retrato do relógio
+// gravado atrás do livro nunca faz o mesmo segundo ser cobrado de novo.
 func (s *MatchSession) LoadCharges(cs []statustick.Charge) {
 	s.charges = nil
 	for _, c := range cs {
 		if c.RefundedAt == nil {
 			s.charges = append(s.charges, cloneCharge(c))
+			s.clock.MarkCharged(c.To)
 		}
 	}
 	s.pruneCharges()

@@ -696,3 +696,50 @@ func TestAutomaticCheckConstraint(t *testing.T) {
 		})
 	}
 }
+
+// I-2 da revisão final: a gravação de uma cobrança fora do relógio (flushSkillTests) leva a marca
+// "cobrado até" junto do livro — só sobe, e uma cobrança devolvida não conta.
+func TestWriteRaisesChargedThrough(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	ctx := context.Background()
+	repo := pgskilltest.NewRepository(pool)
+	fx := seed(t, pool)
+	at := now()
+	base := time.Date(2000, 1, 1, 8, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO match_clocks (match_uuid, story_at, charged_through) VALUES ($1, $2, $2)`,
+		fx.match, base); err != nil {
+		t.Fatal(err)
+	}
+	mark := func() time.Time {
+		var got time.Time
+		if err := pool.QueryRow(ctx, `SELECT charged_through FROM match_clocks WHERE match_uuid = $1`, fx.match).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got.UTC()
+	}
+	charge := func(from, to time.Time) statustick.Charge {
+		return statustick.Charge{
+			ID: uuid.New(), MatchID: fx.match, SceneID: uuid.New(), RoundID: uuid.New(),
+			Cause: statustick.CauseClock, From: from, To: to, CreatedAt: at,
+		}
+	}
+	write := func(w appmatch.AutomaticWrites) {
+		w.MatchID = fx.match
+		if err := repo.Write(ctx, nil, nil, nil, w); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	c1 := charge(base, base.Add(3*time.Second))
+	refunded := charge(base.Add(3*time.Second), base.Add(9*time.Second))
+	write(appmatch.AutomaticWrites{Charges: []statustick.Charge{c1, refunded}, Refunded: []uuid.UUID{refunded.ID}, RefundedAt: at})
+	if got, want := mark(), base.Add(3*time.Second); !got.Equal(want) {
+		t.Errorf("charged_through = %v, want %v (raised to the last non-refunded charge)", got, want)
+	}
+
+	write(appmatch.AutomaticWrites{Charges: []statustick.Charge{charge(base, base.Add(time.Second))}})
+	if got, want := mark(), base.Add(3*time.Second); !got.Equal(want) {
+		t.Errorf("charged_through = %v, want %v (never lowered)", got, want)
+	}
+}

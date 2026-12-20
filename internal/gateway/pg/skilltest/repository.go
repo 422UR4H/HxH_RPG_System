@@ -6,6 +6,8 @@ import (
 	"fmt"
 	pgcancelledaction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
 	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
+	"slices"
+	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -83,6 +85,9 @@ func WriteAutomaticWritesTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w
 		if err := pgstatustick.WriteTx(ctx, tx, w.Charges, w.Refunded, w.RefundedAt); err != nil {
 			return fmt.Errorf("status ticks: %w", err)
 		}
+		if err := raiseChargedThroughTx(ctx, tx, matchID, w); err != nil {
+			return err
+		}
 	}
 	if len(w.Tests) > 0 {
 		if err := WriteAutomaticTx(ctx, tx, matchID, w.Tests); err != nil {
@@ -96,6 +101,33 @@ func WriteAutomaticWritesTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w
 				return fmt.Errorf("charge cancelled action %d: %w", i, err)
 			}
 		}
+	}
+	return nil
+}
+
+// raiseChargedThroughTx leva a marca "cobrado até" de match_clocks junto das cobranças gravadas
+// (I-2 da revisão final): todo gravador de uma cobrança — não só os que gravam o relógio — sobe a
+// marca até o fim da última cobrança não devolvida, então um reinício nunca cobra de novo um
+// segundo que o livro já tem. Só sobe (GREATEST): a marca do retrato pode estar à frente (tempo sem
+// nada a cobrar) e um recuo a baixa pelo retrato, gravado por UpsertTx. Sem linha do relógio, nada.
+func raiseChargedThroughTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w appmatch.AutomaticWrites) error {
+	var mark time.Time
+	for _, c := range w.Charges {
+		if c.RefundedAt != nil || slices.Contains(w.Refunded, c.ID) {
+			continue
+		}
+		if c.To.After(mark) {
+			mark = c.To
+		}
+	}
+	if mark.IsZero() {
+		return nil
+	}
+	u := mark.UTC()
+	if _, err := tx.Exec(ctx,
+		`UPDATE match_clocks SET charged_through = GREATEST(charged_through, $2) WHERE match_uuid = $1`,
+		matchID, u); err != nil {
+		return fmt.Errorf("raise charged_through: %w", err)
 	}
 	return nil
 }
