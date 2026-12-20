@@ -107,6 +107,10 @@ type simChar struct {
 	losses         []statustick.Loss
 	diedAt         *time.Time
 	leftover       int
+	// stalled são os efeitos cujo teste (Cura ou recuperação) deu total <= 0 nesta cobrança: um
+	// total assim nunca anda (falha automática), então rola uma vez e é pulado no resto dela, e a
+	// conta do fim pode entrar.
+	stalled map[uuid.UUID]bool
 }
 
 func (c *simChar) clone() *simChar {
@@ -114,6 +118,12 @@ func (c *simChar) clone() *simChar {
 	out.effects = cloneEffects(c.effects)
 	out.ending = cloneEffects(c.ending)
 	out.losses = slices.Clone(c.losses)
+	if c.stalled != nil {
+		out.stalled = make(map[uuid.UUID]bool, len(c.stalled))
+		for k, v := range c.stalled {
+			out.stalled[k] = v
+		}
+	}
 	return &out
 }
 
@@ -136,21 +146,44 @@ func (c *simChar) has(k statuseffect.Kind) bool {
 }
 
 // rollPending diz se o personagem ainda rola algo: a Cura do Inconsciente que sangra ou uma
-// recuperação com pontos. A cobrança só tira (nunca põe Inconsciente nem pontos), então quem
-// deixou de rolar não volta a rolar.
+// recuperação com pontos, fora as travadas (stalled). A cobrança só tira (nunca põe Inconsciente
+// nem pontos) e uma travada fica travada, então quem deixou de rolar não volta a rolar.
 func (c *simChar) rollPending() bool {
 	if c.diedAt != nil {
 		return false
 	}
-	if c.has(statuseffect.KindUnconscious) && c.has(statuseffect.KindBleeding) {
+	if c.healTarget() >= 0 {
 		return true
 	}
 	for _, e := range c.effects {
-		if _, ok := statuseffect.RecoveryOf(e); ok {
+		if _, ok := statuseffect.RecoveryOf(e); ok && !c.stalled[e.ID] {
 			return true
 		}
 	}
 	return false
+}
+
+// healTarget é o índice do Sangrando que a Cura do Inconsciente desconta (-1 = nenhum, ou travado).
+func (c *simChar) healTarget() int {
+	if !c.has(statuseffect.KindUnconscious) {
+		return -1
+	}
+	i := slices.IndexFunc(c.effects, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindBleeding })
+	if i >= 0 && c.stalled[c.effects[i].ID] {
+		return -1
+	}
+	return i
+}
+
+// stall marca o efeito como travado quando o total não anda.
+func (c *simChar) stall(id uuid.UUID, total int) {
+	if total > 0 {
+		return
+	}
+	if c.stalled == nil {
+		c.stalled = map[uuid.UUID]bool{}
+	}
+	c.stalled[id] = true
 }
 
 func (c *simChar) remove(i int, last statuseffect.Effect) {
@@ -204,6 +237,13 @@ func (s *MatchSession) SimulateCharge(to time.Time, cause ChargeCause, stopBefor
 }
 
 // runCharge anda segundo a segundo enquanto alguém rola; daí em diante é só conta (chargeTail).
+//
+// Dentro de um segundo, a fase (a) — a perda de Vida e a morte — roda para TODOS antes de qualquer
+// rolagem de (b) ou (c). Os personagens são independentes, então a ordem (a), (b), (c) de cada um
+// fica a mesma; o ganho é que stopBeforeDeath acha o segundo que mata antes de qualquer dado cair
+// nele, e nenhum dado é descartado ("os dados caem uma vez"). A única morte que não se vê antes é
+// a do último desconto da Cura em (b), que depende do dado daquele segundo: ela entra direto,
+// mesmo no tempo real.
 func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 	for t := p.From.Add(time.Second); !t.After(p.To); t = t.Add(time.Second) {
 		if !slices.ContainsFunc(p.chars, (*simChar).rollPending) {
@@ -211,7 +251,6 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 			return
 		}
 		var snap []*simChar
-		nTests := len(p.tests)
 		if stop {
 			snap = make([]*simChar, len(p.chars))
 			for i, c := range p.chars {
@@ -220,15 +259,21 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 		}
 		died := false
 		for _, c := range p.chars {
-			if c.diedAt == nil && s.chargeSecond(p, c, t) {
+			if c.diedAt == nil && chargeLoss(c, t) {
 				died = true
 			}
 		}
 		if stop && died {
-			// O segundo que mataria não acontece: volta ao retrato e para no anterior.
-			p.chars, p.tests = snap, p.tests[:nTests]
+			// O segundo que mataria não acontece: volta ao retrato (nenhum dado caiu nele) e
+			// para no anterior.
+			p.chars = snap
 			p.stopAt(t.Add(-time.Second))
 			return
+		}
+		for _, c := range p.chars {
+			if c.diedAt == nil {
+				s.chargeRolls(p, c, t)
+			}
 		}
 	}
 }
@@ -238,9 +283,9 @@ func (p *ChargePlan) stopAt(prev time.Time) {
 	p.To = prev
 }
 
-// chargeSecond cobra o segundo t de um personagem, na ordem da L4. true = ele morreu em t.
-func (s *MatchSession) chargeSecond(p *ChargePlan, c *simChar, t time.Time) bool {
-	// (a) a perda de Vida
+// chargeLoss é a fase (a) do segundo t: a perda de Vida de cada efeito que perde Vida. true = o
+// personagem morreu em t (Vida abaixo do mínimo da barra).
+func chargeLoss(c *simChar, t time.Time) bool {
 	lost := 0
 	for i, e := range c.effects {
 		if statuseffect.LosesHP(e.Kind) {
@@ -254,34 +299,39 @@ func (s *MatchSession) chargeSecond(p *ChargePlan, c *simChar, t time.Time) bool
 		c.diedAt = &t
 		return true
 	}
+	return false
+}
+
+// chargeRolls são as fases (b) e (c) do segundo t de um personagem vivo, na ordem da L4.
+func (s *MatchSession) chargeRolls(p *ChargePlan, c *simChar, t time.Time) {
 	// (b) a Cura de quem sangra desacordado
-	if c.has(statuseffect.KindUnconscious) {
-		if i := slices.IndexFunc(c.effects, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindBleeding }); i >= 0 {
-			e := c.effects[i]
-			ck := s.automaticCheck(p, c, e, statuseffect.TestRef{Skill: enum.Heal})
-			next, gone, hp := statuseffect.Discount(e, max(ck.Outcome.Total, 0))
-			if gone {
-				c.remove(i, next)
-			} else {
-				c.effects[i] = next
-			}
-			// O último desconto tira Vida na hora: abaixo do mínimo, morre aqui e não rola mais.
-			c.lose(t, hp)
-			if c.hp < c.minHP {
-				c.diedAt = &t
-				return true
-			}
+	if i := c.healTarget(); i >= 0 {
+		e := c.effects[i]
+		ck := s.automaticCheck(p, c, e, statuseffect.TestRef{Skill: enum.Heal})
+		c.stall(e.ID, ck.Outcome.Total)
+		next, gone, hp := statuseffect.Discount(e, max(ck.Outcome.Total, 0))
+		if gone {
+			c.remove(i, next)
+		} else {
+			c.effects[i] = next
+		}
+		// O último desconto tira Vida na hora: abaixo do mínimo, morre aqui e não rola mais.
+		c.lose(t, hp)
+		if c.hp < c.minHP {
+			c.diedAt = &t
+			return
 		}
 	}
 	// (c) as recuperações
 	for i := 0; i < len(c.effects); {
 		e := c.effects[i]
 		ref, ok := statuseffect.RecoveryOf(e)
-		if !ok {
+		if !ok || c.stalled[e.ID] {
 			i++
 			continue
 		}
 		ck := s.automaticCheck(p, c, e, ref)
+		c.stall(e.ID, ck.Outcome.Total)
 		next, gone, left := statuseffect.Recover(e, max(ck.Outcome.Total, 0))
 		if !gone {
 			c.effects[i] = next
@@ -295,7 +345,6 @@ func (s *MatchSession) chargeSecond(p *ChargePlan, c *simChar, t time.Time) bool
 		}
 		c.remove(i, next)
 	}
-	return false
 }
 
 // automaticCheck rola um teste automático do personagem contra o efeito, pelos dados da sessão,
@@ -420,10 +469,8 @@ func (p *ChargePlan) Empty() bool {
 		if c.hpLost() != 0 || c.diedAt != nil || len(c.ending) > 0 {
 			return false
 		}
-		for i := range c.effects {
-			if changed(c.start[i], c.effects[i]) {
-				return false
-			}
+		if _, writes := c.writes(time.Time{}); len(writes) > 0 {
+			return false
 		}
 	}
 	return true
@@ -498,7 +545,7 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	if p == nil {
 		return nil, nil
 	}
-	if p.version != s.statusVersion || !s.clock.ChargedThrough().Equal(p.From) {
+	if s.planStale(p) {
 		return nil, ErrChargePlanStale
 	}
 	s.clock.MarkCharged(p.To)
@@ -571,6 +618,11 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	s.charges = append(s.charges, cloneCharge(charge))
 	s.statusVersion++
 	return res, nil
+}
+
+// planStale: um efeito, a Vida ou a marca mudou desde a simulação.
+func (s *MatchSession) planStale(p *ChargePlan) bool {
+	return p.version != s.statusVersion || !s.clock.ChargedThrough().Equal(p.From)
 }
 
 // StatusVersion é o contador das mudanças de efeito e de Vida (uma prévia guarda o seu).
@@ -779,27 +831,41 @@ func (s *MatchSession) RefundPreview(to time.Time) []RefundLine {
 // Uma cobrança que atravessa `to` (From < to < To) é devolvida inteira e substituída por uma
 // linha nova com a parte (From, to] — o livro é imutável salvo refunded_at, então dividir é
 // devolver a original e gravar o que fica. Os testes automáticos dela continuam ligados à
-// original. nil sem nada a devolver (a marca volta mesmo assim).
+// original.
+//
+// Sem nada a devolver é um no-op: nil, a marca fica e a versão não sobe (recuar a marca sobre
+// trechos cobrados por planos vazios os tornaria cobráveis de novo). Tudo ou nada: o que pode
+// falhar é calculado antes de mudar a sessão.
 func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error) {
 	s.pruneCharges()
 	to = clockNorm(to)
 	parts := s.refundParts(to)
-	defer s.clock.RewindCharged(to)
 	if len(parts) == 0 {
 		return nil, nil
 	}
 	order, hp, dead := s.refundTotals(parts, to)
-	res := &RefundResult{RefundedAt: now}
+	// Primeiro o que pode falhar, sem mutar: a saída de cada Morto.
+	type revive struct {
+		next    []statuseffect.Effect
+		removed statuseffect.Effect
+	}
+	revives := map[uuid.UUID]revive{}
 	for _, id := range order {
 		if effectID, ok := dead[id]; ok {
 			next, removed, err := statuseffect.Remove(s.StatusEffectsOf(id), effectID)
 			if err != nil {
 				return nil, err
 			}
-			s.ReplaceStatusEffects(id, next)
-			removed.UpdatedAt = now
+			revives[id] = revive{next: next, removed: removed}
+		}
+	}
+	res := &RefundResult{RefundedAt: now}
+	for _, id := range order {
+		if rv, ok := revives[id]; ok {
+			s.ReplaceStatusEffects(id, rv.next)
+			rv.removed.UpdatedAt = now
 			res.Revived = append(res.Revived, statuseffect.Write{
-				Delete: true, Effect: removed, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
+				Delete: true, Effect: rv.removed, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
 			})
 			res.Characters = append(res.Characters, id)
 		}
@@ -834,6 +900,7 @@ func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error
 	for _, id := range res.Characters {
 		s.rederiveForStatus(id)
 	}
+	s.clock.RewindCharged(to)
 	s.statusVersion++
 	return res, nil
 }

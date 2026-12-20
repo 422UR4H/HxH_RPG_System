@@ -646,3 +646,144 @@ func TestStatusVersionBumps(t *testing.T) {
 		t.Error("a refund must bump the version")
 	}
 }
+
+// ---- Fix round 1 ----
+
+// A troca de cena cobra uma vez, como clock, o trecho todo: o segundo do round contado e o salto.
+func TestSceneChangeChargesOneClockCharge(t *testing.T) {
+	setup := func(t *testing.T) (*chargeFixture, int) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		f.raceWithAction(t) // round disputado contado
+		if _, err := f.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		return f, currentHP(t, f.sheetA)
+	}
+	t.Run("round second plus the jump, in one clock charge", func(t *testing.T) {
+		f, hp0 := setup(t)
+		oldRound := f.s.GetActiveRound().GetID()
+		end := storyStart.Add(sec(10))
+		sc := matchsession.SceneClose{StoryAt: &end}
+		p, err := f.s.SimulateSceneChange(sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p == nil || !p.From.Equal(storyStart) || !p.To.Equal(end) || p.Cause != matchsession.ChargeClock || !p.LosesHP() {
+			t.Fatalf("plan = %+v", p)
+		}
+		if currentHP(t, f.sheetA) != hp0 || f.s.GetActiveRound().GetID() != oldRound {
+			t.Fatal("the simulation mutated the session")
+		}
+		_, _, _, res, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", sc, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res == nil || res.Charge.Cause != statustick.CauseClock || res.Charge.RoundID != oldRound {
+			t.Fatalf("result = %+v", res)
+		}
+		if got := currentHP(t, f.sheetA); got != hp0-10 {
+			t.Errorf("HP = %d, want %d", got, hp0-10)
+		}
+		if !f.s.Clock().ChargedThrough().Equal(end) || f.s.GetActiveRound().GetID() == oldRound {
+			t.Errorf("mark %v, round changed %v", f.s.Clock().ChargedThrough(), f.s.GetActiveRound().GetID() != oldRound)
+		}
+	})
+	t.Run("without storyAt it charges the round second", func(t *testing.T) {
+		f, hp0 := setup(t)
+		p, err := f.s.SimulateSceneChange(matchsession.SceneClose{})
+		if err != nil || p == nil || !p.To.Equal(storyStart.Add(sec(1))) {
+			t.Fatalf("plan = %+v, %v", p, err)
+		}
+		if _, _, _, _, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", matchsession.SceneClose{}, p); err != nil {
+			t.Fatal(err)
+		}
+		if currentHP(t, f.sheetA) != hp0-1 {
+			t.Errorf("HP = %d, want %d", currentHP(t, f.sheetA), hp0-1)
+		}
+	})
+	t.Run("a stale plan refuses and leaves the scene", func(t *testing.T) {
+		f, hp0 := setup(t)
+		end := storyStart.Add(sec(10))
+		sc := matchsession.SceneClose{StoryAt: &end}
+		p, _ := f.s.SimulateSceneChange(sc)
+		f.s.ReplaceStatusEffects(f.b, []statuseffect.Effect{stunnedOf(f.b, 3)})
+		scene := f.s.GetActiveScene()
+		if _, _, _, _, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", sc, p); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want stale", err)
+		}
+		if f.s.GetActiveScene() != scene || currentHP(t, f.sheetA) != hp0 || !f.s.Clock().ChargedThrough().Equal(storyStart) {
+			t.Error("a refused scene change mutated the session")
+		}
+	})
+	t.Run("a plan for another destination is stale", func(t *testing.T) {
+		f, _ := setup(t)
+		end, other := storyStart.Add(sec(10)), storyStart.Add(sec(20))
+		p, _ := f.s.SimulateSceneChange(matchsession.SceneClose{StoryAt: &end})
+		if _, _, _, _, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", matchsession.SceneClose{StoryAt: &other}, p); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want stale", err)
+		}
+	})
+	t.Run("nil plan when one was due is stale", func(t *testing.T) {
+		f, _ := setup(t)
+		if _, _, _, _, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", matchsession.SceneClose{}, nil); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want stale", err)
+		}
+	})
+}
+
+// Um teste com total <= 0 nunca anda: rola uma vez por cobrança e depois é pulado, e a conta do fim
+// entra.
+func TestChargeStalledRollRollsOnce(t *testing.T) {
+	f := newChargeFixture(t)
+	blind := effectOf(f.a, statuseffect.KindSense, statuseffect.Params{
+		Level: statuseffect.SenseNullified, Exit: statuseffect.ExitRecovery, Points: 5,
+		RecoveryTest: statuseffect.TestRef{Skill: enum.Vision},
+	})
+	blind.Sense = statuseffect.SenseVision
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{blind, bleedingOf(f.a, 1, 0)})
+	started := time.Now()
+	p := f.s.SimulateCharge(storyStart.Add(48*time.Hour), matchsession.ChargeClock, false)
+	if el := time.Since(started); el > 200*time.Millisecond {
+		t.Errorf("simulation took %v", el)
+	}
+	tests := p.Tests()
+	if len(tests) != 1 {
+		t.Fatalf("tests = %d, want 1", len(tests))
+	}
+	if tests[0].Outcome.Total > 0 {
+		t.Fatalf("fixture: the annulled Vision must total <= 0, got %d", tests[0].Outcome.Total)
+	}
+}
+
+// O segundo que mata é detectado antes de qualquer dado cair nele: nada é descartado.
+func TestChargeStopBeforeDeathDiscardsNoDice(t *testing.T) {
+	f := newChargeFixture(t)
+	setHP(t, f.sheetA, minHP(f.sheetA)+2) // A morre no segundo 3
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+	f.s.ReplaceStatusEffects(f.b, []statuseffect.Effect{stunnedOf(f.b, 1000)})
+	p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeRealTime, true)
+	if p.StoppedBeforeDeath == nil || !p.StoppedBeforeDeath.Equal(storyStart.Add(sec(2))) {
+		t.Fatalf("stopped at %v", p.StoppedBeforeDeath)
+	}
+	// B rolou nos segundos 1 e 2; nenhum dado do segundo 3.
+	perTest := f.src.rolls / len(p.Tests())
+	if len(p.Tests()) != 2 || f.src.rolls != 2*perTest {
+		t.Errorf("tests %d, rolls %d", len(p.Tests()), f.src.rolls)
+	}
+}
+
+func TestRefundNothingIsNoOp(t *testing.T) {
+	f := newChargeFixture(t)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1000)})
+	mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+	// a única cobrança vai até 10; recuar para 10 não tem nada a devolver
+	v := f.s.StatusVersion()
+	rr, err := f.s.Refund(storyStart.Add(sec(10)), time.Now())
+	if err != nil || rr != nil {
+		t.Fatalf("refund = %+v, %v", rr, err)
+	}
+	if f.s.StatusVersion() != v || !f.s.Clock().ChargedThrough().Equal(storyStart.Add(sec(10))) {
+		t.Error("a refund with nothing to refund must not move the mark nor the version")
+	}
+}
