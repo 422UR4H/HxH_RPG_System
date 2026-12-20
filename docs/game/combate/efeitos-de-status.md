@@ -728,9 +728,12 @@ Já combinado [dono]:
   feito. Com um crítico, o oponente pode cair.
 - **Várias fintas seguidas** são permitidas. Elas ficam mais difíceis ou, melhor, gastam tempo (as
   barras de ação). Fecha no fim desta conversa.
-- **A corrente de fintas** [dono, 2026-12-19]: a diferença de uma finta passa para a finta seguinte,
-  como a margem passa de um teste a outro na corrente, e vai somando vitórias e derrotas. A diferença
-  final vai para a próxima ação de verdade.
+- **A corrente de fintas** [dono, 2026-12-19]: funciona como toda corrente de testes. A diferença de
+  uma finta entra como bônus (ou penalidade) **no teste da finta seguinte**, que rola com ela; a
+  diferença dessa finta, que já carrega a anterior, é a que passa adiante. **Não se soma:** o que
+  chega à ação de verdade é a diferença da última finta. Exemplo: o soco falso vence por 4; a finta
+  de movimento seguinte rola com +4 e vence por 3 (sem os +4, teria falhado por 1); a próxima ação
+  recebe **+3**, não +7.
 - **Para onde vai a diferença final** [dono, 2026-12-19]:
   - **ataque:** entra no acerto contra o alvo enganado;
   - **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do
@@ -741,24 +744,24 @@ Já combinado [dono]:
 - **Quanto dura** [dono, 2026-12-19]: é uma mecânica do fluxo disputado, como o bônus do repelir.
   Qualquer interrupção do fluxo a faz se perder; continuando a corrente de fintas, vale até a próxima
   ação de verdade.
-- **A finta só de movimento atrapalha o reflexo do oponente** [dono, 2026-12-19]: ele leva uma
-  penalidade na velocidade da ação quando usa uma perícia para se mover (Aceleração ou Freio).
+- **A finta de movimento desta conversa não pune o oponente** [dono, 2026-12-19]: ela só passa a
+  diferença adiante, para quem finta. Outro tipo de finta de movimento, a **"finta do basquete"**,
+  que usa a Agilidade inteira (Rapidez, Aceleração e Freio), daria ao oponente uma penalidade na
+  velocidade da ação quando ele se move. Ela fica para o redesenho do movimento.
 - **Exemplo, o Gon contra o Hisoka:** o Gon finta um soco e depois faz uma série de fintas de
-  movimento, como se fosse atacar de outra direção. A diferença do soco passa para a primeira finta
-  de movimento, e assim por diante. Se nenhuma finta venceu a Visão do Hisoka, ele só ficou parado,
-  olhando. Se o saldo de vitórias e derrotas deu positivo, esse saldo vai para a ação de pular para
-  trás e levantar o bloco do piso, nas duas velocidades, porque é uma ação composta.
+  movimento, como se fosse atacar de outra direção. A diferença do soco entra na primeira finta de
+  movimento, a dela entra na seguinte, e assim por diante. Se nenhuma finta venceu a Visão do Hisoka,
+  ele só ficou parado, olhando. A diferença da última finta vai para a ação de pular para trás e
+  levantar o bloco do piso, nas duas velocidades, porque é uma ação composta.
 - **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
 - TODO [dono]: a regra da ação composta (a diferença nas duas velocidades) precisa ser enriquecida
   quando existirem a ordem das partes de uma ação e as ações compostas.
 
 Falta conversar:
 
-1. A finta só de movimento: a penalidade no oponente e a diferença que segue na corrente valem
-   juntas? Quanto dura a penalidade?
-2. O que a falha por 10 ou mais faz.
-3. O crítico (o oponente cair) e o erro crítico.
-4. As fintas seguidas e o gasto das barras.
+1. O que a falha por 10 ou mais faz.
+2. O crítico (o oponente cair) e o erro crítico.
+3. As fintas seguidas e o gasto das barras.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
@@ -766,7 +769,8 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 
 1. O efeito da Finta no golpe (acima).
 2. O contra-ataque, quando a corrente do atacante cai.
-3. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar.
+3. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
+   "finta do basquete" (ver a Finta, acima).
 4. Testes secretos, ocultos e semi-ocultos.
 5. Ações de quem só está na névoa.
 6. A nova rolagem depois de um reinício no meio do turno.
