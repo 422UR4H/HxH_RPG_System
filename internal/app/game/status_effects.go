@@ -725,9 +725,26 @@ func (r *Room) flushStatusEffects() {
 	if r.deps.StatusEffectRepo == nil {
 		return
 	}
+	r.mu.RLock()
+	charged := !r.unwrittenAutomatic.Empty()
+	r.mu.RUnlock()
+	if charged {
+		// Uma cobrança pendente: os efeitos dela nunca vão sem o livro e os testes. O gravador dos
+		// lotes leva tudo numa transação (flushSkillTests); sem ele, tudo fica pendente para a
+		// próxima gravação de round, de turno ou o end_match.
+		if r.deps.SkillTestRepo != nil {
+			r.flushSkillTests()
+		}
+		return
+	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.Lock()
+	if !r.unwrittenAutomatic.Empty() {
+		// Uma cobrança entrou entre a olhada e a trava: fica para o próximo gravador inteiro.
+		r.mu.Unlock()
+		return
+	}
 	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
 	// As fichas cujo HP ainda não foi gravado (a volta do Morto, um fechamento falho) vão na
 	// mesma transação: cópias das barras, tiradas na mesma seção crítica.
@@ -1260,8 +1277,9 @@ func (r *Room) announceRestored(back givenBack) {
 type closedDeaths struct {
 	chars     []uuid.UUID
 	cancelled []cancelledNotice
-	// tests são os testes do atordoamento do golpe (cause hit) do turno turnID, anunciados
-	// depois da lista nova de status (recordTurnCloseLocked).
+	// tests são os testes do atordoamento do golpe (cause hit) do turno turnID: os fechamentos os
+	// mandam (announceTurnCloseTests) depois da lista nova de status e das notícias das correntes
+	// do fechamento (a Vida e as canceladas de um tratar), antes do turn_closed (M-1).
 	tests  []*skilltest.Check
 	turnID uuid.UUID
 }
@@ -1353,8 +1371,6 @@ func (r *Room) announceDeaths(d closedDeaths) {
 	if len(d.chars) > 0 {
 		r.syncStatusViews(d.chars)
 	}
-	// Os testes do atordoamento do golpe, depois da lista nova de status e antes do turn_closed.
-	r.sendAutomaticTests(d.tests, d.turnID)
 }
 
 // hpChangesOf traduz o HP que uma mudança de status moveu para o formato do dano do fechamento:
@@ -1370,4 +1386,11 @@ func hpChangesOf(changes []appmatch.HPChange) []matchsession.DamagedCharacter {
 		})
 	}
 	return out
+}
+
+// announceTurnCloseTests manda os testes do atordoamento do golpe de um fechamento, depois de
+// announceDeaths e de announceChainNews: Vida → canceladas → status → automatic_tests →
+// turn_closed (contrato). Fora do lock.
+func (r *Room) announceTurnCloseTests(d closedDeaths) {
+	r.sendAutomaticTests(d.tests, d.turnID)
 }

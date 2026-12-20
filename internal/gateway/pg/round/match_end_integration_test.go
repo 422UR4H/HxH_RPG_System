@@ -19,9 +19,11 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -483,4 +485,47 @@ func TestPersistMatchEndDeadMarks(t *testing.T) {
 			t.Errorf("dead_at = %v, want the manual %v", at, manual)
 		}
 	})
+}
+
+// A cobrança que um fim de round não gravou (I-1) vai na transação do fim da partida, inteira: o
+// livro e o teste automático; e a mesma cobrança de novo (um retry) não duplica nada.
+func TestPersistMatchEndWritesThePendingCharge(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := newMatchEndFixture(t, pool, repo, false)
+	at := time.Date(2026, 11, 8, 10, 0, 0, 0, time.UTC)
+	tick := uuid.New()
+	end := fx.data.End
+	ch := statustick.Charge{
+		ID: tick, MatchID: fx.matchUUID, SceneID: end.Scene.GetID(), RoundID: end.Round.GetID(),
+		Cause: statustick.CauseRound, From: at, To: at.Add(time.Second), CreatedAt: at,
+		Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: at.Add(time.Second), HP: 1}}}},
+	}
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: tick},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseRound, ResolvedAt: &at,
+	}
+	fx.data.Automatic = appmatch.AutomaticWrites{MatchID: fx.matchUUID, Charges: []statustick.Charge{ch}, Tests: []skilltest.Check{ck}}
+
+	if err := repo.PersistMatchEnd(ctx, fx.data); err != nil {
+		t.Fatalf("PersistMatchEnd: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_ticks WHERE uuid = $1`, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status_ticks rows = %d (%v), want 1", n, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM skill_tests WHERE uuid = $1 AND tick_uuid = $2`, ck.ID, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("automatic skill test rows = %d (%v), want 1 in the tick", n, err)
+	}
+	// O retry da mesma unidade (outro gravador depois de um commit cuja resposta se perdeu).
+	if err := pgskilltest.NewRepository(pool).Write(ctx, nil, nil, nil, fx.data.Automatic); err != nil {
+		t.Fatalf("skill test Write retry: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_ticks WHERE match_uuid = $1`, fx.matchUUID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status_ticks rows after the retry = %d (%v), want 1", n, err)
+	}
 }

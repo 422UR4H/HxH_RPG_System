@@ -13,7 +13,6 @@ import (
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
-	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -120,15 +119,5 @@ func writeStatusAndBars(ctx context.Context, tx pgx.Tx, ops []statuseffect.Write
 // writeAutomatic grava, na transação tx, as cobranças dos status (o livro) e depois os testes
 // automáticos: o teste de uma cobrança mora na linha dela, que precisa vir antes.
 func writeAutomatic(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.AutomaticWrites) error {
-	if len(w.Charges) > 0 || len(w.Refunded) > 0 {
-		if err := pgstatustick.WriteTx(ctx, tx, w.Charges, w.Refunded, w.RefundedAt); err != nil {
-			return fmt.Errorf("status ticks: %w", err)
-		}
-	}
-	if len(w.Tests) > 0 {
-		if err := pgskilltest.WriteAutomaticTx(ctx, tx, matchUUID, w.Tests); err != nil {
-			return fmt.Errorf("automatic tests: %w", err)
-		}
-	}
-	return nil
+	return pgskilltest.WriteAutomaticWritesTx(ctx, tx, matchUUID, w)
 }

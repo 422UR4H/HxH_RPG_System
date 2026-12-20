@@ -4,6 +4,8 @@ package pgskilltest
 import (
 	"context"
 	"fmt"
+	pgcancelledaction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -37,8 +39,9 @@ func NewRepository(q pgfs.IQuerier) *Repository {
 // status fazem com a ficha apagada).
 func (r *Repository) Write(
 	ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars,
+	auto appmatch.AutomaticWrites,
 ) error {
-	if len(batches) == 0 && len(ops) == 0 && len(bars) == 0 {
+	if len(batches) == 0 && len(ops) == 0 && len(bars) == 0 && auto.Empty() {
 		return nil
 	}
 	tx, err := r.q.Begin(ctx)
@@ -61,8 +64,38 @@ func (r *Repository) Write(
 			return err
 		}
 	}
+	// A cobrança pendente (livro, testes, canceladas) vai com os efeitos dela, nesta transação.
+	if err := WriteAutomaticWritesTx(ctx, tx, auto.MatchID, auto); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit skill test write: %w", err)
+	}
+	return nil
+}
+
+// WriteAutomaticWritesTx grava, na transação tx, o que uma cobrança deixou além dos efeitos: as
+// linhas do livro (e as devolvidas), os testes automáticos (o contêiner antes: a linha do livro
+// vem primeiro) e as ações que a morte tirou da fila. Idempotente: uma gravação que se cura
+// depois de uma falha não duplica nada.
+func WriteAutomaticWritesTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w appmatch.AutomaticWrites) error {
+	if len(w.Charges) > 0 || len(w.Refunded) > 0 {
+		if err := pgstatustick.WriteTx(ctx, tx, w.Charges, w.Refunded, w.RefundedAt); err != nil {
+			return fmt.Errorf("status ticks: %w", err)
+		}
+	}
+	if len(w.Tests) > 0 {
+		if err := WriteAutomaticTx(ctx, tx, matchID, w.Tests); err != nil {
+			return fmt.Errorf("automatic tests: %w", err)
+		}
+	}
+	if len(w.CancelledActions) > 0 {
+		cas := pgcancelledaction.NewRepository(tx)
+		for i := range w.CancelledActions {
+			if err := cas.Insert(ctx, w.CancelledActions[i]); err != nil {
+				return fmt.Errorf("charge cancelled action %d: %w", i, err)
+			}
+		}
 	}
 	return nil
 }

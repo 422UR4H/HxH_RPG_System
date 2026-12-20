@@ -104,7 +104,7 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 	for range maxChainDrains {
 		h := r.session.TakeChainHappening()
 		if len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 &&
-			len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 {
+			len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
 			break
 		}
 		out = out.merge(r.applyChainHappeningLocked(h, nil))
@@ -679,10 +679,17 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 // turno, gravado antes do aviso. O chamador segura r.mu (escrita) e r.session não é nil.
 func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
 	var out chainNews
-	if len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 {
+	if len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
 		return out
 	}
 	s := r.session
+	// M-3: as reações não abertas que o Morto trocou ficam registradas como as de toda mudança de
+	// status (no Morto que as causou), para o mestre vê-las no efeito (swappedReactionIds).
+	if turnID := r.openTurnIDLocked(); turnID != uuid.Nil {
+		for _, sw := range h.DeathSwaps {
+			r.turnWritesLocked(turnID).noteReactionSwap(sw.EffectID, sw.CharacterID, sw.Reactions)
+		}
+	}
 	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
 	chars := charactersOf(writes)
 	for _, d := range h.AgainstHP {
@@ -721,6 +728,11 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 	}
 	settled := r.settleStatusChangeLocked(s, before,
 		appmatch.StatusEffectChange{Characters: chars, Writes: writes, HP: hp}, statusUndo{allowed: false})
+	// Uma reação do turno aberto trocada pelo Morto muda o cálculo: o mestre recebe o novo.
+	if len(h.DeathSwaps) > 0 && settled.res == nil && r.openTurnIDLocked() != uuid.Nil {
+		settled.res = s.ResolveOpenTurn()
+		settled.resAge = r.stampResolutionLocked()
+	}
 	// A fila que o Morto do último desconto tirou já saiu na sessão (chain_against.go): registrada
 	// aqui como cancelada pelo mestre, anunciada pelo announceStatusChange.
 	for i, a := range acts {

@@ -28,6 +28,12 @@ type turnWrites struct {
 	// turno rolou, já com os leitores: gravados na transação dele, depois da linha da ação (o
 	// contêiner). Perdidos com o turno se o fechamento falha (a ação não vira linha).
 	automaticTests []skilltest.Check
+	// chargeStatus, chargeDamaged e chargeAuto são a cobrança do round que o mesmo comando fechou
+	// (C-1): aconteceu depois de tudo o que o fechamento fez, e é gravada atrás disso, na mesma
+	// transação. Num fechamento que falha, volta inteira às pendências da sala.
+	chargeStatus  []statuseffect.Write
+	chargeDamaged []matchsession.DamagedCharacter
+	chargeAuto    appmatch.AutomaticWrites
 	// masterActions are the turn's master actions, in the order they were applied.
 	masterActions []masteraction.Record
 	// cancelledActions are the actions cancelled while the turn was open, in the order they were

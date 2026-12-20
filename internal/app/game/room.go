@@ -1108,6 +1108,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.announceDeaths(deaths)
 				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
 				r.announceChainNews(closedChains)
+				r.announceTurnCloseTests(deaths)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1329,6 +1330,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.announceDeaths(deaths)
 				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
 				r.announceChainNews(closedChains)
+				r.announceTurnCloseTests(deaths)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1764,6 +1766,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// A morte que esse HP causou, antes do fim do turno (announceDeaths).
 		r.announceDeaths(deaths)
 		r.announceChainNews(closedChains)
+		r.announceTurnCloseTests(deaths)
 		r.broadcastTurnClosed(closedTurn.GetID())
 		r.publishResolution(closedTurn.GetID(), result.Resolution, resAge)
 		r.broadcastBars(session)
@@ -2813,6 +2816,8 @@ func (r *Room) persistClosedTurn(
 	// The bars of every sheet this close damaged — and of any an earlier failed close left
 	// unwritten — as the session holds them now: copies, read in this same critical section,
 	// since the next message may move the live ones.
+	// A Vida da cobrança do round que fechou junto (C-1) vai com a do turno.
+	damaged = append(slices.Clone(damaged), inTurn.chargeDamaged...)
 	sheets := r.sheetsToWriteLocked(damaged)
 	statusBars := statusBarsLocked(sheets)
 	// Round ends an earlier command could not write: closed in this same transaction, before the
@@ -2824,6 +2829,9 @@ func (r *Room) persistClosedTurn(
 	pendingStatus := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
 	// Os Mortos do fechamento vão por último: aconteceram depois de tudo o que o turno fez.
 	turnStatus := append(append([]statuseffect.Write(nil), inTurn.statusEffects...), inTurn.deaths...)
+	// A cobrança do round que o mesmo comando fechou vem depois de tudo o que o turno fez: a ordem
+	// da sessão (C-1). Um upsert/DELETE por uuid: a última escrita vence.
+	turnStatus = append(turnStatus, inTurn.chargeStatus...)
 	statusOps := append(append([]statuseffect.Write(nil), pendingStatus...), turnStatus...)
 	// Os lotes de testes: os que uma gravação anterior não gravou e os que mudaram no turno, o
 	// retrato mais novo de cada um (D4), na mesma transação, depois dos status.
@@ -2840,6 +2848,8 @@ func (r *Room) persistClosedTurn(
 	pendingAuto := r.automaticToWriteLocked()
 	automatic := pendingAuto
 	automatic.Tests = append(slices.Clone(pendingAuto.Tests), inTurn.automaticTests...)
+	automatic.Charges = append(slices.Clone(pendingAuto.Charges), inTurn.chargeAuto.Charges...)
+	automatic.Tests = append(automatic.Tests, inTurn.chargeAuto.Tests...)
 	r.mu.Unlock()
 
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
@@ -2879,6 +2889,9 @@ func (r *Room) persistClosedTurn(
 		r.keepFailedTurnStatusEffectsLocked(len(pendingStatus), turnStatus)
 		// Os lotes do turno também ficam pendentes (o retrato mais novo de cada um).
 		r.keepSkillTestsUnwrittenLocked(inTurn.skillTests)
+		// A cobrança do round que fechou junto fica pendente inteira (os efeitos dela já vieram
+		// com turnStatus, as fichas com damaged): livro e testes atrás dos que já estavam.
+		r.keepAutomaticUnwrittenLocked(inTurn.chargeAuto)
 		r.mu.Unlock()
 		// The round's end is salvaged at once. The round DID end at the table, and leaving
 		// its row open while the successor is not one would have the successor's first write (a
@@ -3227,6 +3240,15 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 
 	r.mu.RLock()
 	stunReaders := r.hitStunViewers[turnID]
+	// M-4: a morte aplicada, não a prevista (cr.Dies): o liquidado sai depois do fechamento.
+	dead := map[uuid.UUID]bool{}
+	if r.session != nil {
+		for _, cr := range res.CharacterResults {
+			if cr.Stun != nil && r.session.IsDead(cr.TargetID) {
+				dead[cr.TargetID] = true
+			}
+		}
+	}
 	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
 		// The landing gate reads the board and the visibility cache, so the payload is built
@@ -3236,7 +3258,7 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 		p := newResolutionUpdatedPayload(turnID, domainservice.ProjectResolution(res, v))
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
-		gateSettledStun(&p, res, playerID, isMaster, stunReaders)
+		gateSettledStun(&p, res, playerID, isMaster, stunReaders, dead)
 		msg := NewServerMessage(MsgTypeResolutionUpdate, p)
 		return &msg
 	})

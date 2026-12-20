@@ -133,16 +133,25 @@ type TurnCloseData struct {
 // os testes automáticos já com os leitores (pgskilltest.WriteAutomaticTx; o contêiner — a linha do
 // livro, a ação do golpe ou o lote — precisa estar gravado antes, na mesma transação). Os testes
 // do atordoamento da falha de um teste não passam por aqui: vão com o lote (Consequence.Stun).
+//
+// CancelledActions são as ações da fila que a morte de uma cobrança tirou fora de turno (M-2): a
+// mesma transação da cobrança. MatchID é a partida dos testes (WriteAutomaticTx).
+//
+// Toda gravação que leva os efeitos pendentes da sala leva também estas, inteiras, na mesma
+// transação (PersistTurnClose, PersistRoundClose, o flush de fora de turno, o end_match): a
+// cobrança nunca é gravada pela metade. Tudo é idempotente (upsert ou DO NOTHING por uuid).
 type AutomaticWrites struct {
-	Charges    []statustick.Charge
-	Refunded   []uuid.UUID
-	RefundedAt time.Time
-	Tests      []skilltest.Check
+	MatchID          uuid.UUID
+	Charges          []statustick.Charge
+	Refunded         []uuid.UUID
+	RefundedAt       time.Time
+	Tests            []skilltest.Check
+	CancelledActions []cancelledaction.Record
 }
 
 // Empty diz se não há nada a gravar.
 func (w AutomaticWrites) Empty() bool {
-	return len(w.Charges) == 0 && len(w.Refunded) == 0 && len(w.Tests) == 0
+	return len(w.Charges) == 0 && len(w.Refunded) == 0 && len(w.Tests) == 0 && len(w.CancelledActions) == 0
 }
 
 // RoundCloseWrites é o que o PersistRoundClose grava além dos rounds: a cobrança do round disputado
@@ -503,6 +512,9 @@ type MatchEndData struct {
 	// SkillTests são os lotes de testes que uma gravação anterior não gravou (retratos), pelo
 	// mesmo motivo: o fim é a última escrita da partida. Lote aberto fica como está (D11).
 	SkillTests []skilltest.Batch
+	// Automatic é a cobrança ainda não gravada (livro, testes automáticos, canceladas), pelo
+	// mesmo motivo: o fim é a última escrita da partida.
+	Automatic AutomaticWrites
 	// DeadMarks é a marca de morte das fichas (character_sheets.dead_at): Dead grava a data do fim
 	// (sem sobrescrever uma anterior); !Dead limpa a de quem teve a morte desfeita na partida.
 	DeadMarks []DeadMark

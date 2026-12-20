@@ -188,7 +188,7 @@ func TestSkillTestRepository(t *testing.T) {
 		b.Checks[0] = fullCheck(b.ID, fx.sheetA, fx.player, at)
 		b.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at.Add(time.Second)}}
 
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, err := repo.LoadOpen(ctx, fx.match)
@@ -214,7 +214,7 @@ func TestSkillTestRepository(t *testing.T) {
 		stun := autoCheck(fx, skilltest.Origin{BatchID: b.ID}, "skillTest", at)
 		stun.Leftover = 0
 		b.Checks[0].Consequence.Stun = &stun
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, err := repo.ListAutomaticForMatch(ctx, fx.match)
@@ -237,7 +237,7 @@ func TestSkillTestRepository(t *testing.T) {
 		at := now()
 		first := newBatch(fx, 1, at, fx.sheetB, fx.sheetA, fx.sheetB)
 		second := newBatch(fx, 1, at.Add(time.Minute), fx.sheetA)
-		if err := repo.Write(ctx, []skilltest.Batch{second, first}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{second, first}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, err := repo.LoadOpen(ctx, fx.match)
@@ -259,7 +259,7 @@ func TestSkillTestRepository(t *testing.T) {
 		fx := seed(t, pool)
 		at := now()
 		b := newBatch(fx, 1, at, fx.sheetA)
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write v1: %v", err)
 		}
 		next := b.Clone()
@@ -267,7 +267,7 @@ func TestSkillTestRepository(t *testing.T) {
 		next.Checks[0].State = skilltest.StateRolled
 		next.Checks[0].Attempts = action.RollAttempts{Primary: []int{8}}
 		next.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}}
-		if err := repo.Write(ctx, []skilltest.Batch{next}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{next}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write v2: %v", err)
 		}
 		got, _ := repo.LoadOpen(ctx, fx.match)
@@ -285,13 +285,13 @@ func TestSkillTestRepository(t *testing.T) {
 		at := now()
 		newer := newBatch(fx, 5, at, fx.sheetA)
 		newer.Checks[0].State = skilltest.StateRolled
-		if err := repo.Write(ctx, []skilltest.Batch{newer}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{newer}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write v5: %v", err)
 		}
 		older := newer.Clone()
 		older.Version = 4
 		older.Checks[0].State = skilltest.StateAwaiting
-		if err := repo.Write(ctx, []skilltest.Batch{older}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{older}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write v4: %v", err)
 		}
 		got, _ := repo.LoadOpen(ctx, fx.match)
@@ -307,7 +307,7 @@ func TestSkillTestRepository(t *testing.T) {
 		open := newBatch(fx, 1, at, fx.sheetA)
 		done := newBatch(fx, 2, at.Add(time.Minute), fx.sheetA)
 		done.ConcludedAt, done.RollMissing = timePtr(at.Add(time.Hour)), boolPtr(false)
-		if err := repo.Write(ctx, []skilltest.Batch{open, done}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{open, done}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, err := repo.LoadOpen(ctx, fx.match)
@@ -329,7 +329,7 @@ func TestSkillTestRepository(t *testing.T) {
 			ID: uuid.New(), CharacterID: fx.sheetA, Kind: statuseffect.Kind(strings.Repeat("x", 40)), // > VARCHAR(32)
 			AppliedAt: at, UpdatedAt: at,
 		}
-		if err := repo.Write(ctx, []skilltest.Batch{b}, []statuseffect.Write{{Effect: bad}}, nil); err == nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, []statuseffect.Write{{Effect: bad}}, nil, appmatch.AutomaticWrites{}); err == nil {
 			t.Fatal("write succeeded with a status the database refuses")
 		}
 		if n := count(t, `SELECT count(*) FROM skill_test_batches`); n != 0 {
@@ -337,7 +337,7 @@ func TestSkillTestRepository(t *testing.T) {
 		}
 
 		good := statuseffect.Effect{ID: uuid.New(), CharacterID: fx.sheetA, Kind: statuseffect.KindProne, AppliedAt: at, UpdatedAt: at}
-		if err := repo.Write(ctx, []skilltest.Batch{b}, []statuseffect.Write{{Effect: good}}, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, []statuseffect.Write{{Effect: good}}, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		if n := count(t, `SELECT count(*) FROM character_status_effects WHERE uuid = $1`, good.ID); n != 1 {
@@ -357,7 +357,7 @@ func TestSkillTestRepository(t *testing.T) {
 		}
 		b.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: now()}}
 		b.Checks[1].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: now()}}
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, _ := repo.LoadOpen(ctx, fx.match)
@@ -373,7 +373,7 @@ func TestSkillTestRepository(t *testing.T) {
 		if _, err := pool.Exec(ctx, `DELETE FROM matches WHERE uuid = $1`, fx.match); err != nil {
 			t.Fatalf("delete match: %v", err)
 		}
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		if n := count(t, `SELECT count(*) FROM skill_test_batches`) + count(t, `SELECT count(*) FROM skill_tests`); n != 0 {
@@ -387,13 +387,13 @@ func TestSkillTestRepository(t *testing.T) {
 		at := now()
 		b := newBatch(fx, 1, at, fx.sheetA)
 		b.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}}
-		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		next := b.Clone()
 		next.Version = 2
 		next.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at.Add(time.Hour)}}
-		if err := repo.Write(ctx, []skilltest.Batch{next}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{next}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write again: %v", err)
 		}
 		got, _ := repo.LoadOpen(ctx, fx.match)
@@ -405,7 +405,7 @@ func TestSkillTestRepository(t *testing.T) {
 	t.Run("other matches do not mix", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		fx := seed(t, pool)
-		if err := repo.Write(ctx, []skilltest.Batch{newBatch(fx, 1, now(), fx.sheetA)}, nil, nil); err != nil {
+		if err := repo.Write(ctx, []skilltest.Batch{newBatch(fx, 1, now(), fx.sheetA)}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			t.Fatalf("write: %v", err)
 		}
 		got, err := repo.LoadOpen(ctx, uuid.New())
@@ -561,7 +561,7 @@ func TestAutomaticSkillTests(t *testing.T) {
 		return []skilltest.Chain{chain}
 	})
 	batch := newBatch(fx, 1, at, fx.sheetB)
-	if err := repo.Write(ctx, []skilltest.Batch{batch}, nil, nil); err != nil {
+	if err := repo.Write(ctx, []skilltest.Batch{batch}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 		t.Fatalf("write batch: %v", err)
 	}
 
@@ -650,7 +650,7 @@ func TestAutomaticCheckConstraint(t *testing.T) {
 	ctx := context.Background()
 	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(uuid.UUID) []skilltest.Chain { return nil })
 	batch := newBatch(fx, 1, now())
-	if err := pgskilltest.NewRepository(pool).Write(ctx, []skilltest.Batch{batch}, nil, nil); err != nil {
+	if err := pgskilltest.NewRepository(pool).Write(ctx, []skilltest.Batch{batch}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 		t.Fatal(err)
 	}
 	tickID := uuid.New()

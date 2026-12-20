@@ -103,9 +103,15 @@ func (r *Repository) PersistMatchEnd(ctx context.Context, d appmatch.MatchEndDat
 		}
 	}
 
+	// A cobrança que uma gravação anterior não gravou (livro, testes, canceladas), com os efeitos
+	// dela, logo acima: o fim é a última escrita da partida.
+	if err := writeAutomatic(ctx, tx, d.MatchUUID, d.Automatic); err != nil {
+		return fmt.Errorf("PersistMatchEnd %w", err)
+	}
+
 	// Os lotes de testes de perícia que uma gravação anterior não gravou, depois dos efeitos.
 	if len(d.SkillTests) > 0 {
-		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			return fmt.Errorf("PersistMatchEnd skill tests: %w", err)
 		}
 	}

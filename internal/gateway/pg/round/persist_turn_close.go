@@ -193,7 +193,7 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 	// Os lotes de testes de perícia que mudaram com o turno aberto vão na mesma transação, depois
 	// dos efeitos de status (retratos: só o de version maior vale).
 	if len(d.SkillTests) > 0 {
-		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			return fmt.Errorf("PersistTurnClose skill tests: %w", err)
 		}
 	}

@@ -37,6 +37,16 @@ type ChainHappening struct {
 	// do último desconto tirou — o mesmo caminho de toda morte (DropRefusedByStatusWithReactions,
 	// death.go); a sala as grava como canceladas pelo mestre e as anuncia como no fechamento.
 	DeathDrops []StatusDrop
+	// DeathSwaps são as reações não abertas do morto que o Morto trocou pela sentada no turno
+	// aberto (o segundo retorno de DropRefusedByStatusWithReactions): a sala as registra como as
+	// trocas de toda mudança de status (noteReactionSwap, pelo Morto) e refaz a resolução.
+	DeathSwaps []DeathSwap
+}
+
+// DeathSwap são as reações trocadas pela morte de um personagem (EffectID = o Morto).
+type DeathSwap struct {
+	CharacterID, EffectID uuid.UUID
+	Reactions             []ReactionDrop
 }
 
 // add junta o que outra passagem da corrente fez a este.
@@ -47,6 +57,7 @@ func (h *ChainHappening) add(o ChainHappening) {
 	h.AgainstWrites = append(h.AgainstWrites, o.AgainstWrites...)
 	h.AgainstHP = append(h.AgainstHP, o.AgainstHP...)
 	h.DeathDrops = append(h.DeathDrops, o.DeathDrops...)
+	h.DeathSwaps = append(h.DeathSwaps, o.DeathSwaps...)
 }
 
 // maxChainTests é o limite de testes de uma corrente (T15).

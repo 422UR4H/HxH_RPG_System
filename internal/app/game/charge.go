@@ -13,6 +13,7 @@ import (
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
 )
 
@@ -31,10 +32,8 @@ import (
 type chargeNews struct {
 	damaged   []matchsession.DamagedCharacter
 	cancelled []cancelledNotice
-	// cancelWrites são as canceladas pela morte fora de turno, a gravar depois da cobrança.
-	cancelWrites []*cancelledWrite
-	chars        []uuid.UUID
-	tests        []*skilltest.Check
+	chars     []uuid.UUID
+	tests     []*skilltest.Check
 }
 
 // recordChargeLocked registra uma cobrança na sala: carimba os eventos (TickID = a linha do livro,
@@ -64,12 +63,27 @@ func (r *Room) recordChargeLocked(
 	r.stampStatusEventsLocked(writes, statusInstant{
 		at: now, sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(), round: closedIn,
 	})
-	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
-	r.markSheetsUnwrittenLocked(res.Damaged)
-	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, res.Charge)
+	auto := appmatch.AutomaticWrites{Charges: []statustick.Charge{res.Charge}}
 	for _, ck := range res.Tests {
 		r.fixAutomaticViewersLocked(ck, effects, now)
-		r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, *ck)
+		auto.Tests = append(auto.Tests, *ck)
+	}
+	// C-1: com um turno fechado no mesmo comando, a cobrança aconteceu DEPOIS de tudo o que o
+	// fechamento fez (dano, Morto, Atordoado, corrente no fechamento): vai no turno que fechou,
+	// atrás dele, na transação dele — fora do alcance de um flush de outra goroutine. Sem turno,
+	// entra nas pendências da sala como uma unidade (efeitos na ordem da sessão; fichas, livro,
+	// testes e canceladas juntos), e todo gravador a leva inteira (unwritten.go).
+	if closed != nil {
+		tw := r.turnWritesLocked(closed.GetID())
+		tw.chargeStatus = append(tw.chargeStatus, writes...)
+		tw.chargeDamaged = append(tw.chargeDamaged, res.Damaged...)
+		tw.chargeAuto.Charges = append(tw.chargeAuto.Charges, auto.Charges...)
+		tw.chargeAuto.Tests = append(tw.chargeAuto.Tests, auto.Tests...)
+	} else {
+		r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
+		r.markSheetsUnwrittenLocked(res.Damaged)
+		r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, auto.Charges...)
+		r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, auto.Tests...)
 	}
 
 	out.damaged = res.Damaged
@@ -88,8 +102,10 @@ func (r *Room) recordChargeLocked(
 	for i, a := range acts {
 		owner := owners[a.GetActorID().String()]
 		cause := r.statusCauseLocked(a.GetActorID(), owner, res.DeathDrops[i].Kinds)
+		// M-2: sem turno, o registro vai com a cobrança (na transação do PersistRoundClose, ou do
+		// gravador que a levar), não numa gravação à parte.
 		if w := r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, turnID, closedIn); w != nil {
-			out.cancelWrites = append(out.cancelWrites, w)
+			r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.rec)
 		}
 		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}
@@ -104,12 +120,9 @@ func charactersOf(writes []statuseffect.Write) []uuid.UUID {
 	return out
 }
 
-// announceCharge grava as canceladas fora de turno e anuncia a cobrança, na ordem do contrato. O
-// chamador NÃO segura nenhuma trava, e a cobrança já foi gravada (ou ficou pendente).
+// announceCharge anuncia a cobrança, na ordem do contrato. O chamador NÃO segura nenhuma trava, e
+// a cobrança já foi gravada (ou ficou pendente).
 func (r *Room) announceCharge(n chargeNews) {
-	for _, w := range n.cancelWrites {
-		r.writeCancelledAction(w)
-	}
 	r.broadcastHpChanges(n.damaged)
 	if len(n.cancelled) > 0 {
 		r.announceStatusCancelled(n.cancelled)
@@ -149,8 +162,16 @@ func (r *Room) recordHitTestsLocked(closed *turnentity.Turn, tests []*skilltest.
 // gateSettledStun corta o stun da resolução liquidada por leitor (contrato, "targets[].stun"): o
 // mestre fica com a forma dele, o jogador que lê o teste do alvo recebe a forma cortada, os
 // outros nada; ausente para todos num alvo que morreu no golpe. A resolução aberta sai só ao
-// mestre, com a forma dele (ProjectResolution já tirou o stun dos jogadores).
-func gateSettledStun(p *ResolutionUpdatedPayload, res *domainservice.TurnResolution, pid uuid.UUID, isMaster bool, readers map[uuid.UUID][]uuid.UUID) {
+// mestre, com a forma dele (ProjectResolution já tirou o stun dos jogadores). dead são os alvos
+// que o fechamento matou de fato (a sessão, não a previsão cr.Dies).
+//
+// readers guarda só o último turno fechado: basta porque o único liquidado sai no mesmo comando
+// que fechou o turno, depois de recordHitTestsLocked. Vira defeito se um dia houver reenvio do
+// liquidado de um turno anterior.
+func gateSettledStun(
+	p *ResolutionUpdatedPayload, res *domainservice.TurnResolution, pid uuid.UUID, isMaster bool,
+	readers map[uuid.UUID][]uuid.UUID, dead map[uuid.UUID]bool,
+) {
 	if !res.IsSettled {
 		return
 	}
@@ -162,7 +183,7 @@ func gateSettledStun(p *ResolutionUpdatedPayload, res *domainservice.TurnResolut
 		t := &p.Targets[i]
 		cr := stuns[t.TargetID]
 		switch {
-		case cr == nil || cr.Stun == nil || cr.Dies:
+		case cr == nil || cr.Stun == nil || dead[t.TargetID]:
 			t.Stun = nil
 		case isMaster:
 		case slices.Contains(readers[t.TargetID], pid):
@@ -259,9 +280,19 @@ func (r *Room) sendAutomaticTests(tests []*skilltest.Check, turnID uuid.UUID) {
 // automaticToWriteLocked copia o livro e os testes pendentes. O chamador segura r.mu.
 func (r *Room) automaticToWriteLocked() appmatch.AutomaticWrites {
 	return appmatch.AutomaticWrites{
-		Charges: slices.Clone(r.unwrittenAutomatic.Charges),
-		Tests:   slices.Clone(r.unwrittenAutomatic.Tests),
+		MatchID:          r.matchUUID,
+		Charges:          slices.Clone(r.unwrittenAutomatic.Charges),
+		Tests:            slices.Clone(r.unwrittenAutomatic.Tests),
+		CancelledActions: slices.Clone(r.unwrittenAutomatic.CancelledActions),
 	}
+}
+
+// keepAutomaticUnwrittenLocked devolve às pendências a cobrança de um fechamento de turno que
+// falhou (atrás das que já estavam). O chamador segura persistMu e r.mu (escrita).
+func (r *Room) keepAutomaticUnwrittenLocked(w appmatch.AutomaticWrites) {
+	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, w.Charges...)
+	r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, w.Tests...)
+	r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.CancelledActions...)
 }
 
 // forgetAutomaticWrittenLocked descarta o prefixo que uma gravação levou. O chamador segura
@@ -269,6 +300,8 @@ func (r *Room) automaticToWriteLocked() appmatch.AutomaticWrites {
 func (r *Room) forgetAutomaticWrittenLocked(w appmatch.AutomaticWrites) {
 	r.unwrittenAutomatic.Charges = slices.Clone(r.unwrittenAutomatic.Charges[min(len(w.Charges), len(r.unwrittenAutomatic.Charges)):])
 	r.unwrittenAutomatic.Tests = slices.Clone(r.unwrittenAutomatic.Tests[min(len(w.Tests), len(r.unwrittenAutomatic.Tests)):])
+	r.unwrittenAutomatic.CancelledActions = slices.Clone(
+		r.unwrittenAutomatic.CancelledActions[min(len(w.CancelledActions), len(r.unwrittenAutomatic.CancelledActions)):])
 }
 
 // pendingRoundCloseWritesLocked é o que um PersistRoundClose leva além dos rounds: os efeitos

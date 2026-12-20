@@ -2,10 +2,13 @@ package game_test
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -316,5 +319,361 @@ func TestE2E_RecoveryTestReachesOnlyWhoSeesTheStatus(t *testing.T) {
 		if id == f.npcID.String() {
 			t.Fatal("the blind player got the NPC's master-only recovery test")
 		}
+	}
+}
+
+// replayStatus aplica gravações de status como o banco as aplica (upsert/DELETE por uuid, a
+// última vence) e devolve o estado final dos efeitos de charID.
+func replayStatus(ops []statuseffect.Write, charID uuid.UUID) map[uuid.UUID]statuseffect.Effect {
+	out := map[uuid.UUID]statuseffect.Effect{}
+	for _, w := range ops {
+		if w.Effect.CharacterID != charID {
+			continue
+		}
+		if w.Delete {
+			delete(out, w.Effect.ID)
+			continue
+		}
+		out[w.Effect.ID] = w.Effect
+	}
+	return out
+}
+
+// C-1: o último golpe de um round disputado deixa o alvo Atordoado no fechamento, e a cobrança
+// do round, no MESMO open_next_action, rola a recuperação dele. A transação grava o Atordoado do
+// fechamento antes da cobrança (a ordem da sessão), e o banco relido bate com a sessão.
+func TestE2E_HitStunAndRecoveryChargeInTheSameOpenNextAction(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, blind, mc, pc, _ := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendWS(t, master, string(game.MsgTypeChangeRoundMode), game.ChangeRoundModePayload{Mode: string(enum.Race)})
+	if !mc.await(game.MsgTypeRoundModeChanged, 2*time.Second) {
+		t.Fatal("the regime switch was never announced")
+	}
+	f.enqueueAttackAt(t, player, f.attackerID, f.npcID)
+	if !pc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatal("the attack was never enqueued")
+	}
+	f.inRoomLock(t, func() { f.setRollSource(faceSource(1)) })
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("no turn opened")
+	}
+	// Fecha o turno e, sem nada na fila, o round: o Atordoado e a cobrança no mesmo comando.
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	f.awaitPersisted(t)
+	cds := f.roundRepo.closeData()
+	ops := cds[len(cds)-1].StatusEffects
+	var stunned uuid.UUID
+	applied, charged := -1, -1
+	for i, w := range ops {
+		if w.Effect.CharacterID == f.npcID && w.Effect.Kind == statuseffect.KindStunned &&
+			w.Event != nil && w.Event.Change == statuseffect.ChangeApplied {
+			applied, stunned = i, w.Effect.ID
+		}
+	}
+	for i, w := range ops {
+		if w.Effect.ID == stunned && i != applied {
+			charged = i
+		}
+	}
+	if applied < 0 || charged < 0 || charged < applied {
+		t.Fatalf("stunned writes at %d (close) and %d (charge): want the close first, then the charge — ops %+v",
+			applied, charged, ops)
+	}
+	if n := len(cds[len(cds)-1].Automatic.Charges); n != 1 {
+		t.Fatalf("charges in the turn close transaction = %d, want 1", n)
+	}
+	// O "reinício": o banco relido (a última escrita vence) tem o Atordoado que a sessão tem.
+	disk := replayStatus(ops, f.npcID)
+	var live *statuseffect.Effect
+	f.inRoomLock(t, func() {
+		for _, e := range f.session.StatusEffectsOf(f.npcID) {
+			if e.ID == stunned {
+				c := e
+				live = &c
+			}
+		}
+	})
+	got, onDisk := disk[stunned]
+	if (live == nil) != !onDisk || (live != nil && got.Params.Points != live.Params.Points) {
+		t.Fatalf("disk stunned = %+v (%v), session = %+v", got, onDisk, live)
+	}
+}
+
+// I-1: a cobrança é uma unidade. Um PersistRoundClose que falha a deixa pendente; o flush de fora
+// de turno nunca grava os efeitos dela sem o livro (vai pelo gravador que leva tudo, ou fica); e
+// o end_match leva o livro e os testes automáticos.
+func TestE2E_FailedRoundCloseChargeHealsAsOneUnit(t *testing.T) {
+	statusStore := &fakeStatusEffectStore{}
+	skillStore := &fakeSkillTestStore{}
+	ends := &fakeMatchEndRepo{}
+	f := newCombatFixture(t, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.StatusEffectRepo = statusStore
+		d.SkillTestRepo = skillStore
+		d.ClockUC = appmatch.NewClockCommandsUC(fakeMatchGetter{storyStart: time.Date(1999, 4, 1, 0, 0, 0, 0, time.UTC)})
+		d.ClockRepo = &fakeClockRepo{}
+		d.MatchEndRepo = ends
+	}))
+	bleed := f.bleedOn(t, f.attackerID, 15)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	f.session.ReplaceStatusEffects(f.attackerID, append(f.session.StatusEffectsOf(f.attackerID), statuseffect.Effect{
+		ID: uuid.New(), CharacterID: f.attackerID, Kind: statuseffect.KindWeakened, Aptitude: statuseffect.AptitudeMental,
+		Params:    statuseffect.Params{Penalty: 1, Exit: statuseffect.ExitRecovery, Points: 50},
+		AppliedAt: at, UpdatedAt: at,
+	}))
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	roundWithOneClosedTurn(t, f, master, player, mc, pc)
+	f.roundRepo.setFailRoundClose(errors.New("connection reset"))
+	skillStore.setFail(errors.New("connection reset"))
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	// Uma gravação de fora de turno com a cobrança pendente: o gravador que leva tudo falha, e o
+	// dos efeitos sozinho não pode levar os da cobrança.
+	applyProneAndWait(t, master, mc, f.victimID)
+	statusStore.mu.Lock()
+	for _, call := range statusStore.tried {
+		for _, w := range call {
+			if w.Effect.ID == bleed {
+				statusStore.mu.Unlock()
+				t.Fatal("flushStatusEffects wrote the charge's bleeding without its ledger")
+			}
+		}
+	}
+	statusStore.mu.Unlock()
+
+	sendWS(t, master, string(game.MsgTypeEndMatch), map[string]any{"storyAt": "2000-01-01T05:00:00"})
+	awaitMatchEnded(t, mc)
+	ws := ends.writes()
+	if len(ws) != 1 {
+		t.Fatalf("PersistMatchEnd calls = %d, want 1", len(ws))
+	}
+	d := ws[0]
+	if len(d.Automatic.Charges) != 1 || len(d.Automatic.Tests) != 1 || d.Automatic.MatchID != f.matchUUID {
+		t.Fatalf("end automatic = %+v, want the charge and its recovery test", d.Automatic)
+	}
+	found := false
+	for _, w := range d.StatusEffects {
+		found = found || w.Effect.ID == bleed
+	}
+	if !found {
+		t.Fatalf("end status effects = %+v, want the charge's bleeding with its ledger", d.StatusEffects)
+	}
+}
+
+// atTheMinimum põe o HP do personagem no mínimo da barra: qualquer perda o mata. Só antes de
+// conectar, ou dentro de inRoomLock.
+func (f *combatFixture) atTheMinimum(t *testing.T, charID uuid.UUID) {
+	t.Helper()
+	sheet, err := f.session.GetCharSheet(charID)
+	if err != nil {
+		t.Fatalf("GetCharSheet: %v", err)
+	}
+	bar := sheet.GetAllStatusBar()[enum.Health]
+	if err := bar.SetCurrent(bar.GetMin()); err != nil {
+		t.Fatalf("SetCurrent: %v", err)
+	}
+}
+
+// queuedOf devolve a ação na fila do ator (a primeira), lida sob a trava da sala.
+func (f *combatFixture) queuedOf(t *testing.T, actorID uuid.UUID) *uuid.UUID {
+	t.Helper()
+	var id *uuid.UUID
+	f.inRoomLock(t, func() {
+		for _, a := range f.session.PendingActions() {
+			if a.GetActorID() == actorID {
+				x := a.GetID()
+				id = &x
+				return
+			}
+		}
+	})
+	return id
+}
+
+// I-2: a morte pela perda por round tira da fila a ação do morto (action_cancelled), e o registro
+// vai com a cobrança, na transação do fim do round (M-2).
+func TestE2E_DeathByTheRoundLossDropsTheQueue(t *testing.T) {
+	f := newCombatFixture(t)
+	f.bleedOn(t, f.attackerID, 10)
+	f.atTheMinimum(t, f.attackerID)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	roundWithOneClosedTurn(t, f, master, player, mc, pc)
+	// A segunda ação do atacante não paga o preço neste round: fica na fila e o round fecha.
+	queuedBefore := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttack(t, player)
+	deadline := time.Now().Add(2 * time.Second)
+	for mc.count(game.MsgTypeActionQueued) == queuedBefore && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	queued := f.queuedOf(t, f.attackerID)
+	if queued == nil {
+		t.Fatalf("no queued action of the attacker; errors %v", errorCodes(t, pc))
+	}
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed (the second action may still pay its price)")
+	}
+	awaitCancelled(t, "master", mc, *queued)
+	awaitCancelled(t, "owner", pc, *queued)
+	calls := f.roundRepo.roundCloseCalls()
+	w := calls[len(calls)-1].writes
+	if len(w.Automatic.CancelledActions) != 1 || w.Automatic.CancelledActions[0].UUID != *queued {
+		t.Fatalf("round close cancelled actions = %+v, want the dead's queued action", w.Automatic.CancelledActions)
+	}
+}
+
+// I-2: a morte pelo dano da falha de um teste tira a fila do morto.
+func TestE2E_DeathBySkillTestDamageDropsTheQueue(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.atTheMinimum(t, f.victimID)
+	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	f.enqueueAttackAt(t, player, f.victimID, f.attackerID)
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("the victim's action was never queued")
+	}
+	queued := f.queuedOf(t, f.victimID)
+	if queued == nil {
+		t.Fatal("no queued action of the victim")
+	}
+	req := skillRequest(999, f.victimID)
+	req["failure"] = map[string]any{"damage": map[string]any{"value": 2, "defendable": false}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitDead(t, "master", mc, f.victimID)
+	awaitCancelled(t, "master", mc, *queued)
+	awaitCancelled(t, "owner", pc, *queued)
+}
+
+// I-2: editar a intensidade para 0 pelo fio é a remoção com o último desconto: o efeito sai
+// (removed), a Vida cai 1 (reserva 5–9) e, no mínimo da barra, o personagem morre.
+func TestE2E_EditToIntensityZeroOverTheWire(t *testing.T) {
+	for _, lethal := range []bool{false, true} {
+		name := map[bool]string{false: "discount", true: "lethal"}[lethal]
+		t.Run(name, func(t *testing.T) {
+			f := newStatusFixture(t)
+			f.seedStatusBoard(t, statusNPCInSight)
+			at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+			poison := statuseffect.Effect{
+				ID: uuid.New(), CharacterID: f.attackerID, Kind: statuseffect.KindPoisoned,
+				Params: statuseffect.Params{Intensity: 10, Reserve: 7}, AppliedAt: at, UpdatedAt: at,
+			}
+			f.session.ReplaceStatusEffects(f.attackerID, append(f.session.StatusEffectsOf(f.attackerID), poison))
+			if lethal {
+				f.atTheMinimum(t, f.attackerID)
+			}
+			master, player, blind, mc, pc, _ := f.connectTable(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			zero := 0
+			sendWS(t, master, string(game.MsgTypeEditStatusEffect), game.EditStatusEffectPayload{
+				StatusEffectID: poison.ID, Params: &game.StatusEffectParamsPayload{Intensity: &zero},
+			})
+			for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+				deadline := time.Now().Add(2 * time.Second)
+				var got []game.CharacterHpChangedPayload
+				for time.Now().Before(deadline) {
+					if got = hpChangesFor(t, c, f.attackerID); len(got) > 0 {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				if len(got) != 1 || got[0].HPChange != -1 {
+					t.Fatalf("%s hp changes = %+v, want one of -1", who, got)
+				}
+			}
+			chatBarrier(t, master, mc)
+			last := lastStatusUpdate(t, mc)
+			for _, e := range last.StatusEffects {
+				if e.ID == poison.ID {
+					t.Fatalf("the poisoned is still listed: %+v", last.StatusEffects)
+				}
+			}
+			if lethal {
+				awaitDead(t, "master", mc, f.attackerID)
+			}
+		})
+	}
+}
+
+// I-2: o Atordoado que sai na cobrança do round com sobra (o teste passou dos pontos) dá a sobra
+// de velocidade à próxima ação do personagem, uma vez: a segunda ação igual não leva.
+func TestE2E_StunnedExitSpeedsUpTheNextAction(t *testing.T) {
+	f := newCombatFixture(t)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	roundWithOneClosedTurn(t, f, master, player, mc, pc)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	f.inRoomLock(t, func() {
+		f.session.ReplaceStatusEffects(f.attackerID, append(f.session.StatusEffectsOf(f.attackerID), statuseffect.Effect{
+			ID: uuid.New(), CharacterID: f.attackerID, Kind: statuseffect.KindStunned,
+			Params: statuseffect.Params{Points: 1}, AppliedAt: at, UpdatedAt: at,
+		}))
+	})
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	f.awaitPersisted(t)
+	calls := f.roundRepo.roundCloseCalls()
+	tests := calls[len(calls)-1].writes.Automatic.Tests
+	if len(tests) != 1 || tests[0].Leftover <= 0 {
+		t.Fatalf("recovery tests = %+v, want one with a leftover", tests)
+	}
+	left := tests[0].Leftover
+
+	// Dados iguais nas duas ações: a diferença de velocidade é só o bônus.
+	f.inRoomLock(t, func() { f.setRollSource(faceSource(3)) })
+	for i := 0; i < 2; i++ {
+		before := mc.count(game.MsgTypeActionQueued)
+		f.enqueueAttack(t, player)
+		deadline := time.Now().Add(2 * time.Second)
+		for mc.count(game.MsgTypeActionQueued) == before && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	var bonuses, speeds []int
+	f.inRoomLock(t, func() {
+		for _, a := range f.session.PendingActions() {
+			if a.GetActorID() == f.attackerID {
+				bonuses = append(bonuses, a.RecoveryBonus.Action)
+				speeds = append(speeds, a.Speed.Result)
+			}
+		}
+	})
+	if len(bonuses) != 2 {
+		t.Fatalf("queued actions of the attacker = %d, want 2 (errors %v)", len(bonuses), errorCodes(t, pc))
+	}
+	// A fila ordena por velocidade: a com o bônus vem primeiro.
+	if bonuses[0] != left || bonuses[1] != 0 || speeds[0]-speeds[1] != left {
+		t.Fatalf("bonuses %v, speeds %v, want +%d on the first only", bonuses, speeds, left)
 	}
 }

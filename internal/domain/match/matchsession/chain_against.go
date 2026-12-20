@@ -171,8 +171,11 @@ func (s *MatchSession) settleAgainstTests(c *skilltest.Chain, now time.Time) Cha
 					h.AgainstWrites = append(h.AgainstWrites, w)
 					// Toda morte tira a fila do morto (death.go): as ações e, com turno aberto, as
 					// reações não abertas dele (refeitas pela sentada).
-					drops, _ := s.DropRefusedByStatusWithReactions(owner)
+					drops, swapped := s.DropRefusedByStatusWithReactions(owner)
 					h.DeathDrops = append(h.DeathDrops, drops...)
+					if len(swapped) > 0 {
+						h.DeathSwaps = append(h.DeathSwaps, DeathSwap{CharacterID: owner, EffectID: w.Effect.ID, Reactions: swapped})
+					}
 				}
 			}
 		case escapable(e) && ck.Passed():

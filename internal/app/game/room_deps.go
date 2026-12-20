@@ -42,7 +42,10 @@ type IStatusEffectRepo interface {
 // mesmo comando mudou, numa transação só. A sala grava fora de turno (flushSkillTests); com o
 // turno aberto, os lotes vão no PersistTurnClose. A implementação real é pgskilltest.Repository.
 type ISkillTestRepo interface {
-	Write(ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error
+	// auto é a cobrança pendente (livro, testes automáticos, canceladas), na mesma transação dos
+	// efeitos dela (ops): nunca um sem o outro.
+	Write(ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars,
+		auto appmatch.AutomaticWrites) error
 }
 
 // IUserPrefRepo lê e grava as preferências do usuário que a sala usa (o "rolar quem falta" ao

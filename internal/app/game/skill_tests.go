@@ -652,11 +652,13 @@ func (r *Room) flushSkillTests() {
 		sheets[id] = sh
 	}
 	bars := statusBarsLocked(sheets)
+	// A cobrança pendente vai inteira com os efeitos dela (os que estão em pending).
+	auto := r.automaticToWriteLocked()
 	r.mu.Unlock()
-	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 {
+	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 && auto.Empty() {
 		return
 	}
-	if err := r.deps.SkillTestRepo.Write(context.Background(), batches, pending, bars); err != nil {
+	if err := r.deps.SkillTestRepo.Write(context.Background(), batches, pending, bars, auto); err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
 			r.matchUUID, len(batches), len(pending), len(bars), err)
@@ -666,6 +668,7 @@ func (r *Room) flushSkillTests() {
 	r.dropWrittenStatusEffectsLocked(len(pending))
 	r.forgetSheetsWrittenLocked(sheets)
 	r.forgetSkillTestsWrittenLocked(batches)
+	r.forgetAutomaticWrittenLocked(auto)
 	r.mu.Unlock()
 }
 
