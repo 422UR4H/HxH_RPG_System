@@ -203,6 +203,10 @@ Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); cont
 ficha. O Morto continua dependendo da remoção do efeito para voltar. Uma mudança de Vida
 recalcula a prévia de morte do turno aberto e mantém a mensagem de variação de HP.
 
+`snapshotVitals` e `AdjustStatusBar` consultam `CharacterSheet.AvailableStatusBar`.
+A Aura só fica disponível com o Nen da Consciência a partir do nível 1. Antes disso,
+a sala omite a barra e recusa o ajuste mesmo que a ficha tenha pontos de Aura gravados.
+
 O ajuste marca a ficha em `unwrittenSheets`. Fora de turno, `flushStatusEffects` grava
 as três barras mesmo sem efeitos pendentes. Com turno aberto, o fechamento leva as barras
 atuais. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.

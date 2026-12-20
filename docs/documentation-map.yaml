@@ -111,6 +111,8 @@ mappings:
     dev_docs:
       - path: docs/dev/character-sheet/factory.md
         confidence: directly_affected
+      - path: docs/dev/character-sheet/status.md
+        confidence: possibly_affected
       - path: docs/dev/api/character-sheet.md
         confidence: possibly_affected
     game_docs:
@@ -340,7 +342,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
-    notes: Limites individuais, prévia desatualizada e bloqueio do Morto
+    notes: Limites individuais, liberação da Aura, prévia desatualizada e bloqueio do Morto
   - code_path: internal/app/game/status_effects.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md

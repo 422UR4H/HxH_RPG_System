@@ -941,6 +941,10 @@ completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do
 durante um turno ainda sem gravação. O mestre recebe todas as fichas e o jogador somente as suas.
 O mapa vazio é omitido. Ao entrar um NPC, o mestre recebe também `character_vitals_updated`.
 
+Nos dois eventos, `aura` só aparece a partir do nível 1 do Nen da Consciência (`Conscience`).
+Uma barra liberada continua presente com `current: 0`. Use as barras do evento para montar
+o mapa e o popover, pois a ficha completa por REST inclui também os valores de cálculo.
+
 ### `adjust_status_bar`
 
 Na partida ativa, só o mestre ajusta a ficha de um participante. Não custa ação.
@@ -959,7 +963,8 @@ Na partida ativa, só o mestre ajusta a ficha de um participante. Não custa aç
 }
 ```
 
-- `resource` aceita `hp`, `sp` ou `aura`. Em `add` e `subtract`, `value` é um inteiro positivo.
+- `resource` aceita `hp`, `sp` ou `aura`. Tentar ajustar Aura antes da liberação resulta em
+  `invalid_status_bar`. Em `add` e `subtract`, `value` é um inteiro positivo.
   Em `set` é o novo valor inteiro. O resultado precisa mudar e ficar entre `min` e `max` da ficha,
   inclusive. Vida admite valores negativos. Para o Morto voltar, use `remove_status_effect` com
   `hp`, pois o ajuste de Vida fica bloqueado.
@@ -990,6 +995,7 @@ Exemplo de recusa de uma prévia que usava um valor antigo.
 ### `character_vitals_updated`
 
 O mestre e o dono recebem o resultado completo. Só a resposta ao mestre ecoa `requestId`.
+O exemplo mostra uma ficha com o Nen da Consciência liberado.
 
 ```json
 {

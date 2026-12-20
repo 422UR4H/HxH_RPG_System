@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -41,14 +40,14 @@ type CharacterVitalsUpdatedPayload struct {
 
 // Copia a ficha sob r.mu para que a mensagem nunca leia barras vivas depois da trava.
 func snapshotVitals(sheet *csSheet.CharacterSheet) CharacterVitals {
-	bars := sheet.GetAllStatusBar()
-	copyBar := func(b status.IStatusBarReader) *VitalBar {
+	copyBar := func(name enum.StatusName) *VitalBar {
+		b := sheet.AvailableStatusBar(name)
 		if b == nil {
 			return nil
 		}
 		return &VitalBar{Min: b.GetMin(), Current: b.GetCurrent(), Max: b.GetMax()}
 	}
-	return CharacterVitals{HP: copyBar(bars[enum.Health]), SP: copyBar(bars[enum.Stamina]), Aura: copyBar(bars[enum.Aura])}
+	return CharacterVitals{HP: copyBar(enum.Health), SP: copyBar(enum.Stamina), Aura: copyBar(enum.Aura)}
 }
 
 // Mesmo com a peça à vista, os valores exatos só vão ao mestre e ao dono.

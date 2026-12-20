@@ -9,6 +9,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/google/uuid"
@@ -39,6 +40,8 @@ func awaitVitals(t *testing.T, c *collector, n int) game.CharacterVitalsUpdatedP
 func TestAdjustStatusBar_ProjectionAndRefusals(t *testing.T) {
 	store := &fakeStatusEffectStore{}
 	f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
+	// Mesmo com uma reserva gravada, a ficha ainda não liberou o Nen da Consciência.
+	f.victim.GetAllStatusBar()[enum.Aura].(*status.AuraPoints).Bar = status.ReconstructBar(0, 27, 40)
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck
 	defer player.Close() //nolint:errcheck
@@ -46,8 +49,15 @@ func TestAdjustStatusBar_ProjectionAndRefusals(t *testing.T) {
 	all, _ := fullStateFrom(t, "master", mc)
 	owner, _ := fullStateFrom(t, "owner", pc)
 	other, _ := fullStateFrom(t, "other", bc)
-	if len(all.Vitals) != 4 || all.Vitals[f.npcID].HP == nil || len(owner.Vitals) != 2 || owner.Vitals[f.attackerID].SP == nil || len(other.Vitals) != 1 || other.Vitals[f.bystanderID].Aura == nil {
+	if len(all.Vitals) != 4 || all.Vitals[f.npcID].HP == nil || len(owner.Vitals) != 2 || owner.Vitals[f.attackerID].SP == nil || len(other.Vitals) != 1 || other.Vitals[f.bystanderID].SP == nil {
 		t.Fatalf("master=%v owner=%v third=%v", all.Vitals, owner.Vitals, other.Vitals)
+	}
+	for _, state := range []map[uuid.UUID]game.CharacterVitals{all.Vitals, owner.Vitals, other.Vitals} {
+		for id, bars := range state {
+			if bars.Aura != nil {
+				t.Errorf("locked aura for %s on connect: %+v", id, bars.Aura)
+			}
+		}
 	}
 	hp := owner.Vitals[f.victimID].HP
 	if hp == nil || hp.Min >= 0 || hp.Current != f.victimHP(t) {
@@ -68,6 +78,9 @@ func TestAdjustStatusBar_ProjectionAndRefusals(t *testing.T) {
 	payload["value"] = hp.Min
 	sendWS(t, master, "adjust_status_bar", payload)
 	got, own := awaitVitals(t, mc, 1), awaitVitals(t, pc, 1)
+	if got.Vitals.Aura != nil || own.Vitals.Aura != nil {
+		t.Error("HP update exposed locked aura")
+	}
 	if got.CharacterID != f.victimID || got.RequestID != "req-1" || own.RequestID != "" || got.Vitals.HP.Current != hp.Min || own.Vitals.HP.Current != hp.Min {
 		t.Fatalf("got=%+v owner=%+v", got, own)
 	}
@@ -82,7 +95,7 @@ func TestAdjustStatusBar_ProjectionAndRefusals(t *testing.T) {
 	if bc.count(game.MsgTypeCharacterVitalsUpdated) != 0 || bc.count(game.MsgTypeCharacterHpChanged) != 0 || pc.count(game.MsgTypeCharacterVitalsUpdated) != 1 || pc.count(game.MsgTypeCharacterHpChanged) != 1 {
 		t.Fatal("unexpected projection of vitals or HP delta")
 	}
-	if writes := store.barWrites(); len(writes) != 1 || len(writes[0]) != 1 || writes[0][0].Health.GetCurrent() != hp.Min {
+	if writes := store.barWrites(); len(writes) != 1 || len(writes[0]) != 1 || writes[0][0].Health.GetCurrent() != hp.Min || writes[0][0].Aura.GetCurrent() != 27 {
 		t.Fatalf("writes=%v", writes)
 	}
 }
@@ -90,16 +103,20 @@ func TestAdjustStatusBar_ProjectionAndRefusals(t *testing.T) {
 func TestAdjustStatusBar_RetryAndTurnClose(t *testing.T) {
 	store := &fakeStatusEffectStore{fail: errors.New("offline")}
 	f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
-	// A ficha sem treino tem máximos zero. Damos às barras valores diferentes para detectar trocas.
+	// Libera o Nen da Consciência e começa com a Aura esgotada.
+	conscience := f.victim.GetSpiritualAttributes()[enum.Conscience]
+	if err := f.victim.IncreaseExpForSkill(experience.NewUpgradeCascade(conscience.GetNextLvlBaseExp()), enum.Coa); err != nil {
+		t.Fatal(err)
+	}
 	bars := f.victim.GetAllStatusBar()
 	bars[enum.Stamina].(*status.StaminaPoints).Bar = status.ReconstructBar(0, 15, 20)
-	bars[enum.Aura].(*status.AuraPoints).Bar = status.ReconstructBar(0, 27, 40)
+	bars[enum.Aura].(*status.AuraPoints).Bar = status.ReconstructBar(0, 0, 40)
 	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck
 	defer player.Close() //nolint:errcheck
 	defer blind.Close()  //nolint:errcheck
 	sendWS(t, master, "adjust_status_bar", map[string]any{"characterId": f.victimID, "resource": "sp", "operation": "set", "value": 0, "expectedCurrent": 15})
-	if v := awaitVitals(t, pc, 1); v.Vitals.SP.Current != 0 || v.Vitals.Aura.Current != 27 {
+	if v := awaitVitals(t, pc, 1); v.Vitals.SP.Current != 0 || v.Vitals.Aura == nil || v.Vitals.Aura.Current != 0 || v.Vitals.Aura.Max != 40 {
 		t.Fatalf("wrong stamina update %+v", v)
 	}
 	if _, attempts := store.snapshot(); attempts != 1 || len(store.barWrites()) != 0 {
@@ -111,7 +128,7 @@ func TestAdjustStatusBar_RetryAndTurnClose(t *testing.T) {
 		t.Fatalf("retry=%v", writes)
 	}
 	turnID := f.openAttackTurn(t, master, player, mc)
-	sendWS(t, master, "adjust_status_bar", map[string]any{"characterId": f.victimID, "resource": "aura", "operation": "add", "value": 3, "expectedCurrent": 27})
+	sendWS(t, master, "adjust_status_bar", map[string]any{"characterId": f.victimID, "resource": "aura", "operation": "add", "value": 30, "expectedCurrent": 0})
 	if v := awaitVitals(t, mc, 2); v.Vitals.Aura.Current != 30 || v.Vitals.SP.Current != 0 || len(store.barWrites()) != 1 {
 		t.Fatalf("open turn=%+v", v)
 	}

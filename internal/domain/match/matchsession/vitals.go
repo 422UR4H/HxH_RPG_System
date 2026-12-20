@@ -32,7 +32,7 @@ func (s *MatchSession) AdjustStatusBar(charID uuid.UUID, resource, operation str
 	default:
 		return 0, errtext.Sentence("Escolha Vida, Stamina ou Aura.")
 	}
-	bar := sheet.GetAllStatusBar()[name]
+	bar := sheet.AvailableStatusBar(name)
 	if bar == nil {
 		return 0, errtext.Sentence("Esse personagem não tem essa barra.")
 	}

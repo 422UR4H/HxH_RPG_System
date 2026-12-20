@@ -108,8 +108,13 @@ o mestre vê sempre tudo.
 ## Barras da ficha no mapa
 
 Toque nas barras de uma peça para ajustar Vida, Stamina ou Aura, mesmo sem efeitos ativos.
+A barra de Aura aparece quando o personagem desperta o Nen da Consciência.
 Escolha a barra e use **Retirar**, **Somar** ou **Definir**. Confira o valor final na prévia
 e toque em **Aplicar**. Só o mestre e o dono da ficha veem os valores exatos.
+
+Ao trocar de operação na mesma barra, o seletor lembra o número que você escolheu.
+Se você digitou 30 em **Retirar** e só falta 1 para completar a Vida, **Somar** mostra
+e aplica apenas 1. Ao passar para **Definir**, o 30 volta se couber na barra.
 
 O ajuste vale na hora, sem gastar ação. A Vida pode ficar negativa até o limite do personagem.
 Para trazer um Morto de volta, remova o efeito Morto e escolha a Vida com que ele volta.

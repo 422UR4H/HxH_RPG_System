@@ -6,11 +6,29 @@ import (
 	"math"
 	"testing"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
+
+func TestAdjustStatusBarRejectsLockedAura(t *testing.T) {
+	s, ids := raceSessionWithSheets(t, enum.Race, uuid.New())
+	sh, err := s.GetCharSheet(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	aura := sh.GetAllStatusBar()[enum.Aura].(*status.AuraPoints)
+	aura.Bar = status.ReconstructBar(0, 27, 40)
+	for _, expected := range []int{26, 27} {
+		_, err := s.AdjustStatusBar(ids[0], "aura", "add", 1, expected)
+		if err == nil || errors.Is(err, matchsession.ErrStaleStatusBar) || aura.GetCurrent() != 27 {
+			t.Fatalf("locked aura: expected=%d err=%v current=%d", expected, err, aura.GetCurrent())
+		}
+	}
+}
 
 func TestAdjustStatusBar(t *testing.T) {
 	s, ids := raceSessionWithSheets(t, enum.Race, uuid.New())
@@ -18,6 +36,14 @@ func TestAdjustStatusBar(t *testing.T) {
 	sh, err := s.GetCharSheet(id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Com Aura liberada, a recusa de um valor negativo testa o limite da barra.
+	conscience := sh.GetSpiritualAttributes()[enum.Conscience]
+	if err := sh.IncreaseExpForSkill(experience.NewUpgradeCascade(conscience.GetNextLvlBaseExp()), enum.Coa); err != nil {
+		t.Fatal(err)
+	}
+	if sh.AvailableStatusBar(enum.Aura) == nil {
+		t.Fatal("expected aura to be available after awakening")
 	}
 	bars := sh.GetAllStatusBar()
 	hp := bars[enum.Health]

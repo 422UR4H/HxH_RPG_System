@@ -341,8 +341,9 @@ SP = NewStaminaPoints(physAbility, resistance, energy)
 AP = NewAuraPoints(spiritualAbility, conscience, mop)  ← condicional: só se spiritualAbility != nil
 ```
 
-AP só é criado quando o personagem possui sistema espiritual. Personagens sem
-Nen (criados via `BuildHalfSheet`) terão apenas HP e SP no mapa do Manager.
+A fábrica mantém AP para cálculo e persistência quando há Aptidão Espiritual.
+Na mesa, `CharacterSheet.AvailableStatusBar` só libera AP a partir do nível 1
+de `Conscience`. A barra pode estar esgotada e continuar disponível.
 
 ### Barra gravada acima do novo máximo (correção proporcional)
 
