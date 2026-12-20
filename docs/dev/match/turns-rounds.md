@@ -51,10 +51,12 @@ ainda assim acontecer no mesmo round.
    antes de extrair a ação. O fechamento pode alterar a fila, por exemplo ao
    remover as ações de quem morreu. Se a abertura falhar depois disso,
    `TurnTransition.Closed` ainda informa o turno que a sala precisa gravar.
-2. A sessão registra os horários real e da história, coloca uma reação padrão
-   para cada personagem alvo do ataque e calcula a resolução provisória.
-   A reação enviada pelo alvo substitui a que o sistema colocou para ele.
-   `ReactToID` identifica a ação do turno aberto.
+2. A sessão registra os horários real e da história, atribui uma reação automática
+   a cada personagem alvo do ataque e calcula a resolução provisória.
+   `seatedReactionFor` usa a reação padrão com as passivas que os status permitem.
+   Se o alvo não puder reagir ou tiver perdido as duas passivas, recebe `nothing`.
+   Uma reação aceita do alvo substitui a automática. `ReactToID` identifica a ação
+   do turno aberto.
 3. Abrir uma reação dá a vez de narrá-la dentro do turno. As reações ainda
    fechadas também entram no cálculo. No comando explícito `close_turn`,
    `CloseTurnUC` pede confirmação se houver reações aguardando narração.
