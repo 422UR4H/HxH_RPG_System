@@ -753,13 +753,25 @@ Já combinado [dono]:
   movimento, a dela entra na seguinte, e assim por diante. Se nenhuma finta venceu a Visão do Hisoka,
   ele só ficou parado, olhando. A diferença da última finta vai para a ação de pular para trás e
   levantar o bloco do piso, nas duas velocidades, porque é uma ação composta.
+- **A falha por 10 ou mais numa finta de ataque** [dono, 2026-12-20]: o alvo leu a finta com folga.
+  - Assim que o mestre abre a ação, o alvo **vê com clareza que é uma finta** e já vê o atacante de
+    **Guarda aberta**.
+  - Essa Guarda aberta **só o alvo vê**: o teste foi contra a Visão dele, e só ele enxergou através
+    da finta.
+  - Vendo isso, o alvo pode **contra-atacar** nesse meio-tempo, com um ataque de verdade, porque sabe
+    da vantagem que tem (ver "O contra-ataque" na fila de conversas).
+  - A corrente de fintas **quebra ali**: a diferença não passa adiante, e a próxima ação começa do
+    zero.
+- **A finta de movimento nunca deixa a Guarda aberta** [dono, 2026-12-20]: a guarda se abre no
+  momento do ataque, e na finta de movimento não há ataque.
 - **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
 - TODO [dono]: a regra da ação composta (a diferença nas duas velocidades) precisa ser enriquecida
   quando existirem a ordem das partes de uma ação e as ações compostas.
 
 Falta conversar:
 
-1. O que a falha por 10 ou mais faz.
+1. A Guarda aberta da corrente comum: hoje qualquer corrente que falha por 10 ou mais a põe, mesmo
+   sem ataque (só movimento com Acrobacia, ou uma reação). Fica assim, ou só com ataque ou reação?
 2. O crítico (o oponente cair) e o erro crítico.
 3. As fintas seguidas e o gasto das barras.
 
