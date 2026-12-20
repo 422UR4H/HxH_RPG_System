@@ -8,6 +8,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -62,6 +63,9 @@ type ChargeResult struct {
 	Tests []*skilltest.Check
 	// StoppedBeforeDeath: a cobrança parou no segundo anterior a uma morte (tempo real).
 	StoppedBeforeDeath *time.Time
+	// Recovered são quem ganhou a sobra das recuperações (E4) no ledger: o round fechado
+	// re-deriva as ações deles na fila com o round novo de pé.
+	Recovered []uuid.UUID
 }
 
 // EndingEffect é um efeito que sai na cobrança (zerou).
@@ -595,11 +599,8 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 				res.Damaged = append(res.Damaged, dc)
 			}
 		}
-		if p.Cause == ChargeRound && c.leftover > 0 {
-			if s.recoveryBonus == nil {
-				s.recoveryBonus = map[uuid.UUID]int{}
-			}
-			s.recoveryBonus[c.id] += c.leftover
+		if p.Cause == ChargeRound && c.leftover > 0 && c.diedAt == nil && s.grantRecoveryLeftover(c.id, c.leftover) {
+			res.Recovered = append(res.Recovered, c.id)
 		}
 	}
 	res.Deaths, res.DeathDrops = s.applyDeaths(res.Damaged, now)
@@ -657,16 +658,36 @@ func (s *MatchSession) planStale(p *ChargePlan) bool {
 // StatusVersion é o contador das mudanças de efeito e de Vida (uma prévia guarda o seu).
 func (s *MatchSession) StatusVersion() uint64 { return s.statusVersion }
 
-// TakeRecoveryBonus devolve e esquece a sobra guardada do personagem (E4).
-func (s *MatchSession) TakeRecoveryBonus(charID uuid.UUID) int {
-	b := s.recoveryBonus[charID]
-	delete(s.recoveryBonus, charID)
-	return b
+// grantRecoveryLeftover põe a sobra das recuperações do round disputado (E4) no ledger do
+// personagem, como as mecânicas do fluxo disputado (match.LifetimeNextOwnAct, duel_modifiers.go):
+// o próximo ato dele que cobra alguma barra a usa (match.DimBarSpeed); ela cai quando o fluxo
+// para para ele (round disputado em que podia agir e não agiu, fim da batalha, troca de cena,
+// fim da partida). Só o round disputado contado a dá (L10): o round livre e o salto do relógio,
+// nunca. false quando o personagem não tem estado de combate.
+func (s *MatchSession) grantRecoveryLeftover(charID uuid.UUID, amount int) bool {
+	status, ok := s.statuses[charID]
+	if !ok {
+		return false
+	}
+	status.Ledger.Add(match.Modifier{
+		Amount:    amount,
+		Applies:   match.DimBarSpeed,
+		Source:    match.SourceSystem,
+		Against:   match.ScopeAnyone(),
+		ExpiresAt: match.LifetimeNextOwnAct,
+		Reason:    "recovery leftover",
+	})
+	return true
 }
 
-// dropRecoveryBonuses esquece todas as sobras: o fluxo do round disputado parou (round livre,
-// troca de cena, fim da partida).
-func (s *MatchSession) dropRecoveryBonuses() { s.recoveryBonus = nil }
+// RecoveryBonus é a sobra das recuperações (E4) ainda viva no ledger do personagem.
+func (s *MatchSession) RecoveryBonus(charID uuid.UUID) int {
+	status, ok := s.statuses[charID]
+	if !ok {
+		return 0
+	}
+	return status.Ledger.TotalAmount(match.DimBarSpeed, nil)
+}
 
 // ---- O livro em memória e a devolução (E5, E6) ----
 

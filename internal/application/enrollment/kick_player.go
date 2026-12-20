@@ -4,8 +4,7 @@ import (
 	"context"
 
 	matchDomain "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	enrollmentPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +35,7 @@ func (uc *KickPlayerUC) Kick(
 ) error {
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
 	if err != nil {
-		if err == matchPg.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			return matchDomain.ErrMatchNotFound
 		}
 		return err
@@ -54,7 +53,7 @@ func (uc *KickPlayerUC) Kick(
 
 	err = uc.repo.RejectEnrollmentByPlayerAndMatch(ctx, playerUUID, matchUUID)
 	if err != nil {
-		if err.Error() == enrollmentPg.ErrEnrollmentNotFound.Error() {
+		if err.Error() == repository.ErrEnrollmentNotFound.Error() {
 			return ErrPlayerNotEnrolled
 		}
 		return err

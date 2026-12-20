@@ -66,10 +66,10 @@ type Action struct {
 	SystemBias int
 
 	// RecoveryBonus é a sobra de uma recuperação que zerou os pontos na cobrança do round
-	// disputado (plano 2026-12-19, E4), já repartida pelas barras da ação. Posto só pela
-	// MatchSession, uma vez, quando a ação entra na fila; guardado aqui para que toda
-	// re-derivação (deriveSpeeds) o leia de novo em vez de perdê-lo. Nenhum fio o mapeia: entra
-	// no total da velocidade.
+	// disputado (plano 2026-12-19, E4), já repartida pelas barras da ação: o que a última
+	// derivação (MatchSession.deriveSpeeds) leu do ledger do ator (match.DimBarSpeed, vida
+	// LifetimeNextOwnAct). Só a MatchSession o escreve; nenhum fio o mapeia: entra no total da
+	// velocidade.
 	RecoveryBonus SpeedBonus
 
 	// ConsumedActionIDs is what this REACTION took off the queue when it was attached — one

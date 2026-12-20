@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 )
 
 func (r *Repository) UpdateCampaign(ctx context.Context, c *campaignEntity.Campaign) error {
@@ -29,7 +30,7 @@ func (r *Repository) UpdateCampaign(ctx context.Context, c *campaignEntity.Campa
 		return fmt.Errorf("failed to update campaign: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrCampaignNotFound
+		return repository.ErrCampaignNotFound
 	}
 	return nil
 }

@@ -161,7 +161,7 @@ renderiza os cards de ação dentro do escopo de cada cena. Cada round carrega t
                         "source": "system",
                         "againstKind": "anyone",
                         "againstId": "00000000-0000-0000-0000-000000000000",
-                        "expiresAt": "next_turn",
+                        "expiresAt": "next_own_act",
                         "reason": "repel: near miss penalty"
                       }
                     ]
@@ -335,7 +335,9 @@ Notas sobre `resolution.targets[]`:
   [`reacoes.md`](../../game/combate/reacoes.md) diz que *"vale contra todo mundo — qualquer um
   pode aproveitar"*. Quem pode aproveitar precisa conseguir ler.
 - `applies`, `source`, `againstKind`, `expiresAt` e `reaction.rung` são **snake_case**: são
-  valores de enum do domínio serializados como estão, não tags de struct.
+  valores de enum do domínio serializados como estão, não tags de struct. `expiresAt` dos payouts
+  do duelo é `next_own_act`; um turno gravado antes de 2026-12-19 traz `next_turn` (a regra
+  antiga), que o histórico devolve como foi gravado — ver `match-combat-ws.md`.
 - `escape` é o veredito de uma **fuga** (`escape`, `escapeGuard`, `closedEscape`) — **ausente**
   em todo alvo que não fugiu. Mesma forma do `targets[].escape` do `resolution_updated` do
   WebSocket ([`match-combat-ws.md`](match-combat-ws.md#resolution_updated)):
@@ -815,6 +817,17 @@ Isso significa, na prática:
   - `errors` — as faltas do **motor** ao calcular aquele turno (ver abaixo). São diagnóstico
     sobre a engine, não fato sobre a ficção, e o mestre é o único que pode fazer algo a
     respeito.
+
+**Gravado inteiro, escondido na leitura.** O banco guarda a verdade, não a projeção: o
+`reaction_kind` verdadeiro, a `Evasion`, a finta, o `move` inteiro, o `consumed_action_ids`, a
+resolução liquidada com o `landing`, o `content` das master actions. Os vereditos de fog
+(`move_views`, `landingViews`, `views`) ficam **ao lado** do dado, nunca no lugar dele, e a
+projeção só acontece aqui, na leitura, a partir de um `Viewer`. Regra para toda gravação nova:
+nada que uma projeção esconde pode ser descartado ao gravar. Isso deixa aberta a direção do dono
+(2026-10-05): **ao fim da partida, quem participou poderá ver o histórico inteiro**. Ainda não
+existe; quando vier, é um ramo na leitura, sem migração. Quem conta como "participou", se o que é
+só do mestre também se revela e se vale para o WS ainda serão decididos. Por que foi decidido:
+`docs/superpowers/specs/2026-10-05-combat-phase-7-reactions-back-design.md` §4.6.1.
 
 **Não implemente um segundo filtro no front.** O servidor já entrega exatamente o que este
 usuário pode ver; uma filtragem client-side redundante só cria uma segunda cópia da

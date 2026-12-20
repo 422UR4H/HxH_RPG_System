@@ -7,6 +7,7 @@ import (
 	"time"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/matchmap/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -22,7 +23,7 @@ func (r *Repository) GetMatchMap(ctx context.Context, matchUUID uuid.UUID) (*ent
 	err := r.q.QueryRow(ctx, query, matchUUID).Scan(&mapUUIDVal, &attachedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrMatchMapNotFound
+			return nil, repository.ErrMatchMapNotFound
 		}
 		return nil, fmt.Errorf("get match map: %w", err)
 	}

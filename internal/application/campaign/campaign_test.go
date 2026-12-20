@@ -8,10 +8,10 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
-	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/scenario"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -234,7 +234,7 @@ func TestGetCampaign(t *testing.T) {
 			userUUID: masterUUID,
 			mock: &testutil.MockCampaignRepo{
 				GetCampaignFn: func(ctx context.Context, id uuid.UUID) (*campaignEntity.Campaign, error) {
-					return nil, campaignPg.ErrCampaignNotFound
+					return nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,
@@ -374,7 +374,7 @@ func TestDeleteCampaignUC(t *testing.T) {
 			},
 			mock: &testutil.MockCampaignRepo{
 				GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, campaignPg.ErrCampaignNotFound
+					return uuid.Nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,
@@ -403,7 +403,7 @@ func TestDeleteCampaignUC(t *testing.T) {
 					return masterUUID, nil
 				},
 				DeleteCampaignFn: func(ctx context.Context, id uuid.UUID) error {
-					return campaignPg.ErrCampaignNotFound
+					return repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignHasStartedMatch,
@@ -615,7 +615,7 @@ func TestUpdateCampaign(t *testing.T) {
 			},
 			mock: &testutil.MockCampaignRepo{
 				GetCampaignForUpdateFn: func(_ context.Context, _ uuid.UUID) (*campaignEntity.CampaignUpdateContext, error) {
-					return nil, campaignPg.ErrCampaignNotFound
+					return nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,

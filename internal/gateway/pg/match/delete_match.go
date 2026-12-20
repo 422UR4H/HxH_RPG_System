@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -14,7 +15,7 @@ func (r *Repository) DeleteMatch(ctx context.Context, matchUUID uuid.UUID) error
 		return fmt.Errorf("failed to delete match: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrMatchNotFound
+		return repository.ErrMatchNotFound
 	}
 	return nil
 }

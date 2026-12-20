@@ -32,15 +32,15 @@ Use this glossary for consistent terminology in game documentation.
 | Nen Category | Categoria Nen |
 | Hexagon | Hexágono |
 | Cascade | Cascata (fluxo de XP) |
-| Turn | Turno |
-| Round | Rodada (ação de um personagem) |
+| Turn | Turno (a ação de um personagem, com as reações a ela) |
+| Round | Round (o ciclo de turnos: livre ou disputado) |
 | Action | Ação |
 | Reaction | Reação |
 | Campaign | Campanha |
 | Scenario | Cenário |
 | Scene | Cena (roleplay ou battle) |
-| Free Turn | Turno Livre (sem disputa de tempo) |
-| Race Turn | Turno Disputado (ordem por velocidade) |
+| Free Round | Round Livre (sem disputa de tempo) |
+| Race Round | Round Disputado (ordem por velocidade) |
 | Lobby | Sala de Espera (pré-partida) |
 | Room | Sala (instância WS de uma partida) |
 | Master | Mestre (quem conduz a partida) |

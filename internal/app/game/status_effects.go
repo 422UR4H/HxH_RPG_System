@@ -477,7 +477,7 @@ func (r *Room) settleStatusChangeLocked(
 	out.followed = r.followAnchorsLocked()
 	// O mesmo caminho de uma velocidade editada (edit_action): a ação da fila que a mudança
 	// re-derivou volta ao mestre num action_queued, montado nesta seção crítica.
-	out.requeued = r.requeuedByStatusLocked(session, change.Characters, before.queued)
+	out.requeued = r.requeuedLocked(session, change.Characters, before.queued)
 	out.turnID = session.CurrentTurnID()
 	if turnTouched {
 		out.res = session.ResolveOpenTurn()
@@ -505,9 +505,7 @@ func (r *Room) announceStatusChange(s settledStatus) {
 	}
 	r.announceRestored(s.back)
 	// A fila pode ter mudado de ordem: o mestre recebe a ação re-descrita, e a mesa, as barras.
-	for _, q := range s.requeued {
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, q))
-	}
+	r.announceRequeued(s.requeued)
 	if len(s.cancelled) > 0 || len(s.back.actions) > 0 || len(s.requeued) > 0 {
 		r.broadcastBars(s.session)
 	}
@@ -555,11 +553,12 @@ func (r *Room) queuedSnapshotLocked(session *matchsession.MatchSession) map[uuid
 	return out
 }
 
-// requeuedByStatusLocked devolve o action_queued novo de cada ação da fila dos personagens
-// tocados que já estava na fila antes da mudança e cuja descrição mudou (velocidade derivada,
-// skills[], anotações de status). A cancelada não está mais na fila e a devolvida vai em
-// action_restored: nenhuma das duas entra aqui. O chamador segura r.mu (escrita).
-func (r *Room) requeuedByStatusLocked(
+// requeuedLocked devolve o action_queued novo de cada ação da fila dos personagens tocados que
+// já estava na fila antes da mudança e cuja descrição mudou (velocidade derivada, skills[],
+// anotações de status). A cancelada não está mais na fila, a aberta saiu dela e a devolvida vai
+// em action_restored: nenhuma delas entra aqui. Serve à mudança de status e às mecânicas do
+// fluxo disputado (requeuedByLedgerLocked). O chamador segura r.mu (escrita).
+func (r *Room) requeuedLocked(
 	session *matchsession.MatchSession, chars []uuid.UUID, before map[uuid.UUID][]byte,
 ) []ActionQueuedPayload {
 	var out []ActionQueuedPayload
@@ -578,6 +577,37 @@ func (r *Room) requeuedByStatusLocked(
 		out = append(out, p)
 	}
 	return out
+}
+
+// requeuedByLedgerLocked é o requeuedLocked das mecânicas do fluxo disputado (o bônus do
+// repelir, a penalidade do aparar, a reserva da esquiva fechada): elas nascem no fechamento do
+// turno, são gastas quando o dono age e caem no fim do round disputado, da batalha ou da cena, e
+// em cada um desses momentos a sessão re-deriva as ações do dono na fila. Os personagens tocados
+// são os que o comando já entregou (transitioned: TurnTransition.LedgerChanged) mais os que ficaram
+// no acumulador da sessão (TakeLedgerChanged) — que é sempre esvaziado aqui, mesmo depois de um
+// comando que falhou: o retrato before é de antes do comando, então o que mudou nele ainda
+// aparece na comparação, e um conjunto deixado para o próximo comando chegaria com o retrato
+// já mudado e não mandaria nada. Atenção: os comandos de hoje chamam este helper antes de olhar o
+// erro, mas anunciam depois dele e voltam cedo num erro — um comando futuro que anote o ledger e
+// depois falhe perderia a re-descrição ao mestre (o conjunto já foi esvaziado aqui). before é o
+// queuedSnapshotLocked tirado antes do comando, na mesma seção crítica. O chamador segura r.mu
+// (escrita) e session não é nil.
+func (r *Room) requeuedByLedgerLocked(
+	session *matchsession.MatchSession, before map[uuid.UUID][]byte, transitioned []uuid.UUID,
+) []ActionQueuedPayload {
+	chars := append(append([]uuid.UUID(nil), transitioned...), session.TakeLedgerChanged()...)
+	if len(chars) == 0 {
+		return nil
+	}
+	return r.requeuedLocked(session, chars, before)
+}
+
+// announceRequeued manda ao mestre, e só a ele, cada ação da fila re-descrita (action_queued).
+// O jogador nunca vê a fila. As barras vão depois, por conta do chamador. Sem trava.
+func (r *Room) announceRequeued(requeued []ActionQueuedPayload) {
+	for _, q := range requeued {
+		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, q))
+	}
 }
 
 // statusInstant é o instante de uma mudança de status, como o histórico o carimba: a hora, a

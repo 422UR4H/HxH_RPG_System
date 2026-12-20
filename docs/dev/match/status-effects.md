@@ -291,14 +291,21 @@ original, só as perdas ≤ `to`, a morte só se `DiedAt ≤ to`); uma parte que
 linha. Os testes da original continuam ligados a ela. Por quê: o livro é imutável, então dividir é
 devolver e gravar o que fica.
 
-### A sobra (`recoveryBonus`)
+### A sobra (no `ModifierLedger`, desde o merge do #128)
 
-O `leftover` do teste que zerou os pontos, só na causa `round` (L10), soma em `MatchSession.recoveryBonus`
-(com `TODO(#128)`: juntar ao `LifetimeNextOwnAct` do `ModifierLedger` depois do merge do #128). Consumido
-em `EnqueueActionWithChain` (`TakeRecoveryBonus` → `Action.SplitSpeedBonus`, metade em cada barra →
-`Action.RecoveryBonus`), lido pelo `deriveSpeeds` como `RollInput.Bonus` a cada re-derivação. Perdido em
-`SetRoundMode` Race→Free, `ChangeScene` e `EndMatchAt`. **Perdido num reinício (aceito):** a sobra e o
-`RecoveryBonus` da ação vivem em memória, como a fila.
+O `leftover` do teste que zerou os pontos, só na causa `round` (L10), entra no `ModifierLedger` do
+personagem (`grantRecoveryLeftover`, `charge.go`) como uma entrada `match.DimBarSpeed`,
+`LifetimeNextOwnAct`, `ScopeAnyone` — a mesma vida das mecânicas do fluxo disputado
+(`duel_modifiers.go`; ver `combat-engine.md`, "Até quando vale um modificador do duelo"). O
+`deriveSpeeds` a lê do ledger do ato (`ledgerFor`: a vista do vivo numa ação na fila, o gasto num ato
+que já agiu), reparte por `Action.SplitSpeedBonus` (metade em cada barra numa combinada) e a soma como
+`RollInput.Bonus` (`Action.RecoveryBonus` guarda o que a última derivação leu). **Gasta** pelo primeiro
+ato do dono que cobra alguma barra (`OwnAct.ChargesBar`; a ação quando abre, a reação quando é enviada);
+até lá toda ação dele na fila a mostra. **Cai** como as outras `LifetimeNextOwnAct`: `CloseRaceRound`
+(round disputado em que podia agir e não agiu), `DropOwnAct` (Race→Free, troca de cena, fim da partida).
+O round fechado re-deriva a fila de quem a ganhou com o round novo de pé (`ChargeResult.Recovered` →
+`rederiveChanged`) e a sala re-descreve ao mestre (`action_queued`). **Perdida num reinício (aceito):**
+o ledger vive em memória, como a fila.
 
 ### Atordoamento depois do dano (`stun.go`)
 
@@ -386,8 +393,10 @@ Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-1
   `closeOpenTurn`): `applyResolution` → `applyDeaths` (aplica o `dead` a cada ficha danificada que
   ficou abaixo do mínimo e ainda não estava morta, e tira da fila o que ela tinha pelo mesmo caminho
   de qualquer status) → `advanceLedgers`. O resultado vai em `TurnTransition.Deaths` (as gravações,
-  uma aplicação por morto) e `DeathDrops` (as ações que saíram da fila). Se a ação que o agendador
-  tinha escolhido para abrir era de quem morreu, `open_next_action` escolhe de novo.
+  uma aplicação por morto) e `DeathDrops` (as ações que saíram da fila). `open_next_action` e
+  `pull_action` fecham o turno **antes** de escolher (2026-12-19, ver `combat-engine.md`, "Até quando
+  vale um modificador do duelo"), então a ação de quem morreu já saiu da fila quando o agendador
+  escolhe.
 - **Sala.** `recordDeathsLocked` carimba os eventos como os de qualquer mudança, **mas no turno que
   fechou** (e no round dele) e os guarda em `turnWrites.deaths`, que o `persistClosedTurn` leva em
   `TurnCloseData`: o Morto entra **na transação do turno que o causou**. As ações derrubadas são
@@ -629,9 +638,18 @@ cancelada depois da saída e uma que abriu antes dela parecem iguais na fila de 
 cadeia, nunca garfo. A aceita volta ao mesmo lugar (`insertByArrival` + `PriorityQueue.InsertAt`,
 pela ordem de chegada), com as edições do mestre de novo (`reapplyEdits`: valor editado, capturas,
 dados retirados) e os valores derivados escritos de volta como estavam antes da saída
-(`restoreDerived`) — **não** derivados de novo: o ledger só muda no fechamento de um turno
-(pagamentos, `AdvanceTurn`), e um turno fechado entre o enqueue e a saída daria outra velocidade,
-outro lugar na ordem do Race; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
+(`restoreDerived`) — **não** derivados de novo: um turno fechado entre o enqueue e a saída daria
+outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de um turno, quando o
+próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,
+"Até quando vale um modificador do duelo"). A exceção são esses modificadores do duelo: a saída
+guarda um contador do ator (`StatusDrop.ledgerEpoch`, que `noteLedgerChanged` avança a cada vez que
+eles nascem, são usados, gastos, perdidos ou somem), e, se ele mudou até o desfazer, a velocidade
+de antes da saída carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que
+nasceu — a ação volta então re-derivada pelo mesmo caminho das que ficaram na fila
+(`rederiveIfLedgerMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
+o viés do sistema com que ela chegou, `SystemBias`). **O desfazer só re-deriva quando o ledger do
+duelo do dono mudou (o contador `ledgerEpoch`); senão, mantém os valores de antes da saída.** Sem
+mudança, volta exatamente como saiu; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
 devolvida apaga o seu registro em `turnWrites.cancelledActions` e sai do registro de todo efeito
 (`forgetRestored`). Uma recusa por outro status (`RestoreRefusal.BlockedBy`) passa o `StatusDrop`
 ao registro de cada efeito desse tipo aplicado no mesmo turno (`passToBlockerLocked`): desfazer

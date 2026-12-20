@@ -11,7 +11,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: test_user
           POSTGRES_PASSWORD: test_pass
@@ -51,7 +51,7 @@ jobs:
         run: go build ./...
 
       - name: Unit tests
-        run: go test $(go list ./... | grep -v 'match/turn$')
+        run: go test ./...
 
       - name: Integration tests
         # -p 1: pacotes de pg/ compartilham um banco e truncam as mesmas tabelas — em paralelo

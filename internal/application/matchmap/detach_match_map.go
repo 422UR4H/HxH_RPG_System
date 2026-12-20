@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -42,7 +42,7 @@ func (uc *DetachMatchMapUC) Detach(ctx context.Context, input *DetachMatchMapInp
 	}
 
 	if err := uc.repo.DetachMap(ctx, input.MatchUUID); err != nil {
-		if errors.Is(err, pgmatchmap.ErrMatchMapNotFound) {
+		if errors.Is(err, repository.ErrMatchMapNotFound) {
 			return ErrMatchMapNotFound
 		}
 		return err

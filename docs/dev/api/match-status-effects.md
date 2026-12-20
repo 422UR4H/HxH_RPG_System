@@ -1120,10 +1120,12 @@ de 5 a 9 tira mais 1 de Vida (de 0 a 4, nada). `points` ausente (não definidos)
 Quem morre num segundo para ali: não rola nada depois. Os testes desses passos são **testes automáticos**
 ([`automatic_tests`](match-skill-tests.md#automatic_tests)); os dados caem uma vez, no instante da cobrança.
 
-**A sobra** (quanto o teste que zerou os `points` passou deles) vira bônus na velocidade da **próxima ação**
-do personagem (metade em cada barra, para baixo) **só na cobrança do round disputado**; no tempo real e no
-salto do relógio ela se perde, e ela também se perde quando o fluxo para (o round volta a livre, troca de
-cena, fim da partida). O bônus entra no total da velocidade, sem campo próprio no fio; o teste mostra a
+**A sobra** (quanto o teste que zerou os `points` passou deles) vira bônus na velocidade do **próximo ato**
+do personagem que cobra alguma barra (ação ou reação; metade em cada barra numa ação combinada, para baixo)
+**só na cobrança do round disputado**; no tempo real e no salto do relógio ela se perde. Ela vive como os
+modificadores do duelo: as ações dele na fila já a mostram (`action_queued` ao mestre quando o round
+fecha) até o primeiro ato gastá-la, e ela se perde quando o fluxo para (o round volta a livre, troca de
+cena, fim da partida, round disputado em que ele podia agir e não agiu). O bônus entra no total da velocidade, sem campo próprio no fio; o teste mostra a
 sobra em `leftover`.
 
 **O que o front recebe numa cobrança** (só o que mudou; as mensagens de sempre):

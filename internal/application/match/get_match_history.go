@@ -15,10 +15,10 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/google/uuid"
 )
 
@@ -175,7 +175,7 @@ func (uc *GetMatchHistoryUC) Get(
 ) (*GetMatchHistoryResult, error) {
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrMatchNotFound) {
+		if errors.Is(err, repository.ErrMatchNotFound) {
 			return nil, ErrMatchNotFound
 		}
 		return nil, err

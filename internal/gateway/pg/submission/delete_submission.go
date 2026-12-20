@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -34,7 +35,7 @@ func (r *Repository) RejectCharacterSheetSubmission(
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		return ErrSubmissionNotFound
+		return repository.ErrSubmissionNotFound
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)

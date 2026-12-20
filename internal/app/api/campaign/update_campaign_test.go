@@ -11,6 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/campaign"
 	campaignUC "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain"
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	"github.com/danielgtaylor/huma/v2"
@@ -185,6 +186,43 @@ func TestUpdateCampaignHandler(t *testing.T) {
 				}
 				if c["masterUuid"] != userUUID.String() {
 					t.Errorf("masterUuid = %v, want %v", c["masterUuid"], userUUID.String())
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateCampaignStoryDates(t *testing.T) {
+	master := uuid.New()
+	current := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name   string
+		body   map[string]any
+		status int
+	}{
+		{"start after stored current", map[string]any{"storyStartAt": "2026-01-11"}, http.StatusUnprocessableEntity},
+		{"start after new current", map[string]any{"storyStartAt": "2026-01-12", "storyCurrentAt": "2026-01-11T00:00:00Z"}, http.StatusUnprocessableEntity},
+		{"equal dates", map[string]any{"storyStartAt": "2026-01-11", "storyCurrentAt": "2026-01-11T00:00:00Z"}, http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			saved := false
+			repo := &testutil.MockCampaignRepo{
+				GetCampaignForUpdateFn: func(context.Context, uuid.UUID) (*campaignEntity.CampaignUpdateContext, error) {
+					return &campaignEntity.CampaignUpdateContext{MasterUUID: master, StoryStartAt: current.AddDate(0, 0, -1), StoryCurrentAt: &current}, nil
+				},
+				UpdateCampaignFn: func(context.Context, *campaignEntity.Campaign) error { saved = true; return nil },
+			}
+			_, api := humatest.New(t)
+			huma.Register(api, huma.Operation{Method: http.MethodPatch, Path: "/campaigns/{uuid}"}, campaign.UpdateCampaignHandler(campaignUC.NewUpdateCampaignUC(repo)))
+			ctx := context.WithValue(context.Background(), auth.UserIDKey, master)
+			resp := api.PatchCtx(ctx, "/campaigns/"+uuid.NewString(), tt.body)
+			if resp.Code != tt.status || saved != (tt.status == http.StatusOK) {
+				t.Fatalf("status = %d, gravação = %v, resposta = %s", resp.Code, saved, resp.Body)
+			}
+			if tt.status == http.StatusUnprocessableEntity {
+				var problem struct{ Detail string }
+				if err := json.Unmarshal(resp.Body.Bytes(), &problem); err != nil || problem.Detail != campaignUC.ErrStoryCurrentBeforeStart.Error() {
+					t.Fatalf("erro inesperado: %s", resp.Body)
 				}
 			}
 		})

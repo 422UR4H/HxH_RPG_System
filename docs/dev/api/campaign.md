@@ -28,6 +28,47 @@ recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `p
 | 404 | Campanha não encontrada |
 | 500 | Erro interno |
 
+## GET /public/campaigns — Campanhas públicas de outros mestres
+
+**Auth:** JWT
+
+Para o jogador descobrir campanhas onde submeter a ficha. Lista as campanhas **públicas** cujo
+master **não** é o usuário, ordenadas pela partida agendada mais próxima no futuro; campanhas sem
+partida futura vêm no fim, sem `nextGameScheduledAt`.
+
+### Response 200
+
+```json
+{
+  "campaigns": [
+    {
+      "uuid": "...",
+      "name": "...",
+      "briefInitialDescription": "...",
+      "isPublic": true,
+      "callLink": "...",
+      "storyStartAt": "...",
+      "storyCurrentAt": "...",
+      "createdAt": "...",
+      "updatedAt": "...",
+      "nextGameScheduledAt": "2026-07-20T19:30:00Z"
+    }
+  ]
+}
+```
+
+Mesmo resumo de `GET /campaigns`, mais `nextGameScheduledAt` (omitido quando não há partida
+futura). `briefFinalDescription` e `storyEndAt` só aparecem quando preenchidos. Formatos das datas
+(`list_public_upcoming_campaigns.go`): `storyStartAt`, `storyCurrentAt` e `storyEndAt` em
+`YYYY-MM-DD`; `createdAt`/`updatedAt` no formato HTTP (RFC 1123, `http.TimeFormat`);
+`nextGameScheduledAt` em RFC 3339. Lista vazia = `[]`.
+
+| Status | Situação |
+|---|---|
+| 200 | Lista (pode ser vazia) |
+| 401 | Sem JWT |
+| 500 | Erro interno |
+
 ## DELETE /campaigns/{uuid} — Deletar campanha
 
 **Auth:** JWT (master da campanha)
@@ -57,7 +98,7 @@ Sem body.
 ### Notas
 
 - A deleção é atômica: se qualquer partida associada tiver `game_start_at != null`, a query não deleta e retorna 422.
-- Partidas não-iniciadas e suas submissions são removidas via `ON DELETE CASCADE`.
+- A exclusão remove as partidas não iniciadas e as submissões pendentes. As fichas aceitas permanecem no banco com `campaign_uuid = NULL` na mesma transação (`ON DELETE SET NULL`).
 - O check de `game_start_at IS NOT NULL` é feito diretamente no SQL (`NOT EXISTS` subquery), garantindo atomicidade contra race conditions onde uma partida pode iniciar entre a verificação de ownership e a deleção.
 
 ## Limites de texto (POST e PATCH /campaigns)

@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	campaignApp "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
-	pgmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -26,7 +26,7 @@ func NewDeleteMapUC(repo IRepository, campaignRepo campaignApp.IRepository) *Del
 func (uc *DeleteMapUC) DeleteMap(ctx context.Context, requesterID, mapID uuid.UUID) error {
 	m, err := uc.repo.GetMap(ctx, mapID)
 	if err != nil {
-		if errors.Is(err, pgmap.ErrMapNotFound) {
+		if errors.Is(err, repository.ErrMapNotFound) {
 			return ErrMapNotFound
 		}
 		return err
@@ -40,5 +40,9 @@ func (uc *DeleteMapUC) DeleteMap(ctx context.Context, requesterID, mapID uuid.UU
 		return ErrNotMapMaster
 	}
 
-	return uc.repo.DeleteMap(ctx, mapID)
+	err = uc.repo.DeleteMap(ctx, mapID)
+	if errors.Is(err, repository.ErrMapInUse) {
+		return ErrMapInUse
+	}
+	return err
 }

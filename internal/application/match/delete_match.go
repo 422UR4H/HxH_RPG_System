@@ -3,7 +3,7 @@ package match
 import (
 	"context"
 
-	pgMatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -27,7 +27,7 @@ func NewDeleteMatchUC(matchRepo IRepository) *DeleteMatchUC {
 func (uc *DeleteMatchUC) Delete(ctx context.Context, input *DeleteMatchInput) error {
 	m, err := uc.matchRepo.GetMatch(ctx, input.MatchUUID)
 	if err != nil {
-		if err == pgMatch.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			return ErrMatchNotFound
 		}
 		return err
@@ -42,7 +42,7 @@ func (uc *DeleteMatchUC) Delete(ctx context.Context, input *DeleteMatchInput) er
 	}
 
 	if err := uc.matchRepo.DeleteMatch(ctx, input.MatchUUID); err != nil {
-		if err == pgMatch.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			// Race condition: StartMatch ran concurrently between GetMatch and DeleteMatch
 			return ErrMatchAlreadyStarted
 		}

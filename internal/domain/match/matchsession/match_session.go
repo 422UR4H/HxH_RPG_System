@@ -130,13 +130,21 @@ type MatchSession struct {
 	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
 	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
 	statusVersion uint64
-	// recoveryBonus é a sobra das recuperações da cobrança do round disputado, por personagem,
-	// à espera da próxima ação dele (E4).
-	// TODO(#128): juntar ao LifetimeNextOwnAct do ModifierLedger quando o PR #128 entrar.
-	recoveryBonus map[uuid.UUID]int
 	// charges é o livro de cobranças em memória (as linhas depois do limite do relógio), na
 	// ordem em que aconteceram; ver charge.go.
 	charges []statustick.Charge
+	// spent é o que cada ato gastou das mecânicas do fluxo disputado, pelo id da ação ou da
+	// reação (duel_modifiers.go): as velocidades dele e a resolução do turno continuam lendo isso,
+	// e não o ledger vivo. Vive só enquanto o turno do ato está aberto — closeOpenTurn o esvazia
+	// depois da resolução final, então nenhuma ação na fila tem entrada aqui.
+	spent map[uuid.UUID]*match.ModifierLedger
+	// ledgerChanged acumula quem teve o ledger mudado desde a última entrega (TakeLedgerChanged).
+	ledgerChanged []uuid.UUID
+	// ledgerEpoch conta, por personagem, as mudanças nas mecânicas do fluxo disputado
+	// (noteLedgerChanged). A ação que um status tira da fila guarda o valor da saída
+	// (StatusDrop.ledgerEpoch): se ele mudou até o desfazer, a velocidade de antes da saída
+	// carrega um bônus que pode já ter sido gasto, e a ação volta re-derivada.
+	ledgerEpoch map[uuid.UUID]uint64
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -497,8 +505,11 @@ func (s *MatchSession) checkScenePlan(p *ChargePlan, end time.Time) error {
 func (s *MatchSession) applySceneChange(
 	category enum.SceneCategory, briefDesc string, sc SceneClose, final *string, real time.Time,
 ) (*scene.Scene, *round.Round, *clock.Pause) {
+	// A cena troca: o fluxo disputado para (item 2c) — a sobra das recuperações (E4) vai junto,
+	// porque mora no mesmo ledger. A fila fica, então as ações dela são re-derivadas ainda no
+	// round que fecha, com o regime em que os dados delas caíram.
+	s.dropDuelModifiers(true)
 	pause := s.closeRoundAndClock(clock.PauseScene, sc.StoryAt, real, time.Now())
-	s.dropRecoveryBonuses()
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	storyNow := s.clock.Now(real)
 
@@ -567,7 +578,9 @@ func (s *MatchSession) EndMatchAt(storyAt time.Time, confirmLong bool, real time
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	s.activeScene.SetStoryFinishedAt(s.clock.Now(real))
 	s.activeQueue = action.NewActionPriorityQueue(nil)
-	s.dropRecoveryBonuses()
+	// A partida acabou: o fluxo disputado para (item 2c). A fila já foi descartada, então não há
+	// ação a re-derivar nem a descrever de novo.
+	s.dropDuelModifiers(false)
 	s.ended = true
 	return &MatchEnd{
 		Scene: s.activeScene, Round: s.activeRound, Pause: pause,
@@ -585,13 +598,15 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 	if s.activeRound.GetMode() == mode {
 		return nil, nil
 	}
+	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
+		// A batalha acabou: o fluxo disputado para (item 2c), e a sobra das recuperações (E4), que
+		// mora no mesmo ledger, se perde com ele. Antes de trocar o regime, para a
+		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
+		s.dropDuelModifiers(true)
+	}
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)
 	s.clock.RaiseLimit(clock.LimitRoundMode, real)
-	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
-		// O fluxo do round disputado parou: a sobra das recuperações se perde (E4).
-		s.dropRecoveryBonuses()
-	}
 	s.roundOrch.SetMode(s.activeRound, mode)
 	return pause, nil
 }
@@ -1333,6 +1348,11 @@ type TurnTransition struct {
 	// actions still queued keep the roll they already made and belong to the next round. The
 	// caller closes the round. (Not "exhaustion": that word is reserved for the real mechanic.)
 	NoActionCanPay bool
+	// LedgerChanged são os personagens cujas mecânicas do fluxo disputado (o bônus do repelir, a
+	// penalidade do aparar, a reserva da esquiva fechada) nasceram, foram gastas ou caíram neste
+	// comando, sem repetição: a sala descreve de novo as ações deles na fila, cuja velocidade
+	// mudou (TakeLedgerChanged).
+	LedgerChanged []uuid.UUID
 }
 
 // DamagedCharacter is one applied HP change. The caller persists it — the session holds
@@ -1401,27 +1421,33 @@ func (s *MatchSession) scheduleInput() service.ScheduleInput {
 }
 
 func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
+	tr, err := s.openNextAction()
+	if err == nil {
+		// Só o comando que deu certo entrega o conjunto; o que falha o deixa para o próximo.
+		tr.LedgerChanged = s.TakeLedgerChanged()
+	}
+	return tr, err
+}
+
+func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 	// Sem relógio definido nada abre: recusa antes de qualquer mutação.
 	if !s.clock.IsSet() {
 		return &TurnTransition{}, clock.ErrNotSet
 	}
-	// The price a bar WILL freeze at is measured now, before the open turn closes and before
-	// anything is pulled, so the action about to open still counts in the minimum. It is only
-	// FROZEN once an action actually opens (spec 2026-11-04 D7): a command that fails first
-	// must not leak a price. The gate is measured against it through in.Provisional, which
-	// selects exactly as if it had been frozen.
-	in := s.scheduleInput()
-	prov := s.scheduler.ProvisionalPrices(in)
+	// O turno aberto fecha ANTES de escolher: o que o fechamento aplica muda a fila — o bônus do
+	// repelir que nasce nele já pesa na velocidade da ação que espera (closeOpenTurn re-deriva), e
+	// a ação de quem morreu já saiu. Escolher antes deixaria o bônus para depois da escolha.
+	tr := s.closeOpenTurn()
 
 	if s.activeRound.GetMode() != enum.Race {
 		// Free has no price, no average and no carry-over; the rolled speed is the order and
 		// nothing gates. An empty queue is still an error there, as it always was.
-		tr := s.closeOpenTurn()
 		opened, err := s.roundOrch.NextAction(s.activeRound, &s.activeQueue)
 		if err != nil {
 			return tr, err
 		}
 		s.stampOpened(opened)
+		s.spendOwnAct(opened.ActionRef())
 		s.seatDefaultReactions(opened)
 		tr.Opened = opened
 		tr.OpenedChain = s.happenChain(opened.ActionRef())
@@ -1429,14 +1455,15 @@ func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
 		return tr, nil
 	}
 
+	// O preço em que cada barra VAI congelar é medido agora, depois de o turno aberto fechar e
+	// antes de qualquer ação sair da fila, para a que vai abrir ainda contar no mínimo. Ele só
+	// CONGELA quando uma ação abre de fato (spec 2026-11-04 D7): um comando que falha antes não
+	// pode vazar preço. O portão é medido contra ele por in.Provisional, que escolhe exatamente
+	// como se já estivesse congelado.
+	in := s.scheduleInput()
+	prov := s.scheduler.ProvisionalPrices(in)
 	in.Provisional = prov
 	next := s.scheduler.SelectNext(in)
-	tr := s.closeOpenTurn()
-	if next != nil && len(tr.DeathDrops) > 0 && !s.IsQueued(next.GetID()) {
-		// A escolhida era de quem morreu neste fechamento e saiu da fila: escolhe de novo, com
-		// os mesmos preços provisórios.
-		next = s.scheduler.SelectNext(in)
-	}
 	if next == nil {
 		// No action in the queue can still pay its price. The round is over — the caller closes it.
 		// If turns already opened in it, the round is closing with a price: bars that priced
@@ -1459,6 +1486,7 @@ func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
 	s.scheduler.FreezeAt(s.activeRound, prov)
 	s.recordActed(next)
 	s.stampOpened(opened)
+	s.spendOwnAct(opened.ActionRef())
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
 	tr.OpenedChain = s.happenChain(opened.ActionRef())
@@ -1495,6 +1523,15 @@ func (s *MatchSession) recordActed(a *action.Action) {
 }
 
 func (s *MatchSession) PullAction(id uuid.UUID) (*TurnTransition, error) {
+	tr, err := s.pullAction(id)
+	if err == nil {
+		// Só o comando que deu certo entrega o conjunto; o que falha o deixa para o próximo.
+		tr.LedgerChanged = s.TakeLedgerChanged()
+	}
+	return tr, err
+}
+
+func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	if !s.clock.IsSet() {
 		return &TurnTransition{}, clock.ErrNotSet
 	}
@@ -1504,8 +1541,11 @@ func (s *MatchSession) PullAction(id uuid.UUID) (*TurnTransition, error) {
 	if a := s.queuedAction(id); a != nil && a.IsBlockedIn(s.activeQueue.All()) {
 		return &TurnTransition{}, ErrStackedOnPending
 	}
-	prov := s.scheduler.ProvisionalPrices(s.scheduleInput())
+	// Fecha antes de medir o preço, pela mesma razão do OpenNextAction: o que o fechamento aplica
+	// (o bônus que nasce, a ação de quem morreu) muda a fila. O preço provisório continua medido
+	// antes de a puxada sair da fila, para ela contar no mínimo.
 	tr := s.closeOpenTurn()
+	prov := s.scheduler.ProvisionalPrices(s.scheduleInput())
 	opened, err := s.roundOrch.PullAction(s.activeRound, &s.activeQueue, id)
 	if err != nil {
 		return tr, err
@@ -1514,6 +1554,7 @@ func (s *MatchSession) PullAction(id uuid.UUID) (*TurnTransition, error) {
 	act := opened.GetAction()
 	s.recordActed(&act)
 	s.stampOpened(opened)
+	s.spendOwnAct(opened.ActionRef())
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
 	tr.OpenedChain = s.happenChain(opened.ActionRef())
@@ -1618,22 +1659,32 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
-	tr.Damaged = s.applyResolution(tr.ClosedResolution)
+	var earned []uuid.UUID
+	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
+	// O que os atos do turno gastaram já foi lido pela resolução final: nenhum ato aberto sobra.
+	s.spent = nil
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
 	// reação sentada para ele num ataque novo é um nothing.
 	now := s.now().Truncate(time.Microsecond)
 	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, now)
 	// O atordoamento depois do dano (E10), depois do Morto: quem morreu no golpe não fica Atordoado.
 	tr.Stuns, tr.StunTests, tr.StunDrops = s.applyStuns(tr.Closed, tr.ClosedResolution, now)
-	// The ledger moves one turn forward with the turn: what was scoped to this turn dies, and
-	// what was earned FOR the next one becomes live. It happens AFTER applyResolution, so a
-	// modifier that was meant to count in this turn still counted.
+	// O que era só deste turno morre com ele. Vem DEPOIS do applyResolution, para um modificador
+	// que devia contar neste turno ter contado, e ANTES da re-derivação abaixo, para nenhuma
+	// velocidade da fila levar uma entrada que já morreu.
 	s.advanceLedgers()
+	// O que nasceu neste fechamento já pesa nas ações que esperam na fila: a escolha seguinte
+	// (OpenNextAction/PullAction fecham antes de escolher) lê a velocidade com o bônus.
+	for _, id := range earned {
+		s.noteLedgerChanged(id)
+		s.rederiveQueuedSpeeds(id)
+	}
 	return tr
 }
 
-// advanceLedgers moves every character's ledger one turn forward. Every character, not just
-// the ones who acted: a penalty is carried by whoever earned it, and they may not have moved.
+// advanceLedgers tira, do ledger de cada personagem, o que era só do turno que acabou de fechar
+// (LifetimeEndOfTurn). As mecânicas do fluxo disputado não são do relógio da partida: o turno de
+// outro personagem não as toca (duel_modifiers.go).
 func (s *MatchSession) advanceLedgers() {
 	for _, status := range s.statuses {
 		status.AdvanceTurn()
@@ -1689,9 +1740,12 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 		Turn:     t,
 		Sheets:   s.charSheets,
 		Statuses: s.statuses,
-		Targets:  s,
-		Rules:    s.rules,
-		Weapons:  s.weapons,
+		// O que cada reação enviada gastou: ela continua lendo isso (a reserva da esquiva
+		// fechada que uma fuga gastou ainda pesa na esquiva dela). Lido, nunca escrito.
+		ActLedgers: s.spent,
+		Targets:    s,
+		Rules:      s.rules,
+		Weapons:    s.weapons,
 		// Lido, nunca escrito: a resolução roda sob a trava da sala (ResolveTurn na de escrita,
 		// PeekTurnResolution na de leitura), e quem muda um efeito segura a de escrita.
 		Effects: s.statusEffects,
@@ -1707,11 +1761,14 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 // applied. A payout written on every recomputation would multiply the same reserve or bonus
 // each time the master edited a reaction; writing it here, once, is what the damage already
 // relied on. Called only from the turn-closing path.
-func (s *MatchSession) applyResolution(res *service.TurnResolution) []DamagedCharacter {
+//
+// earned são os personagens que ganharam alguma coisa no ledger, sem repetição. Cada ganho é
+// anotado com quantos turnos o round já tinha (AddEarned): o fechamento do round só o cobra se
+// houve turno depois.
+func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []DamagedCharacter, earned []uuid.UUID) {
 	if res == nil {
-		return nil
+		return nil, nil
 	}
-	var out []DamagedCharacter
 	for _, cr := range res.CharacterResults {
 		if dc, ok := s.applyDamage(cr); ok {
 			out = append(out, dc)
@@ -1726,10 +1783,13 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) []DamagedCha
 			continue
 		}
 		for _, m := range cr.Payouts {
-			status.Ledger.Add(m)
+			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
+		}
+		if len(cr.Payouts) > 0 && !slices.Contains(earned, cr.TargetID) {
+			earned = append(earned, cr.TargetID)
 		}
 	}
-	return out
+	return out, earned
 }
 
 // applyDamage writes one CharacterResult's effective damage to its target sheet. ok is false
@@ -1874,10 +1934,14 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		s.deriveSpeeds(r, systemBias)
 		s.chargeReactionBars(r)
 	}
-
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
 	}
+	// A reação enviada é o ato do personagem, já com a velocidade lida: o ledger decide o que ela
+	// usa (e continua lendo), o que deixa como está (conta como "agiu") e o que perde
+	// (ModifierLedger.Act). A padrão sentada pelo sistema nunca passa por aqui; a declarada pelo
+	// jogador passa. Só depois de o anexo dar certo: uma recusa aqui não pode levar o bônus junto.
+	s.spendOwnAct(r)
 	if seatedID != uuid.Nil {
 		// Os testes que o mestre pôs na sentada seguem para a reação declarada, como os dados e
 		// as edições (inheritSeated); a sentada sai sem eles logo abaixo (dropEdits).
@@ -2183,7 +2247,9 @@ func (s *MatchSession) CloseOpenTurn() (*TurnTransition, error) {
 	if !s.activeRound.HasOpenTurn() {
 		return nil, ErrNoOpenTurn
 	}
-	return s.closeOpenTurn(), nil
+	tr := s.closeOpenTurn()
+	tr.LedgerChanged = s.TakeLedgerChanged()
+	return tr, nil
 }
 
 // ReactionsAwaitingTheFloor is the open turn's unopened reactions that a player sent and that
@@ -2221,6 +2287,8 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	if s.activeRound.HasOpenTurn() {
 		return nil, nil, ErrRoundHasOpenTurn
 	}
+	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
+	dropped := s.closeRoundForDuels()
 	s.settleBars()
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
@@ -2244,6 +2312,16 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	closed := s.roundOrch.CloseRound(s.activeRound, time.Now())
 	s.activeRound = round.NewRound(mode)
 	s.roundPersisted = false
+	// Com o round novo de pé: as ações que esperam na fila perdem o que caiu e ganham a sobra
+	// das recuperações que a cobrança deu (a sala recolhe o conjunto por TakeLedgerChanged).
+	if charge != nil {
+		for _, id := range charge.Recovered {
+			if !slices.Contains(dropped, id) {
+				dropped = append(dropped, id)
+			}
+		}
+	}
+	s.rederiveChanged(dropped)
 	return closed, charge, nil
 }
 
@@ -2318,8 +2396,6 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	s.stackOnChainTail(a)
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
-	// A sobra da recuperação vai para a próxima ação que entra na fila, uma vez (E4).
-	a.RecoveryBonus = a.SplitSpeedBonus(s.TakeRecoveryBonus(a.GetActorID()))
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
 	s.deriveSkills(a)
 	s.nextArrival++
@@ -2521,21 +2597,22 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// engine bias this action actually arrived under, instead of ApplyMasterAction having to
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
-	var ledger *match.ModifierLedger
-	if status, ok := s.statuses[a.GetActorID()]; ok {
-		ledger = &status.Ledger
-	}
+	// O ledger do ato: o que ele usou, se já agiu (uma ação aberta, uma reação enviada), senão a
+	// vista do vivo do ator — o de uma ação na fila, que já carrega o bônus do repelir enquanto
+	// espera se for usá-lo (golpe no repelido com a mesma arma; ModifierLedger.ViewFor).
+	ledger := s.ledgerFor(a)
 
-	// AgainstID is who this actionSpeed reading counts against. The repel bonus is banked
-	// ScopeOnly(the attacker read) — see resolveRepel — so it only ever pays out when a
-	// later roll is read against that exact opponent. An action names an unambiguous
-	// opponent only when it has EXACTLY one target: nil (untargeted) has nobody to read
-	// the bonus against, and more than one has no single answer to "against whom" — passing
-	// an arbitrary member of TargetID there would let a bonus earned against one duelist
-	// leak onto, or hide from, whichever target happened to land first in the slice.
-	var againstID *uuid.UUID
-	if len(a.TargetID) == 1 {
-		againstID = &a.TargetID[0]
+	// Contra quem esta actionSpeed é lida. O bônus do repelir é guardado ScopeOnly(quem foi
+	// repelido) — ver resolveRepel — e conta quando o ato mira esse oponente: um dos alvos da ação
+	// (uma ação com vários alvos, entre eles o repelido, recebe o bônus; dono e PO, 2026-12-19) ou,
+	// numa reação, o autor da ação a que ela responde (speedTargets). Nenhum alvo = ninguém em
+	// particular.
+	against := s.speedTargets(a)
+	// A sobra das recuperações (E4) mora no mesmo ledger (match.DimBarSpeed) e é repartida pelas
+	// barras que o ato cobra.
+	a.RecoveryBonus = action.SpeedBonus{}
+	if ledger != nil {
+		a.RecoveryBonus = a.SplitSpeedBonus(ledger.TotalAmount(match.DimBarSpeed, nil))
 	}
 
 	if a.ChargesActionBar() {
@@ -2558,9 +2635,9 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			Ledger:     ledger,
 			Dimension:  match.DimActionSpeed,
 			SystemBias: systemBias,
-			AgainstID:  againstID,
+			AgainstIDs: against,
 			Status:     s.statusRoll(a.GetActorID(), statuseffect.Test{Skill: enum.Legerity}),
-			// A sobra da recuperação (E4), guardada na ação quando ela entrou na fila.
+			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action,
 		}).Total
 	}

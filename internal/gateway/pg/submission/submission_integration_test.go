@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/submission"
 	"github.com/google/uuid"
@@ -73,7 +74,7 @@ func TestGetSubmissionCampaignUUIDBySheetUUID(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		_, err := repo.GetSubmissionCampaignUUIDBySheetUUID(ctx, uuid.New())
-		if !errors.Is(err, submission.ErrSubmissionNotFound) {
+		if !errors.Is(err, repository.ErrSubmissionNotFound) {
 			t.Fatalf("expected ErrSubmissionNotFound, got %v", err)
 		}
 	})

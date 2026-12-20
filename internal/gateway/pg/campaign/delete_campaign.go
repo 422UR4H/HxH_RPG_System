@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -19,7 +20,7 @@ func (r *Repository) DeleteCampaign(ctx context.Context, campaignUUID uuid.UUID)
 		return fmt.Errorf("failed to delete campaign: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrCampaignNotFound
+		return repository.ErrCampaignNotFound
 	}
 	return nil
 }

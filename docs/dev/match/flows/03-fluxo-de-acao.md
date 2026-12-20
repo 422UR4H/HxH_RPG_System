@@ -121,15 +121,15 @@ sequenceDiagram
     alt modo Free
         S->>S: closeOpenTurn() → NextAction(fila)
     else modo Race
-        S->>SCH: SelectNext — porteiro + chave
+        S->>S: closeOpenTurn() — antes de escolher: o bônus do duelo nascido aqui já muda a fila
+        S->>SCH: ProvisionalPrices + SelectNext — porteiro + chave
         alt nenhuma passa
-            S->>S: closeOpenTurn() · NoActionCanPay = true
-            UC->>UC: CloseRoundUC — liquida saldos (só memória)
+            S->>S: NoActionCanPay = true
+            UC->>UC: CloseRoundUC — liquida saldos e tira os modificadores do duelo de quem podia agir e não agiu (só memória)
             R->>DB: fim do round + round seguinte — no PersistTurnClose do turno fechado, ou PersistRoundClose
             R-->>M: round_closed (mesa inteira)
         else escolheu
-            S->>S: closeOpenTurn()
-            S->>S: PullAction(id escolhido) · recordActed
+            S->>S: PullAction(id escolhido) · recordActed · gasta os modificadores do duelo do dono
         end
     end
     S-->>UC: TurnTransition {Closed, Opened, resoluções, Damaged}
@@ -147,9 +147,12 @@ sequenceDiagram
 | 1ª action do personagem no round | a **barra** alcança o preço: `carry + rolagem ≥ preço` |
 | 2ª em diante | o **troco** das que já agiram alcança o preço |
 
-**`closeOpenTurn` é o coração.** Ele resolve, **aplica o dano nas fichas** e avança os ledgers
-— nessa ordem, para que um modificador que valia neste turno ainda conte. Toda rota que fecha
-turno passa por ele.
+**`closeOpenTurn` é o coração.** Ele resolve, **aplica o dano nas fichas**, avança os ledgers e
+re-deriva as velocidades da fila de quem ganhou um modificador do duelo — nessa ordem, para que um
+modificador que valia neste turno ainda conte e o que nasceu nele já pese na escolha seguinte.
+Toda rota que fecha turno passa por ele, e `open_next_action`/`pull_action` fecham **antes** de
+escolher e de medir o preço provisório (ver `combat-engine.md`, "Até quando vale um modificador do
+duelo").
 
 **`pull_action` reusa a mesma operação, sem porteiro.** Antecipar uma action é prerrogativa do
 mestre.

@@ -11,7 +11,7 @@ import (
 	matchApp "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -68,7 +68,7 @@ func TestAddMatchNPC(t *testing.T) {
 	t.Run("match not found", func(t *testing.T) {
 		matchReader := &mockMatchReader{
 			GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-				return nil, matchPg.ErrMatchNotFound
+				return nil, repository.ErrMatchNotFound
 			},
 		}
 		sheets := &mockSheetOwnershipReader{}
@@ -280,7 +280,7 @@ func TestAddMatchNPC(t *testing.T) {
 			AddNPCParticipantFn: func(
 				ctx context.Context, mUUID, sUUID uuid.UUID, joinedAt time.Time,
 			) (*matchEntity.Participant, error) {
-				return nil, matchPg.ErrNPCAlreadyInMatch
+				return nil, repository.ErrNPCAlreadyInMatch
 			},
 		}
 
@@ -313,7 +313,7 @@ func TestAddMatchNPC(t *testing.T) {
 				// fmt.Errorf("%w: %w", ErrSheetNotEligibleNPC, pgx.ErrNoRows)).
 				// A bare sentinel here would let a regression from errors.Is
 				// to == in production pass this test unnoticed.
-				return nil, fmt.Errorf("%w: %w", matchPg.ErrSheetNotEligibleNPC, errors.New("no rows"))
+				return nil, fmt.Errorf("%w: %w", repository.ErrSheetNotEligibleNPC, errors.New("no rows"))
 			},
 		}
 

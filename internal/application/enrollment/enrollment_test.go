@@ -13,9 +13,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	enrollmentPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -136,7 +134,7 @@ func TestEnrollCharacterSheet(t *testing.T) {
 			enrollMock: &testutil.MockEnrollmentRepo{},
 			matchMock: &testutil.MockMatchRepo{
 				GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 			},
 			sheetMock: &testutil.MockCharacterSheetRepo{
@@ -369,7 +367,7 @@ func TestAcceptEnrollment(t *testing.T) {
 			masterUUID: masterUUID,
 			enrollMock: &testutil.MockEnrollmentRepo{
 				GetEnrollmentByUUIDFn: func(ctx context.Context, id uuid.UUID) (string, uuid.UUID, error) {
-					return "", uuid.Nil, enrollmentPg.ErrEnrollmentNotFound
+					return "", uuid.Nil, repository.ErrEnrollmentNotFound
 				},
 			},
 			matchMock:    &testutil.MockMatchRepo{},
@@ -387,7 +385,7 @@ func TestAcceptEnrollment(t *testing.T) {
 			},
 			matchMock: &testutil.MockMatchRepo{
 				GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 			},
 			campaignMock: &testutil.MockCampaignRepo{},
@@ -412,7 +410,7 @@ func TestAcceptEnrollment(t *testing.T) {
 			},
 			campaignMock: &testutil.MockCampaignRepo{
 				GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, campaignPg.ErrCampaignNotFound
+					return uuid.Nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,
@@ -618,7 +616,7 @@ func TestRejectEnrollment(t *testing.T) {
 			masterUUID: masterUUID,
 			enrollMock: &testutil.MockEnrollmentRepo{
 				GetEnrollmentByUUIDFn: func(ctx context.Context, id uuid.UUID) (string, uuid.UUID, error) {
-					return "", uuid.Nil, enrollmentPg.ErrEnrollmentNotFound
+					return "", uuid.Nil, repository.ErrEnrollmentNotFound
 				},
 			},
 			matchMock:    &testutil.MockMatchRepo{},
@@ -636,7 +634,7 @@ func TestRejectEnrollment(t *testing.T) {
 			},
 			matchMock: &testutil.MockMatchRepo{
 				GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 			},
 			campaignMock: &testutil.MockCampaignRepo{},
@@ -661,7 +659,7 @@ func TestRejectEnrollment(t *testing.T) {
 			},
 			campaignMock: &testutil.MockCampaignRepo{
 				GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, campaignPg.ErrCampaignNotFound
+					return uuid.Nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,

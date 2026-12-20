@@ -1,5 +1,17 @@
 # Architecture Overview
 
+## PostgreSQL local e CI
+
+O Compose e a integração usam a imagem `postgres:19`. O volume local
+`postgres19` fica em `/var/lib/postgresql`. A versão do cliente instalado no
+sistema pode ser diferente. Confira o servidor com
+`docker compose exec db psql -U postgres -c 'SHOW server_version'`.
+
+**Antes de trocar a versão principal**, interrompa as gravações e faça um backup
+dos bancos que deseja manter. O volume novo começa vazio. Restaure os dados
+antes de rodar as migrações do projeto e mantenha o volume antigo até conferir a
+restauração. Consulte o [guia de atualização do PostgreSQL](https://www.postgresql.org/docs/19/upgrading.html).
+
 ## Layer Diagram
 
 ```
@@ -15,28 +27,38 @@
 └────────────────────┬────────────────────────────┘
                      │
 ┌────────────────────▼────────────────────────────┐
-│            internal/domain/ (use cases)         │
-│      character_sheet/  match/  campaign/ ...    │
-│      auth/  session/  enrollment/  scenario/    │
-│                                                 │
-│      "Engines" = domain services that           │
-│      orchestrate entity interactions            │
+│         internal/application/ (use cases)       │
+│  one package per feature: character_sheet/,     │
+│  match/, campaign/, auth/, enrollment/ ...      │
+│  fetch → call the domain → persist; no RPG rules│
 └────────┬───────────────────────────┬────────────┘
          │                           │
 ┌────────▼────────────┐   ┌─────────▼────────────┐
 │  internal/domain/   │   │   internal/gateway/   │
-│    entity/ (model)  │   │     pg/ (repos)       │
-│  Pure value objects │   │  PostgreSQL via pgx   │
-│  & entities, no I/O │   │                       │
+│ entity/ (shared:    │   │  pg/ (repos, pgx)     │
+│  sheet, enum, die…) │   │  r2/ (uploads)        │
+│ match/ (bounded     │   │                       │
+│  context: entity/,  │   │  implements the       │
+│  service/,          │   │  application/'s       │
+│  matchsession/)     │   │  repository interfaces│
+│ pure, no I/O        │   │                       │
 └─────────────────────┘   └───────────────────────┘
 ```
 
 ## Package Dependency Rules
 
-1. `entity/` imports nothing from the project (only stdlib + enums)
-2. `domain/` (use cases) imports `entity/` for domain types
-3. `gateway/` imports `entity/` for repository interfaces
-4. `app/` imports `domain/` (use cases) — never directly accesses entities or gateway
+Dependencies only flow down: an entity never imports a service, a service never imports a use
+case, a use case never imports a handler (match domain architecture, 2026-05-11; why: spec
+`docs/superpowers/specs/2026-05-11-match-domain-architecture-design.md`).
+
+1. `domain/` (entities and domain services) imports nothing from `application/`, `app/` or `gateway/`
+2. `application/` (use cases) imports `domain/` and declares its repository interfaces
+   (`i_repository.go`); it knows no HTTP, WebSocket or JSON, so it is testable with mocks alone.
+   Os casos de uso e os gateways compartilham os erros dos contratos em
+   `internal/domain/repository`. A aplicação não importa o gateway.
+3. `gateway/` implements those interfaces; `gateway/pg/model` is imported by `gateway/` alone
+   (see `AGENTS.md`, "Code Conventions")
+4. `app/` (delivery: `api/` REST, `game/` WebSocket) calls use cases; it holds no game rules
 5. `cmd/` wires everything together (dependency injection)
 
 ## Experience Cascade Pattern
@@ -67,16 +89,18 @@ SP = SP_COEF(10) × int(float64(energy.GetLevel() + resistance.GetValue()) × ph
 AP = int(AP_COEF(10) × float64(mop.GetLevel() + conscience.GetLevel()) × float64(int(spirituals.GetBonus())))
 ```
 
-## Engine / Domain Service Pattern
+## Domain Services and the Match Session
 
-"Engines" in `internal/domain/` orchestrate interactions between entities:
+- `internal/domain/match/service/` — stateless structs that apply the RPG rules (`RoundOrchestrator`,
+  `TurnResolver`, `RollCalculator`, …): receive entities, return results; no I/O, no state.
+- `internal/domain/match/matchsession/` — `MatchSession`, the in-memory state of a running match
+  (current round, action queue, sheet cache); lives in the WebSocket `Room` and calls the services.
+  See `.github/instructions/game-server.instructions.md`.
+- `internal/domain/match/entity/` — pure state (`round/`, `turn/`, `scene/`, `action/`, …), only
+  methods on their own state.
 
-- `internal/domain/character_sheet/` — Character sheet use cases (create, level up, distribute points)
-- `internal/domain/match/` — Combat/match orchestration (turn/round flow)
-- `internal/domain/campaign/` — Campaign management
-- `internal/domain/scenario/` — Scenario lifecycle
-
-These are evolving toward formal Domain Services with clearer naming.
+`character_sheet/` stays in `internal/domain/entity/` (stable and fully tested; moving it is
+deferred), as do the shared `enum/` and `die/`.
 
 ## Key Design Decisions
 
@@ -106,18 +130,19 @@ These are evolving toward formal Domain Services with clearer naming.
 - Real-time match/combat flow via WebSocket
 - Hub/Room/Client architecture (one room per match)
 - Lobby → Playing → Closed state machine
-- Turn/Round orchestration (future, over same WS infra)
-- Action/Reaction dispatching (future)
+- Round/Turn orchestration and Action/Reaction dispatching (`MatchSession`, see
+  `match/combat-engine.md`)
 
 ### Match Runtime Concepts
 
 A running match organizes into:
 - **Scenes** — categorized as `roleplay` or `battle` (for history/readability only)
-- **Turns** — mode `free` (no time pressure) or `race` (speed priority queue)
-- **Rounds** — one character's action + triggered reactions
+- **Rounds** (`Round`) — a cycle of actions inside a scene, mode `Free` (no time pressure) or
+  `Race` (speed priority queue)
+- **Turns** (`Turn`) — one character's action + the reactions to it
 
-Scene category does NOT determine turn mode. The Turn Engine is agnostic to
-scene category by design. See `docs/game/cenas-e-turnos.md` for details.
+Code hierarchy: `Match → Scene → Round → Turn → (Action + Reactions)`. Scene category does NOT
+determine the round mode; the mode is set per round. See `docs/game/cenas-e-turnos.md` for details.
 
 ## Dev Documentation Index
 
@@ -153,7 +178,7 @@ Detailed technical documentation for each subsystem (PT-BR with English code ref
 | [`campaigns-scenarios.md`](campaigns-scenarios.md) | Campaign lifecycle, Scenario, Submission flow |
 | [`enrollment.md`](enrollment.md) | Match enrollment, character sheet validation |
 
-### Match Runtime (`internal/domain/entity/match/`)
+### Match Runtime (`internal/domain/match/`)
 
 | Document | Covers |
 |----------|--------|

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	pgMatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 )
@@ -55,7 +56,7 @@ func TestAddNPCParticipant(t *testing.T) {
 		}
 	})
 
-	t.Run("duplicate returns ErrNPCAlreadyInMatch", func(t *testing.T) {
+	t.Run("duplicate returns repository.ErrNPCAlreadyInMatch", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		masterUUID := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "gm_npc_dup", "gm_npc_dup@hunter.com", "pass"))
@@ -71,8 +72,8 @@ func TestAddNPCParticipant(t *testing.T) {
 		}
 
 		_, err := repo.AddNPCParticipant(ctx, matchUUID, sheetUUID, joinedAt)
-		if !errors.Is(err, pgMatch.ErrNPCAlreadyInMatch) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrNPCAlreadyInMatch)
+		if !errors.Is(err, repository.ErrNPCAlreadyInMatch) {
+			t.Errorf("error = %v, want %v", err, repository.ErrNPCAlreadyInMatch)
 		}
 
 		participants, err := repo.ListParticipantsByMatchUUID(ctx, matchUUID)
@@ -96,8 +97,8 @@ func TestAddNPCParticipant(t *testing.T) {
 		sheetUUID := mustParseUUID(t, sheetUUIDStr)
 
 		_, err := repo.AddNPCParticipant(ctx, matchUUID, sheetUUID, time.Now().UTC().Truncate(time.Microsecond))
-		if !errors.Is(err, pgMatch.ErrSheetNotEligibleNPC) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrSheetNotEligibleNPC)
+		if !errors.Is(err, repository.ErrSheetNotEligibleNPC) {
+			t.Errorf("error = %v, want %v", err, repository.ErrSheetNotEligibleNPC)
 		}
 
 		participants, err := repo.ListParticipantsByMatchUUID(ctx, matchUUID)
@@ -143,8 +144,8 @@ func TestRemoveNPCParticipant(t *testing.T) {
 		}
 
 		err = repo.RemoveNPCParticipant(ctx, matchUUID, sheetUUID)
-		if !errors.Is(err, pgMatch.ErrNPCNotInMatch) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrNPCNotInMatch)
+		if !errors.Is(err, repository.ErrNPCNotInMatch) {
+			t.Errorf("error = %v, want %v", err, repository.ErrNPCNotInMatch)
 		}
 	})
 
@@ -163,8 +164,8 @@ func TestRemoveNPCParticipant(t *testing.T) {
 		pgtest.InsertTestMatchParticipant(t, pool, matchUUID.String(), sheetUUIDStr, joinedAt)
 
 		err := repo.RemoveNPCParticipant(ctx, matchUUID, sheetUUID)
-		if !errors.Is(err, pgMatch.ErrNPCNotInMatch) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrNPCNotInMatch)
+		if !errors.Is(err, repository.ErrNPCNotInMatch) {
+			t.Errorf("error = %v, want %v", err, repository.ErrNPCNotInMatch)
 		}
 
 		participants, err := repo.ListParticipantsByMatchUUID(ctx, matchUUID)

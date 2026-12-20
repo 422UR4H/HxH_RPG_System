@@ -78,7 +78,9 @@ A **ordem do array é significativa** (é a ordem de exibição). Hoje:
     fica aceso em branco. Sem `paint`, o padrão é `all`.
   - O corpo do bloco é um fallback ASCII; nome desconhecido ou `paint` malformado deve
     renderizar esse bloco como código simples, sem quebrar.
-  - Gramática completa: `docs/superpowers/specs/2026-11-11-sheet-rules-panel-design.md` §5.3.
+  - Onde cada marcador está: nos próprios capítulos (`atributos.md`, `sistema-nen.md`). Como o
+    front desenha cada nome (geometria, cores, luz): `System_X_System_React/src/features/diagrams/CLAUDE.md`.
+    Por que foi decidido: `docs/superpowers/specs/2026-11-11-sheet-rules-panel-design.md` §5.3.
 
 ### Respostas
 

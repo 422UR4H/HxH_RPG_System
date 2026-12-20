@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -38,7 +38,7 @@ func NewRemoveMatchNPCUC(matchReader IMatchReader, roster INPCRoster) *RemoveMat
 func (uc *RemoveMatchNPCUC) Remove(ctx context.Context, input *RemoveMatchNPCInput) error {
 	mt, err := uc.matchReader.GetMatch(ctx, input.MatchUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrMatchNotFound) {
+		if errors.Is(err, repository.ErrMatchNotFound) {
 			return ErrMatchNotFound
 		}
 		return err
@@ -50,7 +50,7 @@ func (uc *RemoveMatchNPCUC) Remove(ctx context.Context, input *RemoveMatchNPCInp
 
 	err = uc.roster.RemoveNPCParticipant(ctx, input.MatchUUID, input.SheetUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrNPCNotInMatch) {
+		if errors.Is(err, repository.ErrNPCNotInMatch) {
 			return ErrNPCNotInMatch
 		}
 		return err

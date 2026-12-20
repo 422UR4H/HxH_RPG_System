@@ -9,8 +9,9 @@ import (
 	"time"
 
 	scenarioEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/scenario"
-	scenarioRepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/scenario"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
+	scenarioRepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/scenario"
 	"github.com/google/uuid"
 )
 
@@ -165,15 +166,15 @@ func TestGetScenario(t *testing.T) {
 		}
 	})
 
-	t.Run("not found returns ErrScenarioNotFound", func(t *testing.T) {
+	t.Run("not found returns repository.ErrScenarioNotFound", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		_, err := repo.GetScenario(ctx, uuid.New())
 		if err == nil {
-			t.Fatal("GetScenario() error = nil, want ErrScenarioNotFound")
+			t.Fatal("GetScenario() error = nil, want repository.ErrScenarioNotFound")
 		}
-		if !errors.Is(err, scenarioRepo.ErrScenarioNotFound) {
-			t.Errorf("GetScenario() error = %v, want ErrScenarioNotFound", err)
+		if !errors.Is(err, repository.ErrScenarioNotFound) {
+			t.Errorf("GetScenario() error = %v, want repository.ErrScenarioNotFound", err)
 		}
 	})
 }

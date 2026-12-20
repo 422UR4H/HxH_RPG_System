@@ -7,5 +7,6 @@ import (
 
 var (
 	ErrMapNotFound  = errtext.Sentence("Mapa não encontrado.")
+	ErrMapInUse     = errtext.Sentence("Não é possível excluir um mapa usado em uma partida.")
 	ErrNotMapMaster = errtext.Sentence("Só o mestre da campanha pode fazer isso.")
 )

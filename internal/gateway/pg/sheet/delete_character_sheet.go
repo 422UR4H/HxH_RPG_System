@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -16,7 +17,7 @@ func (r *Repository) DeleteCharacterSheet(
 		return fmt.Errorf("failed to delete character sheet: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrCharacterSheetNotFound
+		return repository.ErrCharacterSheetNotFound
 	}
 	return nil
 }
@@ -30,7 +31,7 @@ func (r *Repository) DeleteNPCCharacterSheet(
 		return fmt.Errorf("failed to delete NPC character sheet: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrCharacterSheetNotFound
+		return repository.ErrCharacterSheetNotFound
 	}
 	return nil
 }

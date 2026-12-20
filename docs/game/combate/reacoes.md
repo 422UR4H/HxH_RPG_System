@@ -59,6 +59,12 @@ Você decide sem saber se precisava. É aposta — e é por isso que arriscar ex
 automática **não entra** — você toma o dano cheio. A única forma de escapar mantendo a defesa
 é usar o **escape defensivo**.
 
+**O escape só dá certo se os dois testes passarem.** A esquiva e o movimento precisam, cada um,
+alcançar o acerto do atacante. Se qualquer um dos dois falhar, o golpe é lido como se você tivesse
+ficado no lugar. Quem escapa só muda de casa quando o turno fecha: se deu certo, vai para onde
+queria; se falhou, fica onde estava, a não ser que o mestre decida onde você para (dono,
+2026-09-27).
+
 ### Se você já tinha declarado uma ação
 
 Reagir ativamente **consome a ação que você tinha na fila**. E, assim como trocar de ação,
@@ -132,13 +138,13 @@ O resultado depende de **quanto** você passou ou faltou da dificuldade:
 
 | Resultado | O que acontece |
 |-----------|----------------|
-| Passou por **10 ou mais** | Não recebe dano **e** ganha bônus para atacar **aquele oponente** no próximo turno |
+| Passou por **10 ou mais** | Não recebe dano **e** ganha bônus para agir contra **aquele oponente** na sua próxima ação ou reação |
 | **Passou** | Não recebe dano |
-| Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero, e você leva uma penalidade no próximo turno |
+| Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero, e você leva uma penalidade na sua próxima ação ou reação |
 | Faltou **10 ou mais** | O ataque acerta |
 
-Repare que **aparar não é dano reduzido — é dano zero**. O preço é chegar mais lento ao
-próximo turno.
+Repare que **aparar não é dano reduzido — é dano zero**. O preço é chegar mais lento à sua
+próxima ação.
 
 **Repelir abandona a rede de segurança**, igual ao escape. Se você errar por 10 ou mais, a
 esquiva por reflexo e a defesa **não entram**: você comprometeu a arma com o golpe que vinha,
@@ -147,6 +153,49 @@ não estava também se abaixando. É a reação mais difícil do catálogo dos d
 E note a diferença de alcance: o **bônus** de quem repeliu bem vale só contra aquele
 oponente — você aprendeu a leitura *dele*. Já a **penalidade** de quem aparou vale contra
 todo mundo — você ficou desequilibrado, e qualquer um pode aproveitar.
+
+**O bônus e a penalidade são de velocidade, nunca de acerto** (dono, 2026-08-14). Quem repeliu
+bem age mais rápido contra aquele oponente; não acerta mais fácil. Assim, quem é mais rápido
+ataca mais vezes, mas só ganha chance de acertar de forma indireta, e o personagem mais fraco
+ainda tem como sair da situação com estratégia. É daí que nasce o duelo sem ninguém declarar
+duelo: dois personagens que se enfrentam aceleram um contra o outro e passam a trocar golpes
+num ritmo próprio, mais rápido que o resto da batalha.
+
+**Até quando valem** (dono, 2026-12-19). O bônus, a penalidade e a reserva da esquiva fechada
+(abaixo) são do próprio personagem que os ganhou, e são coisas do **round disputado**: só valem
+enquanto o fluxo da batalha não para para ele.
+
+- **O bônus do repelir é um bônus de fluxo:** ele lembra com que arma você repeliu (ou se foi de
+  mãos nuas), e o seu próximo ato faz uma de três coisas com ele:
+  - **Usa** (e o bônus acaba): um **ataque** que inclui o oponente repelido (um ataque em área que
+    o inclua conta), feito **com a mesma arma** do repelir; ou **repelir de novo** um ataque desse
+    oponente, com a mesma arma. Mãos nuas contam como a mesma "arma" de mãos nuas.
+  - **Deixa como está:** a reação padrão, **Esquivar**, a **esquiva fechada** e **Não fazer nada**.
+  - **Perde** (o bônus some sem ser usado, e não conta nesse ato): qualquer outra coisa — atacar
+    só outra pessoa, atacar com outra arma, repelir outra pessoa ou com outra arma, qualquer
+    escape (inclusive o escape fechado), um movimento sozinho, interagir, um teste.
+- **A penalidade do aparar e a reserva da esquiva fechada** são gastas pela primeira ação ou reação
+  dele que usa a velocidade de ação, no mesmo round ou no seguinte. A penalidade conta contra
+  qualquer um. O que não usa a velocidade de ação (o movimento sozinho e as reações que não custam
+  ação: esquiva, esquiva fechada, não fazer nada, escape fechado) não as gasta, mas conta como ter
+  agido, para a regra de sumir abaixo.
+- **Quando conta:** a ação age quando o mestre a abre; a reação, quando é enviada. Uma ação
+  cancelada ou adiada não faz nada, e a ação que uma reação tomou da fila conta como o ato da
+  reação (um escape fechado que toma o lugar de um "andar + atacar" o oponente perde o bônus).
+- **Enquanto espera na fila, a ação já carrega o bônus — se for usá-lo.** Como ele é de
+  velocidade, pode fazer o personagem agir antes, até num turno em que não agiria. A ação que
+  perderia o bônus não o carrega.
+- **A reação padrão que o sistema põe sozinha** quando você é atacado não mexe em nada e não conta
+  como agir.
+- **Somem quando o fluxo para para ele:** no fim de um round disputado em que ele **podia agir** e
+  não agiu nem reagiu, por qualquer motivo (inclusive um status que o impede). "Podia agir" é
+  medido na barra de ação: ele não podia se tinha uma ação na fila que a barra não deixou
+  acontecer, ou se já tinha agido e o troco ficou abaixo do preço. A barra de movimento não conta,
+  porque quase sempre está livre.
+- **O round em que ganhou** só conta se pelo menos um turno abriu depois que ele ganhou. Quem ganha
+  no último turno do round, que fecha logo em seguida, não teve chance de agir.
+- **Somem também quando a batalha acaba** (o round volta a ser livre), quando a cena troca e quando
+  a partida acaba.
 
 ## As esquivas fechadas
 
@@ -158,11 +207,20 @@ outro adversário se aproveitar. Por isso não custam sua ação: você não se 
 
 **O que elas dão em troca:** o quanto de esquiva você **não precisou usar** vira **bônus
 contra terceiros**. Se alguém de fora do duelo tentar te pegar num instante de guarda aberta,
-essa reserva entra em jogo.
+essa reserva entra em jogo. Ela vale em toda esquiva sua contra quem vem de fora do duelo,
+inclusive na reação padrão e nas esquivas que não custam ação. Ela dura como a penalidade do
+aparar (veja "Até quando valem", acima): é gasta pela sua primeira ação ou reação que usa a
+velocidade de ação, e some quando o fluxo para para você ou a batalha acaba.
 
 Mecanicamente: a **Evasão** não soma à sua esquiva — ela entra na lógica de Desvantagem, e a
 **diferença entre os dois valores** é o seu bônus. Ou seja, você economiza esquiva
 desnecessária e guarda para quem vier de fora.
+
+**Os outros jogadores não ficam sabendo** (dono, 2026-08-14). Para eles, a esquiva fechada
+aparece como uma esquiva comum, e o escape fechado como um escape: nem o nome da reação, nem o
+teste de Evasão, nem a reserva aparecem — durante o turno e no histórico. O adversário tem que
+**deduzir dos números**: esquivas que sempre passam só um pouco do acerto, um escape que gastou
+uma barra em vez de duas. Deduzir é legítimo; ser informado, não.
 
 > **Kuroro contra Zeno e Silva.** Kuroro esquiva do *Dragon Head* de Zeno sempre no último
 > instante, de propósito, para nunca abrir brecha para Silva atacar. Silva espera uma
@@ -219,9 +277,26 @@ esquivar sem.
 Enquanto você configura a reação, o mestre vê um aviso de que você está configurando. Se fechar sem
 enviar, o aviso some. Detalhes dos testes em [Testes](../testes.md#testes-dentro-da-ação--a-corrente).
 
+
+## Em construção
+
+Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
+
+- **Só corpo a corpo?** O bônus do repelir deve valer só para ataques corpo a corpo, o que depende
+  dos tipos de ataque. Hoje vale para qualquer ataque com a mesma arma.
+- **Habilidades e troca de arma.** Quando as habilidades existirem, uma habilidade (de
+  materialização ou de transformação, por exemplo) pode permitir usar armas diferentes dentro
+  dela. Aí o bônus seguirá mais a habilidade do que a arma, e o mestre decide, no fim, se o
+  personagem leva o bônus numa troca de arma dentro da mesma habilidade.
+
 ---
 
 > **🔧 Para Desenvolvedores**
 >
 > Implementação técnica: [`docs/dev/match/combat-engine.md`](../../dev/match/combat-engine.md); a corrente de testes:
 > [`docs/dev/match/skill-tests.md`](../../dev/match/skill-tests.md)
+>
+> - O bônus, a penalidade e a reserva: `LifetimeNextOwnAct` (`internal/domain/match/modifier.go`);
+>   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
+>   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
+>   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.

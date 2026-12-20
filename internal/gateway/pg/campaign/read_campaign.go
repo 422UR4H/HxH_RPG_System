@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -59,7 +60,7 @@ func (r *Repository) GetCampaign(
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrCampaignNotFound
+			return nil, repository.ErrCampaignNotFound
 		}
 		return nil, fmt.Errorf("failed to fetch campaign: %w", err)
 	}
@@ -290,7 +291,7 @@ func (r *Repository) GetCampaignMasterUUID(
 	err := r.q.QueryRow(ctx, query, campaignUUID).Scan(&masterUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, ErrCampaignNotFound
+			return uuid.Nil, repository.ErrCampaignNotFound
 		}
 		return uuid.Nil, fmt.Errorf("failed to get campaign master UUID: %w", err)
 	}
@@ -329,7 +330,7 @@ func (r *Repository) GetCampaignStoryDates(
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrCampaignNotFound
+			return nil, repository.ErrCampaignNotFound
 		}
 		return nil, fmt.Errorf("failed to fetch campaign story dates: %w", err)
 	}

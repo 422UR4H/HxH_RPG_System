@@ -71,12 +71,19 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 
 ### Campaign
 
-- **GetCampaign:** Campanhas **privadas** (`IsPublic == false`) só são visíveis para o
-  master (`MasterUUID == userUUID`). Campanhas **públicas** são acessíveis por qualquer
-  usuário autenticado. Caso contrário, retorna `auth.ErrInsufficientPermissions`.
+- **GetCampaign:** passa o master, qualquer usuário autenticado se a campanha é pública, ou
+  quem tem ficha **aceita** nela (`ExistsSheetInCampaign`). Caso contrário,
+  `auth.ErrInsufficientPermissions`. Regra completa e projeção por papel:
+  [`api/campaign.md`](api/campaign.md).
 
 - **ListCampaigns:** `ListCampaignsByMasterUUID` filtra exclusivamente pelo UUID do
-  master — não há listagem pública de campanhas hoje.
+  master.
+
+- **ListPublicUpcomingCampaigns** (`GET /public/campaigns`): campanhas públicas de **outros**
+  masters (as do próprio usuário ficam de fora), ordenadas pela próxima partida agendada
+  (`game_scheduled_at ASC NULLS LAST`; sem partida futura vão para o fim). O "agora" vem do UC
+  (`time.Now()`), nunca `NOW()` no SQL. Índice `idx_matches_campaign_uuid_game_scheduled_at`.
+  Contrato: [`api/campaign.md`](api/campaign.md).
 
 ### Scenario
 
@@ -87,9 +94,13 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 - **ListScenarios:** `ListScenariosByUserUUID` filtra pelo UUID do dono.
 
 **Observação sobre erros de repositório:** Tanto `GetCampaign` quanto `GetScenario`
-traduzem erros do gateway (`campaignPg.ErrCampaignNotFound`, `scenarioPg.ErrScenarioNotFound`)
-para erros de domínio. Isso desacopla a camada de domínio do PostgreSQL e garante que
-controllers recebam apenas erros do domínio.
+traduzem erros de `internal/domain/repository` (`ErrCampaignNotFound` e `ErrScenarioNotFound`)
+para os erros dos casos de uso, sem depender do PostgreSQL.
+
+**Exclusão de campanha.** A chave estrangeira de `character_sheets.campaign_uuid`
+usa `ON DELETE SET NULL`. Na mesma transação que exclui a campanha, o banco
+solta as fichas vinculadas e mantém seus donos. A migração também solta fichas
+que ainda apontavam para campanhas já excluídas.
 
 ---
 

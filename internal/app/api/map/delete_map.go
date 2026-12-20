@@ -33,6 +33,8 @@ func DeleteMapHandler(uc mapuc.IDeleteMap) func(context.Context, *DeleteMapReque
 			switch {
 			case errors.Is(err, mapuc.ErrNotMapMaster):
 				return nil, huma.Error403Forbidden(apierr.Text(err))
+			case errors.Is(err, mapuc.ErrMapInUse):
+				return nil, huma.Error409Conflict(apierr.Text(err))
 			case errors.Is(err, mapuc.ErrMapNotFound):
 				return nil, huma.Error404NotFound(apierr.Text(err))
 			default:

@@ -331,7 +331,7 @@ func TestChargeEffectAppliedMidRoundChargesOnceAtRoundClose(t *testing.T) {
 }
 
 func TestChargeLeftoverOnlyOnRound(t *testing.T) {
-	t.Run("round keeps the leftover for the next action", func(t *testing.T) {
+	t.Run("round keeps the leftover for the next own act", func(t *testing.T) {
 		f := newChargeFixture(t)
 		st := stunnedOf(f.a, 1)
 		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{st})
@@ -347,7 +347,11 @@ func TestChargeLeftoverOnlyOnRound(t *testing.T) {
 		if _, ok := effectByID(f.s, f.a, st.ID); ok {
 			t.Error("the Stunned must leave")
 		}
-		// A primeira ação de A leva o bônus; a segunda, igual, não.
+		if len(res.Recovered) != 1 || res.Recovered[0] != f.a || f.s.RecoveryBonus(f.a) != left {
+			t.Fatalf("recovered = %v, ledger bonus = %d, want [%v] / %d", res.Recovered, f.s.RecoveryBonus(f.a), f.a, left)
+		}
+		// A sobra mora no ledger (LifetimeNextOwnAct): toda ação de A na fila a mostra até a
+		// primeira abrir e gastá-la; a outra é re-derivada sem ela.
 		first, second := makeAction(f.a), makeAction(f.a)
 		if err := f.s.EnqueueAction(f.playerA, first); err != nil {
 			t.Fatal(err)
@@ -355,11 +359,20 @@ func TestChargeLeftoverOnlyOnRound(t *testing.T) {
 		if err := f.s.EnqueueAction(f.playerA, second); err != nil {
 			t.Fatal(err)
 		}
+		if first.RecoveryBonus.Action != left || second.RecoveryBonus.Action != left {
+			t.Errorf("queued bonus = %+v / %+v, want %d on both", first.RecoveryBonus, second.RecoveryBonus, left)
+		}
+		if _, err := f.s.PullAction(first.GetID()); err != nil {
+			t.Fatalf("PullAction: %v", err)
+		}
 		if first.RecoveryBonus.Action != left || second.RecoveryBonus.Action != 0 {
-			t.Errorf("bonus = %+v / %+v, want %d / 0", first.RecoveryBonus, second.RecoveryBonus, left)
+			t.Errorf("bonus after the first opened = %+v / %+v, want %d / 0", first.RecoveryBonus, second.RecoveryBonus, left)
 		}
 		if first.Speed.Result-second.Speed.Result != left {
 			t.Errorf("speeds %d vs %d, want a difference of %d", first.Speed.Result, second.Speed.Result, left)
+		}
+		if got := f.s.RecoveryBonus(f.a); got != 0 {
+			t.Errorf("ledger bonus after the act = %d, want 0", got)
 		}
 	})
 	t.Run("several leftovers add up and Race to Free drops them", func(t *testing.T) {
@@ -375,7 +388,7 @@ func TestChargeLeftoverOnlyOnRound(t *testing.T) {
 		if want <= 0 {
 			t.Fatalf("leftovers %d", want)
 		}
-		if got := f.s.TakeRecoveryBonus(f.a); got != 0 {
+		if got := f.s.RecoveryBonus(f.a); got != 0 {
 			t.Errorf("bonus after Race→Free = %d, want 0", got)
 		}
 	})
@@ -389,7 +402,7 @@ func TestChargeLeftoverOnlyOnRound(t *testing.T) {
 		if _, _, _, err := f.s.ChangeScene(enum.Roleplay, "", matchsession.SceneClose{}); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.s.TakeRecoveryBonus(f.a); got != 0 {
+		if got := f.s.RecoveryBonus(f.a); got != 0 {
 			t.Errorf("bonus after the scene change = %d, want 0", got)
 		}
 	})
@@ -397,7 +410,7 @@ func TestChargeLeftoverOnlyOnRound(t *testing.T) {
 		f := newChargeFixture(t)
 		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1)})
 		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(1)), matchsession.ChargeClock, false))
-		if res.Tests[0].Leftover != 0 || f.s.TakeRecoveryBonus(f.a) != 0 {
+		if res.Tests[0].Leftover != 0 || f.s.RecoveryBonus(f.a) != 0 {
 			t.Error("the leftover must be lost outside the Race round")
 		}
 	})

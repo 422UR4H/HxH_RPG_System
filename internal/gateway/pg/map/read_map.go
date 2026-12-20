@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -27,9 +28,26 @@ func (r *Repository) GetMap(ctx context.Context, id uuid.UUID) (*entity.Tactical
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrMapNotFound
+			return nil, repository.ErrMapNotFound
 		}
 		return nil, fmt.Errorf("get map: %w", err)
 	}
 	return toEntity(m)
+}
+
+func (r *Repository) HasAcceptedEnrollmentForMap(ctx context.Context, mapID, playerID uuid.UUID) (bool, error) {
+	const query = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM match_maps mm
+			JOIN enrollments e ON e.match_uuid = mm.match_uuid
+			JOIN character_sheets cs ON cs.uuid = e.character_sheet_uuid
+			WHERE mm.map_uuid = $1 AND cs.player_uuid = $2 AND e.status = 'accepted'
+		)
+	`
+	var accepted bool
+	if err := r.q.QueryRow(ctx, query, mapID, playerID).Scan(&accepted); err != nil {
+		return false, fmt.Errorf("consultar inscrição aceita para o mapa: %w", err)
+	}
+	return accepted, nil
 }

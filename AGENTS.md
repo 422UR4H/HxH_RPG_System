@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Go 1.23 backend for a Hunter × Hunter tabletop RPG. Module: `github.com/422UR4H/HxH_RPG_System`. PostgreSQL (goose migrations). Entry points: REST API (`cmd/api/`) and WebSocket game server (`cmd/game/`).
+Go 1.25 backend for a Hunter × Hunter tabletop RPG. Module: `github.com/422UR4H/HxH_RPG_System`. PostgreSQL (goose migrations). Entry points: REST API (`cmd/api/`) and WebSocket game server (`cmd/game/`).
 
 ## Architecture
 
@@ -29,6 +29,10 @@ Dependency: entity ← domain ← app, entity ← gateway. Entities never import
 - **User vs Player vs Master:** `User` = generic auth entity. Use `Player`/`Master` for role-specific contexts.
 - **Domain Services:** stateless structs in `domain/match/service/` — receive entities, apply RPG rules, return results. No I/O, no state.
 - **Use Cases:** in `application/<feature>/` — orchestrate domain + gateway. No RPG rules.
+- **`internal/gateway/pg/model` is the gateway's own** (table models): only `gateway/` imports it.
+  A read projection both sides need lives in the entity package (e.g. `character_sheet.Summary`),
+  and a repository interface in `application/` speaks domain entities — the gateway maps
+  (2026-05-04; why: spec `2026-05-04-layer-isolation-pg-model-design.md`).
 - XP cascade: skill → attribute → ability → character (`CascadeUpgrade`/`CascadeUpgradeTrigger`)
 - DDD-lite: value objects, entities, domain services, use cases, repository interfaces
 
@@ -36,7 +40,11 @@ Dependency: entity ← domain ← app, entity ← gateway. Entities never import
 
 - Standard `testing` only, no frameworks. Table-driven with `t.Run()`.
 - External test packages: `package foo_test`
-- Mocks: `mocks_test.go` per handler package (Go idiomatic)
+- Mocks: hand-written, function fields, no mock framework. Handlers: `mocks_test.go` per handler
+  package (mocks of the use cases). Use cases: repository mocks in `internal/application/testutil/`
+  (`XxxFn` fields, e.g. `CreateScenarioFn`).
+- Handlers are tested through Huma with `humatest` (validation and routing as in production);
+  auth is injected in the context (`auth.UserIDKey`), the middleware has its own tests.
 - Create documentation alongside tests during all development work
 - **Every feature must have integration tests** (not just unit tests)
 - TDD strategy per layer: see `integration-tests.instructions.md` (loaded for `internal/**`)
@@ -107,12 +115,15 @@ front (`npm run sync:sheet-fixtures`) and fix its engine if its parity test fail
 
 ## Known Issues
 
-**Motor de batalha — Fases 1 e 2 implementadas.** Ver
-`docs/superpowers/specs/2026-08-16-combat-engine-design.md` e `docs/dev/match/combat-engine.md`.
+**Motor de batalha — Fases 1 a 5 do motor implementadas**; as fases 6 a 8 do combate no front
+(fechamento, reações, regência) trouxeram os pacotes de back descritos abaixo. Ver `docs/dev/match/combat-engine.md`; o que ainda está oco, em
+`docs/dev/match/flows/05-lacunas.md` (por que foi decidido:
+`docs/superpowers/specs/2026-08-16-combat-engine-design.md`).
 Uma coisa parece lacuna e é **deliberada**:
 
-- `resolution_updated` é **master-only**. O cálculo é do mestre até o turno encerrar;
-  difusão para a mesa e projeção por destinatário são da Fase 5.
+- O **cálculo** do turno aberto é do mestre: `resolution_updated` vai só a ele até o turno
+  fechar; liquidado, vai à mesa projetado por destinatário (dois eixos, tempo × classe — ver
+  `docs/dev/api/match-combat-ws.md` §6).
 
 **HP ao vivo existe** desde a dívida P2 (documento mestre do front, §4.10): o fechamento de turno — pelos três verbos — emite
 `character_hp_changed` projetado para o mestre e para o dono da ficha, com o HP aplicado, o
@@ -197,11 +208,16 @@ máximo da barra e o dano. Cura e veneno, quando existirem, emitem a MESMA mensa
 
 **Testes de perícia — fase 3, PR 2: o que roda sozinho** (plano 2026-12-19, decisões E1–E15 e respostas do PO L1–L11; regras na página viva `docs/game/combate/efeitos-de-status.md`, "O tempo dos status", e em `docs/game/tempo.md`). 1 round de status = 1 s da história; uma marca por partida, **"cobrado até"** (`Clock.ChargedThrough`, no retrato do relógio), faz o mesmo tempo nunca ser cobrado duas vezes. O motor puro da sessão (`matchsession/charge.go`: `SimulateCharge`/`ApplyCharge`, `Refund`) cobra por segundo, na ordem da L4: perda de Vida pela intensidade com **reserva** (Sangrando, Queimando, Envenenado), a Cura de quem sangra desacordado e as recuperações (Atordoado, Paralisado, Atônito, sentido e Debilitado com `exit: recovery`), como **testes automáticos** (`OriginAutomatic`, `automatic_tests`); cada cobrança é uma linha do livro `status_ticks` (`internal/domain/statustick`, `internal/gateway/pg/statustick`). Caminhos: o round disputado contado que fecha (`CloseRoundWithCharge`), o salto do relógio e a troca de cena (prévia `clock_jump_preview` com perda de Vida; a troca de cena é **uma** cobrança `clock`), o recuo (`clock_rewind_question`, devolver ou não) e o tempo real (ticker de 1 s, pausa `dying` 1 s antes da morte, `announce_dying`); o `end_match` não cobra. Também: o **atordoamento depois do dano** (`stun.go`; golpe e dano de teste, não a perda por round), **reaplicar soma** (Sangrando, Queimando, Envenenado, Atordoado → `edited`), editar a intensidade para 0 (sai com o último desconto), a saída do sentido/Debilitado (`exit`), o Lesionado por parte (`injuryLevels`) e a **corrente contra um status** (`against`: tratar; sair do Preso por coisa; `chain_against.go`). Uma cobrança é **uma unidade** de gravação (escritas, eventos com `tickId`, fichas, livro, testes, canceladas) levada inteira por todo gravador (`pgclock.WriteChargeTx`). Migrações `20261219000000` (livro, `charged_through`, `skill_tests.tick_uuid`) e `20261220000000` (`status_effect_events.tick_uuid`). Coisas que parecem lacuna e são **deliberadas**: **um comando de relógio grava a cobrança na hora mesmo com turno aberto** (exceção à regra da casa: a marca mora no retrato do relógio), com eventos sem `TurnID`, levando tudo o que está pendente menos o que é só do turno (`turnSheets`); no tempo real, um segundo em que algo aconteceu grava na hora, a marca sozinha vai com o checkpoint de 60 s, e a marca nunca é gravada à frente do livro; a morte pelo último desconto do Sangrando depois da Cura daquele segundo entra na hora, mesmo no tempo real (imprevisível sem rolar); um fechamento de turno que falha perde o teste do atordoamento do golpe (o Atordoado não); cobrança do relógio e Vida do turno na mesma ficha gravam a barra atual; o evento de relógio se perde quando uma cobrança pendente não pode ser gravada; a sobra da recuperação (só no round disputado) se perde num reinício; uma recuperação que falha sozinha trava pelo resto da cobrança; a prévia fica velha se o tempo real anda (o mestre pede de novo); os testes do golpe somem do histórico do jogador com o turno de um ator Escondido para ele, até o mestre revelar; **M-2:** o `clock_changed` de um comando de relógio ou da pausa do mestre que saiu pode chegar uma gravação de banco depois (o `persistClock` espera o `persistMu`). **Continuam fora:** a barra de frio do Congelando (PR 3; ele não cobra nada), sair do Preso por personagem (o agarrar), agarrar/golpe carregado/dano que volta (fase 4), a percepção por jogador (fase 5), Vitalidade/Cura de quem cai abaixo de 0 (a perda por round não as pede, L5). Ver `docs/dev/match/status-effects.md` ("Fase 3 dos testes, PR 2"), `docs/dev/match/clock.md` ("A cobrança dos status"), `docs/dev/match/skill-tests.md` ("Fase 3, PR 2") e os contratos `match-status-effects.md`, `match-clock.md`, `match-skill-tests.md`, `match-history.md`, `match-combat-ws.md` ("Mudanças da fase 3, PR 2").
 
+**Modificadores do duelo** (dono e PO, 2026-12-19): o bônus do repelir, a penalidade do aparar e a reserva da esquiva fechada são do personagem que os ganhou (`LifetimeNextOwnAct`, `matchsession/duel_modifiers.go`). A penalidade e a reserva vivem até a próxima ação ou reação dele que usa velocidade de ação; o bônus do repelir lembra a arma (`Modifier.MadeWith`) e é **usado** só por um ataque ou repelir contra o repelido com a mesma arma, **mantido** pelas reações neutras (padrão, esquiva, esquiva fechada, não fazer nada) e **perdido** por qualquer outro ato (`ModifierLedger.Act`, `match.OwnActOf`). Todos somem também quando o fluxo disputado para para ele (fim de round disputado em que podia agir e não agiu; fim da batalha, troca de cena, fim da partida). `open_next_action`/`pull_action` **fecham o turno antes de escolher**, para o bônus nascido no fechamento mudar a ordem. **Conhecido:** um reinício do servidor os perde, como perde as barras e a fila (nada disso é gravado). Ver `docs/dev/match/combat-engine.md` ("Até quando vale um modificador do duelo").
+
 **Envios pendentes travam quando a sala para (não corrigido):** os `go func(){ r.broadcast <- … }()` (e `broadcastInOrder`) ainda sem leitor quando o `Run` sai ficam bloqueados para sempre — padrão anterior ao relógio, mais frequente com ele (`clock_changed` em quase todo comando do mestre).
 
 **Pendente de configurações de campanha/partida:**
 - `fog_mode` (`live` | `explored`) é persistido em `maps.fog_mode` e honrado por
   `FilterMapState`, mas nenhum endpoint REST o expõe e `room.go` hardcoda `explored`.
-  Será uma configuração de **partida**, escolhida pelo mestre — o mecanismo de
-  configurações ainda não existe no backend. **Não remover** `FogMode`: isso eliminaria
-  o modo `live`. Ver spec do refactor do mapa (repo do front), §3.
+  Será uma configuração de **partida**, escolhida pelo mestre (dono, 2026-08-06) — a resolução
+  `partida ?? mapa ?? explored` já existe (`MatchRules.ResolveFogMode`, ver
+  `docs/dev/match/combat-engine.md`), mas ninguém a chama: persistência e REST da regra são
+  fatia própria. **Não remover** `FogMode`: isso eliminaria o modo `live` (regra de jogo em
+  `docs/game/combate/paredes.md`, "Visão"). Por que foi decidido: spec do refactor do mapa
+  (repo do front), §3.

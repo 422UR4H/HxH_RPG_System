@@ -8,6 +8,7 @@ import (
 
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	scenarioEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/scenario"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -100,7 +101,7 @@ func (r *Repository) GetScenario(ctx context.Context, id uuid.UUID) (*scenarioEn
 		}
 	}
 	if scenario == nil {
-		return nil, ErrScenarioNotFound
+		return nil, repository.ErrScenarioNotFound
 	}
 	scenario.Campaigns = campaigns
 	if err = tx.Commit(ctx); err != nil {

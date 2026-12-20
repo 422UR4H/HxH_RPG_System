@@ -412,7 +412,8 @@ type ModifierResponse struct {
 	// for "anyone" — which is what that case already means, not a hole.
 	AgainstKind string    `json:"againstKind"`
 	AgainstID   uuid.UUID `json:"againstId"`
-	// ExpiresAt is "end_of_turn", "next_turn" or "end_of_round".
+	// ExpiresAt is "end_of_turn", "next_own_act" or "end_of_round" ("next_turn" só em turnos
+	// gravados antes de 2026-12-19).
 	ExpiresAt string `json:"expiresAt"`
 	Reason    string `json:"reason,omitempty"`
 }

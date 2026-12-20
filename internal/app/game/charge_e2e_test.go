@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -622,7 +623,9 @@ func TestE2E_EditToIntensityZeroOverTheWire(t *testing.T) {
 }
 
 // I-2: o Atordoado que sai na cobrança do round com sobra (o teste passou dos pontos) dá a sobra
-// de velocidade à próxima ação do personagem, uma vez: a segunda ação igual não leva.
+// de velocidade ao próximo ato do personagem. Ela mora no ledger do duelo (LifetimeNextOwnAct,
+// desde o merge do #128): as duas ações iguais na fila a mostram até a primeira abrir e gastá-la;
+// a outra é re-derivada sem ela e re-descrita ao mestre.
 func TestE2E_StunnedExitSpeedsUpTheNextAction(t *testing.T) {
 	f := newCombatFixture(t)
 	master, player := f.connect(t)
@@ -672,9 +675,34 @@ func TestE2E_StunnedExitSpeedsUpTheNextAction(t *testing.T) {
 	if len(bonuses) != 2 {
 		t.Fatalf("queued actions of the attacker = %d, want 2 (errors %v)", len(bonuses), errorCodes(t, pc))
 	}
-	// A fila ordena por velocidade: a com o bônus vem primeiro.
-	if bonuses[0] != left || bonuses[1] != 0 || speeds[0]-speeds[1] != left {
-		t.Fatalf("bonuses %v, speeds %v, want +%d on the first only", bonuses, speeds, left)
+	if bonuses[0] != left || bonuses[1] != left || speeds[0] != speeds[1] {
+		t.Fatalf("bonuses %v, speeds %v, want +%d on both queued actions", bonuses, speeds, left)
+	}
+	queuedBefore := mc.count(game.MsgTypeActionQueued)
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatalf("no turn opened (errors %v)", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc)
+	var opened *action.Action
+	bonuses, speeds = nil, nil
+	f.inRoomLock(t, func() {
+		opened = f.session.GetActiveRound().CurrentTurn().ActionRef()
+		for _, a := range f.session.PendingActions() {
+			if a.GetActorID() == f.attackerID {
+				bonuses = append(bonuses, a.RecoveryBonus.Action)
+				speeds = append(speeds, a.Speed.Result)
+			}
+		}
+	})
+	if opened.GetActorID() != f.attackerID || opened.RecoveryBonus.Action != left {
+		t.Fatalf("opened %v with bonus %+v, want the attacker's with +%d", opened.GetActorID(), opened.RecoveryBonus, left)
+	}
+	if len(bonuses) != 1 || bonuses[0] != 0 || opened.Speed.Result-speeds[0] != left {
+		t.Fatalf("left in the queue: bonuses %v, speeds %v (opened %d), want one without the bonus", bonuses, speeds, opened.Speed.Result)
+	}
+	if mc.count(game.MsgTypeActionQueued) == queuedBefore {
+		t.Error("the master was not told the queued action lost the leftover (action_queued)")
 	}
 }
 

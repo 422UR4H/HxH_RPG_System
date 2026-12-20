@@ -62,6 +62,22 @@ A **desvantagem do sistema** (a de quem troca uma ação declarada) vale do mesm
 passivo de quem trocou rola contra o valor médio e fica com o pior. Se o mestre der vantagem a esse
 teste, as duas se anulam e o valor médio volta a valer.
 
+## Ajustar o turno que está acontecendo
+
+Com o turno aberto, o mestre ajusta qualquer rolagem da ação e das reações a ela: dá ou tira
+vantagem, soma um ajuste e anota o motivo (dono, 2026-10-09).
+
+- **Muda o desfecho, nunca o que já foi pago.** As barras gastas e a ordem já jogada não voltam
+  atrás. Por isso mexer na velocidade da ação que está acontecendo não muda nada no turno.
+- **Nada é rolado de novo.** Um dado que já caiu continua valendo; a vantagem só decide quais
+  dados contam (ver [Vantagem num teste passivo](#vantagem-num-teste-passivo)).
+- **O dano aceita ajuste, não vantagem.** O dano rola um conjunto só de dados. Um ajuste negativo
+  nunca deixa o dano abaixo de zero.
+- **Desfazer é voltar ao zero.** Tirar a vantagem, o ajuste e o motivo devolve a rolagem ao que
+  era, como se o mestre nunca tivesse mexido.
+- **Só o mestre vê o ajuste enquanto o turno está aberto.** Fechado, a mesa vê o resultado já
+  ajustado, nunca o ajuste em si.
+
 ## Ajustar uma ação que ainda está na fila
 
 O mestre pode ajustar uma ação **antes de ela agir**, enquanto ainda espera na fila: dar ou tirar
@@ -82,7 +98,8 @@ agora: a névoa fora do campo de visão dele, as paredes que estão à vista e a
 
 É a visão do personagem **neste momento**, não a tela do jogador. O jogador lembra das paredes
 que já viu; o personagem visto pelo mestre não lembra de nada — só existe o que está à vista
-agora. Se o personagem anda, se uma porta abre ou fecha, ou se outra peça entra no campo de
+agora. Uma porta secreta ainda não revelada aparece como parede comum, como o jogador a veria
+(dono, 2026-11-04). Se o personagem anda, se uma porta abre ou fecha, ou se outra peça entra no campo de
 visão dele, a visão acompanha.
 
 Sem ninguém escolhido, o mestre volta a ver o tabuleiro inteiro. E enquanto arruma o tabuleiro,
@@ -109,7 +126,7 @@ status faz está em [Efeitos de Status](efeitos-de-status.md); aqui está só co
 ### Editar e tirar
 
 - O mestre edita e tira o status pelo próprio status.
-- Quando o mestre passa a mesa do turno disputado para o turno livre (fim da batalha), a Guarda aberta sai sozinha de todos os personagens.
+- Quando o mestre passa a mesa do round disputado para o round livre (fim da batalha), a Guarda aberta sai sozinha de todos os personagens.
 - **Tirar libera quem estava bloqueado** (Atordoado e os parecidos), se ele quiser liberar antes
   da hora.
 - **Desfazer no mesmo turno:** tirar um status no mesmo turno aberto em que ele foi aplicado é
@@ -153,10 +170,48 @@ Afogando, Estrangulado · Lesionado — livre ("braço quebrado").
   Ampliar quem percebe um Escondido **não** revela o que já passou: só o mestre revela.
   Sobre o Escondido, ver [o capítulo dos status](efeitos-de-status.md).
 
+## Encerrar o turno
+
+**O turno só fecha por ordem do mestre**: quando ele encerra o turno ou quando abre a próxima
+ação, com ou sem reações. Não há confirmação de ação: abrir já vale como aval, e passar a vez é o
+que confirma as edições.
+
+Se ele **encerra** o turno com reações enviadas que ainda não abriu, o sistema pede confirmação.
+Elas entram no cálculo do mesmo jeito; o que perdem é o momento de o dono narrar. Abrir a próxima
+ação fecha o turno sem perguntar.
+
+**Editar uma ação já aberta muda o resultado, nunca as barras.** O que a ação já cobrou, a
+velocidade que ela registrou e a ordem em que as ações já aconteceram ficam como estão: as
+barras já foram mostradas à mesa, e o sistema não volta atrás no que já foi jogado.
+
 ## O que os jogadores enxergam
 
 **A ação editada é a ação.** Quando o mestre muda alguma coisa, o que a mesa vê é o resultado
 já com a mudança — não a versão do jogador com uma correção pendurada.
+
+## Em construção
+
+### O mestre age pelo personagem de um jogador
+
+Decidido pelo dono (2026-11-30), ainda não existe. Serve para quando um jogador precisa sair no
+meio da sessão:
+
+- O mestre **habilita, por personagem e por partida**, agir por um personagem de jogador. Nasce
+  desligado e vale só naquela partida.
+- Habilitado, o mestre age por ele como age por um NPC. Desabilitado, só olha, como hoje.
+- **O jogador vê** a ação que o mestre declarou pelo personagem dele.
+- **Só o mestre cancela** a ação que ele mesmo declarou.
+- Fica registrado que foi o mestre quem agiu por aquele personagem, e isso aparece no histórico.
+
+Falta decidir com o dono (entre parênteses, a recomendação de quem levantou a pergunta):
+
+1. Com o personagem habilitado, o jogador ainda pode agir por ele ao mesmo tempo? (sim: os dois
+   declaram, e cada um cancela só o que declarou)
+2. O mestre também reage pelo personagem habilitado? (sim)
+3. Como o registro aparece? ("Mestre, por Gon" na fila, nas ações declaradas e no histórico, para
+   quem já vê aquela ação)
+4. O jogador é avisado quando o mestre liga ou desliga a permissão? (um aviso curto na mesa)
+5. O que acontece com as ações já na fila quando o mestre desliga? (ficam)
 
 ---
 

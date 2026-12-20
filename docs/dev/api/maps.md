@@ -33,7 +33,7 @@
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Campanha não encontrada |
-| 422 | `name` vazio ou com emoji (`map name must not contain emoji`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]` |
+| 422 | `name` com menos de 3 caracteres ou com emoji (`O nome do mapa não pode ter emoji.`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]` |
 | 500 | Erro interno |
 
 ---
@@ -89,9 +89,17 @@
 
 ## GET /maps/{id} — Obter mapa
 
-**Auth:** JWT (qualquer participante da campanha)
+**Auth:** JWT do mestre da campanha ou de jogador com inscrição aceita em uma partida que tenha este mapa anexado.
 
-### Response 200
+### Resposta 200 do jogador
+
+```json
+{ "map": { "name": "Floresta do Norte" } }
+```
+
+O jogador recebe só o nome. O lobby e a mesa usam o tabuleiro enviado pelo servidor de jogo por `map_full_state` no WebSocket, inclusive para a grade e o fundo.
+
+### Resposta 200 do mestre
 
 ```json
 {
@@ -126,26 +134,9 @@
 
 | Status | Situação |
 |---|---|
-| 200 | Mapa retornado |
 | 401 | Sem JWT |
-| 404 | Mapa não encontrado ou usuário não é participante da campanha |
+| 404 | Mapa inexistente ou sem acesso (`Mapa não encontrado.`). Inscrição pendente, recusada ou aceita apenas em partida sem esse mapa não dá acesso. |
 | 500 | Erro interno |
-
-### Notas
-
-- Acessível a todos os participantes da campanha (não apenas o master) para suportar a feature de lobby futura.
-
-**O que cada papel recebe.** O mestre recebe o mapa completo, sem máscara. Quem não é
-mestre recebe apenas a **casca**: grid, background, nome — com `pieces` e
-`walls` **vazios**.
-
-Isso não é uma limitação temporária. `GET /maps/:id` é servido pelo processo REST
-(`cmd/api`), e o que decide o que um jogador pode ver — os polígonos de visibilidade —
-vive na memória do processo do game server (`cmd/game`), recalculado a cada movimento. O
-REST não tem como filtrar por linha de visão, então não envia tabuleiro nenhum.
-
-O tabuleiro do jogador chega **exclusivamente** por `map_full_state` no WebSocket, tanto
-no lobby quanto em partida. Ver a seção de eventos WS abaixo.
 
 ---
 
@@ -204,7 +195,7 @@ no lobby quanto em partida. Ver a seção de eventos WS abaixo.
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Mapa não encontrado |
-| 422 | `name` vazio ou com emoji (`map name must not contain emoji`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]`; em `walls`: `p1 = p2`, `wallType` inválido, `hp < 0`, ou ponta fora do contorno LOCAL da grade (`wall segment out of grid bounds`; ver nota abaixo) |
+| 422 | `name` com menos de 3 caracteres ou com emoji (`O nome do mapa não pode ter emoji.`), `cellSize ≤ 0`, `cols/rows ≤ 0`, `skewRatio ∉ [0,1]`; em `walls`: `p1 = p2`, `wallType` inválido, `hp < 0`, ou ponta fora do contorno LOCAL da grade (`Uma parede está fora da grade do mapa.`; ver nota abaixo) |
 | 500 | Erro interno |
 
 > **Limites das paredes.** O contorno é o `GridLocalBounds` da grade, em coordenadas LOCAL (pré-transform). Na grade quadrada vai de 0 a `cols·cellSize` × `rows·cellSize`; num hex as células são centradas nos pontos da grade, então o contorno **começa antes de 0** (a partir de `-hexW/2` em x) — uma parede na borda esquerda de um hex tem x negativo e é válida. A checagem tem tolerância de `1e-6` (`wallBoundsTolerance`) para absorver ruído de ponto flutuante do cálculo feito no front. **Bug conhecido do handler (não é contrato):** hoje `update_map.go` mapeia todo erro que não seja 403/404 para 422, inclusive falha do repositório; esta deveria ser 500, como na tabela acima. Não dependa do 422 para erros de infraestrutura.
@@ -227,7 +218,14 @@ Sem body.
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
 | 404 | Mapa não encontrado |
+| 409 | Mapa anexado a uma partida ou usado como base de um tabuleiro (`Não é possível excluir um mapa usado em uma partida.`) |
 | 500 | Erro interno |
+
+Um mapa anexado a uma partida, ou base do tabuleiro de uma, **não pode ser apagado**: o banco
+recusa (`ON DELETE RESTRICT` em `match_maps.map_uuid` e `match_boards.map_uuid`). Desanexar (`DELETE /matches/{match_uuid}/map`) solta
+`match_maps`, mas **não apaga** a linha de `match_boards` (ver
+[match-maps.md](match-maps.md#o-tabuleiro-da-partida)): um mapa que já virou tabuleiro de uma
+partida continua preso a ela.
 
 ---
 
@@ -342,13 +340,16 @@ A definição executável é o par de goldens `internal/domain/map/service/testd
 
 ### Defaults por tipo (aplicados pelo frontend ao criar o segmento)
 
-| `wallType` | `move` | `sense` | `direction` | `material` padrão |
-|---|---|---|---|---|
-| `wall` | `true` | `full` | `both` | `stone` |
-| `door` | `true` | `full` | `both` | `wood` |
-| `window` | `true` | `none` | `both` | `wood` |
-| `secret_door` | `true` | `full` | `both` | `stone` |
-| `terrain` | `true` | `none` | `left` | — |
+Fonte: `newWallAttrs` (front, `src/features/tactical-map/utils/walls.ts`). Todo tipo nasce com
+`move: true`, `sense: "full"`, `open: false`, `locked: false`, `destroyed: false`; `direction` é
+`"left"` para `terrain` e `"both"` para os outros. O material é o escolhido no editor (começa em
+`stone`), e dá `hp`/`maxHp`/`resistance`: `stone` 100/5, `wood` 40/2, `iron` 500/15, `magical`
+80/0. O editor não tem controle de `sense`: janela fechada e terreno bloqueiam a visão (o terreno
+só de um lado).
+
+`sense: "sight"` e `"full"` bloqueiam a visão do mesmo jeito; a diferença (o som passa em
+`sight`) fica reservada para percepção sonora futura. Não bloqueiam a visão: `sense: "none"`,
+`open: true` ou `destroyed: true` (`ToLOSWalls`).
 
 ### Notas gerais de validação (backend)
 
@@ -362,11 +363,7 @@ A definição executável é o par de goldens `internal/domain/map/service/testd
 
 ### `GET /maps/:id` — Filtragem por papel
 
-O endpoint é **role-aware**, mas de forma binária, sem máscara campo a campo: o mestre
-recebe o mapa completo, sem máscara; qualquer outro participante recebe apenas a casca
-(`pieces` e `walls` vazios). Ver "O que cada papel recebe" na seção
-`GET /maps/{id} — Obter mapa` acima para o detalhe completo e o porquê (separação de
-processos REST/game server).
+O mestre recebe o mapa completo, e o jogador com inscrição aceita em uma partida que usa o mapa recebe só o nome. Para os demais, a resposta é 404.
 
 A máscara de porta secreta não revelada e a filtragem por LOS/visibilidade não acontecem
 mais na camada REST — são responsabilidade exclusiva do WebSocket, entregues via
@@ -616,6 +613,12 @@ Enviado apenas aos clientes que conseguem **ver** a parede afetada — qualquer 
 #### `wall_state_changed`
 
 Para uma `secret_door` **não revelada**, o evento é enviado **apenas ao master**. Para paredes reveladas ou outros tipos, é broadcast normal a todos.
+
+**Vazamento conhecido (adiado):** como vai a todos, um jogador que lembra de uma porta fica
+sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
+parede, não o *estado* visto; guardar o estado é evolução futura (o valor de `Seen` em
+`PlayerMemory` passaria a carregar o retrato). Por que foi adiado:
+`docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md` §6.
 
 ---
 

@@ -1267,7 +1267,7 @@ Cada item é o teste como o leitor o lê — o **`MasterTest`** ([§5](#visão-d
 | `against` | o efeito que pediu o teste ([tabela acima](#automatic_tests)) |
 | `turnId` | só com `cause: "hit"`: o turno que fechou |
 | `batchId` | só com `cause: "skillTest"`: o lote do teste que falhou |
-| `leftover` | a **sobra**: quanto o teste que zerou os `points` passou deles. Só quando ela **vale** (cobrança do round disputado, `cause: "round"`); no salto e no tempo real ela se perde e o campo não vem. Vai a todo leitor do teste (quem lê o teste vê o status e os pontos dele). Vira bônus na velocidade da próxima ação ([`match-status-effects.md`](match-status-effects.md#o-round-de-status)) |
+| `leftover` | a **sobra**: quanto o teste que zerou os `points` passou deles. Só quando ela **vale** (cobrança do round disputado, `cause: "round"`); no salto e no tempo real ela se perde e o campo não vem. Vai a todo leitor do teste (quem lê o teste vê o status e os pontos dele). Vira bônus na velocidade do próximo ato que cobra barra ([`match-status-effects.md`](match-status-effects.md#o-round-de-status)) |
 
 **Quem lê** (fixado no instante, uma vez, como os da corrente):
 

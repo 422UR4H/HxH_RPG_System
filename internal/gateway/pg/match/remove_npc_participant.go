@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -27,7 +28,7 @@ func (r *Repository) RemoveNPCParticipant(
 		return fmt.Errorf("failed to remove npc participant: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrNPCNotInMatch
+		return repository.ErrNPCNotInMatch
 	}
 	return nil
 }

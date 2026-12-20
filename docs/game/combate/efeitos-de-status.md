@@ -174,11 +174,13 @@ dono também, se ele vê o status).
 Sangrando posto durante uma rodada disputada não tira Vida no fim do turno, só no fim da rodada.
 
 **A sobra da recuperação.** Quando o teste zera os pontos, o que passou deles vira **bônus na
-velocidade da próxima ação** do personagem (numa ação combinada, metade em cada barra, arredondando
-para baixo). Exemplo: Atordoado com 5 pontos; no round seguinte tira 18, sai e ganha +13. A sobra
-**só vale na rodada disputada** [dono, 2026-12-19]: no turno livre e no salto do relógio ela se
-perde. Ela também se perde quando a batalha para (a mesa volta ao turno livre, a cena troca, a
-partida termina).
+velocidade do próximo ato** do personagem (a próxima ação ou reação dele que gasta alguma barra;
+numa ação combinada, metade em cada barra, arredondando para baixo). Exemplo: Atordoado com 5
+pontos; no round seguinte tira 18, sai e ganha +13. A sobra **só vale na rodada disputada** [dono,
+2026-12-19]: no turno livre e no salto do relógio ela se perde. Ela dura como o bônus do repelir e
+a penalidade do aparar (ver "Até quando valem" em [Reações](reacoes.md#repelir)): se perde quando a batalha para (a mesa volta ao
+turno livre, a cena troca, a partida termina) e quando passa uma rodada disputada em que o
+personagem podia agir e não agiu nem reagiu.
 
 **Vida abaixo de 0 pela perda de cada round** não pede o teste de Vitalidade nem o de Cura de quem
 cai abaixo de 0 [dono, 2026-12-19]: o personagem só perde Vida, até morrer ou até alguém tratar.
@@ -250,7 +252,7 @@ sozinho).
 - **Entra:** dano recebido: Tenacidade contra o dano final; falhou, entra com a diferença (ver
   [Atordoado depois do dano](#atordoado-depois-do-dano)). Também o mestre.
 - **Sai:** teste de Tenacidade a cada round. Zerou, sai e já age naquele round. Na rodada disputada,
-  a sobra do teste que zerou vira bônus na ação seguinte.
+  a sobra do teste que zerou vira bônus no ato seguinte.
 - **Contém:** o Paralisado (o corpo todo), o Atônito e todos os sentidos anulados.
 
 **Inconsciente** — além de estar Atordoado, está sem consciência.

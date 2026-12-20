@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
@@ -173,8 +174,8 @@ func TestGetUserByEmail_NotFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("GetUserByEmail() expected error, got nil")
 	}
-	if !errors.Is(err, pgUser.ErrEmailNotFound) {
-		t.Errorf("error = %v, want %v", err, pgUser.ErrEmailNotFound)
+	if !errors.Is(err, repository.ErrEmailNotFound) {
+		t.Errorf("error = %v, want %v", err, repository.ErrEmailNotFound)
 	}
 }
 

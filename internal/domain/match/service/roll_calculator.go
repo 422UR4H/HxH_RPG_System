@@ -35,12 +35,28 @@ type RollInput struct {
 	// Three origins, three homes, none overwriting another.
 	SystemBias int
 	AgainstID  *uuid.UUID // whom the roll is against; nil = nobody in particular
+	// AgainstIDs é contra quem o teste é quando é contra um conjunto (os alvos de uma ação);
+	// quando não é nil, vale no lugar de AgainstID. Uma ação com vários alvos, entre eles o
+	// oponente repelido, recebe o bônus dele.
+	AgainstIDs []uuid.UUID
 	// Status é o que os efeitos de status do personagem fazem com este teste — a quarta
 	// origem de viés, ao lado do sistema, do mestre e do ledger. O zero não muda nada.
 	Status StatusRoll
 	// Bonus é a margem da corrente de testes que chega a este teste (ChainEffect.Bonus): um
 	// ajuste fixo do sistema, somado ao modificador líquido antes do crítico, como o do mestre.
 	Bonus int
+}
+
+// againstSet é o conjunto contra o qual o ledger é lido: AgainstIDs quando dado, senão o
+// AgainstID sozinho; nenhum = ninguém em particular.
+func (in RollInput) againstSet() []uuid.UUID {
+	if in.AgainstIDs != nil {
+		return in.AgainstIDs
+	}
+	if in.AgainstID != nil {
+		return []uuid.UUID{*in.AgainstID}
+	}
+	return nil
 }
 
 // StatusRoll é a leitura, para um teste, dos efeitos de status de quem testa
@@ -150,8 +166,9 @@ func (rc RollCalculator) Derive(
 		modifier += in.Condition.Modifier
 	}
 	if in.Ledger != nil {
-		bias += in.Ledger.TotalBias(in.Dimension, in.AgainstID)
-		modifier += in.Ledger.TotalAmount(in.Dimension, in.AgainstID)
+		against := in.againstSet()
+		bias += in.Ledger.TotalBias(in.Dimension, against)
+		modifier += in.Ledger.TotalAmount(in.Dimension, against)
 	}
 	bias = max(-match.MaxBiasLevels, min(match.MaxBiasLevels, bias))
 	passive := in.Passive && !in.Status.RolledOnly

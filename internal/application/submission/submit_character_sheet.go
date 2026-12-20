@@ -6,8 +6,7 @@ import (
 
 	campaignDomain "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	charactersheet "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -45,7 +44,7 @@ func (uc *SubmitCharacterSheetUC) Submit(
 	campaignUUID uuid.UUID,
 ) error {
 	playerUUID, err := uc.sheetRepo.GetCharacterSheetPlayerUUID(ctx, sheetUUID)
-	if err == sheetPg.ErrCharacterSheetNotFound {
+	if err == repository.ErrCharacterSheetNotFound {
 		return charactersheet.ErrCharacterSheetNotFound
 	}
 	if err != nil {
@@ -76,7 +75,7 @@ func (uc *SubmitCharacterSheetUC) Submit(
 	}
 
 	masterUUID, err := uc.campaignRepo.GetCampaignMasterUUID(ctx, campaignUUID)
-	if err == campaignPg.ErrCampaignNotFound {
+	if err == repository.ErrCampaignNotFound {
 		return campaignDomain.ErrCampaignNotFound
 	}
 	if err != nil {

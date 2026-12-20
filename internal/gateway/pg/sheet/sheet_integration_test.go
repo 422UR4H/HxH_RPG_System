@@ -16,8 +16,9 @@ import (
 	cc "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_class"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
 	domainsheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	pgcampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
@@ -67,13 +68,13 @@ func buildMasterTestSheet(masterUUID *uuid.UUID) *domainsheet.CharacterSheet {
 // testBar is a minimal status.IStatusBar for use in integration tests.
 type testBar struct{ min, curr, max int }
 
-func (b testBar) GetMin() int              { return b.min }
-func (b testBar) GetCurrent() int          { return b.curr }
-func (b testBar) GetMax() int              { return b.max }
-func (b testBar) IncreaseAt(int) int       { return b.curr }
-func (b testBar) DecreaseAt(int) int       { return b.curr }
-func (b testBar) Upgrade()                 {}
-func (b testBar) SetCurrent(int) error     { return nil }
+func (b testBar) GetMin() int          { return b.min }
+func (b testBar) GetCurrent() int      { return b.curr }
+func (b testBar) GetMax() int          { return b.max }
+func (b testBar) IncreaseAt(int) int   { return b.curr }
+func (b testBar) DecreaseAt(int) int   { return b.curr }
+func (b testBar) Upgrade()             {}
+func (b testBar) SetCurrent(int) error { return nil }
 
 var _ status.IStatusBar = testBar{}
 
@@ -177,7 +178,7 @@ func TestGetCharacterSheetPlayerUUID(t *testing.T) {
 
 	t.Run("not found", func(t *testing.T) {
 		_, err := repo.GetCharacterSheetPlayerUUID(ctx, uuid.New())
-		if !errors.Is(err, sheet.ErrCharacterSheetNotFound) {
+		if !errors.Is(err, repository.ErrCharacterSheetNotFound) {
 			t.Fatalf("expected ErrCharacterSheetNotFound, got %v", err)
 		}
 	})
@@ -817,7 +818,7 @@ func TestDeleteNPCCharacterSheet(t *testing.T) {
 		pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass123")
 
 		err := repo.DeleteNPCCharacterSheet(ctx, uuid.New(), masterUUID)
-		if !errors.Is(err, sheet.ErrCharacterSheetNotFound) {
+		if !errors.Is(err, repository.ErrCharacterSheetNotFound) {
 			t.Fatalf("expected ErrCharacterSheetNotFound, got: %v", err)
 		}
 	})
@@ -832,7 +833,7 @@ func TestDeleteNPCCharacterSheet(t *testing.T) {
 			t.Fatalf("setup: failed to create NPC sheet: %v", err)
 		}
 		err := repo.DeleteNPCCharacterSheet(ctx, s.UUID, uuid.New())
-		if !errors.Is(err, sheet.ErrCharacterSheetNotFound) {
+		if !errors.Is(err, repository.ErrCharacterSheetNotFound) {
 			t.Fatalf("expected ErrCharacterSheetNotFound, got: %v", err)
 		}
 	})
@@ -1111,4 +1112,41 @@ func TestBriefDescriptionWidthOnDriftedDatabase(t *testing.T) {
 			t.Errorf("brief description = %q, want %q", gp.BriefDescription, long2)
 		}
 	})
+}
+
+func TestUpdateNenHexagonValueLocked(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := sheet.NewRepository(pool)
+	for _, state := range []string{"accepted", "submitted"} {
+		t.Run(state, func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			ctx := t.Context()
+			master := pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass123")
+			player := pgtest.InsertTestUser(t, pool, "player", "player@test.com", "pass123")
+			campaign := pgtest.InsertTestCampaign(t, pool, master, "Campaign")
+			var accepted *string
+			if state == "accepted" {
+				accepted = &campaign
+			}
+			id := pgtest.InsertTestCharacterSheet(t, pool, &player, nil, accepted, "TestChar")
+			if _, err := pool.Exec(ctx, "UPDATE character_sheets SET curr_hex_value = 3 WHERE uuid = $1", id); err != nil {
+				t.Fatal(err)
+			}
+			if state == "submitted" {
+				if err := pgsubmission.NewRepository(pool).SubmitCharacterSheet(ctx, uuid.MustParse(id), uuid.MustParse(campaign), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := repo.UpdateNenHexagonValue(ctx, id, 4); !errors.Is(err, repository.ErrCharacterSheetNotFree) {
+				t.Error("esperava recusa da gravação")
+			}
+			var value int
+			if err := pool.QueryRow(ctx, "SELECT curr_hex_value FROM character_sheets WHERE uuid = $1", id).Scan(&value); err != nil {
+				t.Fatal(err)
+			}
+			if value != 3 {
+				t.Errorf("o hexágono mudou para %d", value)
+			}
+		})
+	}
 }

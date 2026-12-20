@@ -898,6 +898,8 @@ mappings:
 
   - code_path: internal/application/campaign/
     dev_docs:
+      - path: docs/dev/api/update-campaign.md
+        confidence: directly_affected
       - path: docs/dev/api/campaign.md
         confidence: directly_affected
       - path: docs/dev/campaigns-scenarios.md
@@ -1054,7 +1056,28 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
-    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master)
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até o próximo ato do dono que os gasta (LifetimeNextOwnAct, Act); o bônus do repelir lembra a arma (MadeWith)
+
+  - code_path: internal/domain/match/own_act.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: OwnAct/OwnActOf — o ato do dono (golpe com a arma e o alvo, reação neutra, cobra a barra de ação) que decide se o bônus do repelir é usado, mantido ou perdido
+
+  - code_path: internal/domain/match/matchsession/duel_modifiers.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:
@@ -1063,6 +1086,15 @@ mappings:
     notes: MatchRules — conjunto de dados, degrau da escada, timer de reação, fog_mode (partida ?? mapa); regra do crítico (CriticalTotal, CriticalDamage), teto de níveis de viés
 
   # ─── Map: Domain Entity + Service ───
+  - code_path: internal/domain/map/service/wall_geometry.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: IsPathBlocked — a wall standing and closed (move=true, not open, not destroyed) refuses a move at enqueue (move_blocked); direction makes terrain one-sided
+
   - code_path: internal/domain/map/
     dev_docs:
       - path: docs/dev/api/maps.md
@@ -1070,6 +1102,16 @@ mappings:
     notes: Map entity (TacticalMap, WallSegment, GridShape, Piece, etc.) and validator — any shape change affects the REST contract
 
   # ─── Map: REST API ───
+  - code_path: internal/application/map/
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+
+  - code_path: internal/gateway/pg/map/
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+
   - code_path: internal/app/api/map/
     dev_docs:
       - path: docs/dev/api/maps.md
@@ -1080,7 +1122,7 @@ mappings:
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
-    notes: GET /maps/:id handler — role filter is shell-only (grid/background/name, pieces/walls empty) for non-master viewers; REST cannot apply LOS because the visibility polygons live in the game server process's memory (cmd/game), separate from the REST process (cmd/api)
+    notes: O mestre recebe o mapa inteiro, o jogador com inscrição aceita recebe apenas o nome e os demais recebem 404.
 
   # ─── Match: REST API ───
   - code_path: internal/application/match/create_match.go
@@ -1231,13 +1273,19 @@ mappings:
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
-      - path: docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md
+      - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: possibly_affected
     notes: FogMode enum, PlayerMemory (FeatureKind, FeatureRef) — fog domain entities; memory is now per observed wall id, not per grid cell; any change affects WS payload semantics documented in maps.md
 
   - code_path: internal/domain/match/service/visibility.go
     dev_docs:
       - path: docs/dev/api/maps.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
         confidence: directly_affected
     notes: Angular-sweep LOS computation; ToLOSWalls, IsVisible — drives visible_polygons in WS payloads. Cell classification (CellsInPolygon) was removed in Phase 10-E.
 
@@ -1252,6 +1300,9 @@ mappings:
   - code_path: internal/domain/match/service/mask_secret_door.go
     dev_docs:
       - path: docs/dev/api/maps.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
         confidence: directly_affected
     notes: MaskSecretDoorForPlayer — maps secret_door → plain wall for non-master; field-level masking documented in maps.md fog section
 
@@ -1601,6 +1652,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
+      # Outro repo (o front, System_X_System_React): este caminho não existe aqui.
       - path: System_X_System_React/docs/dev/http-boundary-inventory.md
         confidence: possibly_affected
     notes: >
@@ -1733,6 +1785,7 @@ mappings:
     dev_docs:
       - path: docs/dev/overview.md
         confidence: possibly_affected
+      # Outro repo (o front, System_X_System_React): este caminho não existe aqui.
       - path: System_X_System_React/docs/dev/http-boundary-inventory.md
         confidence: possibly_affected
     game_docs: []
@@ -1745,6 +1798,22 @@ mappings:
       doc tracks; written for Fase 8 (React) of the case-conversion unification.
 
   # ─── Domain Services (Engines/Use Cases) ───
+  - code_path: internal/gateway/pg/sheet/update_nen_hexagon_value.go
+    dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+
+  - code_path: internal/application/character_sheet/update_nen_hexagon_value.go
+    dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+
   - code_path: internal/application/character_sheet/
     dev_docs:
       - path: docs/dev/character-sheet/experience.md

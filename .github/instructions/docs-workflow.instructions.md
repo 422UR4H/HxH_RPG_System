@@ -10,8 +10,8 @@ applyTo: "docs/**"
 |-----------|---------|----------|----------|
 | `docs/game/` | Game rules (RPG rulebook content) | Players & Masters | PT-BR |
 | `docs/dev/` | Technical flows, design rationale | Developers | PT-BR |
-| `docs/superpowers/specs/` | Feature design specs | Developers | EN + PT-BR |
-| `docs/superpowers/plans/` | Implementation plans | Developers | EN |
+| `docs/superpowers/specs/` | Feature design specs (record, see below) | Developers | EN + PT-BR |
+| `docs/superpowers/plans/` | Implementation plans (record, see below) | Developers | EN |
 
 **Key rule:** `docs/game/` = ONLY game rules (zero code refs, printable as rulebook). Technical details → `docs/dev/`.
 
@@ -36,6 +36,14 @@ applyTo: "docs/**"
 - **Game docs:** PT-BR, player-friendly language (no thechnical jargon for devs)
 - **Dev docs:** PT-BR prose with English code references (type names, methods, paths)
 - **Developer footers:** Game docs include `> 🔧 Para Desenvolvedores` footer linking to dev docs
+- **Players read part of `docs/game/` on the site**: the sheet chapters listed in
+  `internal/application/rules/chapters.go` (sheet rules panel, `GET /rules/character-sheet`,
+  embedded by `docs/embed.go`; `combate/` is not served yet). The footer is stripped before
+  serving; anything developer-facing (`internal/`, `docs/dev` paths) must live in the footer, or
+  the guard test in `internal/application/rules/chapters_test.go` fails. The pages not served yet
+  follow the same rule. No `.go` file inside `docs/game/` (the embed
+  lives in `docs/embed.go`), and `.dockerignore` must keep re-including `docs/game`. Contract:
+  `docs/dev/api/rules.md`. (tech lead, 2026-11-11)
 - **`docs/game/` is tracked normally.** (An older note here claimed it needed `git add -f`; that
   was wrong — the `/game` pattern in `.gitignore` is root-anchored and only matches the game
   binary, never `docs/game/`.)
