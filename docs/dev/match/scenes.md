@@ -1,55 +1,57 @@
-# Cenas (Scenes)
+# Cenas
 
-## Ciclo de Vida
+Uma **cena** é um trecho da história da partida. Sua categoria
+(`enum.SceneCategory`) pode ser `Roleplay` ou `Battle`. Dentro dela, o **round**
+é o ciclo livre ou disputado e o **turno** reúne uma ação e as reações a ela.
+Uma cena de batalha, por exemplo, começa com um round livre. O mestre pode
+passá-lo para disputado sem trocar de cena.
 
-Uma `Scene` representa um segmento narrativo dentro de uma partida. O fluxo é linear:
+## Estado da sessão
 
-```
-NewScene(category, briefDescription) → AddTurn() ... AddTurn() → FinishScene(briefFinalDescription)
-```
+Em `internal/domain/match/matchsession/match_session.go`, `NewMatchSession`
+cria uma cena `Roleplay` com descrição vazia e um round `Free`.
+`NewMatchSessionWithState` recebe a cena e o round recuperados da persistência.
+A sessão expõe os dois por `GetActiveScene()` e `GetActiveRound()`.
 
-- `NewScene` recebe uma `enum.SceneCategory` (Battle ou Roleplay) e uma descrição inicial.
-- `AddTurn` adiciona turnos sequencialmente. Falha com `ErrSceneIsFinished` se a cena já foi encerrada (`finishedAt != nil`).
-- `FinishScene` define a descrição final e marca `finishedAt`. Falha se já estiver finalizada.
+A entidade em `entity/scene/scene.go` guarda UUID, categoria, descrições e
+horários. Embora ela ofereça `AddTurn` e `GetTurns`, o fluxo da sessão registra
+os turnos no round ativo. Para percorrer os turnos do ciclo em memória, use
+[`Round.Turns()`](turns-rounds.md).
 
-Campos relevantes:
+| Informação | Como ler |
+| --- | --- |
+| Início e fim reais | `GetCreatedAt()` e `GetFinishedAt()`. A cena está aberta enquanto `GetFinishedAt()` for `nil`. |
+| Início e fim na história | `GetStoryStartedAt()` e `GetStoryFinishedAt()`. A primeira cena pode nascer antes de o relógio ter hora. `StampSceneStartIfUnset` registra o início quando a hora estiver disponível. |
+| Resumos | `BriefInitialDescription` descreve a abertura. `BriefFinalDescription` é opcional mesmo numa cena encerrada. |
 
-| Campo                     | Tipo                 | Descrição                          |
-|---------------------------|----------------------|------------------------------------|
-| `category`                | `enum.SceneCategory` | Battle ou Roleplay                 |
-| `BriefInitialDescription` | `string`             | Descrição do início da cena        |
-| `BriefFinalDescription`   | `*string`            | Descrição do desfecho (nil = ativa)|
-| `turns`                   | `[]*turn.Turn`       | Turnos executados nesta cena       |
-| `createdAt`               | `time.Time`          | Timestamp de criação               |
-| `finishedAt`              | `*time.Time`         | Timestamp de encerramento          |
+## Troca de cena
 
-## Category vs Mode
+O mestre envia `change_scene`. A categoria e a descrição inicial são da **nova**
+cena. O resumo final e a hora de término se referem à **anterior**.
+`ChangeSceneUC` verifica se o autor é o mestre e delega a `MatchSession.ChangeScene`.
 
-São eixos independentes:
+Antes de alterar a sessão, o domínio exige relógio definido e nenhum turno aberto.
+Se o mestre informar a hora de fim, ela deve respeitar `SceneCloseMinimum()`
+e a confirmação de salto longo do [relógio](clock.md). O resumo final aceita
+até 255 caracteres depois de aparar os espaços nas pontas. Vazio vira `nil`.
 
-- **Scene.category** (`enum.SceneCategory`): Battle ou Roleplay — define o *tipo* da cena.
-- **Turn.mode** (`enum.TurnMode`): Free ou Race — define o *ritmo* do turno.
+Com a troca validada, a sessão segue esta ordem.
 
-Uma cena de Battle pode conter turnos Free (exploração dentro de combate) e uma cena de Roleplay pode conter turnos Race (perseguição narrativa). Não há acoplamento entre os dois.
+1. Remove os modificadores do fluxo disputado e recalcula as ações afetadas
+   ainda no regime anterior. A fila é preservada.
+2. Pausa o tempo real, soma um segundo se algum turno abriu em modo disputado
+   e ajusta a hora para o fim informado, se houver. Fecha o round e a cena
+   e atualiza o limite do relógio.
+3. Registra o resumo final e o horário da história na cena encerrada. A nova
+   cena começa nesse mesmo instante da história, com a categoria solicitada
+   e um novo round livre.
+4. Marca a nova cena e o novo round como ainda não persistidos. O retorno
+   traz a cena e o round **encerrados**, além da eventual pausa do relógio.
 
-## Match → Scene
+No fim da partida, `EndMatchAt` também fecha cena e round, sem abrir sucessores.
+A sessão recusa o fim da partida em uma cena `Battle` (`ErrMatchInBattle`).
+Mudar só o regime do round para livre mantém essa categoria.
 
-`Match` mantém uma lista de `scenes []*scene.Scene` e `events []GameEvent`.
-
-`match.Engine` gerencia transições de cena via `ChangeScene(initiative)`, que alterna entre Battle e Roleplay. O engine rastreia a `sceneCategory` atual a partir da última cena.
-
-```go
-// TODO: create and finish Initiative and turn.engine.ChangeMode to continue here
-func (e *Engine) ChangeScene(initiative *action.Initiative) { /* toggles Battle↔Roleplay */ }
-```
-
-> **Nota:** `ChangeScene` depende de `action.Initiative`, que ainda não está implementado. O TODO no código-fonte marca esse ponto de continuação.
-
-## Referências de Código
-
-| Arquivo              | Responsabilidade                          |
-|----------------------|-------------------------------------------|
-| `scene/scene.go`    | Struct `Scene`, `NewScene`, `AddTurn`, `FinishScene` |
-| `scene/error.go`    | `ErrSceneIsFinished`                      |
-| `match/match.go`    | Struct `Match` (agrega scenes e events)   |
-| `match/engine.go`   | `Engine`, `NewEngine`, `ChangeScene`      |
+Consulte o [contrato do relógio](../api/match-clock.md#change_scene-campos-novos)
+para os campos de fechamento e o [contrato de combate](../api/match-combat-ws.md#scene_changed)
+para o evento de troca.

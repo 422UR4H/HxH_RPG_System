@@ -1,120 +1,88 @@
-# Turnos e Rounds (Turns & Rounds)
+# Turnos e rounds
 
-> ⚠️ **WIP — Refatoração Semântica em Andamento**
->
-> O sistema de turnos está passando por uma refatoração semântica. **Ambos os pacotes coexistem** no código:
->
-> - `turn/` — Semântica **antiga**: Turn agrupa Actions diretamente.
-> - `round/` — Semântica **nova**: Round agrupa Turns (inversão da hierarquia).
->
-> O código em `round/` é a direção futura. O código em `turn/` ainda é referenciado.
+O **round** é o ciclo, livre ou disputado. O **turno** é uma ação com as reações
+a ela. Por exemplo, um ataque e as esquivas de dois alvos formam um turno.
+Se outro ataque abrir no mesmo round, começa o segundo turno desse ciclo.
 
-## Semântica Antiga — `turn/`
+Em `internal/domain/match/`, a `matchsession.MatchSession` mantém a fila, o round
+ativo e as barras dos personagens. O `service.RoundOrchestrator` extrai a ação,
+cria um `turn.Turn` e o acrescenta ao `round.Round`. `Round.Turns()` devolve os
+turnos na ordem de abertura. `CurrentTurn()` devolve o último mesmo depois de
+fechado. Para saber se ainda aceita reações, consulte `HasOpenTurn()`.
 
-`turn.Engine` gerencia uma fila de ações (`action.PriorityQueue`) e o fluxo de turnos:
+## Como a próxima ação é escolhida
 
-- **Modos**: Free ou Race (`enum.TurnMode`).
-- **Fila de prioridade**: Ações ordenadas por `Speed.Result` (maior = primeiro).
-- `Add(action)` → insere na fila.
-- `NextAction()` → extrai a ação de maior velocidade (`ExtractMax`).
-- `PullAction(id)` → extrai ação específica por UUID (`ExtractByID`, busca linear).
-- `AttachReaction(reaction)` → valida que `ReactToID` corresponde à ação corrente. Falha com `ErrReactionNotCompatible`.
-- `CloseTurn()` → cria novo turno com mesmo modo, reseta `closeTurnTriggered`.
-- `ChangeMode(initiative)` → alterna Free↔Race.
+O regime pertence ao round (`enum.RoundMode`). Com o relógio definido, o mestre
+pode chamar `change_round_mode`. `MatchSession.SetRoundMode` altera o próprio
+round, preservando a [cena](scenes.md) e os turnos. Uma troca efetiva pausa
+o tempo real e atualiza o limite do relógio. Repetir o regime atual não tem efeito.
 
-```go
-// TODO: refatorar trocando closeTurnTriggered por um método que chame CloseTurn e faça o trigger
-```
+| Regime | Escolha em `OpenNextAction` | Quando não há candidata |
+| --- | --- | --- |
+| Livre (`Free`) | `PriorityQueue.ExtractMax` escolhe a maior `OrderSpeed`, sem cobrar as barras. | `ErrQueueEmpty`. O round continua. |
+| Disputado (`Race`) | `RoundScheduler.SelectNext` escolhe a maior chave entre as ações que podem pagar. | `TurnTransition.NoActionCanPay` indica que o caso de uso deve avaliar o fim do round. |
 
-```go
-// TODO: create and finish Initiative to continue here
-```
+Nos dois regimes, o desempate segue a ordem de entrada. Um movimento empilhado
+espera o movimento anterior sair da fila. O mestre pode antecipar uma ação por
+UUID com `pull_action`, mesmo sem saldo suficiente. A dependência entre movimentos
+continua valendo e a sessão recusa a antecipação nesse caso antes de fechar o turno.
 
-O `Turn` possui `coast *int` — se nil, o turno é Free; caso contrário, indica custo em Race.
+### Preço e ordem no round disputado
 
-Erros: `ErrReactionNotCompatible`, `ErrTurnIsEmpty`.
+Cada barra (`action` e `move`) tem um preço comum à mesa. Antes de extrair a ação,
+`ProvisionalPrices` calcula a menor velocidade pendente em cada barra ainda sem
+preço. Quando uma ação abre, `FreezeAt` fixa esses preços pelo restante do round.
+A sessão registra a velocidade da ação aberta em cada barra que ela usa.
 
-## Semântica Nova — `round/`
+`BarEconomy.IsEligible` decide se o personagem pode agir. Na primeira ação da
+barra, o saldo trazido mais a velocidade precisa alcançar o preço. Nas seguintes,
+o saldo deixado pelas ações anteriores precisa alcançar o preço. Já `BarEconomy.Key`
+inclui a velocidade candidata na média para ordenar as ações elegíveis.
+Uma ação combinada precisa passar nas duas barras e usa a menor das duas chaves.
 
-`round.Engine` tem estrutura similar, mas com hierarquia invertida:
+Por exemplo, com preço 11 e saldo inicial zero, uma ação de velocidade 23 deixa
+12. A próxima, de velocidade 17, pode abrir porque sobraram 12. Sua chave é
+`(23 + 17) / 2 − 11 = 9`. Ela pode ficar atrás de outra ação de chave 11 e
+ainda assim acontecer no mesmo round.
 
-- **Round agrupa Turns** (ao invés de Turn agrupar Actions).
-- `preparedActions map[uuid.UUID]*action.Action` — campo novo, não presente em `turn.Engine`.
-- `closeRoundTriggered` substitui `closeTurnTriggered`.
-- `CloseRound()` substitui `CloseTurn()`.
-- `NewEngine` retorna `error` (valida que `closeRoundTriggered != nil`), diferente de `turn.NewEngine`.
+## Abertura, reações e fechamento
 
-```go
-// TODO: refatorar trocando closeRoundTriggered por um método que chame CloseRound e faça o trigger
-```
+1. Com o relógio definido, `OpenNextAction` e `PullAction` fecham o turno aberto
+   antes de extrair a ação. O fechamento pode alterar a fila, por exemplo ao
+   remover as ações de quem morreu. Se a abertura falhar depois disso,
+   `TurnTransition.Closed` ainda informa o turno que a sala precisa gravar.
+2. A sessão registra os horários real e da história, coloca uma reação padrão
+   para cada personagem alvo do ataque e calcula a resolução provisória.
+   A reação enviada pelo alvo substitui a que o sistema colocou para ele.
+   `ReactToID` identifica a ação do turno aberto.
+3. Abrir uma reação dá a vez de narrá-la dentro do turno. As reações ainda
+   fechadas também entram no cálculo. No comando explícito `close_turn`,
+   `CloseTurnUC` pede confirmação se houver reações aguardando narração.
+4. `CloseOpenTurn` usa o mesmo fechamento que os dois comandos de abertura.
+   A sessão resolve o turno uma última vez e aplica os danos. O comando
+   `close_turn` termina aí, sem selecionar outra ação nem fechar o round.
 
-```go
-// TODO: create and finish Initiative to continue here
-```
+## Quando o ciclo termina
 
-Erro adicional: `ErrCloseRoundTriggeredCantBeNil`.
+No disputado, se nenhuma ação puder abrir, inclusive com a fila vazia,
+`OpenNextActionUC` verifica se houve algum turno no round. Sem nenhum turno,
+devolve `ErrRoundHasNoTurns`. Caso contrário, chama `CloseRoundUC`. Nessa última
+seleção, a sessão também fixa os preços provisórios que faltavam para o acerto.
 
-## Diferenças — Tabela Comparativa
+`MatchSession.CloseRound` exige que não haja turno aberto. Acerta as barras
+com preço, expira os modificadores de fim de round e abre outro round no mesmo
+regime. As ações adiadas ficam na fila com os dados já rolados. Duas marcas
+do round fechado respondem a perguntas distintas.
 
-| Aspecto                | `turn/` (antigo)         | `round/` (novo)              |
-|------------------------|--------------------------|------------------------------|
-| Unidade principal      | `Turn` (agrupa Actions)  | `Round` (agrupa Turns)       |
-| Ações preparadas       | —                        | `preparedActions map[uuid.UUID]*Action` |
-| Flag de encerramento   | `closeTurnTriggered`     | `closeRoundTriggered`        |
-| Método de encerramento | `CloseTurn()`            | `CloseRound()`               |
-| Construtor retorna     | `*Engine`                | `(*Engine, error)`           |
-| Validação nil no construtor | Não                 | Sim (`closeRoundTriggered`)  |
-| Erro exclusivo         | —                        | `ErrCloseRoundTriggeredCantBeNil` |
+- `IsDrained()` indica se a fila estava vazia ao fechar.
+- `IsCounted()` indica se algum turno abriu em modo disputado. Nesse caso o
+  fechamento soma um segundo à história, mesmo que o mestre tenha voltado
+  ao modo livre.
 
-## Referências de Código
+A sala grava o fim do round e o sucessor com o turno fechado no mesmo comando
+(`PersistTurnClose`) ou, sem turno a gravar, em `PersistRoundClose`. A
+[troca de cena](scenes.md) tem seu próprio caminho de fechamento.
 
-| Arquivo              | Responsabilidade                                  |
-|----------------------|---------------------------------------------------|
-| `turn/turn.go`       | Struct `Turn` (mode, actions, events, coast)      |
-| `turn/engine.go`     | `Engine` antigo (fila, modos, CloseTurn)          |
-| `turn/error.go`      | `ErrReactionNotCompatible`, `ErrTurnIsEmpty`      |
-| `round/round.go`     | Struct `Round` (mode, turns)                      |
-| `round/engine.go`    | `Engine` novo (preparedActions, CloseRound)       |
-| `round/error.go`     | `ErrCloseRoundTriggeredCantBeNil`                 |
-
-## Fase 3 — economia por barra e fechamento automático do round
-
-> O ciclo Round/Turn que roda hoje vive em `service.RoundOrchestrator` e
-> `matchsession.MatchSession`, não nos `Engine`s descritos acima — a Fase 3 não mexeu nessa
-> dívida de nomenclatura. O que ela acrescentou foi a economia que faltava para o round fechar
-> sozinho. Detalhamento completo em
-> [`combat-engine.md`](../combat-engine.md#o-que-a-fase-3-fixou-no-motor) § "O que a Fase 3
-> fixou no motor"; aqui só o que muda no ciclo Round/Turn em si.
-
-### Preço por barra
-
-`Round.prices` substitui o antigo campo único `coast` mencionado nas tabelas acima: é um preço
-por `action.Bar` (`action`/`move`), congelado por `RoundScheduler.FreezeAt` na primeira
-seleção que vê trabalho pendente naquela barra, e nunca mais alterado no round corrente.
-
-### Fechamento automático
-
-`MatchSession.OpenNextAction` consulta `RoundScheduler.SelectNext` a cada chamada. O round
-acaba quando nenhuma ação na fila consegue mais pagar o preço: nada pendente passa no porteiro
-que lhe cabe, a resposta vem com `TurnTransition.NoActionCanPay = true`, e `OpenNextActionUC`
-(`internal/application/match/open_next_action.go`) chama `CloseRoundUC` na hora — o primeiro
-chamador que esse use case ganha. O round não depende mais só do caminho indireto via
-`change_scene`. `CloseRoundUC` não grava: o `Room` grava o fim do round e a linha do seguinte
-juntos, na transação do turno que o mesmo comando fechou ou numa só deles (2026-10-02).
-
-### Duas mensagens WS novas
-
-- **`round_mode_changed`** — broadcast em resposta a `change_round_mode` (o mestre pede a
-  troca de regime; `RoundModeChangedPayload` avisa a mesa inteira do novo `mode`).
-- **`bars_updated`** — broadcast depois de qualquer operação que mexe nas barras. São **quatro**
-  chamadores em `room.go`: `open_next_action`, `pull_action`, `change_round_mode` e
-  `enqueue_action` — este último porque uma ação nova entrando na fila muda a ordem projetada
-  mesmo sem nada abrir. Carrega preços congelados, saldo e velocidades já registradas de cada
-  personagem, e a ordem projetada. Nada que identifique a ação em si.
-  O payload leva `seq`, um contador que sobe a cada snapshot e é carimbado **no instante em que
-  o snapshot é tirado**, sob `r.mu` — o envio sai de uma goroutine destacada, então dois opens
-  seguidos podem chegar fora de ordem, e o cliente descarta qualquer `seq` menor que o último
-  que já aplicou.
-
-`round_closed` já existia declarado desde a Fase 2 (ver `flows/05-lacunas.md` §7) e **passa a
-ser emitido de fato** no fechamento automático descrito acima.
+Veja o [motor de combate](combat-engine.md) para a resolução e o
+[contrato de combate](../api/match-combat-ws.md) para os comandos e eventos,
+incluindo `bars_updated`, `round_mode_changed` e `round_closed`.
