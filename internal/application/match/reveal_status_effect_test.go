@@ -9,8 +9,8 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/google/uuid"
 )
 
@@ -94,7 +94,7 @@ func TestRevealStatusEffect(t *testing.T) {
 
 	t.Run("match not found", func(t *testing.T) {
 		store := &fakeRevealStore{hasEvent: true}
-		err := match.NewRevealStatusEffectUC(reader(matchPg.ErrMatchNotFound), store, store).Reveal(ctx, matchUUID, effect, master)
+		err := match.NewRevealStatusEffectUC(reader(repository.ErrMatchNotFound), store, store).Reveal(ctx, matchUUID, effect, master)
 		if !errors.Is(err, match.ErrMatchNotFound) {
 			t.Fatalf("err = %v, want ErrMatchNotFound", err)
 		}

@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -42,7 +42,7 @@ func (uc *UpdateCampaignUC) Update(
 ) (*campaignEntity.Campaign, error) {
 	ctxData, err := uc.repo.GetCampaignForUpdate(ctx, input.CampaignUUID)
 	if err != nil {
-		if errors.Is(err, campaignPg.ErrCampaignNotFound) {
+		if errors.Is(err, repository.ErrCampaignNotFound) {
 			return nil, ErrCampaignNotFound
 		}
 		return nil, err
@@ -109,7 +109,7 @@ func (uc *UpdateCampaignUC) Update(
 	c.UpdatedAt = time.Now()
 
 	if err := uc.repo.UpdateCampaign(ctx, c); err != nil {
-		if errors.Is(err, campaignPg.ErrCampaignNotFound) {
+		if errors.Is(err, repository.ErrCampaignNotFound) {
 			return nil, ErrCampaignNotFound
 		}
 		return nil, err

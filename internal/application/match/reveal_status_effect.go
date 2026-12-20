@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/google/uuid"
 )
 
@@ -50,7 +50,7 @@ func NewRevealStatusEffectUC(
 func (uc *RevealStatusEffectUC) Reveal(ctx context.Context, matchUUID, effectUUID, userUUID uuid.UUID) error {
 	mt, err := uc.matchReader.GetMatch(ctx, matchUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrMatchNotFound) {
+		if errors.Is(err, repository.ErrMatchNotFound) {
 			return ErrMatchNotFound
 		}
 		return err

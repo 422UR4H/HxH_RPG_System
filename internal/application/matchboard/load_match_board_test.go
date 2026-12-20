@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 
 	matchboarduc "github.com/422UR4H/HxH_RPG_System/internal/application/matchboard"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	matchmapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/matchmap/entity"
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 )
 
 type fakeMatchMapRepo struct {
@@ -49,7 +49,7 @@ func TestLoadMatchBoardUC_Load(t *testing.T) {
 	mapUUID := uuid.New()
 
 	t.Run("no map attached returns nil, nil", func(t *testing.T) {
-		matchMapRepo := &fakeMatchMapRepo{err: pgmatchmap.ErrMatchMapNotFound}
+		matchMapRepo := &fakeMatchMapRepo{err: repository.ErrMatchMapNotFound}
 		boardRepo := &fakeBoardRepo{}
 		mapRepo := &fakeMapRepo{}
 		uc := matchboarduc.NewLoadMatchBoardUC(boardRepo, matchMapRepo, mapRepo)

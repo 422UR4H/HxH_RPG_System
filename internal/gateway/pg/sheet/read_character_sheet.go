@@ -13,6 +13,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/proficiency"
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -176,7 +177,7 @@ func (r *Repository) GetCharacterSheetPlayerUUID(
 	err := r.q.QueryRow(ctx, query, sheet_uuid).Scan(&playerUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, ErrCharacterSheetNotFound
+			return uuid.Nil, repository.ErrCharacterSheetNotFound
 		}
 		return uuid.Nil, fmt.Errorf("failed to fetch character sheet player UUID: %w", err)
 	}
@@ -517,7 +518,7 @@ func (r *Repository) GetCharacterSheetNick(ctx context.Context, sheetUUID uuid.U
 	err := r.q.QueryRow(ctx, query, sheetUUID).Scan(&nick)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrCharacterSheetNotFound
+			return "", repository.ErrCharacterSheetNotFound
 		}
 		return "", fmt.Errorf("failed to fetch character sheet nickname: %w", err)
 	}

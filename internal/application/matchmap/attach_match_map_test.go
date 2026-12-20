@@ -9,7 +9,7 @@ import (
 	matchmapuc "github.com/422UR4H/HxH_RPG_System/internal/application/matchmap"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/matchmap/entity"
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -25,7 +25,7 @@ func TestAttachMatchMapUC_Attach(t *testing.T) {
 	newBaseRepo := func() *mockRepository {
 		return &mockRepository{
 			getMatchMapFn: func(_ context.Context, _ uuid.UUID) (*entity.MatchMap, error) {
-				return nil, pgmatchmap.ErrMatchMapNotFound
+				return nil, repository.ErrMatchMapNotFound
 			},
 			attachMapFn: func(_ context.Context, mUUID, mapUUID uuid.UUID) (*entity.MatchMap, error) {
 				return &entity.MatchMap{

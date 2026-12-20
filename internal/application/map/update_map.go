@@ -8,7 +8,7 @@ import (
 	campaignApp "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
-	pgmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -40,7 +40,7 @@ func NewUpdateMapUC(repo IRepository, campaignRepo campaignApp.IRepository) *Upd
 func (uc *UpdateMapUC) UpdateMap(ctx context.Context, input *UpdateMapInput) error {
 	m, err := uc.repo.GetMap(ctx, input.MapID)
 	if err != nil {
-		if errors.Is(err, pgmap.ErrMapNotFound) {
+		if errors.Is(err, repository.ErrMapNotFound) {
 			return ErrMapNotFound
 		}
 		return err

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -27,7 +27,7 @@ func (uc *StartMatchUC) Start(
 ) error {
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
 	if err != nil {
-		if err == matchPg.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			return ErrMatchNotFound
 		}
 		return err

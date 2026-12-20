@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -24,7 +25,7 @@ func (r *Repository) GetCharacterSheetBirthInfo(
 	err := r.q.QueryRow(ctx, query, sheetUUID).Scan(&birthday, &age)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return time.Time{}, 0, ErrCharacterSheetNotFound
+			return time.Time{}, 0, repository.ErrCharacterSheetNotFound
 		}
 		return time.Time{}, 0, fmt.Errorf("failed to get character sheet birth info: %w", err)
 	}

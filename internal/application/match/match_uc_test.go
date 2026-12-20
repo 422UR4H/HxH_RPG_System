@@ -12,8 +12,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -120,7 +119,7 @@ func TestCreateMatch(t *testing.T) {
 			matchMock: &testutil.MockMatchRepo{},
 			campaignMock: &testutil.MockCampaignRepo{
 				GetCampaignStoryDatesFn: func(ctx context.Context, id uuid.UUID) (*campaignEntity.Campaign, error) {
-					return nil, campaignPg.ErrCampaignNotFound
+					return nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,
@@ -284,7 +283,7 @@ func TestGetMatch(t *testing.T) {
 			userUUID: masterUUID,
 			mock: &testutil.MockMatchRepo{
 				GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 			},
 			checker: checkerNeverCalled,
@@ -692,7 +691,7 @@ func TestUpdateMatch(t *testing.T) {
 	t.Run("match not found", func(t *testing.T) {
 		matchRepo := &testutil.MockMatchRepo{
 			GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
-				return nil, matchPg.ErrMatchNotFound
+				return nil, repository.ErrMatchNotFound
 			},
 		}
 		uc := match.NewUpdateMatchUC(matchRepo, &testutil.MockCampaignRepo{})
@@ -830,7 +829,7 @@ func TestUpdateMatch(t *testing.T) {
 		matchRepo := &testutil.MockMatchRepo{
 			GetMatchFn: loadMatchFn(baseMatch),
 			UpdateMatchFn: func(_ context.Context, _ *matchEntity.Match) error {
-				return matchPg.ErrMatchNotFound
+				return repository.ErrMatchNotFound
 			},
 		}
 		campaignRepo := &testutil.MockCampaignRepo{
@@ -881,7 +880,7 @@ func TestDeleteMatch(t *testing.T) {
 	t.Run("match not found", func(t *testing.T) {
 		uc := match.NewDeleteMatchUC(&testutil.MockMatchRepo{
 			GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
-				return nil, matchPg.ErrMatchNotFound
+				return nil, repository.ErrMatchNotFound
 			},
 			DeleteMatchFn: func(_ context.Context, _ uuid.UUID) error {
 				t.Fatal("DeleteMatch should not be called when GetMatch returns not found")
@@ -933,7 +932,7 @@ func TestDeleteMatch(t *testing.T) {
 		uc := match.NewDeleteMatchUC(&testutil.MockMatchRepo{
 			GetMatchFn: loadMatchFn(baseMatch),
 			DeleteMatchFn: func(_ context.Context, _ uuid.UUID) error {
-				return matchPg.ErrMatchNotFound
+				return repository.ErrMatchNotFound
 			},
 		})
 		if !errors.Is(uc.Delete(context.Background(), input()), match.ErrMatchAlreadyStarted) {

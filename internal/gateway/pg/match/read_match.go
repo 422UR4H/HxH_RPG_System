@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -64,7 +65,7 @@ func (r *Repository) GetMatch(
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrMatchNotFound
+			return nil, repository.ErrMatchNotFound
 		}
 		return nil, fmt.Errorf("failed to fetch match: %w", err)
 	}
@@ -94,7 +95,7 @@ func (r *Repository) GetMatchCampaignUUID(
 	err := r.q.QueryRow(ctx, query, matchUUID).Scan(&campaignUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, ErrMatchNotFound
+			return uuid.Nil, repository.ErrMatchNotFound
 		}
 		return uuid.Nil, fmt.Errorf("failed to get match campaign UUID: %w", err)
 	}

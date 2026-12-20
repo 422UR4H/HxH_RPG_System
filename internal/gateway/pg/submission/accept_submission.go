@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -38,7 +39,7 @@ func (r *Repository) AcceptCharacterSheetSubmission(
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return ErrNickConflict
+			return repository.ErrNickConflict
 		}
 		return fmt.Errorf("failed to update character sheet with campaign: %w", err)
 	}

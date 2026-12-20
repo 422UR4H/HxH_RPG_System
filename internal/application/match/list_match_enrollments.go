@@ -6,7 +6,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	enrollmentEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enrollment"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -61,7 +61,7 @@ func (uc *ListMatchEnrollmentsUC) List(
 ) (*ListMatchEnrollmentsResult, error) {
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrMatchNotFound) {
+		if errors.Is(err, repository.ErrMatchNotFound) {
 			return nil, ErrMatchNotFound
 		}
 		return nil, err

@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
-	scenarioEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/scenario"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/scenario"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
-	scenarioPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/scenario"
+	scenarioEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/scenario"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -170,7 +170,7 @@ func TestGetScenario(t *testing.T) {
 			userUUID: ownerUUID,
 			mock: &testutil.MockScenarioRepo{
 				GetScenarioFn: func(ctx context.Context, id uuid.UUID) (*scenarioEntity.Scenario, error) {
-					return nil, scenarioPg.ErrScenarioNotFound
+					return nil, repository.ErrScenarioNotFound
 				},
 			},
 			wantErr: scenario.ErrScenarioNotFound,

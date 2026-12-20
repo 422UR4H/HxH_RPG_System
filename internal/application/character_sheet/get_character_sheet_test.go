@@ -14,7 +14,7 @@ import (
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
-	pgCampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -239,7 +239,7 @@ func TestGetCharacterSheet(t *testing.T) {
 		}
 		mockCampaignRepo := &testutil.MockCampaignRepo{
 			GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-				return uuid.Nil, pgCampaign.ErrCampaignNotFound
+				return uuid.Nil, repository.ErrCampaignNotFound
 			},
 		}
 		mockSubLookup := &mockSubmissionLookup{}

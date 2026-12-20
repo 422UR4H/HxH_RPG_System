@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 )
 
 func (r *Repository) UpdateCharacterSheet(
@@ -68,7 +69,7 @@ func (r *Repository) UpdateCharacterSheet(
 	}
 
 	if result.RowsAffected() == 0 {
-		return ErrCharacterSheetNotFound
+		return repository.ErrCharacterSheetNotFound
 	}
 
 	// Update profile

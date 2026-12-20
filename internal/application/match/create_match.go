@@ -8,7 +8,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	pgCampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -65,7 +65,7 @@ func (uc *CreateMatchUC) CreateMatch(
 	}
 
 	c, err := uc.campaignRepo.GetCampaignStoryDates(ctx, input.CampaignUUID)
-	if errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+	if errors.Is(err, repository.ErrCampaignNotFound) {
 		return nil, campaign.ErrCampaignNotFound
 	}
 	if err != nil {

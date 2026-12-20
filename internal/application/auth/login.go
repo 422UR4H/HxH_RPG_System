@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/user"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/session"
-	pgUser "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/user"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/user"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/pkg/auth"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -64,7 +64,7 @@ func (uc *LoginUC) Login(
 	}
 
 	userEntity, err := uc.repo.GetUserByEmail(ctx, input.Email)
-	if err == pgUser.ErrEmailNotFound {
+	if err == repository.ErrEmailNotFound {
 		return LoginOutput{}, ErrUnauthorized
 	}
 	if err != nil {

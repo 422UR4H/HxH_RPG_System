@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/matchmap/entity"
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -25,7 +25,7 @@ func NewGetMatchMapUC(repo IRepository) *GetMatchMapUC {
 func (uc *GetMatchMapUC) Get(ctx context.Context, matchUUID uuid.UUID) (*entity.MatchMap, error) {
 	mm, err := uc.repo.GetMatchMap(ctx, matchUUID)
 	if err != nil {
-		if errors.Is(err, pgmatchmap.ErrMatchMapNotFound) {
+		if errors.Is(err, repository.ErrMatchMapNotFound) {
 			return nil, nil
 		}
 		return nil, err

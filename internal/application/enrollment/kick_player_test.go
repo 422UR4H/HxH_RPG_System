@@ -10,7 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -57,7 +57,7 @@ func TestKickPlayer(t *testing.T) {
 			masterUUID: masterUUID,
 			matchMock: &testutil.MockMatchRepo{
 				GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 			},
 			enrollMock: &testutil.MockEnrollmentRepo{},

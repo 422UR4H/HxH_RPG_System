@@ -11,9 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/submission"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
-	submissionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/submission"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -62,7 +60,7 @@ func TestSubmitCharacterSheet(t *testing.T) {
 			subMock:      &testutil.MockSubmissionRepo{},
 			sheetMock: &testutil.MockCharacterSheetRepo{
 				GetCharacterSheetPlayerUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, sheetPg.ErrCharacterSheetNotFound
+					return uuid.Nil, repository.ErrCharacterSheetNotFound
 				},
 			},
 			campaignMock: &testutil.MockCampaignRepo{},
@@ -137,7 +135,7 @@ func TestSubmitCharacterSheet(t *testing.T) {
 			},
 			campaignMock: &testutil.MockCampaignRepo{
 				GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, campaignPg.ErrCampaignNotFound
+					return uuid.Nil, repository.ErrCampaignNotFound
 				},
 			},
 			wantErr: campaign.ErrCampaignNotFound,
@@ -307,8 +305,8 @@ func TestAcceptCharacterSheetSubmission(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			name:      "nick already in campaign",
-			sheetUUID: sheetUUID,
+			name:       "nick already in campaign",
+			sheetUUID:  sheetUUID,
 			masterUUID: masterUUID,
 			subMock: &testutil.MockSubmissionRepo{
 				GetSubmissionCampaignUUIDBySheetUUIDFn: func(ctx context.Context, sUUID uuid.UUID) (uuid.UUID, error) {
@@ -336,7 +334,7 @@ func TestAcceptCharacterSheetSubmission(t *testing.T) {
 			masterUUID: masterUUID,
 			subMock: &testutil.MockSubmissionRepo{
 				GetSubmissionCampaignUUIDBySheetUUIDFn: func(ctx context.Context, sUUID uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, submissionPg.ErrSubmissionNotFound
+					return uuid.Nil, repository.ErrSubmissionNotFound
 				},
 			},
 			campaignMock: &testutil.MockCampaignRepo{},
@@ -354,7 +352,7 @@ func TestAcceptCharacterSheetSubmission(t *testing.T) {
 			},
 			campaignMock: &testutil.MockCampaignRepo{
 				GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, campaignPg.ErrCampaignNotFound
+					return uuid.Nil, repository.ErrCampaignNotFound
 				},
 			},
 			sheetMock: &testutil.MockSheetBirthdayReader{},
@@ -436,7 +434,7 @@ func TestRejectCharacterSheetSubmission(t *testing.T) {
 			masterUUID: masterUUID,
 			subMock: &testutil.MockSubmissionRepo{
 				GetSubmissionCampaignUUIDBySheetUUIDFn: func(ctx context.Context, sUUID uuid.UUID) (uuid.UUID, error) {
-					return uuid.Nil, submissionPg.ErrSubmissionNotFound
+					return uuid.Nil, repository.ErrSubmissionNotFound
 				},
 			},
 			campaignMock: &testutil.MockCampaignRepo{},
