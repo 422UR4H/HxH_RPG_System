@@ -219,6 +219,19 @@ func TestGetMatchHistoryStatusTicks(t *testing.T) {
 		}
 	})
 
+	t.Run("an empty row reaches no reader, the master included", func(t *testing.T) {
+		empty := charge
+		empty.ID, empty.Characters = uuid.New(), []statustick.CharacterCharge{{CharacterID: f.pcA}}
+		testsOnly := charge
+		testsOnly.ID, testsOnly.Characters, testsOnly.RefundedAt = uuid.New(), nil, nil
+		onlyTest := f.check(f.npc, skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: testsOnly.ID},
+			skilltest.CauseClock, 0, 7, 20)
+		got := roundTicks(t, f.get(t, f.uc([]statustick.Charge{empty, testsOnly}, []skilltest.Check{onlyTest}), f.master))
+		if len(got) != 1 || got[0].ID != testsOnly.ID {
+			t.Fatalf("master ticks = %+v, want only the tick with a test", got)
+		}
+	})
+
 	t.Run("a tick whose round is not in the tree is dropped", func(t *testing.T) {
 		lost := charge
 		lost.ID, lost.RoundID = uuid.New(), uuid.New()

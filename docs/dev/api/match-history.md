@@ -922,6 +922,14 @@ que fechou, no caso dele), na ordem do tempo entre os outros `kind`:
 **Quem recebe o evento:** o mestre, sempre. O jogador, só quando sobra algo para ele (um personagem dele em
 `characters` ou um teste que ele lê); senão, a cobrança não existe para ele.
 
+**Devolução parcial.** Um recuo do relógio que corta uma cobrança no meio (o `to` do recuo cai dentro do
+trecho dela) devolve a cobrança **inteira**: ela continua no histórico, com `refundedAt`, o `hpLost` completo
+de cada personagem e os testes dela (que continuam valendo: a intensidade, os pontos e os efeitos que saíram
+ficam como estão). A parte que fica (o trecho até o `to` do recuo) vira uma **cobrança nova**, com outro
+`uuid`, sem testes, carimbada no mesmo instante da original (`createdAt` igual), então aparece no mesmo lugar
+da ordem; uma parte que não tirou Vida de ninguém não vira cobrança. A Vida perdida de fato é a soma de
+`hpLost` das cobranças **sem** `refundedAt`.
+
 ### Eventos de status causados por uma cobrança — `tickId`
 
 O evento `statusEffect` ([acima](#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects))
@@ -947,7 +955,8 @@ ação do turno (no golpe) ou sem `actionId` (na falha de um teste).
 
 Um jogador que lê o atordoamento da falha mas nenhum teste do lote (um lote secreto para ele) recebe o lote
 com `tests: []` e o teste em `automaticTests` (ao vivo, o `automatic_tests` já lhe deu o `batchId`). Um turno
-que some para o leitor (o ator Escondido para ele) leva junto os testes do golpe dele.
+que some para o leitor (o ator Escondido para ele) leva junto os testes do golpe dele, até o mestre revelar
+o Escondido.
 
 ### Corrente contra um status
 

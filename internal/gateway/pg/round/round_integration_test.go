@@ -3823,6 +3823,18 @@ func TestHistoryReadsTheChargeBack(t *testing.T) {
 	rd.Close(at.Add(time.Second))
 	next := roundentity.ReconstructRound(uuid.New(), enum.Race, at.Add(time.Second), true, false)
 
+	// Dois jogadores da campanha: um é leitor do teste automático (granted_at = resolvedAt, como a
+	// sala fixa), o outro não lê nada da cobrança (o personagem dela é um NPC).
+	var campaign string
+	if err := pool.QueryRow(ctx, `SELECT campaign_uuid::text FROM matches WHERE uuid = $1`, fx.matchUUID).Scan(&campaign); err != nil {
+		t.Fatalf("campaign: %v", err)
+	}
+	reader := pgtest.InsertTestUser(t, pool, "tick-reader", "tick-reader@test.com", "pass")
+	stranger := pgtest.InsertTestUser(t, pool, "tick-stranger", "tick-stranger@test.com", "pass")
+	pgtest.InsertTestCharacterSheet(t, pool, &reader, nil, &campaign, "reader-pc")
+	pgtest.InsertTestCharacterSheet(t, pool, &stranger, nil, &campaign, "stranger-pc")
+	readerID, strangerID := uuid.MustParse(reader), uuid.MustParse(stranger)
+
 	tick := uuid.New()
 	charged := at.Add(time.Second)
 	listing := statuseffect.Audience{Everyone: true}
@@ -3846,6 +3858,7 @@ func TestHistoryReadsTheChargeBack(t *testing.T) {
 		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
 		Cause: skilltest.CauseRound, Against: &e.ID, Leftover: 4, ResolvedAt: &charged,
 		Outcome: &service.RollOutcome{Total: 6, Dice: []int{2, 4}, Rolled: []int{2, 4}, DiceTotal: 6},
+		Viewers: []skilltest.Viewer{{PlayerID: readerID, GrantedAt: charged}},
 	}
 	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil,
 		appmatch.RoundCloseWrites{
@@ -3904,5 +3917,35 @@ func TestHistoryReadsTheChargeBack(t *testing.T) {
 	}
 	if gotEvent == nil || gotEvent.TickID == nil || *gotEvent.TickID != tick {
 		t.Fatalf("status event = %+v, want it with the tickId in the round's events", gotEvent)
+	}
+
+	// O lado do jogador: o leitor gravado recebe a cobrança só com o teste (o NPC não é dele),
+	// cortado por ViewFor; quem não lê nada não recebe o evento.
+	tickFor := func(player uuid.UUID) *appmatch.HistoryStatusTick {
+		t.Helper()
+		res, err := uc.Get(ctx, fx.matchUUID, player)
+		if err != nil {
+			t.Fatalf("Get as %s: %v", player, err)
+		}
+		for _, sc := range res.Scenes {
+			for _, ro := range sc.Rounds {
+				for _, he := range ro.Events {
+					if he.Kind == appmatch.HistoryEventStatusTick {
+						return he.StatusTick
+					}
+				}
+			}
+		}
+		return nil
+	}
+	pt := tickFor(readerID)
+	if pt == nil || pt.ID != tick || len(pt.Characters) != 0 || len(pt.Tests) != 1 {
+		t.Fatalf("reader's statusTick = %+v, want the tick with the test only", pt)
+	}
+	if v := pt.Tests[0]; v.Master || v.View.ID != ck.ID || v.View.Total == nil || *v.View.Total != 6 {
+		t.Fatalf("reader's test = %+v, want the afterRoll cut", v)
+	}
+	if st := tickFor(strangerID); st != nil {
+		t.Fatalf("stranger's statusTick = %+v, want none", st)
 	}
 }

@@ -3,6 +3,7 @@ package match
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -121,8 +122,15 @@ func hitStunsFor(tests []HistoryAutomaticTest) map[uuid.UUID]HistoryStun {
 // statusTickFor é a cobrança como este leitor a recebe, ou false quando não sobra nada para ele.
 // A Vida perdida vai só ao mestre (todos) e ao dono (os personagens dele); os testes, pela regra
 // dos testes automáticos. Um personagem que não perdeu Vida nem morreu ali não entra. A devolução
-// (RefundedAt) vai a quem recebe o evento: a linha devolvida continua no histórico, marcada.
+// (RefundedAt) vai a quem recebe o evento: a linha devolvida continua no histórico, marcada. Uma
+// linha vazia (nenhum personagem com perda ou morte e nenhum teste — a parte que fica de uma
+// devolução que não cobrou ninguém, que a sala não grava mais) não chega a leitor nenhum.
 func statusTickFor(c statustick.Charge, tests []skilltest.Check, viewer service.Viewer, userUUID uuid.UUID) (HistoryStatusTick, bool) {
+	if len(tests) == 0 && !slices.ContainsFunc(c.Characters, func(ch statustick.CharacterCharge) bool {
+		return ch.HPLost() > 0 || ch.Died
+	}) {
+		return HistoryStatusTick{}, false
+	}
 	out := HistoryStatusTick{
 		ID: c.ID, Cause: c.Cause, From: c.From, To: c.To, CreatedAt: c.CreatedAt,
 		Characters: []HistoryTickCharacter{},
