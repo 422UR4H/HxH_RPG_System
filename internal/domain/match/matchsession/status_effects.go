@@ -447,13 +447,14 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 	drops := make([]StatusDrop, 0, len(removed))
 	for _, a := range removed {
 		drops = append(drops, StatusDrop{
-			Action:     a,
-			Kinds:      slices.Clone(kinds[a.GetID()]),
-			arrival:    s.arrivals[a.GetID()],
-			baseQueued: a.Move != nil && a.Move.StackedOn != uuid.Nil && s.IsQueued(a.Move.StackedOn),
-			edits:      s.snapshotEdits(a),
-			derived:    snapshotDerived(a),
-			chain:      s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
+			Action:      a,
+			Kinds:       slices.Clone(kinds[a.GetID()]),
+			arrival:     s.arrivals[a.GetID()],
+			baseQueued:  a.Move != nil && a.Move.StackedOn != uuid.Nil && s.IsQueued(a.Move.StackedOn),
+			edits:       s.snapshotEdits(a),
+			derived:     snapshotDerived(a),
+			ledgerEpoch: s.ledgerEpoch[a.GetActorID()],
+			chain:       s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
 	}
 	for _, a := range removed {
@@ -479,6 +480,10 @@ type StatusDrop struct {
 	baseQueued bool
 	edits      editSnapshot
 	derived    derivedSnapshot
+	// ledgerEpoch é o ledgerEpoch do ator na saída: as mecânicas do fluxo disputado que a
+	// velocidade de derived carrega. Diferente no desfazer = o ator ganhou, gastou ou perdeu
+	// alguma desde então, e a ação volta re-derivada (rederiveIfLedgerMoved).
+	ledgerEpoch uint64
 	// chain é a corrente de testes que a saída esqueceu (com os mesmos dados) e o lugar dela na
 	// ordem de chegada; o desfazer a devolve. nil = a ação não tinha corrente.
 	chain      *skilltest.Chain
@@ -491,7 +496,9 @@ type StatusDrop struct {
 // dados e resultado), a do movimento, o FinalSpeed e o viés do sistema. O desfazer os escreve
 // de volta em vez de derivar de novo: o ledger do personagem pode ter mudado desde o enqueue ou
 // a última edição (um turno que fechou paga ou expira modificadores de actionSpeed), e uma
-// velocidade derivada de novo poria a ação noutro lugar da ordem do Race.
+// velocidade derivada de novo poria a ação noutro lugar da ordem do Race. A exceção são as
+// mecânicas do fluxo disputado (rederiveIfLedgerMoved): se mudaram entre a saída e o desfazer, a
+// velocidade guardada carregaria um bônus já gasto.
 type derivedSnapshot struct {
 	speed      action.ActionSpeed
 	moveSpeed  *action.RollCheck
@@ -524,6 +531,20 @@ func restoreDerived(a *action.Action, d derivedSnapshot) {
 	}
 	ms := *d.moveSpeed
 	a.Move.Speed = &ms
+}
+
+// rederiveIfLedgerMoved re-deriva as velocidades de uma ação que volta à fila quando as
+// mecânicas do fluxo disputado do ator mudaram desde a saída: a velocidade de antes da saída
+// carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que nasceu, ao
+// contrário das ações que ficaram na fila, que rederiveQueuedSpeeds acertou na hora. É o mesmo
+// caminho delas (deriveSpeeds, com o viés do sistema com que a ação chegou): os dados que já
+// caíram ficam, e as edições do mestre já voltaram (reapplyEdits). Sem mudança, a ação volta
+// exatamente como saiu (restoreDerived).
+func (s *MatchSession) rederiveIfLedgerMoved(a *action.Action, d StatusDrop) {
+	if s.ledgerEpoch[a.GetActorID()] == d.ledgerEpoch {
+		return
+	}
+	s.deriveSpeeds(a, a.SystemBias)
 }
 
 // DroppedActions são as ações de uma lista de StatusDrop, na mesma ordem.
@@ -818,7 +839,9 @@ type RestoreRefusal struct {
 // A aceita volta ao MESMO lugar da fila (a ordem de chegada dela, empates incluídos), com o id,
 // os dados, as edições do mestre que a saída tinha descartado (reapplyEdits) e os valores
 // derivados — velocidades, viés do sistema — exatamente como estavam antes da saída
-// (restoreDerived, sem derivar de novo); depois, as reações não abertas de cada ator são refeitas
+// (restoreDerived, sem derivar de novo), salvo quando as mecânicas do fluxo disputado do ator
+// mudaram desde a saída: aí as velocidades são re-derivadas, com os mesmos dados
+// (rederiveIfLedgerMoved); depois, as reações não abertas de cada ator são refeitas
 // para o conjunto de agora. A recusada volta com o motivo.
 //
 // O inverso de aplicar um status no turno aberto é o desfazer com restoreCancelledActions
@@ -852,6 +875,7 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		}
 		s.reapplyEdits(a, d.edits)
 		restoreDerived(a, d.derived)
+		s.rederiveIfLedgerMoved(a, d)
 		// A corrente volta com a ação, com os mesmos dados (nada rola de novo), e a ação volta a
 		// cobrar a barra por ela (Chain.Tests antes de qualquer leitura das barras).
 		if d.chain != nil {

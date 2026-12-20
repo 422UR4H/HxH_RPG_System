@@ -28,6 +28,19 @@ type PullActionResult struct {
 	// anuncia.
 	OpenedChain  matchsession.ChainHappening
 	ClosedChains matchsession.ChainHappening
+	// LedgerChanged são os personagens cujas mecânicas do fluxo disputado nasceram, foram gastas
+	// ou caíram neste comando (matchsession.TurnTransition.LedgerChanged): a sala re-descreve ao
+	// mestre as ações deles na fila.
+	LedgerChanged []uuid.UUID
+}
+
+// ChangedLedgers é o LedgerChanged de um resultado que pode ser nil (o comando que falhou sem
+// fechar nada): a sala o lê sem checar o ponteiro.
+func (r *PullActionResult) ChangedLedgers() []uuid.UUID {
+	if r == nil {
+		return nil
+	}
+	return r.LedgerChanged
 }
 
 type IPullAction interface {
@@ -69,6 +82,7 @@ func (uc *PullActionUC) Execute(
 		DeathDrops:       tr.DeathDrops,
 		OpenedChain:      tr.OpenedChain,
 		ClosedChains:     tr.ClosedChains,
+		LedgerChanged:    tr.LedgerChanged,
 	}
 
 	if err != nil {

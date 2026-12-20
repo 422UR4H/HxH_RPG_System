@@ -1031,10 +1031,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var resAge uint64
 		var deaths closedDeaths
 		var closedChains, openedChains chainNews
+		var requeued []ActionQueuedPayload
 		if session != nil {
+			// A fila como o mestre a tem: o fechamento e a abertura mexem nas mecânicas do fluxo
+			// disputado, e a ação que espera na fila muda de velocidade (requeuedByLedgerLocked).
+			queuedBefore := r.queuedSnapshotLocked(session)
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
+			// Também o fim do round que este comando fez (CloseRound só anota no acumulador).
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, result.ClosedRound, result.Deaths, result.DeathDrops)
@@ -1062,6 +1068,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// itself freezes only when an action opens, so a failed open/pull leaks none (spec
 		// 2026-11-04 D7). A player whose view did not change gets nothing
 		// (playerBars).
+		//
+		// A ação da fila que mudou de velocidade vai ao mestre antes das barras, como na mudança de
+		// status: as barras que seguem já são as da fila nova.
+		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 		if result != nil {
 			if result.ClosedTurn != nil {
@@ -1189,13 +1199,18 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var modePause *clock.Pause
 		var battleEnd settledStatus
 		var battleEnded bool
+		var requeued []ActionQueuedPayload
 		if session != nil {
 			modeScene, modeRound = session.GetActiveScene(), session.GetActiveRound()
 			oldMode = modeRound.GetMode()
+			// O fim da batalha (Race → Free) derruba as mecânicas do fluxo disputado: a fila de antes,
+			// para re-descrever ao mestre a ação que perdeu o bônus ou a penalidade.
+			queuedBefore := r.queuedSnapshotLocked(session)
 			modePause, err = r.deps.ChangeRoundModeUC.Execute(
 				context.Background(), session, r.masterUUID, client.userUUID,
 				enum.RoundMode(payload.Mode),
 			)
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
 			newMode = session.GetActiveRound().GetMode()
 			// Copies, taken after the switch: the record below writes them after the unlock.
 			modeScene, modeRound = snapshotSceneAndRound(modeScene, modeRound)
@@ -1229,6 +1244,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		out := NewServerMessage(MsgTypeRoundModeChanged, RoundModeChangedPayload{Mode: string(newMode)})
 		data, _ := json.Marshal(out)
 		r.broadcastInOrder(data, clockData)
+		// A fila re-descrita vai antes das barras, como na mudança de status.
+		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 		if battleEnded {
 			// Grava (fora de turno) e manda a cada um a lista nova, sem a Guarda aberta.
@@ -1253,10 +1270,14 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var resAge uint64
 		var deaths closedDeaths
 		var closedChains, openedChains chainNews
+		var requeued []ActionQueuedPayload
 		if session != nil {
+			// Como no open_next_action: a fila de antes, para re-descrever o que o comando mudou.
+			queuedBefore := r.queuedSnapshotLocked(session)
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
@@ -1282,6 +1303,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// The bars go out on every exit past Execute, the failed ones included — same reason as
 		// open_next_action: PullAction freezes the prices before it looks the action up, so a
 		// stale id fails with a price already frozen.
+		// A fila re-descrita vai antes das barras, como no open_next_action.
+		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 		if result != nil {
 			if result.ClosedTurn != nil {
@@ -1683,12 +1706,17 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var resAge uint64
 		var deaths closedDeaths
 		var closedChains chainNews
+		var requeued []ActionQueuedPayload
 		if session != nil {
 			turnID = session.CurrentTurnID()
+			// O fechamento faz nascer o bônus do repelir e a penalidade do aparar: a fila de antes,
+			// para re-descrever ao mestre a ação que mudou de velocidade.
+			queuedBefore := r.queuedSnapshotLocked(session)
 			result, err = r.deps.CloseTurnUC.Execute(
 				context.Background(), session, r.masterUUID, client.userUUID, payload.Confirm)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if err == nil && result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
@@ -1744,6 +1772,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.announceChainNews(closedChains)
 		r.broadcastTurnClosed(closedTurn.GetID())
 		r.publishResolution(closedTurn.GetID(), result.Resolution, resAge)
+		// A fila re-descrita vai antes das barras, como na mudança de status.
+		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 		// O fechamento subiu o limite (RaiseLimit(turn), só em memória): anunciado como nas
 		// aberturas, sem evento.
@@ -1806,15 +1836,20 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// dele — gravado junto do fechamento do par antigo, na mesma transação.
 		var clockFrom, clockTo time.Time
 		var clockSnap clock.Snapshot
+		var requeued []ActionQueuedPayload
 		if session != nil {
 			// Captured BEFORE ChangeScene resets it.
 			sceneWasPersisted = session.IsScenePersisted()
 			clockFrom = session.Clock().Now(r.now())
+			// A troca de cena derruba as mecânicas do fluxo disputado: a fila de antes, para
+			// re-descrever ao mestre a ação que perdeu o bônus ou a penalidade.
+			queuedBefore := r.queuedSnapshotLocked(session)
 			oldScene, oldRound, scenePause, err = r.deps.ChangeSceneUC.Execute(
 				context.Background(), session,
 				r.masterUUID, client.userUUID,
 				category, payload.BriefInitialDescription, sceneClose,
 			)
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
 			if err == nil {
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
@@ -1901,6 +1936,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.broadcastInOrder(data, pauseData, sceneData)
 		// The new round has no price and no turn: everyone's bars changed here, and the players
 		// are told now, not at the next secret send by anyone (spec 2026-11-04 D1).
+		// A fila re-descrita vai antes das barras, como na mudança de status.
+		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 
 	case MsgTypeSetClockStart:
@@ -2919,8 +2956,12 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
 	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
 	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID())
+	// A reação enviada gasta as mecânicas do fluxo disputado do reator: a fila de antes, para
+	// re-descrever ao mestre a outra ação dele que perdeu o bônus ou a penalidade.
+	queuedBefore := r.queuedSnapshotLocked(session)
 	result, err := r.deps.AttachReactionUC.Execute(context.Background(), session, client.userUUID, reaction, chain)
 	resAge := r.stampResolutionLocked()
+	requeued := r.requeuedByLedgerLocked(session, queuedBefore, nil)
 	var turnID uuid.UUID
 	var attached ReactionAttachedPayload
 	var cancelWrites []*cancelledWrite
@@ -2997,6 +3038,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	r.publishResolution(turnID, result.Resolution, resAge)
 	// The reaction's speed was charged on attach: the master's bars changed. A player's do not
 	// (the speed stays secret until the reaction opens), but every snapshot goes to everyone.
+	// A fila re-descrita vai antes das barras, como na mudança de status.
+	r.announceRequeued(requeued)
 	r.broadcastBars(session)
 }
 

@@ -279,6 +279,15 @@ func (rs RoundScheduler) keyOf(in ScheduleInput, a *action.Action) (float64, boo
 	return key, true
 }
 
+// Admits diz se UMA ação passa o portão que se aplica a ela — o mesmo de keyOf, que SelectNext
+// lê (a ação combinada precisa passar nas duas barras). Não olha o empilhamento: quem pergunta
+// é a sessão, no fechamento de um round disputado, para saber se o dono das mecânicas do fluxo
+// disputado ainda podia agir com a ação que deixou na fila.
+func (rs RoundScheduler) Admits(in ScheduleInput, a *action.Action) bool {
+	_, ok := rs.keyOf(in, a)
+	return ok
+}
+
 // BestPendingFor returns the pending action that would open first for one character on one
 // bar, or nil when they have none there.
 //

@@ -161,7 +161,7 @@ renderiza os cards de ação dentro do escopo de cada cena. Cada round carrega t
                         "source": "system",
                         "againstKind": "anyone",
                         "againstId": "00000000-0000-0000-0000-000000000000",
-                        "expiresAt": "next_turn",
+                        "expiresAt": "next_own_act",
                         "reason": "repel: near miss penalty"
                       }
                     ]
@@ -335,7 +335,9 @@ Notas sobre `resolution.targets[]`:
   [`reacoes.md`](../../game/combate/reacoes.md) diz que *"vale contra todo mundo — qualquer um
   pode aproveitar"*. Quem pode aproveitar precisa conseguir ler.
 - `applies`, `source`, `againstKind`, `expiresAt` e `reaction.rung` são **snake_case**: são
-  valores de enum do domínio serializados como estão, não tags de struct.
+  valores de enum do domínio serializados como estão, não tags de struct. `expiresAt` dos payouts
+  do duelo é `next_own_act`; um turno gravado antes de 2026-12-19 traz `next_turn` (a regra
+  antiga), que o histórico devolve como foi gravado — ver `match-combat-ws.md`.
 - `escape` é o veredito de uma **fuga** (`escape`, `escapeGuard`, `closedEscape`) — **ausente**
   em todo alvo que não fugiu. Mesma forma do `targets[].escape` do `resolution_updated` do
   WebSocket ([`match-combat-ws.md`](match-combat-ws.md#resolution_updated)):

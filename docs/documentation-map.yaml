@@ -928,7 +928,28 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
-    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master)
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até o próximo ato do dono que os gasta (LifetimeNextOwnAct, Act); o bônus do repelir lembra a arma (MadeWith)
+
+  - code_path: internal/domain/match/own_act.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: OwnAct/OwnActOf — o ato do dono (golpe com a arma e o alvo, reação neutra, cobra a barra de ação) que decide se o bônus do repelir é usado, mantido ou perdido
+
+  - code_path: internal/domain/match/matchsession/duel_modifiers.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:

@@ -1,6 +1,9 @@
 package match
 
-import "github.com/google/uuid"
+import (
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/google/uuid"
+)
 
 // Dimension is WHAT a Modifier modifies.
 //
@@ -18,14 +21,20 @@ const (
 
 // Lifetime is when a Modifier stops applying.
 //
-// LifetimeNextTurn is the rung the repel bonus needs. A bonus created during turn N with
-// LifetimeEndOfTurn would die at the close of N itself — but the bonus is earned in N and
-// spent in N+1. It is implemented by demotion in AdvanceTurn, not by a clock.
+// LifetimeNextOwnAct é o das mecânicas do fluxo disputado — o bônus do repelir, a penalidade
+// do aparar e a reserva da esquiva fechada (dono, 2026-12-19). Elas são do personagem que as
+// ganhou e duram até o PRÓXIMO ato DELE que as gasta, no mesmo round ou no seguinte, ou até o
+// fluxo parar para ele (um round disputado em que podia agir e não agiu nem reagiu; o fim da
+// batalha, a troca de cena, o fim da partida). A penalidade e a reserva são gastas pela próxima
+// ação ou reação dele que usa velocidade de ação; o bônus do repelir (um bônus de fluxo, com
+// MadeWith) tem regra própria — ver ModifierLedger.Act. Não é um relógio nem a contagem de
+// turnos da partida: é implementado pelas operações do ledger Act, CloseRaceRound,
+// ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
 type Lifetime string
 
 const (
 	LifetimeEndOfTurn  Lifetime = "end_of_turn"
-	LifetimeNextTurn   Lifetime = "next_turn"
+	LifetimeNextOwnAct Lifetime = "next_own_act"
 	LifetimeEndOfRound Lifetime = "end_of_round"
 )
 
@@ -85,16 +94,31 @@ func ScopeFrom(kind string, id uuid.UUID) Scope {
 	}
 }
 
-// AppliesTo reports whether this scope counts for a roll made against targetID.
+// AppliesToAny reports whether this scope counts for a roll made against a set of targets
+// (an action's targets; a reaction's single attacker is a set of one).
 //
-// A roll with no named target is "nobody in particular": a targeted bonus does not reach it,
-// and an all-but exclusion does not exclude it.
-func (s Scope) AppliesTo(targetID *uuid.UUID) bool {
+// An empty set is "nobody in particular": a targeted bonus does not reach it, and an all-but
+// exclusion does not exclude it. Uma ação com vários alvos, entre eles o oponente repelido,
+// recebe o bônus dele; e a reserva "todos menos X" conta se algum alvo não é X.
+func (s Scope) AppliesToAny(targets []uuid.UUID) bool {
 	switch s.kind {
 	case scopeOnly:
-		return targetID != nil && *targetID == s.id
+		for _, t := range targets {
+			if t == s.id {
+				return true
+			}
+		}
+		return false
 	case scopeAllBut:
-		return targetID == nil || *targetID != s.id
+		if len(targets) == 0 {
+			return true
+		}
+		for _, t := range targets {
+			if t != s.id {
+				return true
+			}
+		}
+		return false
 	default:
 		return true
 	}
@@ -114,6 +138,28 @@ type Modifier struct {
 	Against   Scope
 	ExpiresAt Lifetime
 	Reason    string // surfaced in the Action History and in the audit trail
+	// MadeWith marca um bônus de fluxo — hoje só o do repelir (dono, 2026-12-19): com o que o
+	// ato que o ganhou foi feito. Ele só é usado por um ataque ou um repelir contra Against feito
+	// com a mesma coisa; nil = não é bônus de fluxo (a penalidade, a reserva). Fica na memória da
+	// sessão: o wire e a gravação dos payouts não o levam.
+	MadeWith *MadeWith
+}
+
+// MadeWith é com o que um ato foi feito, para o bônus de fluxo saber se o ato seguinte é "o
+// mesmo golpe". Hoje é só a arma (nil = mãos nuas). Quando as habilidades existirem, uma
+// habilidade pode permitir armas diferentes, e o bônus seguirá a habilidade antes da arma (com
+// o mestre decidindo a troca de arma dentro dela): é este tipo que ganha o campo, e Same a
+// regra, sem mexer em quem o usa.
+type MadeWith struct {
+	Weapon *enum.WeaponName
+}
+
+// Same diz se dois atos foram feitos com a mesma coisa: a mesma arma, ou mãos nuas nos dois.
+func (m MadeWith) Same(o MadeWith) bool {
+	if m.Weapon == nil || o.Weapon == nil {
+		return m.Weapon == nil && o.Weapon == nil
+	}
+	return *m.Weapon == *o.Weapon
 }
 
 // ModifierLedger is the accumulated difference a character carries: the bonuses and
@@ -123,38 +169,58 @@ type Modifier struct {
 // roll — their dice bias and their manual adjustment. The ledger is the character's
 // standing state across turns and rounds.
 type ModifierLedger struct {
-	modifiers []Modifier
+	entries []ledgerEntry
+}
+
+// ledgerEntry é um Modifier com o estado do seu ciclo de vida, que só interessa às entradas
+// LifetimeNextOwnAct. actedSince: o dono agiu (um ato que não gastou a entrada, Act) desde que a entrada
+// nasceu ou desde o último fechamento de round. turnsAtEarn: quantos turnos o round já tinha
+// quando ela nasceu — o round em que foi ganha só conta se houve turno depois (R3).
+type ledgerEntry struct {
+	mod         Modifier
+	actedSince  bool
+	turnsAtEarn int
 }
 
 func NewModifierLedger() ModifierLedger { return ModifierLedger{} }
 
-func (l *ModifierLedger) Add(m Modifier) { l.modifiers = append(l.modifiers, m) }
+func (l *ModifierLedger) Add(m Modifier) { l.AddEarned(m, 0) }
+
+// AddEarned guarda m anotando quantos turnos o round tinha no instante em que foi ganho
+// (turnsInRound). CloseRaceRound o lê para não cobrar do dono um round em que ele não teve
+// mais chance de agir depois de ganhar.
+func (l *ModifierLedger) AddEarned(m Modifier, turnsInRound int) {
+	l.entries = append(l.entries, ledgerEntry{mod: m, turnsAtEarn: turnsInRound})
+}
 
 // All returns a copy, so a caller iterating the ledger cannot mutate it.
 func (l *ModifierLedger) All() []Modifier {
-	out := make([]Modifier, len(l.modifiers))
-	copy(out, l.modifiers)
+	out := make([]Modifier, len(l.entries))
+	for i, e := range l.entries {
+		out[i] = e.mod
+	}
 	return out
 }
 
-// TotalAmount sums the flat adjustments on one dimension that apply against targetID.
-func (l *ModifierLedger) TotalAmount(dim Dimension, targetID *uuid.UUID) int {
+// TotalAmount sums the flat adjustments on one dimension that apply against the targets
+// (nil/empty = nobody in particular).
+func (l *ModifierLedger) TotalAmount(dim Dimension, against []uuid.UUID) int {
 	total := 0
-	for _, m := range l.modifiers {
-		if m.Applies == dim && m.Against.AppliesTo(targetID) {
-			total += m.Amount
+	for _, e := range l.entries {
+		if e.mod.Applies == dim && e.mod.Against.AppliesToAny(against) {
+			total += e.mod.Amount
 		}
 	}
 	return total
 }
 
-// TotalBias sums the dice biases on one dimension that apply against targetID. Advantage and
-// disadvantage accumulate and can cancel each other out.
-func (l *ModifierLedger) TotalBias(dim Dimension, targetID *uuid.UUID) int {
+// TotalBias sums the dice biases on one dimension that apply against the targets. Advantage
+// and disadvantage accumulate and can cancel each other out.
+func (l *ModifierLedger) TotalBias(dim Dimension, against []uuid.UUID) int {
 	total := 0
-	for _, m := range l.modifiers {
-		if m.Applies == dim && m.Against.AppliesTo(targetID) {
-			total += m.Bias
+	for _, e := range l.entries {
+		if e.mod.Applies == dim && e.mod.Against.AppliesToAny(against) {
+			total += e.mod.Bias
 		}
 	}
 	return total
@@ -162,31 +228,121 @@ func (l *ModifierLedger) TotalBias(dim Dimension, targetID *uuid.UUID) int {
 
 // Expire drops every modifier whose validity ended at lifetime.
 func (l *ModifierLedger) Expire(lifetime Lifetime) {
-	kept := l.modifiers[:0]
-	for _, m := range l.modifiers {
-		if m.ExpiresAt != lifetime {
-			kept = append(kept, m)
-		}
-	}
-	l.modifiers = kept
+	l.dropWhere(func(e ledgerEntry) bool { return e.mod.ExpiresAt == lifetime })
 }
 
-// AdvanceTurn moves the ledger one turn forward: what was scoped to this turn dies, and what
-// was earned FOR the next turn becomes this-turn's.
+// AdvanceTurn moves the ledger one turn forward: what was scoped to this turn dies.
 //
-// This is how "next turn" is implemented — a demotion, in one pass, with no clock. A bonus
-// created during turn N is demoted at N's close and dropped at N+1's, so it is live for
-// exactly one turn.
+// Ninguém cria LifetimeEndOfTurn hoje, mas o fechamento de turno já chama isto. As
+// mecânicas do fluxo disputado (LifetimeNextOwnAct) não são do relógio da partida: o turno
+// de outro personagem não as toca.
 func (l *ModifierLedger) AdvanceTurn() {
-	kept := l.modifiers[:0]
-	for _, m := range l.modifiers {
-		switch m.ExpiresAt {
-		case LifetimeEndOfTurn:
+	l.dropWhere(func(e ledgerEntry) bool { return e.mod.ExpiresAt == LifetimeEndOfTurn })
+}
+
+// Act é um ato do dono (a ação que abriu, a reação que ele mandou) e decide, entrada por
+// entrada LifetimeNextOwnAct, o que ele faz com ela:
+//   - bônus de fluxo (MadeWith != nil, o do repelir): USADO por um golpe (ataque ou repelir) contra
+//     o oponente dele feito com a mesma coisa; MANTIDO por um ato neutro (as reações padrão, a
+//     esquiva, a esquiva fechada, não fazer nada), que conta como "agiu"; PERDIDO por qualquer
+//     outro ato — sai sem ser lido por ele;
+//   - as outras (a penalidade do aparar, a reserva da esquiva fechada): gastas por um ato que usa
+//     velocidade de ação; senão o ato só conta como "agiu".
+//
+// spent é o que o ato usou e continua lendo (o ato nunca lê um bônus que perdeu). changed diz se
+// alguma entrada saiu do ledger (usada, gasta ou perdida).
+func (l *ModifierLedger) Act(act OwnAct) (spent ModifierLedger, changed bool) {
+	kept := l.entries[:0]
+	for _, e := range l.entries {
+		if e.mod.ExpiresAt != LifetimeNextOwnAct {
+			kept = append(kept, e)
 			continue
-		case LifetimeNextTurn:
-			m.ExpiresAt = LifetimeEndOfTurn
 		}
-		kept = append(kept, m)
+		switch {
+		case act.uses(e.mod):
+			spent.entries = append(spent.entries, ledgerEntry{mod: e.mod})
+			changed = true
+		case e.mod.MadeWith != nil && !act.Neutral:
+			changed = true // perdido
+		default:
+			e.actedSince = true
+			kept = append(kept, e)
+		}
 	}
-	l.modifiers = kept
+	l.entries = kept
+	return spent, changed
+}
+
+// ViewFor é o que um ato ainda não feito (uma ação que espera na fila) lê: o ledger sem os
+// bônus de fluxo que ele não usaria. Uma cópia; o ledger não muda.
+func (l *ModifierLedger) ViewFor(act OwnAct) ModifierLedger {
+	var v ModifierLedger
+	for _, e := range l.entries {
+		if e.mod.MadeWith != nil && e.mod.ExpiresAt == LifetimeNextOwnAct && !act.uses(e.mod) {
+			continue
+		}
+		v.entries = append(v.entries, e)
+	}
+	return v
+}
+
+// CloseRaceRound é o fim de um round disputado para o dono. Uma entrada LifetimeNextOwnAct
+// cai se ele podia agir (couldAct), não agiu nem reagiu, e houve turno depois de ela nascer
+// (turnsInRound > turnsAtEarn) — o fluxo parou para ele. A que fica recomeça a contar do
+// início do round seguinte. Diz se alguma caiu.
+func (l *ModifierLedger) CloseRaceRound(couldAct bool, turnsInRound int) (dropped bool) {
+	kept := l.entries[:0]
+	for _, e := range l.entries {
+		if e.mod.ExpiresAt == LifetimeNextOwnAct {
+			if !e.actedSince && couldAct && turnsInRound > e.turnsAtEarn {
+				dropped = true
+				continue
+			}
+			e.actedSince, e.turnsAtEarn = false, 0
+		}
+		kept = append(kept, e)
+	}
+	l.entries = kept
+	return dropped
+}
+
+// ResetRoundWindow é o fim de um round livre para o dono: nada cai (R4), mas a janela do round
+// recomeça em toda entrada LifetimeNextOwnAct — o ato grátis e o turno em que ela nasceu são do
+// round que fechou, e o round disputado seguinte conta do início dele.
+func (l *ModifierLedger) ResetRoundWindow() {
+	for i := range l.entries {
+		if l.entries[i].mod.ExpiresAt == LifetimeNextOwnAct {
+			l.entries[i].actedSince, l.entries[i].turnsAtEarn = false, 0
+		}
+	}
+}
+
+// DropOwnAct tira toda entrada LifetimeNextOwnAct: a batalha acabou (disputado → livre), a
+// cena trocou ou a partida acabou. Diz se alguma caiu.
+func (l *ModifierLedger) DropOwnAct() (dropped bool) {
+	return l.dropWhere(func(e ledgerEntry) bool { return e.mod.ExpiresAt == LifetimeNextOwnAct })
+}
+
+// HasOwnAct diz se há alguma entrada LifetimeNextOwnAct viva (a sessão a usa para pular
+// trabalho).
+func (l *ModifierLedger) HasOwnAct() bool {
+	for _, e := range l.entries {
+		if e.mod.ExpiresAt == LifetimeNextOwnAct {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *ModifierLedger) dropWhere(drop func(ledgerEntry) bool) (dropped bool) {
+	kept := l.entries[:0]
+	for _, e := range l.entries {
+		if drop(e) {
+			dropped = true
+			continue
+		}
+		kept = append(kept, e)
+	}
+	l.entries = kept
+	return dropped
 }

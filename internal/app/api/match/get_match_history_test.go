@@ -281,7 +281,7 @@ func TestGetMatchHistoryCarriesPayouts(t *testing.T) {
 						Payouts: []domainMatch.Modifier{{
 							Amount: -3, Applies: domainMatch.DimActionSpeed,
 							Source: domainMatch.SourceSystem, Against: domainMatch.ScopeAnyone(),
-							ExpiresAt: domainMatch.LifetimeNextTurn,
+							ExpiresAt: domainMatch.LifetimeNextOwnAct,
 							Reason:    "repel: near miss penalty",
 						}},
 					}},
@@ -342,7 +342,7 @@ func TestGetMatchHistoryCarriesPayouts(t *testing.T) {
 	if got.Amount != -3 || got.Applies != string(domainMatch.DimActionSpeed) ||
 		got.Source != string(domainMatch.SourceSystem) ||
 		got.AgainstKind != domainMatch.ScopeAnyone().Kind() ||
-		got.ExpiresAt != string(domainMatch.LifetimeNextTurn) ||
+		got.ExpiresAt != string(domainMatch.LifetimeNextOwnAct) ||
 		got.Reason != "repel: near miss penalty" {
 		t.Errorf("payout = %+v, want the near-miss penalty verbatim", got)
 	}
