@@ -128,6 +128,10 @@ card do mestre diz qual foi pulado. **Por quê:** a falha é um fato da cena, e 
 anular o dano nem os outros status. A **soma** de intensidade/pontos na reaplicação é regra da fase 3
 (spec §10.1).
 
+O Preso em que o personagem seguraria a si mesmo (`statuseffect.ErrSelfHolder`) também vira
+`skipped`, nunca aborta o acerto depois dos dados. O pedido já o recusa (`checkFailureDrafts`: quem
+segura não pode estar entre os que testam); o pulo é a defesa em profundidade.
+
 ### D7 — A defesa que reduz o dano da falha subtrai o total dela
 
 `final = max(0, bruto − total da defesa passiva)` (spec §8, §9.1, L4), a defesa passiva lida como a

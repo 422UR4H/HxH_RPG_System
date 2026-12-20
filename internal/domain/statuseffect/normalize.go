@@ -12,25 +12,24 @@ const maxConductRunes = 255
 var fieldLabel = map[string]string{
 	"sense": "um sentido", "aptitude": "uma aptidão", "domains": "as ações bloqueadas",
 	"injuries": "as lesões", "level": "a gravidade", "faces": "as faces do Tato",
-	"points": "os pontos", "hpPerRound": "quanto de vida o efeito tira por round", "penalty": "a penalidade",
+	"points": "os pontos", "intensity": "a intensidade", "penalty": "a penalidade",
 	"disadvantage": "a desvantagem", "conduct": "a conduta", "irresistible": "o irresistível",
-	"controllerId": "quem controla",
+	"controllerId": "quem controla", "by": "o tipo de Preso", "holderId": "quem segura",
+	"difficulty": "a CD", "difficultyDisplayMode": "como a CD aparece",
 }
 
 // foreignLabel completa "Esse efeito não …" para o campo que o tipo não aceita.
 var foreignLabel = map[string]string{
 	"sense": "tem sentido", "aptitude": "tem aptidão", "domains": "tem ações bloqueadas",
 	"injuries": "tem lesões", "level": "tem gravidade", "faces": "tem faces do Tato",
-	"points": "tem pontos", "hpPerRound": "tem dano por round", "penalty": "tem penalidade",
+	"points": "tem pontos", "intensity": "tem intensidade", "penalty": "tem penalidade",
 	"disadvantage": "tem desvantagem", "conduct": "tem conduta", "irresistible": "pode ser irresistível",
-	"controllerId": "tem controlador",
+	"controllerId": "tem controlador", "by": "tem tipo de Preso", "holderId": "tem quem segura",
+	"difficulty": "tem CD", "difficultyDisplayMode": "tem modo de mostrar a CD",
 }
 
 // missingText é a frase de um campo exigido: "Informe a penalidade do efeito."
 func missingText(field string) string {
-	if field == "hpPerRound" {
-		return "Informe quanto de vida o efeito tira por round."
-	}
 	return "Informe " + fieldLabel[field] + " do efeito."
 }
 
@@ -46,8 +45,14 @@ func missing(field string) error {
 
 // allowed declara quais campos de ParamsInput um tipo aceita.
 type allowed struct {
-	domains, injuries, level, faces, points, hp, penalty, disadvantage, conduct, irresistible, controller bool
+	domains, injuries, level, faces, points, intensity, penalty, disadvantage, conduct, irresistible, controller bool
+	restraint                                                                                                    bool // by, holderId, difficulty, difficultyDisplayMode
 }
+
+const (
+	maxDisadvantageLevels = 10
+	defaultIntensity      = 10
+)
 
 // Normalize valida os parâmetros de acordo com o tipo e aplica os padrões.
 // O que não pertence ao tipo deve vir vazio.
@@ -79,13 +84,15 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 	case KindInjured:
 		al = allowed{injuries: true}
 	case KindSlowed:
-		al = allowed{penalty: true}
+		al = allowed{disadvantage: true}
 	case KindSense:
 		al = allowed{level: true, faces: s == SenseTact, penalty: true, disadvantage: true}
 	case KindWeakened:
 		al = allowed{penalty: true, disadvantage: true}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
-		al = allowed{hp: true}
+		al = allowed{intensity: true}
+	case KindRestrained:
+		al = allowed{restraint: true}
 	case KindCompelled:
 		al = allowed{conduct: true, irresistible: true}
 	case KindControlled:
@@ -129,11 +136,13 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 			p.Injuries[d] = l
 		}
 	case KindSlowed:
-		pen, err := requirePositive(in.Penalty, "penalty")
-		if err != nil {
-			return Params{}, err
+		p.Disadvantage = 1
+		if in.Disadvantage != nil {
+			if *in.Disadvantage < 1 || *in.Disadvantage > maxDisadvantageLevels {
+				return Params{}, errtext.Wrap(ErrInvalidParams, "O Lento vai de 1 a 10 níveis.")
+			}
+			p.Disadvantage = *in.Disadvantage
 		}
-		p.Penalty = pen
 	case KindSense:
 		if _, err := ParseSenseLevel(string(in.Level)); err != nil {
 			return Params{}, err
@@ -161,13 +170,16 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 			return Params{}, err
 		}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
-		p.HPPerRound = 1
-		if in.HPPerRound != nil {
-			hp, err := requirePositive(in.HPPerRound, "hpPerRound")
-			if err != nil {
-				return Params{}, err
+		p.Intensity = defaultIntensity
+		if in.Intensity != nil {
+			if *in.Intensity < 1 {
+				return Params{}, errtext.Wrap(ErrInvalidParams, "A intensidade precisa ser 1 ou mais.")
 			}
-			p.HPPerRound = hp
+			p.Intensity = *in.Intensity
+		}
+	case KindRestrained:
+		if err := normRestraint(&p, in); err != nil {
+			return Params{}, err
 		}
 	case KindCompelled:
 		c := strings.TrimSpace(in.Conduct)
@@ -197,8 +209,8 @@ func rejectForeign(al allowed, in ParamsInput) error {
 		return invalid("faces")
 	case !al.points && in.Points != nil:
 		return invalid("points")
-	case !al.hp && in.HPPerRound != nil:
-		return invalid("hpPerRound")
+	case !al.intensity && in.Intensity != nil:
+		return invalid("intensity")
 	case !al.penalty && in.Penalty != nil:
 		return invalid("penalty")
 	case !al.disadvantage && in.Disadvantage != nil:
@@ -209,15 +221,16 @@ func rejectForeign(al allowed, in ParamsInput) error {
 		return invalid("irresistible")
 	case !al.controller && in.ControllerID != nil:
 		return invalid("controllerId")
+	case !al.restraint && in.RestrainedBy != "":
+		return invalid("by")
+	case !al.restraint && in.HolderID != nil:
+		return invalid("holderId")
+	case !al.restraint && (in.Difficulty != nil || in.RolledDifficulty != nil):
+		return invalid("difficulty")
+	case !al.restraint && in.DisplayMode != "":
+		return invalid("difficultyDisplayMode")
 	}
 	return nil
-}
-
-func requirePositive(v *int, field string) (int, error) {
-	if v == nil || *v < 1 {
-		return 0, missing(field)
-	}
-	return *v, nil
 }
 
 // optionalPositive lê os pontos de intensidade: ausente = 0 (não definida); se vier, precisa ser >= 1.
@@ -231,17 +244,77 @@ func optionalPositive(v *int) (int, error) {
 	return *v, nil
 }
 
-// disadvantageOrPenalty: desvantagem (padrão true), penalidade >= 0, ao menos um dos dois.
+// disadvantageOrPenalty: níveis de desvantagem (padrão 1, de 0 a 10), penalidade >= 0, ao menos
+// um dos dois valendo algo.
 func disadvantageOrPenalty(p *Params, in ParamsInput) error {
-	p.Disadvantage = in.Disadvantage == nil || *in.Disadvantage
+	p.Disadvantage = 1
+	if in.Disadvantage != nil {
+		if *in.Disadvantage < 0 || *in.Disadvantage > maxDisadvantageLevels {
+			return errtext.Wrap(ErrInvalidParams, "A desvantagem vai de 0 a 10 níveis.")
+		}
+		p.Disadvantage = *in.Disadvantage
+	}
 	if in.Penalty != nil {
 		if *in.Penalty < 0 {
 			return errtext.Wrap(ErrInvalidParams, "A penalidade não pode ser negativa.")
 		}
 		p.Penalty = *in.Penalty
 	}
-	if !p.Disadvantage && p.Penalty == 0 {
-		return errtext.Wrap(ErrInvalidParams, "Deixe a desvantagem ligada ou informe uma penalidade.")
+	if p.Disadvantage == 0 && p.Penalty == 0 {
+		return errtext.Wrap(ErrInvalidParams, "Deixe ao menos um nível de desvantagem ou informe uma penalidade.")
+	}
+	return nil
+}
+
+// normRestraint lê o Preso: por coisa (padrão) aceita CD e modo de mostrá-la (padrão afterRoll)
+// e recusa quem segura; por personagem exige quem segura e recusa CD e modo. Que quem segura
+// não seja o próprio preso é conferido no Apply/Edit, que conhecem o personagem.
+func normRestraint(p *Params, in ParamsInput) error {
+	by := RestraintThing
+	if in.RestrainedBy != "" {
+		r, err := ParseRestraint(string(in.RestrainedBy))
+		if err != nil {
+			return err
+		}
+		by = r
+	}
+	p.RestrainedBy = by
+	if by == RestraintCharacter {
+		switch {
+		case in.Difficulty != nil || in.RolledDifficulty != nil:
+			return errtext.Wrap(ErrInvalidParams, "Um Preso por personagem não tem CD.")
+		case in.DisplayMode != "":
+			return errtext.Wrap(ErrInvalidParams, "Um Preso por personagem não tem modo de mostrar a CD.")
+		case in.HolderID == nil:
+			return errtext.Wrap(ErrInvalidParams, "Informe quem segura o personagem.")
+		}
+		id := *in.HolderID
+		p.HolderID = &id
+		return nil
+	}
+	if in.HolderID != nil {
+		return errtext.Wrap(ErrInvalidParams, "Um Preso por uma coisa não tem quem segura.")
+	}
+	p.DisplayMode = DisplayAfterRoll
+	if in.DisplayMode != "" {
+		m, err := ParseDifficultyDisplay(string(in.DisplayMode))
+		if err != nil {
+			return err
+		}
+		p.DisplayMode = m
+	}
+	if in.Difficulty != nil {
+		if err := in.Difficulty.Validate(); err != nil {
+			return err
+		}
+		if in.RolledDifficulty == nil {
+			// Erro de programação: quem tem os dados resolve a CD antes (DifficultyInput.Roll).
+			return errtext.Wrap(ErrInvalidParams, "A CD não foi rolada.")
+		}
+		d := in.RolledDifficulty.Clone()
+		p.Difficulty = &d
+	} else if in.RolledDifficulty != nil {
+		return errtext.Wrap(ErrInvalidParams, "Informe a CD.")
 	}
 	return nil
 }

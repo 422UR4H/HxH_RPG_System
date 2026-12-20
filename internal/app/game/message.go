@@ -1768,6 +1768,9 @@ type ApplyStatusEffectPayload struct {
 	// ActionID é a action do turno aberto (ou uma reação dela) a que esta mudança pertence, no
 	// histórico; ausente = do turno/round como um todo. Igual nos três comandos.
 	ActionID *uuid.UUID `json:"actionId,omitempty"`
+	// BringAlong diz o que este status traz junto (hoje só o Inconsciente traz o Caído):
+	// ausente = tudo; {"prone": false} = sem o Caído.
+	BringAlong map[string]bool `json:"bringAlong,omitempty"`
 }
 
 // EditStatusEffectPayload edita um efeito. Params ausente = intocado, presente = substitui

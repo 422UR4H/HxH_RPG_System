@@ -96,3 +96,21 @@ func SlotInGrid(a, b int, g entity.GridShape) bool {
 	}
 	return col >= 0 && col < g.Cols
 }
+
+// SlotDistance é a distância em passos entre as casas (a1,b1) e (a2,b2) da grade g. Quadrado
+// conta a diagonal como um passo (Chebyshev, a vizinhança de 8); hex é a distância axial (a
+// vizinhança de 6). Espelha slotDistance do front (tactical-map/utils/reach.ts). Vizinha = 1.
+func SlotDistance(a1, b1, a2, b2 int, g entity.GridShape) int {
+	da, db := absInt(a1-a2), absInt(b1-b2)
+	if g.Kind == entity.GridKindHex {
+		return (da + db + absInt(a1-a2+b1-b2)) / 2
+	}
+	return max(da, db)
+}
+
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}

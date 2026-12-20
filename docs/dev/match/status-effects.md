@@ -105,7 +105,7 @@ alcançam (`scopeReaches`): escopo de **aptidão** (Debilitado) → a aptidão d
 outra perícia é física, não há mental); escopo de **domínio** (Lesionado, Visão anulada, G1) → um dos
 domínios do teste (uma vez por efeito, R4 abaixo); escopo de **sentido** → a perícia do sentido (`SenseOfSkill`; no Tato só a face
 **toque** — um teste de Tato declarado numa ação é lido como toque, provisório, spec §16.4 item
-38); escopo de **moveSpeed** (Lento). `reactionRestricted` com `disadvantage` soma um nível de
+38); escopo de **atributo** (Lento, desde a fase 3: `Scope.Attributes` = Agilidade e Celeridade, lido por `AttributeOfSkill` na perícia do teste ou pelo atributo do teste de atributo). `reactionRestricted` com `disadvantage` soma um nível de
 viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padrão ser rolada.
 
 **Tabela domínio → teste** (decisão 3 do plano, refeita pelos conjuntos do
@@ -165,6 +165,36 @@ informa `RollOutcome.Short`/`TurnResolution.DiceShort` e quem **pode** rolar (a 
 `ResolveTurn`/`drawShortDice`) tira só os que faltam, **uma vez**. A leitura de somente-leitura
 (`PeekTurnResolution`) loga em vez de rolar. Todo comando que muda um viés (edição, abertura,
 mudança de status) tem de resolver sob a trava de escrita.
+
+## Fase 3 dos testes, PR 1: níveis, Lento, intensidade, Preso
+
+Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); contrato em
+[`../api/match-status-effects.md`](../api/match-status-effects.md#mudanças-da-fase-3-pr-1).
+
+- **Níveis.** `Params.Disadvantage` é `int` (0–10; o Lento 1–10): `penaltyPiece` põe esse número
+  como `Piece.Disadvantage`, e `RollEffectOf` o soma ao viés como antes. Visão anulada, Tato anulado
+  e o Lesionado continuam com 1 nível fixo (o Lesionado espera a lacuna L8).
+- **Lento.** Uma peça `testPenalty` de escopo `Attributes: {Agility, Celerity}`. Alcança a velocidade
+  de ação (Legerity), a de movimento (Accelerate/Brake, inclusive a das fugas), o repelir, a finta e
+  os testes de atributo desses dois. O `Scope.MoveSpeed` e o `Test.MoveSpeed` saíram (só o Lento os
+  lia).
+- **Intensidade.** `Params.Intensity` substitui o `HPPerRound` nos quatro da família da Vida (padrão
+  10, ≥ 1). A peça `losesHp` a carrega; **nada a lê ainda** (o PR 2 traz a barra e a reserva).
+- **Preso.** `RestrainedBy` (`character`/`thing`, padrão `thing`), `HolderID` (por personagem; não o
+  próprio preso), `Difficulty` (`Value`, `Dice`, `Rolled`) e `DisplayMode` (por coisa). O domínio
+  **não rola**: `Normalize` recebe `ParamsInput.RolledDifficulty`, preenchido pela sessão
+  (`MatchSession.RollStatusDifficulty`, o mesmo `rollSource` da CD do pedido de teste) só quando a
+  CD veio em dados e ainda não foi rolada; `{value}` resolve para si mesmo. Uma vez por comando de
+  aplicar; uma por personagem que falhou, no status da falha de um teste. O corte do jogador
+  (`difficulty` só no `explicit`, sem dados nem modo; `holderId` fora quando quem segura está
+  Escondido para ele, na sala) é um só, `statuswire.ForPlayer`, usado pela sala e pelo histórico.
+- **Traz junto.** `Draft.BringAlong` (`kind → bool`, nil = tudo); `BringsAlong(k)` diz o que um tipo
+  traz (hoje `unconscious → prone`). Uma chave que o tipo não traz é recusada.
+- **Migração** `20261213000000_status_params_levels.sql`: reescreve os parâmetros gravados nas três
+  formas (`character_status_effects.params`, `status_effect_events.snapshot->'params'`, os status da
+  falha em `skill_tests.body`): `hpPerRound n` → `intensity n×10`, `disadvantage true` → `1`, Lento →
+  `{"disadvantage": 1}`. O Down faz o inverso (o Lento volta com `penalty: 1`). O teste
+  (`TestStatusParamsMigration`) desce o banco de teste com `pgtest.MigrateTo`.
 
 ## Morte (fase 2)
 
@@ -255,6 +285,32 @@ ganhou, antes de barras e status.
 
 Barras também são por jogador (`BarsViewFor(isMaster, sees)`; cache de dedupe por jogador) e
 `npc_added` vai só ao mestre (decisão 3).
+
+### O aviso "Soltar" (`releaseSuggested`)
+
+Num Preso por personagem (`Params.RestrainedBy == RestraintCharacter`), a projeção do **mestre**
+põe no efeito do preso `statuswire.Effect.ReleaseSuggested`, calculado por `releaseReasonsLocked`
+(`status_effects.go`) a cada projeção, sem estado guardado: os efeitos de quem segura
+(`HolderID`) dão `stunned` (Atordoado ou Inconsciente), `prone` e `dead` — cada um pelo que ele
+tem, então o Morto da regra lê só `dead` —, e as peças dão `movedAway` (`movedAwayLocked`: a peça
+de quem segura a mais de um passo da do preso por `mapservice.SlotDistance`, o espelho do
+`slotDistance` do front — quadrado conta a diagonal, hex é a distância axial; sem tabuleiro ou
+sem peça de um dos dois, nunca). Ordem fixa `stunned, prone, dead, movedAway`; vazio = ausente.
+O jogador nunca o recebe: `statuswire.ForPlayer` o corta, e o histórico (REST) nunca o põe.
+
+A projeção do preso muda quando **outro** personagem muda, então há dois pontos de reacerto,
+ambos apoiados no dedupe de `statusViews` (o jogador, cuja lista não muda, não recebe nada):
+
+- **Status de quem segura** — `syncStatusViews` é o ponto único: antes de projetar, a lista de
+  personagens ganha os presos que algum deles segura (`withHeldLocked`). Cobre o comando do
+  mestre, a falha de teste de perícia e o fim da batalha (via `announceStatusChange`) e a morte no
+  fechamento (`announceDeaths`).
+- **Peça de quem segura** — `syncSight` (adiado em `relayPieceMove`/`relayPieceRemoved`: arrasto,
+  movimento aberto, fuga fechada, peça removida) já reprojeta todo personagem com efeitos, o preso
+  incluído.
+
+O `match_full_state` do mestre usa a mesma projeção, então o aviso sobrevive à reconexão. O
+sistema nunca solta sozinho: soltar é o `remove_status_effect` do mestre.
 
 ## Quando se grava, e como se cura
 

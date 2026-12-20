@@ -35,12 +35,23 @@ type paramsRow struct {
 	Level        string            `json:"level,omitempty"`
 	Faces        []string          `json:"faces,omitempty"`
 	Points       int               `json:"points,omitempty"`
-	HPPerRound   int               `json:"hpPerRound,omitempty"`
+	Intensity    int               `json:"intensity,omitempty"`
 	Penalty      int               `json:"penalty,omitempty"`
-	Disadvantage bool              `json:"disadvantage,omitempty"`
+	Disadvantage int               `json:"disadvantage,omitempty"`
 	Conduct      string            `json:"conduct,omitempty"`
 	Irresistible bool              `json:"irresistible,omitempty"`
 	ControllerID *uuid.UUID        `json:"controllerId,omitempty"`
+	By           string            `json:"by,omitempty"`
+	HolderID     *uuid.UUID        `json:"holderId,omitempty"`
+	Difficulty   *difficultyRow    `json:"difficulty,omitempty"`
+	DisplayMode  string            `json:"difficultyDisplayMode,omitempty"`
+}
+
+// difficultyRow é a CD do Preso por coisa: o número e, numa CD rolada, os lados e as faces.
+type difficultyRow struct {
+	Value  int   `json:"value"`
+	Dice   []int `json:"dice,omitempty"`
+	Rolled []int `json:"rolled,omitempty"`
 }
 
 // audienceRow: Players é ponteiro para que a lista vazia (só o mestre) seja gravada como [].
@@ -52,9 +63,13 @@ type audienceRow struct {
 
 func encodeParams(p statuseffect.Params) ([]byte, error) {
 	row := paramsRow{
-		Level: string(p.Level), Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
+		Level: string(p.Level), Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
-		ControllerID: p.ControllerID,
+		ControllerID: p.ControllerID, By: string(p.RestrainedBy), HolderID: p.HolderID,
+		DisplayMode: string(p.DisplayMode),
+	}
+	if d := p.Difficulty; d != nil {
+		row.Difficulty = &difficultyRow{Value: d.Value, Dice: nilIfEmpty(d.Dice), Rolled: nilIfEmpty(d.Rolled)}
 	}
 	for _, d := range p.Domains {
 		row.Domains = append(row.Domains, string(d))
@@ -71,15 +86,25 @@ func encodeParams(p statuseffect.Params) ([]byte, error) {
 	return json.Marshal(row)
 }
 
-func decodeParams(raw []byte) (statuseffect.Params, error) {
+// decodeParams lê os parâmetros de um efeito do tipo kind. Um Preso gravado sem "by" (antes da
+// fase 3) é por coisa.
+func decodeParams(kind statuseffect.Kind, raw []byte) (statuseffect.Params, error) {
 	var row paramsRow
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return statuseffect.Params{}, err
 	}
 	p := statuseffect.Params{
-		Level: statuseffect.SenseLevel(row.Level), Points: row.Points, HPPerRound: row.HPPerRound,
+		Level: statuseffect.SenseLevel(row.Level), Points: row.Points, Intensity: row.Intensity,
 		Penalty: row.Penalty, Disadvantage: row.Disadvantage, Conduct: row.Conduct,
 		Irresistible: row.Irresistible, ControllerID: row.ControllerID,
+		RestrainedBy: statuseffect.Restraint(row.By), HolderID: row.HolderID,
+		DisplayMode: statuseffect.DifficultyDisplay(row.DisplayMode),
+	}
+	if kind == statuseffect.KindRestrained && p.RestrainedBy == "" {
+		p.RestrainedBy = statuseffect.RestraintThing
+	}
+	if d := row.Difficulty; d != nil {
+		p.Difficulty = &statuseffect.Difficulty{Value: d.Value, Dice: d.Dice, Rolled: d.Rolled}
 	}
 	for _, d := range row.Domains {
 		p.Domains = append(p.Domains, statuseffect.Domain(d))
@@ -263,7 +288,7 @@ func (r *Repository) ListBySheets(
 		case statuseffect.KindWeakened:
 			e.Aptitude = statuseffect.Aptitude(variant)
 		}
-		if e.Params, err = decodeParams(params); err != nil {
+		if e.Params, err = decodeParams(e.Kind, params); err != nil {
 			return nil, fmt.Errorf("decode params of status effect %s: %w", e.ID, err)
 		}
 		if e.Audience, err = decodeAudience(audience); err != nil {
@@ -276,4 +301,11 @@ func (r *Repository) ListBySheets(
 		return nil, fmt.Errorf("iterate status effects: %w", err)
 	}
 	return out, nil
+}
+
+func nilIfEmpty[T any](s []T) []T {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
 }

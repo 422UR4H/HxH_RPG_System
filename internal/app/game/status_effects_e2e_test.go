@@ -189,8 +189,9 @@ func TestStatusEffects_ApplyHiddenOnPC(t *testing.T) {
 
 	m := lastStatusUpdate(t, mc).StatusEffects
 	assertKinds(t, "master", m, "poisoned")
-	if m[0].Params.HPPerRound == nil || *m[0].Params.HPPerRound != 1 {
-		t.Fatalf("master: hpPerRound = %v, want 1", m[0].Params.HPPerRound)
+	// A intensidade padrão é 10 (fase 3).
+	if m[0].Params.Intensity == nil || *m[0].Params.Intensity != 10 {
+		t.Fatalf("master: intensity = %v, want 10", m[0].Params.Intensity)
 	}
 	if m[0].Public == nil || *m[0].Public {
 		t.Fatalf("master: public = %v, want false", m[0].Public)
@@ -1048,4 +1049,203 @@ func TestStatusEffects_ExistsNamesCharactersOnTheWire(t *testing.T) {
 			t.Errorf("error %v must not carry characterIds", q["code"])
 		}
 	}
+}
+
+// ─── fase 3: Preso, níveis e "traz junto" ───────────────────────────────────
+
+// restrainedOf é o Preso da lista (falha se não há).
+func restrainedOf(t *testing.T, who string, list []game.StatusEffectPayload) game.StatusEffectPayload {
+	t.Helper()
+	for _, e := range list {
+		if e.Kind == "restrained" {
+			return e
+		}
+	}
+	t.Fatalf("%s: no restrained in %v", who, kindsOf(list))
+	return game.StatusEffectPayload{}
+}
+
+// rawRestrainedParams é o params cru do Preso no último status_effects_updated de c.
+func rawRestrainedParams(t *testing.T, who string, c *collector) map[string]json.RawMessage {
+	t.Helper()
+	raw := rawLast(t, who, c, game.MsgTypeStatusEffectsUpdated)
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["statusEffects"], &list); err != nil {
+		t.Fatalf("%s: statusEffects = %s (%v)", who, raw["statusEffects"], err)
+	}
+	for _, e := range list {
+		if string(e["kind"]) == `"restrained"` {
+			var p map[string]json.RawMessage
+			if err := json.Unmarshal(e["params"], &p); err != nil {
+				t.Fatalf("%s: params = %s (%v)", who, e["params"], err)
+			}
+			return p
+		}
+	}
+	t.Fatalf("%s: no restrained in %s", who, raw["statusEffects"])
+	return nil
+}
+
+func TestApplyRestrainedThingRolledDifficulty(t *testing.T) {
+	f := newStatusFixture(t)
+	f.setRollSource(faceSource(7))
+	master, player, blind, mc, _, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	got := applyAndWait(t, master, mc, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+		"params": map[string]any{"difficulty": map[string]any{"dice": []int{10, 10}}},
+	})
+	e := restrainedOf(t, "master", got.StatusEffects)
+	d := e.Params.Difficulty
+	if d == nil || d.Value == nil || *d.Value != 14 || len(d.Rolled) != 2 || d.Rolled[0] != 7 || d.Rolled[1] != 7 ||
+		len(d.Dice) != 2 || d.Dice[0] != 10 {
+		t.Fatalf("master: difficulty = %+v, want value 14 rolled [7 7] dice [10 10]", d)
+	}
+	if e.Params.By != "thing" || e.Params.DifficultyDisplayMode != "afterRoll" {
+		t.Fatalf("master: by = %q, mode = %q, want thing/afterRoll", e.Params.By, e.Params.DifficultyDisplayMode)
+	}
+
+	before := mc.count(game.MsgTypeStatusEffectsUpdated)
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{
+		"statusEffectId": e.ID, "params": map[string]any{"difficulty": map[string]any{"value": 18}},
+	})
+	awaitStatusCount(t, "master", mc, before+1)
+	d = restrainedOf(t, "master", lastStatusUpdate(t, mc).StatusEffects).Params.Difficulty
+	if d == nil || d.Value == nil || *d.Value != 18 || len(d.Dice) != 0 || len(d.Rolled) != 0 {
+		t.Fatalf("master after edit {value: 18}: difficulty = %+v", d)
+	}
+
+	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": e.ID, "params": map[string]any{}})
+	awaitStatusCount(t, "master", mc, before+2)
+	if d := restrainedOf(t, "master", lastStatusUpdate(t, mc).StatusEffects).Params.Difficulty; d != nil {
+		t.Fatalf("master after edit without difficulty: difficulty = %+v, want absent", d)
+	}
+	if n := mc.count(game.MsgTypeError); n != 0 {
+		t.Fatalf("master got %d error(s): %+v", n, lastError(t, mc))
+	}
+}
+
+func TestRestrainedDifficultyPlayerCut(t *testing.T) {
+	for _, mode := range []string{"explicit", "afterRoll", "hidden"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newStatusFixture(t)
+			f.setRollSource(faceSource(4))
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			before := pc.count(game.MsgTypeStatusEffectsUpdated)
+			applyAndWait(t, master, mc, map[string]any{
+				"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+				"params": map[string]any{
+					"difficulty": map[string]any{"dice": []int{6, 6}}, "difficultyDisplayMode": mode,
+				},
+				"visibility": map[string]any{"mode": "public"},
+			})
+			awaitStatusCount(t, "owner", pc, before+1)
+			chatBarrier(t, master, mc, pc, bc)
+			p := rawRestrainedParams(t, "owner", pc)
+			for _, k := range []string{"dice", "rolled", "difficultyDisplayMode"} {
+				if _, ok := p[k]; ok {
+					t.Fatalf("owner: params carry %q: %v", k, p)
+				}
+			}
+			d, ok := p["difficulty"]
+			if mode == "explicit" {
+				if !ok || string(d) != `{"value":8}` {
+					t.Fatalf("owner: difficulty = %s, want {\"value\":8}", d)
+				}
+				return
+			}
+			if ok {
+				t.Fatalf("owner: difficulty = %s in mode %s, want absent", d, mode)
+			}
+		})
+	}
+}
+
+func TestRestrainedHolderHiddenFromPlayer(t *testing.T) {
+	f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(&fakeStatusEffectStore{}))
+	f.seedHiddenNPC()
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	before := pc.count(game.MsgTypeStatusEffectsUpdated)
+	got := applyAndWait(t, master, mc, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+		"params":     map[string]any{"by": "character", "holderId": f.npcID.String()},
+		"visibility": map[string]any{"mode": "public"},
+	})
+	if h := restrainedOf(t, "master", got.StatusEffects).Params.HolderID; h == nil || *h != f.npcID {
+		t.Fatalf("master: holderId = %v, want the NPC", h)
+	}
+	awaitStatusCount(t, "owner", pc, before+1)
+	chatBarrier(t, master, mc, pc, bc)
+	p := rawRestrainedParams(t, "owner", pc)
+	if _, ok := p["holderId"]; ok || string(p["by"]) != `"character"` {
+		t.Fatalf("owner: params = %v, want by character without holderId", p)
+	}
+}
+
+func TestApplyUnconsciousWithoutProne(t *testing.T) {
+	f := newStatusFixture(t)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	got := applyAndWait(t, master, mc, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "unconscious",
+		"bringAlong": map[string]any{"prone": false},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	assertKinds(t, "master", lastStatusUpdate(t, mc).StatusEffects, "unconscious")
+	assertKinds(t, "master (first)", got.StatusEffects, "unconscious")
+}
+
+func TestSkillTestFailureBringAlong(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	req := skillRequest(999, f.victimID)
+	req["failure"] = map[string]any{"statuses": []map[string]any{
+		{"kind": "unconscious", "bringAlong": map[string]any{"prone": false}},
+		{"kind": "restrained", "params": map[string]any{"difficulty": map[string]any{"dice": []int{8, 8}}}},
+	}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitStatusCount(t, "master", mc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	list := lastStatusUpdate(t, mc).StatusEffects
+	assertKinds(t, "master", list, "unconscious", "restrained")
+	// A CD em dados rola quando a falha vale (faceSource(3): 3 + 3).
+	if d := restrainedOf(t, "master", list).Params.Difficulty; d == nil || d.Value == nil || *d.Value != 6 || len(d.Rolled) != 2 {
+		t.Fatalf("master: failure restrained difficulty = %+v, want value 6 rolled", d)
+	}
+}
+
+func TestDisadvantageBoolRefused(t *testing.T) {
+	f := newStatusFixture(t)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "weakened", "aptitude": "physical",
+		"params": map[string]any{"disadvantage": true},
+	})
+	awaitErrorWithCode(t, mc, "invalid_payload", 2*time.Second)
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "master", mc, 0)
 }

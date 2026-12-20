@@ -115,6 +115,15 @@ func validSkillTestFailure(f *skilltest.Failure, now time.Time) error {
 		if d.Kind == statuseffect.KindDead {
 			return skillTestInvalid("O Morto entra só pela regra.")
 		}
+		// A CD em dados só rola quando a falha vale; aqui basta uma resolução qualquer para o
+		// Normalize conferir o resto (d é cópia: o pedido segue sem CD resolvida).
+		if d.Params.Difficulty != nil && d.Params.RolledDifficulty == nil {
+			probe, err := d.Params.Difficulty.Roll(func(int) int { return 1 })
+			if err != nil {
+				return err
+			}
+			d.Params.RolledDifficulty = &probe
+		}
 		if _, _, err := statuseffect.Apply(nil, uuid.Nil, d, uuid.New, now); err != nil {
 			return err
 		}

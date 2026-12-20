@@ -400,3 +400,32 @@ func TestApplyControlledSelf(t *testing.T) {
 		t.Fatalf("controlled by another on pc1 = %v, want status_effect_exists", err)
 	}
 }
+
+// TestApplyRestrainedUnknownHolder: quem segura precisa ser personagem da sessão, como o
+// controlador — em aplicar e em editar.
+func TestApplyRestrainedUnknownHolder(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	uc := appmatch.NewStatusEffectsUC()
+	f := newSESession(t)
+	stranger := uuid.New()
+	draft := func(holder uuid.UUID) statuseffect.Draft {
+		return statuseffect.Draft{Kind: statuseffect.KindRestrained,
+			Params: statuseffect.ParamsInput{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}}
+	}
+	_, err := uc.Apply(f.s, f.master, f.master,
+		appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft(stranger)}, now)
+	if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != "Quem segura precisa estar na partida." {
+		t.Fatalf("apply with a stranger holder = %v, want status_effect_invalid", err)
+	}
+
+	ch, err := uc.Apply(f.s, f.master, f.master,
+		appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: draft(f.npc)}, now)
+	if err != nil {
+		t.Fatalf("apply held by the NPC: %v", err)
+	}
+	p := draft(stranger).Params
+	_, err = uc.Edit(f.s, f.master, f.master, ch.Writes[0].Effect.ID, statuseffect.Patch{Params: &p}, now)
+	if !errors.Is(err, statuseffect.ErrInvalidParams) {
+		t.Fatalf("edit to a stranger holder = %v, want status_effect_invalid", err)
+	}
+}

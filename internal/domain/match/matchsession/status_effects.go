@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
@@ -21,6 +22,25 @@ import (
 
 // Efeitos de status na memória da sessão, por ficha (a mesma chave de charSheets). Quem chama
 // segura o r.mu; a sessão não tem lock próprio. Toda leitura devolve cópias.
+
+// RollStatusDifficulty resolve a CD do Preso que o mestre definiu, pelo mesmo RollSource da CD do
+// pedido de teste: com dados, rola uma vez e soma; um número é ele mesmo. Só age quando há CD
+// pedida e ainda não resolvida (in.RolledDifficulty nil) — um rascunho que já a traz resolvida
+// fica como está. Chamada em toda entrada que cria ou edita parâmetros: aplicar, editar e cada
+// status da falha de um teste, quando a falha vale (uma vez por personagem que falhou).
+func (s *MatchSession) RollStatusDifficulty(in *statuseffect.ParamsInput) error {
+	if in == nil || in.Difficulty == nil || in.RolledDifficulty != nil {
+		return nil
+	}
+	d, err := in.Difficulty.Roll(func(sides int) int {
+		return service.RollCalculator{}.RollDice([]enum.DieSides{enum.DieSides(sides)}, s.rollSource)[0]
+	})
+	if err != nil {
+		return err
+	}
+	in.RolledDifficulty = &d
+	return nil
+}
 
 func cloneEffects(es []statuseffect.Effect) []statuseffect.Effect {
 	out := make([]statuseffect.Effect, len(es))

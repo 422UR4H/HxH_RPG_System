@@ -460,3 +460,76 @@ func TestSkillTestsUC_TimestampsTruncatedToMicroseconds(t *testing.T) {
 		t.Errorf("appliedAt = %v, want µs precision", e.AppliedAt)
 	}
 }
+
+// restrainedBy é uma falha que prende o personagem testado, segurado por holder.
+func restrainedBy(holder uuid.UUID) *skilltest.Failure {
+	return &skilltest.Failure{Statuses: []statuseffect.Draft{{
+		Kind:   statuseffect.KindRestrained,
+		Params: statuseffect.ParamsInput{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder},
+	}}}
+}
+
+// Quem segura não pode estar entre os que testam: a falha o prenderia a ele mesmo. O pedido é
+// recusado antes de algum dado cair, na falha do lote e na de um personagem.
+func TestSkillTestsUC_RequestRefusesHolderAmongTested(t *testing.T) {
+	for _, viaOver := range []bool{false, true} {
+		t.Run(map[bool]string{false: "shared failure", true: "override failure"}[viaOver], func(t *testing.T) {
+			f := newSTFixture(t)
+			req := matchsession.SkillTestRequest{
+				Subject:    skilltest.Subject{Skill: enum.Acrobatics},
+				Shared:     matchsession.SkillTestSpec{Difficulty: &skilltest.Difficulty{Value: 10}},
+				Characters: []matchsession.SkillTestCharacter{{CharacterID: f.pc1}, {CharacterID: f.pc2}},
+			}
+			// pc2 segura e também testa: na falha de pc1 ou do lote, é recusado.
+			if viaOver {
+				req.Characters[0].Override.Failure = restrainedBy(f.pc2)
+			} else {
+				req.Shared.Failure = restrainedBy(f.pc2)
+			}
+			_, err := f.uc.Request(f.s, f.master, f.master, req, skillTestUCNow)
+			if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != "Quem segura não pode estar entre os que testam." {
+				t.Fatalf("err = %v, want the holder-among-tested refusal", err)
+			}
+			if len(f.s.SkillTestBatches()) != 0 {
+				t.Error("a refused request left a batch in the session")
+			}
+		})
+	}
+
+	t.Run("a holder outside the batch passes", func(t *testing.T) {
+		f := newSTFixture(t)
+		f.request(t, 10, restrainedBy(f.pc2), f.pc1)
+	})
+}
+
+// Defesa em profundidade: se o Preso por si mesmo chegar à consequência (o pedido não passou pelo
+// caso de uso), o status é pulado para aquele personagem; o acerto não é abortado.
+func TestSkillTestsUC_SelfHolderFailureIsSkipped(t *testing.T) {
+	f := newSTFixture(t)
+	fail := restrainedBy(f.pc1)
+	fail.Damage = &skilltest.Damage{Fixed: 3}
+	req := matchsession.SkillTestRequest{
+		Subject: skilltest.Subject{Skill: enum.Acrobatics}, Display: skilltest.DisplayAfterRoll,
+		Shared:     matchsession.SkillTestSpec{Difficulty: &skilltest.Difficulty{Value: 999}, Failure: fail},
+		Characters: []matchsession.SkillTestCharacter{{CharacterID: f.pc1}},
+	}
+	b, _, err := f.s.RequestSkillTests(f.master, req, skillTestUCNow)
+	if err != nil {
+		t.Fatalf("session request: %v", err)
+	}
+
+	ch, err := f.uc.Roll(f.s, f.p1, b.Checks[0].ID, nil, skillTestUCNow)
+	if err != nil {
+		t.Fatalf("Roll aborted: %v", err)
+	}
+	cons := checkOf(ch, f.pc1).Consequence
+	if cons == nil || !slices.Equal(cons.Skipped, []statuseffect.Kind{statuseffect.KindRestrained}) || len(cons.Applied) != 0 {
+		t.Fatalf("consequence = %+v, want Skipped [restrained]", cons)
+	}
+	if f.has(f.pc1, statuseffect.KindRestrained) {
+		t.Error("a character may not hold itself")
+	}
+	if cons.Damage == nil || cons.Damage.Raw != 3 {
+		t.Errorf("the rest of the failure must still apply: damage %+v", cons.Damage)
+	}
+}
