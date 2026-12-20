@@ -196,6 +196,25 @@ Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); cont
   `{"disadvantage": 1}`. O Down faz o inverso (o Lento volta com `penalty: 1`). O teste
   (`TestStatusParamsMigration`) desce o banco de teste com `pgtest.MigrateTo`.
 
+## Barras e efeitos no mapa
+
+`Room.handleAdjustStatusBar` autoriza o mestre. Sob a trava de escrita da sala,
+`MatchSession.AdjustStatusBar` compara o valor da prévia e aplica o ajuste nos limites da
+ficha. O Morto continua dependendo da remoção do efeito para voltar. Uma mudança de Vida
+recalcula a prévia de morte do turno aberto e mantém a mensagem de variação de HP.
+
+O ajuste marca a ficha em `unwrittenSheets`. Fora de turno, `flushStatusEffects` grava
+as três barras mesmo sem efeitos pendentes. Com turno aberto, o fechamento leva as barras
+atuais. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.
+Cada alteração cria uma referência `pendingSheet`. Se uma rolagem do jogador e um ajuste
+do mestre mexerem na mesma ficha enquanto o banco grava, só a referência que entrou na
+transação pode ser descartada. A mudança mais recente segue para a próxima gravação.
+
+A [projeção das barras](../api/match-status-effects.md#barras-da-ficha-no-mapa) só inclui
+o mestre e o dono. Para efeitos, depois do filtro de visão, a sala consulta a lista efetiva
+de `ResolveListing`. Se houver um único jogador nela, a projeção dele inclui `onlyYou`.
+Isso vale mesmo que seja um personagem de outro jogador.
+
 ## Morte (fase 2)
 
 Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-15-status-effects-design.pt-br.md`.
@@ -533,7 +552,7 @@ merge. Não é tratado nesta fase.
 ## O que não está aqui
 
 Testes automáticos (resistência ao entrar, equilíbrio do Tato, Recuperação, Inconsciente
-automático), dano e recuperação por round, um comando de **editar o HP** do mestre, asfixia e
+automático), dano e recuperação por round, asfixia e
 Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do
 movimento), revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e
 desfazer depois do fechamento do turno. O sistema não tira efeito nenhum sozinho, exceto a Guarda

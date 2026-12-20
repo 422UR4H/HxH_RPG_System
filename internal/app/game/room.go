@@ -16,7 +16,6 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
@@ -191,12 +190,16 @@ type Room struct {
 	// were taken, not the order their DB round trips happened to finish. Lock order: persistMu,
 	// then r.mu. r.mu is only ever held for the snapshot half, never across the write.
 	persistMu sync.Mutex
+	// A leitura das barras e o envio ao cliente seguem a mesma ordem para
+	// character_hp_changed e character_vitals_updated. Sempre antes de r.mu,
+	// nunca durante uma operação de banco.
+	vitalsSendMu sync.Mutex
 	// pendingTurns is what happened inside each open turn and is written only with that turn's
 	// close (turnWrites, owner decision 2026-10-01), keyed by turn. Guarded by mu.
 	pendingTurns map[uuid.UUID]*turnWrites
 	// unwrittenSheets and unwrittenRoundEnds are what a failed write left for the next one to
 	// carry (unwritten.go). Guarded by mu.
-	unwrittenSheets    map[uuid.UUID]*csSheet.CharacterSheet
+	unwrittenSheets    map[uuid.UUID]*pendingSheet
 	unwrittenRoundEnds []appmatch.RoundEnd
 	// unwrittenStatusEffects são as mudanças de efeitos de status ainda não gravadas, em ordem:
 	// as de fora de turno à espera do flushStatusEffects e as que uma gravação falha deixou
@@ -979,7 +982,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	}
 	// Partida encerrada: o que ainda chegar pelas leituras abertas (o próximo quadro do próprio
 	// mestre incluído) não roda.
-	if r.isMatchEnded() {
+	// O ajuste responde com requestId mesmo depois do fim e verifica o encerramento sob r.mu.
+	if incoming.Type != MsgTypeAdjustStatusBar && r.isMatchEnded() {
 		client.SendMessage(NewErrorMessage("match_already_ended", matchsession.ErrMatchEnded.Error()))
 		return
 	}
@@ -2176,6 +2180,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			n.c.SendMessage(n.msg)
 		}
 
+	case MsgTypeAdjustStatusBar:
+		r.handleAdjustStatusBar(client, incoming.Payload)
 	case MsgTypeApplyStatusEffect:
 		r.handleApplyStatusEffect(client, incoming.Payload)
 	case MsgTypeEditStatusEffect:
@@ -2261,12 +2267,12 @@ func (r *Room) broadcastTurnClosed(turnID uuid.UUID) {
 //
 // It is called from the CLOSING path and not from turn_closed itself because damage is what
 // the close APPLIED, and the applied numbers live in the *Result the arm already holds —
-// turn_closed carries an id and nothing else. Healing and poison will move HP without any
-// turn closing at all; when they do, they call this same helper with their own list.
+// turn_closed carries an id and nothing else. Adjustments and revival call this same helper
+// with their own list, independently of turn close.
 //
 // PROJECTED, not broadcast, via dispatchPerPlayer — the mechanism the fog and the settled
 // resolution_updated already use. Do not grow a second one. The owner comes out of
-// charToPlayer; an NPC has no entry there, so the master is the only recipient.
+// charToPlayer; for an NPC it points to the master, who is the only recipient.
 //
 // Reading the maximum off the live sheet is session state, so it happens under r.mu — and
 // ONLY the reading does. The payloads are finished before the lock is released and every
@@ -2276,6 +2282,8 @@ func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 		return
 	}
 
+	r.vitalsSendMu.Lock()
+	defer r.vitalsSendMu.Unlock()
 	type projected struct {
 		payload CharacterHpChangedPayload
 		owner   uuid.UUID
@@ -2294,7 +2302,9 @@ func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 		// The maximum comes off the SAME bar NewHP came off — a maximum read anywhere else
 		// could disagree with the current value in the very payload that carries both.
 		bar, ok := d.Sheet.GetAllStatusBar()[enum.Health]
-		if !ok {
+		// Outra alteração já substituiu esta enquanto o banco gravava. Ela
+		// anuncia o HP atual, sem que este aviso atrasado desfaça a atualização.
+		if !ok || bar.GetCurrent() != d.NewHP {
 			continue
 		}
 		changes = append(changes, projected{
@@ -3787,6 +3797,7 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	r.mu.Lock()
 	var views map[uuid.UUID][]byte
 	payload.StatusEffects, views = r.statusEffectsForLocked(playerID, isMaster)
+	payload.Vitals = r.vitalsForLocked(playerID, isMaster)
 	if r.statusViews == nil {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}

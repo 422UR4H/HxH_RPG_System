@@ -105,6 +105,18 @@ visão dele, a visão acompanha.
 Sem ninguém escolhido, o mestre volta a ver o tabuleiro inteiro. E enquanto arruma o tabuleiro,
 o mestre vê sempre tudo.
 
+## Barras da ficha no mapa
+
+Toque nas barras de uma peça para ajustar Vida, Stamina ou Aura, mesmo sem efeitos ativos.
+Escolha a barra e use **Retirar**, **Somar** ou **Definir**. Confira o valor final na prévia
+e toque em **Aplicar**. Só o mestre e o dono da ficha veem os valores exatos.
+
+O ajuste vale na hora, sem gastar ação. A Vida pode ficar negativa até o limite do personagem.
+Para trazer um Morto de volta, remova o efeito Morto e escolha a Vida com que ele volta.
+
+A faixa de efeitos abre a mesma caixa com os ajustes recolhidos. Também dá para aplicar o
+primeiro efeito pela caixa que se abre ao tocar nas barras.
+
 ## Efeitos de status na mão
 
 O mestre aplica, edita e tira os status de qualquer personagem, de jogador ou NPC. O que cada
