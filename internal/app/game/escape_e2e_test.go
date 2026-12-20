@@ -773,8 +773,8 @@ func TestE2E_EscapeCannotCrossAWall(t *testing.T) {
 			// A parede separa a coluna 6 da 7. A origem enviada esconde a travessia.
 			f.seedBoardWith(t, bandWall("divider", 7*64, 6.5*64, 64))
 			master, player := f.connect(t)
-			defer master.Close()
-			defer player.Close()
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
 			masterMsgs, playerMsgs := collectFrom(master), collectFrom(player)
 			actionID := f.openAttackOn(t, player, master, masterMsgs)
 			sendWS(t, player, verb, game.ActionPayload{
@@ -793,8 +793,8 @@ func TestE2E_BlockedEscapeLandingKeepsThePreviousChoice(t *testing.T) {
 	f := newCombatFixture(t, withVictimPiece)
 	f.seedBoardWith(t, bandWall("divider", 9*64, 6.5*64, 64))
 	master, player := f.connect(t)
-	defer master.Close()
-	defer player.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
 	masterMsgs, playerMsgs := collectFrom(master), collectFrom(player)
 	id := f.escapeStage(t, master, player, masterMsgs, playerMsgs, false, false, true)
 	f.chooseLanding(t, master, masterMsgs, id, &escapeLanding)
