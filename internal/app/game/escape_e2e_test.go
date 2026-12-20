@@ -765,3 +765,48 @@ func findSettledResolution(t *testing.T, c *collector) game.ResolutionUpdatedPay
 	t.Fatalf("no settled resolution_updated was received; got: %v", messageTypes(msgs))
 	return game.ResolutionUpdatedPayload{}
 }
+
+func TestE2E_EscapeCannotCrossAWall(t *testing.T) {
+	for _, verb := range []string{"attach_reaction", "enqueue_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f := newCombatFixture(t, withVictimPiece)
+			// A parede separa a coluna 6 da 7. A origem enviada esconde a travessia.
+			f.seedBoardWith(t, bandWall("divider", 7*64, 6.5*64, 64))
+			master, player := f.connect(t)
+			defer master.Close()
+			defer player.Close()
+			masterMsgs, playerMsgs := collectFrom(master), collectFrom(player)
+			actionID := f.openAttackOn(t, player, master, masterMsgs)
+			sendWS(t, player, verb, game.ActionPayload{
+				ActorID: f.victimID, ReactToID: actionID, ReactionKind: "escape",
+				Dodge: &game.DodgePayload{},
+				Move:  &game.MovePayload{Category: string(enum.Dash), From: escapeLanding, Position: escapeTo},
+			})
+			awaitErrorWithCode(t, playerMsgs, "move_blocked", 2*time.Second)
+			// A recusa deixa a reação disponível para um caminho livre.
+			f.attachDashEscape(t, player, masterMsgs, actionID, escapeFrom, [3]int{5, 6, 0})
+		})
+	}
+}
+
+func TestE2E_BlockedEscapeLandingKeepsThePreviousChoice(t *testing.T) {
+	f := newCombatFixture(t, withVictimPiece)
+	f.seedBoardWith(t, bandWall("divider", 9*64, 6.5*64, 64))
+	master, player := f.connect(t)
+	defer master.Close()
+	defer player.Close()
+	masterMsgs, playerMsgs := collectFrom(master), collectFrom(player)
+	id := f.escapeStage(t, master, player, masterMsgs, playerMsgs, false, false, true)
+	f.chooseLanding(t, master, masterMsgs, id, &escapeLanding)
+	sendWS(t, master, "edit_action", game.EditActionPayload{
+		ActionID: id, EscapeLanding: &game.EscapeLandingPayload{Position: &[3]int{9, 6, 0}},
+	})
+	awaitErrorWithCode(t, masterMsgs, "move_blocked", 2*time.Second)
+	sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	if !awaitSettled(masterMsgs, 3*time.Second) {
+		t.Fatal("o turno não fechou")
+	}
+	if got := f.escapeOf(t, findSettledResolution(t, masterMsgs)).Landing; got == nil || *got != escapeLanding {
+		t.Fatalf("a recusa alterou a queda anterior: %v", got)
+	}
+}
