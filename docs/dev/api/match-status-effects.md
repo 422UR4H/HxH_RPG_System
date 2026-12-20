@@ -1136,11 +1136,14 @@ sobra em `leftover`.
 | `action_cancelled` (`byStatus`) | o mestre e o dono da ação | quem morreu perde a fila, como no fechamento do turno |
 | [`status_effects_updated`](#8-status_effects_updated) | por destinatário, como sempre | `intensity`, `points` ou `reserve` mudaram, um efeito saiu, o Morto entrou |
 | [`automatic_tests`](match-skill-tests.md#automatic_tests) | por leitor | os testes da cobrança |
+| `action_queued` | o mestre | uma ação da fila mudou de velocidade (a sobra, uma recuperação que tirou um bloqueio) |
+| `resolution_updated` | o mestre | com turno aberto, a cobrança tocou alguém dele (Vida, status, a reação de quem morreu trocada pela sentada) |
 
 Ordem, na pista direta de cada destinatário: `character_hp_changed` → `action_cancelled` →
-`status_effects_updated` → `automatic_tests`. A gravação termina **antes** da primeira mensagem (a do
-round disputado e a do salto vão na transação do comando que as causou; com turno aberto, com o
-fechamento dele). Sem garantia de ordem contra o `clock_changed` e o `round_closed`, que vão pela pista
+`status_effects_updated` → `automatic_tests`. A gravação termina **antes** da primeira mensagem. A do
+round disputado vai na transação do comando que fechou o round. A do salto do relógio, da troca de cena e
+do tempo real é gravada **na hora, mesmo com turno aberto** (a marca "cobrado até" mora no retrato do
+relógio; ver [`match-clock.md`](match-clock.md#mudanças-da-fase-3-pr-2)), com eventos sem `turnId`. Sem garantia de ordem contra o `clock_changed` e o `round_closed`, que vão pela pista
 de broadcast.
 
 ### Parâmetros novos e mudados

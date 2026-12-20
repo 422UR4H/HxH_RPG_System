@@ -925,7 +925,7 @@ que fechou, no caso dele), na ordem do tempo entre os outros `kind`:
 | `uuid` | da cobrança (a linha do livro de cobranças); é o `tickId` dos eventos de status que ela causou |
 | `createdAt` | instante real em que foi cobrada |
 | `cause` | `round` · `clock` · `realTime` |
-| `from`, `to` | naïve (`"2006-01-02T15:04:05"`, nunca `new Date`): o trecho da história cobrado. No round e num segundo de tempo real, `to` = `from` + 1 s |
+| `from`, `to` | naïve (`"2006-01-02T15:04:05"`, nunca `new Date`): o trecho da história cobrado. No round e no tempo real o trecho é normalmente 1 s; pode ser mais quando a cobrança atrasou |
 | `characters[]` | **só o mestre e o dono**: um item por personagem que perdeu Vida ou morreu ali. O mestre recebe todos; o jogador, **só os personagens dele**. Sempre lista |
 | `.hpLost` | Vida perdida na cobrança (a soma dos segundos) |
 | `.died` | morreu nessa cobrança (o Morto entrou por ela) |
