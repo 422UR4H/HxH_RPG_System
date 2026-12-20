@@ -117,7 +117,7 @@ func failureOf(p *SkillTestFailurePayload) (*skilltest.Failure, error) {
 	for _, s := range p.Statuses {
 		d, err := draftOf(ApplyStatusEffectPayload{
 			Kind: s.Kind, Sense: s.Sense, Aptitude: s.Aptitude, Params: s.Params,
-			Alias: s.Alias, Visibility: s.Visibility,
+			Alias: s.Alias, Visibility: s.Visibility, BringAlong: s.BringAlong,
 		})
 		if err != nil {
 			return nil, err

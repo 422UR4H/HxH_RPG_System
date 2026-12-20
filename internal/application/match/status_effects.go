@@ -102,6 +102,18 @@ func checkAudience(s *matchsession.MatchSession, masterUUID uuid.UUID, a *status
 	return nil
 }
 
+// checkHolder exige que quem segura o Preso seja um personagem da sessão (a mesma conferência do
+// controlador; segurar a si mesmo o domínio recusa).
+func checkHolder(s *matchsession.MatchSession, holder *uuid.UUID) error {
+	if holder == nil {
+		return nil
+	}
+	if _, err := s.GetCharSheet(*holder); err != nil {
+		return invalidParams("Quem segura precisa estar na partida.")
+	}
+	return nil
+}
+
 // checkController exige que quem controla seja um personagem da sessão.
 func checkController(s *matchsession.MatchSession, controller *uuid.UUID) error {
 	if controller == nil {
@@ -143,6 +155,14 @@ func (uc *StatusEffectsUC) Apply(
 	if err := checkAudience(s, masterUUID, in.Draft.Audience); err != nil {
 		return StatusEffectChange{}, err
 	}
+	if err := checkHolder(s, in.Draft.Params.HolderID); err != nil {
+		return StatusEffectChange{}, err
+	}
+	// A CD do Preso rola uma vez por comando: o mesmo efeito (e a mesma CD) para todo o lote.
+	draft := in.Draft
+	if err := s.RollStatusDifficulty(&draft.Params); err != nil {
+		return StatusEffectChange{}, err
+	}
 
 	// Tudo ou nada: calcula o conjunto seguinte de cada ficha; só depois troca todos.
 	nexts := make([][]statuseffect.Effect, len(in.CharacterIDs))
@@ -153,7 +173,7 @@ func (uc *StatusEffectsUC) Apply(
 		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
-		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, in.Draft, uc.newID, now)
+		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
 		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
 			if existsCause == nil {
@@ -205,6 +225,15 @@ func (uc *StatusEffectsUC) Edit(
 		if err := checkController(s, p.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
+		if err := checkHolder(s, p.Params.HolderID); err != nil {
+			return StatusEffectChange{}, err
+		}
+		// Editar com { dice } rola de novo; a cópia não muda o patch de quem chamou.
+		in := *p.Params
+		if err := s.RollStatusDifficulty(&in); err != nil {
+			return StatusEffectChange{}, err
+		}
+		p.Params = &in
 	}
 	next, edited, err := statuseffect.Edit(s.StatusEffectsOf(cur.CharacterID), id, p, now)
 	if err != nil {

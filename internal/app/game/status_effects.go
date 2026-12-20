@@ -14,6 +14,7 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
@@ -74,10 +75,16 @@ func statusEffectErrorText(err error) string {
 // ─── fio → domínio ──────────────────────────────────────────────────────────
 
 func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error) {
+	// by e difficultyDisplayMode passam crus: o domínio os confere (status_effect_invalid).
 	in := statuseffect.ParamsInput{
-		Points: p.Points, HPPerRound: p.HPPerRound, Penalty: p.Penalty,
+		Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
-		ControllerID: p.ControllerID,
+		ControllerID: p.ControllerID, RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
+		DisplayMode: statuseffect.DifficultyDisplay(p.DifficultyDisplayMode),
+	}
+	// A CD chega como o mestre a mandou; quem rola é a sessão (rolled na entrada é ignorado).
+	if dc := p.Difficulty; dc != nil {
+		in.Difficulty = &statuseffect.DifficultyInput{Value: dc.Value, Dice: append([]int(nil), dc.Dice...)}
 	}
 	for _, s := range p.Domains {
 		d, err := statuseffect.ParseDomain(s)
@@ -158,6 +165,16 @@ func draftOf(p ApplyStatusEffectPayload) (statuseffect.Draft, error) {
 	if p.Visibility != nil {
 		if d.Audience, err = audienceOf(*p.Visibility); err != nil {
 			return d, err
+		}
+	}
+	if len(p.BringAlong) > 0 {
+		d.BringAlong = make(map[statuseffect.Kind]bool, len(p.BringAlong))
+		for ks, v := range p.BringAlong {
+			k, err := statuseffect.ParseKind(ks)
+			if err != nil {
+				return d, err
+			}
+			d.BringAlong[k] = v
 		}
 	}
 	return d, nil
@@ -767,11 +784,11 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 		}
 		w := statuswire.From(e)
 		// O jogador que não percebe o controlador só sabe que está sendo controlado (decisão
-		// do dono 2026-12-06): o controllerId de um Escondido para ele não sai. Quando o
-		// Escondido muda, o syncSight reprojeta todo personagem com efeitos e a lista nova sai.
-		if !isMaster && e.Kind == statuseffect.KindControlled && w.Params.ControllerID != nil &&
-			r.hiddenFromLocked(pid, *w.Params.ControllerID) {
-			w.Params.ControllerID = nil
+		// do dono 2026-12-06): o controllerId de um Escondido para ele não sai, nem o holderId
+		// do Preso; a CD do Preso segue o modo de mostrar. Quando o Escondido muda, o syncSight
+		// reprojeta todo personagem com efeitos e a lista nova sai.
+		if !isMaster {
+			statuswire.ForPlayer(&w, func(id uuid.UUID) bool { return r.hiddenFromLocked(pid, id) })
 		}
 		if isMaster {
 			w.TurnActionID = r.pendingAnchorLocked(e.ID)
@@ -780,6 +797,7 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 			// Público = está na lista de um jogador qualquer, que não é o dono (a visão à parte).
 			public := statuseffect.Listed(e, statuseffect.Viewer{UserID: uuid.Nil}, subject, pcPublic)
 			w.Visibility, w.Public = &vis, &public
+			w.ReleaseSuggested = r.releaseReasonsLocked(e)
 		}
 		list = append(list, w)
 	}
@@ -806,7 +824,15 @@ var emptyStatusList = []byte("[]")
 // em chars — só quando ela difere da última que ele recebeu (statusViews) e só se ele vê o
 // personagem. Um status_effects_updated por (destinatário, personagem) que mudou. O chamador
 // NÃO segura r.mu: dispatchPerPlayer a toma, e a projeção de cada um a toma de novo.
+//
+// O ponto único do aviso "Soltar" (releaseSuggested): a lista de chars ganha os presos que algum
+// deles segura (withHeldLocked), porque a projeção do mestre de um preso muda quando quem segura
+// muda de status. O movimento de peça chega pelo syncSight, que já reprojeta todo personagem com
+// efeitos (o preso incluído).
 func (r *Room) syncStatusViews(chars []uuid.UUID) {
+	r.mu.RLock()
+	chars = r.withHeldLocked(chars)
+	r.mu.RUnlock()
 	for _, charID := range chars {
 		r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
 			r.mu.Lock()
@@ -830,6 +856,104 @@ func (r *Room) syncStatusViews(chars []uuid.UUID) {
 			return &msg
 		})
 	}
+}
+
+// withHeldLocked devolve chars mais os personagens presos (Preso por personagem) por algum
+// deles, sem repetir, na ordem: chars primeiro. O chamador segura r.mu (leitura basta).
+func (r *Room) withHeldLocked(chars []uuid.UUID) []uuid.UUID {
+	if r.session == nil || len(chars) == 0 {
+		return chars
+	}
+	seen := make(map[uuid.UUID]bool, len(chars))
+	for _, c := range chars {
+		seen[c] = true
+	}
+	out := chars
+	for _, held := range r.session.CharactersWithStatusEffects() {
+		if seen[held] {
+			continue
+		}
+		for _, e := range r.session.StatusEffectsOf(held) {
+			h := e.Params.HolderID
+			if e.Kind == statuseffect.KindRestrained && e.Params.RestrainedBy == statuseffect.RestraintCharacter &&
+				h != nil && seen[*h] {
+				if len(out) == len(chars) {
+					out = append([]uuid.UUID(nil), chars...)
+				}
+				out = append(out, held)
+				seen[held] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// Os motivos do aviso "Soltar", na ordem do contrato (§8).
+const (
+	releaseStunned   = "stunned"
+	releaseProne     = "prone"
+	releaseDead      = "dead"
+	releaseMovedAway = "movedAway"
+)
+
+// releaseReasonsLocked é o releaseSuggested de e (só a projeção do mestre o põe): num Preso por
+// personagem, o que aconteceu com quem segura que sugere soltar o preso — Atordoado ou
+// Inconsciente → "stunned"; Caído → "prone"; Morto → "dead" (cada um pelo que ele tem: o Morto
+// da regra não traz o Inconsciente); a peça dele fora das casas vizinhas da peça do preso →
+// "movedAway" (sem tabuleiro, ou sem peça de um dos dois, nunca). nil quando nada. O sistema
+// nunca solta sozinho: o mestre decide. O chamador segura r.mu (leitura basta).
+func (r *Room) releaseReasonsLocked(e statuseffect.Effect) []string {
+	if e.Kind != statuseffect.KindRestrained || e.Params.RestrainedBy != statuseffect.RestraintCharacter ||
+		e.Params.HolderID == nil || r.session == nil {
+		return nil
+	}
+	holder := *e.Params.HolderID
+	var stunned, prone, dead bool
+	for _, h := range r.session.StatusEffectsOf(holder) {
+		switch h.Kind {
+		case statuseffect.KindStunned, statuseffect.KindUnconscious:
+			stunned = true
+		case statuseffect.KindProne:
+			prone = true
+		case statuseffect.KindDead:
+			dead = true
+		}
+	}
+	var out []string
+	if stunned {
+		out = append(out, releaseStunned)
+	}
+	if prone {
+		out = append(out, releaseProne)
+	}
+	if dead {
+		out = append(out, releaseDead)
+	}
+	if r.movedAwayLocked(holder, e.CharacterID) {
+		out = append(out, releaseMovedAway)
+	}
+	return out
+}
+
+// movedAwayLocked diz se a peça de holder não está na mesma casa nem numa casa vizinha da peça
+// de held (mapservice.SlotDistance, a vizinhança do front). Sem tabuleiro ou sem peça de um dos
+// dois: false. O chamador segura r.mu (leitura basta) e r.session não é nil.
+func (r *Room) movedAwayLocked(holder, held uuid.UUID) bool {
+	if !r.hasBoardLocked() {
+		return false
+	}
+	hp, ok := r.pieces[r.pieceOfLocked(holder.String())]
+	if !ok {
+		return false
+	}
+	tp, ok := r.pieces[r.pieceOfLocked(held.String())]
+	if !ok {
+		return false
+	}
+	a1, b1 := slotToAB(hp.Slot)
+	a2, b2 := slotToAB(tp.Slot)
+	return mapservice.SlotDistance(a1, b1, a2, b2, r.session.GetGrid()) > 1
 }
 
 // noteStatusViewLocked registra a lista que pid acabou de receber de charID. O chamador segura

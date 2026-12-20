@@ -4,6 +4,8 @@ package pgstatuseffect_test
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 )
 
@@ -52,7 +55,7 @@ func TestWrite(t *testing.T) {
 		at := now()
 		e := statuseffect.Effect{
 			ID: uuid.New(), CharacterID: sheet, Kind: statuseffect.KindBleeding,
-			Params:    statuseffect.Params{HPPerRound: 1},
+			Params:    statuseffect.Params{Intensity: 1},
 			Alias:     "corte",
 			Audience:  &statuseffect.Audience{Everyone: true},
 			AppliedAt: at, UpdatedAt: at,
@@ -61,7 +64,7 @@ func TestWrite(t *testing.T) {
 			t.Fatalf("insert: %v", err)
 		}
 		edited := e
-		edited.Params.HPPerRound = 3
+		edited.Params.Intensity = 3
 		edited.Alias = ""
 		edited.Audience = nil
 		edited.AppliedAt = at.Add(time.Hour) // imutável: deve ser ignorado
@@ -212,7 +215,7 @@ func TestWrite(t *testing.T) {
 		// Uma barra que o banco recusa (fora de INT) desfaz também o efeito: uma transação só.
 		err := repo.Write(ctx, []statuseffect.Write{{Effect: statuseffect.Effect{
 			ID: uuid.New(), CharacterID: sheet, Kind: statuseffect.KindBleeding,
-			Params: statuseffect.Params{HPPerRound: 1}, AppliedAt: now(), UpdatedAt: now(),
+			Params: statuseffect.Params{Intensity: 1}, AppliedAt: now(), UpdatedAt: now(),
 		}}}, bars(1<<40))
 		if err == nil {
 			t.Fatal("expected an error from the bar write")
@@ -343,13 +346,13 @@ func Full(sheet uuid.UUID, at time.Time, ctrl uuid.UUID) []statuseffect.Write {
 		mk(statuseffect.KindSense, func(e *statuseffect.Effect) {
 			e.Sense = statuseffect.SenseTact
 			e.Params = statuseffect.Params{
-				Level: statuseffect.SenseImpaired, Disadvantage: true,
+				Level: statuseffect.SenseImpaired, Disadvantage: 1,
 				Faces: []statuseffect.TouchFace{statuseffect.FaceBalance, statuseffect.FaceTouch},
 			}
 		}),
 		mk(statuseffect.KindWeakened, func(e *statuseffect.Effect) {
 			e.Aptitude = statuseffect.AptitudeMental
-			e.Params = statuseffect.Params{Disadvantage: true}
+			e.Params = statuseffect.Params{Disadvantage: 1}
 			e.Alias = "fadiga"
 		}),
 		mk(statuseffect.KindCompelled, func(e *statuseffect.Effect) {
@@ -591,7 +594,7 @@ func TestListEventsByMatch(t *testing.T) {
 	t.Run("removed keeps its snapshot", func(t *testing.T) {
 		f := newEventFixture(t, pool, "le3")
 		e := statuseffect.Effect{ID: uuid.New(), CharacterID: f.sheet, Kind: statuseffect.KindBleeding,
-			Params: statuseffect.Params{HPPerRound: 2}, Alias: "corte", AppliedAt: now(), UpdatedAt: now()}
+			Params: statuseffect.Params{Intensity: 2}, Alias: "corte", AppliedAt: now(), UpdatedAt: now()}
 		if err := repo.Write(ctx, []statuseffect.Write{
 			{Effect: e, Event: f.event(statuseffect.ChangeApplied, now())},
 			{Delete: true, Effect: e, Event: f.event(statuseffect.ChangeRemoved, now().Add(time.Second))},
@@ -800,5 +803,303 @@ func TestRevealableInMatch(t *testing.T) {
 				t.Fatalf("got %v, %v, want %v", got, err, c.want)
 			}
 		})
+	}
+}
+
+// Versões do goose em volta da migração dos parâmetros da fase 3 (níveis, intensidade, Preso).
+const (
+	beforeParamsLevels = 20261212000001
+	paramsLevels       = 20261213000000
+)
+
+func intPtr(v int) *int { return &v }
+
+// rawJSON lê uma coluna JSON por SQL cru, já decodificada para comparar sem ordem de chaves.
+func rawJSON(t *testing.T, pool *pgxpool.Pool, q string, args ...any) any {
+	t.Helper()
+	var raw []byte
+	if err := pool.QueryRow(context.Background(), q, args...).Scan(&raw); err != nil {
+		t.Fatalf("raw json %q: %v", q, err)
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("unmarshal %s: %v", raw, err)
+	}
+	return v
+}
+
+func decoded(t *testing.T, s string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		t.Fatalf("unmarshal %s: %v", s, err)
+	}
+	return v
+}
+
+// TestStatusParamsMigration desce o banco para antes da migração 20261213000000, grava linhas no
+// formato antigo por SQL cru (efeito, evento, teste com status na falha), sobe e lê pelos
+// repositórios; depois desce de novo e confere o formato antigo de volta.
+func TestStatusParamsMigration(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := pgstatuseffect.NewRepository(pool)
+	tests := pgskilltest.NewRepository(pool)
+	ctx := context.Background()
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+
+	f := newEventFixture(t, pool, "mig")
+	pgtest.MigrateTo(t, beforeParamsLevels)
+
+	at := now()
+	type oldEffect struct {
+		id      uuid.UUID
+		kind    statuseffect.Kind
+		variant string
+		params  string
+	}
+	olds := []oldEffect{
+		{uuid.New(), statuseffect.KindBleeding, "", `{"hpPerRound": 1}`},
+		{uuid.New(), statuseffect.KindSense, string(statuseffect.SenseVision), `{"level": "impaired", "disadvantage": true}`},
+		{uuid.New(), statuseffect.KindWeakened, string(statuseffect.AptitudeMental), `{"disadvantage": false, "penalty": 2}`},
+		{uuid.New(), statuseffect.KindSlowed, "", `{"penalty": 2}`},
+		{uuid.New(), statuseffect.KindRestrained, "", `{}`},
+	}
+	for i, o := range olds {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO character_status_effects
+				(uuid, character_sheet_uuid, kind, variant, params, applied_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6, $6)`,
+			o.id, f.sheet, string(o.kind), o.variant, o.params, at.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatalf("insert old effect %s: %v", o.kind, err)
+		}
+	}
+	eventSnapshot := func(kind statuseffect.Kind, params string) string {
+		return `{"id": "` + uuid.NewString() + `", "characterId": "` + f.sheet.String() + `", "kind": "` +
+			string(kind) + `", "params": ` + params + `, "appliedAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}`
+	}
+	insertEvent := func(snapshot string, happened time.Time) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO status_effect_events
+				(uuid, effect_uuid, character_sheet_uuid, match_uuid, scene_uuid, round_uuid, change,
+				 snapshot, listing, views, happened_at)
+			VALUES ($1, $2, $3, $4, $5, $6, 'applied', $7::jsonb, '{"everyone": true}', '{}', $8)`,
+			id, uuid.New(), f.sheet, f.match, uuid.New(), uuid.New(), snapshot, happened); err != nil {
+			t.Fatalf("insert old event: %v", err)
+		}
+		return id
+	}
+	bleedEvent := insertEvent(eventSnapshot(statuseffect.KindBleeding, `{"hpPerRound": 2}`), at)
+	slowEvent := insertEvent(eventSnapshot(statuseffect.KindSlowed, `{"penalty": 3}`), at.Add(time.Second))
+
+	batchID, testID := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO skill_test_batches (uuid, match_uuid, scene_uuid, round_uuid, version, body, created_at)
+		VALUES ($1, $2, $3, $4, 1, $5::jsonb, $6)`,
+		batchID, f.match, uuid.New(), uuid.New(),
+		`{"display": "afterRoll", "public": true, "passive": false, "masterId": "`+uuid.NewString()+
+			`", "createdAt": "2026-12-01T00:00:00Z", "version": 1}`, at); err != nil {
+		t.Fatalf("insert old batch: %v", err)
+	}
+	checkBody := `{"originKind": "request", "originBatchId": "` + batchID.String() + `",
+		"subject": {"skill": "Vitality"}, "difficulty": {"value": 15}, "producer": "system", "state": "awaiting",
+		"failure": {"statuses": [
+			{"kind": "bleeding", "params": {"hpPerRound": 3}},
+			{"kind": "sense", "sense": "hearing", "params": {"level": "impaired", "disadvantage": true}},
+			{"kind": "weakened", "aptitude": "mental", "params": {"disadvantage": false, "penalty": 1}},
+			{"kind": "slowed", "params": {"penalty": 1}},
+			{"kind": "restrained", "params": {}}
+		]}}`
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO skill_tests (uuid, batch_uuid, match_uuid, character_sheet_uuid, ordinal, state, body)
+		VALUES ($1, $2, $3, $4, 0, 'awaiting', $5::jsonb)`,
+		testID, batchID, f.match, f.sheet, checkBody); err != nil {
+		t.Fatalf("insert old skill test: %v", err)
+	}
+
+	pgtest.MigrateTo(t, paramsLevels)
+
+	t.Run("effects read in the new shape", func(t *testing.T) {
+		got, err := repo.ListBySheets(ctx, []uuid.UUID{f.sheet})
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		want := []statuseffect.Params{
+			{Intensity: 10},
+			{Level: statuseffect.SenseImpaired, Disadvantage: 1},
+			{Penalty: 2},
+			{Disadvantage: 1},
+			{RestrainedBy: statuseffect.RestraintThing},
+		}
+		if len(got[f.sheet]) != len(want) {
+			t.Fatalf("got %d effects, want %d", len(got[f.sheet]), len(want))
+		}
+		for i, e := range got[f.sheet] {
+			if e.ID != olds[i].id || !reflect.DeepEqual(e.Params, want[i]) {
+				t.Errorf("%s: got %+v, want %+v", olds[i].kind, e.Params, want[i])
+			}
+		}
+	})
+
+	t.Run("event snapshots read in the new shape", func(t *testing.T) {
+		got, err := repo.ListEventsByMatch(ctx, f.match)
+		if err != nil {
+			t.Fatalf("list events: %v", err)
+		}
+		want := map[uuid.UUID]statuseffect.Params{
+			bleedEvent: {Intensity: 20},
+			slowEvent:  {Disadvantage: 1},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %d events, want %d", len(got), len(want))
+		}
+		for _, rec := range got {
+			if !reflect.DeepEqual(rec.Effect.Params, want[rec.Event.ID]) {
+				t.Errorf("event %s: got %+v, want %+v", rec.Event.ID, rec.Effect.Params, want[rec.Event.ID])
+			}
+		}
+	})
+
+	t.Run("failure statuses read in the new shape", func(t *testing.T) {
+		batches, err := tests.ListForMatch(ctx, f.match)
+		if err != nil {
+			t.Fatalf("list skill tests: %v", err)
+		}
+		if len(batches) != 1 || len(batches[0].Checks) != 1 {
+			t.Fatalf("got %+v", batches)
+		}
+		want := []statuseffect.ParamsInput{
+			{Intensity: intPtr(30)},
+			{Level: statuseffect.SenseImpaired, Disadvantage: intPtr(1)},
+			// No rascunho, ausente = padrão 1: o false vira 0 para não passar a aplicar 1 nível.
+			{Penalty: intPtr(1), Disadvantage: intPtr(0)},
+			{Disadvantage: intPtr(1)},
+			{RestrainedBy: statuseffect.RestraintThing},
+		}
+		statuses := batches[0].Checks[0].Failure.Statuses
+		if len(statuses) != len(want) {
+			t.Fatalf("got %d statuses, want %d", len(statuses), len(want))
+		}
+		for i, d := range statuses {
+			if !reflect.DeepEqual(d.Params, want[i]) {
+				t.Errorf("%s: got %+v, want %+v", d.Kind, d.Params, want[i])
+			}
+		}
+	})
+
+	t.Run("down restores the old shape", func(t *testing.T) {
+		// Uma linha já no formato novo, que o Down também precisa levar ao antigo.
+		kilPlayer := f.player.String()
+		other := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, pool, &kilPlayer, nil, nil, "Kil"))
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO character_status_effects
+				(uuid, character_sheet_uuid, kind, variant, params, applied_at, updated_at)
+			VALUES ($1, $2, 'bleeding', '', '{"intensity": 25}', $4, $4),
+			       ($3, $2, 'restrained', '', $5::jsonb, $4, $4)`,
+			uuid.New(), other, uuid.New(), at,
+			`{"by": "thing", "difficulty": {"value": 17, "dice": [10, 10], "rolled": [9, 8]}, "difficultyDisplayMode": "hidden"}`,
+		); err != nil {
+			t.Fatalf("insert new-shape effects: %v", err)
+		}
+		pgtest.MigrateTo(t, beforeParamsLevels)
+		defer pgtest.MigrateTo(t, paramsLevels)
+
+		effectParams := func(sheet uuid.UUID, kind statuseffect.Kind) any {
+			return rawJSON(t, pool, `SELECT params FROM character_status_effects
+				WHERE character_sheet_uuid = $1 AND kind = $2`, sheet, string(kind))
+		}
+		for _, c := range []struct {
+			sheet uuid.UUID
+			kind  statuseffect.Kind
+			want  string
+		}{
+			{f.sheet, statuseffect.KindBleeding, `{"hpPerRound": 1}`},
+			{f.sheet, statuseffect.KindSense, `{"level": "impaired", "disadvantage": true}`},
+			{f.sheet, statuseffect.KindWeakened, `{"penalty": 2}`},
+			{f.sheet, statuseffect.KindSlowed, `{"penalty": 1}`},
+			{f.sheet, statuseffect.KindRestrained, `{}`},
+			{other, statuseffect.KindBleeding, `{"hpPerRound": 2}`},
+			{other, statuseffect.KindRestrained, `{}`},
+		} {
+			if got := effectParams(c.sheet, c.kind); !reflect.DeepEqual(got, decoded(t, c.want)) {
+				t.Errorf("%s: got %v, want %s", c.kind, got, c.want)
+			}
+		}
+		if got := rawJSON(t, pool, `SELECT snapshot->'params' FROM status_effect_events WHERE uuid = $1`, bleedEvent); !reflect.DeepEqual(got, decoded(t, `{"hpPerRound": 2}`)) {
+			t.Errorf("bleeding event: got %v", got)
+		}
+		if got := rawJSON(t, pool, `SELECT snapshot->'params' FROM status_effect_events WHERE uuid = $1`, slowEvent); !reflect.DeepEqual(got, decoded(t, `{"penalty": 1}`)) {
+			t.Errorf("slowed event: got %v", got)
+		}
+		got := rawJSON(t, pool, `
+			SELECT jsonb_agg(s->'params' ORDER BY o)
+			FROM skill_tests, jsonb_array_elements(body->'failure'->'statuses') WITH ORDINALITY AS a(s, o)
+			WHERE uuid = $1`, testID)
+		want := decoded(t, `[{"hpPerRound": 3}, {"level": "impaired", "disadvantage": true}, {"disadvantage": false, "penalty": 1}, {"penalty": 1}, {}]`)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("failure statuses: got %v, want %v", got, want)
+		}
+	})
+}
+
+// TestStatusParamsRoundTrip grava e lê os parâmetros novos: Preso por coisa com CD rolada, por
+// personagem com quem segura, Lento em níveis e intensidade — no efeito e no retrato do evento.
+func TestStatusParamsRoundTrip(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := pgstatuseffect.NewRepository(pool)
+	ctx := context.Background()
+
+	f := newEventFixture(t, pool, "rt")
+	kilPlayer := f.player.String()
+	other := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, pool, &kilPlayer, nil, nil, "Kil"))
+	holder := uuid.New()
+	at := now()
+	mk := func(sheet uuid.UUID, k statuseffect.Kind, p statuseffect.Params, i int) statuseffect.Write {
+		ts := at.Add(time.Duration(i) * time.Second)
+		return statuseffect.Write{
+			Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: sheet, Kind: k, Params: p, AppliedAt: ts, UpdatedAt: ts},
+			Event:  f.event(statuseffect.ChangeApplied, ts),
+		}
+	}
+	ops := []statuseffect.Write{
+		mk(f.sheet, statuseffect.KindRestrained, statuseffect.Params{
+			RestrainedBy: statuseffect.RestraintThing,
+			Difficulty:   &statuseffect.Difficulty{Value: 17, Dice: []int{10, 10}, Rolled: []int{9, 8}},
+			DisplayMode:  statuseffect.DisplayAfterRoll,
+		}, 0),
+		mk(f.sheet, statuseffect.KindSlowed, statuseffect.Params{Disadvantage: 2}, 1),
+		mk(f.sheet, statuseffect.KindBleeding, statuseffect.Params{Intensity: 15}, 2),
+		mk(other, statuseffect.KindRestrained, statuseffect.Params{
+			RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder,
+		}, 3),
+	}
+	if err := repo.Write(ctx, ops, nil); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	got, err := repo.ListBySheets(ctx, []uuid.UUID{f.sheet, other})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	all := append(got[f.sheet], got[other]...)
+	if len(all) != len(ops) {
+		t.Fatalf("got %d effects, want %d", len(all), len(ops))
+	}
+	for i, e := range all {
+		if !reflect.DeepEqual(e, ops[i].Effect) {
+			t.Errorf("effect %d: got %+v, want %+v", i, e, ops[i].Effect)
+		}
+	}
+	events, err := repo.ListEventsByMatch(ctx, f.match)
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	if len(events) != len(ops) {
+		t.Fatalf("got %d events, want %d", len(events), len(ops))
+	}
+	for i, rec := range events {
+		if !reflect.DeepEqual(rec.Effect.Params, ops[i].Effect.Params) {
+			t.Errorf("event %d: got %+v, want %+v", i, rec.Effect.Params, ops[i].Effect.Params)
+		}
 	}
 }

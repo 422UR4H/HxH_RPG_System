@@ -11,9 +11,9 @@ import (
 
 func pieceEq(a, b se.Piece) bool {
 	if a.Kind != b.Kind || a.Domain != b.Domain || a.Reaction != b.Reaction ||
-		a.Restriction != b.Restriction || a.Scope != b.Scope ||
+		a.Restriction != b.Restriction || !scopeEq(a.Scope, b.Scope) ||
 		a.Disadvantage != b.Disadvantage || a.Penalty != b.Penalty ||
-		a.HPPerRound != b.HPPerRound || a.Test != b.Test || a.Points != b.Points ||
+		a.Intensity != b.Intensity || a.Test != b.Test || a.Points != b.Points ||
 		a.OnFail != b.OnFail || a.Conduct != b.Conduct || a.Irresistible != b.Irresistible {
 		return false
 	}
@@ -24,6 +24,11 @@ func pieceEq(a, b se.Piece) bool {
 		return false
 	}
 	return a.ControllerID == nil || *a.ControllerID == *b.ControllerID
+}
+
+func scopeEq(a, b se.Scope) bool {
+	return a.Domain == b.Domain && a.Aptitude == b.Aptitude && a.Sense == b.Sense && a.Face == b.Face &&
+		slices.Equal(a.Attributes, b.Attributes)
 }
 
 func hasPiece(ps []se.Piece, p se.Piece) bool {
@@ -101,10 +106,10 @@ func TestPieces_Composition(t *testing.T) {
 			pen(dom(se.DomainAttack), 1, 0), pen(dom(se.DomainMovement), 1, 0),
 			{Kind: se.PieceDomainWarning, Domain: se.DomainMovement},
 		}},
-		{"slowed", se.Effect{Kind: se.KindSlowed, Params: se.Params{Penalty: 2}}, []se.Piece{
-			pen(se.Scope{MoveSpeed: true}, 0, 2),
+		{"slowed", se.Effect{Kind: se.KindSlowed, Params: se.Params{Disadvantage: 3}}, []se.Piece{
+			pen(se.Scope{Attributes: []enum.AttributeName{enum.Agility, enum.Celerity}}, 3, 0),
 		}},
-		{"vision impaired", se.Effect{Kind: se.KindSense, Sense: se.SenseVision, Params: se.Params{Level: se.SenseImpaired, Disadvantage: true, Penalty: 1}}, []se.Piece{
+		{"vision impaired", se.Effect{Kind: se.KindSense, Sense: se.SenseVision, Params: se.Params{Level: se.SenseImpaired, Disadvantage: 1, Penalty: 1}}, []se.Piece{
 			pen(se.Scope{Sense: se.SenseVision}, 1, 1),
 		}},
 		{"vision nullified", se.Effect{Kind: se.KindSense, Sense: se.SenseVision, Params: se.Params{Level: se.SenseNullified}}, []se.Piece{
@@ -114,14 +119,14 @@ func TestPieces_Composition(t *testing.T) {
 		{"hearing nullified has no domain penalty", se.Effect{Kind: se.KindSense, Sense: se.SenseHearing, Params: se.Params{Level: se.SenseNullified}}, []se.Piece{
 			{Kind: se.PieceAutoFail, Scope: se.Scope{Sense: se.SenseHearing}},
 		}},
-		{"tact touch has no triggeredTest", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseImpaired, Disadvantage: true, Faces: []se.TouchFace{se.FaceTouch}}}, []se.Piece{
+		{"tact touch has no triggeredTest", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseImpaired, Disadvantage: 1, Faces: []se.TouchFace{se.FaceTouch}}}, []se.Piece{
 			pen(se.Scope{Sense: se.SenseTact, Face: se.FaceTouch}, 1, 0),
 		}},
 		{"tact two faces nullified", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseNullified, Faces: []se.TouchFace{se.FaceTouch, se.FacePreemption}}}, []se.Piece{
 			{Kind: se.PieceAutoFail, Scope: se.Scope{Sense: se.SenseTact, Face: se.FaceTouch}},
 			{Kind: se.PieceAutoFail, Scope: se.Scope{Sense: se.SenseTact, Face: se.FacePreemption}},
 		}},
-		{"tact balance impaired (G1)", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseImpaired, Disadvantage: true, Penalty: 2, Faces: []se.TouchFace{se.FaceBalance}}},
+		{"tact balance impaired (G1)", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseImpaired, Disadvantage: 1, Penalty: 2, Faces: []se.TouchFace{se.FaceBalance}}},
 			append([]se.Piece{
 				pen(se.Scope{Sense: se.SenseTact, Face: se.FaceBalance}, 1, 2),
 				{Kind: se.PieceTriggeredTest, Triggers: []se.Trigger{se.TriggerOnHit, se.TriggerOnMove}, Test: tact, OnFail: se.KindProne},
@@ -131,16 +136,24 @@ func TestPieces_Composition(t *testing.T) {
 				{Kind: se.PieceAutoFail, Scope: se.Scope{Sense: se.SenseTact, Face: se.FaceBalance}},
 				{Kind: se.PieceTriggeredTest, Triggers: []se.Trigger{se.TriggerOnHit, se.TriggerOnMove}, Test: tact, OnFail: se.KindProne},
 			}, g1(1, 0)...)},
-		{"weakened", se.Effect{Kind: se.KindWeakened, Aptitude: se.AptitudeMental, Params: se.Params{Disadvantage: true, Penalty: 1}}, []se.Piece{
+		{"weakened with three levels", se.Effect{Kind: se.KindWeakened, Aptitude: se.AptitudePhysical, Params: se.Params{Disadvantage: 3}}, []se.Piece{
+			pen(se.Scope{Aptitude: se.AptitudePhysical}, 3, 0),
+		}},
+		{"tact balance impaired with two levels (G1)", se.Effect{Kind: se.KindSense, Sense: se.SenseTact, Params: se.Params{Level: se.SenseImpaired, Disadvantage: 2, Faces: []se.TouchFace{se.FaceBalance}}},
+			append([]se.Piece{
+				pen(se.Scope{Sense: se.SenseTact, Face: se.FaceBalance}, 2, 0),
+				{Kind: se.PieceTriggeredTest, Triggers: []se.Trigger{se.TriggerOnHit, se.TriggerOnMove}, Test: tact, OnFail: se.KindProne},
+			}, g1(2, 0)...)},
+		{"weakened", se.Effect{Kind: se.KindWeakened, Aptitude: se.AptitudeMental, Params: se.Params{Disadvantage: 1, Penalty: 1}}, []se.Piece{
 			pen(se.Scope{Aptitude: se.AptitudeMental}, 1, 1),
 		}},
 		{"weakened penalty only", se.Effect{Kind: se.KindWeakened, Aptitude: se.AptitudePhysical, Params: se.Params{Penalty: 3}}, []se.Piece{
 			pen(se.Scope{Aptitude: se.AptitudePhysical}, 0, 3),
 		}},
-		{"bleeding", se.Effect{Kind: se.KindBleeding, Params: se.Params{HPPerRound: 1}}, []se.Piece{{Kind: se.PieceLosesHP, HPPerRound: 1}}},
-		{"burning", se.Effect{Kind: se.KindBurning, Params: se.Params{HPPerRound: 2}}, []se.Piece{{Kind: se.PieceLosesHP, HPPerRound: 2}}},
-		{"freezing", se.Effect{Kind: se.KindFreezing, Params: se.Params{HPPerRound: 1}}, []se.Piece{{Kind: se.PieceLosesHP, HPPerRound: 1}}},
-		{"poisoned", se.Effect{Kind: se.KindPoisoned, Params: se.Params{HPPerRound: 1}}, []se.Piece{{Kind: se.PieceLosesHP, HPPerRound: 1}}},
+		{"bleeding", se.Effect{Kind: se.KindBleeding, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
+		{"burning", se.Effect{Kind: se.KindBurning, Params: se.Params{Intensity: 20}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 20}}},
+		{"freezing", se.Effect{Kind: se.KindFreezing, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
+		{"poisoned", se.Effect{Kind: se.KindPoisoned, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
 		{"asphyxiating", se.Effect{Kind: se.KindAsphyxiating}, []se.Piece{{Kind: se.PieceCounter}}},
 		{"prone", se.Effect{Kind: se.KindProne}, []se.Piece{
 			{Kind: se.PieceReactionRestricted, Reaction: se.ReactionReflexDodge, Restriction: se.RestrictionDisadvantage},

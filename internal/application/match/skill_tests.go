@@ -69,10 +69,14 @@ func (uc *SkillTestsUC) Request(
 
 // checkFailureDrafts confere cada status da falha do pedido (a do lote e a de cada personagem)
 // com o checkAudience e o checkController que o apply_status_effect usa, e devolve o mesmo erro.
+// Quem segura um Preso da falha não pode estar entre os que testam: a falha o prenderia a ele
+// mesmo, e a recusa vem antes de algum dado cair.
 func checkFailureDrafts(s *matchsession.MatchSession, masterUUID uuid.UUID, req matchsession.SkillTestRequest) error {
 	failures := []*skilltest.Failure{req.Shared.Failure}
+	tested := make(map[uuid.UUID]bool, len(req.Characters))
 	for _, c := range req.Characters {
 		failures = append(failures, c.Override.Failure)
+		tested[c.CharacterID] = true
 	}
 	for _, f := range failures {
 		if f == nil {
@@ -84,6 +88,12 @@ func checkFailureDrafts(s *matchsession.MatchSession, masterUUID uuid.UUID, req 
 			}
 			if err := checkController(s, d.Params.ControllerID); err != nil {
 				return err
+			}
+			if err := checkHolder(s, d.Params.HolderID); err != nil {
+				return err
+			}
+			if h := d.Params.HolderID; h != nil && tested[*h] {
+				return invalidParams("Quem segura não pode estar entre os que testam.")
 			}
 		}
 	}
@@ -179,9 +189,19 @@ func (uc *SkillTestsUC) consequenceOf(
 	changed := false
 	if hasStatuses {
 		for _, d := range c.Failure.Statuses {
+			// A CD em dados rola agora, uma vez para este personagem (d é cópia do status).
+			if err := s.RollStatusDifficulty(&d.Params); err != nil {
+				return nil, fmt.Errorf("roll skill test failure status %s difficulty for %s: %w", d.Kind, c.CharacterID, err)
+			}
 			next, added, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
 			if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 				// D6: o que o personagem já tem fica como está; o resto da falha vale.
+				cons.Skipped = append(cons.Skipped, d.Kind)
+				continue
+			}
+			if errors.Is(err, statuseffect.ErrSelfHolder) {
+				// O pedido recusa quem segura entre os que testam; se ainda assim chegar aqui, o
+				// Preso é pulado para este personagem em vez de abortar depois dos dados.
 				cons.Skipped = append(cons.Skipped, d.Kind)
 				continue
 			}

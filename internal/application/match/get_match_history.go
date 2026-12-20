@@ -881,6 +881,8 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 	} else {
 		out.Effect.Audience = nil
 		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
+		// O holderId do Preso tem a mesma pendência (o corte é statuswire.ForPlayer, que o
+		// histórico chama sem saber quem o leitor percebia).
 	}
 	return out
 }

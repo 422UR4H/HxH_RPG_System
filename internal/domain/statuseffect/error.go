@@ -15,6 +15,9 @@ var (
 	ErrInvalidAudience = errtext.Sentence("A lista de quem vê o efeito não está certa.")
 	// ErrNotFound: nenhum efeito com esse id.
 	ErrNotFound = errtext.Sentence("Esse efeito não está mais no personagem.")
+	// ErrSelfHolder: o Preso em que o personagem segura a si mesmo. Continua sendo um
+	// ErrInvalidParams para errors.Is; o teste de perícia o distingue para pular o status.
+	ErrSelfHolder = errtext.Wrap(ErrInvalidParams, "Um personagem não segura a si mesmo.")
 )
 
 func wrapAlready(id Identity) error {
