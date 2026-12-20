@@ -1,4 +1,4 @@
--- migrations/20261219000000_status_ticks.sql
+-- migrations/20261220000001_status_ticks.sql
 -- +goose Up
 -- +goose StatementBegin
 BEGIN;

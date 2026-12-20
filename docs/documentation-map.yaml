@@ -809,7 +809,7 @@ mappings:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
     notes: 'Histórico: statusTick, testes automáticos por contêiner (tick, ação, lote), stun remontado, clockRealTime dying → awaitingMaster ao jogador'
-  - code_path: migrations/20261219000000_status_ticks.sql
+  - code_path: migrations/20261220000001_status_ticks.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
@@ -818,7 +818,7 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: 'status_ticks, match_clocks.charged_through, skill_tests.tick_uuid e o CHECK de contêiner do automático'
-  - code_path: migrations/20261220000000_status_event_tick.sql
+  - code_path: migrations/20261220000002_status_event_tick.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
