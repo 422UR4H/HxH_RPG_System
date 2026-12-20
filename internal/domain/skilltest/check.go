@@ -102,6 +102,10 @@ type Consequence struct {
 	Skipped []statuseffect.Kind // já estavam no personagem (D6)
 	Damage  *DamageResult
 	Died    bool
+	// Stun é o teste automático de Tenacidade contra o dano final (o atordoamento depois do dano,
+	// E10; Origin = o lote, Cause "skillTest"); nil sem dano final ou com o Morto. Gravado à parte
+	// (skill_tests de origem automática), não no corpo deste teste.
+	Stun *Check
 }
 
 // Check é um teste de um personagem. O lote é só o primeiro contêiner dele (D1).

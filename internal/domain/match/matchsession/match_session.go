@@ -1313,6 +1313,17 @@ type TurnTransition struct {
 	// DeathDrops são as ações da fila que os mortos deste fechamento tinham e que o Morto tirou,
 	// em ordem — a sala as grava como canceladas pelo mestre, como as de qualquer status.
 	DeathDrops []StatusDrop
+	// Stuns são as gravações do Atordoado que o atordoamento depois do dano deste fechamento pôs
+	// (ChangeApplied) ou somou num existente (ChangeEdited), uma por alvo vivo que falhou. Como as
+	// do Morto, a sala carimba o evento e grava com o turno.
+	Stuns []statuseffect.Write
+	// StunTests são os testes automáticos de Tenacidade contra o dano final deste fechamento, um
+	// por alvo vivo com dano final > 0, passou ou não (Origin = a ação do golpe, Cause "hit",
+	// Against = o Atordoado criado ou somado, nil quando passou). Sem leitores: a sala os fixa.
+	StunTests []*skilltest.Check
+	// StunDrops são as ações da fila que o Atordoado tirou (o mesmo caminho de qualquer status);
+	// a sala as grava como canceladas pelo mestre, como as DeathDrops.
+	StunDrops []StatusDrop
 	// NoActionCanPay reports that no action in the queue can still pay its price — none passes
 	// the gate that applies to it — which is what ends a Race round. It is not an error: the
 	// actions still queued keep the roll they already made and belong to the next round. The
@@ -1606,7 +1617,10 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	tr.Damaged = s.applyResolution(tr.ClosedResolution)
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
 	// reação sentada para ele num ataque novo é um nothing.
-	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, s.now().Truncate(time.Microsecond))
+	now := s.now().Truncate(time.Microsecond)
+	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, now)
+	// O atordoamento depois do dano (E10), depois do Morto: quem morreu no golpe não fica Atordoado.
+	tr.Stuns, tr.StunTests, tr.StunDrops = s.applyStuns(tr.Closed, tr.ClosedResolution, now)
 	// The ledger moves one turn forward with the turn: what was scoped to this turn dies, and
 	// what was earned FOR the next one becomes live. It happens AFTER applyResolution, so a
 	// modifier that was meant to count in this turn still counted.

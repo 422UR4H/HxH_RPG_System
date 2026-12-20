@@ -312,7 +312,8 @@ func TestE2E_AreaAttackFixtureStandsATurn(t *testing.T) {
 //	Sword damage (D10+D4, direct) → 2, both used: 7+3+2 flat = 12 raw
 //	A's Repel    (2D10 test)      → 2: 7+4=11
 //
-// 6 faces total. B's "nothing" and C's seated default roll nothing at all, confirmed by
+// 6 faces total, plus 2 for B's Tenacity against the final damage (the stun after damage, phase 3
+// PR 2) in the run where the blow reaches B. B's "nothing" and C's seated default roll nothing at all, confirmed by
 // reading ReactionKind.RequiredComponents (nothing needs no components) and rollActionDice (a
 // default reaction's dodge is passive and never touches the source).
 //
@@ -325,6 +326,7 @@ func TestE2E_AreaAttackWithThreeTargetsReactingDifferently(t *testing.T) {
 		6, 4, // Attack.Hit: 6,4 (→10)
 		7, 3, // Sword damage: D10=7, D4=3 → raw 7+3+2=12
 		7, 4, // A's repel: 7,4 (→11)
+		5, 5, // a Tenacidade de B contra o dano final (o atordoamento depois do dano), só quando B o toma
 	}
 
 	// run drives one full pass: attacker attacks all three, A attaches repel, B attaches

@@ -56,9 +56,9 @@ func TestResolve_StatusEffectsWeighOnRolls(t *testing.T) {
 
 		// Sem o extra, a falta é pedida no acerto.
 		res := service.TurnResolver{}.Resolve(in)
-		if len(res.DiceShort) != 1 || res.DiceShort[0].Ref.Field != action.FieldHit ||
-			res.DiceShort[0].Ref.ActionID != act.GetID() || res.DiceShort[0].Need != 1 {
-			t.Fatalf("DiceShort = %+v, want one die on the hit", res.DiceShort)
+		if len(actionShort(res)) != 1 || actionShort(res)[0].Ref.Field != action.FieldHit ||
+			actionShort(res)[0].Ref.ActionID != act.GetID() || actionShort(res)[0].Need != 1 {
+			t.Fatalf("DiceShort = %+v, want one die on the hit", actionShort(res))
 		}
 
 		act.Attack.Hit.Attempts.Extra = []int{2}
@@ -72,8 +72,8 @@ func TestResolve_StatusEffectsWeighOnRolls(t *testing.T) {
 		if cr.Hit.Total != 8 {
 			t.Errorf("Hit.Total = %d, want 8", cr.Hit.Total)
 		}
-		if len(res.DiceShort) != 0 {
-			t.Errorf("DiceShort = %+v, want none once the extra fell", res.DiceShort)
+		if len(actionShort(res)) != 0 {
+			t.Errorf("DiceShort = %+v, want none once the extra fell", actionShort(res))
 		}
 	})
 
@@ -137,8 +137,8 @@ func TestResolve_StatusEffectsWeighOnRolls(t *testing.T) {
 
 		res, r := repelWith(action.RollAttempts{Primary: []int{7, 4}}, injured)
 		want := service.DiceShortage{Ref: service.DiceRef{ActionID: r.GetID(), Field: action.FieldRepel}, Need: 1}
-		if len(res.DiceShort) != 1 || res.DiceShort[0] != want {
-			t.Fatalf("DiceShort = %+v, want %+v", res.DiceShort, want)
+		if len(actionShort(res)) != 1 || actionShort(res)[0] != want {
+			t.Fatalf("DiceShort = %+v, want %+v", actionShort(res), want)
 		}
 
 		plain, _ := repelWith(action.RollAttempts{Primary: []int{7, 4}}, nil)
@@ -162,8 +162,8 @@ func TestResolve_StatusEffectsWeighOnRolls(t *testing.T) {
 			Ref:  service.DiceRef{ActionID: r.GetID(), Field: action.FieldDefense},
 			Need: 2,
 		}
-		if len(res.DiceShort) != 1 || res.DiceShort[0] != want {
-			t.Fatalf("DiceShort = %+v, want %+v", res.DiceShort, want)
+		if len(actionShort(res)) != 1 || actionShort(res)[0] != want {
+			t.Fatalf("DiceShort = %+v, want %+v", actionShort(res), want)
 		}
 
 		r.DefaultDefense = &action.RollCheck{
@@ -181,8 +181,8 @@ func TestResolve_StatusEffectsWeighOnRolls(t *testing.T) {
 		if cr.Defended {
 			t.Error("a rolled 5 does not clear the CD of 9")
 		}
-		if len(res.DiceShort) != 0 {
-			t.Errorf("DiceShort = %+v, want none", res.DiceShort)
+		if len(actionShort(res)) != 0 {
+			t.Errorf("DiceShort = %+v, want none", actionShort(res))
 		}
 	})
 }
@@ -387,8 +387,8 @@ func TestResolve_WallCritical(t *testing.T) {
 			Weapons: item.NewWeaponsManagerFactory().Build(),
 		})
 		want := service.DiceShortage{Ref: service.DiceRef{ActionID: act.GetID(), Field: action.FieldHit}, Need: 1}
-		if len(res.DiceShort) != 1 || res.DiceShort[0] != want {
-			t.Fatalf("DiceShort = %+v, want %+v", res.DiceShort, want)
+		if len(actionShort(res)) != 1 || actionShort(res)[0] != want {
+			t.Fatalf("DiceShort = %+v, want %+v", actionShort(res), want)
 		}
 	})
 }
@@ -407,8 +407,8 @@ func TestResolve_BlockingKindsLeaveNumbersAlone(t *testing.T) {
 		in := resolveInput(t, actorID, targetID, tn)
 		in.Effects = effects
 		res := service.TurnResolver{}.Resolve(in)
-		if len(res.DiceShort) != 0 {
-			t.Fatalf("DiceShort = %+v, want none", res.DiceShort)
+		if len(actionShort(res)) != 0 {
+			t.Fatalf("DiceShort = %+v, want none", actionShort(res))
 		}
 		return onlyResult(t, res)
 	}
@@ -442,4 +442,16 @@ func TestResolve_BlockingKindsLeaveNumbersAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// actionShort são as faltas de dados nos testes das ações: o teste de atordoamento depois do dano
+// (StunTarget) tem os dados no turno e é testado à parte (turn_resolver_stun_test.go).
+func actionShort(res *service.TurnResolution) []service.DiceShortage {
+	var out []service.DiceShortage
+	for _, ds := range res.DiceShort {
+		if ds.Ref.StunTarget == uuid.Nil {
+			out = append(out, ds)
+		}
+	}
+	return out
 }

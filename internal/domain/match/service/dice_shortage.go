@@ -7,11 +7,13 @@ import (
 
 // DiceRef endereça um teste numa ação do turno do mesmo jeito que o edit_action: pelo id da
 // ação (a do turno ou uma reação — o resolvedor sempre põe o id real) e por Field ou
-// SkillName, nunca pelos dois.
+// SkillName, nunca pelos dois. O teste de atordoamento depois do dano não mora numa ação: é
+// endereçado só por StunTarget (o alvo; os dados ficam no turno, Turn.StunAttemptsRef).
 type DiceRef struct {
-	ActionID  uuid.UUID
-	Field     action.ConditionField
-	SkillName string
+	ActionID   uuid.UUID
+	Field      action.ConditionField
+	SkillName  string
+	StunTarget uuid.UUID
 }
 
 // DiceShortage é um teste que o resolvedor leu com menos dados do que o viés pede: Need é o

@@ -255,6 +255,17 @@ func (uc *SkillTestsUC) consequenceOf(
 				changed = true
 			}
 		}
+		// E10: o dano final rola Tenacidade contra ele; a falha põe (ou soma) o Atordoado. Quem
+		// morreu com o dano não rola (a sessão devolve nil).
+		stun, w, err := s.StunFromSkillTest(c.CharacterID, res.Final, c.Origin.BatchID, now)
+		if err != nil {
+			return nil, fmt.Errorf("apply skill test stun to %s: %w", c.CharacterID, err)
+		}
+		cons.Stun = stun
+		if w != nil {
+			status.Writes = append(status.Writes, *w)
+			changed = true
+		}
 	}
 	if changed && !slices.Contains(status.Characters, c.CharacterID) {
 		status.Characters = append(status.Characters, c.CharacterID)

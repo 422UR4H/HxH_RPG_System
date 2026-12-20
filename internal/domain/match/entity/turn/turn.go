@@ -41,6 +41,11 @@ type Turn struct {
 	// the seated one's dice and edits onto theirs, so nothing is rolled again. nil until the
 	// first seat.
 	seated map[uuid.UUID]bool
+	// stunDice são os dados do teste de Tenacidade contra o dano final (o atordoamento depois do
+	// dano, E10), um conjunto por alvo: caem uma vez, na primeira resolução em que o alvo tem dano
+	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
+	// cada resolução seguinte os relê contra o dano final dela. nil até o primeiro.
+	stunDice map[uuid.UUID]*action.RollAttempts
 }
 
 func NewTurn(action action.Action) *Turn {
@@ -336,4 +341,31 @@ func (t *Turn) EscapeLandings() map[uuid.UUID][3]int {
 		out[id] = pos
 	}
 	return out
+}
+
+// StunAttempts são os dados do teste de atordoamento do alvo neste turno (cópia); vazio se
+// ainda não caíram.
+func (t *Turn) StunAttempts(targetID uuid.UUID) action.RollAttempts {
+	a := t.stunDice[targetID]
+	if a == nil {
+		return action.RollAttempts{}
+	}
+	return action.RollAttempts{
+		Primary: slices.Clone(a.Primary),
+		Extra:   slices.Clone(a.Extra),
+	}
+}
+
+// StunAttemptsRef é o conjunto vivo do alvo, criado vazio na primeira vez: quem rola (a sessão)
+// completa nele os dados que faltam.
+func (t *Turn) StunAttemptsRef(targetID uuid.UUID) *action.RollAttempts {
+	if t.stunDice == nil {
+		t.stunDice = make(map[uuid.UUID]*action.RollAttempts)
+	}
+	a := t.stunDice[targetID]
+	if a == nil {
+		a = &action.RollAttempts{}
+		t.stunDice[targetID] = a
+	}
+	return a
 }

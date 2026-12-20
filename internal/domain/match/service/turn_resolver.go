@@ -305,8 +305,35 @@ type CharacterResult struct {
 	// EffectiveDamage fica abaixo do mínimo da barra (−máximo negativo), e ele ainda não está
 	// Morto. É leitura da resolução (nada é aplicado aqui); o Morto entra no fechamento do turno.
 	Dies bool
+	// Stun é o teste de Tenacidade do alvo contra o dano final (o atordoamento depois do dano,
+	// E10); nil sem dano final. Leitura da resolução: o Atordoado entra no fechamento do turno
+	// (MatchSession.closeOpenTurn), e não entra em quem morre nele.
+	Stun *StunOutcome
 
 	Blow *battle.Blow
+}
+
+// StunOutcome é o teste de Tenacidade contra o dano final de um alvo. Os dados caem uma vez por
+// (turno, alvo) e ficam no turno (Turn.StunAttempts); cada resolução os relê contra o dano final
+// dela, então uma edição do mestre no golpe muda a comparação, nunca os dados.
+type StunOutcome struct {
+	Roll        RollOutcome
+	FinalDamage int // a CD
+	// Failed: o total ficou abaixo do dano final (empate passa) ou o teste falhou sozinho.
+	Failed bool
+	// Points são os pontos do Atordoado que a falha põe (ou soma): dano final − total. 0 quando
+	// passou.
+	Points int
+}
+
+// NewStunOutcome lê um teste de atordoamento contra o dano final: passa com total >= dano final.
+func NewStunOutcome(roll RollOutcome, finalDamage int) StunOutcome {
+	out := StunOutcome{Roll: roll, FinalDamage: finalDamage}
+	if roll.AutoFailed || roll.Total < finalDamage {
+		out.Failed = true
+		out.Points = max(finalDamage-roll.Total, 1)
+	}
+	return out
 }
 
 // TurnResolver is a stateless domain service that calculates Turn resolution
@@ -698,6 +725,13 @@ func (tr TurnResolver) resolveCharacterStep(
 		cr.CriticalDamage = cr.Hit.IsCritical && eff > 0
 	}
 	cr.Dies = dies(targetSheet, cr.EffectiveDamage, in.Effects[step.targetID])
+	if cr.EffectiveDamage > 0 {
+		// O atordoamento depois do dano (E10): Tenacidade contra o dano final, lida com os status
+		// do alvo, dos dados guardados no turno (que a sessão tira na primeira falta).
+		stun := tr.deriveStun(in, step.targetID, targetSheet, cr.EffectiveDamage)
+		cr.Stun = &stun
+		short = noteShortage(short, DiceRef{StunTarget: step.targetID}, stun.Roll.Short)
+	}
 
 	// 4. What the chain leaves for whoever is walked next.
 	var defenseWeapon *enum.WeaponName
@@ -740,6 +774,19 @@ func (tr TurnResolver) deriveHit(
 			Skill: skillNameOf(a.Attack.Hit.SkillName), Domains: []statuseffect.Domain{statuseffect.DomainAttack},
 		}),
 	})
+}
+
+// deriveStun deriva o teste de Tenacidade do alvo contra o dano final, com os dados que o turno
+// guarda para ele (nunca rola: a falta vai em DiceShort).
+func (tr TurnResolver) deriveStun(
+	in ResolveInput, targetID uuid.UUID, targetSheet *csSheet.CharacterSheet, finalDamage int,
+) StunOutcome {
+	roll := RollCalculator{}.Derive(in.Rules, in.Turn.StunAttempts(targetID), RollInput{
+		SkillName:  enum.Tenacity.String(),
+		SkillValue: skillValueOf(targetSheet, enum.Tenacity.String()),
+		Status:     StatusRollOf(in.Effects[targetID], statuseffect.Test{Skill: enum.Tenacity}),
+	})
+	return NewStunOutcome(roll, finalDamage)
 }
 
 // StatusRollOf é a leitura dos efeitos de status de quem testa para um teste. A sessão lê pela

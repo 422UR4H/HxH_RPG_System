@@ -86,6 +86,7 @@ func (c *Check) clone() *Check {
 			d.DefenseRoll = cloneOutcome(d.DefenseRoll)
 			q.Damage = &d
 		}
+		q.Stun = q.Stun.clone()
 		out.Consequence = &q
 	}
 	out.Viewers = slices.Clone(c.Viewers)
