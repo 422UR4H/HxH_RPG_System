@@ -20,11 +20,7 @@ import (
 // chama.
 
 // addChainHappening junta o que uma corrente fez ao que a sala ainda não recolheu.
-func (s *MatchSession) addChainHappening(h ChainHappening) {
-	s.chainPending.Writes = append(s.chainPending.Writes, h.Writes...)
-	s.chainPending.Chains = append(s.chainPending.Chains, h.Chains...)
-	s.chainPending.Feints = append(s.chainPending.Feints, h.Feints...)
-}
+func (s *MatchSession) addChainHappening(h ChainHappening) { s.chainPending.add(h) }
 
 // TakeChainHappening devolve, e esquece, o que as correntes fizeram em caminhos que não o
 // devolvem (uma mudança de status, ResolveTurn, o desfazer, OpenReaction): a Guarda aberta posta
@@ -60,8 +56,12 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 	}
 	c.FeintChecks = feints
 	c.HappenedAt = &now
+	// A CD de sair do Preso é a guardada no efeito neste instante (E12).
+	s.syncEscapeDifficulties(c)
 	h := s.walkChainOn(id, a)
 	c.MoveSkippedAtHappen = a.Chain.MoveSkipped
+	// Os testes contra um status pesam agora, uma vez, com o desfecho deste instante.
+	h.add(s.settleAgainstTests(c, now))
 	if len(c.Tests) > 0 {
 		h.Chains = append(h.Chains, id)
 	}
@@ -72,11 +72,7 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 // não aconteceu (a que ninguém abriu), antes da resolução final.
 func (s *MatchSession) happenClosingChains(t *turn.Turn) ChainHappening {
 	var out ChainHappening
-	merge := func(h ChainHappening) {
-		out.Writes = append(out.Writes, h.Writes...)
-		out.Chains = append(out.Chains, h.Chains...)
-		out.Feints = append(out.Feints, h.Feints...)
-	}
+	merge := out.add
 	// A ação do turno aconteceu ao abrir; isto só pega um turno que chegou aqui sem passar por lá.
 	if act := t.ActionRef(); s.chains[act.GetID()] != nil {
 		merge(s.happenChain(act))

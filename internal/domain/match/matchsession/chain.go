@@ -25,6 +25,23 @@ type ChainHappening struct {
 	Writes []statuseffect.Write
 	Chains []uuid.UUID
 	Feints []uuid.UUID
+	// AgainstWrites são as escritas dos testes contra um status (E12), uma vez, quando a
+	// corrente aconteceu: o tratar (edited com a intensidade nova, ou removed quando zerou), o
+	// Preso por coisa que saiu (removed) e o Morto que o último desconto causou (applied). O
+	// Event leva o ActionID da ação ou reação dona do teste; a sala carimba o resto. Ficam fora
+	// de Writes porque são de qualquer personagem, não da Guarda do ator.
+	AgainstWrites []statuseffect.Write
+	// AgainstHP é a Vida que o último desconto de um tratar tirou (applyDamage); um por teste.
+	AgainstHP []DamagedCharacter
+}
+
+// add junta o que outra passagem da corrente fez a este.
+func (h *ChainHappening) add(o ChainHappening) {
+	h.Writes = append(h.Writes, o.Writes...)
+	h.Chains = append(h.Chains, o.Chains...)
+	h.Feints = append(h.Feints, o.Feints...)
+	h.AgainstWrites = append(h.AgainstWrites, o.AgainstWrites...)
+	h.AgainstHP = append(h.AgainstHP, o.AgainstHP...)
 }
 
 // maxChainTests é o limite de testes de uma corrente (T15).
@@ -34,6 +51,12 @@ const maxChainTests = 10
 type ChainSpec struct {
 	Steps []ChainStepSpec     // vazio = ordem padrão (T5)
 	Tests []skilltest.Subject // reação: os testes, na ordem; ação: os sujeitos referidos por Steps
+	// Against é paralelo a Tests: o efeito de status contra o qual cada teste é (E12);
+	// uuid.Nil (ou o índice ausente) = contra nenhum.
+	Against []uuid.UUID
+	// CanSee é o corte da sala: o remetente vê este efeito agora (lista e visão, como no
+	// status_effects_updated). nil = vê todos (o mestre).
+	CanSee func(effectID uuid.UUID) bool
 }
 
 // ChainStepSpec é um passo pedido; Test é o índice em ChainSpec.Tests (só em StepTest).
@@ -47,6 +70,7 @@ func chainInvalid(msg string) error { return errtext.Wrap(ErrChainInvalid, msg) 
 // chainPlan é a corrente validada, ainda sem dados nem ids: ordem dos passos como índices.
 type chainPlan struct {
 	subjects []skilltest.Subject
+	against  []uuid.UUID // paralelo a subjects; Nil = contra nenhum
 	steps    []ChainStepSpec
 	reaction bool
 }
@@ -72,8 +96,21 @@ func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan,
 			return nil, err
 		}
 	}
+	if len(spec.Against) > len(spec.Tests) {
+		return nil, chainInvalid("A ordem da corrente não bate com a ação.")
+	}
+	against := make([]uuid.UUID, len(spec.Tests))
+	for i, id := range spec.Against {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, err := s.againstEffect(id, spec.CanSee); err != nil {
+			return nil, err
+		}
+		against[i] = id
+	}
 	reaction := a.ReactToID != uuid.Nil
-	plan := &chainPlan{subjects: slices.Clone(spec.Tests), reaction: reaction}
+	plan := &chainPlan{subjects: slices.Clone(spec.Tests), against: against, reaction: reaction}
 	if reaction {
 		if len(spec.Steps) > 0 {
 			return nil, chainInvalid("A reação não tem ordem: os testes vêm antes dela.")
@@ -169,6 +206,9 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 			State:        skilltest.StateAwaiting,
 			Attempts:     calc.Roll(s.rules, s.rollSource),
 		})
+		if plan.against[i] != uuid.Nil {
+			s.aimCheckAt(c.Tests[i], plan.against[i])
+		}
 	}
 	for _, st := range plan.steps {
 		step := skilltest.Step{Kind: st.Kind}

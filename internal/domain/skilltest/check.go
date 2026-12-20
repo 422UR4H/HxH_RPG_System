@@ -141,6 +141,11 @@ type Check struct {
 	// Against é o efeito de status contra o qual o teste é (a corrente contra um status, E12, ou
 	// o efeito que pediu o teste automático, E9); nil = contra nenhum.
 	Against *uuid.UUID
+	// AgainstSettled: só em memória (não é gravado). O teste da corrente contra um status já
+	// passou pelo instante em que a corrente aconteceu: pesou no efeito (ou não pesou, porque
+	// foi pulado, não rolou ou o efeito já tinha saído). Nunca pesa duas vezes, e mudar a
+	// corrente depois não o desfaz (E12).
+	AgainstSettled bool
 	// Cause é a leva de um teste automático: round · clock · realTime · hit · skillTest.
 	Cause string
 	// Leftover é a sobra de uma recuperação que zerou os pontos na cobrança do round disputado

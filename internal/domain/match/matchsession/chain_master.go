@@ -31,6 +31,10 @@ type ChainTestEdit struct {
 	Display        *skilltest.DisplayMode // afterRoll | hidden | secret (explicit é recusado)
 	Public         *bool
 	Breaks         *BreaksMark
+	// Against é o efeito de status contra o qual o teste é (E12); só o AddChainTest o lê
+	// (uuid.Nil = contra nenhum). A edição não muda o against: tira-se o teste e acrescenta-se
+	// outro.
+	Against uuid.UUID
 }
 
 const feintCheckRefusal = "No teste contra a finta, só a perícia, o viés e o modificador mudam."
@@ -128,6 +132,9 @@ func (s *MatchSession) EditChainTest(testID uuid.UUID, e ChainTestEdit) (*skillt
 		return nil, ChainHappening{}, ErrChainTestNotFound
 	}
 	if err := validChainTestEdit(e, feint); err != nil {
+		return nil, ChainHappening{}, err
+	}
+	if err := s.validAgainstEdit(ck, e); err != nil {
 		return nil, ChainHappening{}, err
 	}
 	wasPassed := ck.Passed()
@@ -256,6 +263,17 @@ func (s *MatchSession) AddChainTest(
 	if err := validChainTestEdit(e, false); err != nil {
 		return nil, nil, ChainHappening{}, err
 	}
+	if e.Against != uuid.Nil {
+		// O mestre vê todos os efeitos: só a existência e o tipo contam.
+		if _, err := s.againstEffect(e.Against, nil); err != nil {
+			return nil, nil, ChainHappening{}, err
+		}
+		probe := &skilltest.Check{}
+		s.aimCheckAt(probe, e.Against)
+		if err := s.validAgainstEdit(probe, e); err != nil {
+			return nil, nil, ChainHappening{}, err
+		}
+	}
 	c := s.chains[actionID]
 	steps := defaultChainSteps(a)
 	tests := 0
@@ -300,13 +318,20 @@ func (s *MatchSession) AddChainTest(
 	}
 	e.Subject = nil
 	s.applyChainTestEdit(ck, e)
+	if e.Against != uuid.Nil {
+		s.aimCheckAt(ck, e.Against)
+	}
 	c.Tests = append(c.Tests, ck)
 	c.Steps = slices.Insert(c.Steps, position, skilltest.Step{Kind: skilltest.StepTest, TestID: ck.ID})
 	s.storeChain(c)
 	if a.ReactToID != uuid.Nil {
 		a.Chain.Tests = len(c.Tests)
 	}
-	return c, ck, s.walkChainOn(actionID, a), nil
+	h := s.walkChainOn(actionID, a)
+	// Acrescentado a uma corrente que já aconteceu, o teste contra um status pesa agora, uma
+	// vez (na reação ainda fechada, pesa quando ela abrir).
+	h.add(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
+	return c, ck, h, nil
 }
 
 // stepKey identifica um passo para comparar ordens (cada passo uma vez).
