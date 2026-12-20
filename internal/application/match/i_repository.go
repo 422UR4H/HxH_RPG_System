@@ -202,7 +202,9 @@ type IRoundRepository interface {
 	// CloseSceneAndRound fecha o par que o change_scene encerrou (end, os dois já fechados, com
 	// o resumo final e o fim na história da cena) e grava o relógio (clk != nil), numa transação.
 	// Mesmo upsert idempotente de EnsureSceneAndRound: um par que nunca virou linha entra fechado.
-	CloseSceneAndRound(ctx context.Context, matchUUID uuid.UUID, end RoundEnd, clk *clock.Snapshot) error
+	// w é a cobrança dos status do trecho da troca de cena (e o que uma gravação anterior deixou
+	// pendente), na mesma transação — depois do par, que a linha do livro referencia.
+	CloseSceneAndRound(ctx context.Context, matchUUID uuid.UUID, end RoundEnd, clk *clock.Snapshot, w RoundCloseWrites) error
 	// PersistRoundClose writes round ends and the round the session is in now in one transaction:
 	// every end in ends closed (each carries its finished_at and its own scene), then sc/next. It is
 	// what a round that ends with no turn closing in the same command writes (open_next_action with
@@ -472,8 +474,11 @@ type ClockEvent struct {
 type IClockRepository interface {
 	// Load devolve o checkpoint, ou (nil, nil) quando a partida ainda não tem relógio.
 	Load(ctx context.Context, matchUUID uuid.UUID) (*clock.Snapshot, error)
-	// Save grava o checkpoint e, se ev != nil, o evento — na mesma transação.
-	Save(ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *ClockEvent) error
+	// Save grava o checkpoint e, se ev != nil, o evento — na mesma transação. w é a cobrança dos
+	// status que o comando de relógio causou (salto, devolução do recuo, tempo real) e o que uma
+	// gravação anterior deixou pendente (efeitos e eventos, fichas, livro, testes, canceladas),
+	// também nela: um comando do mestre, uma transação. Zero = só o relógio e o evento.
+	Save(ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *ClockEvent, w RoundCloseWrites) error
 }
 
 // IStatusTickRepository lê o livro de cobranças dos status (status_ticks, E5). A escrita

@@ -24,6 +24,12 @@ const (
 	PauseMasterLeft PauseReason = "masterLeft"
 	PauseEnd        PauseReason = "end"
 	PauseRestart    PauseReason = "restart"
+	// PauseDying: o tempo real parou 1 segundo antes de uma morte pela perda de Vida (L11). Só o
+	// mestre lê este motivo; os jogadores recebem PauseAwaitingMaster no lugar.
+	PauseDying PauseReason = "dying"
+	// PauseAwaitingMaster: uma prévia de avanço ou uma pergunta de recuo parou o tempo real (o
+	// relógio só anda quando o mestre responde).
+	PauseAwaitingMaster PauseReason = "awaitingMaster"
 )
 
 // LongSkip é o maior avanço sem confirmação.
@@ -182,7 +188,9 @@ func (c *Clock) CheckMove(to, minimum time.Time, confirmLong bool, real time.Tim
 	return nil
 }
 
-func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
+// PlanMove valida um movimento para `to` como Set/Adjust, sem mutar: devolve o instante de
+// agora (o from do movimento). ErrZeroDelta quando `to` é o próprio agora.
+func (c *Clock) PlanMove(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
 	if !c.set {
 		return time.Time{}, ErrNotSet
 	}
@@ -191,10 +199,15 @@ func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time,
 	if to.Equal(from) {
 		return from, ErrZeroDelta
 	}
-	if err := c.CheckMove(to, c.limitAt, confirmLong, real); err != nil {
+	return from, c.CheckMove(to, c.limitAt, confirmLong, real)
+}
+
+func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
+	from, err := c.PlanMove(to, confirmLong, real)
+	if err != nil {
 		return from, err
 	}
-	c.storyAt = to
+	c.storyAt = norm(to)
 	if c.running {
 		c.runningSince = real
 	}
@@ -245,6 +258,21 @@ func (c *Clock) Pause(reason PauseReason, real time.Time) *Pause {
 	c.storyAt = to
 	c.running = false
 	return &Pause{From: from, To: to, Elapsed: elapsed.Truncate(time.Second), Reason: reason}
+}
+
+// PauseAt pausa o tempo real e deixa o relógio em `at` quando o agora passou dele (a pausa antes
+// da morte: o segundo que mataria não acontece, mesmo que o tick tenha chegado atrasado). Nunca
+// leva o relógio para a frente nem abaixo do limite. nil quando não estava rodando.
+func (c *Clock) PauseAt(reason PauseReason, at, real time.Time) *Pause {
+	p := c.Pause(reason, real)
+	if p == nil {
+		return nil
+	}
+	if at = norm(at); at.Before(c.storyAt) && !at.Before(c.limitAt) {
+		c.storyAt = at
+		p.To = at
+	}
+	return p
 }
 
 // RaiseLimit fixa o limite no tempo atual da história.

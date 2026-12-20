@@ -285,6 +285,8 @@ func (r *Room) automaticToWriteLocked() appmatch.AutomaticWrites {
 	return appmatch.AutomaticWrites{
 		MatchID:          r.matchUUID,
 		Charges:          slices.Clone(r.unwrittenAutomatic.Charges),
+		Refunded:         slices.Clone(r.unwrittenAutomatic.Refunded),
+		RefundedAt:       r.unwrittenAutomatic.RefundedAt,
 		Tests:            slices.Clone(r.unwrittenAutomatic.Tests),
 		CancelledActions: slices.Clone(r.unwrittenAutomatic.CancelledActions),
 	}
@@ -296,6 +298,21 @@ func (r *Room) keepAutomaticUnwrittenLocked(w appmatch.AutomaticWrites) {
 	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, w.Charges...)
 	r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, w.Tests...)
 	r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.CancelledActions...)
+	r.holdRefundedLocked(w.Refunded, w.RefundedAt)
+}
+
+// holdRefundedLocked guarda nas pendências as cobranças devolvidas num recuo (refunded_at). As
+// pendentes têm um instante só: fica o da primeira devolução ainda não gravada (os segundos de
+// diferença entre duas devoluções seguidas que falharam não importam ao histórico). O chamador
+// segura r.mu (escrita).
+func (r *Room) holdRefundedLocked(ids []uuid.UUID, at time.Time) {
+	if len(ids) == 0 {
+		return
+	}
+	if len(r.unwrittenAutomatic.Refunded) == 0 {
+		r.unwrittenAutomatic.RefundedAt = at
+	}
+	r.unwrittenAutomatic.Refunded = append(r.unwrittenAutomatic.Refunded, ids...)
 }
 
 // forgetAutomaticWrittenLocked descarta o prefixo que uma gravação levou. O chamador segura
@@ -305,6 +322,10 @@ func (r *Room) forgetAutomaticWrittenLocked(w appmatch.AutomaticWrites) {
 	r.unwrittenAutomatic.Tests = slices.Clone(r.unwrittenAutomatic.Tests[min(len(w.Tests), len(r.unwrittenAutomatic.Tests)):])
 	r.unwrittenAutomatic.CancelledActions = slices.Clone(
 		r.unwrittenAutomatic.CancelledActions[min(len(w.CancelledActions), len(r.unwrittenAutomatic.CancelledActions)):])
+	r.unwrittenAutomatic.Refunded = slices.Clone(r.unwrittenAutomatic.Refunded[min(len(w.Refunded), len(r.unwrittenAutomatic.Refunded)):])
+	if len(r.unwrittenAutomatic.Refunded) == 0 {
+		r.unwrittenAutomatic.RefundedAt = time.Time{}
+	}
 }
 
 // pendingRoundCloseWritesLocked é o que um PersistRoundClose leva além dos rounds: os efeitos

@@ -408,9 +408,9 @@ func clockNorm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 // round contado e, se o mestre informou, vai ao horário de fim da cena) e abre os novos.
 // Valida tudo antes de mutar: uma recusa deixa a sessão como estava.
 //
-// Não cobra os status nem move a marca "cobrado até": é o caminho de antes da cobrança. Depois
-// da Task 8 a sala usa SimulateSceneChange + ChangeSceneWithCharge; este não deve servir a um
-// caminho de produção (o trecho da cena ficaria para a próxima cobrança).
+// Não cobra os status nem move a marca "cobrado até": é o caminho de antes da cobrança. A sala
+// usa SimulateSceneChange + ChangeSceneWithCharge (ChangeSceneUC); este não tem chamador de
+// produção e não deve ganhar um (o trecho da cena ficaria para a próxima cobrança).
 func (s *MatchSession) ChangeScene(
 	category enum.SceneCategory, briefDesc string, sc SceneClose,
 ) (*scene.Scene, *round.Round, *clock.Pause, error) {

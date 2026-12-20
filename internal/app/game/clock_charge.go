@@ -1,0 +1,483 @@
+package game
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"slices"
+	"time"
+
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/google/uuid"
+)
+
+// O relógio que cobra os status (fase 3, PR 2; E6, E7, E8, L2, L11). Cada segundo da história
+// depois da marca "cobrado até" é cobrado uma vez:
+//
+//   - avançar (adjust_clock/set_clock para a frente, change_scene): a sessão simula o trecho; com
+//     perda de Vida o relógio NÃO anda e o mestre recebe clock_jump_preview; o mesmo comando com
+//     confirmPreview aplica a mesma simulação. Sem perda, aplica direto, no mesmo comando;
+//   - recuar com cobranças no trecho: o relógio NÃO anda e o mestre recebe clock_rewind_question;
+//     o mesmo comando com refundHp decide (true devolve a Vida e traz a marca; false só move);
+//   - tempo real: um tick de 1 s cobra até o agora (causa realTime) e, antes do segundo que
+//     mataria, pausa no anterior com motivo dying (o mestre recebe dying_warning; os jogadores,
+//     awaitingMaster). O ▶ seguinte deixa aquele segundo cobrar e a morte entra.
+//
+// Gravação: a cobrança entra nas pendências da sala como uma unidade (recordChargeLocked) e o
+// Save do relógio do próprio comando a leva na transação dele (persistClock). No tempo real, só
+// os segundos em que algo aconteceu (Vida, efeito, teste, morte) gravam na hora; a marca sozinha
+// vai com o checkpoint de 60 s — o mesmo que o relógio já aceita perder num reinício, e a marca
+// atrasada só faz cobrar de novo segundos em que nada aconteceu.
+
+// defaultRealTimeChargeEvery é o intervalo do tick do tempo real (1 round = 1 s).
+const defaultRealTimeChargeEvery = time.Second
+
+const (
+	previewGoneText = "Essa prévia não existe mais. Peça o salto de novo."
+	previewStale    = "clock_preview_stale"
+)
+
+// clockPreview é a prévia de agora: o comando (kind e destino) e a simulação guardada.
+type clockPreview struct {
+	id   uuid.UUID
+	kind string
+	to   time.Time
+	plan *matchsession.ChargePlan
+}
+
+// dyingWarning é o tempo real parado antes de uma morte: quem morreria e o segundo.
+type dyingWarning struct {
+	ids []uuid.UUID
+	at  time.Time
+}
+
+// clockHold é a resposta de um comando que NÃO moveu o relógio: a prévia ou a pergunta (só ao
+// mestre) e, com o tempo real ligado, a pausa awaitingMaster.
+type clockHold struct {
+	msg   Message
+	pause *clock.Pause
+}
+
+// clockOutcome é o que o lado da cobrança decidiu sob a trava: um erro ao mestre, uma espera
+// (hold), ou o que anunciar depois de mover o relógio.
+type clockOutcome struct {
+	errCode, errText string
+	hold             *clockHold
+	news             chargeNews
+}
+
+// clockPlanFn valida o comando (adjust/set) sem mutar e devolve de onde e para onde o relógio vai.
+type clockPlanFn func(sess *matchsession.MatchSession, real time.Time) (from, to time.Time, err error)
+
+// handleClockMove é o adjust_clock e o set_clock: as recusas de antes, depois a prévia (avanço com
+// perda de Vida) ou a pergunta (recuo com cobranças), depois a cobrança e o movimento, gravados
+// juntos (persistClock) antes de anunciar.
+func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, confirm *uuid.UUID, refundHp *bool) {
+	sess := r.sessionForClock(client)
+	if sess == nil {
+		return
+	}
+	r.mu.Lock()
+	if confirm != nil && (r.clockPreview == nil || r.clockPreview.id != *confirm) {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage("invalid_payload", previewGoneText))
+		return
+	}
+	real := r.now()
+	from, to, err := plan(sess, real)
+	if err != nil {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
+		return
+	}
+	var o clockOutcome
+	if to.After(from) {
+		o = r.chargeForwardLocked(sess, kind, to, confirm, real)
+	} else {
+		o = r.rewindLocked(sess, from, to, refundHp, real)
+	}
+	if o.errCode != "" || o.hold != nil {
+		r.mu.Unlock()
+		r.deliverClockOutcome(client, sess, o)
+		return
+	}
+	// Já validado (PlanMove, mesma trava, mesmo instante): o movimento não falha.
+	if _, err := r.deps.ClockUC.Set(sess, r.masterUUID, client.userUUID, to, true, real); err != nil {
+		log.Printf("clock %s of match %s: the validated move failed after the charge: %v", kind, r.matchUUID, err)
+	}
+	mv := r.noteClockMoveLocked(from, to, real)
+	r.dyingWarning, r.deathAllowedAt = nil, nil
+	r.mu.Unlock()
+	r.finishClockMove(client, sess, kind, from, to, mv, o.news)
+}
+
+// deliverClockOutcome manda o erro, ou a espera: grava a pausa (se o tempo real corria), manda a
+// prévia ou a pergunta ao mestre e anuncia a pausa à mesa. O chamador NÃO segura r.mu.
+func (r *Room) deliverClockOutcome(client *Client, sess *matchsession.MatchSession, o clockOutcome) {
+	if o.errCode != "" {
+		client.SendMessage(NewErrorMessage(o.errCode, o.errText))
+		return
+	}
+	var pauseData []byte
+	if o.hold.pause != nil {
+		r.persistClock(sess, pauseEvent(o.hold.pause), "clock awaiting master")
+		pauseData = r.clockChangedData(sess, pauseChange(o.hold.pause))
+	}
+	client.SendMessage(o.hold.msg)
+	if pauseData != nil {
+		r.broadcastInOrder(pauseData)
+	}
+}
+
+// holdForMasterLocked pausa o tempo real (se corria) para a prévia ou a pergunta: o tempo real
+// cobraria segundos e tornaria a resposta velha. O chamador segura r.mu (escrita).
+func (r *Room) holdForMasterLocked(sess *matchsession.MatchSession, msg Message, real time.Time) *clockHold {
+	h := &clockHold{msg: msg, pause: sess.Clock().Pause(clock.PauseAwaitingMaster, real)}
+	if h.pause != nil {
+		r.clearClockMergeLocked()
+	}
+	return h
+}
+
+// chargeForwardLocked cobra o avanço até `to` (causa clock) ou pede a prévia. confirm != nil é a
+// confirmação (já conferido que é a prévia de agora). O chamador segura r.mu (escrita).
+func (r *Room) chargeForwardLocked(
+	sess *matchsession.MatchSession, kind string, to time.Time, confirm *uuid.UUID, real time.Time,
+) clockOutcome {
+	var plan *matchsession.ChargePlan
+	if confirm != nil {
+		pv := r.clockPreview
+		if pv.kind != kind || !pv.to.Equal(to) {
+			return clockOutcome{errCode: previewStale, errText: gameErrorText(matchsession.ErrChargePlanStale)}
+		}
+		plan = pv.plan
+	} else {
+		plan = sess.SimulateCharge(to, matchsession.ChargeClock, false)
+		if plan.LosesHP() {
+			return clockOutcome{hold: r.previewLocked(sess, kind, to, plan, real)}
+		}
+	}
+	res, err := sess.ApplyCharge(plan, real.Truncate(time.Microsecond))
+	if err != nil {
+		return clockOutcome{errCode: previewStale, errText: gameErrorText(err)}
+	}
+	if confirm != nil {
+		r.clockPreview = nil
+	}
+	return clockOutcome{news: r.recordChargeLocked(res, sess.GetActiveRound(), nil)}
+}
+
+// previewLocked guarda a prévia (troca a anterior) e monta o clock_jump_preview. O chamador segura
+// r.mu (escrita).
+func (r *Room) previewLocked(
+	sess *matchsession.MatchSession, kind string, to time.Time, plan *matchsession.ChargePlan, real time.Time,
+) *clockHold {
+	pv := &clockPreview{id: uuid.New(), kind: kind, to: to, plan: plan}
+	r.clockPreview = pv
+	return r.holdForMasterLocked(sess, NewServerMessage(MsgTypeClockJumpPreview, jumpPreviewPayloadOf(pv.id, plan)), real)
+}
+
+func jumpPreviewPayloadOf(id uuid.UUID, plan *matchsession.ChargePlan) ClockJumpPreviewPayload {
+	out := ClockJumpPreviewPayload{
+		PreviewID: id, From: clock.FormatStory(plan.From), To: clock.FormatStory(plan.To),
+		Characters: []JumpPreviewCharacterPayload{},
+	}
+	for _, pv := range plan.Preview() {
+		c := JumpPreviewCharacterPayload{
+			CharacterID: pv.CharacterID, HPLost: pv.HPLost, HP: pv.HP, MaxHP: pv.MaxHP, Dies: pv.Dies,
+			EndingEffects: []EndingEffectPayload{},
+		}
+		for _, e := range pv.Ending {
+			c.EndingEffects = append(c.EndingEffects, EndingEffectPayload{ID: e.ID, Kind: string(e.Kind)})
+		}
+		out.Characters = append(out.Characters, c)
+	}
+	return out
+}
+
+// rewindLocked é o recuo para `to` (L2): sem Vida a devolver no trecho, só move; com, pergunta ao
+// mestre (refundHp nil) ou aplica a resposta — true devolve (a Vida, o Morto, a marca volta a
+// `to`), false só move (a marca fica). O chamador segura r.mu (escrita).
+func (r *Room) rewindLocked(
+	sess *matchsession.MatchSession, from, to time.Time, refundHp *bool, real time.Time,
+) clockOutcome {
+	lines := sess.RefundPreview(to)
+	if len(lines) == 0 {
+		return clockOutcome{}
+	}
+	if refundHp == nil {
+		q := ClockRewindQuestionPayload{
+			From: clock.FormatStory(from), To: clock.FormatStory(to),
+			Characters: make([]RewindQuestionCharacterPayload, 0, len(lines)),
+		}
+		for _, l := range lines {
+			q.Characters = append(q.Characters, RewindQuestionCharacterPayload{
+				CharacterID: l.CharacterID, HPRefund: l.HPRefund, HP: l.HP, MaxHP: l.MaxHP, Revives: l.Revives,
+			})
+		}
+		return clockOutcome{hold: r.holdForMasterLocked(sess, NewServerMessage(MsgTypeClockRewindQuestion, q), real)}
+	}
+	if !*refundHp {
+		return clockOutcome{}
+	}
+	rr, err := sess.Refund(to, real.Truncate(time.Microsecond))
+	if err != nil {
+		return clockOutcome{errCode: "game_error", errText: gameErrorText(err)}
+	}
+	return clockOutcome{news: r.recordRefundLocked(sess, rr)}
+}
+
+// recordRefundLocked guarda a devolução para a gravação do recuo, como uma cobrança: a saída do
+// Morto (evento removed) nos efeitos pendentes, as fichas, as linhas novas do livro (a parte que
+// fica de uma cobrança que atravessava o ponto) e as devolvidas (refunded_at). Devolve o que
+// anunciar: character_hp_changed (positivo) e status_effects_updated. O chamador segura r.mu
+// (escrita).
+func (r *Room) recordRefundLocked(sess *matchsession.MatchSession, rr *matchsession.RefundResult) chargeNews {
+	if rr == nil {
+		return chargeNews{}
+	}
+	now := r.now().Truncate(time.Microsecond)
+	writes := slices.Clone(rr.Revived)
+	r.stampStatusEventsLocked(writes, statusInstant{
+		at: now, sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(), round: sess.GetActiveRound(),
+	})
+	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
+	r.markSheetsUnwrittenLocked(rr.Healed)
+	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, rr.Charges...)
+	r.holdRefundedLocked(rr.Refunded, rr.RefundedAt)
+	return chargeNews{damaged: rr.Healed, chars: slices.Clone(rr.Characters)}
+}
+
+// ─── troca de cena ──────────────────────────────────────────────────────────
+
+// sceneChargeLocked decide a cobrança da troca de cena (uma cobrança clock do trecho todo): a
+// confirmação usa a prévia guardada; senão simula e, com perda de Vida, pede a prévia (hold) sem
+// trocar nada. plan nil sem hold e sem erro = nada a cobrar. O chamador segura r.mu (escrita).
+func (r *Room) sceneChargeLocked(
+	client *Client, sess *matchsession.MatchSession, sc matchsession.SceneClose, confirm *uuid.UUID,
+) (*matchsession.ChargePlan, *clockHold, error) {
+	if confirm != nil {
+		if r.clockPreview.kind != "scene" {
+			return nil, nil, matchsession.ErrChargePlanStale
+		}
+		return r.clockPreview.plan, nil, nil
+	}
+	plan, err := r.deps.ChangeSceneUC.Simulate(sess, r.masterUUID, client.userUUID, sc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if plan.LosesHP() {
+		return nil, r.previewLocked(sess, "scene", plan.To, plan, r.now()), nil
+	}
+	return plan, nil, nil
+}
+
+// ─── tempo real ─────────────────────────────────────────────────────────────
+
+// ChargeRealTimeForTest roda um tick do tempo real na hora (os testes não esperam o ticker).
+func (r *Room) ChargeRealTimeForTest() { r.chargeRealTime() }
+
+// chargeRealTime é o tick do tempo real (E8): com o relógio rodando, cobra até o agora (causa
+// realTime), parando antes do segundo que mataria alguém — aí pausa no segundo anterior com motivo
+// dying. Depois do ▶ que segue um dying, o segundo da morte é cobrado sem parar (deathAllowedAt).
+// Grava na hora só quando algo aconteceu; a marca sozinha vai com o checkpoint. Um tick por vez.
+func (r *Room) chargeRealTime() {
+	if !r.realTimeBusy.CompareAndSwap(false, true) {
+		return
+	}
+	defer r.realTimeBusy.Store(false)
+
+	r.mu.Lock()
+	sess := r.session
+	if sess == nil || !sess.Clock().Running() || sess.IsEnded() {
+		r.mu.Unlock()
+		return
+	}
+	real := r.now()
+	nowStory := sess.Clock().Now(real)
+	target, stop := nowStory, true
+	if at := r.deathAllowedAt; at != nil && !nowStory.Before(*at) {
+		// O mestre deu ▶ depois do aviso: o segundo da morte acontece (e o resto, no próximo tick).
+		target, stop = *at, false
+		r.deathAllowedAt = nil
+	}
+	plan := sess.SimulateCharge(target, matchsession.ChargeRealTime, stop)
+	res, err := sess.ApplyCharge(plan, real.Truncate(time.Microsecond))
+	if err != nil {
+		// Simulado e aplicado sob a mesma trava: velho aqui é um defeito.
+		r.mu.Unlock()
+		log.Printf("real time charge of match %s: %v", r.matchUUID, err)
+		return
+	}
+	news := r.recordChargeLocked(res, sess.GetActiveRound(), nil)
+	var pause *clock.Pause
+	if plan != nil && plan.StoppedBeforeDeath != nil {
+		pause = sess.Clock().PauseAt(clock.PauseDying, *plan.StoppedBeforeDeath, real)
+		if pause != nil {
+			r.clearClockMergeLocked()
+			r.dyingWarning = &dyingWarning{ids: plan.Dying(), at: plan.StoppedBeforeDeath.Add(time.Second)}
+		}
+	}
+	warning := r.dyingWarningPayloadLocked()
+	r.mu.Unlock()
+
+	switch {
+	case pause != nil:
+		r.persistClock(sess, pauseEvent(pause), "real time dying")
+	case res != nil:
+		r.persistClock(sess, nil, "real time charge")
+	}
+	r.announceCharge(news)
+	if pause != nil {
+		r.announceDyingPause(sess, pause, warning)
+	}
+}
+
+// announceDyingPause manda a pausa antes da morte: o clock_changed com o motivo projetado (dying
+// ao mestre, awaitingMaster aos jogadores — só o announce_dying conta à mesa quem está morrendo),
+// um retrato e um seq só; depois o dying_warning, só ao mestre. Na pista direta, nesta ordem para
+// o mestre. O chamador NÃO segura r.mu.
+func (r *Room) announceDyingPause(sess *matchsession.MatchSession, p *clock.Pause, warning *DyingWarningPayload) {
+	r.mu.Lock()
+	r.clockSeq++
+	state := r.clockPayloadLocked(sess)
+	r.mu.Unlock()
+	change := pauseChange(p)
+	r.dispatchPerPlayer(func(_ uuid.UUID, isMaster bool) *Message {
+		c := change
+		if !isMaster {
+			c.Reason = string(clock.PauseAwaitingMaster)
+		}
+		msg := NewServerMessage(MsgTypeClockChanged, ClockChangedPayload{Clock: state, Change: c})
+		return &msg
+	})
+	if warning != nil {
+		r.sendToMaster(NewServerMessage(MsgTypeDyingWarning, *warning))
+	}
+}
+
+// dyingWarningPayloadLocked é o dying_warning de agora; nil sem aviso. O chamador segura r.mu.
+func (r *Room) dyingWarningPayloadLocked() *DyingWarningPayload {
+	if r.dyingWarning == nil {
+		return nil
+	}
+	return &DyingWarningPayload{CharacterIDs: slices.Clone(r.dyingWarning.ids), At: clock.FormatStory(r.dyingWarning.at)}
+}
+
+// allowDeathOnPlayLocked: o ▶ depois de um aviso de morte deixa aquele segundo cobrar (a morte
+// entra no tick em que o relógio chegar lá) e o aviso some. O chamador segura r.mu (escrita).
+func (r *Room) allowDeathOnPlayLocked() {
+	if r.dyingWarning == nil {
+		return
+	}
+	at := r.dyingWarning.at
+	r.deathAllowedAt = &at
+	r.dyingWarning = nil
+}
+
+// ─── announce_dying ─────────────────────────────────────────────────────────
+
+var errAnnounceDyingPayload = errors.New("announce_dying payload")
+
+// handleAnnounceDying é o botão de tornar pública a mensagem (E8): character_dying a cada jogador
+// que vê o personagem agora (visão e Escondido), um por personagem; o mestre não a recebe. Não
+// grava nada.
+func (r *Room) handleAnnounceDying(client *Client, raw json.RawMessage) {
+	if !r.IsMaster(client.userUUID) {
+		client.SendMessage(NewErrorMessage("forbidden", ErrNotMaster.Error()))
+		return
+	}
+	var payload AnnounceDyingPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para anunciar quem está morrendo."))
+		return
+	}
+	if err := validAnnounceIDs(payload.CharacterIDs); err != nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Escolha ao menos um personagem."))
+		return
+	}
+	r.mu.RLock()
+	sess := r.session
+	if sess == nil {
+		r.mu.RUnlock()
+		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
+		return
+	}
+	for _, id := range payload.CharacterIDs {
+		if _, err := sess.GetCharSheet(id); err != nil {
+			r.mu.RUnlock()
+			client.SendMessage(NewErrorMessage("unknown_character", "Esse personagem não está na partida."))
+			return
+		}
+	}
+	type delivery struct {
+		c   *Client
+		ids []uuid.UUID
+	}
+	var out []delivery
+	for pid, c := range r.clients {
+		if pid == r.masterUUID {
+			continue
+		}
+		d := delivery{c: c}
+		for _, id := range payload.CharacterIDs {
+			if r.seesCharacterLocked(pid, id) {
+				d.ids = append(d.ids, id)
+			}
+		}
+		if len(d.ids) > 0 {
+			out = append(out, d)
+		}
+	}
+	r.mu.RUnlock()
+	for _, d := range out {
+		for _, id := range d.ids {
+			d.c.SendMessage(NewServerMessage(MsgTypeCharacterDying, CharacterDyingPayload{CharacterID: id}))
+		}
+	}
+}
+
+func validAnnounceIDs(ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return errAnnounceDyingPayload
+	}
+	seen := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil || seen[id] {
+			return errAnnounceDyingPayload
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// closeSceneWithCharge fecha o par antigo da troca de cena (CloseSceneAndRound) levando a cobrança
+// pendente — a do trecho da troca e o que uma gravação anterior deixou — na mesma transação, com o
+// relógio. Só quando nenhum fim de round anterior está pendente (as canceladas apontariam um round
+// que não é linha): senão a cobrança fica para o próximo gravador. persistMu da cópia ao descarte.
+// O chamador NÃO segura r.mu.
+func (r *Room) closeSceneWithCharge(end appmatch.RoundEnd, clk *clock.Snapshot) error {
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.mu.RLock()
+	carry := !r.unwrittenAutomatic.Empty() && len(r.unwrittenRoundEnds) == 0
+	var w appmatch.RoundCloseWrites
+	var sheets map[uuid.UUID]*csSheet.CharacterSheet
+	if carry {
+		w, sheets = r.pendingRoundCloseWritesLocked()
+	}
+	r.mu.RUnlock()
+	if err := r.deps.RoundRepo.CloseSceneAndRound(context.Background(), r.matchUUID, end, clk, w); err != nil {
+		return err
+	}
+	if carry {
+		r.mu.Lock()
+		r.forgetRoundCloseWritesLocked(w, sheets)
+		r.mu.Unlock()
+	}
+	return nil
+}

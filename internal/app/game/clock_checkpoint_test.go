@@ -21,7 +21,7 @@ func (r *countingClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, e
 	return nil, nil
 }
 
-func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent) error {
+func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent, _ appmatch.RoundCloseWrites) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.saves = append(r.saves, snap)

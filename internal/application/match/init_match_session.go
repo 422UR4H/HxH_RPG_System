@@ -267,7 +267,7 @@ func (uc *InitMatchSessionUC) loadOrCreateClock(ctx context.Context, matchUUID u
 			midnight := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 			c = clock.NewAt(midnight.Add(*mt.StoryStartTime))
 		}
-		if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil); err != nil {
+		if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil, RoundCloseWrites{}); err != nil {
 			return nil, err
 		}
 		return c, nil
@@ -277,7 +277,7 @@ func (uc *InitMatchSessionUC) loadOrCreateClock(ctx context.Context, matchUUID u
 	if row.Running && row.RunningSince != nil {
 		// Pausar no instante do checkpoint dá exatamente StoryAt, sem o tempo parado.
 		if p := c.Pause(clock.PauseRestart, *row.RunningSince); p != nil {
-			if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil); err != nil {
+			if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil, RoundCloseWrites{}); err != nil {
 				return nil, err
 			}
 			log.Printf("clock of match %s was running at restart: paused at %s", matchUUID, p.To.Format(clock.WireLayout))

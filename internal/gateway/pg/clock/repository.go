@@ -9,6 +9,8 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -106,8 +108,14 @@ func (r *Repository) Load(ctx context.Context, matchUUID uuid.UUID) (*clock.Snap
 // Save grava o checkpoint e, se ev != nil, o evento, numa transação só: o relógio e o que o
 // moveu ficam duráveis juntos ou não ficam. Com ev.MergeInto, atualiza o payload dessa linha
 // de match_events (só se for da mesma partida) em vez de inserir ev.Event.
+//
+// w é a cobrança dos status que o comando causou (e o que ficou pendente): os efeitos e seus
+// eventos com as barras das fichas, depois o livro (com as devoluções), os testes automáticos e
+// as canceladas — na mesma transação, antes do relógio. A cena e o round que eles referenciam
+// precisam ser linhas antes (a sala os garante).
 func (r *Repository) Save(
 	ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent,
+	w appmatch.RoundCloseWrites,
 ) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -121,6 +129,9 @@ func (r *Repository) Save(
 		_ = tx.Rollback(ctx) // no-op after Commit
 	}()
 
+	if err := WriteChargeTx(ctx, tx, matchUUID, w); err != nil {
+		return err
+	}
 	if err := UpsertTx(ctx, tx, matchUUID, snap, r.now()); err != nil {
 		return err
 	}
@@ -146,6 +157,24 @@ func (r *Repository) Save(
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit clock save: %w", err)
+	}
+	return nil
+}
+
+// WriteChargeTx grava, na transação tx, uma cobrança dos status (RoundCloseWrites): os efeitos e
+// seus eventos com as barras das fichas (pgstatuseffect.Write, em savepoint) e depois o livro, os
+// testes automáticos e as canceladas (o teste mora na linha do livro, que vem antes). Vazio =
+// nada. Usado pelo Save do relógio e pelo fechamento da troca de cena.
+func WriteChargeTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.RoundCloseWrites) error {
+	if len(w.StatusEffects) > 0 || len(w.StatusBars) > 0 {
+		if err := pgstatuseffect.NewRepository(tx).Write(ctx, w.StatusEffects, w.StatusBars); err != nil {
+			return fmt.Errorf("charge status effects: %w", err)
+		}
+	}
+	if !w.Automatic.Empty() {
+		if err := pgskilltest.WriteAutomaticWritesTx(ctx, tx, matchUUID, w.Automatic); err != nil {
+			return fmt.Errorf("charge: %w", err)
+		}
 	}
 	return nil
 }

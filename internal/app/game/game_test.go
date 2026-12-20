@@ -78,8 +78,12 @@ func (m *mockKickPlayerUCLocal) Kick(_ context.Context, _, _, _ uuid.UUID) error
 
 type mockChangeSceneUC struct{}
 
-func (m *mockChangeSceneUC) Execute(_ context.Context, s *matchsession.MatchSession, _, _ uuid.UUID, category enum.SceneCategory, briefDesc string, _ matchsession.SceneClose) (*scene.Scene, *roundentity.Round, *clock.Pause, error) {
-	return scene.NewScene(category, briefDesc), roundentity.NewRound(enum.Free), nil, nil
+func (m *mockChangeSceneUC) Simulate(_ *matchsession.MatchSession, _, _ uuid.UUID, _ matchsession.SceneClose) (*matchsession.ChargePlan, error) {
+	return nil, nil
+}
+
+func (m *mockChangeSceneUC) Execute(_ context.Context, s *matchsession.MatchSession, _, _ uuid.UUID, category enum.SceneCategory, briefDesc string, _ matchsession.SceneClose, _ *matchsession.ChargePlan) (*scene.Scene, *roundentity.Round, *clock.Pause, *matchsession.ChargeResult, error) {
+	return scene.NewScene(category, briefDesc), roundentity.NewRound(enum.Free), nil, nil, nil
 }
 
 type mockRoundRepoGame struct{}
@@ -90,7 +94,7 @@ func (m *mockRoundRepoGame) PersistTurnClose(_ context.Context, _ appmatch.TurnC
 func (m *mockRoundRepoGame) FindActiveSession(_ context.Context, _ uuid.UUID) (*matchsession.ActiveSessionData, error) {
 	return nil, nil
 }
-func (m *mockRoundRepoGame) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ appmatch.RoundEnd, _ *clock.Snapshot) error {
+func (m *mockRoundRepoGame) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ appmatch.RoundEnd, _ *clock.Snapshot, _ appmatch.RoundCloseWrites) error {
 	return nil
 }
 func (m *mockRoundRepoGame) EnsureSceneAndRound(_ context.Context, _ uuid.UUID, _ *scene.Scene, _ *roundentity.Round) error {

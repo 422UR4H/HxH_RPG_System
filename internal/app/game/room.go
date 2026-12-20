@@ -100,9 +100,7 @@ type IOpenReaction interface {
 
 type ICloseTurn = appmatch.ICloseTurn
 
-type IChangeScene interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, category enum.SceneCategory, briefDesc string, sceneClose matchsession.SceneClose) (*sceneentity.Scene, *roundentity.Round, *clock.Pause, error)
-}
+type IChangeScene = appmatch.IChangeScene
 
 type IEnqueueMasterAction interface {
 	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, ma *action.MasterAction) error
@@ -277,6 +275,19 @@ type Room struct {
 	nowFn func() time.Time
 	// clockCheckpointEvery é o intervalo do checkpoint do relógio rodando (Run).
 	clockCheckpointEvery time.Duration
+	// realTimeChargeEvery é o intervalo do tick do tempo real que cobra os status (Run, E8).
+	realTimeChargeEvery time.Duration
+	// realTimeBusy impede dois ticks do tempo real ao mesmo tempo (cada um roda numa goroutine).
+	realTimeBusy atomic.Bool
+
+	// O relógio que cobra (fase 3, PR 2; clock_charge.go). Protegidos por mu.
+	//   - clockPreview: a prévia de agora (uma por vez; a nova troca a anterior).
+	//   - dyingWarning: o tempo real parou antes de uma morte; some no próximo play, ajuste ou
+	//     troca de cena.
+	//   - deathAllowedAt: o play depois do dyingWarning — o tick cobra esse segundo sem parar.
+	clockPreview   *clockPreview
+	dyingWarning   *dyingWarning
+	deathAllowedAt *time.Time
 
 	deps RoomDeps
 }
@@ -306,9 +317,13 @@ func NewRoom(
 		nowFn:                deps.Now,
 		clockSeq:             uint64(time.Now().UnixMicro()),
 		clockCheckpointEvery: defaultClockCheckpointEvery,
+		realTimeChargeEvery:  defaultRealTimeChargeEvery,
 	}
 	if deps.ClockCheckpointEvery > 0 {
 		r.clockCheckpointEvery = deps.ClockCheckpointEvery
+	}
+	if deps.RealTimeChargeEvery > 0 {
+		r.realTimeChargeEvery = deps.RealTimeChargeEvery
 	}
 	return r
 }
@@ -456,10 +471,17 @@ func (r *Room) Run() {
 	defer close(r.done)
 	checkpoint := time.NewTicker(r.clockCheckpointEvery)
 	defer checkpoint.Stop()
+	realTime := time.NewTicker(r.realTimeChargeEvery)
+	defer realTime.Stop()
 	for {
 		select {
 		case <-checkpoint.C:
 			r.checkpointClock()
+
+		case <-realTime.C:
+			// O tempo real cobra os status segundo a segundo (E8). Em outra goroutine: grava e
+			// anuncia, e o Run não pode parar de entregar o broadcast.
+			go r.chargeRealTime()
 
 		case client := <-r.register:
 			r.mu.Lock()
@@ -1835,16 +1857,37 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// dele — gravado junto do fechamento do par antigo, na mesma transação.
 		var clockFrom, clockTo time.Time
 		var clockSnap clock.Snapshot
+		// A cobrança dos status do trecho (fase 3, PR 2): uma cobrança clock do segundo do round
+		// contado mais o salto; com perda de Vida, a prévia (hold) e nada muda.
+		var hold *clockHold
+		var charge chargeNews
+		if session != nil && payload.ConfirmPreview != nil &&
+			(r.clockPreview == nil || r.clockPreview.id != *payload.ConfirmPreview) {
+			r.mu.Unlock()
+			client.SendMessage(NewErrorMessage("invalid_payload", previewGoneText))
+			return
+		}
 		if session != nil {
 			// Captured BEFORE ChangeScene resets it.
 			sceneWasPersisted = session.IsScenePersisted()
 			clockFrom = session.Clock().Now(r.now())
-			oldScene, oldRound, scenePause, err = r.deps.ChangeSceneUC.Execute(
-				context.Background(), session,
-				r.masterUUID, client.userUUID,
-				category, payload.BriefInitialDescription, sceneClose,
-			)
-			if err == nil {
+			var plan *matchsession.ChargePlan
+			plan, hold, err = r.sceneChargeLocked(client, session, sceneClose, payload.ConfirmPreview)
+			var res *matchsession.ChargeResult
+			if err == nil && hold == nil {
+				oldScene, oldRound, scenePause, res, err = r.deps.ChangeSceneUC.Execute(
+					context.Background(), session,
+					r.masterUUID, client.userUUID,
+					category, payload.BriefInitialDescription, sceneClose, plan,
+				)
+			}
+			if err == nil && hold == nil {
+				if payload.ConfirmPreview != nil {
+					r.clockPreview = nil
+				}
+				r.dyingWarning, r.deathAllowedAt = nil, nil
+				// A cobrança é do round que fechou (a linha do livro leva o id dele).
+				charge = r.recordChargeLocked(res, oldRound, nil)
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
 				clockSnap = r.clockSnapshotForWriteLocked(session)
@@ -1880,8 +1923,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("invalid_payload", "O resumo final deve ter no máximo 255 caracteres."))
 			return
 		}
+		if errors.Is(err, matchsession.ErrChargePlanStale) {
+			client.SendMessage(NewErrorMessage(previewStale, gameErrorText(err)))
+			return
+		}
 		if err != nil {
 			client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
+			return
+		}
+		if hold != nil {
+			r.deliverClockOutcome(client, session, clockOutcome{hold: hold})
 			return
 		}
 
@@ -1894,9 +1945,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// one transaction (spec §4); on the unwritten path the new pair's ensure carries them
 		// (the end's scene snapshot, and PersistRoundClose's clock).
 		if sceneWasPersisted && oldEnd != nil {
-			if dbErr := r.deps.RoundRepo.CloseSceneAndRound(
-				context.Background(), r.matchUUID, *oldEnd, &clockSnap,
-			); dbErr != nil {
+			if dbErr := r.closeSceneWithCharge(*oldEnd, &clockSnap); dbErr != nil {
 				// Left open on disk, the old pair would sit next to the new one. Not just logged:
 				// it becomes an unwritten round end, and the new pair's write right below closes it
 				// in the same transaction — or, if that fails too, the next write does.
@@ -1927,6 +1976,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 
 		out := NewServerMessage(MsgTypeSceneChanged, scenePayload)
 		data, _ := json.Marshal(out)
+		// A cobrança já foi gravada (no fechamento do par antigo) ou ficou pendente.
+		r.announceCharge(charge)
 		r.broadcastInOrder(data, pauseData, sceneData)
 		// The new round has no price and no turn: everyone's bars changed here, and the players
 		// are told now, not at the next secret send by anyone (spec 2026-11-04 D1).
@@ -1942,6 +1993,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.handlePlayClock(client)
 	case MsgTypePauseClock:
 		r.handlePauseClock(client)
+	case MsgTypeAnnounceDying:
+		r.handleAnnounceDying(client, incoming.Payload)
 	case MsgTypeGetCombatSummary:
 		r.handleGetCombatSummary(client)
 	case MsgTypeEndMatch:
@@ -3794,6 +3847,8 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	r.chainsForFullStateLocked(payload, playerID, isMaster)
 	if isMaster {
 		payload.ConfiguringReactions = r.configuringForFullStateLocked()
+		// O aviso de morte volta enquanto o relógio está parado por ele (fase 3, PR 2).
+		payload.DyingWarning = r.dyingWarningPayloadLocked()
 	}
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)

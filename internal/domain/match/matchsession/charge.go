@@ -95,6 +95,18 @@ type ChargePlan struct {
 	version            uint64
 	chars              []*simChar
 	tests              []*skilltest.Check
+	// dying são os personagens que morreriam no segundo seguinte a StoppedBeforeDeath (o
+	// dying_warning do mestre).
+	dying []uuid.UUID
+}
+
+// Dying são os personagens que morreriam no segundo depois de StoppedBeforeDeath; vazio quando a
+// simulação não parou antes de uma morte.
+func (p *ChargePlan) Dying() []uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.dying)
 }
 
 // simChar é um personagem na simulação: cópias dos efeitos e da Vida.
@@ -267,6 +279,11 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 		if stop && died {
 			// O segundo que mataria não acontece: volta ao retrato (nenhum dado caiu nele) e
 			// para no anterior.
+			for _, c := range p.chars {
+				if c.diedAt != nil && c.diedAt.Equal(t) {
+					p.dying = append(p.dying, c.id)
+				}
+			}
 			p.chars = snap
 			p.stopAt(t.Add(-time.Second))
 			return
@@ -417,6 +434,11 @@ func (s *MatchSession) chargeTail(p *ChargePlan, t0 time.Time, stop bool) {
 	if stop && firstDeath > 0 {
 		limit = firstDeath - 1
 		p.stopAt(t0.Add(time.Duration(firstDeath-2) * time.Second))
+		for ci, c := range p.chars {
+			if deathK[ci] == firstDeath {
+				p.dying = append(p.dying, c.id)
+			}
+		}
 	}
 	at := func(k int64) time.Time { return t0.Add(time.Duration(k-1) * time.Second) }
 	for ci, c := range p.chars {

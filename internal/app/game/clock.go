@@ -9,6 +9,7 @@ import (
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
@@ -202,16 +203,37 @@ func (r *Room) clockSnapshotForWriteLocked(sess *matchsession.MatchSession) cloc
 // Devolve true quando o evento (ev != nil) foi gravado — a fusão só aponta para linha que existe.
 // O retrato é tirado aqui, numa seção crítica posterior à da mudança: seguro pelo mesmo motivo
 // de clockChangedData (comandos do mestre serializados pela leitura única dele).
+//
+// A cobrança (fase 3, PR 2). Com uma cobrança pendente (unwrittenAutomatic: um salto, a devolução
+// de um recuo, o tempo real, ou o que uma gravação anterior deixou), o Save a leva inteira — os
+// efeitos pendentes e seus eventos, as fichas, o livro, os testes, as canceladas — na transação do
+// relógio: um comando do mestre, uma transação. Por isso persistMu é segurado da cópia ao
+// descarte (a cadeia clockPersistMu → persistMu → r.mu, a mesma do end_match). Sem cobrança
+// pendente, nada disso vai (os efeitos soltos seguem com o flushStatusEffects). Uma falha deixa
+// tudo pendente para a próxima gravação (unwritten.go).
 func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEvent, why string) bool {
 	if r.deps.ClockRepo == nil || sess == nil {
 		return false
 	}
 	r.clockPersistMu.Lock()
 	defer r.clockPersistMu.Unlock()
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+
+	r.mu.RLock()
+	charged := !r.unwrittenAutomatic.Empty()
+	r.mu.RUnlock()
+	// As canceladas da cobrança referenciam o round: as linhas antes (chargeRoundRowsReady).
+	carry := charged && r.chargeRoundRowsReady()
 
 	r.mu.RLock()
 	snap := r.clockSnapshotForWriteLocked(sess)
 	sc, rd := snapshotSceneAndRound(sess.GetActiveScene(), sess.GetActiveRound())
+	var w appmatch.RoundCloseWrites
+	var sheets map[uuid.UUID]*csSheet.CharacterSheet
+	if carry {
+		w, sheets = r.pendingRoundCloseWritesLocked()
+	}
 	r.mu.RUnlock()
 
 	var clockEv *appmatch.ClockEvent
@@ -238,9 +260,14 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 			}
 		}
 	}
-	if err := r.deps.ClockRepo.Save(context.Background(), r.matchUUID, snap, clockEv); err != nil {
-		log.Printf("%s FAILED — clock of match %s NOT written (kept in memory for the next save): %v", why, r.matchUUID, err)
+	if err := r.deps.ClockRepo.Save(context.Background(), r.matchUUID, snap, clockEv, w); err != nil {
+		log.Printf("%s FAILED — clock of match %s NOT written (kept in memory for the next save; a pending charge too): %v", why, r.matchUUID, err)
 		return false
+	}
+	if carry {
+		r.mu.Lock()
+		r.forgetRoundCloseWritesLocked(w, sheets)
+		r.mu.Unlock()
 	}
 	return clockEv != nil
 }
@@ -346,20 +373,10 @@ func (r *Room) handleAdjustClock(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "O ajuste do relógio está fora do limite."))
 		return
 	}
-	sess := r.sessionForClock(client)
-	if sess == nil {
-		return
-	}
-	r.mu.Lock()
-	real := r.now()
-	from, to, err := r.deps.ClockUC.Adjust(sess, r.masterUUID, client.userUUID,
-		time.Duration(payload.DeltaSeconds)*time.Second, payload.ConfirmLongSkip, real)
-	var mv clockMove
-	if err == nil {
-		mv = r.noteClockMoveLocked(from, to, real)
-	}
-	r.mu.Unlock()
-	r.finishClockMove(client, sess, "adjust", from, to, mv, err)
+	r.handleClockMove(client, "adjust", func(sess *matchsession.MatchSession, real time.Time) (time.Time, time.Time, error) {
+		return r.deps.ClockUC.PlanAdjust(sess, r.masterUUID, client.userUUID,
+			time.Duration(payload.DeltaSeconds)*time.Second, payload.ConfirmLongSkip, real)
+	}, payload.ConfirmPreview, payload.RefundHp)
 }
 
 func (r *Room) handleSetClock(client *Client, raw json.RawMessage) {
@@ -368,24 +385,18 @@ func (r *Room) handleSetClock(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para mudar o relógio."))
 		return
 	}
-	sess := r.sessionForClock(client)
-	if sess == nil {
-		return
-	}
 	to, perr := clock.ParseStory(payload.StoryAt)
 	if perr != nil {
+		if r.sessionForClock(client) == nil {
+			return
+		}
 		client.SendMessage(NewErrorMessage("invalid_payload", "Hora da história inválida. Use o formato AAAA-MM-DDTHH:MM:SS."))
 		return
 	}
-	r.mu.Lock()
-	real := r.now()
-	from, err := r.deps.ClockUC.Set(sess, r.masterUUID, client.userUUID, to, payload.ConfirmLongSkip, real)
-	var mv clockMove
-	if err == nil {
-		mv = r.noteClockMoveLocked(from, to, real)
-	}
-	r.mu.Unlock()
-	r.finishClockMove(client, sess, "set", from, to, mv, err)
+	r.handleClockMove(client, "set", func(sess *matchsession.MatchSession, real time.Time) (time.Time, time.Time, error) {
+		from, err := r.deps.ClockUC.PlanSet(sess, r.masterUUID, client.userUUID, to, payload.ConfirmLongSkip, real)
+		return from, to, err
+	}, payload.ConfirmPreview, payload.RefundHp)
 }
 
 // clockMove é o clockAdjusted a gravar e a marca de fusão que ele deixa se for gravado. gen é
@@ -419,15 +430,14 @@ func (r *Room) noteClockMoveLocked(from, to, real time.Time) clockMove {
 	}
 }
 
+// finishClockMove grava o movimento (com a cobrança ou a devolução pendente, na mesma transação),
+// anuncia a cobrança e então o clock_changed. O chamador NÃO segura r.mu.
 func (r *Room) finishClockMove(
-	client *Client, sess *matchsession.MatchSession, kind string, from, to time.Time,
-	mv clockMove, err error,
+	_ *Client, sess *matchsession.MatchSession, kind string, from, to time.Time,
+	mv clockMove, news chargeNews,
 ) {
-	if err != nil {
-		client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
-		return
-	}
 	recorded := r.persistClock(sess, mv.ev, "clock "+kind)
+	r.announceCharge(news)
 	r.mu.Lock()
 	switch {
 	case !recorded:
@@ -453,6 +463,7 @@ func (r *Room) handlePlayClock(client *Client) {
 	err := r.deps.ClockUC.Play(sess, r.masterUUID, client.userUUID, r.now())
 	if err == nil {
 		r.clearClockMergeLocked()
+		r.allowDeathOnPlayLocked()
 	}
 	r.mu.Unlock()
 	if err != nil {
@@ -539,12 +550,19 @@ func (r *Room) checkpointClock() {
 	r.mu.RLock()
 	sess := r.session
 	running := sess != nil && sess.Clock().Running()
+	charged := !r.unwrittenAutomatic.Empty()
 	var snap clock.Snapshot
 	gen := r.clockWriteGen.Load()
 	if running {
 		snap = sess.ClockSnapshot(r.now())
 	}
 	r.mu.RUnlock()
+	if running && charged {
+		// Uma cobrança pendente (uma gravação que falhou): o checkpoint a leva junto, senão a
+		// marca gravada passaria de uma linha do livro que não existe (perdida num reinício).
+		go r.persistClock(sess, nil, "clock checkpoint")
+		return
+	}
 	if running {
 		go r.writeClockCheckpoint(snap, gen)
 	}
@@ -564,7 +582,7 @@ func (r *Room) writeClockCheckpoint(snap clock.Snapshot, gen uint64) bool {
 	if r.clockWriteGen.Load() != gen {
 		return false
 	}
-	if err := r.deps.ClockRepo.Save(context.Background(), r.matchUUID, snap, nil); err != nil {
+	if err := r.deps.ClockRepo.Save(context.Background(), r.matchUUID, snap, nil, appmatch.RoundCloseWrites{}); err != nil {
 		log.Printf("clock checkpoint FAILED — clock of match %s NOT written (kept in memory for the next save): %v", r.matchUUID, err)
 		return false
 	}

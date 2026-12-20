@@ -138,6 +138,16 @@ const (
 	// Servidor → cliente (mesa inteira): o relógio mudou.
 	MsgTypeClockChanged MessageType = "clock_changed"
 
+	// Fase 3, PR 2 (o relógio cobra os status). Servidor → mestre: a prévia de um avanço com
+	// perda de Vida, a pergunta de um recuo com cobranças no trecho e o aviso de que o tempo real
+	// parou antes de uma morte. Mestre → servidor: announce_dying; servidor → jogador que vê o
+	// personagem: character_dying.
+	MsgTypeClockJumpPreview    MessageType = "clock_jump_preview"
+	MsgTypeClockRewindQuestion MessageType = "clock_rewind_question"
+	MsgTypeDyingWarning        MessageType = "dying_warning"
+	MsgTypeAnnounceDying       MessageType = "announce_dying"
+	MsgTypeCharacterDying      MessageType = "character_dying"
+
 	// Cliente → servidor (só o mestre): o resumo do combate da cena ativa (spec 2026-11-08 §4);
 	// a resposta, combat_summary, vai só a quem pediu.
 	MsgTypeGetCombatSummary MessageType = "get_combat_summary"
@@ -1193,6 +1203,9 @@ type MatchFullStatePayload struct {
 	// Clock é o relógio da história, no mesmo formato do clock_changed; ausente só antes de
 	// existir sessão. storyAt null = horário não definido (o mestre recebe o diálogo).
 	Clock *ClockPayload `json:"clock,omitempty"`
+	// DyingWarning é o dying_warning de agora, só ao mestre, enquanto o relógio está parado antes
+	// de uma morte (fase 3, PR 2); ausente fora disso.
+	DyingWarning *DyingWarningPayload `json:"dyingWarning,omitempty"`
 	// PassiveValue is the dice set's base value — what a passive test reads instead of rolling
 	// (11 on 2D10, 10 on D20; MatchRules.PassiveValue). The master's editor names it when it says
 	// a bias makes a passive test roll against it. A rule of the match, so it travels with the
@@ -1413,6 +1426,10 @@ type ChangeScenePayload struct {
 	// contado). Não pode ficar abaixo do mínimo (clock_below_limit).
 	StoryAt         *string `json:"storyAt,omitempty"`
 	ConfirmLongSkip bool    `json:"confirmLongSkip,omitempty"`
+	// ConfirmPreview confirma a prévia (clock_jump_preview) do salto da troca de cena.
+	ConfirmPreview *uuid.UUID `json:"confirmPreview,omitempty"`
+	// RefundHp é aceito e ignorado: a troca de cena nunca recua o relógio.
+	RefundHp *bool `json:"refundHp,omitempty"`
 }
 
 type SceneChangedPayload struct {
@@ -1703,11 +1720,75 @@ type SetClockStartPayload struct {
 type AdjustClockPayload struct {
 	DeltaSeconds    int64 `json:"deltaSeconds"`
 	ConfirmLongSkip bool  `json:"confirmLongSkip,omitempty"`
+	// ConfirmPreview é o previewId do último clock_jump_preview; RefundHp responde ao
+	// clock_rewind_question. Ignorados quando o comando não pede nada (fase 3, PR 2).
+	ConfirmPreview *uuid.UUID `json:"confirmPreview,omitempty"`
+	RefundHp       *bool      `json:"refundHp,omitempty"`
 }
 
 type SetClockPayload struct {
-	StoryAt         string `json:"storyAt"`
-	ConfirmLongSkip bool   `json:"confirmLongSkip,omitempty"`
+	StoryAt         string     `json:"storyAt"`
+	ConfirmLongSkip bool       `json:"confirmLongSkip,omitempty"`
+	ConfirmPreview  *uuid.UUID `json:"confirmPreview,omitempty"`
+	RefundHp        *bool      `json:"refundHp,omitempty"`
+}
+
+// ClockJumpPreviewPayload é a prévia de um avanço do relógio em que alguém perde Vida (só ao
+// mestre): o relógio não andou; confirmPreview com o previewId aplica a mesma simulação.
+type ClockJumpPreviewPayload struct {
+	PreviewID  uuid.UUID                     `json:"previewId"`
+	From       string                        `json:"from"`
+	To         string                        `json:"to"`
+	Characters []JumpPreviewCharacterPayload `json:"characters"`
+}
+
+// JumpPreviewCharacterPayload é um personagem da prévia: quem perde Vida ou tem efeito saindo.
+type JumpPreviewCharacterPayload struct {
+	CharacterID   uuid.UUID             `json:"characterId"`
+	HPLost        int                   `json:"hpLost"`
+	HP            int                   `json:"hp"`
+	MaxHP         int                   `json:"maxHp"`
+	Dies          bool                  `json:"dies"`
+	EndingEffects []EndingEffectPayload `json:"endingEffects"`
+}
+
+// EndingEffectPayload é um efeito que sai no trecho da prévia.
+type EndingEffectPayload struct {
+	ID   uuid.UUID `json:"id"`
+	Kind string    `json:"kind"`
+}
+
+// ClockRewindQuestionPayload é a pergunta de um recuo com cobranças no trecho (só ao mestre): o
+// relógio não andou; o mesmo comando com refundHp responde.
+type ClockRewindQuestionPayload struct {
+	From       string                           `json:"from"`
+	To         string                           `json:"to"`
+	Characters []RewindQuestionCharacterPayload `json:"characters"`
+}
+
+// RewindQuestionCharacterPayload é quem perdeu Vida nas cobranças do trecho do recuo.
+type RewindQuestionCharacterPayload struct {
+	CharacterID uuid.UUID `json:"characterId"`
+	HPRefund    int       `json:"hpRefund"`
+	HP          int       `json:"hp"`
+	MaxHP       int       `json:"maxHp"`
+	Revives     bool      `json:"revives"`
+}
+
+// DyingWarningPayload é o dying_warning (só ao mestre): quem morreria e o segundo da morte.
+type DyingWarningPayload struct {
+	CharacterIDs []uuid.UUID `json:"characterIds"`
+	At           string      `json:"at"`
+}
+
+// AnnounceDyingPayload é o announce_dying do mestre: a quem contar que está morrendo.
+type AnnounceDyingPayload struct {
+	CharacterIDs []uuid.UUID `json:"characterIds"`
+}
+
+// CharacterDyingPayload é o character_dying: um por personagem, a cada jogador que o vê.
+type CharacterDyingPayload struct {
+	CharacterID uuid.UUID `json:"characterId"`
 }
 
 // EndMatchPayload é o end_match: o instante final da história (obrigatório, ingênuo) e o resumo

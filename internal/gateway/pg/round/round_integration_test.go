@@ -343,7 +343,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		rd.SetDrained(true)
 		rd.Close(at)
 
-		err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, clockSnap(storyEnd, storyEnd))
+		err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, clockSnap(storyEnd, storyEnd), appmatch.RoundCloseWrites{})
 		if err != nil {
 			t.Fatalf("CloseSceneAndRound error: %v", err)
 		}
@@ -380,7 +380,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		rd := roundentity.ReconstructRound(uuid.New(), enum.Free, at, false, false)
 		sc.Close(at)
 		rd.Close(at)
-		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err != nil {
+		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("CloseSceneAndRound error: %v", err)
 		}
 		if finished, exists, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !exists || finished == nil || open != 0 {
@@ -396,7 +396,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		fx := seedMatchAndSheets(t, pool)
 		sc := sceneentity.NewScene(enum.Roleplay, "")
 		rd := roundentity.NewRound(enum.Free)
-		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err == nil {
+		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Error("CloseSceneAndRound accepted a round with no finished_at")
 		}
 	})
@@ -2048,7 +2048,7 @@ func TestFindMatchHistoryKeepsWhatIsNotATurn(t *testing.T) {
 	}
 	sceneA.Close(at(5))
 	roundA.Close(at(5))
-	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sceneA, Round: roundA}, nil); err != nil {
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sceneA, Round: roundA}, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("CloseSceneAndRound A: %v", err)
 	}
 
@@ -3289,7 +3289,7 @@ func TestHistoryCarriesClockFields(t *testing.T) {
 	sc.Close(base.Add(2 * time.Minute))
 	rd.SetDrained(true)
 	rd.Close(base.Add(2 * time.Minute))
-	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err != nil {
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("CloseSceneAndRound: %v", err)
 	}
 
@@ -3710,5 +3710,91 @@ func TestPersistRoundCloseCarriesTheCharge(t *testing.T) {
 	evs, err := pgstatuseffect.NewRepository(pool).ListEventsByMatch(ctx, fx.matchUUID)
 	if err != nil || len(evs) != 1 || evs[0].Event.TickID == nil || *evs[0].Event.TickID != tick {
 		t.Fatalf("ListEventsByMatch = %+v (%v), want the event with its tick", evs, err)
+	}
+}
+
+// Fase 3, PR 2 (Task 8): o Save do relógio leva a cobrança de um salto (efeito, barras, livro,
+// teste) e, num recuo, a devolução (refunded_at + a linha nova) na transação dele; a troca de cena
+// leva a cobrança clock no CloseSceneAndRound, depois do par que a linha referencia.
+func TestClockSaveAndSceneCloseCarryTheCharge(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	clocks := pgclock.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	real := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Roleplay, "Taverna", real)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Free, real, false, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	chargeOf := func(from, to time.Time, cause statustick.Cause) statustick.Charge {
+		return statustick.Charge{
+			ID: uuid.New(), MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: cause,
+			From: from, To: to, CreatedAt: real,
+			Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: to, HP: 1}}}},
+		}
+	}
+	countTicks := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	snapAt := func(story, mark time.Time) clock.Snapshot {
+		return clock.Snapshot{StoryAt: &story, LimitAt: &at, LimitReason: clock.LimitStart, ChargedThrough: &mark}
+	}
+
+	jump := chargeOf(at, at.Add(5*time.Second), statustick.CauseClock)
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: jump.ID},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseClock, ResolvedAt: &real,
+	}
+	if err := clocks.Save(ctx, fx.matchUUID, snapAt(at.Add(5*time.Second), at.Add(5*time.Second)), nil, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{jump}, Tests: []skilltest.Check{ck}},
+	}); err != nil {
+		t.Fatalf("clock Save with a charge: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND cause = 'clock'`, jump.ID); n != 1 {
+		t.Fatalf("jump rows = %d", n)
+	}
+	if n := countTicks(`SELECT count(*) FROM skill_tests WHERE uuid = $1 AND tick_uuid = $2`, ck.ID, jump.ID); n != 1 {
+		t.Fatalf("automatic test rows = %d", n)
+	}
+
+	// O recuo devolvendo: a original fica devolvida e a parte até `to` vira linha nova, com o relógio.
+	kept := chargeOf(at, at.Add(2*time.Second), statustick.CauseClock)
+	if err := clocks.Save(ctx, fx.matchUUID, snapAt(at.Add(2*time.Second), at.Add(2*time.Second)), nil, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{kept}, Refunded: []uuid.UUID{jump.ID}, RefundedAt: real},
+	}); err != nil {
+		t.Fatalf("clock Save with a refund: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND refunded_at IS NOT NULL`, jump.ID); n != 1 {
+		t.Fatal("the refunded charge has no refunded_at")
+	}
+	snap, err := clocks.Load(ctx, fx.matchUUID)
+	if err != nil || snap == nil || !snap.ChargedThrough.Equal(at.Add(2*time.Second)) {
+		t.Fatalf("clock after the refund = %+v (%v), want the mark back at +2 s", snap, err)
+	}
+
+	// A troca de cena: a cobrança do trecho, depois do par fechado.
+	scene := chargeOf(at.Add(2*time.Second), at.Add(20*time.Second), statustick.CauseClock)
+	sc.Close(real.Add(time.Minute))
+	rd.Close(real.Add(time.Minute))
+	end := at.Add(20 * time.Second)
+	clk := snapAt(end, end)
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, &clk, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{scene}},
+	}); err != nil {
+		t.Fatalf("CloseSceneAndRound with a charge: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND round_uuid = $2`, scene.ID, rd.GetID()); n != 1 {
+		t.Fatalf("scene charge rows = %d", n)
 	}
 }

@@ -43,7 +43,16 @@ type fakeClockRepo struct {
 	mu     sync.Mutex
 	saves  []clock.Snapshot
 	events []matchevent.Event
+	// writes é a cobrança que cada Save levou (só os não vazios), na ordem.
+	writes []appmatch.RoundCloseWrites
 	fail   bool
+}
+
+// chargeWrites devolve as cobranças que os Saves levaram.
+func (r *fakeClockRepo) chargeWrites() []appmatch.RoundCloseWrites {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]appmatch.RoundCloseWrites(nil), r.writes...)
 }
 
 func (r *fakeClockRepo) setFail(v bool) {
@@ -54,13 +63,16 @@ func (r *fakeClockRepo) setFail(v bool) {
 
 func (r *fakeClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, error) { return nil, nil }
 
-func (r *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent) error {
+func (r *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent, w appmatch.RoundCloseWrites) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail {
 		return errors.New("save failed")
 	}
 	r.saves = append(r.saves, snap)
+	if len(w.StatusEffects) > 0 || len(w.StatusBars) > 0 || !w.Automatic.Empty() {
+		r.writes = append(r.writes, w)
+	}
 	if ev == nil {
 		return nil
 	}
@@ -142,6 +154,8 @@ func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *c
 		d.ClockRepo = cf.repo
 		d.Now = cf.now.Now
 		d.ClockCheckpointEvery = checkpointEvery
+		// O tick do tempo real não corre sozinho nos testes: ChargeRealTimeForTest o chama.
+		d.RealTimeChargeEvery = time.Hour
 		d.CombatSummaryRepo = cf.summaries
 		d.MatchEndRepo = cf.ends
 	}))

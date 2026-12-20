@@ -686,10 +686,11 @@ Os dois também vão ao histórico (`clockRealTime.reason`), com o mesmo corte: 
 
 ### `change_scene`
 
-O segundo do round contado (+1 s) é uma cobrança de **round** (`cause: "round"`, sem prévia). Com `storyAt`,
-o trecho todo (o segundo do round e o salto) entra **numa prévia só**, se alguém perde Vida; confirmado, o
-segundo do round é gravado como `round` e o resto como `clock`. A sobra de uma recuperação se perde (a cena
-troca).
+A troca de cena cobra o trecho todo — o segundo do round contado (+1 s) e o salto até `storyAt` — como **uma
+cobrança `clock`** (uma linha do livro, `cause: "clock"`, ligada ao round que fecha). Se alguém perde Vida no
+trecho, ele entra **numa prévia só** (`clock_jump_preview`, a cena não troca); confirmado com `confirmPreview`,
+a cena troca e a cobrança é gravada na transação do fechamento do par antigo. Sem perda de Vida, troca direto.
+A sobra de uma recuperação se perde (a cena troca).
 
 ### Erros novos
 

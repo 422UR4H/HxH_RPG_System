@@ -472,6 +472,9 @@ func TestChargeDeadAndDying(t *testing.T) {
 			if p.StoppedBeforeDeath == nil || !p.StoppedBeforeDeath.Equal(storyStart.Add(sec(2))) || !p.To.Equal(storyStart.Add(sec(2))) {
 				t.Fatalf("rolls=%v stopped at %v, to %v", withRolls, p.StoppedBeforeDeath, p.To)
 			}
+			if d := p.Dying(); len(d) != 1 || d[0] != f.a {
+				t.Errorf("rolls=%v: dying = %v, want the bleeder", withRolls, d)
+			}
 			res := mustApply(t, f.s, p)
 			if f.s.IsDead(f.a) || currentHP(t, f.sheetA) != minHP(f.sheetA) {
 				t.Errorf("rolls=%v: died or wrong HP %d", withRolls, currentHP(t, f.sheetA))
