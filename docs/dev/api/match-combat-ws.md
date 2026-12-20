@@ -113,6 +113,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`change_scene`](#change_scene) | mestre |
 | [`enqueue_master_action`](#enqueue_master_action) | mestre |
 | [`add_npc`](#add_npc) | mestre |
+| [`adjust_status_bar`](match-status-effects.md#adjust_status_bar) | mestre |
 | `apply_status_effect`, `edit_status_effect`, `remove_status_effect` | mestre — ver [`match-status-effects.md`](match-status-effects.md) |
 | `request_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch` (mestre) · `roll_skill_test` (o dono do personagem do teste) | testes de perícia — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `set_clock_start`, `adjust_clock`, `set_clock`, `play_clock`, `pause_clock`, `get_combat_summary`, `end_match` | mestre — ver [`match-clock.md`](match-clock.md) |
@@ -134,6 +135,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`action_edited`](#action_edited) | só o mestre |
 | [`close_turn_refused`](#close_turn_refused) | só o mestre |
 | [`turn_closed`](#turn_closed) | mesa inteira |
+| [`character_vitals_updated`](match-status-effects.md#character_vitals_updated) | mestre e dono da ficha |
 | [`character_hp_changed`](#character_hp_changed) | **mestre + dono da ficha** |
 | [`round_closed`](#round_closed) | mesa inteira |
 | [`round_mode_changed`](#round_mode_changed) | mesa inteira |
@@ -2100,7 +2102,7 @@ junto é de turno aberto.
 | `targets` | **Na ordem da cadeia**: primeiro os alvos cuja reação foi aberta, na ordem em que o mestre as abriu; depois os demais alvos — com a reação anexada a eles, não aberta (a padrão sentada inclusive) —, na ordem de `action.targetId`. Vale para o payload aberto, o liquidado projetado, o `match_full_state.resolution` e o histórico. É assim que a ordem de abertura — que muda o desfecho — sobrevive à reconexão. Só personagens: parede não entra em `targets`. |
 | `targets[].avoided` | O golpe **não acertou este alvo, por qualquer meio**: esquiva, fuga, aparo, ou um aparo anterior que parou a corrente. **Não** é "esquivou" — pergunte a `reaction.kind` se a distinção importa. |
 | `targets[].attackStopped` | `true` quando um aparo **anterior** na corrente já tinha parado o golpe ao chegar a este alvo (`avoided` vem `true` junto). Distingue "esquivou" de "o golpe já tinha parado" quando `reaction.kind` é `nothing`. **Ausente** quando `false`. |
-| `targets[].projectedDamage` | **Projeção.** O HP só muda no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
+| `targets[].projectedDamage` | **Projeção.** O dano deste golpe só muda a Vida no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
 | `targets[].criticalDamage` | `true` quando o acerto crítico **dobrou** o dano final deste alvo (só se havia dano: 0 continua 0 e o campo fica ausente). Cada alvo dobra o que ele mesmo toma; o resíduo que segue na cadeia não é dobrado. Segue a visibilidade do `projectedDamage` (é um fato sobre o dano). **Ausente** quando `false`. |
 | `targets[].dies` | **Só o mestre.** `true` quando, aplicado este dano, o HP do alvo ficaria **abaixo do mínimo** da barra (e ele ainda não está Morto). É **prévia**, por alvo e **não cumulativa** entre os turnos (cada resultado olha o HP atual da ficha); nada é aplicado antes do fechamento. Zerado para todo leitor que não é o mestre, com o turno aberto **ou** liquidado: a mesa sabe da morte pelo status `dead`, através da névoa ([`match-status-effects.md`](match-status-effects.md#morto-dead)). Muda quando o HP muda (inclusive a volta do Morto). **Ausente** quando `false`. |
 | `targets[].reaction` | A reação **deste alvo, aberta ou não** — a `default` que o servidor sentou para quem não respondeu inclusive (2026-10-12). **Ausente** só quando o turno não tem reação nenhuma para o alvo (o servidor senta uma para todo personagem que o ataque nomeia, então isso não acontece ao vivo; resoluções gravadas antes de 2026-10-12 não têm a chave para as passivas) — `omitempty` **omite a chave**, não emite `null`; em TypeScript, `reaction?: ReactionResultPayload`. |
@@ -2279,20 +2281,19 @@ ficha** que mudou, e mais ninguém.
 | Campo | O que é |
 |---|---|
 | `characterId` | UUID da ficha — o mesmo ID que a peça do tabuleiro e `bars_updated.characters[].characterId` carregam. |
-| `hp` | O valor que a ficha tem **agora** (**pode ser negativo**: a barra de vida desce até o mínimo da ficha, e um golpe grande deixa o valor exato, −40 continua −40), já aplicado — e já persistido, na transação do turno que o aplicou (se ela falhar, a mensagem sai igual: o dano vale na mesa, mas não sobrevive a um reinício; ver [§9](#reinício-recarga-queda)). |
+| `hp` | O valor que a ficha tem **agora** (**pode ser negativo**: a barra de vida desce até o mínimo da ficha, e um golpe grande deixa o valor exato, −40 continua −40), já aplicado. No caso do dano de combate, a gravação entra na transação do turno que o aplicou (se ela falhar, a mensagem sai igual: o dano vale na mesa, mas não sobrevive a um reinício; ver [§9](#reinício-recarga-queda)). |
 | `maxHp` | O máximo da mesma barra de vida, para o cliente desenhar a barra sem um round trip REST. |
 | `hpChange` | A variação do HP, com o **sinal natural**: `hp − hp de antes`. **Negativo = perdeu** (o exemplo acima: `-16`), **positivo = ganhou** — a volta do Morto de −40 para 5 sai `+45`. É o que deixa uma linha de histórico dizer "−16" ou "+45" sem diffar dois snapshots. |
 
 **É o número APLICADO, não a projeção.** `resolution_updated` carrega o ensaio
-(`projectedDamage`) enquanto o turno está aberto; só o fechamento escreve na ficha. Quem
+(`projectedDamage`) enquanto o turno está aberto. Só o fechamento aplica o dano do turno. Quem
 desenha a barra de vida escuta esta mensagem, não aquela.
 
-**Por que mensagem própria, e não um campo de `resolution_updated`:** HP também vai se mexer
-por **cura** e por **veneno**, e nenhum desses caminhos resolve turno nenhum. Um campo na
-resolução teria que ser duplicado no instante em que o primeiro deles chegasse. O que esta
-mensagem diz é "a barra mexeu", não "um turno calculou alguma coisa" — quando a cura e o
-veneno existirem, eles emitem **esta** mensagem, com o mesmo formato e o mesmo campo `hpChange`
-(positivo na cura, negativo no veneno).
+O [ajuste manual de Vida](match-status-effects.md#adjust_status_bar) também envia
+`character_hp_changed` ao mestre e ao dono. O ajuste vale na hora, inclusive durante um
+turno aberto. Nesse caso, a gravação espera o fechamento e a prévia de morte é recalculada.
+Se outro pedido já tiver mudado a Vida antes do envio, o aviso desatualizado é descartado.
+Use `hp` para atualizar a barra, pois `hpChange` descreve apenas a mudança que gerou o aviso.
 
 **Por que projetado:** o HP exato de terceiro não é estado de mesa. A mesa fica sabendo que
 alguém se machucou pela narração e pelo `resolution_updated` liquidado (que já é projetado,
@@ -2468,15 +2469,14 @@ tabuleiro, se a enxergam, e pelo `bars_updated.characters` que a vista deles pas
 
 Os `bars_updated.characters` dos jogadores listam só os personagens que cada um é dono ou enxerga (ver [`bars_updated`](#bars_updated)); o do mestre, todos.
 
-**Com sessão viva, um `bars_updated` com `seq` maior sai junto (a cada destinatário a quem a vista mudou) — depois
-deste, para o mestre** (o `syncSight` roda logo após o `npc_added`, na mesma goroutine e na mesma pista direta; o mestre recebe `npc_added`, depois barras e status). Não sai um `match_full_state`: o único estado de combate que muda ao pôr um NPC é o
-conjunto de personagens nas barras, e `match_full_state.bars.seq` repete o `seq` CORRENTE por
+Com a sessão viva, o mestre recebe `npc_added` e depois
+[`character_vitals_updated`](match-status-effects.md#character_vitals_updated).
+Na sequência, `syncSight` atualiza barras de ação e efeitos de quem teve mudança de visão.
+O `bars_updated` leva um `seq` novo. Um `match_full_state` repetiria o `seq` atual por
 contrato (ver a nota de `bars.seq` em [`match_full_state`](#match_full_state), abaixo) —
 reenviá-lo aqui deixaria um `bars_updated` atrasado, do MESMO `seq` e sem o NPC, ser aplicado
 por cima e apagar o NPC da tela. `bars_updated` é o caminho documentado para "qualquer coisa
-que mexe nas barras", e é o único que incrementa `seq`. **Ordem:** `npc_added` sai por `sendToMaster` (pista direta) e o `syncSight`
-(`bars_updated`, `status_effects_updated`) vem em seguida, na mesma goroutine e na mesma pista —
-o mestre sempre recebe `npc_added` primeiro. Mesmo assim `bars_updated.characters` já basta para
+que mexe nas barras", e é o único que incrementa `seq`. Mesmo assim `bars_updated.characters` já basta para
 desenhar o NPC nas barras, então o front não precisa esperar o `npc_added`.
 
 **Sem sessão viva (lobby), não há `bars_updated` nenhum atrás** — não existem barras para
@@ -2679,6 +2679,7 @@ continuam, porque isso o dono já sabia que declarou.
 | `clock` | O estado do relógio da história (`seq`, `storyAt`, `running`, `limitAt`, `limitReason`), o mesmo de `clock_changed.clock`, com o `seq` corrente. **`storyAt: null` = hora não definida** (o mestre recebe o diálogo obrigatório). Tempos naïve, sem fuso — nunca passe por `Date`. Ver [`match-clock.md`](match-clock.md#3-o-estado-do-relógio). Ausente sem sessão. |
 | `passiveValue` | O valor base do conjunto de dados — o que um teste passivo lê em vez de rolar (**11** no 2D10, **10** no D20). O editor do mestre o nomeia ao avisar que um viés faz o teste passivo rolar contra ele. Ausente sem sessão. (2026-10-12.) |
 | `bars` | O `bars_updated` **inteiro**, reaproveitado — não é uma segunda forma para manter em sincronia com a primeira. **Projetado para este destinatário**: o mestre recebe a visão dele, o jogador a de jogador (ver [`bars_updated`](#bars_updated)) — **e `bars.characters` é por jogador**: só os personagens que ele é dono ou enxerga. |
+| `vitals` | [Barras da ficha](match-status-effects.md#barras-da-ficha-no-mapa) em uso na sessão, por personagem. O mestre recebe todas e o jogador somente as suas. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
 | `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
@@ -3064,10 +3065,11 @@ vale para o REST.
 | `invalid_message` | `"Não entendi a mensagem. Recarregue a página."` — o envelope não parseou. | Qualquer mensagem. |
 | `unknown_type` | `"Não reconheço essa operação."` | `type` fora do catálogo. |
 | `invalid_payload` | O `payload` não casa com a struct daquele `type`. A mensagem nomeia qual. | Todas. |
-| `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
+| `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `adjust_status_bar`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). | `piece_moved`, `piece_removed`. |
 | `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
 | `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
+| `invalid_status_bar` · `stale_status_bar` | [Ajustes das barras da ficha](match-status-effects.md#adjust_status_bar). | `adjust_status_bar` |
 | `status_effect_invalid` · `status_effect_exists` · `status_effect_not_found` · `unknown_character` · `restore_refused` | Comandos de efeitos de status (`restore_refused`: uma ação ou reação que o desfazer não pôde devolver, só ao mestre) — gatilhos em [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature). | `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `skill_test_invalid` · `skill_test_not_found` · `skill_test_state` (e `forbidden`, `invalid_payload`, `unknown_character`, `status_effect_invalid`, `game_error` com frases próprias) | Comandos de testes de perícia — frases e gatilhos em [`match-skill-tests.md` §14](match-skill-tests.md#14-catálogo-de-erros). | `request_skill_test`, `roll_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch`. |
 | `invalid_action` | Payload bem formado, conteúdo inválido: perícia/arma/categoria de Nen desconhecida, reação sem componente obrigatório, `actorId` ausente, `reactToId`/`reactionKind` desemparelhados, **categoria de cena** fora de `"battle"`/`"roleplay"`; na master action de peça, `targetIds` sem exatamente um id, `move` e `remove` juntos, `remove` de personagem sem peça (`"character has no piece"`), ou **pôr** quando um segundo socket do mestre já criou a peça entre a leitura de posse e a gravação (`"character already has a piece"`). | `enqueue_action`, `attach_reaction`, `edit_action`, `change_scene`, `enqueue_master_action` (peça). |
@@ -3171,7 +3173,7 @@ O que cada estado da partida faz numa recarga do cliente e num reinício do serv
 | Turno aberto, reações anexadas, master actions feitas dentro dele | `openTurn` em [`match_full_state`](#match_full_state) com `action` e `reactions` (abertas); `ownReactions` com as suas; mestre recebe `resolution` | **perdido inteiro** — o turno só persiste ao FECHAR, e tudo o que aconteceu dentro dele vai junto: a peça da action volta para onde o último fechamento a deixou, as master actions do mestre feitas com o turno aberto (peça, parede, nota) não chegam a ser gravadas (ver abaixo), e as reações e o que elas consumiram vão junto |
 | Escolha do mestre para um escape (`escapeLanding`) | vem na `resolution` do mestre | perdida com o turno aberto |
 | Barras | [`bars_updated`](#bars_updated) com o `seq` atual | **zeradas** — vivem só em memória: perdidas, nunca divergentes |
-| HP (vida, estamina, aura da ficha) | [`character_hp_changed`](#character_hp_changed) ao vivo; a ficha por REST | **volta** de `character_sheets` como o último fechamento **gravado** a deixou (ver abaixo) |
+| Vida, Stamina e Aura | [`match_full_state.vitals` e `character_vitals_updated`](match-status-effects.md#barras-da-ficha-no-mapa), [`character_hp_changed`](#character_hp_changed) e ficha por REST | Voltam de `character_sheets` com os valores da última gravação bem-sucedida. |
 | Histórico | REST ([`match-history.md`](match-history.md)) | REST — nada que já fechou se perde; master actions fora de turno gravadas no instante, as de dentro de um turno com o fechamento dele |
 | NPC posto no mapa | — | reinscrito, idempotente, no `Init` da sessão ([`match-npcs.md`](match-npcs.md)); sobrevive mesmo quando o turno em que foi posto se perde |
 | Relógio da história | `match_full_state.clock`; rodando, o cliente conta a partir do recebimento | **volta pausado** no último checkpoint (grava a cada 60 s rodando); perde ≤ 1 min, nunca soma o tempo parado. Ver [`match-clock.md` §7](match-clock.md#7-reconexão-reinício-queda) |
@@ -3220,10 +3222,10 @@ O HP **não** é mais exceção: até 2026-10-02 os casos de uso o gravavam ante
 do turno. Se a transação do turno falhar, o dano aplicado continua na ficha em memória — a mesa
 já recebeu o [`character_hp_changed`](#character_hp_changed) —, e a sala guarda a ficha como
 **não gravada**: o próximo fechamento bem-sucedido, qualquer que seja a ficha que ele atingir,
-grava também as barras dela. Só as fichas que um fechamento atingiu são gravadas, nunca todas —
-gravar uma ficha que a partida não tocou atropelaria uma edição feita nela por REST. Se o servidor
-reiniciar antes desse próximo fechamento, a ficha volta com o HP do último fechamento
-**gravado**.
+grava também as barras dela. As gravações de efeitos, testes e ajustes de barra fora de turno
+também levam as fichas pendentes. A sala grava só as fichas que alterou para preservar edições
+por REST nas demais. Se o servidor reiniciar antes dessa nova tentativa, a ficha volta às barras
+da última gravação bem-sucedida.
 
 **O fog memory do jogador volta pelo mesmo caminho.** `player_memories` é gravado junto com o
 tabuleiro — no fechamento de turno, dentro da transação do `PersistTurnClose`; entre turnos, no

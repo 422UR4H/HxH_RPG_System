@@ -111,6 +111,8 @@ mappings:
     dev_docs:
       - path: docs/dev/character-sheet/factory.md
         confidence: directly_affected
+      - path: docs/dev/character-sheet/status.md
+        confidence: possibly_affected
       - path: docs/dev/api/character-sheet.md
         confidence: possibly_affected
     game_docs:
@@ -321,13 +323,37 @@ mappings:
         confidence: directly_affected
         reason: Catálogo dos status, o que pesa nos testes, crítico e morte, como o jogador lê
     notes: Tipos, parâmetros por tipo (tabela do contrato §4), peças, Summary, quem vê (Listed)
+  - code_path: internal/app/game/vitals.go
+    dev_docs:
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+        reason: Ajustes de Vida, Stamina e Aura no mapa
+    notes: adjust_status_bar, character_vitals_updated e match_full_state.vitals
+  - code_path: internal/domain/match/matchsession/vitals.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+    notes: Limites individuais, liberação da Aura, prévia desatualizada e bloqueio do Morto
   - code_path: internal/app/game/status_effects.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Comandos do mestre, status_effects_updated, projeção, momento da gravação, blocked_by_status, statusNotes
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: Aviso de efeito exclusivo para o jogador
+    notes: Comandos do mestre, status_effects_updated, onlyYou, projeção, momento da gravação, blocked_by_status, statusNotes
   - code_path: internal/app/game/sight.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md
@@ -1477,9 +1503,9 @@ mappings:
         confidence: possibly_affected
     notes: >-
       O que uma gravação que falhou deixou para a próxima carregar, na mesma transação
-      (decisão do controlador sobre o Fix C, 2026-10-02): unwrittenSheets (fichas cujo HP
-      um fechamento falho não gravou — vão no StatusBars do próximo fechamento; nunca todas
-      as fichas, para não atropelar edição por REST) e unwrittenRoundEnds (fins de round
+      (decisão do controlador sobre o Fix C, 2026-10-02): unwrittenSheets (barras pendentes
+      de cada ficha alterada, com uma marca nova a cada ajuste para preservar mudanças
+      concorrentes durante a gravação) e unwrittenRoundEnds (fins de round
       não gravados — vão em TurnCloseData.UnwrittenRoundEnds ou no PersistRoundClose da
       próxima gravação do round seguinte, para nunca haver duas rodadas abertas na cena;
       o change_scene também alimenta a lista quando o par antigo nunca virou linha ou o

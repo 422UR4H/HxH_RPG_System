@@ -197,6 +197,9 @@ func TestStatusEffects_ApplyHiddenOnPC(t *testing.T) {
 		t.Fatalf("master: public = %v, want false", m[0].Public)
 	}
 	assertKinds(t, "owner", lastStatusUpdate(t, pc).StatusEffects, "poisoned")
+	if !lastStatusUpdate(t, pc).StatusEffects[0].OnlyYou || m[0].OnlyYou {
+		t.Fatal("only the owner should see the exclusive hint")
+	}
 }
 
 func TestStatusEffects_ApplyHiddenOnNPC(t *testing.T) {
@@ -228,14 +231,17 @@ func TestStatusEffects_VisibilityChange(t *testing.T) {
 	chatBarrier(t, master, mc, pc, bc)
 	id := lastStatusUpdate(t, mc).StatusEffects[0].ID
 
-	// Escondido → público: o bystander passa a vê-lo; o dono já o via, nada muda para ele.
+	// Escondido → público: o bystander passa a vê-lo; o dono perde o aviso de exclusividade.
 	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{
 		"statusEffectId": id, "visibility": map[string]any{"mode": "public"},
 	})
 	awaitStatusCount(t, "master", mc, 2)
 	awaitStatusCount(t, "bystander", bc, 1)
 	chatBarrier(t, master, mc, pc, bc)
-	assertStatusCount(t, "owner", pc, 1)
+	assertStatusCount(t, "owner", pc, 2)
+	if lastStatusUpdate(t, pc).StatusEffects[0].OnlyYou {
+		t.Fatal("public effect still shown as exclusive")
+	}
 	assertKinds(t, "bystander", lastStatusUpdate(t, bc).StatusEffects, "poisoned")
 	if v := lastStatusUpdate(t, mc).StatusEffects[0].Visibility; v == nil || v.Mode != "public" {
 		t.Fatalf("master: visibility = %+v, want public", v)
@@ -246,7 +252,7 @@ func TestStatusEffects_VisibilityChange(t *testing.T) {
 		"statusEffectId": id, "visibility": map[string]any{"mode": "players", "playerIds": []string{}},
 	})
 	awaitStatusCount(t, "master", mc, 3)
-	awaitStatusCount(t, "owner", pc, 2)
+	awaitStatusCount(t, "owner", pc, 3)
 	awaitStatusCount(t, "bystander", bc, 2)
 	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
 		p := lastStatusUpdate(t, c)
@@ -262,7 +268,7 @@ func TestStatusEffects_VisibilityChange(t *testing.T) {
 	sendWS(t, master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": id, "alias": "Peçonha"})
 	awaitStatusCount(t, "master", mc, 4)
 	chatBarrier(t, master, mc, pc, bc)
-	assertStatusCount(t, "owner", pc, 2)
+	assertStatusCount(t, "owner", pc, 3)
 	assertStatusCount(t, "bystander", bc, 2)
 	if a := lastStatusUpdate(t, mc).StatusEffects[0].Alias; a != "Peçonha" {
 		t.Fatalf("master: alias = %q", a)
@@ -532,9 +538,10 @@ func TestStatusEffects_Reconnect(t *testing.T) {
 // certo (writes), conta toda tentativa (attempts), falha enquanto fail estiver posto e serve
 // ListBySheets a partir de effects (ou falha com listErr).
 type fakeStatusEffectStore struct {
-	mu       sync.Mutex
-	writes   [][]statuseffect.Write
-	attempts int
+	beforeBarWrite func()
+	mu             sync.Mutex
+	writes         [][]statuseffect.Write
+	attempts       int
 	// tried é cada chamada a Write, a que falhou inclusive, na ordem.
 	tried [][]statuseffect.Write
 	// bars são as barras que cada Write que deu certo levou junto (paralelo a writes).
@@ -546,6 +553,9 @@ type fakeStatusEffectStore struct {
 }
 
 func (s *fakeStatusEffectStore) Write(_ context.Context, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error {
+	if len(bars) > 0 && s.beforeBarWrite != nil {
+		s.beforeBarWrite()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.attempts++
@@ -805,6 +815,9 @@ func TestStatusEffects_LiveNPCArrivesWithItsEffects(t *testing.T) {
 		mc := collectFrom(master)
 
 		sendAddNPC(t, master, npcID)
+		if got := awaitVitals(t, mc, 1); got.CharacterID != npcID || got.Vitals.HP == nil {
+			t.Fatalf("NPC vitals: %+v", got)
+		}
 		awaitStatusCount(t, "master", mc, 1)
 		got := lastStatusUpdate(t, mc)
 		if got.CharacterID != npcID {

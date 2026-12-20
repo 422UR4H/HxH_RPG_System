@@ -12,7 +12,7 @@ personagens de jogador e para NPCs do mesmo jeito. As ideias por trás dele est�
 Três palavras parecidas, três coisas diferentes:
 
 - **Status** (ou efeito de status) é o assunto desta página: Atordoado, Caído, Sangrando…
-- **Barras de status** são a Vida, a Stamina e a Aura. Nada a ver com esta página.
+- **Barras de status** são a Vida, a Stamina e a Aura. No mapa, ficam junto dos efeitos na [mesma caixa](o-mestre.md#barras-da-ficha-no-mapa).
 - **Condição** é o ajuste que o mestre faz numa rolagem (um viés ou um número somado). Também é outra coisa.
 
 Mais quatro regras:
@@ -38,6 +38,10 @@ O mestre muda isso quando quiser: torna um status público, deixa só para si (a
 no Killua age sem o jogador saber) ou escolhe quais jogadores específicos o veem. E a névoa do
 mapa continua valendo: quem não enxerga o personagem não recebe os status dele. Um status
 escondido pesa nos testes do jogador mesmo que ele não saiba o porquê.
+
+Quando só você e o mestre conhecem um efeito, um olho na caixa de status indica essa
+exclusividade. Isso vale até no personagem de outro jogador. Um efeito compartilhado com mais
+alguém continua compartilhado mesmo que a névoa impeça essa pessoa de ver a peça por um tempo.
 
 **Quem vê não é o mesmo que revelar.** "Quem vê" (ao aplicar e ao editar um status) decide quem
 enxerga o status **daqui para frente**; no histórico, ele vale para o passado só para quem já

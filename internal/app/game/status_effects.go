@@ -13,7 +13,6 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
@@ -737,27 +736,23 @@ func (r *Room) flushStatusEffects() {
 	defer r.persistMu.Unlock()
 	r.mu.Lock()
 	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
-	// As fichas cujo HP ainda não foi gravado (a volta do Morto, um fechamento falho) vão na
-	// mesma transação: cópias das barras, tiradas na mesma seção crítica.
-	sheets := make(map[uuid.UUID]*csSheet.CharacterSheet, len(r.unwrittenSheets))
-	for id, sh := range r.unwrittenSheets {
-		sheets[id] = sh
-	}
+	// As barras pendentes (ajuste manual, volta do Morto ou fechamento falho) vão
+	// na mesma transação, copiadas na mesma seção crítica.
+	sheets := r.sheetsToWriteLocked(nil)
 	bars := statusBarsLocked(sheets)
 	r.mu.Unlock()
 	if len(pending) == 0 && len(bars) == 0 {
 		return
 	}
 	if err := r.deps.StatusEffectRepo.Write(context.Background(), pending, bars); err != nil {
-		log.Printf("gravação de efeitos de status FALHOU na partida %s — %d gravação(ões) e o HP de %d ficha(s) "+
+		log.Printf("gravação de efeitos de status FALHOU na partida %s — %d gravação(ões) e as barras de %d ficha(s) "+
 			"continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
 			r.matchUUID, len(pending), len(bars), err)
 		return
 	}
 	r.mu.Lock()
 	r.dropWrittenStatusEffectsLocked(len(pending))
-	// Esquece por id: hoje nada remarca a ficha entre a cópia e aqui — só o mestre traz alguém do
-	// Morto, na goroutine de leitura dele, atrás do próprio flush.
+	// Uma rolagem do jogador pode ter marcado essa mesma ficha de novo.
 	r.forgetSheetsWrittenLocked(sheets)
 	r.mu.Unlock()
 }
@@ -818,6 +813,8 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 		// do Preso; a CD do Preso segue o modo de mostrar. Quando o Escondido muda, o syncSight
 		// reprojeta todo personagem com efeitos e a lista nova sai.
 		if !isMaster {
+			listing := statuseffect.ResolveListing(e, subject, pcPublic)
+			w.OnlyYou = len(listing.Players) == 1 && listing.Players[0] == pid
 			statuswire.ForPlayer(&w, func(id uuid.UUID) bool { return r.hiddenFromLocked(pid, id) })
 		}
 		if isMaster {

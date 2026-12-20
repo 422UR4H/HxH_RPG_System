@@ -67,7 +67,8 @@ const (
 
 	// Server → Client (game events, projected): one character's HP moved on the sheet.
 	// Its own message rather than a field of resolution_updated — see CharacterHpChangedPayload.
-	MsgTypeCharacterHpChanged MessageType = "character_hp_changed"
+	MsgTypeCharacterHpChanged     MessageType = "character_hp_changed"
+	MsgTypeCharacterVitalsUpdated MessageType = "character_vitals_updated"
 
 	// Client → Server (scene management)
 	MsgTypeChangeScene MessageType = "change_scene"
@@ -161,6 +162,9 @@ const (
 	// without bars, regime, scene, open turn or pending reactions until something changes by luck.
 	MsgTypeMatchFullState MessageType = "match_full_state"
 
+	// Cliente → servidor (só o mestre): ajusta as barras da ficha.
+	MsgTypeAdjustStatusBar MessageType = "adjust_status_bar"
+
 	// Cliente → servidor (só o mestre): aplica, edita e remove efeitos de status.
 	MsgTypeApplyStatusEffect  MessageType = "apply_status_effect"
 	MsgTypeEditStatusEffect   MessageType = "edit_status_effect"
@@ -208,8 +212,10 @@ type Message struct {
 }
 
 type ErrorPayload struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	SentType  MessageType `json:"sentType,omitempty"`
+	RequestID string      `json:"requestId,omitempty"`
+	Code      string      `json:"code"`
+	Message   string      `json:"message"`
 	// CharacterIDs só vem com status_effect_exists: todos os personagens do lote que já têm
 	// o efeito. Ausente em qualquer outro erro.
 	CharacterIDs []uuid.UUID `json:"characterIds,omitempty"`
@@ -674,10 +680,8 @@ type TurnClosedPayload struct {
 // from the narration and from the projected resolution_updated, not from a number.
 // An NPC has no owner, so the master gets a single copy.
 //
-// It is a message of its OWN rather than a field of resolution_updated because HP will also
-// move by healing and by poison, and neither of those paths resolves a turn: a field on the
-// resolution would have to be duplicated the moment the first one lands. What this message
-// says is "the bar moved", not "a turn computed something".
+// The same message covers a manual HP adjustment and a return from Dead, including
+// changes outside combat.
 //
 // This is the applied number, not a projection: resolution_updated carries the dry run, and
 // only the close writes it to the sheet. HP is what the sheet holds now; MaxHP is the bar's
@@ -788,7 +792,7 @@ type BarSlotPayload struct {
 // service.ProjectResolution — master, owner, everyone else. PendingReactions is the one field
 // that stays master-only regardless: it is the master's own to-do list, not table state.
 //
-// Damage is projected, not applied. The HP only moves when the turn closes.
+// The turn applies its projected damage on close. A manual HP adjustment updates this preview.
 type ResolutionUpdatedPayload struct {
 	TurnID    uuid.UUID                `json:"turnId"`
 	IsSettled bool                     `json:"isSettled"`
@@ -1241,6 +1245,7 @@ type MatchFullStatePayload struct {
 	// personagens que ele enxerga agora e que têm algo visível para ele (a mesma projeção do
 	// status_effects_updated). Ausente quando não há nenhum.
 	StatusEffects map[uuid.UUID][]StatusEffectPayload `json:"statusEffects,omitempty"`
+	Vitals        map[uuid.UUID]CharacterVitals       `json:"vitals,omitempty"`
 	// SkillTestBatches são os lotes de testes abertos, projetados como no
 	// skill_test_batch_updated: o mestre, cada lote inteiro (MasterSkillTestBatchPayload); o
 	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).

@@ -44,7 +44,7 @@ A conta entre colchetes é arredondada para baixo antes de multiplicar por 10. P
 - **Fatores:** nível da perícia MOP + nível do atributo Nen da Consciência
 - **Bônus:** bônus da [Aptidão Espiritual](./aptidoes.md#bonus-de-aptidao), arredondado para baixo antes de entrar na conta
 
-> **Nota:** AP só existe para personagens que despertaram o Nen. Se o personagem não tiver despertado o Nen, a barra de aura não é criada.
+> A barra de Aura aparece quando o Nen da Consciência atinge o nível 1. Depois disso, continua visível mesmo quando o personagem gasta toda a Aura.
 
 ## Mecânica das Barras
 

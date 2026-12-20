@@ -305,15 +305,14 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		return false
 	}
 	// npc_added é o ack do mestre, e só dele (decisão do dono 3): o NPC chega aos jogadores
-	// pela névoa, como qualquer peça — e um NPC ainda sem peça não é visto por ninguém. The
-	// combat state that changed is only the set of characters on the bars, so bars_updated
-	// carries it, NOT match_full_state: broadcastBars bumps seq, while match_full_state repeats
-	// the CURRENT seq by contract, and a delayed bars_updated of that same seq, without the
-	// NPC, would be applied over it and wipe the NPC off the screen. match_full_state stays
-	// what its name says: the snapshot of whoever connects. Pela faixa direta, a mesma do
-	// bars_updated que vem logo atrás: o mestre recebe os dois nessa ordem.
+	// pela névoa, como qualquer peça — e um NPC ainda sem peça não é visto por ninguém.
+	// O mestre recebe as barras da ficha antes de o syncSight atualizar barras de ação e
+	// efeitos. O broadcastBars avança seq. Já o match_full_state repete
+	// o seq atual. Se o reenviássemos aqui, um bars_updated atrasado com o mesmo seq
+	// poderia apagar o NPC da tela.
 	r.sendToMaster(NewServerMessage(MsgTypeNPCAdded, NPCAddedPayload{CharacterID: sheetUUID}))
 	if session != nil {
+		r.publishVitals(sheetUUID, "", true)
 		// Efeitos e card do NPC já estão na sessão e no catálogo (acima); o syncSight é a
 		// primeira mensagem a citá-lo aos jogadores.
 		r.syncSight()
