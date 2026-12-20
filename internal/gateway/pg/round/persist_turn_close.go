@@ -208,7 +208,9 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 
 	// As cobranças dos status e os testes automáticos do comando (o atordoamento do golpe, a
 	// cobrança do round que fechou junto), depois das actions: o teste do golpe mora na ação.
-	if err := writeAutomatic(ctx, tx, matchUUID, d.Automatic); err != nil {
+	// O mesmo gravador da cobrança do relógio e do fim de round (pgclock.WriteChargeTx); os efeitos
+	// e as barras do fechamento foram acima, antes das actions.
+	if err := pgclock.WriteChargeTx(ctx, tx, matchUUID, appmatch.RoundCloseWrites{Automatic: d.Automatic}); err != nil {
 		return fmt.Errorf("PersistTurnClose %w", err)
 	}
 

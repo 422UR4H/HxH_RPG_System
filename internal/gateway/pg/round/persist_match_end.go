@@ -11,7 +11,6 @@ import (
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
-	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -96,16 +95,12 @@ func (r *Repository) PersistMatchEnd(ctx context.Context, d appmatch.MatchEndDat
 		}
 	}
 
-	// As mudanças de efeitos de status que uma gravação anterior não gravou, pelo mesmo motivo.
-	if len(d.StatusEffects) > 0 {
-		if err := pgstatuseffect.NewRepository(tx).Write(ctx, d.StatusEffects, nil); err != nil {
-			return fmt.Errorf("PersistMatchEnd status effects: %w", err)
-		}
-	}
-
-	// A cobrança que uma gravação anterior não gravou (livro, testes, canceladas), com os efeitos
-	// dela, logo acima: o fim é a última escrita da partida.
-	if err := writeAutomatic(ctx, tx, d.MatchUUID, d.Automatic); err != nil {
+	// As mudanças de efeitos de status que uma gravação anterior não gravou, pelo mesmo motivo,
+	// e a cobrança pendente (livro, testes, canceladas) logo depois delas: o fim é a última escrita
+	// da partida. O mesmo gravador da cobrança do relógio e do fim de round (pgclock.WriteChargeTx).
+	if err := pgclock.WriteChargeTx(ctx, tx, d.MatchUUID, appmatch.RoundCloseWrites{
+		StatusEffects: d.StatusEffects, Automatic: d.Automatic,
+	}); err != nil {
 		return fmt.Errorf("PersistMatchEnd %w", err)
 	}
 

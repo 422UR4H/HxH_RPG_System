@@ -168,7 +168,15 @@ type combatFixture struct {
 // withRoomDeps acrescenta dependências à sala (o relógio da história, por exemplo) sem mudar
 // a mesa que os demais testes usam.
 func withRoomDeps(hook func(*game.RoomDeps)) combatOpt {
-	return func(f *combatFixture) { f.depsHook = hook }
+	return func(f *combatFixture) {
+		// Encadeia: dois withRoomDeps (o relógio e o de status, por exemplo) valem os dois.
+		prev := f.depsHook
+		if prev == nil {
+			f.depsHook = hook
+			return
+		}
+		f.depsHook = func(d *game.RoomDeps) { prev(d); hook(d) }
+	}
 }
 
 // combatOpt tweaks the fixture before the session is built. Without one, newCombatFixture

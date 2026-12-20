@@ -9,12 +9,8 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
-	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
-	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 // PersistRoundClose writes round ends and the round the session is in now, in one transaction:
@@ -63,10 +59,8 @@ func (r *Repository) PersistRoundClose(
 
 	// A cobrança do round disputado que fechou (e o que uma gravação anterior deixou pendente):
 	// as fichas, os efeitos e seus eventos, o livro e os testes automáticos, nesta transação.
-	if err := writeStatusAndBars(ctx, tx, w.StatusEffects, w.StatusBars); err != nil {
-		return fmt.Errorf("PersistRoundClose %w", err)
-	}
-	if err := writeAutomatic(ctx, tx, matchUUID, w.Automatic); err != nil {
+	// O mesmo gravador da cobrança do relógio e da troca de cena (pgclock.WriteChargeTx).
+	if err := pgclock.WriteChargeTx(ctx, tx, matchUUID, w); err != nil {
 		return fmt.Errorf("PersistRoundClose %w", err)
 	}
 
@@ -102,22 +96,4 @@ func writeRoundEnds(ctx context.Context, q execer, matchUUID uuid.UUID, ends []a
 		}
 	}
 	return nil
-}
-
-// writeStatusAndBars grava, na transação tx, gravações de efeitos de status (com os eventos) e
-// barras de fichas pelo Write do pgstatuseffect (vira savepoint). Nada a gravar = nada.
-func writeStatusAndBars(ctx context.Context, tx pgx.Tx, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error {
-	if len(ops) == 0 && len(bars) == 0 {
-		return nil
-	}
-	if err := pgstatuseffect.NewRepository(tx).Write(ctx, ops, bars); err != nil {
-		return fmt.Errorf("status effects: %w", err)
-	}
-	return nil
-}
-
-// writeAutomatic grava, na transação tx, as cobranças dos status (o livro) e depois os testes
-// automáticos: o teste de uma cobrança mora na linha dela, que precisa vir antes.
-func writeAutomatic(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.AutomaticWrites) error {
-	return pgskilltest.WriteAutomaticWritesTx(ctx, tx, matchUUID, w)
 }

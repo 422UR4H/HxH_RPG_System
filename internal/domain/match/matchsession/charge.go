@@ -859,7 +859,8 @@ func (s *MatchSession) RefundPreview(to time.Time) []RefundLine {
 //
 // Uma cobrança que atravessa `to` (From < to < To) é devolvida inteira e substituída por uma
 // linha nova com a parte (From, to] — o livro é imutável salvo refunded_at, então dividir é
-// devolver a original e gravar o que fica. Os testes automáticos dela continuam ligados à
+// devolver a original e gravar o que fica. A linha nova leva o CreatedAt da original, e não nasce
+// se a parte que fica não cobrou ninguém. Os testes automáticos dela continuam ligados à
 // original.
 //
 // Sem nada a devolver é um no-op: nil, a marca fica e a versão não sobe (recuar a marca sobre
@@ -916,9 +917,15 @@ func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error
 	for _, part := range parts {
 		res.Refunded = append(res.Refunded, part.charge.ID)
 		refunded[part.charge.ID] = true
-		if part.kept != nil {
+		// A linha nova da parte que fica leva o CreatedAt da original: no histórico, ela fica onde
+		// a cobrança aconteceu (ordem da história), não no instante do recuo. Uma parte que não
+		// cobrou ninguém não vira linha (Task 9, M-1/I-1).
+		if part.kept != nil && len(part.kept.Characters) > 0 {
 			kept := *part.kept
-			kept.CreatedAt = now
+			kept.CreatedAt = part.charge.CreatedAt
+			if kept.CreatedAt.IsZero() {
+				kept.CreatedAt = now
+			}
 			res.Charges = append(res.Charges, kept)
 		}
 	}

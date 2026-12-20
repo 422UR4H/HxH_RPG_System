@@ -64,11 +64,28 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 	}
 }
 
+// markChargeSheetsUnwrittenLocked guarda as fichas de uma cobrança de comando de relógio como as
+// de markSheetsUnwrittenLocked e as marca como da cobrança (chargeSheets): com um turno aberto, a
+// gravação do relógio leva só estas. O chamador segura r.mu (escrita).
+func (r *Room) markChargeSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
+	r.markSheetsUnwrittenLocked(damaged)
+	for _, d := range damaged {
+		if d.Sheet == nil {
+			continue
+		}
+		if r.chargeSheets == nil {
+			r.chargeSheets = make(map[uuid.UUID]bool)
+		}
+		r.chargeSheets[d.CharacterID] = true
+	}
+}
+
 // forgetSheetsWrittenLocked drops the sheets a successful close just wrote. The caller must hold
 // r.mu.
 func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*csSheet.CharacterSheet) {
 	for id := range written {
 		delete(r.unwrittenSheets, id)
+		delete(r.chargeSheets, id)
 	}
 }
 

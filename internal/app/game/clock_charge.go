@@ -82,6 +82,12 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 		return
 	}
 	r.mu.Lock()
+	if r.ending {
+		// O fim está sendo gravado: nenhuma cobrança do relógio entra nele.
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage("match_already_ended", gameErrorText(matchsession.ErrMatchEnded)))
+		return
+	}
 	if confirm != nil && (r.clockPreview == nil || r.clockPreview.id != *confirm) {
 		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("invalid_payload", previewGoneText))
@@ -112,7 +118,7 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 	mv := r.noteClockMoveLocked(from, to, real)
 	r.dyingWarning, r.deathAllowedAt = nil, nil
 	r.mu.Unlock()
-	r.finishClockMove(client, sess, kind, from, to, mv, o.news)
+	r.finishClockMove(sess, kind, from, to, mv, o.news)
 }
 
 // deliverClockOutcome manda o erro, ou a espera: grava a pausa (se o tempo real corria), manda a
@@ -244,9 +250,10 @@ func (r *Room) recordRefundLocked(sess *matchsession.MatchSession, rr *matchsess
 	writes := slices.Clone(rr.Revived)
 	r.stampStatusEventsLocked(writes, statusInstant{
 		at: now, sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(), round: sess.GetActiveRound(),
+		noTurn: true,
 	})
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
-	r.markSheetsUnwrittenLocked(rr.Healed)
+	r.markChargeSheetsUnwrittenLocked(rr.Healed)
 	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, rr.Charges...)
 	r.holdRefundedLocked(rr.Refunded, rr.RefundedAt)
 	return chargeNews{damaged: rr.Healed, chars: slices.Clone(rr.Characters)}
@@ -293,7 +300,7 @@ func (r *Room) chargeRealTime() {
 
 	r.mu.Lock()
 	sess := r.session
-	if sess == nil || !sess.Clock().Running() || sess.IsEnded() {
+	if sess == nil || r.ending || !sess.Clock().Running() || sess.IsEnded() {
 		r.mu.Unlock()
 		return
 	}
@@ -464,11 +471,17 @@ func (r *Room) closeSceneWithCharge(end appmatch.RoundEnd, clk *clock.Snapshot) 
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
-	carry := !r.unwrittenAutomatic.Empty() && len(r.unwrittenRoundEnds) == 0
+	charged := !r.unwrittenAutomatic.Empty()
+	carry := charged && len(r.unwrittenRoundEnds) == 0
+	if charged && !carry {
+		// M-1: o relógio leva a marca da cobrança; sem o livro na mesma transação, ele não vai —
+		// fica na memória e vai com a cobrança no próximo gravador (o retrato nunca à frente do livro).
+		clk = nil
+	}
 	var w appmatch.RoundCloseWrites
 	var sheets map[uuid.UUID]*csSheet.CharacterSheet
 	if carry {
-		w, sheets = r.pendingRoundCloseWritesLocked()
+		w, sheets = r.pendingClockChargeWritesLocked()
 	}
 	r.mu.RUnlock()
 	if err := r.deps.RoundRepo.CloseSceneAndRound(context.Background(), r.matchUUID, end, clk, w); err != nil {

@@ -24,12 +24,23 @@ import (
 type fakeNow struct {
 	mu sync.Mutex
 	t  time.Time
+	// step faz cada leitura andar (0 = parado): a sessão e a sala lendo instantes diferentes,
+	// como dois time.Now() em produção.
+	step time.Duration
 }
 
 func (f *fakeNow) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.t
+	at := f.t
+	f.t = f.t.Add(f.step)
+	return at
+}
+
+func (f *fakeNow) setStep(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.step = d
 }
 
 func (f *fakeNow) advance(d time.Duration) {
@@ -141,7 +152,7 @@ type clockFixture struct {
 
 // newClockFixture monta a mesa de combate com o relógio ligado. unset deixa o relógio sem
 // horário (o diálogo obrigatório do mestre); senão ele nasce em 2000-01-01T00:00:00, pausado.
-func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *clockFixture {
+func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration, opts ...combatOpt) *clockFixture {
 	t.Helper()
 	cf := &clockFixture{
 		now:       &fakeNow{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)},
@@ -149,7 +160,7 @@ func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *c
 		summaries: &fakeSummaryRepo{},
 		ends:      &fakeMatchEndRepo{},
 	}
-	cf.combatFixture = newCombatFixture(t, withRoomDeps(func(d *game.RoomDeps) {
+	cf.combatFixture = newCombatFixture(t, append([]combatOpt{withRoomDeps(func(d *game.RoomDeps) {
 		d.ClockUC = appmatch.NewClockCommandsUC(fakeMatchGetter{storyStart: time.Date(1999, 4, 1, 0, 0, 0, 0, time.UTC)})
 		d.ClockRepo = cf.repo
 		d.Now = cf.now.Now
@@ -158,7 +169,7 @@ func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *c
 		d.RealTimeChargeEvery = time.Hour
 		d.CombatSummaryRepo = cf.summaries
 		d.MatchEndRepo = cf.ends
-	}))
+	})}, opts...)...)
 	if unset {
 		cf.clock = clock.NewUnset()
 	} else {

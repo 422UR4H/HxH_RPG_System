@@ -62,6 +62,8 @@ func (r *Room) recordChargeLocked(
 	}
 	r.stampStatusEventsLocked(writes, statusInstant{
 		at: now, sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(), round: closedIn,
+		// A cobrança de um comando de relógio não é do turno aberto (Task 8, I-2).
+		noTurn: res.Charge.Cause != matchsession.ChargeRound,
 	})
 	auto := appmatch.AutomaticWrites{Charges: []statustick.Charge{res.Charge}}
 	for _, ck := range res.Tests {
@@ -81,7 +83,7 @@ func (r *Room) recordChargeLocked(
 		tw.chargeAuto.Tests = append(tw.chargeAuto.Tests, auto.Tests...)
 	} else {
 		r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
-		r.markSheetsUnwrittenLocked(res.Damaged)
+		r.markChargeSheetsUnwrittenLocked(res.Damaged)
 		r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, auto.Charges...)
 		r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, auto.Tests...)
 	}
@@ -208,6 +210,12 @@ func (r *Room) fixAutomaticViewersLocked(ck *skilltest.Check, effects map[uuid.U
 		return
 	}
 	ck.ViewersFixed = true
+	// Os leitores são fixados no instante do teste (E9): granted_at = o resolvedAt que a sessão
+	// carimbou. O at da sala é outra leitura do relógio, depois dela; com ele, granted_at >
+	// resolvedAt e SeesInHistory recusaria todo jogador (Task 9, C-1).
+	if ck.ResolvedAt != nil {
+		at = *ck.ResolvedAt
+	}
 	charID := ck.CharacterID
 	var e *statuseffect.Effect
 	if ck.Against != nil {
@@ -332,8 +340,25 @@ func (r *Room) forgetAutomaticWrittenLocked(w appmatch.AutomaticWrites) {
 // pendentes (a cobrança do round inclusive), as barras das fichas não gravadas e o livro e os
 // testes. Devolve também as fichas copiadas, para o descarte. O chamador segura r.mu e persistMu.
 func (r *Room) pendingRoundCloseWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
+	return r.pendingWritesLocked(false)
+}
+
+// pendingClockChargeWritesLocked é o que a gravação de um comando de relógio leva com a cobrança.
+// Fora de turno, o mesmo que pendingRoundCloseWritesLocked. Com um turno aberto (I-2), só as
+// fichas da cobrança (chargeSheets): o HP que a remoção do Morto pôs dentro do turno, e tudo o
+// mais do turno (turnWrites), fica para o fechamento dele. Os efeitos pendentes vão inteiros: dentro
+// de um turno, os do turno estão nos turnWrites, e os de unwrittenStatusEffects são de fora dele (a
+// ordem do prefixo manda levar todos). O chamador segura r.mu e persistMu.
+func (r *Room) pendingClockChargeWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
+	return r.pendingWritesLocked(r.openTurnIDLocked() != uuid.Nil)
+}
+
+func (r *Room) pendingWritesLocked(onlyCharge bool) (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
 	sheets := make(map[uuid.UUID]*csSheet.CharacterSheet, len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
+		if onlyCharge && !r.chargeSheets[id] {
+			continue
+		}
 		sheets[id] = sh
 	}
 	return appmatch.RoundCloseWrites{

@@ -225,6 +225,13 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 	r.mu.RUnlock()
 	// As canceladas da cobrança referenciam o round: as linhas antes (chargeRoundRowsReady).
 	carry := charged && r.chargeRoundRowsReady()
+	if charged && !carry {
+		// M-1: o retrato leva a marca da cobrança (ChargedThrough); gravado sem o livro, a marca
+		// ficaria à frente dele no banco. Nada é gravado: relógio e cobrança ficam pendentes juntos,
+		// como numa falha do Save.
+		log.Printf("%s DEFERRED — clock of match %s NOT written: its charge cannot be written now (kept for the next save)", why, r.matchUUID)
+		return false
+	}
 
 	r.mu.RLock()
 	snap := r.clockSnapshotForWriteLocked(sess)
@@ -232,7 +239,7 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 	var w appmatch.RoundCloseWrites
 	var sheets map[uuid.UUID]*csSheet.CharacterSheet
 	if carry {
-		w, sheets = r.pendingRoundCloseWritesLocked()
+		w, sheets = r.pendingClockChargeWritesLocked()
 	}
 	r.mu.RUnlock()
 
@@ -433,7 +440,7 @@ func (r *Room) noteClockMoveLocked(from, to, real time.Time) clockMove {
 // finishClockMove grava o movimento (com a cobrança ou a devolução pendente, na mesma transação),
 // anuncia a cobrança e então o clock_changed. O chamador NÃO segura r.mu.
 func (r *Room) finishClockMove(
-	_ *Client, sess *matchsession.MatchSession, kind string, from, to time.Time,
+	sess *matchsession.MatchSession, kind string, from, to time.Time,
 	mv clockMove, news chargeNews,
 ) {
 	recorded := r.persistClock(sess, mv.ev, "clock "+kind)

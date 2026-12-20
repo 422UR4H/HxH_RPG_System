@@ -196,6 +196,11 @@ type Room struct {
 	// carry (unwritten.go). Guarded by mu.
 	unwrittenSheets    map[uuid.UUID]*csSheet.CharacterSheet
 	unwrittenRoundEnds []appmatch.RoundEnd
+	// chargeSheets marca, entre as unwrittenSheets, as fichas de uma cobrança de comando de relógio
+	// ainda não gravada (fora de turno: tempo real, salto, devolução do recuo). Com um turno aberto,
+	// o persistClock leva só estas; as outras são do fechamento do turno (Task 8, I-2). Protegido
+	// por mu.
+	chargeSheets map[uuid.UUID]bool
 	// unwrittenStatusEffects são as mudanças de efeitos de status ainda não gravadas, em ordem:
 	// as de fora de turno à espera do flushStatusEffects e as que uma gravação falha deixou
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
@@ -288,6 +293,9 @@ type Room struct {
 	clockPreview   *clockPreview
 	dyingWarning   *dyingWarning
 	deathAllowedAt *time.Time
+	// ending: o end_match planejou o fim e está gravando (fora de mu). Enquanto vale, o tempo real
+	// não cobra (chargeRealTime). Protegido por mu.
+	ending bool
 
 	deps RoomDeps
 }

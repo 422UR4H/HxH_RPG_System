@@ -591,6 +591,10 @@ type statusInstant struct {
 	// keepActionID: a âncora de cada evento é a que ele já traz (o teste da corrente contra um
 	// status, E12: a ação ou reação dona do teste), não actionID.
 	keepActionID bool
+	// noTurn: o evento não é de turno nenhum, nem do aberto — a cobrança de um comando de relógio
+	// (causas clock e realTime) e a devolução de um recuo: não fazem parte do turno, que pode nunca
+	// virar linha. Levam só o round (e a linha do livro).
+	noTurn bool
 }
 
 // stampStatusEventsLocked completa o evento que o caso de uso pôs em cada gravação (só a
@@ -608,6 +612,8 @@ func (r *Room) stampStatusEventsLocked(writes []statuseffect.Write, in statusIns
 	var turnID *uuid.UUID
 	if in.turnID != nil {
 		turnID = in.turnID
+	} else if in.noTurn {
+		// sem turno
 	} else if id := r.openTurnIDLocked(); id != uuid.Nil {
 		turnID = &id
 	}

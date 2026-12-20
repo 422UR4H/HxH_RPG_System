@@ -559,6 +559,10 @@ func TestChargeRefund(t *testing.T) {
 		if kept.ID == res.Charge.ID || !kept.To.Equal(to) || !kept.From.Equal(storyStart) || kept.Characters[0].HPLost() != 4 {
 			t.Errorf("kept = %+v", kept)
 		}
+		// A linha nova fica onde a cobrança aconteceu: o CreatedAt da original, não o do recuo.
+		if !kept.CreatedAt.Equal(res.Charge.CreatedAt) || kept.CreatedAt.Equal(now) {
+			t.Errorf("kept createdAt = %v, want the original's %v", kept.CreatedAt, res.Charge.CreatedAt)
+		}
 		if got := f.s.Charges(); len(got) != 1 || got[0].ID != kept.ID {
 			t.Errorf("ledger = %+v", got)
 		}
@@ -569,6 +573,25 @@ func TestChargeRefund(t *testing.T) {
 		again := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
 		if chargeOf(t, again, f.a).HPLost() != 6 {
 			t.Error("charging again after the refund must charge the refunded span")
+		}
+	})
+	t.Run("a kept part that charged nobody is no row", func(t *testing.T) {
+		f := newChargeFixture(t)
+		// 1 de Vida a cada 10 s: a parte (0, 5] não cobra ninguém.
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 1, 0)})
+		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(20)), matchsession.ChargeClock, false))
+		rr, err := f.s.Refund(storyStart.Add(sec(5)), time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rr.Refunded) != 1 || rr.Refunded[0] != res.Charge.ID || len(rr.Charges) != 0 {
+			t.Fatalf("refunded %v, kept %+v; want the original refunded and no kept row", rr.Refunded, rr.Charges)
+		}
+		if got := f.s.Charges(); len(got) != 0 {
+			t.Errorf("ledger = %+v, want empty", got)
+		}
+		if !f.s.Clock().ChargedThrough().Equal(storyStart.Add(sec(5))) {
+			t.Errorf("mark = %v, want the refund point", f.s.Clock().ChargedThrough())
 		}
 	})
 	t.Run("refund removes the Dead a charge put", func(t *testing.T) {

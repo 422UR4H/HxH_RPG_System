@@ -75,10 +75,16 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		return
 	}
 	data := r.matchEndDataLocked(sess, plan, brief)
+	// O fim está sendo gravado: o tick do tempo real não cobra nada daqui em diante (E2, o fim não
+	// cobra o salto final; e a cobrança no meio seria apagada pelo descarte das pendências abaixo).
+	r.ending = true
 	r.mu.Unlock()
 
 	if err := r.deps.MatchEndRepo.PersistMatchEnd(context.Background(), data); err != nil {
 		log.Printf("end_match FAILED — match %s NOT ended (session untouched): %v", r.matchUUID, err)
+		r.mu.Lock()
+		r.ending = false
+		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("game_error", "Não foi possível encerrar a partida."))
 		return
 	}
@@ -91,6 +97,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	}
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
 	r.unwrittenSheets = nil
+	r.chargeSheets = nil
 	r.dropWrittenStatusEffectsLocked(len(data.StatusEffects))
 	r.forgetSkillTestsWrittenLocked(data.SkillTests)
 	r.forgetAutomaticWrittenLocked(data.Automatic)

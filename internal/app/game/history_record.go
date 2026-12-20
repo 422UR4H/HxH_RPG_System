@@ -79,12 +79,19 @@ func (r *Room) ensureSceneAndRoundRows(
 	// pelo chamador é de outra seção crítica, mas nada move o relógio entre as duas sem que
 	// o mestre mande outra mensagem, que passa pelo mesmo laço de leitura que esta gravação.
 	snap := r.clockSnapshotForWriteLocked(sess)
+	clk := &snap
+	if !r.unwrittenAutomatic.Empty() {
+		// M-1: com uma cobrança pendente o retrato leva a marca dela, e esta gravação não leva o
+		// livro (nem todo chamador segura persistMu para descartá-lo): o relógio fica para o
+		// gravador que levar a cobrança. A marca nunca vai à frente do livro.
+		clk = nil
+	}
 	r.mu.RUnlock()
 	var err error
 	if len(ends) == 0 {
 		err = r.deps.RoundRepo.EnsureSceneAndRound(context.Background(), r.matchUUID, sc, rd)
 	} else {
-		err = r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, rd, &snap, appmatch.RoundCloseWrites{})
+		err = r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, rd, clk, appmatch.RoundCloseWrites{})
 	}
 	if err != nil {
 		log.Printf("%s FAILED — scene %s / round %s of match %s NOT written, nor the %d round end(s) still waiting: %v",
