@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	enrollmentRepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	"github.com/google/uuid"
@@ -137,8 +138,8 @@ func TestAcceptEnrollment(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		err := repo.AcceptEnrollment(ctx, uuid.New())
-		if !errors.Is(err, enrollmentRepo.ErrEnrollmentNotFound) {
-			t.Errorf("AcceptEnrollment() error = %v, want ErrEnrollmentNotFound", err)
+		if !errors.Is(err, repository.ErrEnrollmentNotFound) {
+			t.Errorf("AcceptEnrollment() error = %v, want repository.ErrEnrollmentNotFound", err)
 		}
 	})
 }
@@ -176,8 +177,8 @@ func TestRejectEnrollment(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		err := repo.RejectEnrollment(ctx, uuid.New())
-		if !errors.Is(err, enrollmentRepo.ErrEnrollmentNotFound) {
-			t.Errorf("RejectEnrollment() error = %v, want ErrEnrollmentNotFound", err)
+		if !errors.Is(err, repository.ErrEnrollmentNotFound) {
+			t.Errorf("RejectEnrollment() error = %v, want repository.ErrEnrollmentNotFound", err)
 		}
 	})
 }
@@ -215,8 +216,8 @@ func TestGetEnrollmentByUUID(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		_, _, err := repo.GetEnrollmentByUUID(ctx, uuid.New())
-		if !errors.Is(err, enrollmentRepo.ErrEnrollmentNotFound) {
-			t.Errorf("GetEnrollmentByUUID() error = %v, want ErrEnrollmentNotFound", err)
+		if !errors.Is(err, repository.ErrEnrollmentNotFound) {
+			t.Errorf("GetEnrollmentByUUID() error = %v, want repository.ErrEnrollmentNotFound", err)
 		}
 	})
 }
@@ -265,8 +266,8 @@ func TestRejectEnrollmentByPlayerAndMatch(t *testing.T) {
 		matchID := uuid.MustParse(matchUUID)
 
 		err := repo.RejectEnrollmentByPlayerAndMatch(ctx, playerID, matchID)
-		if !errors.Is(err, enrollmentRepo.ErrEnrollmentNotFound) {
-			t.Errorf("RejectEnrollmentByPlayerAndMatch() error = %v, want ErrEnrollmentNotFound", err)
+		if !errors.Is(err, repository.ErrEnrollmentNotFound) {
+			t.Errorf("RejectEnrollmentByPlayerAndMatch() error = %v, want repository.ErrEnrollmentNotFound", err)
 		}
 	})
 
@@ -280,8 +281,8 @@ func TestRejectEnrollmentByPlayerAndMatch(t *testing.T) {
 		matchID := uuid.MustParse(matchUUID)
 
 		err := repo.RejectEnrollmentByPlayerAndMatch(ctx, uuid.New(), matchID)
-		if !errors.Is(err, enrollmentRepo.ErrEnrollmentNotFound) {
-			t.Errorf("RejectEnrollmentByPlayerAndMatch() error = %v, want ErrEnrollmentNotFound", err)
+		if !errors.Is(err, repository.ErrEnrollmentNotFound) {
+			t.Errorf("RejectEnrollmentByPlayerAndMatch() error = %v, want repository.ErrEnrollmentNotFound", err)
 		}
 	})
 }

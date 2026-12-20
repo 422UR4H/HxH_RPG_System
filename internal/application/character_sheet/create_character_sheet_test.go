@@ -1,18 +1,18 @@
 package charactersheet_test
 
 import (
-	"fmt"
-	cc "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_class"
 	"context"
 	"errors"
+	"fmt"
+	cc "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_class"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	charactersheet "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
-	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
-	pgCampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -245,7 +245,7 @@ func TestCreateCharacterSheet(t *testing.T) {
 		mockRepo := &testutil.MockCharacterSheetRepo{}
 		mockCampaignRepo := &testutil.MockCampaignRepo{
 			GetCampaignMasterUUIDFn: func(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-				return uuid.Nil, pgCampaign.ErrCampaignNotFound
+				return uuid.Nil, repository.ErrCampaignNotFound
 			},
 		}
 
@@ -369,8 +369,8 @@ func TestCreateCharacterSheet(t *testing.T) {
 		input := newValidCreateInput()
 		// Swordsman physLvl=3; sending 4 physical pts should fail
 		input.AttributePoints = map[enum.AttributeName]int{
-			enum.Resistance:  2,
-			enum.Agility:     2,
+			enum.Resistance: 2,
+			enum.Agility:    2,
 		}
 
 		_, err := uc.CreateCharacterSheet(ctx, input)

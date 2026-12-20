@@ -10,7 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -99,7 +99,7 @@ func TestGetMatchParticipants(t *testing.T) {
 			userUUID: masterUUID,
 			matchMock: &testutil.MockMatchRepo{
 				GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
-					return nil, matchPg.ErrMatchNotFound
+					return nil, repository.ErrMatchNotFound
 				},
 				ListParticipantsByMatchUUIDFn: func(_ context.Context, _ uuid.UUID) ([]*matchEntity.Participant, error) {
 					t.Fatal("should not be called")

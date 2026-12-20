@@ -7,8 +7,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	pgCampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	pgMatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -48,7 +47,7 @@ func (uc *UpdateMatchUC) Update(
 ) (*match.Match, error) {
 	m, err := uc.matchRepo.GetMatch(ctx, input.MatchUUID)
 	if err != nil {
-		if err == pgMatch.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			return nil, ErrMatchNotFound
 		}
 		return nil, err
@@ -92,7 +91,7 @@ func (uc *UpdateMatchUC) Update(
 	}
 	if input.StoryStartAt != nil {
 		c, err := uc.campaignRepo.GetCampaignStoryDates(ctx, m.CampaignUUID)
-		if err == pgCampaign.ErrCampaignNotFound {
+		if err == repository.ErrCampaignNotFound {
 			return nil, campaign.ErrCampaignNotFound
 		}
 		if err != nil {
@@ -132,7 +131,7 @@ func (uc *UpdateMatchUC) Update(
 	m.UpdatedAt = time.Now()
 
 	if err := uc.matchRepo.UpdateMatch(ctx, m); err != nil {
-		if err == pgMatch.ErrMatchNotFound {
+		if err == repository.ErrMatchNotFound {
 			return nil, ErrMatchAlreadyStarted
 		}
 		return nil, err

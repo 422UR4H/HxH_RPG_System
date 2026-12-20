@@ -4,8 +4,7 @@ import (
 	"context"
 
 	campaignDomain "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	submissionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/submission"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -35,7 +34,7 @@ func (uc *RejectCharacterSheetSubmissionUC) Reject(
 ) error {
 	// TODO: optimize that 2 calls to db to only 1
 	campaignUUID, err := uc.repo.GetSubmissionCampaignUUIDBySheetUUID(ctx, sheetUUID)
-	if err == submissionPg.ErrSubmissionNotFound {
+	if err == repository.ErrSubmissionNotFound {
 		return ErrSubmissionNotFound
 	}
 	if err != nil {
@@ -43,7 +42,7 @@ func (uc *RejectCharacterSheetSubmissionUC) Reject(
 	}
 
 	campaignMasterUUID, err := uc.campaignRepo.GetCampaignMasterUUID(ctx, campaignUUID)
-	if err == campaignPg.ErrCampaignNotFound {
+	if err == repository.ErrCampaignNotFound {
 		return campaignDomain.ErrCampaignNotFound
 	}
 	if err != nil {

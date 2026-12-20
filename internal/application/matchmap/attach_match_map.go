@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/matchmap/entity"
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -56,7 +56,7 @@ func (uc *AttachMatchMapUC) Attach(ctx context.Context, input *AttachMatchMapInp
 	var prevMapUUID *uuid.UUID
 	prevMM, err := uc.repo.GetMatchMap(ctx, input.MatchUUID)
 	if err != nil {
-		if !errors.Is(err, pgmatchmap.ErrMatchMapNotFound) {
+		if !errors.Is(err, repository.ErrMatchMapNotFound) {
 			return nil, fmt.Errorf("attach match map: get current match map: %w", err)
 		}
 	} else {

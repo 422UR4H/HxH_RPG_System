@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -28,7 +28,7 @@ func NewDeleteCampaignUC(repo IRepository) *DeleteCampaignUC {
 func (uc *DeleteCampaignUC) Delete(ctx context.Context, input *DeleteCampaignInput) error {
 	masterUUID, err := uc.repo.GetCampaignMasterUUID(ctx, input.CampaignUUID)
 	if err != nil {
-		if errors.Is(err, campaignPg.ErrCampaignNotFound) {
+		if errors.Is(err, repository.ErrCampaignNotFound) {
 			return ErrCampaignNotFound
 		}
 		return err
@@ -40,7 +40,7 @@ func (uc *DeleteCampaignUC) Delete(ctx context.Context, input *DeleteCampaignInp
 
 	err = uc.repo.DeleteCampaign(ctx, input.CampaignUUID)
 	if err != nil {
-		if errors.Is(err, campaignPg.ErrCampaignNotFound) {
+		if errors.Is(err, repository.ErrCampaignNotFound) {
 			// Race condition: a match started between GetCampaignMasterUUID and DeleteCampaign
 			return ErrCampaignHasStartedMatch
 		}

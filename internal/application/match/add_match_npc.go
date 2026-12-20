@@ -8,7 +8,7 @@ import (
 	charactersheet "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -67,7 +67,7 @@ func (uc *AddMatchNPCUC) Add(
 ) (*matchEntity.Participant, error) {
 	mt, err := uc.matchReader.GetMatch(ctx, input.MatchUUID)
 	if err != nil {
-		if errors.Is(err, matchPg.ErrMatchNotFound) {
+		if errors.Is(err, repository.ErrMatchNotFound) {
 			return nil, ErrMatchNotFound
 		}
 		return nil, err
@@ -106,10 +106,10 @@ func (uc *AddMatchNPCUC) Add(
 
 	participant, err := uc.roster.AddNPCParticipant(ctx, input.MatchUUID, input.SheetUUID, time.Now())
 	if err != nil {
-		if errors.Is(err, matchPg.ErrNPCAlreadyInMatch) {
+		if errors.Is(err, repository.ErrNPCAlreadyInMatch) {
 			return nil, ErrNPCAlreadyInMatch
 		}
-		if errors.Is(err, matchPg.ErrSheetNotEligibleNPC) {
+		if errors.Is(err, repository.ErrSheetNotEligibleNPC) {
 			return nil, ErrSheetNotNPC
 		}
 		return nil, err

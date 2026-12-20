@@ -5,9 +5,7 @@ import (
 
 	campaignDomain "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	matchDomain "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	campaignPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
-	enrollmentPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -39,7 +37,7 @@ func (uc *AcceptEnrollmentUC) Accept(
 	masterUUID uuid.UUID,
 ) error {
 	status, matchUUID, err := uc.repo.GetEnrollmentByUUID(ctx, enrollmentUUID)
-	if err == enrollmentPg.ErrEnrollmentNotFound {
+	if err == repository.ErrEnrollmentNotFound {
 		return ErrEnrollmentNotFound
 	}
 	if err != nil {
@@ -50,7 +48,7 @@ func (uc *AcceptEnrollmentUC) Accept(
 	}
 
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
-	if err == matchPg.ErrMatchNotFound {
+	if err == repository.ErrMatchNotFound {
 		return matchDomain.ErrMatchNotFound
 	}
 	if err != nil {
@@ -64,7 +62,7 @@ func (uc *AcceptEnrollmentUC) Accept(
 	}
 
 	campaignMasterUUID, err := uc.campaignRepo.GetCampaignMasterUUID(ctx, match.CampaignUUID)
-	if err == campaignPg.ErrCampaignNotFound {
+	if err == repository.ErrCampaignNotFound {
 		return campaignDomain.ErrCampaignNotFound
 	}
 	if err != nil {

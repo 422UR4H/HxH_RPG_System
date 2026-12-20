@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -23,7 +24,7 @@ func (r *Repository) GetSubmissionCampaignUUIDBySheetUUID(
 	err := r.q.QueryRow(ctx, query, sheetUUID).Scan(&campaignUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, ErrSubmissionNotFound
+			return uuid.Nil, repository.ErrSubmissionNotFound
 		}
 		return uuid.Nil, fmt.Errorf("failed to get submission campaign UUID: %w", err)
 	}

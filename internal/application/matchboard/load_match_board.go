@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
-	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 )
 
 // ILoadMatchBoard is what the game server needs to load a match's board (spec §4.3, "Quem
@@ -21,7 +21,7 @@ type ILoadMatchBoard interface {
 }
 
 // LoadMatchBoardUC implements ILoadMatchBoard. It imports the gateway package ONLY for its
-// sentinel error (pgmatchmap.ErrMatchMapNotFound), the same shape matchmapuc.GetMatchMapUC
+// sentinel error (repository.ErrMatchMapNotFound), the same shape matchmapuc.GetMatchMapUC
 // already uses — not for its Repository type, which IMatchMapRepository stands in for.
 type LoadMatchBoardUC struct {
 	boardRepo    IBoardRepository
@@ -47,7 +47,7 @@ func NewLoadMatchBoardUC(
 func (uc *LoadMatchBoardUC) Load(ctx context.Context, matchUUID uuid.UUID) (*matchboard.Board, error) {
 	mm, err := uc.matchMapRepo.GetMatchMap(ctx, matchUUID)
 	if err != nil {
-		if errors.Is(err, pgmatchmap.ErrMatchMapNotFound) {
+		if errors.Is(err, repository.ErrMatchMapNotFound) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("load match board: get match map: %w", err)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -132,8 +133,8 @@ func TestGetCampaign(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetCampaign() expected error, got nil")
 		}
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
-			t.Errorf("error = %v, want %v", err, pgCampaign.ErrCampaignNotFound)
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrCampaignNotFound)
 		}
 	})
 }
@@ -212,8 +213,8 @@ func TestGetCampaignMasterUUID(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetCampaignMasterUUID() expected error, got nil")
 		}
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
-			t.Errorf("error = %v, want %v", err, pgCampaign.ErrCampaignNotFound)
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrCampaignNotFound)
 		}
 	})
 }
@@ -251,8 +252,8 @@ func TestGetCampaignStoryDates(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetCampaignStoryDates() expected error, got nil")
 		}
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
-			t.Errorf("error = %v, want %v", err, pgCampaign.ErrCampaignNotFound)
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrCampaignNotFound)
 		}
 	})
 }
@@ -310,7 +311,7 @@ func TestDeleteCampaign(t *testing.T) {
 		}
 
 		_, err := repo.GetCampaignMasterUUID(ctx, campaignUUID)
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
 			t.Errorf("expected ErrCampaignNotFound after delete, got: %v", err)
 		}
 	})
@@ -319,7 +320,7 @@ func TestDeleteCampaign(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 
 		err := repo.DeleteCampaign(ctx, uuid.New())
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
 			t.Errorf("expected ErrCampaignNotFound, got: %v", err)
 		}
 	})
@@ -335,7 +336,7 @@ func TestDeleteCampaign(t *testing.T) {
 		}
 
 		err := repo.DeleteCampaign(ctx, campaignUUID)
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
 			t.Errorf("expected ErrCampaignNotFound (campaign has started match), got: %v", err)
 		}
 	})
@@ -368,7 +369,7 @@ func TestGetCampaignForUpdate(t *testing.T) {
 	t.Run("not found", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		_, err := repo.GetCampaignForUpdate(ctx, uuid.New())
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
 			t.Fatalf("expected ErrCampaignNotFound, got %v", err)
 		}
 	})
@@ -447,13 +448,13 @@ func TestUpdateCampaign(t *testing.T) {
 		}
 	})
 
-	t.Run("not found returns ErrCampaignNotFound", func(t *testing.T) {
+	t.Run("not found returns repository.ErrCampaignNotFound", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		c := newTestCampaign(uuid.New(), nil, "Ghost")
 		c.UUID = uuid.New()
 		c.UpdatedAt = time.Now()
 		err := repo.UpdateCampaign(ctx, c)
-		if !errors.Is(err, pgCampaign.ErrCampaignNotFound) {
+		if !errors.Is(err, repository.ErrCampaignNotFound) {
 			t.Fatalf("expected ErrCampaignNotFound, got %v", err)
 		}
 	})

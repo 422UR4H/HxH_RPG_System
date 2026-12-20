@@ -94,9 +94,8 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 - **ListScenarios:** `ListScenariosByUserUUID` filtra pelo UUID do dono.
 
 **Observação sobre erros de repositório:** Tanto `GetCampaign` quanto `GetScenario`
-traduzem erros do gateway (`campaignPg.ErrCampaignNotFound`, `scenarioPg.ErrScenarioNotFound`)
-para erros de domínio. Isso desacopla a camada de domínio do PostgreSQL e garante que
-controllers recebam apenas erros do domínio.
+traduzem erros de `internal/domain/repository` (`ErrCampaignNotFound` e `ErrScenarioNotFound`)
+para os erros dos casos de uso, sem depender do PostgreSQL.
 
 ---
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -34,7 +35,7 @@ func (r *Repository) StartMatch(
 		return fmt.Errorf("failed to start match: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrMatchNotFound
+		return repository.ErrMatchNotFound
 	}
 
 	if _, err = tx.Exec(ctx, `

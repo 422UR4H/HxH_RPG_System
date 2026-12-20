@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 
 	entityMatch "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -105,8 +106,8 @@ func TestGetMatch(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetMatch() expected error, got nil")
 		}
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrMatchNotFound)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrMatchNotFound)
 		}
 	})
 }
@@ -140,8 +141,8 @@ func TestGetMatchCampaignUUID(t *testing.T) {
 		if err == nil {
 			t.Fatal("GetMatchCampaignUUID() expected error, got nil")
 		}
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrMatchNotFound)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrMatchNotFound)
 		}
 	})
 }
@@ -332,8 +333,8 @@ func TestStartMatch(t *testing.T) {
 		if err == nil {
 			t.Fatal("StartMatch() second call expected error, got nil")
 		}
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrMatchNotFound)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrMatchNotFound)
 		}
 	})
 
@@ -342,8 +343,8 @@ func TestStartMatch(t *testing.T) {
 		if err == nil {
 			t.Fatal("StartMatch() expected error, got nil")
 		}
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("error = %v, want %v", err, pgMatch.ErrMatchNotFound)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("error = %v, want %v", err, repository.ErrMatchNotFound)
 		}
 	})
 }
@@ -480,8 +481,8 @@ func TestUpdateMatch(t *testing.T) {
 		m.Title = "Should not persist"
 		m.UpdatedAt = time.Now()
 		err := repo.UpdateMatch(ctx, m)
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("UpdateMatch() after start: got %v, want ErrMatchNotFound", err)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("UpdateMatch() after start: got %v, want repository.ErrMatchNotFound", err)
 		}
 	})
 
@@ -498,8 +499,8 @@ func TestUpdateMatch(t *testing.T) {
 			UpdatedAt:               time.Now(),
 		}
 		err := repo.UpdateMatch(ctx, m)
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("UpdateMatch() for unknown uuid: got %v, want ErrMatchNotFound", err)
+		if !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("UpdateMatch() for unknown uuid: got %v, want repository.ErrMatchNotFound", err)
 		}
 	})
 }
@@ -526,12 +527,12 @@ func TestDeleteMatch(t *testing.T) {
 		}
 
 		_, err := repo.GetMatch(ctx, matchUUID)
-		if !errors.Is(err, pgMatch.ErrMatchNotFound) {
+		if !errors.Is(err, repository.ErrMatchNotFound) {
 			t.Errorf("match should be gone after delete, got: %v", err)
 		}
 	})
 
-	t.Run("race guard — game_start_at IS NOT NULL returns ErrMatchNotFound", func(t *testing.T) {
+	t.Run("race guard — game_start_at IS NOT NULL returns repository.ErrMatchNotFound", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		masterUUID := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "gm_d2", "gm_d2@hunter.com", "pass"))
 		campaignUUID := mustParseUUID(t, pgtest.InsertTestCampaign(t, pool, masterUUID.String(), "Camp D2"))
@@ -543,15 +544,15 @@ func TestDeleteMatch(t *testing.T) {
 			t.Fatalf("StartMatch() failed: %v", err)
 		}
 
-		if err := repo.DeleteMatch(ctx, matchUUID); !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("DeleteMatch() on started match: got %v, want ErrMatchNotFound", err)
+		if err := repo.DeleteMatch(ctx, matchUUID); !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("DeleteMatch() on started match: got %v, want repository.ErrMatchNotFound", err)
 		}
 	})
 
-	t.Run("unknown uuid returns ErrMatchNotFound", func(t *testing.T) {
+	t.Run("unknown uuid returns repository.ErrMatchNotFound", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
-		if err := repo.DeleteMatch(ctx, uuid.New()); !errors.Is(err, pgMatch.ErrMatchNotFound) {
-			t.Errorf("got %v, want ErrMatchNotFound", err)
+		if err := repo.DeleteMatch(ctx, uuid.New()); !errors.Is(err, repository.ErrMatchNotFound) {
+			t.Errorf("got %v, want repository.ErrMatchNotFound", err)
 		}
 	})
 }

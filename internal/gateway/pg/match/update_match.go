@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 )
 
 func (r *Repository) UpdateMatch(ctx context.Context, m *match.Match) error {
@@ -41,7 +42,7 @@ func (r *Repository) UpdateMatch(ctx context.Context, m *match.Match) error {
 		return fmt.Errorf("failed to update match: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		return ErrMatchNotFound
+		return repository.ErrMatchNotFound
 	}
 	return tx.Commit(ctx)
 }

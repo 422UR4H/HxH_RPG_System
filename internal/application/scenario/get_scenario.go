@@ -6,7 +6,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/scenario"
-	scenarioPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/scenario"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -35,7 +35,7 @@ func (uc *GetScenarioUC) GetScenario(
 ) (*scenario.Scenario, error) {
 	scenario, err := uc.repo.GetScenario(ctx, uuid)
 	if err != nil {
-		if errors.Is(err, scenarioPg.ErrScenarioNotFound) {
+		if errors.Is(err, repository.ErrScenarioNotFound) {
 			return nil, ErrScenarioNotFound
 		}
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -40,7 +41,7 @@ func (r *Repository) UpdateCharacterSheetProfile(
 		return fmt.Errorf("failed to update character sheet profile: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrCharacterSheetNotFound
+		return repository.ErrCharacterSheetNotFound
 	}
 	return nil
 }

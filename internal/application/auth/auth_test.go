@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/application/auth"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/user"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
-	pgUser "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/user"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/user"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -290,7 +290,7 @@ func TestLogin(t *testing.T) {
 			},
 			authMock: &testutil.MockAuthRepo{
 				GetUserByEmailFn: func(ctx context.Context, email string) (*user.User, error) {
-					return nil, pgUser.ErrEmailNotFound
+					return nil, repository.ErrEmailNotFound
 				},
 			},
 			sessionMock: &testutil.MockSessionRepo{},

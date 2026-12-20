@@ -7,6 +7,7 @@ import (
 	"time"
 
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -61,7 +62,7 @@ func (r *Repository) disambiguateAddNPCParticipant(
 		return fmt.Errorf("failed to disambiguate npc participant insert: %w", err)
 	}
 	if exists {
-		return ErrNPCAlreadyInMatch
+		return repository.ErrNPCAlreadyInMatch
 	}
-	return fmt.Errorf("%w: %w", ErrSheetNotEligibleNPC, pgx.ErrNoRows)
+	return fmt.Errorf("%w: %w", repository.ErrSheetNotEligibleNPC, pgx.ErrNoRows)
 }

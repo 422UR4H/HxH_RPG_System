@@ -11,7 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
 	sheetEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
-	pgCampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -88,7 +88,7 @@ func (uc *GetCharacterSheetUC) GetCharacterSheet(
 	campaignUUID := charSheet.GetCampaignUUID()
 	if campaignUUID != nil {
 		campaignMasterUUID, err := uc.campaignRepo.GetCampaignMasterUUID(ctx, *campaignUUID)
-		if err == pgCampaign.ErrCampaignNotFound {
+		if err == repository.ErrCampaignNotFound {
 			return nil, campaign.ErrCampaignNotFound
 		}
 		if err != nil {
@@ -106,7 +106,7 @@ func (uc *GetCharacterSheetUC) GetCharacterSheet(
 		return nil, auth.ErrInsufficientPermissions
 	}
 	subCampMasterUUID, err := uc.campaignRepo.GetCampaignMasterUUID(ctx, subCampUUID)
-	if err == pgCampaign.ErrCampaignNotFound {
+	if err == repository.ErrCampaignNotFound {
 		return nil, campaign.ErrCampaignNotFound
 	}
 	if err != nil {

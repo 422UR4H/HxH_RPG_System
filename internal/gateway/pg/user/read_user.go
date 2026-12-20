@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/user"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -19,7 +20,7 @@ func (r *Repository) GetUserByEmail(ctx context.Context, email string) (*user.Us
 		&u.ID, &u.UUID, &u.Nick, &u.Email, &u.Password, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err == pgx.ErrNoRows {
-		return nil, ErrEmailNotFound
+		return nil, repository.ErrEmailNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch user: %w", err)

@@ -9,7 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	enrollmentEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enrollment"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -166,7 +166,7 @@ func TestListMatchEnrollmentsUC(t *testing.T) {
 			name:     "match not found maps to ErrMatchNotFound",
 			userUUID: masterUUID,
 			matchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
-				return nil, matchPg.ErrMatchNotFound
+				return nil, repository.ErrMatchNotFound
 			},
 			listFn: func(_ context.Context, _ uuid.UUID) ([]*enrollmentEntity.Enrollment, error) {
 				t.Fatal("listFn should not be called when match is missing")

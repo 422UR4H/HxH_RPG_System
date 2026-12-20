@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	campaignEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/campaign"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -46,7 +47,7 @@ func (r *Repository) GetCampaignForUpdate(
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrCampaignNotFound
+			return nil, repository.ErrCampaignNotFound
 		}
 		return nil, fmt.Errorf("failed to get campaign for update: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/google/uuid"
@@ -42,7 +43,7 @@ func (r *Repository) GetEnrollmentByUUID(
 	err := r.q.QueryRow(ctx, query, enrollmentUUID).Scan(&status, &matchUUID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", uuid.Nil, ErrEnrollmentNotFound
+			return "", uuid.Nil, repository.ErrEnrollmentNotFound
 		}
 		return "", uuid.Nil, fmt.Errorf("failed to get enrollment: %w", err)
 	}

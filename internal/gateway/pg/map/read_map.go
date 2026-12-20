@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -27,7 +28,7 @@ func (r *Repository) GetMap(ctx context.Context, id uuid.UUID) (*entity.Tactical
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrMapNotFound
+			return nil, repository.ErrMapNotFound
 		}
 		return nil, fmt.Errorf("get map: %w", err)
 	}

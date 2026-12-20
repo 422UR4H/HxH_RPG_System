@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	entity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	pgmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	"github.com/google/uuid"
@@ -120,7 +121,7 @@ func TestMapRepository_Delete(t *testing.T) {
 	if err == nil {
 		t.Error("expected error after delete, got nil")
 	}
-	if !errors.Is(err, pgmap.ErrMapNotFound) {
+	if !errors.Is(err, repository.ErrMapNotFound) {
 		t.Errorf("expected ErrMapNotFound, got %v", err)
 	}
 }
@@ -134,7 +135,7 @@ func TestMapRepository_GetMap_NotFound(t *testing.T) {
 	if err == nil {
 		t.Error("expected ErrMapNotFound")
 	}
-	if !errors.Is(err, pgmap.ErrMapNotFound) {
+	if !errors.Is(err, repository.ErrMapNotFound) {
 		t.Errorf("expected ErrMapNotFound, got %v", err)
 	}
 }

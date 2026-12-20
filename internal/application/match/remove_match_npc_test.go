@@ -8,7 +8,7 @@ import (
 
 	matchApp "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -23,7 +23,7 @@ func TestRemoveMatchNPC(t *testing.T) {
 	t.Run("match not found", func(t *testing.T) {
 		matchReader := &mockMatchReader{
 			GetMatchFn: func(ctx context.Context, id uuid.UUID) (*matchEntity.Match, error) {
-				return nil, matchPg.ErrMatchNotFound
+				return nil, repository.ErrMatchNotFound
 			},
 		}
 		roster := &mockNPCRoster{}
@@ -72,7 +72,7 @@ func TestRemoveMatchNPC(t *testing.T) {
 		}
 		roster := &mockNPCRoster{
 			RemoveNPCParticipantFn: func(ctx context.Context, mUUID, sUUID uuid.UUID) error {
-				return matchPg.ErrNPCNotInMatch
+				return repository.ErrNPCNotInMatch
 			},
 		}
 

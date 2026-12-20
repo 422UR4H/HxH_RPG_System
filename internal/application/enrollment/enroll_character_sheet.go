@@ -6,7 +6,7 @@ import (
 
 	charactersheet "github.com/422UR4H/HxH_RPG_System/internal/application/character_sheet"
 	matchDomain "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
 )
 
@@ -66,7 +66,7 @@ func (uc *EnrollCharacterInMatchUC) Enroll(
 	}
 
 	match, err := uc.matchRepo.GetMatch(ctx, matchUUID)
-	if err == matchPg.ErrMatchNotFound {
+	if err == repository.ErrMatchNotFound {
 		return matchDomain.ErrMatchNotFound
 	}
 	if err != nil {
