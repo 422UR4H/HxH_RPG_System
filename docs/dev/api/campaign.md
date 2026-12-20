@@ -98,7 +98,7 @@ Sem body.
 ### Notas
 
 - A deleção é atômica: se qualquer partida associada tiver `game_start_at != null`, a query não deleta e retorna 422.
-- Partidas não-iniciadas e suas submissions são removidas via `ON DELETE CASCADE`.
+- A exclusão remove as partidas não iniciadas e as submissões pendentes. As fichas aceitas permanecem no banco com `campaign_uuid = NULL` na mesma transação (`ON DELETE SET NULL`).
 - O check de `game_start_at IS NOT NULL` é feito diretamente no SQL (`NOT EXISTS` subquery), garantindo atomicidade contra race conditions onde uma partida pode iniciar entre a verificação de ownership e a deleção.
 
 ## Limites de texto (POST e PATCH /campaigns)

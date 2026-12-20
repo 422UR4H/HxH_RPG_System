@@ -44,7 +44,13 @@ clear a text field must send `""` explicitly (omitting it changes nothing).
 | `isPublic` | ✅ | ✅ |
 | `callLink` | ✅ | ✅ |
 
-**`storyCurrentAt` non-regression (both modes):** if the campaign already has a `storyCurrentAt` value, the new value must be ≥ the current one. If the current value is null, any value ≥ `storyStartAt` is accepted. The new `storyCurrentAt` is checked against the **stored** `storyStartAt` (`update_campaign.go`); changing only `storyStartAt` is not checked against the stored `storyCurrentAt`, so that pair can still end up inverted (a code gap, not a rule). (The code checks both rules regardless of mode — `internal/application/campaign/update_campaign.go`; the 2026-05-28 spec had "free" in free mode, the code won.) Ending a match also advances it, never backwards (`docs/game/tempo.md`).
+**Datas da história nos dois modos.** O servidor combina os campos enviados com os
+valores gravados dos campos omitidos. A data atual, quando definida, deve ser igual
+ou posterior ao início e nunca pode retroceder. Por exemplo, com a data atual em
+`2026-07-20T10:00:00Z`, enviar apenas `{"storyStartAt":"2026-07-21"}` resulta em
+422. Em modo livre, enviar também `"storyCurrentAt":"2026-07-21T00:00:00Z"` no
+mesmo pedido é válido. Encerrar uma partida também pode avançar a data atual
+(ver [O Relógio da História](../../game/tempo.md)).
 
 ## Success Response `200 OK`
 
@@ -74,7 +80,7 @@ clear a text field must send `""` explicitly (omitting it changes nothing).
 | 422 | Campaign has ended (storyEndAt set) |
 | 422 | `name` or `storyStartAt` sent after match has started |
 | 422 | `storyCurrentAt` would go back in time |
-| 422 | `storyCurrentAt` earlier than `storyStartAt` |
+| 422 | A data atual da história não pode ser anterior à data de início. |
 | 422 | Validation error (name length, brief desc length, call link length) |
 | 422 | Invalid date format |
 | 500 | Unexpected server error |

@@ -55,12 +55,11 @@ func UpdateNenHexagonValueHandler(
 			return nil, apierr.Internal(err)
 		}
 
-		if characterSheet.GetCurrHexValue() == nil {
-			return nil, huma.Error422UnprocessableEntity(cs.ErrNenHexNotInitialized.Error())
-		}
-
 		result, err := hexValUC.UpdateNenHexagonValue(ctx, characterSheet, req.Method)
 		if err != nil {
+			if errors.Is(err, cs.ErrNenHexLocked) || errors.Is(err, cs.ErrNenHexNotInitialized) {
+				return nil, huma.Error422UnprocessableEntity(apierr.Text(err))
+			}
 			if errors.Is(err, spiritual.ErrNenHexNotInitialized) {
 				return nil, huma.Error400BadRequest(apierr.Text(err))
 			}

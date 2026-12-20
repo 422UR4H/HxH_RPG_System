@@ -97,12 +97,12 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 traduzem erros de `internal/domain/repository` (`ErrCampaignNotFound` e `ErrScenarioNotFound`)
 para os erros dos casos de uso, sem depender do PostgreSQL.
 
----
+**Exclusão de campanha.** A chave estrangeira de `character_sheets.campaign_uuid`
+usa `ON DELETE SET NULL`. Na mesma transação que exclui a campanha, o banco
+solta as fichas vinculadas e mantém seus donos. A migração também solta fichas
+que ainda apontavam para campanhas já excluídas.
 
-> TODO (excluir campanha): `character_sheets.campaign_uuid` não tem FK para `campaigns`; a
-> cascata cobre só `matches`, `submissions` e `maps`. Excluída a campanha, a ficha aceita nela continua
-> apontando para uma campanha que não existe mais. Recomendação: soltar a ficha
-> (`campaign_uuid = NULL`) na mesma transação. É código, fica para um PR próprio.
+---
 
 ## 4. Summary Pattern
 

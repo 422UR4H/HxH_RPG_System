@@ -56,15 +56,21 @@ func (uc *UpdateCampaignUC) Update(
 	if ctxData.HasStartedMatch && (input.Name != nil || input.StoryStartAt != nil) {
 		return nil, ErrLockedAfterMatchStart
 	}
-	if input.StoryCurrentAt != nil && input.StoryCurrentAt.Before(ctxData.StoryStartAt) {
+
+	c := buildFromContext(input.CampaignUUID, ctxData)
+	if input.StoryCurrentAt != nil {
+		c.StoryCurrentAt = input.StoryCurrentAt
+	}
+	if input.StoryStartAt != nil {
+		c.StoryStartAt = *input.StoryStartAt
+	}
+	if c.StoryCurrentAt != nil && c.StoryCurrentAt.Before(c.StoryStartAt) {
 		return nil, ErrStoryCurrentBeforeStart
 	}
 	if input.StoryCurrentAt != nil && ctxData.StoryCurrentAt != nil &&
 		input.StoryCurrentAt.Before(*ctxData.StoryCurrentAt) {
 		return nil, ErrCannotRegressStoryCurrentAt
 	}
-
-	c := buildFromContext(input.CampaignUUID, ctxData)
 
 	if input.Name == nil && input.BriefInitialDescription == nil &&
 		input.Description == nil && input.IsPublic == nil &&
@@ -99,12 +105,6 @@ func (uc *UpdateCampaignUC) Update(
 			return nil, ErrMaxCallLinkLength
 		}
 		c.CallLink = *input.CallLink
-	}
-	if input.StoryCurrentAt != nil {
-		c.StoryCurrentAt = input.StoryCurrentAt
-	}
-	if input.StoryStartAt != nil {
-		c.StoryStartAt = *input.StoryStartAt
 	}
 	c.UpdatedAt = time.Now()
 

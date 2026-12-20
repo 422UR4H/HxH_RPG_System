@@ -41,14 +41,14 @@
 - `attributePoints`: opcional, `map[string]int`. Chave é um `AttributeName`; nome que não existe no enum → `400`. Valores `<= 0` são silenciosamente ignorados. Mapa ausente ou vazio: nada é validado e os primários ficam em 0. Com pontos (`ApplyInitialAttributePoints`, ver `docs/dev/character-sheet/abilities-attributes.md` §7):
   - só **primários** físicos (`Resistance`, `Agility`, `Flexibility`, `Sense`) e mentais (`Resilience`, `Adaptability`, `Judgment`, `Creativity`). Secundário (`Strength`, `Celerity`, `Dexterity`, `Constitution`) ou espiritual (`Flame`, `Conscience`) → `422`;
   - a soma dos físicos tem de ser **igual** ao nível de `Physicals`, e a dos mentais **igual** ao de `Mentals` (níveis já com a experiência da classe; o front os lê do preview). Qualquer diferença → `422` (`invalid distribution points`).
-- **Campos que existiam no doc antigo e não existem mais no request:** `categories` (booleano) e `initialHexValue`. Estão comentados no código-fonte (`castRequest` em `create_character_sheet.go`, marcados `// TODO: move to consolidate (accept submission) flow`) — a definição da categoria de Nen (talento) acontece hoje no fluxo de consolidação da submissão, não na criação da ficha.
+- A criação não recebe `categories` nem `initialHexValue`. A consolidação para definir o Nen ainda está em construção.
 
 **Sobre `profile.birthday`:**
 - Obrigatório (`Validate()` rejeita `time.Time` zero).
 - Formato RFC3339.
 - O front-end envia com ano `0000` (ex.: `"0000-05-15T00:00:00Z"`).
 - O back-end sobrescreve o ano para `0` internamente (`time.Date(0, mês, dia, ...)`); o campo real relevante nesta etapa é dia e mês.
-- O ano de nascimento definitivo é calculado e preenchido na consolidação da ficha (ver `POST /submissions/{sheet_uuid}/accept`).
+- O ano de nascimento definitivo é calculado e preenchido no aceite da ficha (ver `POST /submissions/{sheet_uuid}/accept`).
 
 **Outras validações de `profile` (`CharacterProfile.Validate()`):**
 - `nickname`: 3–10 caracteres (não bytes); **não aceita emoji** (`ErrNicknameHasEmoji`, 422).
@@ -98,11 +98,11 @@ Envelope `{ "characterSheet": {...} }` — ver shape completo em [Shape de `char
 
 ---
 
-## POST /submissions/{sheet_uuid}/accept — Consolidar ficha
+## POST /submissions/{sheet_uuid}/accept — Aceitar ficha
 
 **Auth:** JWT (mestre da campanha)
 
-Valida unicidade de nick na campanha (aceitos + submissions pendentes) antes de consolidar. Sem corpo de request.
+Valida unicidade de nick na campanha (aceitos + submissions pendentes) antes de aceitar. Sem corpo de request.
 
 Calcula e persiste o ano de nascimento (`CalcBirthYear` em `internal/application/submission/accept_sheet_submission.go`):
 
@@ -116,7 +116,7 @@ se (birthday.month, birthday.day) > (ref.month, ref.day) [comparação lexicogr�
 
 | Status | Situação |
 |--------|----------|
-| 200 | Ficha consolidada; birthday atualizado com ano correto |
+| 200 | Ficha aceita com o ano correto em `birthday` |
 | 403 | Usuário não é o mestre da campanha |
 | 404 | Submissão ou campanha não encontrada |
 | 409 | Nick já existe nesta campanha (outro personagem aceito ou pendente) |
@@ -395,6 +395,44 @@ Retorna as fichas do jogador autenticado, no shape de summary privado (ver [Shap
 | 400 | Bad Request |
 | 401 | Unauthorized |
 | 500 | Internal Server Error |
+
+---
+
+## POST /charactersheets/{uuid}/nen-hexagon/{method}
+
+O dono usa JWT e envia a requisição sem corpo. `increase` avança uma posição e
+`decrease` recua uma. Cada chamada bem-sucedida move o hexágono de novo.
+A ficha de jogador precisa estar livre. O mestre pode editar seus NPCs.
+
+### Response 200
+
+Ao aumentar de 599 para 0, a resposta é
+
+```json
+{
+  "currentHexValue": 0,
+  "categoryName": "Reinforcement",
+  "percentList": {
+    "Reinforcement": 100,
+    "Transmutation": 80,
+    "Materialization": 60,
+    "Specialization": 0,
+    "Manipulation": 60,
+    "Emission": 80
+  }
+}
+```
+
+### Erros
+
+| Status | Situação |
+|--------|----------|
+| 400 | UUID inválido |
+| 401 | JWT ausente ou inválido |
+| 404 | Ficha não encontrada |
+| 422 | Submissão pendente ou aceita, mesmo sem hexágono iniciado. O `detail` é “Não é possível alterar o hexágono de Nen de uma ficha submetida ou aceita.” |
+| 422 | Hexágono ainda não iniciado em ficha editável ou método inválido |
+| 500 | Falha interna |
 
 ---
 

@@ -772,6 +772,8 @@ mappings:
 
   - code_path: internal/application/campaign/
     dev_docs:
+      - path: docs/dev/api/update-campaign.md
+        confidence: directly_affected
       - path: docs/dev/api/campaign.md
         confidence: directly_affected
       - path: docs/dev/campaigns-scenarios.md
@@ -974,6 +976,16 @@ mappings:
     notes: Map entity (TacticalMap, WallSegment, GridShape, Piece, etc.) and validator — any shape change affects the REST contract
 
   # ─── Map: REST API ───
+  - code_path: internal/application/map/
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+
+  - code_path: internal/gateway/pg/map/
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+
   - code_path: internal/app/api/map/
     dev_docs:
       - path: docs/dev/api/maps.md
@@ -984,7 +996,7 @@ mappings:
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
-    notes: GET /maps/:id handler — role filter is shell-only (grid/background/name, pieces/walls empty) for non-master viewers; REST cannot apply LOS because the visibility polygons live in the game server process's memory (cmd/game), separate from the REST process (cmd/api)
+    notes: O mestre recebe o mapa inteiro, o jogador com inscrição aceita recebe apenas o nome e os demais recebem 404.
 
   # ─── Match: REST API ───
   - code_path: internal/application/match/create_match.go
@@ -1660,6 +1672,22 @@ mappings:
       doc tracks; written for Fase 8 (React) of the case-conversion unification.
 
   # ─── Domain Services (Engines/Use Cases) ───
+  - code_path: internal/gateway/pg/sheet/update_nen_hexagon_value.go
+    dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+
+  - code_path: internal/application/character_sheet/update_nen_hexagon_value.go
+    dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+
   - code_path: internal/application/character_sheet/
     dev_docs:
       - path: docs/dev/character-sheet/experience.md

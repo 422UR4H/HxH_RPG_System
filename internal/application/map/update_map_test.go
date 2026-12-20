@@ -16,6 +16,9 @@ type fakeMapRepo struct {
 	updated *entity.TacticalMap
 }
 
+func (f *fakeMapRepo) HasAcceptedEnrollmentForMap(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, nil
+}
 func (f *fakeMapRepo) CreateMap(context.Context, *entity.TacticalMap) error { return nil }
 func (f *fakeMapRepo) GetMap(context.Context, uuid.UUID) (*entity.TacticalMap, error) {
 	return f.m, nil

@@ -166,10 +166,7 @@ func main() {
 		&dryCharacterClasses,
 		&characterClasses,
 	)
-	updateNenHexValUC := cs.NewUpdateNenHexagonValueUC(
-		&characterSheets,
-		characterSheetRepo,
-	)
+	updateNenHexValUC := cs.NewUpdateNenHexagonValueUC(characterSheetRepo, submitRepo)
 	deleteCharacterSheetUC := cs.NewDeleteCharacterSheetUC(characterSheetRepo, submitRepo)
 	updateCharacterSheetUC := cs.NewUpdateCharacterSheetUC(
 		&dryCharacterClasses,

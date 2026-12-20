@@ -27,14 +27,13 @@ func TestUpdateNenHexagonValue(t *testing.T) {
 		}
 		charSheet.UUID = uuid.New()
 
-		sheetMap := newTestSheetMap()
 		mockRepo := &testutil.MockCharacterSheetRepo{
 			UpdateNenHexagonValueFn: func(ctx context.Context, id string, val int) error {
 				return nil
 			},
 		}
 
-		uc := charactersheet.NewUpdateNenHexagonValueUC(sheetMap, mockRepo)
+		uc := charactersheet.NewUpdateNenHexagonValueUC(mockRepo, &mockFreeStateChecker{})
 
 		result, err := uc.UpdateNenHexagonValue(ctx, charSheet, "increase")
 		if err != nil {
@@ -62,14 +61,13 @@ func TestUpdateNenHexagonValue(t *testing.T) {
 		}
 		charSheet.UUID = uuid.New()
 
-		sheetMap := newTestSheetMap()
 		mockRepo := &testutil.MockCharacterSheetRepo{
 			UpdateNenHexagonValueFn: func(ctx context.Context, id string, val int) error {
 				return nil
 			},
 		}
 
-		uc := charactersheet.NewUpdateNenHexagonValueUC(sheetMap, mockRepo)
+		uc := charactersheet.NewUpdateNenHexagonValueUC(mockRepo, &mockFreeStateChecker{})
 
 		result, err := uc.UpdateNenHexagonValue(ctx, charSheet, "decrease")
 		if err != nil {
@@ -97,10 +95,9 @@ func TestUpdateNenHexagonValue(t *testing.T) {
 		}
 		charSheet.UUID = uuid.New()
 
-		sheetMap := newTestSheetMap()
 		mockRepo := &testutil.MockCharacterSheetRepo{}
 
-		uc := charactersheet.NewUpdateNenHexagonValueUC(sheetMap, mockRepo)
+		uc := charactersheet.NewUpdateNenHexagonValueUC(mockRepo, &mockFreeStateChecker{})
 
 		_, err = uc.UpdateNenHexagonValue(ctx, charSheet, "invalid")
 		if err == nil {
@@ -125,7 +122,6 @@ func TestUpdateNenHexagonValue(t *testing.T) {
 		}
 		charSheet.UUID = uuid.New()
 
-		sheetMap := newTestSheetMap()
 		repoErr := errors.New("update failed")
 		mockRepo := &testutil.MockCharacterSheetRepo{
 			UpdateNenHexagonValueFn: func(ctx context.Context, id string, val int) error {
@@ -133,11 +129,46 @@ func TestUpdateNenHexagonValue(t *testing.T) {
 			},
 		}
 
-		uc := charactersheet.NewUpdateNenHexagonValueUC(sheetMap, mockRepo)
+		uc := charactersheet.NewUpdateNenHexagonValueUC(mockRepo, &mockFreeStateChecker{})
 
 		_, err = uc.UpdateNenHexagonValue(ctx, charSheet, "increase")
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
 	})
+}
+
+func TestNenHexagonLocked(t *testing.T) {
+	player, campaign := uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		name     string
+		campaign *uuid.UUID
+		method   string
+	}{
+		{"accepted", &campaign, "increase"},
+		{"submitted", nil, "decrease"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := 3
+			s, err := newTestFactory().Build(&player, nil, tc.campaign, newValidProfile(), &value, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.UUID = uuid.New()
+			repo := &testutil.MockCharacterSheetRepo{
+				UpdateNenHexagonValueFn: func(context.Context, string, int) error {
+					t.Error("tentou salvar uma ficha bloqueada")
+					return nil
+				},
+			}
+			uc := charactersheet.NewUpdateNenHexagonValueUC(repo, &mockFreeStateChecker{exists: tc.campaign == nil})
+			_, err = uc.UpdateNenHexagonValue(t.Context(), s, tc.method)
+			if !errors.Is(err, charactersheet.ErrCharacterSheetNotFreeToManage) {
+				t.Errorf("esperava recusa por vínculo com a campanha, recebi %v", err)
+			}
+			if *s.GetCurrHexValue() != 3 {
+				t.Error("o hexágono mudou em memória")
+			}
+		})
+	}
 }

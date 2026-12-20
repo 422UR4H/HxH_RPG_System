@@ -2,17 +2,15 @@ name: hxh_rpg_system
 
 services:
   db:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: postgres
     ports:
       - "5432:5432"
-#     # A partir do Postgres 18 o destino do mount é /var/lib/postgresql (não /data)
-#     volumes:
-#       - ./data:/var/lib/postgresql/data
+    volumes:
+      - postgres19:/var/lib/postgresql
 
-# volumes:
-#   postgres_data:
-#     driver: local
+volumes:
+  postgres19:
