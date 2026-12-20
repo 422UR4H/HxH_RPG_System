@@ -20,6 +20,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
 )
 
@@ -431,6 +432,14 @@ type IClockRepository interface {
 	Load(ctx context.Context, matchUUID uuid.UUID) (*clock.Snapshot, error)
 	// Save grava o checkpoint e, se ev != nil, o evento — na mesma transação.
 	Save(ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *ClockEvent) error
+}
+
+// IStatusTickRepository lê o livro de cobranças dos status (status_ticks, E5). A escrita
+// (pgstatustick.WriteTx) roda dentro da transação de quem grava: o fechamento de turno, de round,
+// o Save do relógio e a troca de cena.
+type IStatusTickRepository interface {
+	// ListAfter devolve as cobranças não devolvidas com story_to depois de `after`.
+	ListAfter(ctx context.Context, matchID uuid.UUID, after time.Time) ([]statustick.Charge, error)
 }
 
 // MatchEndData é tudo o que o end_match grava, numa transação (spec 2026-11-08 §5).

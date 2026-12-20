@@ -55,15 +55,24 @@ func fullBatch() *skilltest.Batch {
 	missing := true
 	resolved := time.Now()
 	concluded := time.Now()
+	against := uuid.New()
+	recoveryLevel := 3
 	check := &skilltest.Check{
-		ID: uuid.New(), CharacterID: uuid.New(),
+		Against: &against,
+		ID:      uuid.New(), CharacterID: uuid.New(),
 		Origin:     skilltest.Origin{Kind: skilltest.OriginRequest, BatchID: uuid.New()},
 		Subject:    skilltest.Subject{Skill: enum.Acrobatics},
 		Difficulty: skilltest.Difficulty{Value: 10, Dice: []enum.DieSides{enum.D6}, Rolled: []int{4}},
 		Condition:  action.RollCondition{Bias: 1},
 		Failure: skilltest.Failure{
-			Statuses: []se.Draft{{Kind: se.KindProne}},
-			Damage:   &skilltest.Damage{Fixed: 1, Dice: []enum.DieSides{enum.D8}, Rolled: []int{5}},
+			Statuses: []se.Draft{{Kind: se.KindProne}, {
+				Kind: se.KindInjured,
+				Params: se.ParamsInput{
+					RecoveryTest: &se.TestRef{Skill: enum.Tenacity},
+					InjuryLevels: map[se.Domain]int{se.DomainAttack: recoveryLevel},
+				},
+			}},
+			Damage: &skilltest.Damage{Fixed: 1, Dice: []enum.DieSides{enum.D8}, Rolled: []int{5}},
 		},
 		Attempts:      action.RollAttempts{Primary: []int{3, 4}, Extra: []int{6}},
 		State:         skilltest.StateRolled,
@@ -121,6 +130,9 @@ func TestBatchCloneIsDeep(t *testing.T) {
 	cc.Consequence.Damage.DefenseRoll.Dice[0] = 99
 	cc.Viewers[0].PlayerID = uuid.Nil
 	*cc.ResolvedAt = time.Time{}
+	*cc.Against = uuid.Nil
+	cc.Failure.Statuses[1].Params.RecoveryTest.Skill = enum.Heal
+	cc.Failure.Statuses[1].Params.InjuryLevels[se.DomainAttack] = 9
 
 	if len(orig.Checks) != 1 || *orig.TurnID != origTurn || orig.RollMissing == nil || !*orig.RollMissing {
 		t.Error("batch level fields aliased")
@@ -152,6 +164,12 @@ func TestBatchCloneIsDeep(t *testing.T) {
 		t.Error("Viewers aliased")
 	case oc.ResolvedAt.IsZero():
 		t.Error("ResolvedAt aliased")
+	case *oc.Against == uuid.Nil:
+		t.Error("Against aliased")
+	case oc.Failure.Statuses[1].Params.RecoveryTest.Skill != enum.Tenacity:
+		t.Error("Failure.Statuses RecoveryTest aliased")
+	case oc.Failure.Statuses[1].Params.InjuryLevels[se.DomainAttack] != 3:
+		t.Error("Failure.Statuses InjuryLevels aliased")
 	}
 }
 

@@ -37,7 +37,8 @@ func naive(t *time.Time) *time.Time {
 }
 
 // UpsertTx grava o checkpoint do relógio dentro da transação de quem chama (turno, round,
-// cena...): o relógio e o que o moveu ficam duráveis juntos ou não ficam. updatedAt vem do Go
+// cena...): o relógio e o que o moveu ficam duráveis juntos ou não ficam. A marca "cobrado até"
+// (charged_through) vai junto: todo caminho que grava match_clocks passa por aqui. updatedAt vem do Go
 // (gateway-conventions: nada de now() no SQL).
 func UpsertTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, snap clock.Snapshot, updatedAt time.Time) error {
 	var runningSince *time.Time
@@ -46,15 +47,18 @@ func UpsertTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, snap clock.Sn
 		runningSince = &r
 	}
 	_, err := tx.Exec(ctx,
-		`INSERT INTO match_clocks (match_uuid, story_at, limit_at, limit_reason, running_since, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO match_clocks
+		   (match_uuid, story_at, limit_at, limit_reason, running_since, charged_through, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (match_uuid) DO UPDATE SET
 		   story_at = EXCLUDED.story_at,
 		   limit_at = EXCLUDED.limit_at,
 		   limit_reason = EXCLUDED.limit_reason,
 		   running_since = EXCLUDED.running_since,
+		   charged_through = EXCLUDED.charged_through,
 		   updated_at = EXCLUDED.updated_at`,
-		matchUUID, naive(snap.StoryAt), naive(snap.LimitAt), string(snap.LimitReason), runningSince, updatedAt.UTC(),
+		matchUUID, naive(snap.StoryAt), naive(snap.LimitAt), string(snap.LimitReason), runningSince,
+		naive(snap.ChargedThrough), updatedAt.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert match clock: %w", err)
@@ -69,12 +73,13 @@ type rowQuerier interface {
 
 // LoadFrom lê o checkpoint em q; nil quando a partida não tem linha de relógio.
 func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Snapshot, error) {
-	var storyAt, limitAt, runningSince *time.Time
+	var storyAt, limitAt, runningSince, chargedThrough *time.Time
 	var reason string
 	err := q.QueryRow(ctx,
-		`SELECT story_at, limit_at, limit_reason, running_since FROM match_clocks WHERE match_uuid = $1`,
+		`SELECT story_at, limit_at, limit_reason, running_since, charged_through
+		 FROM match_clocks WHERE match_uuid = $1`,
 		matchUUID,
-	).Scan(&storyAt, &limitAt, &reason, &runningSince)
+	).Scan(&storyAt, &limitAt, &reason, &runningSince, &chargedThrough)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -83,6 +88,8 @@ func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Sn
 	}
 	snap := &clock.Snapshot{
 		StoryAt: naive(storyAt), LimitAt: naive(limitAt), LimitReason: clock.LimitReason(reason),
+		// NULL (linha anterior à marca) fica nil: o Reconstruct lê o StoryAt no lugar
+		ChargedThrough: naive(chargedThrough),
 	}
 	if runningSince != nil {
 		r := runningSince.UTC()

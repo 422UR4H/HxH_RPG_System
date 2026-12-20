@@ -69,6 +69,10 @@ type paramsBody struct {
 	// só value é a CD por número (pedida e resolvida são a mesma).
 	Difficulty  *difficultyBody `json:"difficulty,omitempty"`
 	DisplayMode string          `json:"difficultyDisplayMode,omitempty"`
+	// Fase 3, PR 2 (sem reserva: o rascunho não a tem). Ausentes leem como antes.
+	Exit         string         `json:"exit,omitempty"`
+	RecoveryTest *subjectBody   `json:"recoveryTest,omitempty"`
+	InjuryLevels map[string]int `json:"injuryLevels,omitempty"`
 }
 
 type audienceBody struct {
@@ -149,6 +153,11 @@ type checkBody struct {
 	Bonus          int    `json:"bonus,omitempty"`
 	BreaksOverride *bool  `json:"breaksOverride,omitempty"`
 	Breaks         bool   `json:"breaks,omitempty"`
+
+	// Fase 3, PR 2: contra qual efeito (corrente ou automático), a leva e a sobra do automático.
+	Against  *uuid.UUID `json:"against,omitempty"`
+	Cause    string     `json:"cause,omitempty"`
+	Leftover int        `json:"leftover,omitempty"`
 }
 
 // stepBody é um passo de actions.chain.
@@ -220,6 +229,7 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		ResolvedAt:   utcPtr(c.ResolvedAt),
 		NoDifficulty: c.NoDifficulty, Display: string(c.Display), Public: c.Public, Bonus: c.Bonus,
 		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
+		Against: c.Against, Cause: c.Cause, Leftover: c.Leftover,
 	}
 	for _, d := range c.Failure.Statuses {
 		body.Failure.Statuses = append(body.Failure.Statuses, encodeDraft(d))
@@ -264,6 +274,7 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	c.ResolvedAt = utcPtr(body.ResolvedAt)
 	c.NoDifficulty, c.Display, c.Public = body.NoDifficulty, skilltest.DisplayMode(body.Display), body.Public
 	c.Bonus, c.BreaksOverride, c.Breaks = body.Bonus, body.BreaksOverride, body.Breaks
+	c.Against, c.Cause, c.Leftover = body.Against, body.Cause, body.Leftover
 	return nil
 }
 
@@ -321,6 +332,17 @@ func encodeDraft(d statuseffect.Draft) draftBody {
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID, By: string(p.RestrainedBy), HolderID: p.HolderID,
 		Difficulty: encodeDraftDifficulty(p), DisplayMode: string(p.DisplayMode),
+		Exit: string(p.Exit),
+	}
+	if rt := p.RecoveryTest; rt != nil {
+		b := subjectBody{Skill: string(rt.Skill), Attribute: string(rt.Attribute), Face: string(rt.Face)}
+		pb.RecoveryTest = &b
+	}
+	if len(p.InjuryLevels) > 0 {
+		pb.InjuryLevels = make(map[string]int, len(p.InjuryLevels))
+		for k, v := range p.InjuryLevels {
+			pb.InjuryLevels[string(k)] = v
+		}
 	}
 	for _, x := range p.Domains {
 		pb.Domains = append(pb.Domains, string(x))
@@ -363,6 +385,19 @@ func decodeDraft(b draftBody) statuseffect.Draft {
 		Irresistible: p.Irresistible, ControllerID: p.ControllerID,
 		RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(p.DisplayMode),
+		Exit:        statuseffect.Exit(p.Exit),
+	}
+	if rt := p.RecoveryTest; rt != nil {
+		pi.RecoveryTest = &statuseffect.TestRef{
+			Skill: enum.SkillName(rt.Skill), Attribute: enum.AttributeName(rt.Attribute),
+			Face: statuseffect.TouchFace(rt.Face),
+		}
+	}
+	if len(p.InjuryLevels) > 0 {
+		pi.InjuryLevels = make(map[statuseffect.Domain]int, len(p.InjuryLevels))
+		for k, v := range p.InjuryLevels {
+			pi.InjuryLevels[statuseffect.Domain(k)] = v
+		}
 	}
 	// Um Preso gravado sem "by" (antes da fase 3) é por coisa.
 	if statuseffect.Kind(b.Kind) == statuseffect.KindRestrained && pi.RestrainedBy == "" {

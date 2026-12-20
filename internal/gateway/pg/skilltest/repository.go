@@ -202,11 +202,13 @@ func (r *Repository) load(ctx context.Context, matchUUID uuid.UUID, onlyOpen boo
 	return out, nil
 }
 
+// loadChecks lê os testes pedidos nos lotes; os automáticos que moram num lote (o atordoamento
+// da falha) ficam de fora: são lidos por ListAutomaticForMatch.
 func (r *Repository) loadChecks(ctx context.Context, batchIDs []uuid.UUID) (map[uuid.UUID][]*skilltest.Check, error) {
 	rows, err := r.q.Query(ctx, `
 		SELECT uuid, batch_uuid, character_sheet_uuid, body
 		FROM skill_tests
-		WHERE batch_uuid = ANY($1)
+		WHERE batch_uuid = ANY($1) AND origin_kind <> 'automatic'
 		ORDER BY batch_uuid, ordinal`, batchIDs)
 	if err != nil {
 		return nil, fmt.Errorf("list skill tests: %w", err)

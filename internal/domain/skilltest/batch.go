@@ -91,6 +91,7 @@ func (c *Check) clone() *Check {
 	out.Viewers = slices.Clone(c.Viewers)
 	out.ResolvedAt = clonePtr(c.ResolvedAt)
 	out.BreaksOverride = clonePtr(c.BreaksOverride)
+	out.Against = clonePtr(c.Against)
 	return &out
 }
 
@@ -122,6 +123,8 @@ func cloneDraft(d statuseffect.Draft) statuseffect.Draft {
 	p.Irresistible = clonePtr(d.Params.Irresistible)
 	p.ControllerID = clonePtr(d.Params.ControllerID)
 	p.HolderID = clonePtr(d.Params.HolderID)
+	p.RecoveryTest = clonePtr(d.Params.RecoveryTest)
+	p.InjuryLevels = maps.Clone(d.Params.InjuryLevels)
 	if d.Params.Difficulty != nil {
 		in := *d.Params.Difficulty
 		in.Value = clonePtr(in.Value)

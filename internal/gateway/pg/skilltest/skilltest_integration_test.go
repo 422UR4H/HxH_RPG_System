@@ -21,9 +21,11 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 )
 
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
@@ -55,8 +57,10 @@ func seed(t *testing.T, pool *pgxpool.Pool) fixture {
 func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 	swap := skilltest.Subject{Attribute: enum.Agility}
 	holder := uuid.New()
+	against := uuid.New()
 	return &skilltest.Check{
 		ID: uuid.New(), CharacterID: sheet,
+		Against: &against, Cause: "skillTest", Leftover: 4,
 		Origin:  skilltest.Origin{Kind: skilltest.OriginRequest, BatchID: batch},
 		Subject: skilltest.Subject{Skill: enum.Tact, Face: statuseffect.TouchFace("palm")},
 		Difficulty: skilltest.Difficulty{
@@ -101,6 +105,18 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 			}, {
 				Kind:   statuseffect.KindSlowed,
 				Params: statuseffect.ParamsInput{Disadvantage: intPtr(3)},
+			}, {
+				Kind: statuseffect.KindSense, Sense: statuseffect.Sense("hearing"),
+				Params: statuseffect.ParamsInput{
+					Exit: statuseffect.ExitRecovery, Points: intPtr(12),
+					RecoveryTest: &statuseffect.TestRef{Skill: enum.Tact, Face: statuseffect.TouchFace("palm")},
+				},
+			}, {
+				Kind: statuseffect.KindInjured,
+				Params: statuseffect.ParamsInput{
+					Injuries:     map[statuseffect.Domain]statuseffect.InjuryLevel{"attack": "hurt"},
+					InjuryLevels: map[statuseffect.Domain]int{"attack": 3},
+				},
 			}},
 			Damage: &skilltest.Damage{
 				Fixed: 2, Dice: []enum.DieSides{enum.D10}, Rolled: []int{7},
@@ -378,8 +394,9 @@ func TestSkillTestRepository(t *testing.T) {
 // personagem B com um leitor.
 func chainFixture(fx fixture, actionID uuid.UUID, at time.Time) skilltest.Chain {
 	origin := skilltest.Origin{Kind: skilltest.OriginAction, ActionID: actionID}
+	against := uuid.New()
 	t1 := &skilltest.Check{
-		ID: uuid.New(), CharacterID: fx.sheetA, Origin: origin,
+		ID: uuid.New(), CharacterID: fx.sheetA, Origin: origin, Against: &against,
 		Subject: skilltest.Subject{Skill: enum.Vitality}, NoDifficulty: true,
 		Display: skilltest.DisplayHidden, Public: false,
 		Producer: skilltest.ProducerPlayer, State: skilltest.StateRolled,
@@ -480,5 +497,176 @@ func TestChainCheckConstraint(t *testing.T) {
 	}
 	if err := insert("reaction", nil, &actionID); err != nil {
 		t.Errorf("a valid chain test must be accepted: %v", err)
+	}
+}
+
+// autoCheck é um teste automático (E9) no contêiner dado.
+func autoCheck(fx fixture, origin skilltest.Origin, cause string, at time.Time) skilltest.Check {
+	against := uuid.New()
+	origin.Kind = skilltest.OriginAutomatic
+	return skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.sheetA, Origin: origin,
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Difficulty: skilltest.Difficulty{Value: 20},
+		Producer: skilltest.ProducerSystem, State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll,
+		Attempts: action.RollAttempts{Primary: []int{3, 5}},
+		Outcome:  &service.RollOutcome{SkillName: "Tenacity", SkillValue: 4, Dice: []int{3, 5}, DiceTotal: 8, Total: 12, Rolled: []int{3, 5}},
+		Against:  &against, Cause: cause, Leftover: 5, NoDifficulty: cause != "hit",
+		Viewers:    []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}},
+		ResolvedAt: timePtr(at),
+	}
+}
+
+func TestAutomaticSkillTests(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	ctx := context.Background()
+	repo := pgskilltest.NewRepository(pool)
+	fx := seed(t, pool)
+	at := now()
+
+	// os três contêineres: a cobrança, a ação do golpe e o lote da falha
+	tick := statustick.Charge{
+		ID: uuid.New(), MatchID: fx.match, SceneID: uuid.New(), RoundID: uuid.New(),
+		Cause: statustick.CauseRound, From: time.Date(2000, 1, 1, 8, 0, 0, 0, time.UTC),
+		To: time.Date(2000, 1, 1, 8, 0, 1, 0, time.UTC), CreatedAt: at,
+	}
+	var chain skilltest.Chain
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(id uuid.UUID) []skilltest.Chain {
+		chain = chainFixture(fx, id, at)
+		return []skilltest.Chain{chain}
+	})
+	batch := newBatch(fx, 1, at, fx.sheetB)
+	if err := repo.Write(ctx, []skilltest.Batch{batch}, nil, nil); err != nil {
+		t.Fatalf("write batch: %v", err)
+	}
+
+	fromTick := autoCheck(fx, skilltest.Origin{TickID: tick.ID}, "round", at)
+	fromTick2 := autoCheck(fx, skilltest.Origin{TickID: tick.ID}, "round", at)
+	fromTick2.Against = nil // o atordoamento que passou não tem efeito
+	fromHit := autoCheck(fx, skilltest.Origin{ActionID: actionID}, "hit", at)
+	fromHit.Leftover = 0
+	fromBatch := autoCheck(fx, skilltest.Origin{BatchID: batch.ID}, "skillTest", at)
+	fromBatch.Leftover = 0
+	want := []skilltest.Check{fromTick, fromTick2, fromHit, fromBatch}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := pgstatustick.WriteTx(ctx, tx, []statustick.Charge{tick}, nil, time.Time{}); err != nil {
+		t.Fatalf("write tick: %v", err)
+	}
+	if err := pgskilltest.WriteAutomaticTx(ctx, tx, fx.match, want); err != nil {
+		t.Fatalf("WriteAutomaticTx: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.ListAutomaticForMatch(ctx, fx.match)
+	if err != nil {
+		t.Fatalf("ListAutomaticForMatch: %v", err)
+	}
+	byID := map[uuid.UUID]skilltest.Check{}
+	for _, c := range got {
+		byID[c.ID] = c
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d automatic tests, want %d", len(got), len(want))
+	}
+	for _, w := range want {
+		if g := byID[w.ID]; !reflect.DeepEqual(g, w) {
+			t.Errorf("automatic test (%s) differs:\n got  %+v\n want %+v", w.Cause, g, w)
+		}
+	}
+	// Os automáticos não entram na corrente nem no lote que os contêm.
+	chains, err := repo.ListChainsForMatch(ctx, fx.match)
+	if err != nil || !reflect.DeepEqual(chains[actionID], chain) {
+		t.Errorf("chain with an automatic test = %+v, %v; want %+v", chains[actionID], err, chain)
+	}
+	open, err := repo.LoadOpen(ctx, fx.match)
+	if err != nil || len(open) != 1 || len(open[0].Checks) != 1 || open[0].Checks[0].ID != batch.Checks[0].ID {
+		t.Errorf("batch with an automatic test = %+v, %v", open, err)
+	}
+
+	// Gravar de novo (a cura de uma gravação que falhou) não duplica.
+	tx2, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx2.Rollback(ctx) //nolint:errcheck
+	if err := pgskilltest.WriteAutomaticTx(ctx, tx2, fx.match, want); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx2.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := repo.ListAutomaticForMatch(ctx, fx.match); len(again) != len(want) {
+		t.Errorf("after rewrite: %d tests, want %d", len(again), len(want))
+	}
+
+	// Um teste que não é automático é recusado pelo escritor.
+	tx3, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx3.Rollback(ctx) //nolint:errcheck
+	bad := fromTick
+	bad.ID, bad.Origin.Kind = uuid.New(), skilltest.OriginRequest
+	if err := pgskilltest.WriteAutomaticTx(ctx, tx3, fx.match, []skilltest.Check{bad}); err == nil {
+		t.Error("a non-automatic test must be refused")
+	}
+}
+
+func TestAutomaticCheckConstraint(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	ctx := context.Background()
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(uuid.UUID) []skilltest.Chain { return nil })
+	batch := newBatch(fx, 1, now())
+	if err := pgskilltest.NewRepository(pool).Write(ctx, []skilltest.Batch{batch}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	tickID := uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO status_ticks (uuid, match_uuid, scene_uuid, round_uuid, cause, story_from, story_to, body, created_at)
+		VALUES ($1, $2, $3, $4, 'round', '2000-01-01 08:00:00', '2000-01-01 08:00:01', '{}', $5)`,
+		tickID, fx.match, uuid.New(), uuid.New(), now()); err != nil {
+		t.Fatal(err)
+	}
+
+	insert := func(origin string, batchID, act, tick *uuid.UUID) error {
+		_, err := pool.Exec(ctx, `
+			INSERT INTO skill_tests (uuid, batch_uuid, match_uuid, character_sheet_uuid, ordinal, state, body, origin_kind, action_uuid, tick_uuid)
+			VALUES ($1, $2, $3, $4, 0, 'rolled', '{}', $5, $6, $7)`,
+			uuid.New(), batchID, fx.match, fx.sheetA, origin, act, tick)
+		return err
+	}
+	b := batch.ID
+	tests := []struct {
+		name            string
+		origin          string
+		batch, act, tck *uuid.UUID
+		ok              bool
+	}{
+		{"automatic without container", "automatic", nil, nil, nil, false},
+		{"automatic with two containers", "automatic", &b, &actionID, nil, false},
+		{"automatic in a tick", "automatic", nil, nil, &tickID, true},
+		{"automatic in an action", "automatic", nil, &actionID, nil, true},
+		{"automatic in a batch", "automatic", &b, nil, nil, true},
+		{"request with a tick", "request", &b, nil, &tickID, false},
+		{"chain test with a tick", "action", nil, &actionID, &tickID, false},
+		{"tick on a non-automatic test", "action", nil, nil, &tickID, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := insert(tt.origin, tt.batch, tt.act, tt.tck)
+			if tt.ok && err != nil {
+				t.Errorf("must be accepted: %v", err)
+			}
+			if !tt.ok && err == nil {
+				t.Error("must be refused")
+			}
+		})
 	}
 }
