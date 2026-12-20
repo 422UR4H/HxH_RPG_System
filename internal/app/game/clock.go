@@ -221,6 +221,12 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 	defer r.persistMu.Unlock()
 
 	r.mu.RLock()
+	// N-2: uma gravação que esperou o end_match nas travas não grava o relógio de uma partida
+	// encerrada (a cobrança dela já foi com o fim).
+	if r.endedMsg != nil || sess.IsEnded() {
+		r.mu.RUnlock()
+		return false
+	}
 	charged := !r.unwrittenAutomatic.Empty()
 	r.mu.RUnlock()
 	// As canceladas da cobrança referenciam o round: as linhas antes (chargeRoundRowsReady).

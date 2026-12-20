@@ -709,7 +709,7 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 		})
 		w := r.turnWritesLocked(turnID)
 		w.statusEffects = append(w.statusEffects, writes...)
-		r.markSheetsUnwrittenLocked(h.AgainstHP)
+		r.markTurnSheetsUnwrittenLocked(h.AgainstHP)
 		out.closedHP = h.AgainstHP
 		out.closedChars = chars
 		for i, a := range acts {

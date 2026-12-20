@@ -445,7 +445,12 @@ func (r *Room) settleStatusChangeLocked(
 	// em unwrittenSheets e vai com a próxima gravação — fora de turno, o flushStatusEffects
 	// logo abaixo, na mesma transação das gravações de status; dentro de um turno, o fechamento.
 	out := settledStatus{session: session, before: before.pieces, hpChanged: hpChangesOf(change.HP)}
-	r.markSheetsUnwrittenLocked(out.hpChanged)
+	if r.openTurnIDLocked() != uuid.Nil {
+		// Dentro de um turno, o HP vai com o fechamento dele (turnSheets: o relógio não o leva).
+		r.markTurnSheetsUnwrittenLocked(out.hpChanged)
+	} else {
+		r.markSheetsUnwrittenLocked(out.hpChanged)
+	}
 	if change.HiddenChanged {
 		out.after = r.pieceSightLocked()
 		// Quem percebe cada NPC mudou: os cards de NPC seguem, antes de qualquer peça ou lista

@@ -707,3 +707,88 @@ func TestE2E_ClockCheckpointCarriesAPendingCharge(t *testing.T) {
 		t.Fatalf("checkpoint charge = %+v", c)
 	}
 }
+
+// N-2: um tick que cobrou logo antes de o end_match tomar a vez não grava o relógio da partida
+// encerrada nem manda nada depois do match_ended (Vida, relógio, aviso de morte): a cobrança dele
+// foi com o fim.
+func TestE2E_TickChargedBeforeEndMatchSaysNothingAfterTheEnd(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour)
+	cf.bleedOn(t, cf.attackerID, 10)
+	mc, pc := cf.connectCollectors(t)
+	hp0, minHP := cf.hpOf(t, cf.attackerID)
+	room, ok := cf.hub.GetRoom(cf.matchUUID)
+	if !ok {
+		t.Fatal("no room")
+	}
+	sendWS(t, cf.masterConn, "play_clock", map[string]any{})
+	awaitClockChanged(t, pc, 1)
+	// Passa do segundo da morte: o tick cobra até o anterior e pausa (dying).
+	cf.now.advance(time.Duration(hp0-minHP+1) * time.Second)
+	var savesAtEnd int
+	room.SetAfterTickChargeForTest(func() {
+		sendWS(t, cf.masterConn, "end_match", map[string]any{"storyAt": "2000-01-01T05:00:00"})
+		awaitMatchEnded(t, pc)
+		awaitMatchEnded(t, mc)
+		savesAtEnd = cf.repo.saveCount()
+	})
+	room.ChargeRealTimeForTest()
+
+	if n := cf.repo.saveCount(); n != savesAtEnd {
+		t.Fatalf("clock saves after the end = %d, want none", n-savesAtEnd)
+	}
+	ws := cf.ends.writes()
+	if len(ws) != 1 || len(ws[0].Automatic.Charges) != 1 {
+		t.Fatalf("end writes = %d, want one carrying the tick's charge", len(ws))
+	}
+	for name, c := range map[string]*collector{"master": mc, "player": pc} {
+		ended := false
+		for _, m := range c.snapshotMessages() {
+			if m.Type == game.MsgTypeMatchEnded {
+				ended = true
+				continue
+			}
+			if ended && (m.Type == game.MsgTypeCharacterHpChanged || m.Type == game.MsgTypeClockChanged ||
+				m.Type == game.MsgTypeDyingWarning || m.Type == game.MsgTypeStatusEffectsUpdated) {
+				t.Fatalf("%s got %s after match_ended", name, m.Type)
+			}
+		}
+	}
+}
+
+// N-1: com um turno aberto, a gravação do relógio deixa de fora só o que é do turno. A sobra de uma
+// gravação que falhou (a cobrança do round: livro, efeitos e a ficha cobrada) vai inteira, com as
+// barras da ficha — nunca o livro sem a Vida.
+func TestE2E_ClockSaveInsideTurnCarriesAFailedWriteWhole(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour)
+	mc, pc := cf.connectCollectors(t)
+	roundWithOneClosedTurn(t, cf.combatFixture, cf.masterConn, cf.playerConn, mc, pc)
+	cf.inRoomLock(t, func() { cf.bleedOn(t, cf.victimID, 10) })
+	cf.roundRepo.setFailRoundClose(errors.New("connection reset"))
+	sendWS(t, cf.masterConn, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	chatBarrierMaster(t, cf, mc)
+	cf.roundRepo.setFailRoundClose(nil)
+	// A sobra fica pendente; o Sangrando sai (direto na sessão), então o salto não cobra ninguém.
+	cf.inRoomLock(t, func() { cf.session.ReplaceStatusEffects(cf.victimID, nil) })
+
+	cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+	n := pc.count(game.MsgTypeClockChanged)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 30})
+	awaitClockChanged(t, pc, n+1)
+	awaitClockWrites(t, cf, 1)
+	w := cf.repo.chargeWrites()[0]
+	var round bool
+	for _, c := range w.Automatic.Charges {
+		if c.Cause == statustick.CauseRound {
+			round = true
+		}
+	}
+	if !round {
+		t.Fatalf("clock save charges = %+v, want the pending round charge", w.Automatic.Charges)
+	}
+	if _, ok := barsOf(w.StatusBars, cf.victimID); !ok {
+		t.Fatalf("the clock save carried the round charge without the victim's bars: %+v", w.StatusBars)
+	}
+}

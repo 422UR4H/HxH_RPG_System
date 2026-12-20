@@ -83,7 +83,7 @@ func (r *Room) recordChargeLocked(
 		tw.chargeAuto.Tests = append(tw.chargeAuto.Tests, auto.Tests...)
 	} else {
 		r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
-		r.markChargeSheetsUnwrittenLocked(res.Damaged)
+		r.markSheetsUnwrittenLocked(res.Damaged)
 		r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, auto.Charges...)
 		r.unwrittenAutomatic.Tests = append(r.unwrittenAutomatic.Tests, auto.Tests...)
 	}
@@ -343,20 +343,19 @@ func (r *Room) pendingRoundCloseWritesLocked() (appmatch.RoundCloseWrites, map[u
 	return r.pendingWritesLocked(false)
 }
 
-// pendingClockChargeWritesLocked é o que a gravação de um comando de relógio leva com a cobrança.
-// Fora de turno, o mesmo que pendingRoundCloseWritesLocked. Com um turno aberto (I-2), só as
-// fichas da cobrança (chargeSheets): o HP que a remoção do Morto pôs dentro do turno, e tudo o
-// mais do turno (turnWrites), fica para o fechamento dele. Os efeitos pendentes vão inteiros: dentro
-// de um turno, os do turno estão nos turnWrites, e os de unwrittenStatusEffects são de fora dele (a
-// ordem do prefixo manda levar todos). O chamador segura r.mu e persistMu.
+// pendingClockChargeWritesLocked é o que a gravação de um comando de relógio leva com a cobrança:
+// tudo o que está pendente, como uma unidade (a cobrança e as sobras de uma gravação que falhou:
+// efeitos, livro e fichas juntos), MENOS o que é só de um turno e espera o fechamento dele
+// (turnSheets; os efeitos e eventos do turno moram nos turnWrites, nunca aqui) — Task 8, N-1.
+// O chamador segura r.mu e persistMu.
 func (r *Room) pendingClockChargeWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
-	return r.pendingWritesLocked(r.openTurnIDLocked() != uuid.Nil)
+	return r.pendingWritesLocked(true)
 }
 
-func (r *Room) pendingWritesLocked(onlyCharge bool) (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
+func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
 	sheets := make(map[uuid.UUID]*csSheet.CharacterSheet, len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
-		if onlyCharge && !r.chargeSheets[id] {
+		if skipTurn && r.turnSheets[id] {
 			continue
 		}
 		sheets[id] = sh

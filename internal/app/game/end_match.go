@@ -97,7 +97,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	}
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
 	r.unwrittenSheets = nil
-	r.chargeSheets = nil
+	r.turnSheets = nil
 	r.dropWrittenStatusEffectsLocked(len(data.StatusEffects))
 	r.forgetSkillTestsWrittenLocked(data.SkillTests)
 	r.forgetAutomaticWrittenLocked(data.Automatic)
@@ -117,6 +117,13 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		sendMatchEnded(c, msg)
 	}
 	r.Stop()
+}
+
+// endingOrEnded diz se a partida está encerrando (end_match gravando) ou já encerrou. Toma r.mu.
+func (r *Room) endingOrEnded() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.ending || r.endedMsg != nil || (r.session != nil && r.session.IsEnded())
 }
 
 // isMatchEnded diz se esta sala já encerrou a partida. Toma r.mu.

@@ -111,6 +111,12 @@ func (r *fakeClockRepo) eventsOf(kind matchevent.Kind) []matchevent.Event {
 	return out
 }
 
+func (r *fakeClockRepo) saveCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.saves)
+}
+
 func (r *fakeClockRepo) eventCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

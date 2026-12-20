@@ -61,22 +61,32 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 			r.unwrittenSheets = make(map[uuid.UUID]*csSheet.CharacterSheet)
 		}
 		r.unwrittenSheets[d.CharacterID] = d.Sheet
+		// Pendente por uma unidade de fora do turno: as barras vão com ela (N-1).
+		delete(r.turnSheets, d.CharacterID)
 	}
 }
 
-// markChargeSheetsUnwrittenLocked guarda as fichas de uma cobrança de comando de relógio como as
-// de markSheetsUnwrittenLocked e as marca como da cobrança (chargeSheets): com um turno aberto, a
-// gravação do relógio leva só estas. O chamador segura r.mu (escrita).
-func (r *Room) markChargeSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
-	r.markSheetsUnwrittenLocked(damaged)
+// markTurnSheetsUnwrittenLocked guarda as fichas cujo HP mudou dentro de um turno e espera o
+// fechamento dele (turnSheets). Uma ficha que já está pendente por outra unidade (sobra de uma
+// falha, uma cobrança) não ganha a marca: as barras dela vão com essa unidade. O chamador segura
+// r.mu (escrita).
+func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
 	for _, d := range damaged {
 		if d.Sheet == nil {
 			continue
 		}
-		if r.chargeSheets == nil {
-			r.chargeSheets = make(map[uuid.UUID]bool)
+		_, pending := r.unwrittenSheets[d.CharacterID]
+		if pending && !r.turnSheets[d.CharacterID] {
+			continue
 		}
-		r.chargeSheets[d.CharacterID] = true
+		if r.unwrittenSheets == nil {
+			r.unwrittenSheets = make(map[uuid.UUID]*csSheet.CharacterSheet)
+		}
+		r.unwrittenSheets[d.CharacterID] = d.Sheet
+		if r.turnSheets == nil {
+			r.turnSheets = make(map[uuid.UUID]bool)
+		}
+		r.turnSheets[d.CharacterID] = true
 	}
 }
 
@@ -85,7 +95,7 @@ func (r *Room) markChargeSheetsUnwrittenLocked(damaged []matchsession.DamagedCha
 func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*csSheet.CharacterSheet) {
 	for id := range written {
 		delete(r.unwrittenSheets, id)
-		delete(r.chargeSheets, id)
+		delete(r.turnSheets, id)
 	}
 }
 

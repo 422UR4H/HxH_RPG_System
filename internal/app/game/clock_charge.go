@@ -253,7 +253,7 @@ func (r *Room) recordRefundLocked(sess *matchsession.MatchSession, rr *matchsess
 		noTurn: true,
 	})
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
-	r.markChargeSheetsUnwrittenLocked(rr.Healed)
+	r.markSheetsUnwrittenLocked(rr.Healed)
 	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, rr.Charges...)
 	r.holdRefundedLocked(rr.Refunded, rr.RefundedAt)
 	return chargeNews{damaged: rr.Healed, chars: slices.Clone(rr.Characters)}
@@ -330,13 +330,22 @@ func (r *Room) chargeRealTime() {
 		}
 	}
 	warning := r.dyingWarningPayloadLocked()
+	hook := r.afterTickCharge
 	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 
 	switch {
 	case pause != nil:
 		r.persistClock(sess, pauseEvent(pause), "real time dying")
 	case res != nil:
 		r.persistClock(sess, nil, "real time charge")
+	}
+	// N-2: o end_match pode ter tomado a vez entre a cobrança e aqui (a cobrança foi com o fim):
+	// nada depois do match_ended.
+	if r.endingOrEnded() {
+		return
 	}
 	r.announceCharge(news)
 	if pause != nil {

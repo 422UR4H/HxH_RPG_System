@@ -8,3 +8,11 @@ func (r *Room) WithSessionLockForTest(fn func()) {
 	defer r.mu.Unlock()
 	fn()
 }
+
+// SetAfterTickChargeForTest instala o gancho que o tick do tempo real chama logo depois da
+// cobrança, já fora de r.mu.
+func (r *Room) SetAfterTickChargeForTest(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.afterTickCharge = fn
+}

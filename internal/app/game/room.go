@@ -196,11 +196,12 @@ type Room struct {
 	// carry (unwritten.go). Guarded by mu.
 	unwrittenSheets    map[uuid.UUID]*csSheet.CharacterSheet
 	unwrittenRoundEnds []appmatch.RoundEnd
-	// chargeSheets marca, entre as unwrittenSheets, as fichas de uma cobrança de comando de relógio
-	// ainda não gravada (fora de turno: tempo real, salto, devolução do recuo). Com um turno aberto,
-	// o persistClock leva só estas; as outras são do fechamento do turno (Task 8, I-2). Protegido
-	// por mu.
-	chargeSheets map[uuid.UUID]bool
+	// turnSheets marca, entre as unwrittenSheets, as fichas cujo HP pendente é SÓ de um turno (a
+	// volta do Morto dentro dele, o dano da corrente no fechamento): esperam o fechamento dele. A
+	// gravação do relógio as deixa de fora; tudo o mais pendente (sobras de uma gravação que falhou,
+	// a cobrança) vai inteiro (Task 8, N-1). Uma ficha que também tem pendência de fora do turno
+	// perde a marca: as barras vão com o livro dela. Protegido por mu.
+	turnSheets map[uuid.UUID]bool
 	// unwrittenStatusEffects são as mudanças de efeitos de status ainda não gravadas, em ordem:
 	// as de fora de turno à espera do flushStatusEffects e as que uma gravação falha deixou
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
@@ -296,6 +297,9 @@ type Room struct {
 	// ending: o end_match planejou o fim e está gravando (fora de mu). Enquanto vale, o tempo real
 	// não cobra (chargeRealTime). Protegido por mu.
 	ending bool
+	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
+	// de mu (a janela da N-2). nil em produção.
+	afterTickCharge func()
 
 	deps RoomDeps
 }
@@ -2952,6 +2956,10 @@ func (r *Room) persistClosedTurn(
 		// já estavam (a ordem em que aconteceram), e a próxima gravação os leva.
 		r.mu.Lock()
 		r.markSheetsUnwrittenLocked(damaged)
+		// O que era do turno virou sobra de uma gravação que falhou: vai com a próxima, inteiro.
+		for id := range sheets {
+			delete(r.turnSheets, id)
+		}
 		r.keepFailedTurnStatusEffectsLocked(len(pendingStatus), turnStatus)
 		// Os lotes do turno também ficam pendentes (o retrato mais novo de cada um).
 		r.keepSkillTestsUnwrittenLocked(inTurn.skillTests)
