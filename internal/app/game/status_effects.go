@@ -1300,6 +1300,14 @@ type turnCloseStatus struct {
 func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
 	out := r.recordDeathsLocked(closed, closedIn,
 		append(slices.Clone(st.deaths), st.stuns...), append(slices.Clone(st.deathDrops), st.stunDrops...))
+	if closed != nil {
+		// Os mortos do golpe, antes de qualquer cobrança do mesmo comando (publishResolution).
+		dead := map[uuid.UUID]bool{}
+		for _, w := range st.deaths {
+			dead[w.Effect.CharacterID] = true
+		}
+		r.hitDeaths = map[uuid.UUID]map[uuid.UUID]bool{closed.GetID(): dead}
+	}
 	if closed != nil && len(st.stunTests) > 0 {
 		r.recordHitTestsLocked(closed, st.stunTests, st.stuns)
 		out.tests, out.turnID = st.stunTests, closed.GetID()

@@ -211,6 +211,10 @@ type Room struct {
 	// hitStunViewers são, do último turno fechado, os leitores do teste do atordoamento de cada
 	// alvo (turno → alvo → jogadores), para o corte do stun na resolução liquidada. Protegido por mu.
 	hitStunViewers map[uuid.UUID]map[uuid.UUID][]uuid.UUID
+	// hitDeaths são, do último turno fechado, os alvos que o Morto do fechamento (o golpe) matou
+	// (turno → alvo), fixados antes da cobrança do mesmo comando: um alvo que a cobrança matou
+	// depois não morreu no golpe e fica com o stun na resolução liquidada. Protegido por mu.
+	hitDeaths map[uuid.UUID]map[uuid.UUID]bool
 	// unwrittenSkillTests são os retratos de lotes de testes ainda não gravados — os de fora de
 	// turno à espera do flushSkillTests e os que uma gravação falha deixou —, por lote, com o de
 	// maior Version (D4). Protegido por mu; só é descartado com persistMu.
@@ -2850,6 +2854,7 @@ func (r *Room) persistClosedTurn(
 	automatic.Tests = append(slices.Clone(pendingAuto.Tests), inTurn.automaticTests...)
 	automatic.Charges = append(slices.Clone(pendingAuto.Charges), inTurn.chargeAuto.Charges...)
 	automatic.Tests = append(automatic.Tests, inTurn.chargeAuto.Tests...)
+	automatic.CancelledActions = append(slices.Clone(pendingAuto.CancelledActions), inTurn.chargeAuto.CancelledActions...)
 	r.mu.Unlock()
 
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
@@ -3240,15 +3245,9 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 
 	r.mu.RLock()
 	stunReaders := r.hitStunViewers[turnID]
-	// M-4: a morte aplicada, não a prevista (cr.Dies): o liquidado sai depois do fechamento.
-	dead := map[uuid.UUID]bool{}
-	if r.session != nil {
-		for _, cr := range res.CharacterResults {
-			if cr.Stun != nil && r.session.IsDead(cr.TargetID) {
-				dead[cr.TargetID] = true
-			}
-		}
-	}
+	// A morte aplicada no fechamento (o golpe), não a prevista (cr.Dies) nem a de uma cobrança do
+	// mesmo comando: fixada por recordTurnCloseLocked, antes da cobrança.
+	dead := r.hitDeaths[turnID]
 	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
 		// The landing gate reads the board and the visibility cache, so the payload is built

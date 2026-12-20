@@ -14,6 +14,8 @@ import (
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -644,6 +646,9 @@ func (r *Room) flushSkillTests() {
 	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
+	if !r.chargeRoundRowsReady() {
+		return
+	}
 	r.mu.Lock()
 	batches := orderedSkillTests(r.unwrittenSkillTests)
 	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
@@ -702,4 +707,34 @@ func (r *Room) forgetSkillTestsWrittenLocked(written []skilltest.Batch) {
 			delete(r.unwrittenSkillTests, b.ID)
 		}
 	}
+}
+
+// chargeRoundRowsReady garante, antes de um flush que leva a cobrança pendente, as linhas de cena
+// e round que as canceladas dela referenciam (N-2; a guarda que o writeCancelledAction tinha). As
+// canceladas apontam o round que fechou (closedIn): se ele não é linha, o fim dele está em
+// unwrittenRoundEnds, e ensureSceneAndRoundRows o grava junto do par ativo. false = a gravação
+// falhou e tudo fica pendente (a FK barraria o flush inteiro). Os gravadores de round, de turno e
+// o end_match já garantem os rounds antes da cobrança.
+//
+// O chamador segura persistMu e NÃO segura r.mu.
+func (r *Room) chargeRoundRowsReady() bool {
+	r.mu.RLock()
+	sess := r.session
+	need := len(r.unwrittenAutomatic.CancelledActions) > 0 && sess != nil &&
+		(len(r.unwrittenRoundEndsLocked()) > 0 || !sess.IsRoundPersisted())
+	var sc *sceneentity.Scene
+	var rd *roundentity.Round
+	if need {
+		sc, rd = snapshotSceneAndRound(sess.GetActiveScene(), sess.GetActiveRound())
+	}
+	r.mu.RUnlock()
+	if !need {
+		return true
+	}
+	if !r.ensureSceneAndRoundRows(sess, sc, rd, "charge flush") {
+		log.Printf("gravação da cobrança ADIADA na partida %s: cena/round das canceladas não gravados; tudo continua pendente",
+			r.matchUUID)
+		return false
+	}
+	return true
 }

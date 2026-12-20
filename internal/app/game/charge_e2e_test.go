@@ -677,3 +677,186 @@ func TestE2E_StunnedExitSpeedsUpTheNextAction(t *testing.T) {
 		t.Fatalf("bonuses %v, speeds %v, want +%d on the first only", bonuses, speeds, left)
 	}
 }
+
+// N-1: a cobrança que mata no mesmo open_next_action que fecha um turno leva as canceladas na
+// unidade dela. O fechamento do turno falha; a gravação que vem depois (o salvamento do fim do
+// round) as leva, uma vez, apontando o round e não o turno que não virou linha.
+func TestE2E_ChargeDeathCancellationSurvivesAFailedTurnClose(t *testing.T) {
+	f := newCombatFixture(t)
+	f.bleedOn(t, f.attackerID, 10)
+	f.atTheMinimum(t, f.attackerID)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	raceRoundWithOneOpenTurn(t, f, master, player, mc, pc)
+	before := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttack(t, player)
+	deadline := time.Now().Add(2 * time.Second)
+	for mc.count(game.MsgTypeActionQueued) == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	queued := f.queuedOf(t, f.attackerID)
+	if queued == nil {
+		t.Fatalf("no queued action of the attacker; errors %v", errorCodes(t, pc))
+	}
+	f.roundRepo.setFailPersist(errors.New("connection reset"))
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	awaitCancelled(t, "master", mc, *queued)
+	deadline = time.Now().Add(2 * time.Second)
+	for len(f.roundRepo.roundCloseCalls()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if cds := f.roundRepo.closeData(); len(cds) != 0 {
+		t.Fatalf("PersistTurnClose succeeded %d time(s), want the failure", len(cds))
+	}
+	written := 0
+	for _, c := range f.roundRepo.roundCloseCalls() {
+		for _, rec := range c.writes.Automatic.CancelledActions {
+			if rec.UUID != *queued {
+				continue
+			}
+			written++
+			if rec.TurnUUID != nil {
+				t.Fatalf("the charge's cancellation points at turn %s, want none (the round)", *rec.TurnUUID)
+			}
+		}
+	}
+	if written != 1 {
+		t.Fatalf("the charge's cancellation was written %d time(s), want once", written)
+	}
+}
+
+// N-2: com o fim do round que a cobrança cancelou ainda não gravado, o flush de fora de turno que
+// leva a cobrança (SkillTestRepo.Write) grava primeiro as linhas de cena/round que as canceladas
+// referenciam: a FK nunca barra o flush.
+func TestE2E_ChargeFlushEnsuresTheRoundRowsFirst(t *testing.T) {
+	skillStore := &fakeSkillTestStore{}
+	f := newSkillTestFixture(t, skillStore, &fakeStatusEffectStore{})
+	f.bleedOn(t, f.attackerID, 10)
+	f.atTheMinimum(t, f.attackerID)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+
+	round1, _ := roundWithOneClosedTurn(t, f, master, player, mc, pc)
+	before := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttack(t, player)
+	deadline := time.Now().Add(2 * time.Second)
+	for mc.count(game.MsgTypeActionQueued) == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	queued := f.queuedOf(t, f.attackerID)
+	if queued == nil {
+		t.Fatalf("no queued action of the attacker; errors %v", errorCodes(t, pc))
+	}
+	f.roundRepo.setFailRoundClose(errors.New("connection reset"))
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	awaitCancelled(t, "master", mc, *queued)
+	f.roundRepo.setFailRoundClose(nil)
+
+	// Uma gravação de fora de turno: o pedido de teste dispara o flushSkillTests.
+	sendRequestSkillTest(t, master, skillRequest(5, f.victimID))
+	awaitSkillTestCount(t, "master", mc, 1)
+	deadline = time.Now().Add(2 * time.Second)
+	carried := false
+	for !carried && time.Now().Before(deadline) {
+		for _, c := range skillStore.snapshot() {
+			for _, rec := range c.auto.CancelledActions {
+				carried = carried || rec.UUID == *queued
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !carried {
+		t.Fatal("the flush never carried the charge's cancellation")
+	}
+	calls := f.roundRepo.roundCloseCalls()
+	if len(calls) != 1 || calls[0].closed == nil || calls[0].closed.GetID() != round1 || !calls[0].writes.Automatic.Empty() {
+		t.Fatalf("round close calls = %+v, want the round rows ensured (round %s) before the flush", calls, round1)
+	}
+}
+
+// N-3: o alvo que o golpe atordoou e deixou vivo, e que a cobrança do mesmo open_next_action
+// matou, não "morreu no golpe": o mestre recebe o stun dele na resolução liquidada.
+func TestE2E_SettledStunIgnoresTheChargeDeath(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	f.bleedOn(t, f.npcID, 10)
+	master, player, blind, mc, pc, _ := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	sendWS(t, master, string(game.MsgTypeChangeRoundMode), game.ChangeRoundModePayload{Mode: string(enum.Race)})
+	if !mc.await(game.MsgTypeRoundModeChanged, 2*time.Second) {
+		t.Fatal("the regime switch was never announced")
+	}
+	f.enqueueAttackAt(t, player, f.attackerID, f.npcID)
+	if !pc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatal("the attack was never enqueued")
+	}
+	f.inRoomLock(t, func() { f.setRollSource(faceSource(1)) })
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("no turn opened")
+	}
+	turnID := lastTurnOpened(t, mc).TurnID
+	// O golpe deixa o NPC exatamente no mínimo (vivo); a perda do round o mata depois.
+	f.inRoomLock(t, func() {
+		res := f.session.ResolveOpenTurn()
+		for _, cr := range res.CharacterResults {
+			if cr.TargetID != f.npcID {
+				continue
+			}
+			if cr.Stun == nil || cr.EffectiveDamage <= 0 {
+				t.Errorf("open result = %+v, want damage and a stun", cr)
+				return
+			}
+			sheet, err := f.session.GetCharSheet(f.npcID)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			bar := sheet.GetAllStatusBar()[enum.Health]
+			if err := bar.SetCurrent(bar.GetMin() + cr.EffectiveDamage); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("the round never closed")
+	}
+	awaitDead(t, "master", mc, f.npcID)
+	var settled *game.ResolutionUpdatedPayload
+	for _, m := range mc.snapshotMessages() {
+		if m.Type != game.MsgTypeResolutionUpdate {
+			continue
+		}
+		var p game.ResolutionUpdatedPayload
+		if err := json.Unmarshal(m.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.TurnID == turnID {
+			settled = &p
+		}
+	}
+	if settled == nil {
+		t.Fatal("no settled resolution")
+	}
+	for _, tg := range settled.Targets {
+		if tg.TargetID == f.npcID && tg.Stun == nil {
+			t.Fatal("the master lost the stun of a target the charge (not the hit) killed")
+		}
+	}
+}

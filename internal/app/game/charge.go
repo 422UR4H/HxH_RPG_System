@@ -90,10 +90,6 @@ func (r *Room) recordChargeLocked(
 	out.tests = res.Tests
 	out.chars = append(slices.Clone(res.Characters), charactersOf(res.Deaths)...)
 	out.chars = uniqueIDs(out.chars)
-	turnID := uuid.Nil
-	if closed != nil {
-		turnID = closed.GetID()
-	}
 	owners := r.session.GetCharToPlayer()
 	acts := matchsession.DroppedActions(res.DeathDrops)
 	if len(acts) > 0 {
@@ -102,10 +98,17 @@ func (r *Room) recordChargeLocked(
 	for i, a := range acts {
 		owner := owners[a.GetActorID().String()]
 		cause := r.statusCauseLocked(a.GetActorID(), owner, res.DeathDrops[i].Kinds)
-		// M-2: sem turno, o registro vai com a cobrança (na transação do PersistRoundClose, ou do
-		// gravador que a levar), não numa gravação à parte.
-		if w := r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, turnID, closedIn); w != nil {
-			r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.rec)
+		// O registro vai na unidade da cobrança (M-2, N-1): com o turno que fechou junto, no
+		// chargeAuto dele (um fechamento que falha o devolve com o resto da cobrança); sem turno, nas
+		// pendências. Nunca aponta o turno: a cobrança aconteceu depois dele, no round (closedIn),
+		// e um turno cuja gravação falhou não seria uma linha.
+		if w := r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, uuid.Nil, closedIn); w != nil {
+			if closed != nil {
+				tw := r.turnWritesLocked(closed.GetID())
+				tw.chargeAuto.CancelledActions = append(tw.chargeAuto.CancelledActions, w.rec)
+			} else {
+				r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.rec)
+			}
 		}
 		out.cancelled = append(out.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 	}
