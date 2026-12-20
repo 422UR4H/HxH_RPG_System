@@ -1007,6 +1007,8 @@ func TestStatusParamsMigration(t *testing.T) {
 	})
 
 	t.Run("event snapshots read in the new shape", func(t *testing.T) {
+		// A leitura dos eventos é a de hoje (tick_uuid, 20261220000000): o banco sobe até o fim.
+		pgtest.MigrateTo(t, math.MaxInt64)
 		got, err := repo.ListEventsByMatch(ctx, f.match)
 		if err != nil {
 			t.Fatalf("list events: %v", err)

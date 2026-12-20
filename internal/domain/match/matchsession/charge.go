@@ -360,7 +360,7 @@ func (s *MatchSession) automaticCheck(p *ChargePlan, c *simChar, against statuse
 		State:        skilltest.StateRolled,
 		NoDifficulty: true,
 		Against:      &id,
-		Cause:        string(p.Cause),
+		Cause:        skilltest.CauseOfCharge(p.Cause),
 	}
 	status := service.StatusRollOf(c.effects, ck.Subject.StatusTest())
 	out := s.deriveSkillTestReading(ck, false, 0, status)
@@ -526,7 +526,13 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 		e = e.Clone()
 		if before, ok := startByID[e.ID]; ok && changed(before, e) {
 			e.UpdatedAt = now
-			writes = append(writes, statuseffect.Write{Effect: e.Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}})
+			w := statuseffect.Write{Effect: e.Clone()}
+			// Só a reserva mudou: o efeito é gravado, mas sem evento (a reserva muda a cada segundo;
+			// o statusTick já conta a Vida perdida — contrato, "O que a cobrança grava no histórico").
+			if before.Params.Intensity != e.Params.Intensity || before.Params.Points != e.Params.Points {
+				w.Event = &statuseffect.Event{Change: statuseffect.ChangeEdited}
+			}
+			writes = append(writes, w)
 		}
 		final = append(final, e)
 	}

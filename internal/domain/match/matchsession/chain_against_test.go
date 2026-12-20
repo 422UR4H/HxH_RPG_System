@@ -351,3 +351,71 @@ func TestChainAgainstUnopenedReactionHappensAtCloseOnce(t *testing.T) {
 		t.Fatalf("intensity = %d", e.Params.Intensity)
 	}
 }
+
+// A morte pelo último desconto tira a fila do morto, como toda morte (death.go).
+func TestChainTreatDeathByLastDiscountDropsTheQueue(t *testing.T) {
+	f := newChainFixture(t)
+	bleed := effectOf(f.chars[1], statuseffect.KindBleeding, statuseffect.Params{Intensity: 10, Reserve: 6})
+	setEffects(f.s, f.chars[1], bleed)
+	a := f.queuedWithTests(t, 1)
+	mustOpenNext(t, f.s)
+	// O tratado tem uma ação na fila, que a morte tira.
+	queued := bareAction(f.chars[1])
+	if err := f.s.EnqueueAction(f.players[1], queued); err != nil {
+		t.Fatal(err)
+	}
+	bar := f.sheets[f.chars[1]].GetAllStatusBar()[enum.Health]
+	if err := bar.SetCurrent(bar.GetMin()); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, h, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Accuracy}, 0,
+		matchsession.ChainTestEdit{Against: bleed.ID, Modifier: intp(20)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.s.IsDead(f.chars[1]) {
+		t.Fatal("the last discount did not kill")
+	}
+	if len(h.DeathDrops) != 1 || h.DeathDrops[0].Action.GetID() != queued.GetID() {
+		t.Fatalf("death drops = %+v, want the dead one's queued action", h.DeathDrops)
+	}
+	for _, p := range f.s.PendingActions() {
+		if p.GetID() == queued.GetID() {
+			t.Fatal("the dead one's action stayed in the queue")
+		}
+	}
+}
+
+// Um Preso trocado para "por personagem" antes de a corrente acontecer não sai: pulado.
+func TestChainEscapeSkipsRestrainedSwitchedToCharacter(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[0], intp(20), statuseffect.DisplayAfterRoll)
+	setEffects(f.s, f.chars[0], held)
+	_, ck := f.enqueueAgainst(t, held.ID)
+	totalTo(t, f, ck, 30)
+	byChar := held
+	byChar.Params = statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &f.chars[1]}
+	setEffects(f.s, f.chars[0], byChar)
+
+	h := mustOpenNext(t, f.s).OpenedChain
+
+	if _, ok := effectByID(f.s, f.chars[0], held.ID); !ok || len(h.AgainstWrites) != 0 {
+		t.Fatalf("restrained stays = %v, writes = %+v", ok, h.AgainstWrites)
+	}
+}
+
+// A saída do Preso grava a remoção com o instante dela (UpdatedAt), como o tratar.
+func TestChainEscapeRemovalCarriesUpdatedAt(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[0], intp(20), statuseffect.DisplayAfterRoll)
+	setEffects(f.s, f.chars[0], held)
+	_, ck := f.enqueueAgainst(t, held.ID)
+	totalTo(t, f, ck, 25)
+
+	h := mustOpenNext(t, f.s).OpenedChain
+
+	if len(h.AgainstWrites) != 1 || h.AgainstWrites[0].Effect.UpdatedAt.IsZero() {
+		t.Fatalf("writes = %+v, want the removal with UpdatedAt", h.AgainstWrites)
+	}
+}

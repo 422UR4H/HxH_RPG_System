@@ -33,6 +33,10 @@ type ChainHappening struct {
 	AgainstWrites []statuseffect.Write
 	// AgainstHP é a Vida que o último desconto de um tratar tirou (applyDamage); um por teste.
 	AgainstHP []DamagedCharacter
+	// DeathDrops são as ações da fila (e as reações não abertas do turno, refeitas) que o Morto
+	// do último desconto tirou — o mesmo caminho de toda morte (DropRefusedByStatusWithReactions,
+	// death.go); a sala as grava como canceladas pelo mestre e as anuncia como no fechamento.
+	DeathDrops []StatusDrop
 }
 
 // add junta o que outra passagem da corrente fez a este.
@@ -42,6 +46,7 @@ func (h *ChainHappening) add(o ChainHappening) {
 	h.Feints = append(h.Feints, o.Feints...)
 	h.AgainstWrites = append(h.AgainstWrites, o.AgainstWrites...)
 	h.AgainstHP = append(h.AgainstHP, o.AgainstHP...)
+	h.DeathDrops = append(h.DeathDrops, o.DeathDrops...)
 }
 
 // maxChainTests é o limite de testes de uma corrente (T15).

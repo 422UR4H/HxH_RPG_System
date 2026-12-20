@@ -146,8 +146,8 @@ type Check struct {
 	// foi pulado, não rolou ou o efeito já tinha saído). Nunca pesa duas vezes, e mudar a
 	// corrente depois não o desfaz (E12).
 	AgainstSettled bool
-	// Cause é a leva de um teste automático: round · clock · realTime · hit · skillTest.
-	Cause string
+	// Cause é a leva de um teste automático (cause.go); "" num teste que não é automático.
+	Cause Cause
 	// Leftover é a sobra de uma recuperação que zerou os pontos na cobrança do round disputado
 	// (E4); 0 = não vale.
 	Leftover int

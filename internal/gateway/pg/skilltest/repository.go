@@ -93,8 +93,20 @@ func writeBatch(ctx context.Context, tx pgx.Tx, b *skilltest.Batch) error {
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	var stuns []skilltest.Check
 	for i, c := range b.Checks {
 		if err := writeCheck(ctx, tx, b, i, c); err != nil {
+			return err
+		}
+		if c.Consequence != nil && c.Consequence.Stun != nil {
+			stuns = append(stuns, *c.Consequence.Stun)
+		}
+	}
+	// O atordoamento da falha de um teste (Consequence.Stun, fora do corpo do teste) é um teste
+	// automático que mora no lote: gravado depois dele, na mesma transação, com os leitores que a
+	// sala fixou. O histórico o relê por ListAutomaticForMatch (BatchID).
+	if len(stuns) > 0 {
+		if err := WriteAutomaticTx(ctx, tx, b.MatchID, stuns); err != nil {
 			return err
 		}
 	}

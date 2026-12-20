@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -70,4 +71,19 @@ func (s *MatchSession) applyDeaths(damaged []DamagedCharacter, now time.Time) ([
 		drops = append(drops, d...)
 	}
 	return writes, drops
+}
+
+// LoseHPBySystem tira hp de Vida do personagem pelo caminho do dano (applyDamage, que sobe o
+// statusVersion) e, se ele passou do mínimo da barra, aplica o Morto na hora (D8) — o último
+// desconto da edição para intensidade 0 (E15). Não mexe na fila: quem chama a tira, como em
+// DeathBySystem. nil, nil quando nada mudou (hp <= 0, ficha fora da partida).
+func (s *MatchSession) LoseHPBySystem(charID uuid.UUID, hp int, now time.Time) (*DamagedCharacter, *statuseffect.Write) {
+	dc, hit := s.applyDamage(service.CharacterResult{TargetID: charID, EffectiveDamage: hp})
+	if !hit {
+		return nil, nil
+	}
+	if w, died := s.DeathBySystem(charID, now); died {
+		return &dc, &w
+	}
+	return &dc, nil
 }

@@ -136,7 +136,8 @@ func TestChargeBleedingPerSecond(t *testing.T) {
 	if e.Params.Reserve != 2 || e.Params.Intensity != 14 {
 		t.Errorf("effect = %+v, want reserve 2 intensity 14", e.Params)
 	}
-	if len(res.Writes) != 1 || res.Writes[0].Event.Change != statuseffect.ChangeEdited {
+	// Só a reserva mudou: o efeito é gravado sem evento (o statusTick conta a Vida perdida).
+	if len(res.Writes) != 1 || res.Writes[0].Event != nil || res.Writes[0].Effect.Params.Reserve != 2 {
 		t.Errorf("writes = %+v", res.Writes)
 	}
 	if res.Charge.From != storyStart || !res.Charge.To.Equal(storyStart.Add(sec(3))) || res.Charge.Cause != statustick.CauseClock {

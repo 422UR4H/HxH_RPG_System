@@ -22,6 +22,9 @@ type CheckView struct {
 	Margin          *int
 	SwapTo          *Subject            // só o dono
 	AutoFailKinds   []statuseffect.Kind // a sala filtra pelo que o leitor vê (L8)
+	// Against é o efeito contra o qual o teste é (E9, E12): vai a todo leitor do teste, em
+	// qualquer estado e modo (o front mostra o efeito se o tem; senão, "contra um efeito").
+	Against *uuid.UUID
 }
 
 // ViewFor faz o corte por modo. false = o leitor não recebe este teste (modo secreto).
@@ -33,6 +36,15 @@ type CheckView struct {
 //   - afterRoll: a CD aparece quando o teste resolve;
 //   - hidden: nunca há CD nem margem; o total e se passou aparecem quando resolve.
 func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
+	v, ok := viewFor(c, mode, isOwner)
+	if ok && c.Against != nil {
+		id := *c.Against
+		v.Against = &id
+	}
+	return v, ok
+}
+
+func viewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 	if mode == DisplaySecret {
 		return CheckView{}, false
 	}

@@ -60,6 +60,8 @@ type Declaration struct {
 type DeclaredTest struct {
 	ID      uuid.UUID
 	Subject Subject
+	// Against é o efeito contra o qual o jogador declarou o teste (E12); nil = contra nenhum.
+	Against *uuid.UUID
 }
 
 // Declare fixa a declaração com os passos e os testes de agora; chamado na chegada, antes de
@@ -67,7 +69,12 @@ type DeclaredTest struct {
 func (c *Chain) Declare() {
 	d := &Declaration{Steps: slices.Clone(c.Steps)}
 	for _, t := range c.Tests {
-		d.Tests = append(d.Tests, DeclaredTest{ID: t.ID, Subject: t.Subject})
+		dt := DeclaredTest{ID: t.ID, Subject: t.Subject}
+		if t.Against != nil {
+			id := *t.Against
+			dt.Against = &id
+		}
+		d.Tests = append(d.Tests, dt)
 	}
 	c.Declared = d
 }

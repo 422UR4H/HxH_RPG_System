@@ -18,10 +18,10 @@ import (
 // com pontos = dano final − total, somando num Atordoado que já tenha (E11). Quem morreu com o
 // dano não fica Atordoado. Não vale para a perda de Vida por round.
 
-// Causas do teste automático de atordoamento (skilltest.Check.Cause).
+// Causas do teste automático de atordoamento (skilltest.Check.Cause); o enum mora em skilltest.
 const (
-	StunCauseHit       = "hit"       // o golpe, no fechamento do turno
-	StunCauseSkillTest = "skillTest" // a falha de um teste com dano
+	StunCauseHit       = skilltest.CauseHit       // o golpe, no fechamento do turno
+	StunCauseSkillTest = skilltest.CauseSkillTest // a falha de um teste com dano
 )
 
 // StunFromSkillTest rola, pelos dados da sessão, o teste de Tenacidade do personagem contra o dano
@@ -103,7 +103,7 @@ func (s *MatchSession) applyStuns(
 // settleStun completa o teste automático com o desfecho (CD = o dano final) e, na falha, aplica o
 // Atordoado: Against passa a ser o efeito criado ou somado. Devolve a gravação (nil quando passou).
 func (s *MatchSession) settleStun(
-	ck *skilltest.Check, stun service.StunOutcome, cause string, now time.Time,
+	ck *skilltest.Check, stun service.StunOutcome, cause skilltest.Cause, now time.Time,
 ) (*statuseffect.Write, error) {
 	out := stun.Roll
 	ck.Outcome = &out

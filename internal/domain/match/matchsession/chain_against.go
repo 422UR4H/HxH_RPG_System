@@ -49,6 +49,12 @@ func (s *MatchSession) againstEffect(id uuid.UUID, canSee func(uuid.UUID) bool) 
 // treatable diz se o teste contra este efeito é um tratar (o total sai da intensidade).
 func treatable(e statuseffect.Effect) bool { return statuseffect.LosesHP(e.Kind) }
 
+// escapable diz se o teste contra este efeito é um sair: um Preso por coisa (o Preso por
+// personagem sai com o agarrar, fase 4).
+func escapable(e statuseffect.Effect) bool {
+	return e.Kind == statuseffect.KindRestrained && e.Params.RestrainedBy == statuseffect.RestraintThing
+}
+
 // aimCheckAt aponta o teste para o efeito (já validado): guarda o Against e, num Preso por
 // coisa, põe a CD e o modo de mostrar do efeito. O tratar fica sem CD.
 func (s *MatchSession) aimCheckAt(ck *skilltest.Check, effectID uuid.UUID) {
@@ -63,7 +69,7 @@ func (s *MatchSession) aimCheckAt(ck *skilltest.Check, effectID uuid.UUID) {
 // mostrar do efeito (o explicit também: o jogador já vê a CD no status); sem CD, o teste fica
 // sem CD (o fluxo de sempre do mestre). Outro efeito não muda o teste.
 func escapeDifficultyFrom(ck *skilltest.Check, e statuseffect.Effect) {
-	if e.Kind != statuseffect.KindRestrained {
+	if !escapable(e) {
 		return
 	}
 	if e.Params.Difficulty == nil {
@@ -163,10 +169,16 @@ func (s *MatchSession) settleAgainstTests(c *skilltest.Chain, now time.Time) Cha
 					id := actionID
 					w.Event.ActionID = &id
 					h.AgainstWrites = append(h.AgainstWrites, w)
+					// Toda morte tira a fila do morto (death.go): as ações e, com turno aberto, as
+					// reações não abertas dele (refeitas pela sentada).
+					drops, _ := s.DropRefusedByStatusWithReactions(owner)
+					h.DeathDrops = append(h.DeathDrops, drops...)
 				}
 			}
-		case e.Kind == statuseffect.KindRestrained && ck.Passed():
+		case escapable(e) && ck.Passed():
+			// Um Preso que o mestre trocou para "por personagem" no meio não sai: pulado em silêncio.
 			s.replaceOneEffect(owner, e.ID, nil)
+			e.UpdatedAt = now
 			h.AgainstWrites = append(h.AgainstWrites, statuseffect.Write{
 				Delete: true, Effect: e, Event: event(statuseffect.ChangeRemoved)})
 		default:

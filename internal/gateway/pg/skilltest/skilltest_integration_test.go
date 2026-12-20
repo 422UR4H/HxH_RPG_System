@@ -205,6 +205,32 @@ func TestSkillTestRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("the failure's stun rides the batch as an automatic test", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seed(t, pool)
+		at := now()
+		b := newBatch(fx, 1, at, fx.sheetA)
+		b.Checks[0] = fullCheck(b.ID, fx.sheetA, fx.player, at)
+		stun := autoCheck(fx, skilltest.Origin{BatchID: b.ID}, "skillTest", at)
+		stun.Leftover = 0
+		b.Checks[0].Consequence.Stun = &stun
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		got, err := repo.ListAutomaticForMatch(ctx, fx.match)
+		if err != nil || len(got) != 1 || got[0].ID != stun.ID || got[0].Origin.BatchID != b.ID {
+			t.Fatalf("automatic tests = %+v (%v), want the stun in the batch", got, err)
+		}
+		if n := count(t, `SELECT count(*) FROM skill_tests WHERE batch_uuid = $1`, b.ID); n != 2 {
+			t.Fatalf("rows in the batch = %d, want the check and its stun", n)
+		}
+		// O lote relido não confunde o teste automático com um teste do pedido.
+		open, err := repo.LoadOpen(ctx, fx.match)
+		if err != nil || len(open) != 1 || len(open[0].Checks) != 1 {
+			t.Fatalf("load open = %+v (%v), want the batch with its one check", open, err)
+		}
+	})
+
 	t.Run("keeps check order and batch order", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		fx := seed(t, pool)
@@ -510,7 +536,7 @@ func autoCheck(fx fixture, origin skilltest.Origin, cause string, at time.Time) 
 		Producer: skilltest.ProducerSystem, State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll,
 		Attempts: action.RollAttempts{Primary: []int{3, 5}},
 		Outcome:  &service.RollOutcome{SkillName: "Tenacity", SkillValue: 4, Dice: []int{3, 5}, DiceTotal: 8, Total: 12, Rolled: []int{3, 5}},
-		Against:  &against, Cause: cause, Leftover: 5, NoDifficulty: cause != "hit",
+		Against:  &against, Cause: skilltest.Cause(cause), Leftover: 5, NoDifficulty: cause != "hit",
 		Viewers:    []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}},
 		ResolvedAt: timePtr(at),
 	}

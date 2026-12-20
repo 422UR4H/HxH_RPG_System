@@ -229,7 +229,7 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		ResolvedAt:   utcPtr(c.ResolvedAt),
 		NoDifficulty: c.NoDifficulty, Display: string(c.Display), Public: c.Public, Bonus: c.Bonus,
 		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
-		Against: c.Against, Cause: c.Cause, Leftover: c.Leftover,
+		Against: c.Against, Cause: string(c.Cause), Leftover: c.Leftover,
 	}
 	for _, d := range c.Failure.Statuses {
 		body.Failure.Statuses = append(body.Failure.Statuses, encodeDraft(d))
@@ -274,7 +274,7 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	c.ResolvedAt = utcPtr(body.ResolvedAt)
 	c.NoDifficulty, c.Display, c.Public = body.NoDifficulty, skilltest.DisplayMode(body.Display), body.Public
 	c.Bonus, c.BreaksOverride, c.Breaks = body.Bonus, body.BreaksOverride, body.Breaks
-	c.Against, c.Cause, c.Leftover = body.Against, body.Cause, body.Leftover
+	c.Against, c.Cause, c.Leftover = body.Against, skilltest.Cause(body.Cause), body.Leftover
 	return nil
 }
 
