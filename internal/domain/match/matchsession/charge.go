@@ -1,0 +1,839 @@
+package matchsession
+
+import (
+	"log"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
+	"github.com/google/uuid"
+)
+
+// O motor de cobrança dos status (plano 2026-12-19, E1–E6). Cada segundo da história depois da
+// marca "cobrado até" do relógio é um round de status, cobrado uma vez. A cobrança roda primeiro
+// numa simulação (SimulateCharge), sobre cópias dos efeitos e da Vida, com os dados de verdade;
+// a aplicação (ApplyCharge) escreve o resultado dessa mesma simulação, sem rolar de novo. A sala
+// segura o r.mu, grava e anuncia; aqui não há I/O.
+//
+// Por segundo, por personagem vivo com efeitos (L4, E3): (a) a perda de Vida de cada efeito que
+// perde Vida (ChargeHP); Vida abaixo do mínimo da barra = morte naquele segundo (o caminho do
+// DeathBySystem), e o personagem para de ser cobrado; (b) o Inconsciente que sangra rola Cura e o
+// total sai do Sangrando (Discount; o último desconto tira Vida na hora e também pode matar);
+// (c) cada recuperação com pontos rola o seu teste e o total sai dos pontos (Recover).
+//
+// O trecho de uma cobrança é (From, To]: From é a marca antes dela (exclusiva), To a marca
+// depois (inclusiva) — a mesma forma do livro (statustick) e do clock_jump_preview.
+
+// ChargeCause é o caminho que cobrou: round · clock · realTime (o mesmo tipo do livro).
+type ChargeCause = statustick.Cause
+
+const (
+	ChargeRound    = statustick.CauseRound
+	ChargeClock    = statustick.CauseClock
+	ChargeRealTime = statustick.CauseRealTime
+)
+
+// ErrChargePlanStale: entre a simulação e a aplicação um efeito, a Vida ou a marca mudou.
+var ErrChargePlanStale = errtext.Sentence("A situação mudou desde a prévia. Peça o salto de novo.")
+
+// ChargeResult é o que ApplyCharge mudou na sessão, para a sala gravar e anunciar.
+type ChargeResult struct {
+	// Charge é a linha do livro de cobranças (já guardada no livro em memória da sessão).
+	Charge statustick.Charge
+	// Writes são as mudanças dos efeitos (intensidade, reserva, pontos; os que saíram), com o
+	// evento (edited/removed) que a sala carimba.
+	Writes []statuseffect.Write
+	// Characters são as fichas cujos efeitos mudaram (sem contar o Morto), em ordem estável.
+	Characters []uuid.UUID
+	// Damaged é a Vida aplicada, uma por personagem, com o total perdido na cobrança.
+	Damaged []DamagedCharacter
+	// Deaths são as aplicações do Morto (evento ChangeApplied); DeathDrops, as ações da fila
+	// que o Morto tirou (como no fechamento do turno).
+	Deaths     []statuseffect.Write
+	DeathDrops []StatusDrop
+	// Tests são os testes automáticos da cobrança (Cura e recuperações), já rolados. Os leitores
+	// ficam para a sala (Viewers vazio, ViewersFixed false).
+	Tests []*skilltest.Check
+	// StoppedBeforeDeath: a cobrança parou no segundo anterior a uma morte (tempo real).
+	StoppedBeforeDeath *time.Time
+}
+
+// EndingEffect é um efeito que sai na cobrança (zerou).
+type EndingEffect struct {
+	ID   uuid.UUID
+	Kind statuseffect.Kind
+}
+
+// ChargePreview é o resumo de um personagem na simulação (o clock_jump_preview).
+type ChargePreview struct {
+	CharacterID uuid.UUID
+	HPLost      int
+	// HP é a Vida no fim do trecho (ou no segundo da morte); MaxHP, o máximo da barra.
+	HP, MaxHP int
+	Dies      bool
+	DiesAt    *time.Time
+	Ending    []EndingEffect
+}
+
+// ChargePlan é uma simulação guardada: o que ApplyCharge escreve se nada mudou desde ela.
+type ChargePlan struct {
+	// ID é o id da cobrança (a linha do livro e o TickID dos testes automáticos).
+	ID    uuid.UUID
+	Cause ChargeCause
+	// From é a marca no instante da simulação; To, até onde ela cobrou (o destino pedido, ou o
+	// segundo anterior à morte com stopBeforeDeath).
+	From, To time.Time
+	// StoppedBeforeDeath é o segundo em que a simulação parou antes de uma morte (nil = não
+	// parou); a morte seria no segundo seguinte.
+	StoppedBeforeDeath *time.Time
+	version            uint64
+	chars              []*simChar
+	tests              []*skilltest.Check
+}
+
+// simChar é um personagem na simulação: cópias dos efeitos e da Vida.
+type simChar struct {
+	id             uuid.UUID
+	startHP, hp    int
+	minHP, maxHP   int
+	start, effects []statuseffect.Effect
+	ending         []statuseffect.Effect // os que saíram, no último estado
+	losses         []statustick.Loss
+	diedAt         *time.Time
+	leftover       int
+}
+
+func (c *simChar) clone() *simChar {
+	out := *c
+	out.effects = cloneEffects(c.effects)
+	out.ending = cloneEffects(c.ending)
+	out.losses = slices.Clone(c.losses)
+	return &out
+}
+
+func (c *simChar) lose(at time.Time, hp int) {
+	if hp <= 0 {
+		return
+	}
+	c.hp -= hp
+	if n := len(c.losses); n > 0 && c.losses[n-1].At.Equal(at) {
+		c.losses[n-1].HP += hp
+		return
+	}
+	c.losses = append(c.losses, statustick.Loss{At: at, HP: hp})
+}
+
+func (c *simChar) hpLost() int { return c.startHP - c.hp }
+
+func (c *simChar) has(k statuseffect.Kind) bool {
+	return slices.ContainsFunc(c.effects, func(e statuseffect.Effect) bool { return e.Kind == k })
+}
+
+// rollPending diz se o personagem ainda rola algo: a Cura do Inconsciente que sangra ou uma
+// recuperação com pontos. A cobrança só tira (nunca põe Inconsciente nem pontos), então quem
+// deixou de rolar não volta a rolar.
+func (c *simChar) rollPending() bool {
+	if c.diedAt != nil {
+		return false
+	}
+	if c.has(statuseffect.KindUnconscious) && c.has(statuseffect.KindBleeding) {
+		return true
+	}
+	for _, e := range c.effects {
+		if _, ok := statuseffect.RecoveryOf(e); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *simChar) remove(i int, last statuseffect.Effect) {
+	c.ending = append(c.ending, last)
+	c.effects = slices.Delete(c.effects, i, i+1)
+}
+
+// changed diz se a cobrança mudou o efeito (só intensidade, reserva e pontos mudam aqui).
+func changed(a, b statuseffect.Effect) bool {
+	return a.Params.Intensity != b.Params.Intensity || a.Params.Reserve != b.Params.Reserve ||
+		a.Params.Points != b.Params.Points
+}
+
+// SimulateCharge simula a cobrança de ChargedThrough()+1s até `to` (normalizado ao segundo), sem
+// mudar a sessão. nil quando não há o que cobrar: relógio sem hora ou `to` não passa da marca
+// (o mesmo tempo nunca é cobrado duas vezes). Sem ninguém a cobrar, o plano vem vazio, e
+// aplicá-lo só move a marca. stopBeforeDeath (tempo real) para no segundo anterior à primeira
+// morte.
+func (s *MatchSession) SimulateCharge(to time.Time, cause ChargeCause, stopBeforeDeath bool) *ChargePlan {
+	if !s.clock.IsSet() {
+		return nil
+	}
+	mark := s.clock.ChargedThrough()
+	to = clockNorm(to)
+	if !to.After(mark) {
+		return nil
+	}
+	p := &ChargePlan{ID: uuid.New(), Cause: cause, From: mark, To: to, version: s.statusVersion}
+	for _, id := range s.CharactersWithStatusEffects() {
+		if s.IsDead(id) {
+			continue
+		}
+		sheet := s.charSheets[id]
+		if sheet == nil {
+			continue
+		}
+		bar, ok := sheet.GetAllStatusBar()[enum.Health]
+		if !ok || bar == nil {
+			continue
+		}
+		es := s.statusEffects[id]
+		p.chars = append(p.chars, &simChar{
+			id: id, startHP: bar.GetCurrent(), hp: bar.GetCurrent(), minHP: bar.GetMin(), maxHP: bar.GetMax(),
+			start: cloneEffects(es), effects: cloneEffects(es),
+		})
+	}
+	if len(p.chars) > 0 {
+		s.runCharge(p, stopBeforeDeath)
+	}
+	return p
+}
+
+// runCharge anda segundo a segundo enquanto alguém rola; daí em diante é só conta (chargeTail).
+func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
+	for t := p.From.Add(time.Second); !t.After(p.To); t = t.Add(time.Second) {
+		if !slices.ContainsFunc(p.chars, (*simChar).rollPending) {
+			s.chargeTail(p, t, stop)
+			return
+		}
+		var snap []*simChar
+		nTests := len(p.tests)
+		if stop {
+			snap = make([]*simChar, len(p.chars))
+			for i, c := range p.chars {
+				snap[i] = c.clone()
+			}
+		}
+		died := false
+		for _, c := range p.chars {
+			if c.diedAt == nil && s.chargeSecond(p, c, t) {
+				died = true
+			}
+		}
+		if stop && died {
+			// O segundo que mataria não acontece: volta ao retrato e para no anterior.
+			p.chars, p.tests = snap, p.tests[:nTests]
+			p.stopAt(t.Add(-time.Second))
+			return
+		}
+	}
+}
+
+func (p *ChargePlan) stopAt(prev time.Time) {
+	p.StoppedBeforeDeath = &prev
+	p.To = prev
+}
+
+// chargeSecond cobra o segundo t de um personagem, na ordem da L4. true = ele morreu em t.
+func (s *MatchSession) chargeSecond(p *ChargePlan, c *simChar, t time.Time) bool {
+	// (a) a perda de Vida
+	lost := 0
+	for i, e := range c.effects {
+		if statuseffect.LosesHP(e.Kind) {
+			hp, next := statuseffect.ChargeHP(e)
+			c.effects[i] = next
+			lost += hp
+		}
+	}
+	c.lose(t, lost)
+	if c.hp < c.minHP {
+		c.diedAt = &t
+		return true
+	}
+	// (b) a Cura de quem sangra desacordado
+	if c.has(statuseffect.KindUnconscious) {
+		if i := slices.IndexFunc(c.effects, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindBleeding }); i >= 0 {
+			e := c.effects[i]
+			ck := s.automaticCheck(p, c, e, statuseffect.TestRef{Skill: enum.Heal})
+			next, gone, hp := statuseffect.Discount(e, max(ck.Outcome.Total, 0))
+			if gone {
+				c.remove(i, next)
+			} else {
+				c.effects[i] = next
+			}
+			// O último desconto tira Vida na hora: abaixo do mínimo, morre aqui e não rola mais.
+			c.lose(t, hp)
+			if c.hp < c.minHP {
+				c.diedAt = &t
+				return true
+			}
+		}
+	}
+	// (c) as recuperações
+	for i := 0; i < len(c.effects); {
+		e := c.effects[i]
+		ref, ok := statuseffect.RecoveryOf(e)
+		if !ok {
+			i++
+			continue
+		}
+		ck := s.automaticCheck(p, c, e, ref)
+		next, gone, left := statuseffect.Recover(e, max(ck.Outcome.Total, 0))
+		if !gone {
+			c.effects[i] = next
+			i++
+			continue
+		}
+		if p.Cause == ChargeRound && left > 0 {
+			// A sobra só vale no round disputado (L10, E4).
+			ck.Leftover = left
+			c.leftover += left
+		}
+		c.remove(i, next)
+	}
+	return false
+}
+
+// automaticCheck rola um teste automático do personagem contra o efeito, pelos dados da sessão,
+// lendo os efeitos da simulação (não os da sessão).
+func (s *MatchSession) automaticCheck(p *ChargePlan, c *simChar, against statuseffect.Effect, ref statuseffect.TestRef) *skilltest.Check {
+	id := against.ID
+	ck := &skilltest.Check{
+		ID: uuid.New(), CharacterID: c.id,
+		Origin:       skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: p.ID},
+		Subject:      skilltest.Subject{Skill: ref.Skill, Attribute: ref.Attribute, Face: ref.Face},
+		Producer:     skilltest.ProducerSystem,
+		State:        skilltest.StateRolled,
+		NoDifficulty: true,
+		Against:      &id,
+		Cause:        string(p.Cause),
+	}
+	status := service.StatusRollOf(c.effects, ck.Subject.StatusTest())
+	out := s.deriveSkillTestReading(ck, false, 0, status)
+	ck.Outcome = &out
+	if out.AutoFailed {
+		ck.AutoFailKinds = statuseffect.RollEffectOf(c.effects, ck.Subject.StatusTest()).AutoFailKinds
+	}
+	p.tests = append(p.tests, ck)
+	return ck
+}
+
+// chargeTail cobra de t0 a p.To quando ninguém mais rola: só a perda de Vida, que é conta. Por
+// efeito, depois de k segundos a Vida perdida é ⌊(reserva + k × intensidade) ÷ 10⌋, então o
+// j-ésimo ponto cai no segundo ⌈(10j − reserva) ÷ intensidade⌉ e a morte é o menor k em que a
+// soma passa do mínimo (busca binária). O laço é por ponto de Vida perdido (limitado pela
+// morte), nunca por segundo: um salto de 48 h é instantâneo.
+func (s *MatchSession) chargeTail(p *ChargePlan, t0 time.Time, stop bool) {
+	n := int64(p.To.Sub(t0)/time.Second) + 1
+	type bar struct {
+		idx  int
+		r, i int64
+	}
+	bars := make([][]bar, len(p.chars))
+	cum := func(bs []bar, k int64) int64 {
+		var total int64
+		for _, b := range bs {
+			total += (b.r + k*b.i) / 10
+		}
+		return total
+	}
+	deathK := make([]int64, len(p.chars)) // 0 = não morre no trecho
+	firstDeath := int64(0)
+	for ci, c := range p.chars {
+		if c.diedAt != nil {
+			continue
+		}
+		for i, e := range c.effects {
+			if statuseffect.LosesHP(e.Kind) && e.Params.Intensity > 0 {
+				bars[ci] = append(bars[ci], bar{idx: i, r: int64(e.Params.Reserve), i: int64(e.Params.Intensity)})
+			}
+		}
+		if len(bars[ci]) == 0 || int64(c.hp)-cum(bars[ci], n) >= int64(c.minHP) {
+			continue
+		}
+		k := int64(sort.Search(int(n), func(x int) bool {
+			return int64(c.hp)-cum(bars[ci], int64(x)+1) < int64(c.minHP)
+		})) + 1
+		deathK[ci] = k
+		if firstDeath == 0 || k < firstDeath {
+			firstDeath = k
+		}
+	}
+	limit := n
+	if stop && firstDeath > 0 {
+		limit = firstDeath - 1
+		p.stopAt(t0.Add(time.Duration(firstDeath-2) * time.Second))
+	}
+	at := func(k int64) time.Time { return t0.Add(time.Duration(k-1) * time.Second) }
+	for ci, c := range p.chars {
+		if len(bars[ci]) == 0 {
+			continue
+		}
+		nc := limit
+		if !stop && deathK[ci] > 0 {
+			nc = deathK[ci]
+		}
+		if nc <= 0 {
+			continue
+		}
+		perSecond := map[int64]int{}
+		for _, b := range bars[ci] {
+			for j := int64(1); ; j++ {
+				k := (10*j - b.r + b.i - 1) / b.i // ⌈(10j − r) ÷ i⌉
+				if k > nc {
+					break
+				}
+				perSecond[k]++
+			}
+			e := c.effects[b.idx]
+			e.Params.Reserve = int((b.r + nc*b.i) % 10)
+			c.effects[b.idx] = e
+		}
+		ks := make([]int64, 0, len(perSecond))
+		for k := range perSecond {
+			ks = append(ks, k)
+		}
+		slices.Sort(ks)
+		for _, k := range ks {
+			c.lose(at(k), perSecond[k])
+		}
+		if !stop && deathK[ci] > 0 {
+			d := at(deathK[ci])
+			c.diedAt = &d
+		}
+	}
+}
+
+// Empty diz se a simulação não muda nada (aplicá-la só move a marca).
+func (p *ChargePlan) Empty() bool {
+	if p == nil {
+		return true
+	}
+	if len(p.tests) > 0 {
+		return false
+	}
+	for _, c := range p.chars {
+		if c.hpLost() != 0 || c.diedAt != nil || len(c.ending) > 0 {
+			return false
+		}
+		for i := range c.effects {
+			if changed(c.start[i], c.effects[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// LosesHP diz se alguém perde Vida na simulação (o salto do relógio pede prévia, E7).
+func (p *ChargePlan) LosesHP() bool {
+	if p == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.chars, func(c *simChar) bool { return c.hpLost() > 0 })
+}
+
+// Preview é o resumo por personagem: só quem perde Vida ou tem efeito saindo, em ordem estável.
+func (p *ChargePlan) Preview() []ChargePreview {
+	if p == nil {
+		return nil
+	}
+	var out []ChargePreview
+	for _, c := range p.chars {
+		if c.hpLost() == 0 && len(c.ending) == 0 {
+			continue
+		}
+		pv := ChargePreview{
+			CharacterID: c.id, HPLost: c.hpLost(), HP: c.hp, MaxHP: c.maxHP,
+			Dies: c.diedAt != nil, DiesAt: c.diedAt, Ending: []EndingEffect{},
+		}
+		for _, e := range c.ending {
+			pv.Ending = append(pv.Ending, EndingEffect{ID: e.ID, Kind: e.Kind})
+		}
+		out = append(out, pv)
+	}
+	return out
+}
+
+// Tests são os testes automáticos que a simulação rolou (cópia rasa da lista).
+func (p *ChargePlan) Tests() []*skilltest.Check {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.tests)
+}
+
+// finalEffects é o conjunto do personagem no fim da simulação, com UpdatedAt nos que mudaram.
+// O índice de start não acompanha effects depois de uma saída: casa por id.
+func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []statuseffect.Write) {
+	startByID := make(map[uuid.UUID]statuseffect.Effect, len(c.start))
+	for _, e := range c.start {
+		startByID[e.ID] = e
+	}
+	for _, e := range c.effects {
+		e = e.Clone()
+		if before, ok := startByID[e.ID]; ok && changed(before, e) {
+			e.UpdatedAt = now
+			writes = append(writes, statuseffect.Write{Effect: e.Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}})
+		}
+		final = append(final, e)
+	}
+	for _, e := range c.ending {
+		e = e.Clone()
+		e.UpdatedAt = now
+		writes = append(writes, statuseffect.Write{Delete: true, Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}})
+	}
+	return final, writes
+}
+
+// ApplyCharge escreve a simulação na sessão: os efeitos, a Vida (pelo applyDamage), as mortes
+// (applyDeaths: o Morto e a fila), a sobra (só round), a marca do relógio e a linha do livro.
+// Nada rola de novo. ErrChargePlanStale se um efeito, a Vida ou a marca mudou desde a simulação.
+// nil sem erro quando o plano é nil ou vazio (a marca anda mesmo assim).
+func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult, error) {
+	if p == nil {
+		return nil, nil
+	}
+	if p.version != s.statusVersion || !s.clock.ChargedThrough().Equal(p.From) {
+		return nil, ErrChargePlanStale
+	}
+	s.clock.MarkCharged(p.To)
+	s.pruneCharges()
+	if p.Empty() {
+		return nil, nil
+	}
+	res := &ChargeResult{StoppedBeforeDeath: p.StoppedBeforeDeath}
+	for _, c := range p.chars {
+		final, writes := c.writes(now)
+		if len(writes) > 0 {
+			s.ReplaceStatusEffects(c.id, final)
+			res.Writes = append(res.Writes, writes...)
+			res.Characters = append(res.Characters, c.id)
+		}
+		if lost := c.hpLost(); lost > 0 {
+			if dc, ok := s.applyDamage(service.CharacterResult{TargetID: c.id, EffectiveDamage: lost}); ok {
+				res.Damaged = append(res.Damaged, dc)
+			}
+		}
+		if p.Cause == ChargeRound && c.leftover > 0 {
+			if s.recoveryBonus == nil {
+				s.recoveryBonus = map[uuid.UUID]int{}
+			}
+			s.recoveryBonus[c.id] += c.leftover
+		}
+	}
+	res.Deaths, res.DeathDrops = s.applyDeaths(res.Damaged, now)
+	deathEffect := map[uuid.UUID]uuid.UUID{}
+	for _, w := range res.Deaths {
+		deathEffect[w.Effect.CharacterID] = w.Effect.ID
+	}
+	for _, id := range res.Characters {
+		if !s.IsDead(id) {
+			// Um efeito que diminuiu ou saiu muda o que o personagem deriva.
+			s.rederiveForStatus(id)
+		}
+	}
+	charge := statustick.Charge{
+		ID: p.ID, MatchID: s.matchUUID, Cause: p.Cause, From: p.From, To: p.To, CreatedAt: now,
+	}
+	if s.activeScene != nil {
+		charge.SceneID = s.activeScene.GetID()
+	}
+	if s.activeRound != nil {
+		charge.RoundID = s.activeRound.GetID()
+	}
+	for _, c := range p.chars {
+		if c.hpLost() == 0 && c.diedAt == nil {
+			continue
+		}
+		cc := statustick.CharacterCharge{CharacterID: c.id, Losses: slices.Clone(c.losses)}
+		if c.diedAt != nil {
+			at := *c.diedAt
+			cc.Died, cc.DiedAt = true, &at
+			if id, ok := deathEffect[c.id]; ok {
+				cc.DeathEffectID = &id
+			} else {
+				log.Printf("matchsession: a cobrança %s matou %s sem aplicar o Morto", p.ID, c.id)
+			}
+		}
+		charge.Characters = append(charge.Characters, cc)
+	}
+	for _, ck := range p.tests {
+		at := now
+		ck.ResolvedAt = &at
+	}
+	res.Tests = p.tests
+	res.Charge = charge
+	s.charges = append(s.charges, cloneCharge(charge))
+	s.statusVersion++
+	return res, nil
+}
+
+// StatusVersion é o contador das mudanças de efeito e de Vida (uma prévia guarda o seu).
+func (s *MatchSession) StatusVersion() uint64 { return s.statusVersion }
+
+// TakeRecoveryBonus devolve e esquece a sobra guardada do personagem (E4).
+func (s *MatchSession) TakeRecoveryBonus(charID uuid.UUID) int {
+	b := s.recoveryBonus[charID]
+	delete(s.recoveryBonus, charID)
+	return b
+}
+
+// dropRecoveryBonuses esquece todas as sobras: o fluxo do round disputado parou (round livre,
+// troca de cena, fim da partida).
+func (s *MatchSession) dropRecoveryBonuses() { s.recoveryBonus = nil }
+
+// ---- O livro em memória e a devolução (E5, E6) ----
+
+func cloneCharge(c statustick.Charge) statustick.Charge {
+	out := c
+	out.Characters = make([]statustick.CharacterCharge, len(c.Characters))
+	for i, cc := range c.Characters {
+		cc.Losses = slices.Clone(cc.Losses)
+		out.Characters[i] = cc
+	}
+	return out
+}
+
+// LoadCharges põe no livro em memória as cobranças não devolvidas depois do limite do relógio
+// (a sala as lê com ListAfter no nascimento da sessão).
+func (s *MatchSession) LoadCharges(cs []statustick.Charge) {
+	s.charges = nil
+	for _, c := range cs {
+		if c.RefundedAt == nil {
+			s.charges = append(s.charges, cloneCharge(c))
+		}
+	}
+	s.pruneCharges()
+}
+
+// Charges devolve uma cópia do livro em memória, em ordem.
+func (s *MatchSession) Charges() []statustick.Charge {
+	out := make([]statustick.Charge, len(s.charges))
+	for i, c := range s.charges {
+		out[i] = cloneCharge(c)
+	}
+	return out
+}
+
+// pruneCharges esquece as cobranças até o limite do relógio: antes dele o relógio não volta, e
+// nada as devolve. Preguiçoso: roda em toda leitura e escrita do livro, então vale como se
+// rodasse a cada subida do limite.
+func (s *MatchSession) pruneCharges() {
+	if !s.clock.IsSet() {
+		return
+	}
+	limit, _ := s.clock.Limit()
+	s.charges = slices.DeleteFunc(s.charges, func(c statustick.Charge) bool { return !c.To.After(limit) })
+}
+
+// RefundLine é o que a devolução de um recuo faria a um personagem (clock_rewind_question).
+type RefundLine struct {
+	CharacterID uuid.UUID
+	HPRefund    int
+	// HP é a Vida depois de devolver (no máximo o da barra); MaxHP, o máximo.
+	HP, MaxHP int
+	Revives   bool
+}
+
+// RefundResult é o que Refund mudou.
+type RefundResult struct {
+	// Refunded são as cobranças marcadas como devolvidas (refunded_at = RefundedAt).
+	Refunded   []uuid.UUID
+	RefundedAt time.Time
+	// Charges são as linhas novas: a parte até `to` de uma cobrança que atravessava o ponto do
+	// recuo (a original vai em Refunded). A sala as grava junto (WriteTx).
+	Charges []statustick.Charge
+	// Healed é a Vida devolvida (Delta positivo); Revived, as saídas do Morto (evento removed).
+	Healed  []DamagedCharacter
+	Revived []statuseffect.Write
+	// Characters são as fichas que perderam o Morto, em ordem.
+	Characters []uuid.UUID
+}
+
+// refundPart é o que a devolução para `to` tira de uma cobrança.
+type refundPart struct {
+	charge statustick.Charge
+	// kept é a parte até `to`, quando a cobrança atravessa o ponto; nil = devolvida inteira.
+	kept *statustick.Charge
+}
+
+// refundParts são as cobranças não devolvidas com segundos depois de `to`.
+func (s *MatchSession) refundParts(to time.Time) []refundPart {
+	var out []refundPart
+	for _, c := range s.charges {
+		if !c.To.After(to) {
+			continue
+		}
+		part := refundPart{charge: c}
+		if c.From.Before(to) {
+			// Atravessa: fica a parte (From, to]; o resto é devolvido.
+			kept := statustick.Charge{
+				ID: uuid.New(), MatchID: c.MatchID, SceneID: c.SceneID, RoundID: c.RoundID,
+				Cause: c.Cause, From: c.From, To: to,
+			}
+			for _, cc := range c.Characters {
+				k := statustick.CharacterCharge{CharacterID: cc.CharacterID}
+				for _, l := range cc.Losses {
+					if !l.At.After(to) {
+						k.Losses = append(k.Losses, l)
+					}
+				}
+				if cc.Died && (cc.DiedAt == nil || !cc.DiedAt.After(to)) {
+					k.Died, k.DiedAt, k.DeathEffectID = true, cc.DiedAt, cc.DeathEffectID
+				}
+				if len(k.Losses) > 0 || k.Died {
+					k.DiedAt = cloneTime(k.DiedAt)
+					k.DeathEffectID = cloneID(k.DeathEffectID)
+					kept.Characters = append(kept.Characters, k)
+				}
+			}
+			part.kept = &kept
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+func cloneTime(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := *t
+	return &v
+}
+
+func cloneID(id *uuid.UUID) *uuid.UUID {
+	if id == nil {
+		return nil
+	}
+	v := *id
+	return &v
+}
+
+// refundTotals soma, por personagem e na ordem em que aparecem, a Vida perdida depois de `to` e
+// o Morto a tirar (o que uma cobrança do trecho pôs e que o personagem ainda tem).
+func (s *MatchSession) refundTotals(parts []refundPart, to time.Time) (order []uuid.UUID, hp map[uuid.UUID]int, dead map[uuid.UUID]uuid.UUID) {
+	hp, dead = map[uuid.UUID]int{}, map[uuid.UUID]uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, part := range parts {
+		for _, cc := range part.charge.Characters {
+			add := 0
+			for _, l := range cc.Losses {
+				if l.At.After(to) {
+					add += l.HP
+				}
+			}
+			revive := cc.Died && cc.DiedAt != nil && cc.DiedAt.After(to) && cc.DeathEffectID != nil &&
+				s.hasEffect(cc.CharacterID, *cc.DeathEffectID)
+			if add == 0 && !revive {
+				continue
+			}
+			if !seen[cc.CharacterID] {
+				seen[cc.CharacterID] = true
+				order = append(order, cc.CharacterID)
+			}
+			hp[cc.CharacterID] += add
+			if revive {
+				dead[cc.CharacterID] = *cc.DeathEffectID
+			}
+		}
+	}
+	return order, hp, dead
+}
+
+func (s *MatchSession) hasEffect(charID, effectID uuid.UUID) bool {
+	return slices.ContainsFunc(s.statusEffects[charID], func(e statuseffect.Effect) bool { return e.ID == effectID })
+}
+
+// RefundPreview é o que devolver as cobranças depois de `to` faria: por personagem, a Vida que
+// volta e se o Morto sai. Vazio = não há o que perguntar.
+func (s *MatchSession) RefundPreview(to time.Time) []RefundLine {
+	s.pruneCharges()
+	to = clockNorm(to)
+	order, hp, dead := s.refundTotals(s.refundParts(to), to)
+	out := make([]RefundLine, 0, len(order))
+	for _, id := range order {
+		line := RefundLine{CharacterID: id, HPRefund: hp[id]}
+		_, line.Revives = dead[id]
+		if sheet := s.charSheets[id]; sheet != nil {
+			if bar, ok := sheet.GetAllStatusBar()[enum.Health]; ok && bar != nil {
+				line.MaxHP = bar.GetMax()
+				line.HP = min(bar.GetCurrent()+hp[id], line.MaxHP)
+			}
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// Refund devolve as cobranças depois de `to` (E6): a Vida volta às fichas (no máximo o da
+// barra), o Morto que uma delas pôs sai (se o personagem ainda está morto por ele), as cobranças
+// ficam devolvidas e a marca volta a `to`. Intensidade, pontos, efeitos que saíram e testes
+// rolados ficam como estão.
+//
+// Uma cobrança que atravessa `to` (From < to < To) é devolvida inteira e substituída por uma
+// linha nova com a parte (From, to] — o livro é imutável salvo refunded_at, então dividir é
+// devolver a original e gravar o que fica. Os testes automáticos dela continuam ligados à
+// original. nil sem nada a devolver (a marca volta mesmo assim).
+func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error) {
+	s.pruneCharges()
+	to = clockNorm(to)
+	parts := s.refundParts(to)
+	defer s.clock.RewindCharged(to)
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	order, hp, dead := s.refundTotals(parts, to)
+	res := &RefundResult{RefundedAt: now}
+	for _, id := range order {
+		if effectID, ok := dead[id]; ok {
+			next, removed, err := statuseffect.Remove(s.StatusEffectsOf(id), effectID)
+			if err != nil {
+				return nil, err
+			}
+			s.ReplaceStatusEffects(id, next)
+			removed.UpdatedAt = now
+			res.Revived = append(res.Revived, statuseffect.Write{
+				Delete: true, Effect: removed, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
+			})
+			res.Characters = append(res.Characters, id)
+		}
+		if add := hp[id]; add > 0 {
+			sheet := s.charSheets[id]
+			if sheet == nil {
+				continue
+			}
+			bar, ok := sheet.GetAllStatusBar()[enum.Health]
+			if !ok || bar == nil {
+				continue
+			}
+			old := bar.GetCurrent()
+			newHP := bar.IncreaseAt(add)
+			res.Healed = append(res.Healed, DamagedCharacter{CharacterID: id, Sheet: sheet, Delta: newHP - old, NewHP: newHP})
+		}
+	}
+	refunded := map[uuid.UUID]bool{}
+	for _, part := range parts {
+		res.Refunded = append(res.Refunded, part.charge.ID)
+		refunded[part.charge.ID] = true
+		if part.kept != nil {
+			kept := *part.kept
+			kept.CreatedAt = now
+			res.Charges = append(res.Charges, kept)
+		}
+	}
+	s.charges = slices.DeleteFunc(s.charges, func(c statustick.Charge) bool { return refunded[c.ID] })
+	for _, c := range res.Charges {
+		s.charges = append(s.charges, cloneCharge(c))
+	}
+	for _, id := range res.Characters {
+		s.rederiveForStatus(id)
+	}
+	s.statusVersion++
+	return res, nil
+}

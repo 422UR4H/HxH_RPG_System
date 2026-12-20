@@ -58,11 +58,13 @@ func TestStatusTickRepository(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		match := seedMatch(t, pool)
 		a, b := uuid.New(), uuid.New()
+		diedAt, deadID := story.Add(sec(2)), uuid.New()
 		jump := charge(match, statustick.CauseClock, story, story.Add(sec(600)),
 			statustick.CharacterCharge{CharacterID: a, Losses: []statustick.Loss{
 				{At: story.Add(sec(1)), HP: 1}, {At: story.Add(sec(3)), HP: 2},
 			}},
-			statustick.CharacterCharge{CharacterID: b, Losses: []statustick.Loss{{At: story.Add(sec(2)), HP: 4}}, Died: true},
+			statustick.CharacterCharge{CharacterID: b, Losses: []statustick.Loss{{At: story.Add(sec(2)), HP: 4}}, Died: true,
+				DiedAt: &diedAt, DeathEffectID: &deadID},
 		)
 		round := charge(match, statustick.CauseRound, story.Add(sec(600)), story.Add(sec(601)),
 			statustick.CharacterCharge{CharacterID: a, Died: true})

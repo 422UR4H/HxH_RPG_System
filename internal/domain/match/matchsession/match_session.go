@@ -25,6 +25,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
 )
 
@@ -126,6 +127,16 @@ type MatchSession struct {
 	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
 	// (TakeChainHappening).
 	chainPending ChainHappening
+	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
+	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
+	statusVersion uint64
+	// recoveryBonus é a sobra das recuperações da cobrança do round disputado, por personagem,
+	// à espera da próxima ação dele (E4).
+	// TODO(#128): juntar ao LifetimeNextOwnAct do ModifierLedger quando o PR #128 entrar.
+	recoveryBonus map[uuid.UUID]int
+	// charges é o livro de cobranças em memória (as linhas depois do limite do relógio), na
+	// ordem em que aconteceram; ver charge.go.
+	charges []statustick.Charge
 }
 
 // defaultStoryStart é o horário da história com que as sessões nascem nos construtores.
@@ -409,6 +420,7 @@ func (s *MatchSession) ChangeScene(
 	}
 
 	pause := s.closeRoundAndClock(clock.PauseScene, sc.StoryAt, real, time.Now())
+	s.dropRecoveryBonuses()
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	storyNow := s.clock.Now(real)
 
@@ -478,6 +490,7 @@ func (s *MatchSession) EndMatchAt(storyAt time.Time, confirmLong bool, real time
 	s.clock.RaiseLimit(clock.LimitScene, real)
 	s.activeScene.SetStoryFinishedAt(s.clock.Now(real))
 	s.activeQueue = action.NewActionPriorityQueue(nil)
+	s.dropRecoveryBonuses()
 	s.ended = true
 	return &MatchEnd{
 		Scene: s.activeScene, Round: s.activeRound, Pause: pause,
@@ -498,6 +511,10 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)
 	s.clock.RaiseLimit(clock.LimitRoundMode, real)
+	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
+		// O fluxo do round disputado parou: a sobra das recuperações se perde (E4).
+		s.dropRecoveryBonuses()
+	}
 	s.roundOrch.SetMode(s.activeRound, mode)
 	return pause, nil
 }
@@ -1640,6 +1657,7 @@ func (s *MatchSession) applyDamage(cr service.CharacterResult) (DamagedCharacter
 		return DamagedCharacter{}, false
 	}
 	newHP := bar.DecreaseAt(cr.EffectiveDamage)
+	s.statusVersion++
 	return DamagedCharacter{
 		CharacterID: cr.TargetID,
 		Sheet:       sheet,
@@ -2096,9 +2114,19 @@ func (s *MatchSession) IsSeatedReaction(id uuid.UUID) bool {
 	return t != nil && t.IsSeated(id)
 }
 
+// CloseRound é CloseRoundWithCharge para quem não quer o resultado da cobrança.
 func (s *MatchSession) CloseRound() (*round.Round, error) {
+	closed, _, err := s.CloseRoundWithCharge()
+	return closed, err
+}
+
+// CloseRoundWithCharge fecha o round ativo. O round disputado contado soma o segundo do relógio e
+// cobra os status até a hora nova (causa round, sem prévia: a morte entra direto, L3); o
+// resultado vem no *ChargeResult (nil sem nada cobrado). A cobrança roda antes de o round
+// fechar: a linha do livro leva o id dele, e a fila do morto sai antes do round seguinte.
+func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, error) {
 	if s.activeRound.HasOpenTurn() {
-		return nil, ErrRoundHasOpenTurn
+		return nil, nil, ErrRoundHasOpenTurn
 	}
 	s.settleBars()
 	for _, status := range s.statuses {
@@ -2108,13 +2136,22 @@ func (s *MatchSession) CloseRound() (*round.Round, error) {
 	// drained: a fila ativa estava vazia no instante do fechamento. Round disputado (counted)
 	// avança 1 s da história (1 round = 1 s); o novo round nasce sem contar.
 	s.activeRound.SetDrained(s.activeQueue.IsEmpty())
+	var charge *ChargeResult
 	if s.activeRound.IsCounted() {
-		s.clock.AddRoundSecond(s.now())
+		real := s.now()
+		s.clock.AddRoundSecond(real)
+		plan := s.SimulateCharge(s.clock.Now(real), ChargeRound, false)
+		res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
+		if err != nil {
+			// Simulada e aplicada sob a mesma trava, sem nada no meio: velha aqui é um defeito.
+			log.Printf("matchsession: cobrança do round %s recusada: %v", s.activeRound.GetID(), err)
+		}
+		charge = res
 	}
 	closed := s.roundOrch.CloseRound(s.activeRound, time.Now())
 	s.activeRound = round.NewRound(mode)
 	s.roundPersisted = false
-	return closed, nil
+	return closed, charge, nil
 }
 
 // settleBars turns each character's round into the balance they carry into the next one, then
@@ -2188,6 +2225,8 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	s.stackOnChainTail(a)
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
+	// A sobra da recuperação vai para a próxima ação que entra na fila, uma vez (E4).
+	a.RecoveryBonus = a.SplitSpeedBonus(s.TakeRecoveryBonus(a.GetActorID()))
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
 	s.deriveSkills(a)
 	s.nextArrival++
@@ -2428,6 +2467,8 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			SystemBias: systemBias,
 			AgainstID:  againstID,
 			Status:     s.statusRoll(a.GetActorID(), statuseffect.Test{Skill: enum.Legerity}),
+			// A sobra da recuperação (E4), guardada na ação quando ela entrou na fila.
+			Bonus: a.RecoveryBonus.Action,
 		}).Total
 	}
 
@@ -2460,6 +2501,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
 		Status:     s.statusRoll(a.GetActorID(), moveTest),
+		Bonus:      a.RecoveryBonus.Move,
 	}).Total
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).

@@ -540,6 +540,12 @@ func (s *MatchSession) deriveSkillTest(c *skilltest.Check, passive bool) service
 // deriveSkillTestWithBonus é o deriveSkillTest com a margem da corrente (RollInput.Bonus), que
 // soma ao modificador sem mexer na condição do teste. Bônus 0 é a leitura da fase 1.
 func (s *MatchSession) deriveSkillTestWithBonus(c *skilltest.Check, passive bool, bonus int) service.RollOutcome {
+	return s.deriveSkillTestReading(c, passive, bonus, s.skillTestReading(c))
+}
+
+// deriveSkillTestReading é o deriveSkillTestWithBonus com a leitura dos status dada: o teste
+// automático da cobrança lê os efeitos da simulação, não os da sessão (charge.go).
+func (s *MatchSession) deriveSkillTestReading(c *skilltest.Check, passive bool, bonus int, status service.StatusRoll) service.RollOutcome {
 	var value int
 	if sheet := s.charSheets[c.CharacterID]; sheet != nil {
 		if c.Subject.Skill != "" {
@@ -554,7 +560,7 @@ func (s *MatchSession) deriveSkillTestWithBonus(c *skilltest.Check, passive bool
 		SkillValue: value,
 		Passive:    passive,
 		Condition:  &c.Condition,
-		Status:     s.skillTestReading(c),
+		Status:     status,
 		Bonus:      bonus,
 	})
 	c.Attempts = rc.Attempts

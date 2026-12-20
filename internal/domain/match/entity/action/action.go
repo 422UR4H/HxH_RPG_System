@@ -65,6 +65,13 @@ type Action struct {
 	// silently erase whatever disadvantage this action was actually charged under.
 	SystemBias int
 
+	// RecoveryBonus é a sobra de uma recuperação que zerou os pontos na cobrança do round
+	// disputado (plano 2026-12-19, E4), já repartida pelas barras da ação. Posto só pela
+	// MatchSession, uma vez, quando a ação entra na fila; guardado aqui para que toda
+	// re-derivação (deriveSpeeds) o leia de novo em vez de perdê-lo. Nenhum fio o mapeia: entra
+	// no total da velocidade.
+	RecoveryBonus SpeedBonus
+
 	// ConsumedActionIDs is what this REACTION took off the queue when it was attached — one
 	// pending action of the reactor per bar its kind charges, the best-keyed one
 	// (scheduler.BestPendingFor), a combined action counted once. nil on a free reaction, on a

@@ -30,6 +30,12 @@ type CharacterCharge struct {
 	CharacterID uuid.UUID
 	Losses      []Loss
 	Died        bool
+	// DiedAt é o segundo da história da morte (nil sem morte). A devolução de um recuo para
+	// `to` tira o Morto só quando DiedAt > to.
+	DiedAt *time.Time
+	// DeathEffectID é o Morto que esta cobrança pôs (nil sem morte, ou numa linha gravada antes
+	// do campo). A devolução só o tira se o personagem ainda está morto por ele.
+	DeathEffectID *uuid.UUID
 }
 
 // HPLost é a soma da Vida perdida na cobrança.

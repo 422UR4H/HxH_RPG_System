@@ -1,0 +1,648 @@
+package matchsession_test
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
+	"github.com/google/uuid"
+)
+
+// A cobrança dos status pelo tempo da história (plano 2026-12-19, Task 4).
+
+type chargeFixture struct {
+	s                *matchsession.MatchSession
+	src              *countingSource
+	playerA, playerB uuid.UUID
+	a, b             uuid.UUID
+	sheetA, sheetB   *csSheet.CharacterSheet
+}
+
+func newChargeFixture(t *testing.T) *chargeFixture {
+	t.Helper()
+	matchUUID := uuid.New()
+	playerA, playerB := uuid.New(), uuid.New()
+	pA, pB := makeParticipant(matchUUID, &playerA), makeParticipant(matchUUID, &playerB)
+	sheetA, sheetB := buildPlainSheet(t), buildPlainSheet(t)
+	s := matchsession.NewMatchSession(matchUUID,
+		map[uuid.UUID]*csSheet.CharacterSheet{pA.Sheet.UUID: sheetA, pB.Sheet.UUID: sheetB},
+		[]*match.Participant{pA, pB})
+	src := &countingSource{face: 5}
+	s.SetRollSource(src)
+	return &chargeFixture{s: s, src: src, playerA: playerA, playerB: playerB,
+		a: pA.Sheet.UUID, b: pB.Sheet.UUID, sheetA: sheetA, sheetB: sheetB}
+}
+
+func sec(n int) time.Duration { return time.Duration(n) * time.Second }
+
+func bleedingOf(charID uuid.UUID, intensity, reserve int) statuseffect.Effect {
+	return effectOf(charID, statuseffect.KindBleeding, statuseffect.Params{Intensity: intensity, Reserve: reserve})
+}
+
+func stunnedOf(charID uuid.UUID, points int) statuseffect.Effect {
+	return effectOf(charID, statuseffect.KindStunned, statuseffect.Params{Points: points})
+}
+
+func setHP(t *testing.T, cs *csSheet.CharacterSheet, hp int) {
+	t.Helper()
+	if err := cs.GetAllStatusBar()[enum.Health].SetCurrent(hp); err != nil {
+		t.Fatalf("SetCurrent(%d): %v", hp, err)
+	}
+}
+
+func minHP(cs *csSheet.CharacterSheet) int { return cs.GetAllStatusBar()[enum.Health].GetMin() }
+
+func effectByID(s *matchsession.MatchSession, charID, id uuid.UUID) (statuseffect.Effect, bool) {
+	for _, e := range s.StatusEffectsOf(charID) {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return statuseffect.Effect{}, false
+}
+
+func mustApply(t *testing.T, s *matchsession.MatchSession, p *matchsession.ChargePlan) *matchsession.ChargeResult {
+	t.Helper()
+	res, err := s.ApplyCharge(p, time.Now().UTC().Truncate(time.Microsecond))
+	if err != nil {
+		t.Fatalf("ApplyCharge: %v", err)
+	}
+	return res
+}
+
+func chargeOf(t *testing.T, res *matchsession.ChargeResult, charID uuid.UUID) statustick.CharacterCharge {
+	t.Helper()
+	if res == nil {
+		t.Fatal("no charge result")
+	}
+	for _, c := range res.Charge.Characters {
+		if c.CharacterID == charID {
+			return c
+		}
+	}
+	t.Fatalf("charge has no line for %s", charID)
+	return statustick.CharacterCharge{}
+}
+
+func TestChargeWithoutEffectsOnlyMovesTheMark(t *testing.T) {
+	f := newChargeFixture(t)
+	p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false)
+	if p == nil || !p.Empty() || p.LosesHP() {
+		t.Fatalf("plan = %+v, want an empty plan", p)
+	}
+	if res := mustApply(t, f.s, p); res != nil {
+		t.Fatalf("result = %+v, want nil", res)
+	}
+	if got := f.s.Clock().ChargedThrough(); !got.Equal(storyStart.Add(sec(10))) {
+		t.Errorf("mark = %v, want start+10s", got)
+	}
+	if p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false); p != nil {
+		t.Errorf("simulating to the mark again = %+v, want nil", p)
+	}
+}
+
+func TestChargeBleedingPerSecond(t *testing.T) {
+	f := newChargeFixture(t)
+	bl := bleedingOf(f.a, 14, 0)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bl})
+	hp0 := currentHP(t, f.sheetA)
+
+	p := f.s.SimulateCharge(storyStart.Add(sec(3)), matchsession.ChargeClock, false)
+	if !p.LosesHP() || currentHP(t, f.sheetA) != hp0 {
+		t.Fatal("the simulation must lose HP without touching the sheet")
+	}
+	res := mustApply(t, f.s, p)
+	// barra 14 → 1 (resto 4); 18 → 1 (8); 22 → 2 (2)
+	want := []statustick.Loss{{At: storyStart.Add(sec(1)), HP: 1}, {At: storyStart.Add(sec(2)), HP: 1}, {At: storyStart.Add(sec(3)), HP: 2}}
+	if got := chargeOf(t, res, f.a).Losses; !reflect.DeepEqual(got, want) {
+		t.Errorf("losses = %+v, want %+v", got, want)
+	}
+	if got := currentHP(t, f.sheetA); got != hp0-4 {
+		t.Errorf("HP = %d, want %d", got, hp0-4)
+	}
+	if len(res.Damaged) != 1 || res.Damaged[0].Delta != -4 {
+		t.Errorf("damaged = %+v", res.Damaged)
+	}
+	e, _ := effectByID(f.s, f.a, bl.ID)
+	if e.Params.Reserve != 2 || e.Params.Intensity != 14 {
+		t.Errorf("effect = %+v, want reserve 2 intensity 14", e.Params)
+	}
+	if len(res.Writes) != 1 || res.Writes[0].Event.Change != statuseffect.ChangeEdited {
+		t.Errorf("writes = %+v", res.Writes)
+	}
+	if res.Charge.From != storyStart || !res.Charge.To.Equal(storyStart.Add(sec(3))) || res.Charge.Cause != statustick.CauseClock {
+		t.Errorf("charge span = %v..%v %s", res.Charge.From, res.Charge.To, res.Charge.Cause)
+	}
+	if got := f.s.Charges(); len(got) != 1 || got[0].ID != res.Charge.ID {
+		t.Errorf("ledger = %+v", got)
+	}
+}
+
+// L4: no mesmo segundo, a perda, depois a Cura, depois a recuperação.
+func TestChargeOrderLossThenHealThenRecovery(t *testing.T) {
+	f := newChargeFixture(t)
+	bl := bleedingOf(f.a, 100, 0)
+	st := stunnedOf(f.a, 50)
+	un := effectOf(f.a, statuseffect.KindUnconscious, statuseffect.Params{})
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{st, bl, un})
+	hp0 := currentHP(t, f.sheetA)
+
+	res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(1)), matchsession.ChargeClock, false))
+	if len(res.Tests) != 2 {
+		t.Fatalf("tests = %d, want 2 (Heal, then Tenacity)", len(res.Tests))
+	}
+	heal, ten := res.Tests[0], res.Tests[1]
+	if heal.Subject.Skill != enum.Heal || *heal.Against != bl.ID {
+		t.Errorf("first test = %+v, want Heal against the Bleeding", heal.Subject)
+	}
+	if ten.Subject.Skill != enum.Tenacity || *ten.Against != st.ID {
+		t.Errorf("second test = %+v, want Tenacity against the Stunned", ten.Subject)
+	}
+	for _, ck := range res.Tests {
+		if ck.Origin.Kind != skilltest.OriginAutomatic || ck.Origin.TickID != res.Charge.ID ||
+			ck.Producer != skilltest.ProducerSystem || ck.State != skilltest.StateRolled ||
+			!ck.NoDifficulty || ck.Cause != "clock" || ck.Outcome == nil || ck.ResolvedAt == nil ||
+			len(ck.Viewers) != 0 || ck.ViewersFixed || ck.Leftover != 0 {
+			t.Errorf("automatic check = %+v", ck)
+		}
+	}
+	// A perda leu a intensidade de antes da Cura: barra 100 → 10 de Vida.
+	if got := currentHP(t, f.sheetA); got != hp0-10 {
+		t.Errorf("HP = %d, want %d", got, hp0-10)
+	}
+	if e, _ := effectByID(f.s, f.a, bl.ID); e.Params.Intensity != 100-heal.Outcome.Total {
+		t.Errorf("bleeding intensity = %d, want 100 - %d", e.Params.Intensity, heal.Outcome.Total)
+	}
+	if e, _ := effectByID(f.s, f.a, st.ID); e.Params.Points != 50-ten.Outcome.Total {
+		t.Errorf("stunned points = %d, want 50 - %d", e.Params.Points, ten.Outcome.Total)
+	}
+}
+
+func TestChargePreviewAndApplyUseTheSameDice(t *testing.T) {
+	f := newChargeFixture(t)
+	st := stunnedOf(f.a, 1000)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{st})
+	p := f.s.SimulateCharge(storyStart.Add(sec(5)), matchsession.ChargeClock, false)
+	rolled := f.src.rolls
+	if rolled == 0 || len(p.Tests()) != 5 {
+		t.Fatalf("simulation rolled %d dice in %d tests", rolled, len(p.Tests()))
+	}
+	if e, _ := effectByID(f.s, f.a, st.ID); e.Params.Points != 1000 {
+		t.Fatal("the simulation touched the live effect")
+	}
+	if p.LosesHP() {
+		t.Error("recovery alone does not lose HP")
+	}
+	res := mustApply(t, f.s, p)
+	if f.src.rolls != rolled {
+		t.Errorf("apply rolled %d more dice", f.src.rolls-rolled)
+	}
+	sum := 0
+	for i, ck := range res.Tests {
+		if ck != p.Tests()[i] {
+			t.Errorf("test %d is not the simulated one", i)
+		}
+		sum += ck.Outcome.Total
+	}
+	if e, _ := effectByID(f.s, f.a, st.ID); e.Params.Points != 1000-sum {
+		t.Errorf("points = %d, want %d", e.Params.Points, 1000-sum)
+	}
+}
+
+func TestChargePlanStale(t *testing.T) {
+	t.Run("an effect applied after the simulation", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		p := f.s.SimulateCharge(storyStart.Add(sec(5)), matchsession.ChargeClock, false)
+		f.s.ReplaceStatusEffects(f.b, []statuseffect.Effect{stunnedOf(f.b, 3)})
+		if _, err := f.s.ApplyCharge(p, time.Now()); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want ErrChargePlanStale", err)
+		}
+		if !f.s.Clock().ChargedThrough().Equal(storyStart) {
+			t.Error("a stale plan must not move the mark")
+		}
+	})
+	t.Run("the mark moved after the simulation", func(t *testing.T) {
+		f := newChargeFixture(t)
+		p1 := f.s.SimulateCharge(storyStart.Add(sec(5)), matchsession.ChargeClock, false)
+		p2 := f.s.SimulateCharge(storyStart.Add(sec(5)), matchsession.ChargeClock, false)
+		mustApply(t, f.s, p1)
+		if _, err := f.s.ApplyCharge(p2, time.Now()); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want ErrChargePlanStale", err)
+		}
+	})
+}
+
+// Review Focus 1: o mesmo tempo nunca é cobrado duas vezes.
+func TestChargeSameTimeNeverTwice(t *testing.T) {
+	f := newChargeFixture(t)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+	real := time.Now()
+	if _, err := f.s.Clock().Set(storyStart.Add(sec(10)), false, real); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+	hp := currentHP(t, f.sheetA)
+
+	// recua sem devolver e avança de novo até o mesmo ponto
+	if _, err := f.s.Clock().Set(storyStart.Add(sec(4)), false, real); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Clock().Set(storyStart.Add(sec(10)), false, real); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false); p != nil {
+		t.Fatalf("plan up to the mark = %+v, want nil", p)
+	}
+	if currentHP(t, f.sheetA) != hp {
+		t.Fatal("HP changed")
+	}
+	// passar do ponto cobra só o excedente
+	res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(12)), matchsession.ChargeClock, false))
+	if got := chargeOf(t, res, f.a).HPLost(); got != 2 || !res.Charge.From.Equal(storyStart.Add(sec(10))) {
+		t.Errorf("lost %d from %v, want 2 from start+10s", got, res.Charge.From)
+	}
+}
+
+// raceWithAction põe o round em disputa com uma ação de B na fila e o turno dela aberto.
+func (f *chargeFixture) raceWithAction(t *testing.T) {
+	t.Helper()
+	f.s.GetActiveRound().SetMode(enum.Race)
+	if err := f.s.EnqueueAction(f.playerB, makeActionWithSpeed(f.b, 5)); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	mustOpenNext(t, f.s)
+}
+
+// closeRaceRound fecha o turno aberto e o round, devolvendo a cobrança do round.
+func (f *chargeFixture) closeRaceRound(t *testing.T) *matchsession.ChargeResult {
+	t.Helper()
+	for i := 0; i < 20; i++ {
+		tr, err := f.s.OpenNextAction()
+		if err != nil {
+			t.Fatalf("OpenNextAction: %v", err)
+		}
+		if tr.NoActionCanPay {
+			_, res, err := f.s.CloseRoundWithCharge()
+			if err != nil {
+				t.Fatalf("CloseRoundWithCharge: %v", err)
+			}
+			return res
+		}
+	}
+	t.Fatal("the round never closed")
+	return nil
+}
+
+// Review Focus 2: o Sangrando aplicado com o turno aberto não cobra no fechamento do turno, só
+// no fechamento do round, uma vez.
+func TestChargeEffectAppliedMidRoundChargesOnceAtRoundClose(t *testing.T) {
+	f := newChargeFixture(t)
+	f.raceWithAction(t)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+	hp0 := currentHP(t, f.sheetA)
+
+	if _, err := f.s.CloseOpenTurn(); err != nil {
+		t.Fatalf("CloseOpenTurn: %v", err)
+	}
+	if currentHP(t, f.sheetA) != hp0 {
+		t.Fatal("the turn close charged the status")
+	}
+	res := f.closeRaceRound(t)
+	if res == nil || res.Charge.Cause != statustick.CauseRound {
+		t.Fatalf("round charge = %+v", res)
+	}
+	if got := currentHP(t, f.sheetA); got != hp0-1 {
+		t.Errorf("HP = %d, want %d (one second)", got, hp0-1)
+	}
+	if !res.Charge.To.Equal(storyStart.Add(sec(1))) || !f.s.Clock().ChargedThrough().Equal(storyStart.Add(sec(1))) {
+		t.Errorf("charge to %v, mark %v", res.Charge.To, f.s.Clock().ChargedThrough())
+	}
+}
+
+func TestChargeLeftoverOnlyOnRound(t *testing.T) {
+	t.Run("round keeps the leftover for the next action", func(t *testing.T) {
+		f := newChargeFixture(t)
+		st := stunnedOf(f.a, 1)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{st})
+		f.raceWithAction(t)
+		res := f.closeRaceRound(t)
+		if res == nil || len(res.Tests) != 1 {
+			t.Fatalf("result = %+v", res)
+		}
+		left := res.Tests[0].Outcome.Total - 1
+		if left <= 0 || res.Tests[0].Leftover != left {
+			t.Fatalf("leftover = %d, want %d", res.Tests[0].Leftover, left)
+		}
+		if _, ok := effectByID(f.s, f.a, st.ID); ok {
+			t.Error("the Stunned must leave")
+		}
+		// A primeira ação de A leva o bônus; a segunda, igual, não.
+		first, second := makeAction(f.a), makeAction(f.a)
+		if err := f.s.EnqueueAction(f.playerA, first); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.s.EnqueueAction(f.playerA, second); err != nil {
+			t.Fatal(err)
+		}
+		if first.RecoveryBonus.Action != left || second.RecoveryBonus.Action != 0 {
+			t.Errorf("bonus = %+v / %+v, want %d / 0", first.RecoveryBonus, second.RecoveryBonus, left)
+		}
+		if first.Speed.Result-second.Speed.Result != left {
+			t.Errorf("speeds %d vs %d, want a difference of %d", first.Speed.Result, second.Speed.Result, left)
+		}
+	})
+	t.Run("several leftovers add up and Race to Free drops them", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1),
+			effectOf(f.a, statuseffect.KindParalyzed, statuseffect.Params{Points: 1})})
+		f.raceWithAction(t)
+		res := f.closeRaceRound(t)
+		want := res.Tests[0].Leftover + res.Tests[1].Leftover
+		if _, err := f.s.SetRoundMode(enum.Free); err != nil {
+			t.Fatal(err)
+		}
+		if want <= 0 {
+			t.Fatalf("leftovers %d", want)
+		}
+		if got := f.s.TakeRecoveryBonus(f.a); got != 0 {
+			t.Errorf("bonus after Race→Free = %d, want 0", got)
+		}
+	})
+	t.Run("a scene change drops it", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1)})
+		f.raceWithAction(t)
+		if res := f.closeRaceRound(t); res == nil || res.Tests[0].Leftover <= 0 {
+			t.Fatalf("result = %+v", res)
+		}
+		if _, _, _, err := f.s.ChangeScene(enum.Roleplay, "", matchsession.SceneClose{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.s.TakeRecoveryBonus(f.a); got != 0 {
+			t.Errorf("bonus after the scene change = %d, want 0", got)
+		}
+	})
+	t.Run("a clock jump loses it", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1)})
+		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(1)), matchsession.ChargeClock, false))
+		if res.Tests[0].Leftover != 0 || f.s.TakeRecoveryBonus(f.a) != 0 {
+			t.Error("the leftover must be lost outside the Race round")
+		}
+	})
+}
+
+func TestCombinedActionSplitsTheBonus(t *testing.T) {
+	a := dashBy(uuid.New())
+	if got := a.SplitSpeedBonus(7); got.Move != 7 || got.Action != 0 {
+		t.Errorf("pure move = %+v", got)
+	}
+	a.Skills = []action.Skill{{SkillName: enum.Legerity.String()}}
+	if got := a.SplitSpeedBonus(7); got.Move != 3 || got.Action != 3 {
+		t.Errorf("combined = %+v, want 3/3", got)
+	}
+}
+
+// Review Focus 4: o Morto não perde Vida nem rola; quem morre num segundo para ali.
+func TestChargeDeadAndDying(t *testing.T) {
+	t.Run("a dead character is not charged", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 50, 0), stunnedOf(f.a, 9),
+			effectOf(f.a, statuseffect.KindDead, statuseffect.Params{})})
+		hp := currentHP(t, f.sheetA)
+		p := f.s.SimulateCharge(storyStart.Add(sec(30)), matchsession.ChargeClock, false)
+		if !p.Empty() || f.src.rolls != 0 {
+			t.Fatalf("plan not empty (rolls %d)", f.src.rolls)
+		}
+		if mustApply(t, f.s, p) != nil || currentHP(t, f.sheetA) != hp {
+			t.Error("the dead lost HP")
+		}
+	})
+	t.Run("dies at the second and stops", func(t *testing.T) {
+		f := newChargeFixture(t)
+		setHP(t, f.sheetA, minHP(f.sheetA)+2) // morre na 3ª perda de 1
+		st := stunnedOf(f.a, 1000)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0), st})
+		p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false)
+		pv := p.Preview()
+		if len(pv) != 1 || !pv[0].Dies || !pv[0].DiesAt.Equal(storyStart.Add(sec(3))) || pv[0].HPLost != 3 {
+			t.Fatalf("preview = %+v", pv)
+		}
+		// recupera nos segundos 1 e 2; no 3 morre antes de rolar
+		if len(p.Tests()) != 2 {
+			t.Errorf("tests = %d, want 2", len(p.Tests()))
+		}
+		res := mustApply(t, f.s, p)
+		if !f.s.IsDead(f.a) || len(res.Deaths) != 1 {
+			t.Fatalf("deaths = %+v", res.Deaths)
+		}
+		cc := chargeOf(t, res, f.a)
+		if !cc.Died || !cc.DiedAt.Equal(storyStart.Add(sec(3))) || cc.DeathEffectID == nil || *cc.DeathEffectID != res.Deaths[0].Effect.ID {
+			t.Errorf("charge line = %+v", cc)
+		}
+		if got := currentHP(t, f.sheetA); got != minHP(f.sheetA)-1 {
+			t.Errorf("HP = %d, want min-1", got)
+		}
+		// já morto: o próximo salto não o cobra
+		if p := f.s.SimulateCharge(storyStart.Add(sec(20)), matchsession.ChargeClock, false); !p.Empty() {
+			t.Error("the dead was charged again")
+		}
+	})
+	t.Run("stopBeforeDeath pauses the second before", func(t *testing.T) {
+		for _, withRolls := range []bool{true, false} {
+			f := newChargeFixture(t)
+			setHP(t, f.sheetA, minHP(f.sheetA)+2)
+			es := []statuseffect.Effect{bleedingOf(f.a, 10, 0)}
+			if withRolls {
+				es = append(es, stunnedOf(f.a, 1000))
+			}
+			f.s.ReplaceStatusEffects(f.a, es)
+			p := f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeRealTime, true)
+			if p.StoppedBeforeDeath == nil || !p.StoppedBeforeDeath.Equal(storyStart.Add(sec(2))) || !p.To.Equal(storyStart.Add(sec(2))) {
+				t.Fatalf("rolls=%v stopped at %v, to %v", withRolls, p.StoppedBeforeDeath, p.To)
+			}
+			res := mustApply(t, f.s, p)
+			if f.s.IsDead(f.a) || currentHP(t, f.sheetA) != minHP(f.sheetA) {
+				t.Errorf("rolls=%v: died or wrong HP %d", withRolls, currentHP(t, f.sheetA))
+			}
+			if !f.s.Clock().ChargedThrough().Equal(storyStart.Add(sec(2))) || res.StoppedBeforeDeath == nil {
+				t.Errorf("rolls=%v: mark %v", withRolls, f.s.Clock().ChargedThrough())
+			}
+			if withRolls && len(res.Tests) != 2 {
+				t.Errorf("tests = %d, want 2", len(res.Tests))
+			}
+		}
+	})
+}
+
+// A conta do fim (sem rolagens) dá o mesmo que andar segundo a segundo.
+func TestChargeArithmeticMatchesPerSecond(t *testing.T) {
+	run := func(forceLoop bool) ([]statustick.Loss, []statuseffect.Effect) {
+		f := newChargeFixture(t)
+		ids := []statuseffect.Effect{bleedingOf(f.a, 13, 3), effectOf(f.a, statuseffect.KindBurning, statuseffect.Params{Intensity: 7, Reserve: 9})}
+		f.s.ReplaceStatusEffects(f.a, ids)
+		if forceLoop {
+			// B rola o tempo todo: a simulação anda segundo a segundo para todos.
+			f.s.ReplaceStatusEffects(f.b, []statuseffect.Effect{stunnedOf(f.b, 1_000_000)})
+		}
+		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(57)), matchsession.ChargeClock, false))
+		return chargeOf(t, res, f.a).Losses, f.s.StatusEffectsOf(f.a)
+	}
+	tailLosses, tailEffects := run(false)
+	loopLosses, loopEffects := run(true)
+	if !reflect.DeepEqual(tailLosses, loopLosses) {
+		t.Errorf("losses differ:\n tail %+v\n loop %+v", tailLosses, loopLosses)
+	}
+	for i := range tailEffects {
+		if tailEffects[i].Params.Reserve != loopEffects[i].Params.Reserve {
+			t.Errorf("reserve %d: %d vs %d", i, tailEffects[i].Params.Reserve, loopEffects[i].Params.Reserve)
+		}
+	}
+}
+
+// Um salto de 48 h com um Sangrando consciente não anda 172 800 segundos.
+func TestChargeLongJumpIsArithmetic(t *testing.T) {
+	f := newChargeFixture(t)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 1, 0)})
+	hp, lo := currentHP(t, f.sheetA), minHP(f.sheetA)
+	started := time.Now()
+	p := f.s.SimulateCharge(storyStart.Add(48*time.Hour), matchsession.ChargeClock, false)
+	if el := time.Since(started); el > 200*time.Millisecond {
+		t.Errorf("48 h simulation took %v", el)
+	}
+	// 1 de Vida a cada 10 s: morre quando perde hp - min + 1.
+	want := storyStart.Add(sec(10 * (hp - lo + 1)))
+	pv := p.Preview()
+	if len(pv) != 1 || !pv[0].Dies || !pv[0].DiesAt.Equal(want) || pv[0].HPLost != hp-lo+1 {
+		t.Fatalf("preview = %+v, want death at %v", pv, want)
+	}
+}
+
+func TestChargeRefund(t *testing.T) {
+	t.Run("straddling charge is split and HP comes back", func(t *testing.T) {
+		f := newChargeFixture(t)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		hp0 := currentHP(t, f.sheetA)
+		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+
+		to := storyStart.Add(sec(4))
+		lines := f.s.RefundPreview(to)
+		if len(lines) != 1 || lines[0].HPRefund != 6 || lines[0].HP != hp0-4 || lines[0].Revives {
+			t.Fatalf("preview = %+v", lines)
+		}
+		now := time.Now().UTC()
+		rr, err := f.s.Refund(to, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if currentHP(t, f.sheetA) != hp0-4 || len(rr.Healed) != 1 || rr.Healed[0].Delta != 6 {
+			t.Errorf("HP = %d, healed %+v", currentHP(t, f.sheetA), rr.Healed)
+		}
+		if len(rr.Refunded) != 1 || rr.Refunded[0] != res.Charge.ID || len(rr.Charges) != 1 {
+			t.Fatalf("refunded %v, kept %+v", rr.Refunded, rr.Charges)
+		}
+		kept := rr.Charges[0]
+		if kept.ID == res.Charge.ID || !kept.To.Equal(to) || !kept.From.Equal(storyStart) || kept.Characters[0].HPLost() != 4 {
+			t.Errorf("kept = %+v", kept)
+		}
+		if got := f.s.Charges(); len(got) != 1 || got[0].ID != kept.ID {
+			t.Errorf("ledger = %+v", got)
+		}
+		if !f.s.Clock().ChargedThrough().Equal(to) {
+			t.Errorf("mark = %v, want %v", f.s.Clock().ChargedThrough(), to)
+		}
+		// avançar de novo cobra de novo
+		again := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+		if chargeOf(t, again, f.a).HPLost() != 6 {
+			t.Error("charging again after the refund must charge the refunded span")
+		}
+	})
+	t.Run("refund removes the Dead a charge put", func(t *testing.T) {
+		f := newChargeFixture(t)
+		setHP(t, f.sheetA, minHP(f.sheetA)+2)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+		if !f.s.IsDead(f.a) {
+			t.Fatal("fixture: A must die at second 3")
+		}
+		if lines := f.s.RefundPreview(storyStart.Add(sec(3))); len(lines) != 0 {
+			t.Errorf("refunding after the death = %+v, want nothing", lines)
+		}
+		lines := f.s.RefundPreview(storyStart.Add(sec(2)))
+		if len(lines) != 1 || !lines[0].Revives || lines[0].HPRefund != 1 {
+			t.Fatalf("preview = %+v", lines)
+		}
+		rr, err := f.s.Refund(storyStart.Add(sec(2)), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.s.IsDead(f.a) || len(rr.Revived) != 1 || rr.Revived[0].Effect.Kind != statuseffect.KindDead ||
+			rr.Revived[0].Event.Change != statuseffect.ChangeRemoved {
+			t.Errorf("revived = %+v", rr.Revived)
+		}
+		if currentHP(t, f.sheetA) != minHP(f.sheetA) {
+			t.Errorf("HP = %d, want min", currentHP(t, f.sheetA))
+		}
+	})
+	t.Run("a Dead put by someone else stays", func(t *testing.T) {
+		f := newChargeFixture(t)
+		setHP(t, f.sheetA, minHP(f.sheetA)+2)
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+		// o mestre tirou o Morto e pôs outro
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{effectOf(f.a, statuseffect.KindDead, statuseffect.Params{})})
+		lines := f.s.RefundPreview(storyStart)
+		if len(lines) != 1 || lines[0].Revives {
+			t.Fatalf("preview = %+v", lines)
+		}
+	})
+}
+
+func TestLoadChargesPrunesUpToTheLimit(t *testing.T) {
+	f := newChargeFixture(t)
+	old := statustick.Charge{ID: uuid.New(), From: storyStart.Add(-sec(5)), To: storyStart}
+	refunded := statustick.Charge{ID: uuid.New(), From: storyStart, To: storyStart.Add(sec(5)), RefundedAt: &storyStart}
+	live := statustick.Charge{ID: uuid.New(), From: storyStart, To: storyStart.Add(sec(5))}
+	f.s.LoadCharges([]statustick.Charge{old, refunded, live})
+	if got := f.s.Charges(); len(got) != 1 || got[0].ID != live.ID {
+		t.Errorf("ledger = %+v, want only the live one", got)
+	}
+}
+
+func TestStatusVersionBumps(t *testing.T) {
+	f := newChargeFixture(t)
+	v := f.s.StatusVersion()
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+	if f.s.StatusVersion() == v {
+		t.Error("ReplaceStatusEffects must bump the version")
+	}
+	v = f.s.StatusVersion()
+	if _, _, err := f.s.DamageFromSkillTest(f.b, 3, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.StatusVersion() == v {
+		t.Error("damage must bump the version")
+	}
+	v = f.s.StatusVersion()
+	mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(2)), matchsession.ChargeClock, false))
+	if f.s.StatusVersion() == v {
+		t.Error("a charge must bump the version")
+	}
+	v = f.s.StatusVersion()
+	if _, err := f.s.Refund(storyStart, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.StatusVersion() == v {
+		t.Error("a refund must bump the version")
+	}
+}
