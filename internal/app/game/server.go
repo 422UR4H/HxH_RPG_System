@@ -18,7 +18,7 @@ type Server struct {
 
 func NewServer(addr string, hub *Hub, handler *Handler) *Server {
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
+	r.Use(RequestLogger(log.Default()))
 	r.Use(middleware.Recoverer)
 
 	r.Get("/ws", handler.HandleWebSocket)
@@ -49,4 +49,20 @@ func (s *Server) Start() error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.hub.Stop()
 	return s.httpServer.Shutdown(ctx)
+}
+
+// RequestLogger logs the handshake without exposing the JWT or nickname.
+func RequestLogger(logger *log.Logger) func(http.Handler) http.Handler {
+	return middleware.RequestLogger(pathLogFormatter{&middleware.DefaultLogFormatter{Logger: logger, NoColor: true}})
+}
+
+type pathLogFormatter struct {
+	*middleware.DefaultLogFormatter
+}
+
+func (f pathLogFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
+	safe := r.Clone(r.Context())
+	safe.URL.RawQuery = ""
+	safe.RequestURI = safe.URL.EscapedPath()
+	return f.DefaultLogFormatter.NewLogEntry(safe)
 }

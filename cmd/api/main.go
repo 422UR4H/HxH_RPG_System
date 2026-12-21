@@ -238,6 +238,7 @@ func main() {
 		CreateMatchHandler:               matchHandler.CreateMatchHandler(createMatchUC),
 		UpdateMatchHandler:               matchHandler.UpdateMatchHandler(updateMatchUC),
 		DeleteMatchHandler:               matchHandler.DeleteMatchHandler(deleteMatchUC),
+		SessionHandler:                   matchHandler.SessionHandler(match.NewSessionUC(matchRepo, enrollmentRepo, sessionRepo, &sessions)),
 		GetMatchHandler:                  matchHandler.GetMatchHandler(getMatchUC),
 		ListMatchesHandler:               matchHandler.ListMatchesHandler(listMatchesUC),
 		ListPublicUpcomingMatchesHandler: matchHandler.ListPublicUpcomingMatchesHandler(listPublicUpcomingMatchesUC),

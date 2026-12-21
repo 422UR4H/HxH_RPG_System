@@ -91,7 +91,7 @@ Payloads auxiliares:
 
 `Handler.HandleWebSocket` executa:
 
-1. **Autenticação** — token via query param (`?token=`) ou header (`Authorization: Bearer`).
+1. **Autenticação** — token via query param (`?token=`) ou header (`Authorization: Bearer`). O log de acesso do servidor de jogo omite a query inteira para preservar o token e o apelido. Proxies que registrem URLs precisam do mesmo cuidado.
 2. **Parse** — extrai `match_uuid` do query param.
 3. **Autorização** — verifica se é mestre (`GetMatchMaster`) ou jogador com inscrição **aceita** (`EnrollmentChecker`; `IsPlayerEnrolledInMatch` filtra `status = 'accepted'`).
 4. **Upgrade** — HTTP → WebSocket via gorilla upgrader.
@@ -102,7 +102,7 @@ aceito → 403; falha ao ler o fim da partida → 500. Depois do upgrade, recusa
 quadro de fechamento (`lobby_not_open`/4001, `match_ended`/4002).
 
 **Quem mandou é a conexão, não o payload.** O JWT é validado **uma vez**, no handshake; a
-conexão segue viva mesmo depois que o token expira (renovar pelo socket é futuro). Toda
+conexão segue viva mesmo depois que o token expira. O navegador [prepara a sessão por HTTP](api/match-session.md) antes de conectar a mesa. O lobby não renova o login. Toda
 autorização usa o `userUUID` do `Client`; `senderId` e `timestamp` de uma mensagem são sempre
 carimbados pelo servidor (`NewServerMessage`/`NewClientMessage`), e os do cliente são ignorados.
 **Reconexão** é uma conexão nova na mesma sala: recebe o estado atual (`room_state`,
