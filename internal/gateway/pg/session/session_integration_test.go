@@ -140,3 +140,23 @@ func TestValidateSession_NoSessionForUser(t *testing.T) {
 		t.Error("ValidateSession() = true, want false")
 	}
 }
+
+func TestConcurrentIdenticalSession(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := pgSession.NewRepository(pool)
+	ctx := context.Background()
+	uid := uuid.MustParse(pgtest.InsertTestUser(t, pool, "gon", "gon@hunter.com", "secret"))
+	result := make(chan error, 4)
+	for range 4 {
+		go func() { result <- repo.CreateSession(ctx, uid, "same") }()
+	}
+	for range 4 {
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM sessions WHERE user_uuid=$1 AND token='same'", uid).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("rows: %d, err: %v", n, err)
+	}
+}

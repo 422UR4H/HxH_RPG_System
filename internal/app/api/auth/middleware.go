@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -12,6 +13,18 @@ import (
 )
 
 type contextKey string
+
+const credentialKey contextKey = "credential"
+
+type Credential struct {
+	Token  string
+	Claims *jwtAuth.Claims
+}
+
+func CurrentCredential(ctx context.Context) (Credential, bool) {
+	v, ok := ctx.Value(credentialKey).(Credential)
+	return v, ok
+}
 
 const UserIDKey contextKey = "userID"
 
@@ -53,6 +66,9 @@ func AuthMiddlewareProvider(
 			errMsg := "Entre de novo na sua conta."
 			if err != nil {
 				log.Printf("[ERROR] session validation: %v", err)
+				ctx.SetStatus(http.StatusInternalServerError)
+				WriteAuthError(ctx.BodyWriter(), "Falha ao consultar a sessão.", "Tente de novo.")
+				return
 			}
 			if !valid {
 				ctx.SetStatus(http.StatusUnauthorized)
@@ -64,6 +80,6 @@ func AuthMiddlewareProvider(
 		}
 
 		ctx = huma.WithValue(ctx, UserIDKey, claims.UserID)
-		next(ctx)
+		next(huma.WithValue(ctx, credentialKey, Credential{Token: tokenStr, Claims: claims}))
 	}
 }

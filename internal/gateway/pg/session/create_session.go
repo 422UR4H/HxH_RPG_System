@@ -24,12 +24,16 @@ func (r *Repository) CreateSession(
 		_ = tx.Rollback(ctx)
 	}()
 
+	// A renewal is deterministic within a second. Serialize identical writes
+	// across API instances before taking the INSERT statement's snapshot.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", userUUID.String()); err != nil {
+		return fmt.Errorf("failed to lock session: %w", err)
+	}
 	const query = `
         INSERT INTO sessions (
             uuid, user_uuid, token, created_at
-        ) VALUES (
-            $1, $2, $3, $4
-        )
+        ) SELECT $1, $2, $3::varchar, $4
+        WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE user_uuid = $2 AND token = $3)
     `
 	_, err = tx.Exec(ctx, query,
 		uuid.New(), userUUID, token, time.Now(),

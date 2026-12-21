@@ -12,6 +12,7 @@ import (
 type Handler[I, O any] func(context.Context, *I) (*O, error)
 
 type Api struct {
+	SessionHandler                   Handler[GetMatchRequest, SessionResponse]
 	CreateMatchHandler               Handler[CreateMatchRequest, CreateMatchResponse]
 	UpdateMatchHandler               Handler[UpdateMatchRequest, UpdateMatchResponse]
 	DeleteMatchHandler               Handler[DeleteMatchRequest, DeleteMatchResponse]
@@ -27,6 +28,12 @@ type Api struct {
 }
 
 func (a *Api) RegisterRoutes(r *chi.Mux, api huma.API, logger *zap.Logger) {
+	huma.Register(api, huma.Operation{
+		Method: http.MethodPost, Path: "/matches/{uuid}/session",
+		Description: "Prepare a 48-hour window for an authorized participant entering an active match",
+		Tags:        []string{"matches"}, Errors: []int{401, 403, 404, 409, 422, 428, 500},
+	}, a.SessionHandler)
+
 	huma.Register(api, huma.Operation{
 		Method:      http.MethodPost,
 		Path:        "/matches",
