@@ -502,7 +502,14 @@ type ActionPayload struct {
 	// testes → ataque → interação). A reação não manda ordem: os testes vêm antes dela.
 	Chain []ChainStepPayload `json:"chain,omitempty"`
 	// Tests são os testes da corrente (ação e reação), na ordem do toque.
-	Tests []SkillTestSubjectPayload `json:"tests,omitempty"`
+	Tests []ChainTestPayload `json:"tests,omitempty"`
+}
+
+// ChainTestPayload é um teste da corrente no envio: o assunto e, na fase 3 dos testes (PR 2),
+// o efeito de status contra o qual ele é (`against`: tratar, ou sair do Preso por coisa).
+type ChainTestPayload struct {
+	skilltestwire.Subject
+	Against *uuid.UUID `json:"against,omitempty"`
 }
 
 type RollCheckPayload struct {
@@ -2032,6 +2039,7 @@ type RemoveChainTestPayload struct {
 type AddChainTestPayload struct {
 	ActionID    uuid.UUID                   `json:"actionId"`
 	Subject     SkillTestSubjectPayload     `json:"subject"`
+	Against     *uuid.UUID                  `json:"against,omitempty"`
 	Position    *int                        `json:"position"`
 	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
 	Bias        *int                        `json:"bias,omitempty"`

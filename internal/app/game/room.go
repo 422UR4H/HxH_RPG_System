@@ -1470,6 +1470,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
 			return
 		}
+		r.aimChain(chain, client.userUUID)
 		// A character's hand on a wall: only the kinds a character declares (lock, unlock and
 		// reveal are the master's, through enqueue_master_action). The reach is checked below,
 		// under the lock, after the move.
@@ -3062,6 +3063,29 @@ func (r *Room) closedReactionsHiddenFromLocked(
 	return out
 }
 
+// aimChain dá à corrente do envio o corte de quem a mandou (E12): um teste contra um
+// status só vale contra um efeito que o remetente vê agora — a mesma lista do
+// status_effects_updated dele. O mestre vê todos (nil). A função é lida sob r.mu, dentro do Execute;
+// o papel é fixado aqui, fora da trava (IsMaster toma r.mu).
+func (r *Room) aimChain(chain *matchsession.ChainSpec, sender uuid.UUID) {
+	if chain == nil || len(chain.Against) == 0 || r.IsMaster(sender) {
+		return
+	}
+	chain.CanSee = func(id uuid.UUID) bool {
+		e, ok := r.session.FindStatusEffect(id)
+		if !ok {
+			return false
+		}
+		list, _ := r.projectStatusEffectsLocked(e.CharacterID, sender, false)
+		for _, v := range list {
+			if v.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession, payload ActionPayload) {
 	reaction, err := buildAction(payload.ActorID, payload)
 	if err != nil {
@@ -3073,6 +3097,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
 		return
 	}
+	r.aimChain(chain, client.userUUID)
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()

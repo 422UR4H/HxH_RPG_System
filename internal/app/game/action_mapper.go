@@ -403,12 +403,21 @@ func chainSpecOf(p ActionPayload) (*matchsession.ChainSpec, error) {
 		return nil, nil
 	}
 	spec := &matchsession.ChainSpec{}
+	hasAgainst := false
 	for _, t := range p.Tests {
-		sub, err := subjectOf(t)
+		sub, err := subjectOf(t.Subject)
 		if err != nil {
 			return nil, err
 		}
 		spec.Tests = append(spec.Tests, sub)
+		against := uuid.Nil
+		if t.Against != nil {
+			against, hasAgainst = *t.Against, true
+		}
+		spec.Against = append(spec.Against, against)
+	}
+	if !hasAgainst {
+		spec.Against = nil
 	}
 	for _, st := range p.Chain {
 		step := matchsession.ChainStepSpec{Kind: skilltest.StepKind(st.Kind), Test: -1}
