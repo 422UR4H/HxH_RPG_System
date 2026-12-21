@@ -110,17 +110,12 @@ Request com header "Authorization: Bearer <token>"
 │     └─ Token expirado/inválido → 401 Unauthorized
 │     └─ Extrair claims (UserID)
 │
-├─ 3. Verificar sessão (cascata de 3 níveis):
-│     │
-│     ├─ 3a. Cache em memória: sessions.Load(claims.UserID)
-│     │     └─ Hit + token confere → ✅ sessão válida
-│     │
-│     ├─ 3b. Fallback DB: sessionRepo.GetSessionTokenByUserUUID(userID)
-│     │     └─ Hit + token confere → ✅ sessão válida
-│     │
-│     └─ 3c. Re-validação DB: sessionRepo.ValidateSession(userID, token)
-│           └─ Válido → ✅ sessão válida
-│           └─ Inválido → 401 Unauthorized
+├─ 3. Verificar sessão
+│     ├─ Cache em memória confere → sessão válida
+│     └─ Ausente ou diferente → sessionRepo.ValidateSession(userID, token)
+│           ├─ Válido → atualizar o cache
+│           ├─ Não encontrado → 401 Unauthorized
+│           └─ Falha na consulta → 500, manter o login para nova tentativa
 │
 └─ 4. Injetar UserID no contexto: huma.WithValue(ctx, UserIDKey, claims.UserID)
       └─ next(ctx) — prosseguir para o handler
@@ -162,13 +157,22 @@ O sistema de sessões opera em duas camadas, priorizando performance sem sacrifi
 ### Fluxo de escrita (Login)
 
 1. `sessions.Store(uuid, token)` — cache imediato
-2. `sessionRepo.CreateSession(uuid, token)` — persistência assíncrona (falha tolerada)
+2. `sessionRepo.CreateSession(uuid, token)` — persistência síncrona (falha tolerada no login)
 
 ### Fluxo de leitura (Middleware)
 
 1. `sessions.Load(uuid)` — O(1), sem I/O
-2. Se miss: `sessionRepo.GetSessionTokenByUserUUID(uuid)` — query PostgreSQL
-3. Se inconsistente: `sessionRepo.ValidateSession(uuid, token)` — re-validação completa
+2. Se o token não estiver no cache ou for diferente, consultar o par usuário e token em `ValidateSession`. Logins em outros navegadores continuam válidos.
+
+### Janela de jogo
+
+O login normal dura sete dias. Na [entrada na mesa](api/match-session.md), a API verifica a partida e o acesso do usuário antes de garantir 48 horas de validade. Uma entrada no sexto dia pode, por exemplo, estender o login até o oitavo dia. Voltar à mesa depois do sétimo dia exige a senha se faltarem menos de 48 horas. O lobby não renova a sessão.
+
+O JWT renovado conserva o identificador do usuário e a data original do login em `auth_time`, assinada. Para o JWT anterior sem essa informação, a origem é `exp` menos sete dias. A API nunca soma nove dias à data da renovação. A validade anterior continua a valer para cópias já emitidas, inclusive em outras abas.
+
+Pedidos com a mesma credencial no mesmo segundo geram o mesmo JWT. O PostgreSQL serializa as gravações por usuário e evita duplicar um par idêntico de usuário e token.
+
+Ao renovar, a API grava a sessão antes de atualizar o cache e responder. Se a gravação falhar, a pessoa pode tentar novamente com a credencial que já tinha. A janela de jogo não altera a duração da partida nem desconecta um WebSocket já aberto.
 
 ### Trade-offs
 

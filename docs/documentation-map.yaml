@@ -861,6 +861,52 @@ mappings:
     notes: Player/Master enrollment in matches
 
   # ─── Authentication ───
+  - code_path: internal/app/api/auth/middleware.go
+    dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
+    game_docs: []
+
+  - code_path: internal/gateway/pg/session/
+    dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
+    game_docs: []
+
+  - code_path: internal/application/match/session.go
+    dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
+    game_docs: []
+
+  - code_path: internal/app/api/match/session.go
+    dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
+    game_docs: []
+
+  - code_path: internal/app/api/match/routes.go
+    dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
+    game_docs: []
+
+  - code_path: internal/app/game/server.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    game_docs: []
+
   - code_path: internal/application/auth/
     dev_docs:
       - path: docs/dev/auth.md
@@ -2297,6 +2343,10 @@ mappings:
 
   - code_path: pkg/auth/jwt.go
     dev_docs:
+      - path: docs/dev/auth.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-session.md
+        confidence: directly_affected
       - path: docs/dev/deploy.md
         confidence: directly_affected
     game_docs: []

@@ -1,5 +1,7 @@
 # Match API
 
+Para preparar a entrada na mesa, consulte [POST /matches/{uuid}/session](match-session.md).
+
 ## POST /matches — Criar partida
 
 **Auth:** JWT (master da campanha)
