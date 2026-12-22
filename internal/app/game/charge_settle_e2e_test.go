@@ -1,6 +1,8 @@
 package game_test
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -184,4 +186,244 @@ func TestE2E_ClockRefundRevivalSettlesTheOpenTurn(t *testing.T) {
 	if alive := victimPending(); !alive.Seated || alive.Kind == "nothing" {
 		t.Fatalf("the revived victim's pending reaction = %+v, want the seated default", alive)
 	}
+}
+
+// refundRevival é a mesa de uma devolução que tira um Morto com ações na fila: o mestre, o jogador
+// dono do alvo (e do atacante) e um terceiro jogador com personagem próprio, sem tabuleiro (todos
+// veem todos). O alvo tem uma ação na fila, atrás dela está a do terceiro; a cobrança do relógio o
+// mata (a ação dele sai, action_cancelled) e o recuo com refundHp:true para antes da morte tira o
+// Morto.
+type refundRevival struct {
+	cf         *clockFixture
+	mc, pc, bc *collector
+	victimAct  uuid.UUID
+	otherAct   uuid.UUID
+	dodgeID    uuid.UUID
+	// death e refund são, por destinatário, os tipos recebidos na morte (depois da prévia) e na
+	// devolução, sem a barreira do chat.
+	death, refund map[string][]game.MessageType
+	// deathMsgs são as mensagens da morte, por destinatário.
+	deathMsgs map[string][]game.Message
+}
+
+func typesSince(msgs []game.Message) []game.MessageType {
+	var out []game.MessageType
+	for _, m := range msgs {
+		if m.Type != game.MsgTypeChatMessage {
+			out = append(out, m.Type)
+		}
+	}
+	return out
+}
+
+func newRefundRevival(t *testing.T, openTurn bool) *refundRevival {
+	t.Helper()
+	cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}), withBystander)
+	master, player, other, mc, pc, bc := cf.connectNoBoard(t)
+	t.Cleanup(func() { master.Close(); player.Close(); other.Close() }) //nolint:errcheck
+	cf.masterConn, cf.playerConn = master, player
+	rr := &refundRevival{cf: cf, mc: mc, pc: pc, bc: bc}
+	cs := map[string]*collector{"master": mc, "owner": pc, "other": bc}
+
+	if openTurn {
+		cf.openAttackTurn(t, master, player, mc)
+		actionID := lastTurnOpened(t, mc).ActionID
+		sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+			ActorID: cf.victimID, ReactToID: actionID, ReactionKind: "dodge", Dodge: &game.DodgePayload{},
+		})
+		if !awaitCount(pc, game.MsgTypeReactionAttached, 1, 2*time.Second) {
+			t.Fatalf("the dodge was never attached: %v", errorCodes(t, pc))
+		}
+		rr.dodgeID = lastReactionAttached(t, pc).ReactionID
+	}
+	queued := mc.count(game.MsgTypeActionQueued)
+	cf.enqueueAttackAt(t, player, cf.victimID, cf.attackerID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, queued+1, 2*time.Second) {
+		t.Fatalf("the victim's action was never queued: %v", errorCodes(t, pc))
+	}
+	cf.enqueueAttackAt(t, other, cf.bystanderID, cf.attackerID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, queued+2, 2*time.Second) {
+		t.Fatalf("the other player's action was never queued: %v", errorCodes(t, bc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+	cf.inRoomLock(t, func() {
+		q := cf.session.PendingActions()
+		if len(q) != 2 || q[0].GetActorID() != cf.victimID || q[1].GetActorID() != cf.bystanderID {
+			t.Fatalf("the queue before the charge = %d action(s), want the victim's then the other's", len(q))
+		}
+		rr.victimAct, rr.otherAct = q[0].GetID(), q[1].GetID()
+		cf.bleedOn(t, cf.victimID, 10)
+		cf.atTheMinimum(t, cf.victimID)
+	})
+
+	sendWS(t, master, "adjust_clock", map[string]any{"deltaSeconds": 1})
+	pv := lastOf[game.ClockJumpPreviewPayload](t, mc, game.MsgTypeClockJumpPreview)
+	marks := map[string]int{}
+	for name, c := range cs {
+		marks[name] = len(c.snapshotMessages())
+	}
+	sendWS(t, master, "adjust_clock", map[string]any{"deltaSeconds": 1, "confirmPreview": pv.PreviewID})
+	if !awaitStatusKind(mc, cf.victimID, statuseffect.KindDead) {
+		t.Fatal("the charge never killed the victim")
+	}
+	awaitClockWrites(t, cf, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	rr.death, rr.refund, rr.deathMsgs = map[string][]game.MessageType{}, map[string][]game.MessageType{}, map[string][]game.Message{}
+	for name, c := range cs {
+		rr.deathMsgs[name] = c.snapshotMessages()[marks[name]:]
+		rr.death[name] = typesSince(rr.deathMsgs[name])
+		marks[name] = len(c.snapshotMessages())
+	}
+
+	clocks := mc.count(game.MsgTypeClockChanged)
+	sendWS(t, master, "set_clock", map[string]any{"storyAt": "2000-01-01T00:00:00", "refundHp": true})
+	if !awaitCount(mc, game.MsgTypeClockChanged, clocks+1, 2*time.Second) {
+		t.Fatalf("the rewind never moved the clock: %v", errorCodes(t, mc))
+	}
+	awaitClockWrites(t, cf, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	for name, c := range cs {
+		rr.refund[name] = typesSince(c.snapshotMessages()[marks[name]:])
+	}
+	return rr
+}
+
+// assertKeptCancelled fixa o que a devolução faz com a fila do morto: nada. A ação que a morte
+// tirou não volta (nenhum action_restored, nenhuma reaction_restored a ninguém), a fila fica só com
+// a do outro jogador, o alvo está vivo, e o gravado é coerente com isso — a linha cancelada da
+// morte, uma vez, na gravação da cobrança, e a devolução sem nenhuma.
+func (rr *refundRevival) assertKeptCancelled(t *testing.T) {
+	t.Helper()
+	cf := rr.cf
+	for name, c := range map[string]*collector{"master": rr.mc, "owner": rr.pc, "other": rr.bc} {
+		for _, typ := range []game.MessageType{game.MsgTypeActionRestored, game.MsgTypeReactionRestored} {
+			if n := c.count(typ); n != 0 {
+				t.Errorf("the %s got %d %s, want none: the refund gives nothing back", name, n, typ)
+			}
+		}
+	}
+	if n := rr.bc.count(game.MsgTypeActionCancelled); n != 0 {
+		t.Errorf("the other player got %d action_cancelled for an action that is not theirs", n)
+	}
+	for _, who := range []string{"master", "owner"} {
+		var got []game.ActionCancelledPayload
+		for _, m := range rr.deathMsgs[who] {
+			if m.Type != game.MsgTypeActionCancelled {
+				continue
+			}
+			var p game.ActionCancelledPayload
+			if err := json.Unmarshal(m.Payload, &p); err != nil {
+				t.Fatalf("unmarshal action_cancelled: %v", err)
+			}
+			got = append(got, p)
+		}
+		if len(got) != 1 || got[0].ActionID != rr.victimAct || !got[0].ByStatus {
+			t.Errorf("the %s's action_cancelled at the death = %+v, want the victim's action, by status", who, got)
+		}
+	}
+
+	var dead bool
+	var queue []uuid.UUID
+	cf.inRoomLock(t, func() {
+		dead = cf.session.IsDead(cf.victimID)
+		for _, a := range cf.session.PendingActions() {
+			queue = append(queue, a.GetID())
+		}
+	})
+	if dead {
+		t.Fatal("the refund left the Dead")
+	}
+	if !slices.Equal(queue, []uuid.UUID{rr.otherAct}) {
+		t.Errorf("the queue after the refund = %v, want only the other player's %s (the victim's %s stays cancelled)",
+			queue, rr.otherAct, rr.victimAct)
+	}
+
+	writes := cf.repo.chargeWrites()
+	if len(writes) != 2 {
+		t.Fatalf("clock saves with writes = %d, want the charge and the refund", len(writes))
+	}
+	if c := writes[0].Automatic.CancelledActions; len(c) != 1 || c[0].UUID != rr.victimAct || c[0].ActorUUID != cf.victimID {
+		t.Errorf("the charge's cancelled rows = %+v, want the victim's action once", c)
+	}
+	if c := writes[1].Automatic.CancelledActions; len(c) != 0 {
+		t.Errorf("the refund wrote cancelled rows %+v, want none", c)
+	}
+	if len(writes[1].Automatic.Refunded) != 1 || len(writes[1].StatusEffects) != 1 || !writes[1].StatusEffects[0].Delete ||
+		writes[1].StatusEffects[0].Effect.Kind != statuseffect.KindDead {
+		t.Errorf("the refund's writes = %+v, want the charge refunded and the Dead deleted", writes[1])
+	}
+	if recs := cf.cancelled.snapshot(); len(recs) != 0 {
+		t.Errorf("cancelled rows written out of the clock save = %+v, want none", recs)
+	}
+}
+
+// Com o turno aberto: a cobrança do relógio mata o alvo, que tinha uma ação na fila e a esquiva
+// fechada no turno. A morte tira a ação (action_cancelled ao mestre e ao dono) e troca a esquiva
+// pela sentada "nada" (resolution_updated ao mestre). A devolução tira o Morto, re-resolve o turno
+// ao mestre com a sentada padrão de quem voltou a viver, e NÃO devolve nada: nem a ação (fica
+// cancelada, a linha gravada fica) nem a esquiva.
+func TestE2E_ClockRefundRevivalKeepsTheQueueCancelled_OpenTurn(t *testing.T) {
+	rr := newRefundRevival(t, true)
+	cf := rr.cf
+
+	want := map[string][]game.MessageType{
+		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
+			game.MsgTypeResolutionUpdate, game.MsgTypeClockChanged},
+		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
+			game.MsgTypeClockChanged},
+		"other": {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+	}
+	wantRefund := map[string][]game.MessageType{
+		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeResolutionUpdate,
+			game.MsgTypeClockChanged},
+		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+		"other": {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+	}
+	for who := range want {
+		if !slices.Equal(rr.death[who], want[who]) {
+			t.Errorf("the %s at the death got %v, want %v", who, rr.death[who], want[who])
+		}
+		if !slices.Equal(rr.refund[who], wantRefund[who]) {
+			t.Errorf("the %s at the refund got %v, want %v", who, rr.refund[who], wantRefund[who])
+		}
+	}
+	rr.assertKeptCancelled(t)
+
+	var victim []game.PendingReactionPayload
+	for _, pr := range lastResolutionUpdated(t, rr.mc).PendingReactions {
+		if pr.ActorID == cf.victimID {
+			victim = append(victim, pr)
+		}
+	}
+	if len(victim) != 1 || !victim[0].Seated || victim[0].Kind == "nothing" || victim[0].ReactionID == rr.dodgeID {
+		t.Fatalf("the revived victim's pending reaction = %+v, want the seated default, not the dodge", victim)
+	}
+}
+
+// Entre turnos o caminho é o mesmo, sem o turno a re-resolver: a devolução tira o Morto e não
+// devolve a ação da fila que a morte tirou.
+func TestE2E_ClockRefundRevivalKeepsTheQueueCancelled_BetweenTurns(t *testing.T) {
+	rr := newRefundRevival(t, false)
+
+	want := map[string][]game.MessageType{
+		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
+			game.MsgTypeClockChanged},
+		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
+			game.MsgTypeClockChanged},
+		"other": {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+	}
+	wantRefund := map[string][]game.MessageType{
+		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+		"owner":  {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+		"other":  {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+	}
+	for who := range want {
+		if !slices.Equal(rr.death[who], want[who]) {
+			t.Errorf("the %s at the death got %v, want %v", who, rr.death[who], want[who])
+		}
+		if !slices.Equal(rr.refund[who], wantRefund[who]) {
+			t.Errorf("the %s at the refund got %v, want %v", who, rr.refund[who], wantRefund[who])
+		}
+	}
+	rr.assertKeptCancelled(t)
 }
