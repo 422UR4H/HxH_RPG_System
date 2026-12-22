@@ -39,10 +39,14 @@ func (r *Repository) HasAcceptedEnrollmentForMap(ctx context.Context, mapID, pla
 	const query = `
 		SELECT EXISTS (
 			SELECT 1
-			FROM match_maps mm
+			FROM (
+                SELECT match_uuid FROM match_maps WHERE map_uuid=$1
+                UNION ALL
+                SELECT uuid FROM matches WHERE active_map_uuid=$1
+            ) mm
 			JOIN enrollments e ON e.match_uuid = mm.match_uuid
 			JOIN character_sheets cs ON cs.uuid = e.character_sheet_uuid
-			WHERE mm.map_uuid = $1 AND cs.player_uuid = $2 AND e.status = 'accepted'
+			WHERE cs.player_uuid = $2 AND e.status = 'accepted'
 		)
 	`
 	var accepted bool

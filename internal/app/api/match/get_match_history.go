@@ -512,6 +512,8 @@ func toHistoryRoundResponse(r matchUC.HistoryRound) HistoryRoundResponse {
 // disagree, which the use case never builds.
 func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool) {
 	switch {
+	case e.Kind == matchUC.HistoryEventMapEntered && e.MapEntry != nil:
+		return HistoryEventResponse{UUID: e.MapEntry.UUID, Kind: string(e.Kind), CreatedAt: e.At.Format(time.RFC3339Nano), Payload: e.MapEntry.Payload}, true
 	case e.Kind == matchUC.HistoryEventRoundModeChanged && e.RoundModeChange != nil:
 		return HistoryEventResponse{
 			UUID: e.RoundModeChange.UUID, Kind: string(e.Kind),

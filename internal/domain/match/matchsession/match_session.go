@@ -422,13 +422,13 @@ func clockNorm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 func (s *MatchSession) ChangeScene(
 	category enum.SceneCategory, briefDesc string, sc SceneClose,
 ) (*scene.Scene, *round.Round, *clock.Pause, error) {
-	real := s.now()
-	final, err := s.checkSceneChange(sc, real)
+	p, err := s.planSceneChange(category, briefDesc, sc, clock.PauseScene, s.now(), time.Now())
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	oldScene, oldRound, pause := s.applySceneChange(category, briefDesc, sc, final, real)
-	return oldScene, oldRound, pause, nil
+	oldScene, oldRound := s.activeScene, s.activeRound
+	s.ApplyMapChange(p)
+	return oldScene, oldRound, p.Pause, nil
 }
 
 // SimulateSceneChange simula, sem mutar, a cobrança da troca de cena: UMA cobrança clock do trecho
@@ -436,10 +436,12 @@ func (s *MatchSession) ChangeScene(
 // nil = nada a cobrar. As recusas são as do ChangeScene.
 func (s *MatchSession) SimulateSceneChange(sc SceneClose) (*ChargePlan, error) {
 	real := s.now()
-	if _, err := s.checkSceneChange(sc, real); err != nil {
+	// A categoria da cena nova não pesa na cobrança; o plano é descartado.
+	p, err := s.planSceneChange(enum.Roleplay, "", sc, clock.PauseScene, real, real)
+	if err != nil {
 		return nil, err
 	}
-	return s.SimulateCharge(s.sceneEnd(sc, real), ChargeClock, false), nil
+	return s.simulatePlanCharge(p), nil
 }
 
 // ChangeSceneWithCharge é o ChangeScene que aplica junto a cobrança simulada por
@@ -450,80 +452,72 @@ func (s *MatchSession) ChangeSceneWithCharge(
 	category enum.SceneCategory, briefDesc string, sc SceneClose, plan *ChargePlan,
 ) (*scene.Scene, *round.Round, *clock.Pause, *ChargeResult, error) {
 	real := s.now()
-	final, err := s.checkSceneChange(sc, real)
+	// O plano da troca vem antes da cobrança: é nele que o round antigo lê "drained" (como no
+	// CloseRoundWithCharge, a fila que a morte da cobrança esvazia não faz o round fechar como
+	// drained) e é ele que valida tudo antes de qualquer mutação.
+	p, err := s.planSceneChange(category, briefDesc, sc, clock.PauseScene, real, time.Now())
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	end := s.sceneEnd(sc, real)
-	if err := s.checkScenePlan(plan, end); err != nil {
-		return nil, nil, nil, nil, err
-	}
-	// "drained" é lido antes da cobrança, como no CloseRoundWithCharge: a fila que a morte da
-	// cobrança esvazia não faz o round fechar como drained.
-	drained := s.activeQueue.IsEmpty()
-	res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
+	res, err := s.applyPlanCharge(p, plan, real)
 	if err != nil {
-		// Conferido em checkScenePlan, sob a mesma trava: velho aqui é um defeito.
 		return nil, nil, nil, nil, err
 	}
-	oldScene, oldRound, pause := s.applySceneChange(category, briefDesc, sc, final, real)
-	oldRound.SetDrained(drained)
-	return oldScene, oldRound, pause, res, nil
+	oldScene, oldRound := s.activeScene, s.activeRound
+	s.ApplyMapChange(p)
+	return oldScene, oldRound, p.Pause, res, nil
 }
 
-// checkSceneChange valida a troca de cena sem mutar e devolve o resumo final normalizado.
-func (s *MatchSession) checkSceneChange(sc SceneClose, real time.Time) (*string, error) {
-	if err := s.checkClose(sc.StoryAt, sc.ConfirmLongSkip, real); err != nil {
+// simulatePlanCharge simula, sem mutar, UMA cobrança clock até a hora em que a troca p deixa o
+// relógio. nil = nada a cobrar (inclusive sem hora definida).
+func (s *MatchSession) simulatePlanCharge(p *MapChangePlan) *ChargePlan {
+	if p.Clock.StoryAt == nil {
+		return nil
+	}
+	return s.SimulateCharge(*p.Clock.StoryAt, ChargeClock, false)
+}
+
+// applyPlanCharge aplica a cobrança plan, conferida contra a troca p (de planSceneChange ou
+// PlanMapChange, feita antes dela), e leva a marca "cobrado até" que ela subiu para o retrato do
+// relógio de p: ApplyMapChange troca o relógio da sessão por esse retrato, e a marca de antes da
+// cobrança cobraria o mesmo trecho de novo. ErrChargePlanStale, sem mutar nada, quando plan ficou
+// velho, é de outro destino, ou é nil mas havia o que cobrar.
+func (s *MatchSession) applyPlanCharge(p *MapChangePlan, plan *ChargePlan, real time.Time) (*ChargeResult, error) {
+	if err := s.checkPlanCharge(p, plan); err != nil {
 		return nil, err
 	}
-	return normalizeBriefFinal(sc.BriefFinalDescription)
+	res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
+	if err != nil {
+		// Conferido em checkPlanCharge, sob a mesma trava: velho aqui é um defeito.
+		return nil, err
+	}
+	if p.Clock.ChargedThrough != nil {
+		mark := s.clock.ChargedThrough()
+		p.Clock.ChargedThrough = &mark
+	}
+	return res, nil
 }
 
-// sceneEnd é a hora da história em que a cena terminaria em real, calculada numa cópia do relógio.
-func (s *MatchSession) sceneEnd(sc SceneClose, real time.Time) time.Time {
-	c := *s.clock
-	s.moveClockToClose(&c, clock.PauseScene, sc.StoryAt, real)
-	return c.Now(real)
-}
-
-// checkScenePlan confere que o plano é o da troca de cena até end, ainda válido; nil só vale
-// quando não há o que cobrar.
-func (s *MatchSession) checkScenePlan(p *ChargePlan, end time.Time) error {
-	if p == nil {
-		if s.clock.IsSet() && clockNorm(end).After(s.clock.ChargedThrough()) {
+// checkPlanCharge confere que plan é a cobrança da troca p (até a hora em que ela deixa o
+// relógio), ainda válida; nil só vale quando não há o que cobrar.
+func (s *MatchSession) checkPlanCharge(p *MapChangePlan, plan *ChargePlan) error {
+	if p.Clock.StoryAt == nil {
+		if plan != nil {
 			return ErrChargePlanStale
 		}
 		return nil
 	}
-	if p.Cause != ChargeClock || p.StoppedBeforeDeath != nil || !p.To.Equal(clockNorm(end)) || s.planStale(p) {
+	end := clockNorm(*p.Clock.StoryAt)
+	if plan == nil {
+		if s.clock.IsSet() && end.After(s.clock.ChargedThrough()) {
+			return ErrChargePlanStale
+		}
+		return nil
+	}
+	if plan.Cause != ChargeClock || plan.StoppedBeforeDeath != nil || !plan.To.Equal(end) || s.planStale(plan) {
 		return ErrChargePlanStale
 	}
 	return nil
-}
-
-// applySceneChange faz a troca de cena já validada.
-func (s *MatchSession) applySceneChange(
-	category enum.SceneCategory, briefDesc string, sc SceneClose, final *string, real time.Time,
-) (*scene.Scene, *round.Round, *clock.Pause) {
-	// A cena troca: o fluxo disputado para (item 2c) — a sobra das recuperações (E4) vai junto,
-	// porque mora no mesmo ledger. A fila fica, então as ações dela são re-derivadas ainda no
-	// round que fecha, com o regime em que os dados delas caíram.
-	s.dropDuelModifiers(true)
-	pause := s.closeRoundAndClock(clock.PauseScene, sc.StoryAt, real, time.Now())
-	s.clock.RaiseLimit(clock.LimitScene, real)
-	storyNow := s.clock.Now(real)
-
-	oldScene := s.activeScene
-	oldRound := s.activeRound
-	oldScene.BriefFinalDescription = final
-	oldScene.SetStoryFinishedAt(storyNow)
-
-	s.activeScene = scene.NewScene(category, briefDesc)
-	s.activeScene.SetStoryStartedAt(storyNow)
-	s.activeRound = round.NewRound(enum.Free)
-	s.scenePersisted = false
-	s.roundPersisted = false
-	return oldScene, oldRound, pause
 }
 
 // IsEnded diz se a partida já foi encerrada nesta sessão.
@@ -2395,6 +2389,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	// Antes de qualquer coisa que leia as barras: os testes puxam a barra de ação (Bars).
 	a.Chain.Tests = plan.testCount()
 	s.stackOnChainTail(a)
+	s.captureMove(a.Move)
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
@@ -2453,6 +2448,9 @@ func (s *MatchSession) stackOnChainTail(a *action.Action) {
 	}
 	from := tail.Move.Position
 	a.Move.StackedOn = tail.GetID()
+	if tail.Move.From == nil {
+		return
+	}
 	a.Move.From = &from
 }
 

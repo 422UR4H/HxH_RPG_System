@@ -38,6 +38,15 @@ func (r *Repository) StartMatch(
 		return repository.ErrMatchNotFound
 	}
 
+	// The UPDATE may have waited for AttachMap/DetachMap. Read the link in
+	// a new statement after the lock so its snapshot includes that commit.
+	if _, err = tx.Exec(ctx, `
+		UPDATE matches SET active_map_uuid = mm.map_uuid
+		FROM match_maps mm WHERE matches.uuid = $1 AND mm.match_uuid = matches.uuid
+	`, matchUUID); err != nil {
+		return fmt.Errorf("activate opening map: %w", err)
+	}
+
 	if _, err = tx.Exec(ctx, `
 		UPDATE enrollments
 		SET status = 'rejected'

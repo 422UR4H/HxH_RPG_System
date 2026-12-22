@@ -109,3 +109,22 @@ func TestGetMatchMapHandler_InternalError_Returns500(t *testing.T) {
 		t.Errorf("got status %d, want %d. Body: %s", resp.Code, http.StatusInternalServerError, resp.Body.String())
 	}
 }
+
+func TestGetMatchMapHandler_MaplessStart(t *testing.T) {
+	id, active := uuid.New(), uuid.New()
+	_, api := humatest.New(t)
+	h := matchmapapi.GetMatchMapHandler(&mockGetMatchMap{fn: func(context.Context, uuid.UUID) (*entity.MatchMap, error) {
+		return &entity.MatchMap{MatchUUID: id.String(), ActiveMapUUID: active.String()}, nil
+	}})
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{match_uuid}/map"}, h)
+	resp := api.GetCtx(context.Background(), "/matches/"+id.String()+"/map")
+	var out struct {
+		MatchMap map[string]string `json:"matchMap"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Code != 200 || len(out.MatchMap) != 2 || out.MatchMap["activeMapUuid"] != active.String() || out.MatchMap["matchUuid"] != id.String() {
+		t.Fatalf("mapless: %s", resp.Body)
+	}
+}

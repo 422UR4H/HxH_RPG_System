@@ -148,6 +148,8 @@ func main() {
 			EditActionUC:          editActionUC,
 			AddLiveNPCUC:          addLiveNPCUC,
 			LoadBoardUC:           loadBoardUC,
+			MapDestination:        loadBoardUC,
+			MapWriter:             roundRepository,
 			SaveBoardUC:           saveBoardUC,
 			MemoryLoader:          playerMemoryRepository,
 			// Same sheetRepository already wired into addMatchNPCUC above — it satisfies

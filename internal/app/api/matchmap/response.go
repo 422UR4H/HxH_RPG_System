@@ -6,15 +6,19 @@ import (
 )
 
 type MatchMapResponse struct {
-	MatchUUID  string `json:"matchUuid"`
-	MapUUID    string `json:"mapUuid"`
-	AttachedAt string `json:"attachedAt"`
+	MatchUUID     string `json:"matchUuid"`
+	ActiveMapUUID string `json:"activeMapUuid,omitempty"`
+	MapUUID       string `json:"mapUuid,omitempty"`
+	AttachedAt    string `json:"attachedAt,omitempty"`
 }
 
 func toMatchMapResponse(mm *entity.MatchMap) MatchMapResponse {
-	return MatchMapResponse{
-		MatchUUID:  mm.MatchUUID,
-		MapUUID:    mm.MapUUID,
-		AttachedAt: mm.AttachedAt.Format("2006-01-02T15:04:05Z07:00"),
+	out := MatchMapResponse{ActiveMapUUID: mm.ActiveMapUUID,
+		MatchUUID: mm.MatchUUID,
+		MapUUID:   mm.MapUUID,
 	}
+	if !mm.AttachedAt.IsZero() {
+		out.AttachedAt = mm.AttachedAt.Format("2006-01-02T15:04:05Z07:00")
+	}
+	return out
 }

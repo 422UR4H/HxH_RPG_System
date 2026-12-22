@@ -14,6 +14,7 @@ import (
 type Kind string
 
 const (
+	KindMapEntered       Kind = "mapEntered"
 	KindRoundModeChanged Kind = "roundModeChanged"
 	// Relógio da história (spec 2026-11-08 §7). Payloads, tempos como clock.FormatStory:
 	// clockStarted {"at"}; clockAdjusted {"from","to","deltaSeconds"};

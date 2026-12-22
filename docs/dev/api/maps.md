@@ -89,7 +89,7 @@
 
 ## GET /maps/{id} — Obter mapa
 
-**Auth:** JWT do mestre da campanha ou de jogador com inscrição aceita em uma partida que tenha este mapa anexado.
+**Auth:** JWT do mestre da campanha ou de jogador com inscrição aceita em uma partida que tenha este mapa anexado ou ativo. A visita anterior sem vínculo inicial não dá acesso ao nome pelo cadastro.
 
 ### Resposta 200 do jogador
 

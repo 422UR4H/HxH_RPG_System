@@ -21,6 +21,7 @@ const (
 	PauseManual     PauseReason = "manual"
 	PauseRoundMode  PauseReason = "roundMode"
 	PauseScene      PauseReason = "scene"
+	PauseMap        PauseReason = "map"
 	PauseMasterLeft PauseReason = "masterLeft"
 	PauseEnd        PauseReason = "end"
 	PauseRestart    PauseReason = "restart"

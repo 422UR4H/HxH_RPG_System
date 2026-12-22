@@ -87,6 +87,7 @@ func (r *Room) applyMasterPieceAction(client *Client, ma *action.MasterAction, r
 	// master action with the turn, in one transaction.
 	r.persistBoardOutsideTurn("master_piece")
 	r.recordMasterAction(kind, content, views)
+	r.sendPendingMoves()
 
 	echo := MasterActionEnqueuedPayload{TargetIDs: ma.TargetID}
 	if remove {
@@ -111,6 +112,7 @@ func (r *Room) masterRemovePiece(
 	}
 	old := r.pieces[pieceID]
 	delete(r.pieces, pieceID)
+	r.rebaseMovesLocked()
 	r.mu.Unlock()
 
 	views := r.relayPieceRemoved(old, true, uuid.Nil)
@@ -135,6 +137,7 @@ func (r *Room) masterMoveOrPlacePiece(
 		moved.Slot = slotKeepingKind(old.Slot, pos)
 		// Z is not touched, for the reason applyMove gives: it is metres, pos[2] a grid index.
 		r.pieces[pieceID] = moved
+		r.rebaseMovesLocked()
 		r.mu.Unlock()
 
 		views := r.relayPieceMove(moved, old, true, uuid.Nil)
@@ -183,6 +186,7 @@ func (r *Room) masterMoveOrPlacePiece(
 		return "", masteraction.PieceContent{}, nil, false
 	}
 	r.pieces[placed.PieceID] = placed
+	r.rebaseMovesLocked()
 	r.mu.Unlock()
 
 	views := r.relayPieceMove(placed, PieceMovedPayload{}, false, uuid.Nil)

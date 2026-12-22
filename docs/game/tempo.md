@@ -39,12 +39,22 @@ junto com o relógio do mundo, um segundo da história por segundo real.
 
 - Só existe no regime **livre**. No regime **disputado** (corrida de ações) não dá para ligar.
 - O relógio **sempre começa parado**; o mestre liga quando quiser.
-- Ele **para sozinho** quando: o regime muda, a cena muda, o mestre sai da mesa ou a partida
-  termina; e também 1 segundo antes de um status matar alguém, ou quando o mestre precisa decidir
-  um salto ou um recuo (ver [Os status e o relógio](#os-status-e-o-relógio)). Se o mestre sai e
-  volta, precisa ligar de novo.
+- Ele **para sozinho** quando: o regime muda, a cena ou o mapa muda, o mestre sai da mesa ou a
+  partida termina; e também 1 segundo antes de um status matar alguém, ou quando o mestre precisa
+  decidir um salto ou um recuo (ver [Os status e o relógio](#os-status-e-o-relógio)). Se o mestre
+  sai e volta, precisa ligar de novo.
 - Se o servidor cair com o tempo real ligado, o relógio volta parado no último ponto registrado
   (no máximo 1 minuto antes): o tempo em que nada estava rodando nunca conta.
+
+## Troca de mapa
+
+O relógio continua correndo enquanto o mestre escolhe outro mapa. Quando a troca se confirma,
+o relógio para no instante da troca. O mestre pode retomá-lo depois. A cena, o round e as ações
+na fila continuam como estavam. É possível trocar de mapa mesmo antes de definir a hora inicial.
+
+Em round livre, se a hora já estiver definida, o mestre também pode começar uma nova cena,
+avançar o horário ou fazer as duas coisas na mesma troca. Nesse momento só é possível manter
+o horário ou avançar. Se a cena terminar, o mínimo inclui o segundo do round contado.
 
 ## Um round, um segundo
 

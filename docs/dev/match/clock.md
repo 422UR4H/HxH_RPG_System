@@ -49,6 +49,11 @@ aberto é gravado antes do fechamento dele.
 - `match_events` exige `scene_uuid`/`round_uuid`: o evento de relógio garante antes as linhas do
   par ativo (`ensureSceneAndRoundRows`); a pausa da troca de cena pertence ao par que estava
   rodando (`pendingClockEvent.pair`).
+- **`change_map`** calcula a pausa e as alterações opcionais em cópias
+  (`MatchSession.PlanMapChange`). O fechamento explícito usa o mesmo cálculo de
+  `change_scene` (`planSceneChange`). Sem troca de cena, a sessão preserva o limite e o round.
+  A sala grava o retrato e a chegada antes de chamar `ApplyMapChange`. A aplicação usa o
+  horário já calculado e só descarta os modificadores de duelo se houve troca de cena.
 - **`end_match`** (`PersistMatchEnd`, uma transação): campos de fim da partida
   (`game_end_at`, `story_end_at`, `brief_final_description`; recusa partida já encerrada), fins de
   round ainda não gravados + cena/round ativos fechados, relógio parado no instante final,

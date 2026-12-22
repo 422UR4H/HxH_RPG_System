@@ -62,6 +62,8 @@ type IUserPrefRepo interface {
 // every new dependency meant editing all three plus every test that builds a handler. A field
 // left nil is a capability the room does not have — the arms that need it check.
 type RoomDeps struct {
+	MapDestination        MapDestination
+	MapWriter             appmatch.IMapChangeRepository
 	StartMatchUC          IStartMatch
 	KickPlayerUC          IKickPlayer
 	InitSessionUC         IInitMatchSession

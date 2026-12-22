@@ -1427,6 +1427,8 @@ mappings:
 
   - code_path: internal/gateway/pg/matchboard/
     dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
     notes: >-
@@ -1551,6 +1553,8 @@ mappings:
   # ─── Match History: round-scoped events and master actions (Phase 6 closure, B15/B14) ───
   - code_path: internal/domain/matchevent/
     dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: >-
@@ -2484,6 +2488,90 @@ mappings:
         confidence: possibly_affected
     game_docs: []
     notes: The job id `ci` is the check the main ruleset requires; renaming it blocks every merge
+
+  - code_path: internal/app/game/change_map.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: internal/domain/match/matchsession/change_map.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: internal/gateway/pg/round/persist_map_change.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: internal/application/match/map_change.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: internal/app/game/pending_moves.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: internal/domain/match/matchsession/relative_moves.go
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+
+  - code_path: migrations/20261221174500_match_board_maps.sql
+    dev_docs:
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
 
 # ─── Excluded Paths (no doc check needed) ───
 excluded_paths:

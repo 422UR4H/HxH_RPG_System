@@ -244,13 +244,37 @@ porque uma ação plausível carregue todas.
 - **Cancelar** o anterior cancela os empilhados nele ([`cancel_action`](#cancel_action)).
 - Uma **reação** consome a cabeça da cadeia, não o empilhado — ver
   [`attach_reaction`](#attach_reaction).
-- `move.from` de um empilhado é a origem **declarada** da cadeia: se a peça andar por outro motivo
-  (arrasto do mestre, fuga que falhou) ele não acompanha. Os destinos são absolutos, como sempre.
+- Na fila, cada trecho guarda o deslocamento entre os centros da origem e do destino declarados.
+  O servidor reprojeta a cadeia quando a peça muda de casa ou de [mapa](match-maps-live.md).
+  A cada abertura ele parte da posição real e confere a passagem novamente. Sem peça, sem vetor,
+  fora da grade ou com parede fechada, não há `piece_moved`. O ataque combinado e os custos seguem
+  as regras normais. O próximo trecho parte da casa em que a peça ficou.
 - **`stackedOn` pode ficar velho no cliente.** Nenhuma mensagem avisa quando o anterior sai da fila
   (abriu, foi consumido, ou a reação o re-apontou — D6): `action_queued`/`ownQueue` já entregues
   guardam o `stackedOn` de quando chegaram. **Um `stackedOn` cujo alvo não está mais pendente vale
   "não empilhado"** — o movimento é a cabeça da cadeia. O cliente decide pela fila que tem, não pelo
   campo sozinho; não há evento novo para isso.
+
+##### `pending_moves` (servidor → mestre e dono)
+
+Após uma declaração de movimento, uma [troca de mapa](match-maps-live.md) ou um deslocamento
+que afete a fila, o servidor atualiza as prévias. O mestre recebe todos os movimentos pendentes
+e cada jogador recebe apenas os seus. Quem não tem movimentos a ver não recebe o evento.
+
+```json
+{"type":"pending_moves","payload":{"mapRevision":2,"moves":[
+  {"actionId":"11111111-1111-4111-8111-111111111111","actorId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","category":"Dash","from":[20,20,0],"position":[23,20,0]},
+  {"actionId":"22222222-2222-4222-8222-222222222222","actorId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","category":"Shift","from":[23,20,0],"position":[23,22,0]}
+]}}
+```
+
+Use apenas a revisão do mapa ativo. Atualize as coordenadas por `actionId`, na ordem de
+declaração, sem reenviar ou recriar a ação. Sem `position`, retire a prévia até a próxima projeção.
+Na reconexão, os mesmos destinos atualizados vêm em `queue` ou `ownQueue` do `match_full_state`.
+Os trechos do exemplo foram declarados de (5,5) a (8,5) e de (8,5) a (8,7), antes de a peça ir
+para (20,20). A conversão entre grades usa a distância local em passos entre centros vizinhos.
+A célula que contém a ponta do vetor na grade de chegada é a aproximação escolhida. Assim,
+duas casas para baixo na quadrada viram aproximadamente (−1,+2) em coordenadas hexagonais axiais.
 
 **Como o acerto é montado.** A perícia é `Accuracy`, sempre, e a arma entra pela
 **proficiência**: o acerto soma o `proficiencyLevel` que o personagem tem **com a arma que
@@ -1791,20 +1815,17 @@ movimento ([`piece_moved`/`piece_removed`](#piece_moved-também-servidor--client
 
 Para quem **não é mestre nem dono do ator**, os dois campos passam pelo **mesmo gate** do
 relay ao vivo (`pieceMoveView`, com os polígonos de visão em cache daquele jogador, o destino
-em `move.position` e o `visible` da peça). **A origem que o gate julga** é, no `turn_opened`
-ao vivo, **a casa em que a peça estava quando o turno abriu** — a mesma que o relay julgou;
-não `move.from`, que é lido no **enfileiramento** (B6) e fica velho se a peça andou no meio
-(arrasto do mestre, uma ação anterior do mesmo personagem). Numa reconexão
-([`openTurn`](#match_full_state)) essa casa não está guardada, e a origem julgada é o próprio
-`move.from`.
+em `move.position` e o `visible` da peça). **A origem que o gate julga** é a casa em que a peça estava quando o turno
+abriu. O servidor grava essa origem em `move.from` ao executar o trecho, inclusive para a
+reconexão ([`openTurn`](#match_full_state)).
 
 | O que o destinatário vê | `move` |
 |---|---|
 | O destino (o relay mandou `piece_moved`) | inteiro: `category`, `from`, `position` |
-| Só a origem (o relay mandou `piece_removed`) | `category` e `from` — **sem `position`**; e `from` só se for **essa mesma origem** — se a peça andou desde o enfileiramento, `move.from` aponta para uma casa que o relay nunca mostrou, e sai também |
+| Só a origem (o relay mandou `piece_removed`) | `category` e `from` — **sem `position`** |
 | Nenhum dos dois, **ou** a peça é `visible: false`, **ou** o ator não tem peça no tabuleiro (o mestre a tirou depois do enfileiramento: nada anda, o relay não manda nada) | só `category` — **sem `from` nem `position`** |
 
-Mestre e dono do ator recebem o `move` inteiro, sempre. `category` fica para todos: **que** o
+Mestre e dono do ator recebem o `move` inteiro quando há deslocamento. Um trecho bloqueado ou sem destino válido sai sem coordenadas. `category` fica para todos: **que** o
 ator se move é mecânica pública; **onde** não é. Os demais campos de `move` (`speed`,
 `finalSpeed`) seguem o corte de nível acima, sem mudança.
 
@@ -2687,7 +2708,7 @@ continuam, porque isso o dono já sabia que declarou.
 | `skillTestPrivateByDefault` | **Só o mestre** (ausente para o jogador). A tabela dos assuntos de teste que nascem com "Público" desligado: `{ skills, attributes, tactFaces }`. Ver [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público). |
 | `bars.seq` | ⚠️ **É o contador CORRENTE, não um novo.** O cliente guarda o maior `seq` já aplicado e descarta qualquer coisa menor; estampar um número novo aqui zeraria essa guarda numa reconexão — o primeiro `bars_updated` atrasado a chegar depois seria aplicado por cima de um estado mais novo. É por isso que a proteção do cliente contra snapshot atrasado atravessa a reconexão: o contador nunca reinicia — **nem quando a sala é recriada** (o servidor reiniciou, ou a sala esvaziou e se fechou): uma sala nova começa o contador no relógio, em microssegundos, acima de qualquer `seq` da sala que ela substitui. O número é grande (ordem de 10¹⁵) e cabe exato num `number` do JavaScript. |
 | `openTurn` | Ausente (`omitempty`) **para todo destinatário** — jogador ou mestre — quando a mesa está em "fechado e nada aberto", estado em que ela pode legitimamente estar. Quando presente, vai para **todo mundo** que conecta: quem é o ator da vez não é segredo. |
-| `openTurn.actionId` / `openTurn.action` | **B2 (design spec §4.2).** Os mesmos dois campos que o [`turn_opened`](#turn_opened) ao vivo já mandou para este mesmo destinatário — `action` projetado pela MESMA regra (mestre vê `actionwire.Full`; todo mundo mais, inclusive o dono, vê `actionwire.Opened` depois do deny-list de `service.ProjectAction`). O exemplo acima é o que o MESTRE vê; um jogador que reconecta recebe o corte de `Opened` aqui, exatamente como no `turn_opened` que perdeu ao cair — **inclusive o gate de fog de `move.from`/`move.position`** (ver [`turn_opened`](#onde-a-peça-vai-movefrom-e-moveposition-seguem-a-fog)), lido da visão dele no momento da reconexão, com `move.from` como origem julgada (a casa em que a peça estava na abertura não é guardada — numa janela rara em que a peça andou entre o enfileiramento e a abertura, o snapshot pode diferir do `turn_opened` ao vivo). Sem `actionId` o cliente não tinha como casar este turno com uma ação da própria fila reconciliada (`ownQueue`, B12). |
+| `openTurn.actionId` / `openTurn.action` | **B2 (design spec §4.2).** Os mesmos dois campos que o [`turn_opened`](#turn_opened) ao vivo já mandou para este mesmo destinatário — `action` projetado pela MESMA regra (mestre vê `actionwire.Full`; todo mundo mais, inclusive o dono, vê `actionwire.Opened` depois do deny-list de `service.ProjectAction`). O exemplo acima é o que o MESTRE vê; um jogador que reconecta recebe o corte de `Opened` aqui, exatamente como no `turn_opened` que perdeu ao cair — **inclusive o gate de fog de `move.from`/`move.position`** (ver [`turn_opened`](#onde-a-peça-vai-movefrom-e-moveposition-seguem-a-fog)), lido da visão dele no momento da reconexão, com `move.from` como origem julgada. Sem `actionId` o cliente não tinha como casar este turno com uma ação da própria fila reconciliada (`ownQueue`, B12). |
 | `openTurn.actorHidden` | Para quem não percebe o ator Escondido, o `openTurn` vem reduzido como o [`turn_opened`](#ator-escondido-a-mensagem-reduzida): `turnId` e `actorHidden: true` (sem `actorId`, `actionId` e `action`). `reactions` continua trazendo as reações abertas dos reatores que o destinatário percebe (a vítima visível respondendo ao ator Escondido, por exemplo), sem `reactToId`. Ausente numa mensagem normal. Um alvo Escondido que o destinatário não percebe sai de `openTurn.action.targetId`. |
 | `openTurn.reactions` | **Fase 7 (design spec §4.1).** As reações **abertas** do turno aberto, na ordem em que o mestre as abriu — cada uma cortada para este destinatário **exatamente** como o [`reaction_opened`](#reaction_opened) ao vivo a cortou (`reactionWireLocked`, o mesmo código): mestre vê `actionwire.Full`; todo mundo mais, o dono inclusive, `actionwire.Opened` depois de `service.ProjectAction` (rótulo fechado rebaixado, `Evasion` e `consumedActionIds` tirados para um terceiro), com o destino de uma fuga passando pelo gate de fog da peça do reator, julgado da casa em que a peça está agora (nenhuma fuga desloca antes do fechamento). Assim a reconexão mostra à mesa os mesmos balões e fantasmas de fuga, **na mesma ordem** — a ordem muda o resultado. Uma reação anexada e **não** aberta nunca está aqui: ela nunca foi anunciada. A reação aberta de um reator Escondido que o destinatário não percebe também fica de fora (ver `openTurn.actorHidden`). Ausente (`omitempty`) quando nenhuma está aberta. |
 | `ownReactions` | **Fase 7 (design spec §4.2, decisões D5/D6).** As reações do turno aberto cujo ator pertence a este destinatário (`charToPlayer` — o mestre, pelos NPCs dele), **abertas ou não**, na ordem de chegada: o que o [`reaction_attached`](#reaction_attached) disse ao vivo, para um cliente que reconectou depois dele. Uma entrada é `{ reactionId, actorId, reactionKind, opened, consumedActionIds }`. `opened` diz se o mestre já deu a palavra ("reação enviada, aguardando o mestre" × "é a sua vez de narrar"). `reactionKind` é o **verdadeiro** — o dono vê o próprio (`closedEscape`, não `escape`). `consumedActionIds` são as ações da fila que ela consumiu — **sempre** lista, `[]` numa reação livre; uma declarada nomeada ali foi consumida, não perdida (regra de reconciliação abaixo). A reação padrão **sentada** não entra: não é resposta que o dono deu, e ele ainda pode reagir (uma `default` que ele declarou entra). Ausente (`omitempty`) quando o destinatário não tem nenhuma, ou não há turno aberto — aqui ausente e vazio querem dizer a mesma coisa, diferente de `ownQueue`: nenhuma reconciliação depende de distinguir os dois. |
@@ -2852,7 +2873,7 @@ do tabuleiro, independentemente do `move.from` enviado pelo cliente.
 - Queda — conferida em cada `edit_action` que indica uma casa, da posição atual da peça
   até `escapeLanding.position`.
 
-O servidor não repete a conferência ao deslocar a peça na abertura ou no fechamento.
+A abertura da ação repete a conferência sobre o vetor projetado da posição real. A fuga mantém a conferência só na declaração ou edição.
 O arrasto direto do mestre continua livre.
 
 ### `error`
@@ -3360,3 +3381,7 @@ Restrição técnica para quando for feito: **não trocar o dono em `charToPlaye
 posse do jogador saem dali). É uma permissão a mais, por personagem e por partida, com o autor da
 ação gravado à parte. Por que foi decidido:
 `System_X_System_React/docs/superpowers/specs/2026-11-30-master-acts-for-player-prompt.md`.
+
+### Comandos espaciais após uma troca
+
+O cliente conserva a revisão recebida em [map_full_state](match-maps-live.md) e informa `mapRevision` no envelope de `enqueue_action`, `attach_reaction`, `enqueue_master_action`, `edit_action`, `piece_moved`, `piece_removed` e `watch_piece_view`. A ausência equivale à revisão zero. Revisão divergente gera `stale_map` antes de executar o comando. As projeções espaciais seguem pela fila direta, ordenadas em relação ao novo tabuleiro. A projeção de movimentos vem depois do retrato na troca e depois de `match_full_state` na reconexão.

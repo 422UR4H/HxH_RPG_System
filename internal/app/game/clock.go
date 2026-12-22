@@ -527,6 +527,8 @@ func (r *Room) announceClockPause(sess *matchsession.MatchSession, p *clock.Paus
 // Roda na goroutine do Run: manda direto aos clientes que restam, sem passar pelo canal
 // broadcast que o próprio Run drena.
 func (r *Room) pauseClockMasterLeft() {
+	r.transitionMu.RLock()
+	defer r.transitionMu.RUnlock()
 	r.mu.Lock()
 	sess := r.session
 	var p *clock.Pause

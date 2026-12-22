@@ -382,13 +382,8 @@ func TestE2E_TheOpenedMoveOfAnActorWithNoPieceTellsTheTableNowhere(t *testing.T)
 // piece actually stood when it opened (the slot the relay judged), not from the stale
 // enqueue-time move.from, or a bystander is told an origin the relay never showed them.
 //
-// The dash is enqueued with the piece at A, so it carries move.from = A. The master's drag walks
-// it A→B; the dash then walks it B→C, but still says from: A.
-//
-// Antes (até 2026-11-06) a origem velha vinha de um SEGUNDO movimento do mesmo personagem
-// enfileirado com a peça em A. Esse caso deixou de existir: o segundo movimento agora se empilha
-// no primeiro e parte do destino dele (D3), então o from dele é a origem real — o subteste
-// "stacked" abaixo fixa isso. O arrasto do mestre é o caso que sobra (spec, "Out of scope").
+// O vetor é declarado na casa A. Depois do arrasto A→B, ele leva de B a C.
+// A névoa só pode usar a origem real B, inclusive quando ela está visível.
 func TestE2E_TheLiveGateJudgesTheMoveFromWhereThePieceStoodAtTheOpening(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -407,9 +402,8 @@ func TestE2E_TheLiveGateJudgesTheMoveFromWhereThePieceStoodAtTheOpening(t *testi
 		},
 		{
 			// A behind the wall, B in sight, C behind the wall. The real origin B is in sight, so
-			// the dash is "only the origin" — but move.from still says A, which this
-			// bystander never saw the piece on: from is dropped too.
-			name: "the real origin is in sight, the stale one is not: no from of a slot never shown",
+			// the dash must show that real origin alone.
+			name: "the real origin is in sight, the stale one is not: from is the visible slot",
 			a:    [2]int{14, 8}, b: [2]int{14, 4}, c: [2]int{14, 9},
 			removed: 1, moved: 1, // the drag: A hidden, B in sight → piece_moved; the dash: B in sight, C not → piece_removed
 		},
@@ -434,12 +428,12 @@ func TestE2E_TheLiveGateJudgesTheMoveFromWhereThePieceStoodAtTheOpening(t *testi
 				t.Fatal("the bystander never got a board — they are not really at the table")
 			}
 
-			f.enqueueDash(t, player, from, toC)
+			f.enqueueDash(t, player, from, [3]int{from[0] + toC[0] - toB[0], from[1] + toC[1] - toB[1]})
 			if !playerMsgs.await(game.MsgTypeActionEnqueued, 2*time.Second) {
 				t.Fatalf("the dash was never enqueued; the player received: %v",
 					messageTypes(playerMsgs.snapshotMessages()))
 			}
-			// O mestre arrasta a peça A→B com o dash na fila: o from dele fica em A.
+			// O mestre arrasta a peça A→B com o dash na fila: o from passa a ser B.
 			sendMasterMove(t, master, f.attackerID, toB)
 			sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
 			if !bystanderMsgs.await(game.MsgTypeTurnOpened, 2*time.Second) {
@@ -461,7 +455,7 @@ func TestE2E_TheLiveGateJudgesTheMoveFromWhereThePieceStoodAtTheOpening(t *testi
 				}
 			}
 			move := rawMoveAt(t, second, "action", "move")
-			assertMoveShape(t, "bystander, second opening", move, moveShape{}, from, toC)
+			assertMoveShape(t, "bystander, second opening", move, moveShape{from: tt.moved == 1}, toB, toC)
 		})
 	}
 }

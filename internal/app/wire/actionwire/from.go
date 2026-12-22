@@ -87,6 +87,10 @@ func From(a action.Action, lvl Level) Action {
 			FinalSpeed: intPtr(a.Move.FinalSpeed, speedKeep),
 			StackedOn:  stackedOnPtr(a.Move.StackedOn),
 		}
+		if a.Move.Unplaced {
+			out.Move.From = nil
+			out.Move.Position = nil
+		}
 	}
 	if a.Attack != nil {
 		out.Attack = &Attack{

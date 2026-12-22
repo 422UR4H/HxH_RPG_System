@@ -192,6 +192,18 @@ já exige relógio (sem hora, `minimumStoryAt` não é significativo).
 também se a cena mudou durante a leitura: `"the active scene changed"`) · `game_error`
 (`"combat summary unavailable"`, `"could not read the combat rounds"`).
 
+### `change_map`
+
+O mestre pode trocar o mapa sem hora definida. Com o relógio em andamento, o servidor pausa
+uma vez na confirmação e associa o intervalo real ao par cena/round de origem. O horário de
+chegada considera a pausa e os ajustes confirmados. Uma recusa mantém o relógio anterior.
+
+No regime Livre, `storyAt` só aceita o horário corrente ou posterior no instante da validação.
+Uma cena nova também exige o segundo do round contado, como em `change_scene`. Sem hora
+definida, ajustes e nova cena falham com `clock_not_set`. Valem `clock_below_limit` para
+recuo e `clock_long_skip_unconfirmed` para avanço acima de 48 horas sem `confirmLongSkip`.
+Em Disputado só vale a troca simples.
+
 ### `change_scene` (campos novos)
 
 O verbo é o de [`match-combat-ws.md`](match-combat-ws.md#change_scene). Campos **novos**, todos
@@ -310,7 +322,7 @@ recusas · `game_error` (`"match end unavailable"`, `"could not end the match"`)
 | `adjust` | `adjust_clock` | `from`, `to`, `deltaSeconds` |
 | `set` | `set_clock` | `from`, `to`, `deltaSeconds` |
 | `play` | `play_clock` | — |
-| `pause` | `pause_clock`, troca de regime, troca de cena, saída do mestre | `from`, `to`, `reason`, `elapsedSeconds` |
+| `pause` | `pause_clock`, troca de regime, troca de cena ou mapa, saída do mestre | `from`, `to`, `reason`, `elapsedSeconds` |
 | `round` | um round **contado** fechou pelo `open_next_action` (+1 s); chega **depois** do `round_closed`, mesma pista. **Jogadores não devem mostrar aviso** (só atualizar o número). | `from` = `to − 1 s`, `to`, `deltaSeconds: 1` |
 | `scene` | `change_scene` | `from`, `to`, `deltaSeconds` |
 | `limit` | só o **limite** subiu: um turno abriu ou fechou (`open_next_action`/`pull_action`/`close_turn` — fechar e abrir no mesmo comando é **um** anúncio; um `open_next_action` que fecha o turno e falha ao abrir outro também anuncia) ou troca de regime sem tempo real ligado. Sem `from`/`to`, sem evento no histórico. Útil ao painel do mestre; não é aviso. | — |
@@ -326,6 +338,7 @@ atualize o estado".
 | `manual` | `pause_clock` |
 | `roundMode` | troca de regime (`change_round_mode`) com o tempo real ligado. Sem tempo real ligado, a troca emite `kind: "limit"` no lugar. |
 | `scene` | `change_scene` com o tempo real ligado |
+| `map` | `change_map` com o tempo real ligado, inclusive ao mudar de cena no mesmo pedido |
 | `masterLeft` | a conexão do mestre caiu — ver abaixo |
 | `end` | fim da partida (só no histórico, `clockRealTime`; não há `clock_changed`) |
 | `restart` | servidor reiniciou com o relógio rodando — só log e estado; **nunca** chega como mensagem ([§7](#7-reconexão-reinício-queda)) |

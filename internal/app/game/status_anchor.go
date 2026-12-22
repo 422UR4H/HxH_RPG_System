@@ -203,6 +203,9 @@ func (r *Room) giveBackLocked(removed []statuseffect.Effect, undone map[uuid.UUI
 			continue
 		}
 		acts, refused := r.session.RestoreCancelledByStatus(rec.drops)
+		if len(acts) > 0 {
+			r.rebaseMovesLocked()
+		}
 		reacts, reactRefused := r.session.RestoreSwappedReactions(rec.reactions)
 		ids := make(map[uuid.UUID]bool, len(acts)+len(reacts))
 		for _, a := range acts {
