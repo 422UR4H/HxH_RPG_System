@@ -3,6 +3,7 @@ package pgskilltest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -19,6 +20,7 @@ import (
 // Upsert por uuid (uma gravação que se cura na próxima não duplica); os leitores entram como os
 // da corrente (a primeira concessão fica). O ordinal é o índice em checks. Um personagem ou
 // jogador que já não existe é pulado, como no lote.
+// Um uuid já gravado por outra origem (lote, corrente) é recusado: o upsert nunca o reescreve.
 func WriteAutomaticTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, checks []skilltest.Check) error {
 	for i := range checks {
 		c := &checks[i]
@@ -37,6 +39,7 @@ func WriteAutomaticTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, checks 
 			WHERE EXISTS (SELECT 1 FROM character_sheets WHERE uuid = $6)
 			ON CONFLICT (uuid) DO UPDATE SET
 				ordinal = EXCLUDED.ordinal, state = EXCLUDED.state, body = EXCLUDED.body
+			WHERE skill_tests.origin_kind = $10
 		`
 		tag, err := tx.Exec(ctx, q, c.ID, nilUUID(c.Origin.BatchID), nilUUID(c.Origin.ActionID),
 			nilUUID(c.Origin.TickID), matchID, c.CharacterID, i, string(c.State), body,
@@ -44,8 +47,19 @@ func WriteAutomaticTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, checks 
 		if err != nil {
 			return fmt.Errorf("upsert automatic skill test %s: %w", c.ID, err)
 		}
-		if tag.RowsAffected() == 0 { // ficha apagada: o teste é pulado
-			continue
+		if tag.RowsAffected() == 0 {
+			// O upsert só reescreve um automático: um teste de lote ou de corrente com o mesmo uuid
+			// é recusado, nunca sobrescrito. Fora isso, ficha apagada: o teste é pulado.
+			var origin string
+			err := tx.QueryRow(ctx, `SELECT origin_kind FROM skill_tests WHERE uuid = $1`, c.ID).Scan(&origin)
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				continue
+			case err != nil:
+				return fmt.Errorf("check origin of skill test %s: %w", c.ID, err)
+			default:
+				return fmt.Errorf("skill test %s: stored origin %q is not automatic", c.ID, origin)
+			}
 		}
 		if err := writeViewers(ctx, tx, matchID, c); err != nil {
 			return err

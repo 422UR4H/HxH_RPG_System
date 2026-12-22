@@ -642,6 +642,29 @@ func TestAutomaticSkillTests(t *testing.T) {
 	if err := pgskilltest.WriteAutomaticTx(ctx, tx3, fx.match, []skilltest.Check{bad}); err == nil {
 		t.Error("a non-automatic test must be refused")
 	}
+
+	// O upsert não reescreve um teste de outra origem com o mesmo uuid (o do lote): recusa, e a
+	// linha do lote fica como estava.
+	tx4, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx4.Rollback(ctx) //nolint:errcheck
+	clash := fromBatch
+	clash.ID = batch.Checks[0].ID
+	if err := pgskilltest.WriteAutomaticTx(ctx, tx4, fx.match, []skilltest.Check{clash}); err == nil {
+		t.Error("an automatic upsert over a batch test must be refused")
+	}
+	_ = tx4.Rollback(ctx)
+	var origin, state string
+	if err := pool.QueryRow(ctx, `SELECT origin_kind, state FROM skill_tests WHERE uuid = $1`, batch.Checks[0].ID).
+		Scan(&origin, &state); err != nil {
+		t.Fatal(err)
+	}
+	if origin != string(skilltest.OriginRequest) || state != string(batch.Checks[0].State) {
+		t.Errorf("batch test after the refused upsert: origin %q state %q, want %q %q",
+			origin, state, skilltest.OriginRequest, batch.Checks[0].State)
+	}
 }
 
 func TestAutomaticCheckConstraint(t *testing.T) {
