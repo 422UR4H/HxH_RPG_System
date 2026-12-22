@@ -605,6 +605,8 @@ func (uc *GetMatchHistoryUC) stitch(
 		}
 		ev := e
 		switch e.Kind {
+		case matchevent.KindMapEntered:
+			ro.Events = append(ro.Events, HistoryEvent{Kind: HistoryEventMapEntered, At: e.CreatedAt, MapEntry: &ev})
 		case matchevent.KindRoundModeChanged:
 			ro.Events = append(ro.Events, HistoryEvent{
 				Kind: HistoryEventRoundModeChanged, At: e.CreatedAt, RoundModeChange: &ev,

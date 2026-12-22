@@ -411,34 +411,13 @@ func clockNorm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 func (s *MatchSession) ChangeScene(
 	category enum.SceneCategory, briefDesc string, sc SceneClose,
 ) (*scene.Scene, *round.Round, *clock.Pause, error) {
-	real := s.now()
-	if err := s.checkClose(sc.StoryAt, sc.ConfirmLongSkip, real); err != nil {
-		return nil, nil, nil, err
-	}
-	final, err := normalizeBriefFinal(sc.BriefFinalDescription)
+	p, err := s.planSceneChange(category, briefDesc, sc, clock.PauseScene, s.now(), time.Now())
 	if err != nil {
 		return nil, nil, nil, err
 	}
-
-	// A cena troca: o fluxo disputado para (item 2c). A fila fica, então as ações dela são
-	// re-derivadas ainda no round que fecha, com o regime em que os dados delas caíram.
-	s.dropDuelModifiers(true)
-	pause := s.closeRoundAndClock(clock.PauseScene, sc.StoryAt, real, time.Now())
-	s.clock.RaiseLimit(clock.LimitScene, real)
-	storyNow := s.clock.Now(real)
-
-	oldScene := s.activeScene
-	oldRound := s.activeRound
-	oldScene.BriefFinalDescription = final
-	oldScene.SetStoryFinishedAt(storyNow)
-
-	s.activeScene = scene.NewScene(category, briefDesc)
-	s.activeScene.SetStoryStartedAt(storyNow)
-	s.activeRound = round.NewRound(enum.Free)
-	s.scenePersisted = false
-	s.roundPersisted = false
-
-	return oldScene, oldRound, pause, nil
+	oldScene, oldRound := s.activeScene, s.activeRound
+	s.ApplyMapChange(p)
+	return oldScene, oldRound, p.Pause, nil
 }
 
 // IsEnded diz se a partida já foi encerrada nesta sessão.
@@ -2265,6 +2244,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	// Antes de qualquer coisa que leia as barras: os testes puxam a barra de ação (Bars).
 	a.Chain.Tests = plan.testCount()
 	s.stackOnChainTail(a)
+	s.captureMove(a.Move)
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
@@ -2323,6 +2303,9 @@ func (s *MatchSession) stackOnChainTail(a *action.Action) {
 	}
 	from := tail.Move.Position
 	a.Move.StackedOn = tail.GetID()
+	if tail.Move.From == nil {
+		return
+	}
 	a.Move.From = &from
 }
 

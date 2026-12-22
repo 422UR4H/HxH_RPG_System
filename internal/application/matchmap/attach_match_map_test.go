@@ -39,7 +39,7 @@ func TestAttachMatchMapUC_Attach(t *testing.T) {
 
 	dstInfo := &matchmapuc.MatchInfo{MasterUUID: requesterUUID, CampaignUUID: campaignUUID}
 
-	t.Run("valid inheritance: same campaign, same map, source has a board -> Copy is called", func(t *testing.T) {
+	t.Run("valid inheritance: same campaign, same map, source has a board -> one attachment request", func(t *testing.T) {
 		repo := newBaseRepo()
 		matchRepo := &mockMatchRepository{
 			getMatchInfoFn: func(_ context.Context, mUUID uuid.UUID) (*matchmapuc.MatchInfo, error) {
@@ -65,14 +65,8 @@ func TestAttachMatchMapUC_Attach(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !boardRepo.copyCalled {
-			t.Fatalf("expected Copy to be called")
-		}
-		if boardRepo.copySrc != srcMatchUUID || boardRepo.copyDst != matchUUID {
-			t.Fatalf("Copy called with wrong uuids: src=%s dst=%s", boardRepo.copySrc, boardRepo.copyDst)
-		}
-		if boardRepo.deleteCalled {
-			t.Fatalf("expected Delete NOT to be called on inheritance")
+		if repo.source == nil || *repo.source != srcMatchUUID || repo.target != matchUUID {
+			t.Fatal("source and destination must be passed in a single write")
 		}
 	})
 
@@ -109,8 +103,8 @@ func TestAttachMatchMapUC_Attach(t *testing.T) {
 		if matchInfoCalls != 1 {
 			t.Fatalf("expected exactly 1 GetMatchInfo call (guard short-circuits before a second), got %d", matchInfoCalls)
 		}
-		if boardRepo.copyCalled || boardRepo.deleteCalled {
-			t.Fatalf("expected neither Copy nor Delete to be called")
+		if repo.target != uuid.Nil {
+			t.Fatalf("unexpected write")
 		}
 	})
 
@@ -227,88 +221,16 @@ func TestAttachMatchMapUC_Attach(t *testing.T) {
 		}
 	})
 
-	t.Run("attaching a DIFFERENT map without inheritance deletes the old board", func(t *testing.T) {
-		oldMapUUID := uuid.New()
+	t.Run("ordinary attachment propagates storage refusal", func(t *testing.T) {
 		repo := newBaseRepo()
-		repo.getMatchMapFn = func(_ context.Context, mUUID uuid.UUID) (*entity.MatchMap, error) {
-			return &entity.MatchMap{MatchUUID: mUUID.String(), MapUUID: oldMapUUID.String(), AttachedAt: time.Now()}, nil
+		repo.attachMapFn = func(context.Context, uuid.UUID, uuid.UUID) (*entity.MatchMap, error) {
+			return nil, matchmapuc.ErrMatchAlreadyStarted
 		}
-		matchRepo := &mockMatchRepository{
-			getMatchInfoFn: func(_ context.Context, _ uuid.UUID) (*matchmapuc.MatchInfo, error) {
-				return dstInfo, nil
-			},
-		}
-		boardRepo := &mockMatchBoardRepository{}
-		uc := matchmapuc.NewAttachMatchMapUC(repo, matchRepo, boardRepo)
-
-		_, err := uc.Attach(context.Background(), &matchmapuc.AttachMatchMapInput{
-			RequesterUUID: requesterUUID,
-			MatchUUID:     matchUUID,
-			MapUUID:       mapUUID, // different from oldMapUUID
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !boardRepo.deleteCalled {
-			t.Fatalf("expected Delete to be called when attaching a different map")
-		}
-		if boardRepo.deleteUUID != matchUUID {
-			t.Fatalf("Delete called with wrong match uuid: %s", boardRepo.deleteUUID)
-		}
-		if boardRepo.copyCalled {
-			t.Fatalf("expected Copy NOT to be called without inheritance")
-		}
-	})
-
-	t.Run("attaching the SAME map without inheritance leaves the board alone", func(t *testing.T) {
-		repo := newBaseRepo()
-		repo.getMatchMapFn = func(_ context.Context, mUUID uuid.UUID) (*entity.MatchMap, error) {
-			return &entity.MatchMap{MatchUUID: mUUID.String(), MapUUID: mapUUID.String(), AttachedAt: time.Now()}, nil
-		}
-		matchRepo := &mockMatchRepository{
-			getMatchInfoFn: func(_ context.Context, _ uuid.UUID) (*matchmapuc.MatchInfo, error) {
-				return dstInfo, nil
-			},
-		}
-		boardRepo := &mockMatchBoardRepository{}
-		uc := matchmapuc.NewAttachMatchMapUC(repo, matchRepo, boardRepo)
-
-		_, err := uc.Attach(context.Background(), &matchmapuc.AttachMatchMapInput{
-			RequesterUUID: requesterUUID,
-			MatchUUID:     matchUUID,
-			MapUUID:       mapUUID, // same as current
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if boardRepo.deleteCalled {
-			t.Fatalf("expected Delete NOT to be called when the map is unchanged")
-		}
-		if boardRepo.copyCalled {
-			t.Fatalf("expected Copy NOT to be called without inheritance")
-		}
-	})
-
-	t.Run("first-ever attach (no previous map) without inheritance does not touch the board repo", func(t *testing.T) {
-		repo := newBaseRepo() // getMatchMapFn returns ErrMatchMapNotFound
-		matchRepo := &mockMatchRepository{
-			getMatchInfoFn: func(_ context.Context, _ uuid.UUID) (*matchmapuc.MatchInfo, error) {
-				return dstInfo, nil
-			},
-		}
-		boardRepo := &mockMatchBoardRepository{}
-		uc := matchmapuc.NewAttachMatchMapUC(repo, matchRepo, boardRepo)
-
-		_, err := uc.Attach(context.Background(), &matchmapuc.AttachMatchMapInput{
-			RequesterUUID: requesterUUID,
-			MatchUUID:     matchUUID,
-			MapUUID:       mapUUID,
-		})
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if boardRepo.deleteCalled || boardRepo.copyCalled {
-			t.Fatalf("expected neither Delete nor Copy on a first-ever attach")
+		matches := &mockMatchRepository{getMatchInfoFn: func(context.Context, uuid.UUID) (*matchmapuc.MatchInfo, error) { return dstInfo, nil }}
+		uc := matchmapuc.NewAttachMatchMapUC(repo, matches, &mockMatchBoardRepository{})
+		_, err := uc.Attach(context.Background(), &matchmapuc.AttachMatchMapInput{RequesterUUID: requesterUUID, MatchUUID: matchUUID, MapUUID: mapUUID})
+		if !errors.Is(err, matchmapuc.ErrMatchAlreadyStarted) || repo.source != nil {
+			t.Fatalf("wrong ordinary attachment %v", err)
 		}
 	})
 }

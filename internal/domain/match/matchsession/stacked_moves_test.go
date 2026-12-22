@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -445,4 +446,59 @@ func TestStackedMoves_AReactionNeverSpendsTheChainThroughTheFallback(t *testing.
 			t.Errorf("pending = %v, want only the head", got)
 		}
 	})
+}
+
+func TestStackedMoves_RebaseRetainsIndividualVectorsAcrossGrids(t *testing.T) {
+	player := uuid.New()
+	s, chars := sessionWithParticipants(player)
+	g := mapentity.DefaultGrid()
+	s.SyncMapState(nil, g)
+	first := moveTo(chars[0], 8, 5, 10)
+	first.Move.From = &[3]int{5, 5}
+	mustEnqueue(t, s, player, first)
+	second := mustEnqueue(t, s, player, moveTo(chars[0], 8, 7, 20))
+	rebase := func(grid mapentity.GridShape, origin *[3]int) {
+		s.SyncMapState(nil, grid)
+		s.RebaseMoves(func(uuid.UUID) *[3]int { return origin })
+	}
+	h := g
+	h.Kind = mapentity.GridKindHex
+	h.CellSize = 21
+	rebase(h, nil)
+	if !first.Move.Unplaced || !second.Move.Unplaced {
+		t.Fatal("without a piece the queue should have no destinations")
+	}
+	rebase(h, &[3]int{3, 3})
+	// Uma casa na horizontal continua uma casa. Duas casas para baixo
+	// equivalem aproximadamente a (-1,2) na grade axial.
+	if first.Move.Position != [3]int{6, 3} || second.Move.Position != [3]int{5, 5} {
+		t.Fatalf("hex destinations: %v %v", first.Move.Position, second.Move.Position)
+	}
+	rebase(g, &[3]int{24, 24})
+	if !first.Move.Unplaced || !second.Move.Unplaced {
+		t.Error("destinations outside board should be skipped")
+	}
+	rebase(g, &[3]int{20, 20})
+	if first.Move.Position != [3]int{23, 20} || *second.Move.From != first.Move.Position || second.Move.Position != [3]int{23, 22} {
+		t.Fatalf("revisit: %v %v", first.Move.Position, second.Move.Position)
+	}
+	third := mustEnqueue(t, s, player, moveTo(chars[0], 24, 22, 15))
+	if *third.Move.From != [3]int{23, 22} || third.Move.StackedOn != second.GetID() {
+		t.Fatalf("new declaration: %+v", third.Move)
+	}
+	if gone, err := s.CancelAction(player, first.GetID()); err != nil || !slices.Equal(gone, []*action.Action{first, second, third}) {
+		t.Fatalf("cascade: %v %v", gone, err)
+	}
+}
+
+func TestStackedMoves_NoOriginCannotProduceAVectorAfterPlacement(t *testing.T) {
+	player := uuid.New()
+	s, chars := sessionWithParticipants(player)
+	s.SyncMapState(nil, mapentity.DefaultGrid())
+	first := mustEnqueue(t, s, player, moveTo(chars[0], 8, 5, 10))
+	second := mustEnqueue(t, s, player, moveTo(chars[0], 8, 7, 20))
+	s.RebaseMoves(func(uuid.UUID) *[3]int { return &[3]int{10, 10} })
+	if !first.Move.Unplaced || !second.Move.Unplaced {
+		t.Error("a destination from a declaration without a piece became a usable origin")
+	}
 }

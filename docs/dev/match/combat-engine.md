@@ -482,8 +482,13 @@ movimento na fila; o segundo **parte de onde o primeiro termina** e **nunca acon
   não está pendente como "não empilhado".
 - **Wire.** `move.stackedOn` (actionwire, omitempty) chega ao mestre e ao dono; `ProjectAction` o tira
   de terceiros. Gravado com a action (`actioncodec`, chave `stackedOn`, `omitzero`).
-- **Limite conhecido.** Se a peça anda por outro motivo (arrasto do mestre, fuga que falhou), o
-  `From` de um empilhado continua a origem declarada da cadeia.
+- **Deslocamento relativo.** Depois de empilhar, `captureMove` fixa o vetor de cada trecho em
+  passos entre centros vizinhos (lado do quadrado ou raio do hexágono × √3). `RebaseMoves`
+  projeta a fila a partir da peça atual, inclusive após arrasto, fuga ou troca de mapa. Na abertura
+  `ProjectMove` parte da casa real e a sala revalida o caminho. A conversão usa
+  `SlotCenterToLocal` e `LocalToSlot` na grade normalizada, sem rotação ou inclinação da tela.
+  Trocas sucessivas nunca acumulam arredondamento. Sem peça ou sem destino válido não se move.
+  A projeção no fio está em [pending_moves](../api/match-combat-ws.md#pending_moves-servidor--mestre-e-dono).
 
 ### Encerrar o turno com reactions pendentes
 

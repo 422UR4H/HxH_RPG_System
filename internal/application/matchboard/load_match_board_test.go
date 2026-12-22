@@ -241,3 +241,44 @@ func TestLoadMatchBoardUC_Load(t *testing.T) {
 		}
 	})
 }
+
+func (f *fakeBoardRepo) GetByMap(ctx context.Context, matchID, mapID uuid.UUID) (*matchboard.Board, error) {
+	return f.Get(ctx, matchID)
+}
+func (f *fakeBoardRepo) MapState(context.Context, uuid.UUID) (int64, []uuid.UUID, error) {
+	return 0, nil, nil
+}
+func (f *fakeBoardRepo) Campaign(context.Context, uuid.UUID) (uuid.UUID, error) { return uuid.Nil, nil }
+
+func TestActiveBoardAndDestination(t *testing.T) {
+	ctx := context.Background()
+	id := uuid.New()
+	m := mapentity.NewTacticalMap(uuid.Nil, "Bosque", "")
+	m.Pieces = []mapentity.Piece{{ID: "cadastro"}}
+	m.Walls = []mapentity.WallSegment{{ID: "portão"}}
+	m.Bg = &mapentity.BgImage{URL: "imagem"}
+	old := &matchboard.Board{MatchUUID: id, MapUUID: m.ID, Pieces: []mapentity.Piece{{ID: "visitante"}}}
+	boards := &fakeBoardRepo{board: old}
+	link := &fakeMatchMapRepo{mm: &matchmapentity.MatchMap{ActiveMapUUID: m.ID.String()}}
+	uc := matchboarduc.NewLoadMatchBoardUC(boards, link, &fakeMapRepo{m: m})
+	for _, attachment := range []string{"", uuid.NewString()} {
+		link.mm.MapUUID = attachment
+		got, err := uc.Load(ctx, id)
+		if err != nil || got != old {
+			t.Fatalf("active board: %+v %v", got, err)
+		}
+	}
+	got, name, err := uc.Destination(ctx, id, m.ID)
+	if err != nil || name != "Bosque" || got != old {
+		t.Fatalf("revisit: %+v %s %v", got, name, err)
+	}
+	boards.board = nil
+	got, _, err = uc.Destination(ctx, id, m.ID)
+	if err != nil || len(got.Pieces) != 0 || len(got.Walls) != 1 || got.Bg == m.Bg || got.Bg.URL != "imagem" {
+		t.Fatalf("first visit: %+v %v", got, err)
+	}
+	m.CampaignID = uuid.New()
+	if _, _, err = uc.Destination(ctx, id, m.ID); err == nil {
+		t.Fatal("foreign campaign accepted")
+	}
+}

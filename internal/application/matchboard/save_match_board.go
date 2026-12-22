@@ -56,6 +56,11 @@ func NewSaveMatchBoardUC(boardRepo ISaveBoardRepository, memoryRepo IMemoryRepos
 // Save writes the board row, then upserts every memory — see ISaveMatchBoard's own doc
 // comment for the abort/aggregate rule between the two.
 func (uc *SaveMatchBoardUC) Save(ctx context.Context, b *matchboard.Board, memories []fogentity.PlayerMemory) error {
+	for _, m := range memories {
+		if m.MatchID != b.MatchUUID || m.MapID != b.MapUUID {
+			return fmt.Errorf("save match board: memory belongs to a different board")
+		}
+	}
 	if err := uc.boardRepo.Save(ctx, b); err != nil {
 		return fmt.Errorf("save match board: %w", err)
 	}

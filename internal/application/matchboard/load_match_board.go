@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/google/uuid"
@@ -35,15 +36,8 @@ func NewLoadMatchBoardUC(
 	return &LoadMatchBoardUC{boardRepo: boardRepo, matchMapRepo: matchMapRepo, mapRepo: mapRepo}
 }
 
-// Load returns the match's board: the saved line if one exists for the attached map, else a
-// fresh snapshot of the attached map (read, never written — spec §4.3, "Ciclo de vida": "a linha nasce no primeiro
-// salvamento"). (nil, nil) when the match has no map attached at all.
-//
-// The attach is checked FIRST, and the saved line is checked before ever reading the map: a
-// saved row is what the match diverged into, and re-reading the map over it would erase that
-// divergence — the map is a fallback for a board that was never saved, not a refresh of one
-// that was. Bg nil on a saved row means "no background", frozen (migration
-// 20261012000000_match_boards_freeze_bg backfilled the legacy "inherit" rows).
+// Load prefers the persisted active map. The lobby and the opening snapshot
+// still use the attachment, including all template pieces.
 func (uc *LoadMatchBoardUC) Load(ctx context.Context, matchUUID uuid.UUID) (*matchboard.Board, error) {
 	mm, err := uc.matchMapRepo.GetMatchMap(ctx, matchUUID)
 	if err != nil {
@@ -53,20 +47,23 @@ func (uc *LoadMatchBoardUC) Load(ctx context.Context, matchUUID uuid.UUID) (*mat
 		return nil, fmt.Errorf("load match board: get match map: %w", err)
 	}
 
-	mapUUID, err := uuid.Parse(mm.MapUUID)
+	var attached time.Time
+	target := mm.ActiveMapUUID
+	if target == "" {
+		target = mm.MapUUID
+		attached = mm.AttachedAt
+	}
+	mapUUID, err := uuid.Parse(target)
 	if err != nil {
-		return nil, fmt.Errorf("load match board: parse attached map uuid %q: %w", mm.MapUUID, err)
+		return nil, fmt.Errorf("load match board: parse attached map uuid %q: %w", target, err)
 	}
 
-	board, err := uc.boardRepo.Get(ctx, matchUUID)
+	board, err := uc.boardRepo.GetByMap(ctx, matchUUID, mapUUID)
 	if err != nil {
 		return nil, fmt.Errorf("load match board: get board: %w", err)
 	}
-	// A saved row only counts if it is a portrait of the map attached NOW. Detach + attach
-	// another map deletes nothing (AttachMatchMapUC only clears the board when the previous
-	// attachment was a different map, and a detach leaves no previous one), so a row of the
-	// old map can outlive its attachment; it reads as absent, and the new map's snapshot wins.
 	if board != nil && board.MapUUID == mapUUID {
+		board.LobbyAttachedAt = attached
 		return board, nil
 	}
 
@@ -75,9 +72,9 @@ func (uc *LoadMatchBoardUC) Load(ctx context.Context, matchUUID uuid.UUID) (*mat
 		return nil, fmt.Errorf("load match board: get map: %w", err)
 	}
 	return &matchboard.Board{
-		MatchUUID: matchUUID,
-		MapUUID:   mapUUID,
-		Grid:      m.Grid,
+		LobbyAttachedAt: attached, MatchUUID: matchUUID,
+		MapUUID: mapUUID,
+		Grid:    m.Grid,
 		// The background is part of the portrait, like the grid: copied by value so editing
 		// the map afterwards does not move it.
 		Bg:     copyBg(m.Bg),
@@ -93,4 +90,32 @@ func copyBg(bg *mapentity.BgImage) *mapentity.BgImage {
 	}
 	c := *bg
 	return &c
+}
+
+func (uc *LoadMatchBoardUC) MapState(ctx context.Context, id uuid.UUID) (int64, []uuid.UUID, error) {
+	return uc.boardRepo.MapState(ctx, id)
+}
+
+// Destination validates the campaign even on revisits. Only the public name
+// is read from the current template when a private snapshot already exists.
+func (uc *LoadMatchBoardUC) Destination(ctx context.Context, id, mapID uuid.UUID) (*matchboard.Board, string, error) {
+	campaign, err := uc.boardRepo.Campaign(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	m, err := uc.mapRepo.GetMap(ctx, mapID)
+	if err != nil {
+		return nil, "", err
+	}
+	if m.CampaignID != campaign {
+		return nil, "", repository.ErrMapNotFound
+	}
+	saved, err := uc.boardRepo.GetByMap(ctx, id, mapID)
+	if err != nil {
+		return nil, "", err
+	}
+	if saved != nil {
+		return saved, m.Name, nil
+	}
+	return &matchboard.Board{MatchUUID: id, MapUUID: mapID, Grid: m.Grid, Bg: copyBg(m.Bg), Walls: m.Walls, Pieces: []mapentity.Piece{}}, m.Name, nil
 }

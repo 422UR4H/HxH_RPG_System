@@ -305,6 +305,11 @@ func TestDuelRequeue_AttachedReactionSpendsTheBonus(t *testing.T) {
 	if !awaitCount(mc, game.MsgTypeReactionAttached, attached+1, 2*time.Second) {
 		t.Fatalf("the repel never attached; errors: %v", errorCodes(t, mc))
 	}
+	// Delivery to the master does not guarantee that the player has received
+	// the reaction yet. Read the matching projection before checking consumption.
+	if !awaitCount(pc, game.MsgTypeReactionAttached, attached+1, 2*time.Second) {
+		t.Fatal("player never received repel")
+	}
 	consumed := lastReactionAttached(t, pc).ConsumedActionIDs
 	if len(consumed) != 1 {
 		t.Fatalf("consumedActionIds = %v, want one of the victim's queued actions", consumed)

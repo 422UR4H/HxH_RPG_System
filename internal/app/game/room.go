@@ -28,6 +28,7 @@ import (
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -112,10 +113,16 @@ type IEditAction = appmatch.IEditAction
 type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
-	matchUUID  uuid.UUID
-	masterUUID uuid.UUID
-	state      RoomState
-	clients    map[uuid.UUID]*Client
+	// Commands normally run concurrently. A switch spans validation, I/O, installation
+	// and direct delivery, so no command can operate on a half-replaced board.
+	transitionMu    sync.RWMutex
+	lobbyAttachedAt time.Time
+	mapRevision     int64
+	visitedMaps     []uuid.UUID
+	matchUUID       uuid.UUID
+	masterUUID      uuid.UUID
+	state           RoomState
+	clients         map[uuid.UUID]*Client
 	// pieces holds the authoritative in-memory board state. Updated on every
 	// piece_moved / piece_removed. Sent to every new client on register so
 	// late-joiners always see the current board.
@@ -453,6 +460,8 @@ func (r *Room) Run() {
 			r.checkpointClock()
 
 		case client := <-r.register:
+			// Keep both snapshots and the queued projections on the same map revision.
+			r.transitionMu.RLock()
 			r.mu.Lock()
 			endedMsg := r.endedMsg
 			old, hadOld := r.clients[client.userUUID]
@@ -461,6 +470,7 @@ func (r *Room) Run() {
 			// estava à mesa, sem entrar nela.
 			if endedMsg != nil {
 				sendMatchEnded(client, endedMsg)
+				r.transitionMu.RUnlock()
 				continue
 			}
 
@@ -510,7 +520,7 @@ func (r *Room) Run() {
 			// a load that fails after that would otherwise leave the table waiting forever.
 			noBoard := !r.hasBoardLocked()
 			shouldLoadBoard := (isMaster && (r.session == nil || !r.boardLoaded)) ||
-				(r.boardLoadFailed && noBoard)
+				(r.boardLoadFailed && noBoard) || (r.session != nil && !r.boardLoaded && r.deps.MapDestination != nil)
 			r.mu.Unlock()
 
 			var boardCleared bool
@@ -593,7 +603,9 @@ func (r *Room) Run() {
 			}
 			if msg := r.buildMatchFullState(client.userUUID, r.IsMaster(client.userUUID)); msg != nil {
 				client.SendMessage(*msg)
+				r.sendPendingMoves()
 			}
+			r.transitionMu.RUnlock()
 			r.broadcastPlayerJoined(client)
 
 		case client := <-r.unregister:
@@ -676,6 +688,11 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 		return false, false
 	}
 	board, err := r.deps.LoadBoardUC.Load(ctx, r.matchUUID)
+	var revision int64
+	var visited []uuid.UUID
+	if err == nil && r.deps.MapDestination != nil {
+		revision, visited, err = r.deps.MapDestination.MapState(ctx, r.matchUUID)
+	}
 	if err != nil {
 		log.Printf("load match board for match %s: %v", r.matchUUID, err)
 		r.mu.Lock()
@@ -710,6 +727,7 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.boardLoadFailed = false
+	r.mapRevision, r.visitedMaps = revision, visited
 	if board == nil {
 		// No map attached at all — nothing to load. A lobby that attaches a map later is
 		// picked up by the NEXT master connect (or start_match), since boardLoaded only gates
@@ -730,8 +748,16 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 		}
 		return false, false
 	}
-	r.boardLoaded = true
+	r.installBoardLocked(board, mems)
+	return false, false
+}
 
+func (r *Room) installBoardLocked(board *matchboard.Board, mems []fogentity.PlayerMemory) {
+	r.boardLoaded = true
+	r.boardLoadFailed = false
+	if !slices.Contains(r.visitedMaps, board.MapUUID) {
+		r.visitedMaps = append(r.visitedMaps, board.MapUUID)
+	}
 	pieces := make(map[string]PieceMovedPayload, len(board.Pieces))
 	for _, p := range board.Pieces {
 		payload, perr := pieceToPayload(p)
@@ -751,6 +777,7 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	r.walls = walls
 	r.grid = board.Grid
 	r.mapUUID = board.MapUUID
+	r.lobbyAttachedAt = board.LobbyAttachedAt
 	r.bg = board.Bg
 
 	if r.session != nil {
@@ -769,7 +796,6 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 			}
 		}
 	}
-	return false, false
 }
 
 // hasBoardLocked reports whether the room holds a board right now: a map's board (mapUUID is
@@ -867,6 +893,7 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	// The scene and round the match starts on are rows from this moment, not from their first
 	// closed turn (B15, spec §4.5) — a match whose first scene closes without a turn still has it.
 	r.ensureActiveSceneAndRound("start_match")
+	r.recordInitialMap(ctx, mapUUID)
 
 	for _, pid := range playerIDs {
 		r.mu.Lock()
@@ -979,6 +1006,24 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	if err := json.Unmarshal(rawMsg, &incoming); err != nil {
 		client.SendMessage(NewErrorMessage("invalid_message", "Não entendi a mensagem. Recarregue a página."))
 		return
+	}
+	if incoming.Type == MsgTypeChangeMap {
+		r.transitionMu.Lock()
+		defer r.transitionMu.Unlock()
+		r.handleChangeMap(client, incoming.Payload)
+		return
+	}
+	r.transitionMu.RLock()
+	defer r.transitionMu.RUnlock()
+	switch incoming.Type {
+	case MsgTypePieceMoved, MsgTypePieceRemoved, MsgTypeWatchPieceView, MsgTypeEnqueueAction, MsgTypeAttachReaction, MsgTypeEnqueueMasterAction, MsgTypeEditAction:
+		r.mu.RLock()
+		rev := r.mapRevision
+		r.mu.RUnlock()
+		if (incoming.MapRevision == nil && rev != 0) || (incoming.MapRevision != nil && *incoming.MapRevision != rev) {
+			client.SendMessage(NewErrorMessage("stale_map", "O mapa mudou. Confira o tabuleiro antes de tentar novamente."))
+			return
+		}
 	}
 	// Partida encerrada: o que ainda chegar pelas leituras abertas (o próximo quadro do próprio
 	// mestre incluído) não roda.
@@ -1461,6 +1506,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// master is the one who has to decide when it opens, and they need the ID to be able
 		// to pull it.
 		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, queued))
+		if queued.Action.Move != nil {
+			r.sendPendingMoves()
+		}
 		if masterChain != nil {
 			masterChain.client.SendMessage(masterChain.msg)
 		}
@@ -2351,15 +2399,14 @@ func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 //
 // origin is the cell the gate judges the piece as LEAVING. On the live turn_opened it is where
 // the piece actually stood when the turn opened (applyOpenedMove) — the very origin the relay
-// judged — because move.from is read at ENQUEUE (B6) and is stale once the piece moved in
-// between (a master drag, an earlier queued move of the same character). On a reconnect there
-// is no record of that slot, so it is move.from itself. And move.from only travels when it IS
+// judged. The queued move's from is updated to that origin at execution,
+// so a reconnect uses that same cell. And move.from only travels when it IS
 // that origin: an "origin only" verdict on a cell the stale move.from does not name would
 // otherwise hand out a slot the relay never showed this player.
 //
 // Shared by announceOpenedTurn (live turn_opened) and buildMatchFullState (OpenTurn on a
 // reconnect's match_full_state), so a reconnecting client's snapshot can never disagree with
-// the live event they may already have received — save for that one stale-origin window.
+// the live event they may already have received — save for a change in their sight.
 //
 // The caller MUST hold r.mu (a read lock is enough): the gate reads r.pieces and the session's
 // grid and visibility cache, and act's pointer fields point at live session memory (see
@@ -2475,7 +2522,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	r.turnWritesLocked(turnID).actionHiddenFrom = r.hiddenFromOfLocked(chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
-	if act.Move == nil || act.Chain.MoveSkipped {
+	if act.Move == nil || act.Move.Unplaced || act.Chain.MoveSkipped {
 		return
 	}
 	actorID, from, to := act.GetActorID(), act.Move.From, act.Move.Position
@@ -2520,7 +2567,7 @@ func (r *Room) recordOpenedReactionMoveViews(turnID uuid.UUID, react action.Acti
 	w.reactionMoveViews[react.GetID()] = views
 }
 
-// moveFromOf is an action's enqueue-time move.from, nil when it has no Move or no origin.
+// moveFromOf is the opened move's actual origin, nil when it has no Move or no origin.
 func moveFromOf(a action.Action) *[3]int {
 	if a.Move == nil {
 		return nil
@@ -2685,6 +2732,10 @@ func (r *Room) announceOpenedTurn(
 	r.mu.RUnlock()
 	if !moveSkipped {
 		origin = r.applyOpenedMove(opened)
+	} else {
+		r.mu.Lock()
+		r.rebaseMovesLocked()
+		r.mu.Unlock()
 	}
 	// What each session player sees of the move — the verdict the dispatch below applies —
 	// recorded for the history, held with the turn until it closes. A separate lock section
@@ -2728,6 +2779,10 @@ func (r *Room) announceOpenedTurn(
 		})
 		return &msg
 	})
+
+	if act.Move != nil {
+		r.sendPendingMoves()
+	}
 
 	// A corrente da ação aconteceu: depois do turn_opened, ela (action_chain_updated) e então o
 	// que ela pôs (a Guarda aberta, status_effects_updated), antes do resolution_updated.
@@ -3377,8 +3432,7 @@ func (r *Room) broadcastWallStateChanged(wallID string, open, locked bool) {
 		Open:   open,
 		Locked: locked,
 	})
-	data, _ := json.Marshal(msg)
-	go func() { r.broadcast <- data }()
+	r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
 }
 
 // broadcastWallStateChangedGated sends wall_state_changed to everyone, except that an
@@ -3468,8 +3522,7 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 			continue
 		}
 		msg := NewServerMessage(MsgTypeWallRevealed, WallRevealedPayload{Wall: toWallSegmentPayload(w)})
-		data, _ := json.Marshal(msg)
-		go func(d []byte) { r.broadcast <- d }(data)
+		r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
 		revealed = append(revealed, wallID)
 	}
 	// Revealing changes nothing about geometry but the cache must reflect Revealed; push LOS.
@@ -3697,6 +3750,15 @@ func (r *Room) buildMapFullState(playerID uuid.UUID, isMaster bool) *Message {
 		grid = r.session.GetGrid()
 	}
 	boardBg := r.bg
+	revision := r.mapRevision
+	var mapID string
+	if r.mapUUID != uuid.Nil {
+		mapID = r.mapUUID.String()
+	}
+	var visited []uuid.UUID
+	if isMaster {
+		visited = slices.Clone(r.visitedMaps)
+	}
 	for _, p := range r.pieces {
 		allPieces = append(allPieces, p)
 		pv := pieceVisibilityOf(p, grid)
@@ -3752,7 +3814,7 @@ func (r *Room) buildMapFullState(playerID uuid.UUID, isMaster bool) *Message {
 	for i, w := range walls {
 		wallPayloads[i] = toWallSegmentPayload(w)
 	}
-	payload := MapFullStatePayload{
+	payload := MapFullStatePayload{MapUUID: mapID, MapRevision: revision, VisitedMapUUIDs: visited,
 		Pieces: pieces, Walls: wallPayloads, FogMode: string(fogMode),
 		Bg: toBgImagePayload(boardBg),
 	}
@@ -3882,8 +3944,7 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 					// reconnecting client's snapshot can never disagree with the live event they
 					// may already have received.
 					ActionID: act.GetID(),
-					// The reconnect has no record of where the piece stood at the opening, so the
-					// gate judges the move from its enqueue-time move.from (turnActionWireLocked).
+					// The opening saved the piece's actual origin for this same fog decision.
 					Action: r.turnActionWireLocked(act, playerID, v, moveFromOf(act)),
 				}
 			}
@@ -4383,7 +4444,7 @@ func (r *Room) playerOwnsExistingPiece(
 // The caller must NOT hold r.mu — applyMove takes it.
 func (r *Room) applyOpenedMove(opened *turnentity.Turn) *[3]int {
 	a := opened.GetAction()
-	return r.applyMove(a.GetActorID(), a.Move)
+	return r.applyMove(a.GetActorID(), a.Move, true)
 }
 
 // applyClosedEscapes puts on the board what the close decided about every escape of the turn
@@ -4427,7 +4488,8 @@ func (r *Room) applyClosedEscapes(closed *turnentity.Turn, res *domainservice.Tu
 			continue
 		}
 		if mv := closedEscapeMove(reaction, cr); mv != nil {
-			r.applyMove(reaction.GetActorID(), mv)
+			r.applyMove(reaction.GetActorID(), mv, false)
+			r.sendPendingMoves()
 		}
 	}
 }
@@ -4470,9 +4532,8 @@ func escapeLandingEditOf(p EditActionPayload) *appmatch.EscapeLandingEdit {
 // applyMove walks ONE Move onto the board, on behalf of the character that owns it.
 //
 // It is the ONE displacement path, shared by both callers: the action of a turn
-// (applyOpenedMove) and an escape REACTION (applyClosedEscapes). It does not decide WHETHER
-// or WHERE the piece moves — each caller has already decided that — it only puts it where the
-// Move says.
+// (applyOpenedMove) and an escape REACTION (applyClosedEscapes). Only queued
+// moves are relative. An escape keeps the absolute landing chosen at close.
 //
 // WHEN each caller fires is the rule, and the two halves of it are different questions:
 //
@@ -4496,17 +4557,15 @@ func escapeLandingEditOf(p EditActionPayload) *appmatch.EscapeLandingEdit {
 // It returns where the piece stood BEFORE the write, as a grid position [a, b, 0] (the same
 // shape pieceSlotOf reports) — the origin the relay just judged the move on. nil when nothing
 // moved (no Move, no piece). Only announceOpenedTurn reads it: turn_opened's move.from/position
-// have to be gated from this same origin, not from the enqueue-time move.from, which is stale
-// once the piece moved in between (turnActionWireLocked).
+// have to be gated from this same origin (turnActionWireLocked).
 //
 // The caller must NOT hold r.mu — this takes it, and applyAndRelayPieceMove's relay takes it
 // again afterwards.
-func (r *Room) applyMove(actor uuid.UUID, move *action.Move) *[3]int {
+func (r *Room) applyMove(actor uuid.UUID, move *action.Move, relative bool) *[3]int {
 	if move == nil {
 		return nil
 	}
 	actorID := actor.String()
-	pos := move.Position
 
 	// Finding the piece and writing it back happen in ONE write-locked section. Reading it
 	// under RLock, releasing, and then storing the edited copy would leave a window in which
@@ -4527,8 +4586,20 @@ func (r *Room) applyMove(actor uuid.UUID, move *action.Move) *[3]int {
 	old := r.pieces[pieceID]
 	oa, ob := slotToAB(old.Slot)
 	origin := [3]int{oa, ob, 0}
+	if relative {
+		r.session.ProjectMove(move, &origin)
+		if move.Unplaced || r.pathBlockedLocked(origin, move.Position) {
+			// TODO(colisão): decidir rompimento, dano, atraso, parada intermediária,
+			// Acrobacia e interrupção. Até lá só o deslocamento fica sem efeito.
+			move.Unplaced = true
+			move.Position = origin
+			r.rebaseMovesLocked()
+			r.mu.Unlock()
+			return nil
+		}
+	}
 	moved := old
-	moved.Slot = slotKeepingKind(old.Slot, pos)
+	moved.Slot = slotKeepingKind(old.Slot, move.Position)
 	// Z is deliberately NOT touched. It is the piece's virtual height in METRES, while
 	// Move.Position[2] is a grid index — nobody has checked that the two are the same number,
 	// and the front draws whatever position arrives without recomputing it. Writing pos[2]
@@ -4536,6 +4607,7 @@ func (r *Room) applyMove(actor uuid.UUID, move *action.Move) *[3]int {
 	// Preserving it is always right for a horizontal move; the vertical case belongs to
 	// whoever writes the contract.
 	r.pieces[pieceID] = moved
+	r.rebaseMovesLocked()
 	r.mu.Unlock()
 
 	// origin is uuid.Nil: the server moved this one and nobody's browser predicted it, so

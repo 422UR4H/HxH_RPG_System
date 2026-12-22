@@ -15,20 +15,42 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 )
 
-// Get returns the match's board, or (nil, nil) when the match has no row yet — the
-// caller falls back to a fresh snapshot of the attached map without writing anything
-// (spec §4.3, "Ciclo de vida").
+// Get resolves the active map, falling back to the initial attachment in a lobby.
 func (r *Repository) Get(ctx context.Context, matchUUID uuid.UUID) (*matchboard.Board, error) {
-	const q = `
-		SELECT map_uuid, grid, bg, pieces, walls, updated_at
-		FROM match_boards
-		WHERE match_uuid = $1
-	`
+	return readBoard(matchUUID, r.q.QueryRow(ctx, `
+        SELECT b.map_uuid, b.grid, b.bg, b.pieces, b.walls, b.updated_at
+        FROM matches m LEFT JOIN match_maps mm ON mm.match_uuid=m.uuid
+        JOIN match_boards b ON b.match_uuid=m.uuid AND b.map_uuid=COALESCE(m.active_map_uuid,mm.map_uuid)
+        WHERE m.uuid=$1`, matchUUID))
+}
+
+func (r *Repository) GetByMap(ctx context.Context, matchUUID, mapID uuid.UUID) (*matchboard.Board, error) {
+	return readBoard(matchUUID, r.q.QueryRow(ctx, `
+        SELECT map_uuid, grid, bg, pieces, walls, updated_at
+        FROM match_boards WHERE match_uuid=$1 AND map_uuid=$2`, matchUUID, mapID))
+}
+
+func (r *Repository) Campaign(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	var c uuid.UUID
+	err := r.q.QueryRow(ctx, "SELECT campaign_uuid FROM matches WHERE uuid=$1", id).Scan(&c)
+	return c, err
+}
+
+func (r *Repository) MapState(ctx context.Context, id uuid.UUID) (int64, []uuid.UUID, error) {
+	var rev int64
+	var visited []uuid.UUID
+	err := r.q.QueryRow(ctx, `SELECT map_revision,
+        ARRAY(SELECT map_uuid FROM match_boards WHERE match_uuid=$1 ORDER BY map_uuid)
+        FROM matches WHERE uuid=$1`, id).Scan(&rev, &visited)
+	return rev, visited, err
+}
+
+func readBoard(matchUUID uuid.UUID, row pgx.Row) (*matchboard.Board, error) {
 	var mapUUID uuid.UUID
 	var gridRaw, bgRaw, piecesRaw, wallsRaw []byte
 	var updatedAt time.Time
 
-	err := r.q.QueryRow(ctx, q, matchUUID).Scan(&mapUUID, &gridRaw, &bgRaw, &piecesRaw, &wallsRaw, &updatedAt)
+	err := row.Scan(&mapUUID, &gridRaw, &bgRaw, &piecesRaw, &wallsRaw, &updatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -74,6 +96,34 @@ func (r *Repository) Get(ctx context.Context, matchUUID uuid.UUID) (*matchboard.
 // Go, not SQL now() (gateway-conventions.instructions.md); b.UpdatedAt is set as a side
 // effect, matching pgmap.UpdateMap's convention.
 func (r *Repository) Save(ctx context.Context, b *matchboard.Board) error {
+	if !b.LobbyAttachedAt.IsZero() {
+		// Same lock order as AttachMap and StartMatch. A new statement after the
+		// lock sees a replacement committed while this transaction was waiting.
+		tx, err := r.q.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		var started bool
+		if err = tx.QueryRow(ctx, "SELECT game_start_at IS NOT NULL FROM matches WHERE uuid=$1 FOR UPDATE", b.MatchUUID).Scan(&started); err != nil {
+			return err
+		}
+		var valid bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM match_maps WHERE match_uuid=$1 AND map_uuid=$2 AND attached_at=$3)", b.MatchUUID, b.MapUUID, b.LobbyAttachedAt).Scan(&valid); err != nil {
+			return err
+		}
+		if started || !valid {
+			return fmt.Errorf("stale lobby attachment")
+		}
+		if err = NewRepository(tx).saveBoard(ctx, b); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	return r.saveBoard(ctx, b)
+}
+
+func (r *Repository) saveBoard(ctx context.Context, b *matchboard.Board) error {
 	grid, err := json.Marshal(b.Grid)
 	if err != nil {
 		return fmt.Errorf("marshal match board grid: %w", err)
@@ -102,8 +152,8 @@ func (r *Repository) Save(ctx context.Context, b *matchboard.Board) error {
 	const q = `
 		INSERT INTO match_boards (match_uuid, map_uuid, grid, bg, pieces, walls, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (match_uuid) DO UPDATE SET
-			map_uuid = EXCLUDED.map_uuid, grid = EXCLUDED.grid, bg = EXCLUDED.bg,
+		ON CONFLICT (match_uuid,map_uuid) DO UPDATE SET
+			grid = EXCLUDED.grid, bg = EXCLUDED.bg,
 			pieces = EXCLUDED.pieces, walls = EXCLUDED.walls, updated_at = EXCLUDED.updated_at
 	`
 	_, err = r.q.Exec(ctx, q, b.MatchUUID, b.MapUUID, grid, bg, pieces, walls, b.UpdatedAt)

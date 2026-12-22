@@ -246,3 +246,12 @@ func TestGetMatchHistoryCarriesClockFields(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryMapEnteredBeforeTurn(t *testing.T) {
+	now := time.Now()
+	entry := matchevent.Event{UUID: uuid.New(), Kind: matchevent.KindMapEntered, CreatedAt: now, Payload: json.RawMessage(`{"mapUuid":"abc","name":"Ponte"}`)}
+	body := getHistory(t, []match.HistoryScene{{UUID: uuid.New(), Category: "battle", CreatedAt: now, Rounds: []match.HistoryRound{{UUID: uuid.New(), Mode: "Free", CreatedAt: now, Events: []match.HistoryEvent{{Kind: match.HistoryEventMapEntered, At: now, MapEntry: &entry}}}}}})
+	if !strings.Contains(string(body), `"kind":"mapEntered"`) || !strings.Contains(string(body), string(entry.Payload)) {
+		t.Fatal(string(body))
+	}
+}

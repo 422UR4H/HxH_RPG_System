@@ -2,7 +2,7 @@
 
 ## Overview
 
-Endpoints to attach, retrieve, and detach a tactical map from a match. One map per match. Operations blocked after match starts.
+Anexo de abertura e mapa ativo são independentes. Depois do início, só a [troca por WebSocket](match-maps-live.md) muda o mapa ativo. POST e DELETE continuam bloqueados.
 
 ## REST Endpoints
 
@@ -16,8 +16,8 @@ portrait of the old map and means nothing on the new one. Attaching the SAME map
 the board untouched. Neither applies before the match's first board save; see "Ciclo de vida".
 
 **Inheriting another match's board (B16).** Optionally, `inheritBoardFromMatchUuid` names a
-match whose board (pieces, wall state, and each player's fog) becomes this match's starting
-board instead of a fresh snapshot of `mapUuid` — "uma partida começa de onde outra terminou".
+match whose visited boards (pieces, wall state, and each player's fog) are copied together
+with the active board as the opening map instead of a fresh snapshot of `mapUuid` — "uma partida começa de onde outra terminou".
 Requirements, checked in this order:
 - the source match cannot be **this same match** (`ErrSourceMatchIsTheSameMatch`) —
   inheriting from yourself would have nothing left to copy from;
@@ -66,7 +66,7 @@ surface it.
 **Responses:**
 | Status | Description |
 |--------|-------------|
-| 200 | Map attached. Body: `{"matchMap": {"matchUuid": "...", "mapUuid": "...", "attachedAt": "ISO8601"}}` |
+| 200 | Existe anexo ou mapa ativo |
 | 400 | Bad request (invalid UUID) |
 | 401 | Unauthenticated |
 | 403 | Not the match master |
@@ -95,15 +95,21 @@ Changing one of these strings is a contract change: the front's `INHERIT_REFUSAL
 
 ### GET /matches/{match_uuid}/map
 
-Get the map currently attached to a match.
+Consulta o vínculo inicial (`mapUuid` e `attachedAt`) e o último mapa ativo (`activeMapUuid`). No lobby só há vínculo. A primeira troca numa partida que começou sem mapa devolve apenas `matchUuid` e `activeMapUuid`. O endpoint não entrega tabuleiros, exploração nem lista de visitados.
+
+Exemplo após trocar de mapa numa partida iniciada com anexo.
+
+```json
+{"matchMap":{"matchUuid":"8f14e20a-6c71-4b2a-9eae-347ab9931181","mapUuid":"76987813-409d-4d61-92d7-9d86aaf824c8","attachedAt":"2026-12-20T12:00:00Z","activeMapUuid":"ab166fef-d06b-4075-a0ac-8a19ca541be8"}}
+```
 
 **Auth:** required (JWT Bearer)
 
 **Responses:**
 | Status | Description |
 |--------|-------------|
-| 200 | Map attached. Body: `{"matchMap": {"matchUuid": "...", "mapUuid": "...", "attachedAt": "ISO8601"}}` |
-| 204 | No map attached |
+| 200 | Existe anexo ou mapa ativo |
+| 204 | Sem anexo nem mapa ativo |
 | 400 | Bad request |
 | 401 | Unauthenticated |
 | 500 | Internal server error |
@@ -134,7 +140,7 @@ Detach the map from a match.
 
 Desde a Fase 6 de fechamento de combate (spec `2026-09-27-combat-closure-back-design.md`
 §4.3), a partida deixou de olhar direto para o mapa da campanha depois que anexa um: ela
-ganha o próprio **retrato**, gravado em `match_boards` (uma linha por `match_uuid`, chave
+ganha o próprio **retrato**, gravado em `match_boards` (uma linha por par `(match_uuid, map_uuid)`, com `match_uuid` como chave
 estrangeira para `matches ON DELETE CASCADE`).
 
 **Estrutura da linha:** `match_uuid`, `map_uuid` (de qual mapa ele partiu), `grid`, `bg`
@@ -156,10 +162,8 @@ paredes **inteiras**, com estado — aberta, trancada, HP, destruída, revelada)
 **Ciclo de vida.** A linha nasce no **primeiro salvamento**. Antes disso, carregar =
 devolver um retrato fresco do mapa anexado, sem gravar nada (`LoadMatchBoardUC`, spec
 §4.3 "Quem carrega", B14). Anexar **outro** mapa antes do início da partida apaga a linha
-velha — ela era de outro mapa; depois do início, anexar é recusado. Desanexar não apaga
-nada, então desanexar e anexar outro mapa pode deixar a linha velha no banco: por isso
-carregar só aceita a linha cujo `map_uuid` é o do mapa anexado **agora** — uma linha de
-outro mapa conta como ausente, e o que vem é o retrato fresco do mapa novo. O `start_match`
+velha, os demais retratos herdados e suas memórias. Desanexar também limpa o conjunto.
+Reanexar o mesmo mapa sem indicar origem preserva os retratos. O `start_match`
 recarrega o tabuleiro antes de gravá-lo, então a partida começa no mapa anexado no
 momento do início, mesmo que ele tenha mudado com a sala do lobby aberta. Se o mapa foi
 **desanexado** com o lobby aberto, essa recarga (ou a de uma reconexão do mestre) não acha
@@ -177,18 +181,11 @@ erro 422 — `ErrSourceMatchIsTheSameMatch`, `ErrSourceMatchNotInCampaign`,
 vem primeiro e sem tocar o banco: herdar de si mesmo apagaria, no meio da cópia, a própria
 linha de onde o `INSERT … SELECT` ainda vai ler.
 
-É literalmente um `INSERT … SELECT` da linha de `match_boards` e das linhas de
-`player_memories` da origem **nesse mesmo mapa** (`map_id = <mapa do tabuleiro de origem>` —
-a partida de origem é uma partida passada e pode ter memórias órfãs de um mapa anterior, que
-não devem viajar), trocando o `match_uuid`/`match_id` (e, para cada memória, o `id`) —
-`pgmatchboard.Repository.Copy`, numa única transação com a cópia do fog (dentro dela,
-`fog.PlayerMemoryRepository.CopyMatch`). O tabuleiro antigo do destino, se havia algum, é
-apagado por essa mesma cópia — não sobrevive misturado com o herdado.
+A herança exige que o mapa escolhido seja o último ativo da origem. No lobby vale o anexo com retrato já salvo. A transação trava o destino e revalida a origem, substitui **todos** os retratos do destino e copia apenas as memórias de mapas com retrato, sem copiar o histórico. Uma falha desfaz também a anexação. As partidas continuam independentes.
 
-**Anexe/herde com o lobby fechado.** Se a sala do lobby estiver aberta (o mestre conectado),
-ela ainda guarda em memória o tabuleiro de antes, e o próximo salvamento dela — um
-movimento ou remoção de peça no lobby — pode sobrescrever a linha recém-herdada (ou
-recém-anexada, no mesmo mapa); anexe e herde com o lobby fechado.
+Durante a partida, a [troca de mapa](match-maps-live.md) grava origem, destino, memórias, relógio, cenas, rounds e eventos numa transação. Só ela avança `matches.map_revision` e altera `matches.active_map_uuid` após o início. Uma gravação comum de outro mapa não altera o ativo. A migração `20261221174500` descarta retratos e memórias órfãos de anexos antigos e recusa downgrade após trocas.
+
+Uma gravação do lobby confere o mapa e o instante do anexo sob a mesma trava da partida. Depois de uma substituição, o lobby antigo não sobrescreve a herança. A tela recebe o novo tabuleiro na reconexão do mestre ou na abertura da partida.
 
 **Quando persiste** (B3, spec §4.3 "Quando persiste"): a cada mudança definitiva do
 tabuleiro — o movimento e a remoção de peça no lobby, `start_match` (antes de a sessão de
@@ -198,7 +195,7 @@ interação/revelação de parede pelo mestre. Com um turno aberto nada é salvo
 fechamento dele (decisão do dono do produto, 2026-10-01): o fechamento grava o tabuleiro com
 tudo o que aconteceu no turno, na mesma transação do turno, e um reinício no meio do turno volta
 ao último fechamento — ver
-[`match-combat-ws.md`](match-combat-ws.md#reinício-recarga-queda). Dois caminhos escrevem, os
+[`match-combat-ws.md`](match-combat-ws.md#reinício-recarga-queda). Fora da troca, dois caminhos escrevem, os
 dois serializados por `persistMu`: no fechamento de turno, `Room.persistClosedTurn` (o
 tabuleiro e o fog vão na transação do `PersistTurnClose`, com o turno); fora dele,
 `Room.persistBoard(reason)`. Uma falha é logada e engolida — a jogada em memória continua

@@ -161,3 +161,7 @@ máscara por trecho seria evolução futura).
 O servidor **não** envia dado de memória ao cliente. O cliente desenha todas as paredes
 que recebeu e usa o polígono de visibilidade para decidir o brilho de cada pixel: nítido
 dentro da linha de visão, esmaecido fora dela.
+
+### Mapa depois da abertura
+
+O anexo do lobby determina a abertura. O mestre pode iniciar sem mapa e escolher o primeiro durante a partida. Depois do início, o servidor carrega o retrato ativo e a revisão persistida, inclusive ao reabrir a sala. Consulte [troca de mapa](match-maps-live.md) e [continuidade entre partidas](match-maps.md).

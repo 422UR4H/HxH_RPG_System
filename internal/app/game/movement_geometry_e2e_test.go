@@ -404,3 +404,172 @@ func TestE2E_HexGridWallBlocksTheStepAndAppliesTheMoveWithQR(t *testing.T) {
 		t.Fatalf("piece_moved carried square col/row (%v,%v) on a hex piece", mp.Slot.Col, mp.Slot.Row)
 	}
 }
+
+// Reposicionar a peça não muda as pernas declaradas, nem a origem de uma nova
+// declaração pode voltar às coordenadas do mapa de origem.
+func TestE2E_RelativeMovesAfterPlacement(t *testing.T) {
+	f := newCombatFixture(t, withBystander)
+	seedGeomBoard(t, f, mapentity.DefaultGrid(), []mapentity.Piece{squarePiece("p", f.attackerID, 5, 5)}, nil)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close()
+	defer player.Close()
+	defer blind.Close()
+	for i, to := range [][3]int{{8, 5}, {8, 7}, {24, 22}} {
+		if i == 2 {
+			sendMasterMove(t, master, f.attackerID, [3]int{20, 20})
+			if !mc.await(game.MsgTypeMasterActionEnqueued, 2*time.Second) {
+				t.Fatal("master drag not acknowledged")
+			}
+		}
+		sendGeomDash(t, player, f.attackerID, [3]int{1, 1}, to)
+		if !awaitCount(mc, game.MsgTypeActionQueued, i+1, 2*time.Second) {
+			t.Fatal("move not queued")
+		}
+	}
+	var last game.ActionQueuedPayload
+	for _, m := range mc.snapshotMessages() {
+		if m.Type == game.MsgTypeActionQueued {
+			if err := json.Unmarshal(m.Payload, &last); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if last.Action.Move.From == nil || *last.Action.Move.From != [3]int{23, 22} {
+		t.Errorf("third origin = %v, want (23,22)", last.Action.Move.From)
+	}
+	for i, want := range [][2]int{{23, 20}, {23, 22}, {24, 22}} {
+		sendWS(t, master, "open_next_action", struct{}{})
+		if !awaitCount(mc, game.MsgTypeTurnOpened, i+1, 2*time.Second) {
+			t.Fatal("turn not opened")
+		}
+		slot := lastPieceMoved(t, mc).Slot
+		if got := [2]int{*slot.Col, *slot.Row}; got != want {
+			t.Errorf("move %d = %v, want %v", i, got, want)
+		}
+	}
+	if pc.count("pending_moves") == 0 || bc.count("pending_moves") != 0 {
+		t.Error("only owner and master should receive projected moves")
+	}
+}
+
+func TestE2E_BlockedRelativeMovePreservesAttack(t *testing.T) {
+	f := newCombatFixture(t)
+	// A passagem é livre na linha 5, mas bloqueada na linha 10.
+	wall := bandWall("wall", 11*64, 10.5*64, 64)
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece("p", f.attackerID, 5, 5)}, []mapentity.WallSegment{wall})
+	master, player := f.connect(t)
+	defer master.Close()
+	defer player.Close()
+	mc := collectFrom(master)
+	f.enqueueMoveAttackFrom(t, player, f.attackerID, f.victimID, "Sword", [3]int{5, 5}, [3]int{7, 5})
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("attack not queued")
+	}
+	sendMasterMove(t, master, f.attackerID, [3]int{10, 10})
+	sendWS(t, master, "open_next_action", struct{}{})
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("turn not opened")
+	}
+	if n := mc.count(game.MsgTypePieceMoved); n != 1 {
+		t.Errorf("piece_moved = %d, expected only the master drag", n)
+	}
+	var opened game.TurnOpenedPayload
+	if err := json.Unmarshal(findMessage(t, mc.snapshotMessages(), game.MsgTypeTurnOpened).Payload, &opened); err != nil {
+		t.Fatal(err)
+	}
+	if opened.Action.Attack == nil || opened.Action.Move.Position != nil {
+		t.Fatal("blocked move should keep the attack without reporting a displacement")
+	}
+}
+
+// Duas trocas antes da primeira abertura. O jogador reconecta em B, o mestre
+// arruma a peça de A e a execução preserva a altura da peça reencontrada.
+func TestChangeMapRelativeMovesReconnectAndRevisit(t *testing.T) {
+	store := &liveMapStore{snapshots: map[uuid.UUID]*matchboard.Board{}}
+	f := newCombatFixture(t, withRoomDeps(func(d *game.RoomDeps) { d.MapDestination = store; d.MapWriter = store }))
+	store.boards = f.boards
+	piece := squarePiece("a", f.attackerID, 5, 5)
+	piece.Coord.Z = 3.5
+	seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{piece}, nil)
+	master, player := f.connect(t)
+	defer master.Close()
+	defer player.Close()
+	read := func(c *websocket.Conn, kind game.MessageType, dst any) {
+		t.Helper()
+		for {
+			m := readMessage(t, c)
+			if m.Type == game.MsgTypeError {
+				t.Fatalf("waiting for %s: %s", kind, m.Payload)
+			}
+			if m.Type == kind {
+				if err := json.Unmarshal(m.Payload, dst); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+	}
+	var a game.MapFullStatePayload
+	read(master, game.MsgTypeMapFullState, &a)
+	var ids [2]uuid.UUID
+	for i, to := range [][3]int{{8, 5}, {8, 7}} {
+		sendGeomDash(t, player, f.attackerID, [3]int{}, to)
+		var ack game.ActionEnqueuedPayload
+		read(player, game.MsgTypeActionEnqueued, &ack)
+		ids[i] = ack.ActionID
+	}
+	head, tail := ids[0], ids[1]
+	check := func(rev int64, from *[3]int) {
+		t.Helper()
+		var p game.PendingMovesPayload
+		read(player, game.MsgTypePendingMoves, &p)
+		if p.MapRevision != rev || len(p.Moves) != 2 || p.Moves[0].ActionID != head || p.Moves[1].ActionID != tail {
+			t.Fatalf("unexpected queue: %+v", p)
+		}
+		x, y := p.Moves[0], p.Moves[1]
+		if from == nil {
+			if x.From != nil || x.Position != nil || y.From != nil || y.Position != nil {
+				t.Fatalf("old slots leaked: %+v", p)
+			}
+			return
+		}
+		if x.From == nil || *x.From != *from || x.Position == nil || *x.Position != [3]int{from[0] + 3, from[1]} || y.From == nil || *y.From != *x.Position || y.Position == nil || *y.Position != [3]int{from[0] + 3, from[1] + 2} {
+			t.Fatalf("bad projection: %+v", p)
+		}
+	}
+	place := func(rev int, slot [3]int) {
+		t.Helper()
+		if err := master.WriteJSON(map[string]any{"type": "enqueue_master_action", "mapRevision": rev, "payload": map[string]any{"targetIds": []string{f.attackerID.String()}, "move": map[string]any{"position": slot}}}); err != nil {
+			t.Fatal(err)
+		}
+		check(int64(rev), &slot)
+	}
+	sendWS(t, master, "change_map", map[string]any{"mapUuid": uuid.NewString(), "expectedRevision": 0})
+	read(player, game.MsgTypeMapFullState, &game.MapFullStatePayload{})
+	check(1, nil)
+	place(1, [3]int{10, 10})
+	player.Close()
+	player = connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+	defer player.Close()
+	var snapshot game.MatchFullStatePayload
+	read(player, game.MsgTypeMatchFullState, &snapshot)
+	if snapshot.OwnQueue == nil || len(*snapshot.OwnQueue) != 2 {
+		t.Fatalf("stale reconnect queue: %+v", snapshot.OwnQueue)
+	}
+	if m := (*snapshot.OwnQueue)[1].Action.Move; m == nil || m.Position == nil || *m.Position != [3]int{13, 12} {
+		t.Fatalf("reconnect move: %+v", m)
+	}
+	check(1, &[3]int{10, 10})
+	sendWS(t, master, "change_map", map[string]any{"mapUuid": a.MapUUID, "expectedRevision": 1})
+	read(player, game.MsgTypeMapFullState, &game.MapFullStatePayload{})
+	check(2, &[3]int{5, 5})
+	place(2, [3]int{20, 20})
+	for _, want := range [][2]int{{23, 20}, {23, 22}} {
+		sendWS(t, master, "open_next_action", struct{}{})
+		var moved game.PieceMovedPayload
+		read(player, game.MsgTypePieceMoved, &moved)
+		if got := [2]int{*moved.Slot.Col, *moved.Slot.Row}; got != want || moved.Z != 3.5 {
+			t.Fatalf("landed at %v z=%v, want %v z=3.5", got, moved.Z, want)
+		}
+	}
+}

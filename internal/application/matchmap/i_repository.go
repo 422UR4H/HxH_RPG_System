@@ -8,7 +8,7 @@ import (
 )
 
 type IRepository interface {
-	AttachMap(ctx context.Context, matchUUID, mapUUID uuid.UUID) (*entity.MatchMap, error)
+	AttachMap(ctx context.Context, matchUUID, mapUUID uuid.UUID, source *uuid.UUID) (*entity.MatchMap, error)
 	GetMatchMap(ctx context.Context, matchUUID uuid.UUID) (*entity.MatchMap, error)
 	DetachMap(ctx context.Context, matchUUID uuid.UUID) error
 }

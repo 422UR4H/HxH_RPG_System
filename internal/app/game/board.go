@@ -187,7 +187,7 @@ func (r *Room) boardSnapshotLocked() (*matchboard.Board, []fogentity.PlayerMemor
 	if r.mapUUID == uuid.Nil {
 		return nil, nil
 	}
-	b := &matchboard.Board{MatchUUID: r.matchUUID, MapUUID: r.mapUUID, Grid: r.grid, Bg: r.bg}
+	b := &matchboard.Board{LobbyAttachedAt: r.lobbyAttachedAt, MatchUUID: r.matchUUID, MapUUID: r.mapUUID, Grid: r.grid, Bg: r.bg}
 	if r.session != nil {
 		b.Grid = r.session.GetGrid()
 	}

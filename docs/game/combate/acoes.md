@@ -97,6 +97,16 @@ sequência:
 Isso vale só para movimentos (sozinhos ou junto com um ataque). Um ataque ou uma interação
 declarados no meio não entram na sequência nem a interrompem.
 
+### Se o mapa ou a posição mudar
+
+Cada trecho mantém a direção e o deslocamento declarados. Se você pediu três casas à direita
+e depois duas para baixo, a peça faz esses passos a partir de onde estiver quando chegar a vez
+de cada movimento. Ao mudar entre quadrados e hexágonos, o destino é aproximado para uma casa
+da nova grade. A troca preserva a fila, as rolagens e os custos.
+
+Se faltar a peça, o destino ficar fora do mapa ou uma parede bloquear a passagem, o personagem
+fica onde está. O restante da ação, como um ataque, segue as regras normais.
+
 ## A corrente de testes
 
 Uma ação pode juntar várias perícias. *"Dou um mortal por cima dele e corto com a espada
@@ -213,6 +223,14 @@ Cada evento registra:
 - **Descrição** — detalhes opcionais
 - **Mudança de Data** — nova data narrativa (opcional)
 - **Momento** — registro de quando ocorreu
+
+## Quando a mesa muda de mapa
+
+O mestre pode trocar o mapa em Livre ou Disputado depois de fechar o turno. Todos passam juntos para o novo ambiente e o relógio automático pausa. A cena continua até o mestre decidir mudá-la. Os personagens conservam recursos, efeitos e ações na fila.
+
+Na primeira visita durante a partida, o mestre coloca as peças. Ao voltar, a mesa encontra as peças e as paredes como ficaram, e cada jogador conserva o que já explorou ali. Quem está sem peça continua na partida.
+
+Na preparação de outra partida da campanha, o mestre pode continuar do último mapa ativo. A nova partida recebe uma cópia dos ambientes visitados com a exploração de cada jogador. Depois disso, cada partida segue de forma independente.
 
 ---
 

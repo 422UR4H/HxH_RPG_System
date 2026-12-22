@@ -6,8 +6,12 @@ import (
 )
 
 type Move struct {
+	// Vector é o deslocamento imutável da declaração, em passos locais.
+	// Unplaced omite no fio um destino que não existe (inclusive no histórico).
+	Vector   *[2]float64 `json:"-"`
+	Unplaced bool        `json:"unplaced,omitempty"`
 	Category enum.MoveCategory
-	// From is the actor's OWN PIECE POSITION on the server's board at enqueue time — never
+	// From is the actor's OWN PIECE POSITION, updated on projection and execution — never
 	// the client's (B6, spec §4.3 "B5, B6 e B10"). room.go's enqueue_action arm derives it
 	// from r.pieceSlotOf and writes it here; buildAction never sets it, and whatever the
 	// client sent under "from" is parsed and discarded. nil means the actor has no piece on

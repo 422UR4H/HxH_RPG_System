@@ -113,6 +113,7 @@ const (
 	MsgTypePieceMoved   MessageType = "piece_moved"
 	MsgTypePieceRemoved MessageType = "piece_removed"
 	// Sent by master on WS connect to seed backend in-memory state from DB.
+	MsgTypeChangeMap    MessageType = "change_map"
 	MsgTypeMapStateSync MessageType = "map_state_sync"
 
 	// Server → Client (lobby map sync)
@@ -205,10 +206,11 @@ const (
 )
 
 type Message struct {
-	Type      MessageType     `json:"type"`
-	Payload   json.RawMessage `json:"payload"`
-	SenderID  uuid.UUID       `json:"senderId"`
-	Timestamp time.Time       `json:"timestamp"`
+	MapRevision *int64          `json:"mapRevision,omitempty"`
+	Type        MessageType     `json:"type"`
+	Payload     json.RawMessage `json:"payload"`
+	SenderID    uuid.UUID       `json:"senderId"`
+	Timestamp   time.Time       `json:"timestamp"`
 }
 
 type ErrorPayload struct {
@@ -1533,6 +1535,9 @@ type WallRevealedPayload struct {
 
 // MapFullStatePayload is the per-player map_full_state (server→client).
 type MapFullStatePayload struct {
+	MapUUID         string               `json:"mapUuid,omitempty"`
+	MapRevision     int64                `json:"mapRevision"`
+	VisitedMapUUIDs []uuid.UUID          `json:"visitedMapUuids,omitempty"`
 	Pieces          []PieceMovedPayload  `json:"pieces"`
 	Walls           []WallSegmentPayload `json:"walls,omitempty"`
 	VisiblePolygons [][]Point2DPayload   `json:"visiblePolygons,omitempty"`

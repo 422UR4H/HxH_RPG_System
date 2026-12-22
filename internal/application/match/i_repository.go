@@ -220,6 +220,7 @@ type HistoryRound struct {
 type HistoryEventKind string
 
 const (
+	HistoryEventMapEntered       HistoryEventKind = HistoryEventKind(matchevent.KindMapEntered)
 	HistoryEventRoundModeChanged HistoryEventKind = "roundModeChanged"
 	HistoryEventMasterAction     HistoryEventKind = "masterAction"
 	HistoryEventActionCancelled  HistoryEventKind = "actionCancelled"
@@ -242,6 +243,7 @@ type HistoryEvent struct {
 	Kind            HistoryEventKind
 	At              time.Time
 	RoundModeChange *matchevent.Event
+	MapEntry        *matchevent.Event
 	// ClockChange é o evento de relógio (clockStarted/clockAdjusted/clockRealTime).
 	ClockChange     *matchevent.Event
 	MasterAction    *masteraction.Record
