@@ -624,7 +624,10 @@ O mestre manda **o mesmo comando** com `refundHp`:
 - **`true`** — devolve a Vida das cobranças do trecho, tira o Morto que uma delas pôs, e a marca volta para
   `to`: **avançar de novo cobra de novo** (dados novos). A intensidade, os pontos, os efeitos que saíram e os
   testes já rolados **ficam como estão**. Mensagens: `clock_changed`, `character_hp_changed` (positivo, mestre e
-  dono), `status_effects_updated` (o Morto que saiu; evento `removed`).
+  dono), `status_effects_updated` (o Morto que saiu; evento `removed`). O que a morte cancelou **não volta**
+  (dono, 2026-12-22): nenhum `action_restored`/`reaction_restored`, e a linha de `cancelled_actions` gravada
+  com a cobrança fica. Com turno aberto, o mestre recebe um `resolution_updated` novo, com a reação padrão
+  sentada de quem voltou a viver.
 - **`false`** — só o relógio volta; a marca fica. Avançar de novo **só cobra além** do ponto mais adiantado já
   cobrado.
 

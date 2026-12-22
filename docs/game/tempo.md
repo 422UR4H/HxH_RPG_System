@@ -103,7 +103,9 @@ cobrou os status, e **o mesmo tempo nunca é cobrado duas vezes**. O que cada st
   deixaria de estar morto [dono, 2026-12-19].
   - **Devolveu:** a Vida volta, o Morto que essa perda pôs sai, e avançar de novo **cobra de novo**
     (com dados novos). O resto fica como estava: a intensidade, os pontos, os status que já saíram e
-    os testes já rolados.
+    os testes já rolados. As ações e reações que a morte tirou da fila **não voltam**: o jogador
+    declara de novo, se quiser [dono, 2026-12-22]. Voltar tudo como era é o papel de um "desfazer",
+    que ainda não existe.
   - **Não devolveu:** só o relógio volta. Avançar de novo só cobra **além** do ponto mais adiantado
     que já foi cobrado.
   - Recuar sobre um trecho sem Vida perdida não pergunta nada.
