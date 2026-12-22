@@ -18,8 +18,8 @@ import (
 // by r.mu, and die with the process: after a restart the session is rebuilt from what IS on disk,
 // which is then consistent with itself.
 //
-//   - unwrittenSheets: fichas cujo HP ainda não foi gravado — o que um fechamento de turno
-//     aplicou e o PersistTurnClose não gravou, e o HP que a remoção do Morto pôs. O próximo
+//   - unwrittenSheets: fichas com barras pendentes de gravação após ajuste manual,
+//     remoção do Morto ou falha do PersistTurnClose. O próximo
 //     fechamento as grava com as fichas que ele mesmo danificou; fora de turno, o
 //     flushStatusEffects as leva na mesma transação das gravações de status; o end_match, na
 //     dele. Só essas, nunca todas as fichas da sessão: gravar uma ficha que a partida não tocou
@@ -35,22 +35,28 @@ import (
 //     de status fora de turno, do próximo fechamento de turno ou do end_match, em ordem, e cada
 //     uma descarta só o prefixo que copiou. Uma sala que fecha com elas pendentes registra no log.
 
-// sheetsToWriteLocked is what a turn's close writes: the sheets it damaged plus the ones an earlier
-// failed close left unwritten. The caller must hold r.mu.
-func (r *Room) sheetsToWriteLocked(damaged []matchsession.DamagedCharacter) map[uuid.UUID]*csSheet.CharacterSheet {
-	out := make(map[uuid.UUID]*csSheet.CharacterSheet, len(damaged)+len(r.unwrittenSheets))
+// Cada marcação ganha uma referência própria, mesmo quando a ficha viva é a
+// mesma. Outra conexão pode alterá-la enquanto o banco grava as cópias das barras.
+type pendingSheet struct {
+	sheet *csSheet.CharacterSheet
+}
+
+// sheetsToWriteLocked combines damage from this turn with pending sheet changes.
+// The caller must hold r.mu.
+func (r *Room) sheetsToWriteLocked(damaged []matchsession.DamagedCharacter) map[uuid.UUID]*pendingSheet {
+	out := make(map[uuid.UUID]*pendingSheet, len(damaged)+len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
 		out[id] = sh
 	}
 	for _, d := range damaged {
-		if d.Sheet != nil {
-			out[d.CharacterID] = d.Sheet
+		if d.Sheet != nil && out[d.CharacterID] == nil {
+			out[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
 		}
 	}
 	return out
 }
 
-// markSheetsUnwrittenLocked remembers the sheets a failed close damaged, for the next close. The
+// markSheetsUnwrittenLocked remembers changed sheets for the next write. The
 // caller must hold r.mu.
 func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
 	for _, d := range damaged {
@@ -58,9 +64,9 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 			continue
 		}
 		if r.unwrittenSheets == nil {
-			r.unwrittenSheets = make(map[uuid.UUID]*csSheet.CharacterSheet)
+			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
 		}
-		r.unwrittenSheets[d.CharacterID] = d.Sheet
+		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
 		// Pendente por uma unidade de fora do turno: as barras vão com ela (N-1).
 		delete(r.turnSheets, d.CharacterID)
 	}
@@ -80,9 +86,9 @@ func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedChara
 			continue
 		}
 		if r.unwrittenSheets == nil {
-			r.unwrittenSheets = make(map[uuid.UUID]*csSheet.CharacterSheet)
+			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
 		}
-		r.unwrittenSheets[d.CharacterID] = d.Sheet
+		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
 		if r.turnSheets == nil {
 			r.turnSheets = make(map[uuid.UUID]bool)
 		}
@@ -92,10 +98,14 @@ func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedChara
 
 // forgetSheetsWrittenLocked drops the sheets a successful close just wrote. The caller must hold
 // r.mu.
-func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*csSheet.CharacterSheet) {
-	for id := range written {
-		delete(r.unwrittenSheets, id)
-		delete(r.turnSheets, id)
+// Uma marca refeita enquanto o banco gravava (outra conexão mudou a ficha) fica pendente, e com
+// ela a marca de turno.
+func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*pendingSheet) {
+	for id, mark := range written {
+		if r.unwrittenSheets[id] == mark {
+			delete(r.unwrittenSheets, id)
+			delete(r.turnSheets, id)
+		}
 	}
 }
 
@@ -103,7 +113,7 @@ func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*csSheet.Characte
 // turn's own transaction (TurnCloseData.StatusBars). The caller must hold r.mu: the sheets are the
 // session's. A sheet missing one of its bars is left out and logged — writing a zero in its place
 // would wipe the row.
-func statusBarsLocked(sheets map[uuid.UUID]*csSheet.CharacterSheet) []appmatch.SheetStatusBars {
+func statusBarsLocked(sheets map[uuid.UUID]*pendingSheet) []appmatch.SheetStatusBars {
 	if len(sheets) == 0 {
 		return nil
 	}
@@ -114,7 +124,7 @@ func statusBarsLocked(sheets map[uuid.UUID]*csSheet.CharacterSheet) []appmatch.S
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
 	out := make([]appmatch.SheetStatusBars, 0, len(ids))
 	for _, id := range ids {
-		bars := sheets[id].GetAllStatusBar()
+		bars := sheets[id].sheet.GetAllStatusBar()
 		health, stamina, aura := bars[enum.Health], bars[enum.Stamina], bars[enum.Aura]
 		if health == nil || stamina == nil || aura == nil {
 			log.Printf("sheet %s has no %s/%s/%s bar — its HP after the close is NOT written",

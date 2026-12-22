@@ -1,8 +1,8 @@
 # Match / Efeitos de status — Protocolo WebSocket
 
 **Status:** implementado (back, PR 1; rolagens e morte na fase 2; lacunas de contrato de 2026-12-06: recusa por status desconhecido, `characterIds` em `status_effect_exists`, modo `owner`, pontos opcionais, `blockedBy`, `npc_cards`, participantes sem NPC para o jogador e autocontrole; **fase 3 dos testes, PR 1 (2026-12-13):** níveis de desvantagem, o Lento novo, a intensidade, o Preso por personagem ou por coisa, `bringAlong` e `releaseSuggested` — ver [Mudanças da fase 3, PR 1](#mudanças-da-fase-3-pr-1); **fase 3, PR 2 (2026-12-19, contrato escrito antes do código):** a cobrança por round e pelo relógio, `reserve`, a saída do sentido e do Debilitado, os níveis do Lesionado, reaplicar soma, intensidade 0 na edição, o Atordoado pelo dano e a corrente contra um status — ver [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)). Contrato de handoff para o front. Cada nome, campo e código
-abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `sight.go`,
-`internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`,
+abaixo foi conferido contra `internal/app/game/message.go`, `status_effects.go`, `vitals.go`, `sight.go`,
+`internal/domain/statuseffect/` e os testes e2e (`status_effects_e2e_test.go`, `vitals_e2e_test.go`,
 `sight_e2e_test.go`, `status_block_e2e_test.go`). **Se achar divergência, o bug é do contrato**:
 corrija este arquivo.
 
@@ -51,6 +51,7 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 | Mensagem | O que faz |
 |---|---|
+| [`adjust_status_bar`](#adjust_status_bar) | retira, soma ou define Vida, Stamina ou Aura na ficha |
 | [`apply_status_effect`](#apply_status_effect) | aplica um efeito a um ou mais personagens (tudo ou nada) |
 | [`edit_status_effect`](#edit_status_effect) | troca parâmetros, apelido e/ou lista de quem vê de um efeito |
 | [`remove_status_effect`](#remove_status_effect) | tira um efeito (aplicado no mesmo turno aberto: desfaz); no `dead`, aceita `hp` |
@@ -60,6 +61,7 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 | Mensagem | Destino |
 |---|---|
+| [`character_vitals_updated`](#character_vitals_updated) e [`match_full_state.vitals`](#barras-da-ficha-no-mapa) | mestre e dono da ficha |
 | [`status_effects_updated`](#8-status_effects_updated) | **por destinatário**: o mestre sempre; cada jogador só dos personagens que enxerga e só do que a lista dele inclui |
 | `match_full_state.statusEffects` | quem conecta/reconecta — ver [§9](#9-reconexão) |
 | [`action_queued.statusNotes`](#statusnotes-em-action_queued) | só o mestre |
@@ -843,7 +845,7 @@ e que o mesmo `restoreCancelledActions` ainda pode devolver. Também é gatilho 
 `null`**: `[]` = ele não vê mais nenhum. O servidor só manda quando a lista **difere** da última
 que ele enviou àquele destinatário.
 
-Visão de um **jogador** (sem `visibility`/`public`):
+O jogador pode receber [`onlyYou`](#exclusividade-de-um-efeito). A mudança desse aviso já basta para reenviar a lista. Exemplo de um efeito público visto pelo jogador, sem `visibility` nem `public`.
 
 ```json
 {
@@ -935,6 +937,98 @@ um `status_effects_updated` igual ao do `match_full_state` não é repetido.
 por outra, uma mudança que acontece exatamente durante a reconexão pode chegar antes do estado
 completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do personagem.
 
+## Barras da ficha no mapa
+
+`match_full_state.vitals` traz um mapa de `characterId` para as barras atuais da sessão, mesmo
+durante um turno ainda sem gravação. O mestre recebe todas as fichas e o jogador somente as suas.
+O mapa vazio é omitido. Ao entrar um NPC, o mestre recebe também `character_vitals_updated`.
+
+Nos dois eventos, `aura` só aparece a partir do nível 1 do Nen da Consciência (`Conscience`).
+Uma barra liberada continua presente com `current: 0`. Use as barras do evento para montar
+o mapa e o popover, pois a ficha completa por REST inclui também os valores de cálculo.
+
+### `adjust_status_bar`
+
+Na partida ativa, só o mestre ajusta a ficha de um participante. Não custa ação.
+
+```json
+{
+  "type": "adjust_status_bar",
+  "payload": {
+    "characterId": "7a77eef9-ec59-4a77-bbf2-1b95bc9265fd",
+    "resource": "hp",
+    "operation": "subtract",
+    "value": 10,
+    "expectedCurrent": 72,
+    "requestId": "ajuste-7"
+  }
+}
+```
+
+- `resource` aceita `hp`, `sp` ou `aura`. Tentar ajustar Aura antes da liberação resulta em
+  `invalid_status_bar`. Em `add` e `subtract`, `value` é um inteiro positivo.
+  Em `set` é o novo valor inteiro. O resultado precisa mudar e ficar entre `min` e `max` da ficha,
+  inclusive. Vida admite valores negativos. Para o Morto voltar, use `remove_status_effect` com
+  `hp`, pois o ajuste de Vida fica bloqueado.
+- `expectedCurrent` é o valor inteiro visto na prévia. A sala compara e aplica sob a mesma
+  trava. Uma repetição imediata encontra outro valor e falha. `requestId` é uma string opcional
+  para correlacionar resposta e pedido, sem deduplicação. Depois de reconectar, leia o estado
+  atual antes de repetir.
+- A recusa chega apenas ao remetente em `error`, com `sentType: "adjust_status_bar"`, `requestId`
+  quando informado, `message` e `code`. Códigos possíveis incluem `forbidden`, `invalid_payload`,
+  `match_not_started`, `match_already_ended`, `invalid_status_bar` (participante, recurso, operação,
+  limites ou Morto) e `stale_status_bar` (prévia desatualizada). Neste último caso o mestre
+  recebe as barras atuais sem `requestId` para refazer a prévia.
+
+Exemplo de recusa de uma prévia que usava um valor antigo.
+
+```json
+{
+  "type": "error",
+  "payload": {
+    "sentType": "adjust_status_bar",
+    "requestId": "ajuste-7",
+    "code": "stale_status_bar",
+    "message": "O valor da barra mudou. Confira a prévia e tente de novo."
+  }
+}
+```
+
+### `character_vitals_updated`
+
+O mestre e o dono recebem o resultado completo. Só a resposta ao mestre ecoa `requestId`.
+O exemplo mostra uma ficha com o Nen da Consciência liberado.
+
+```json
+{
+  "type": "character_vitals_updated",
+  "payload": {
+    "characterId": "7a77eef9-ec59-4a77-bbf2-1b95bc9265fd",
+    "vitals": {
+      "hp": { "min": -20, "current": 62, "max": 100 },
+      "sp": { "min": 0, "current": 45, "max": 50 },
+      "aura": { "min": 0, "current": 72, "max": 80 }
+    },
+    "requestId": "ajuste-7"
+  }
+}
+```
+
+Cada recurso ausente na ficha é omitido. A confirmação traz os valores atuais no envio,
+inclusive se uma rolagem tiver alterado a ficha durante a gravação. Ajustar Vida também emite
+`character_hp_changed`. Se uma segunda mudança já substituiu o valor antes do envio, só a
+mudança atual gera esse aviso de Vida.
+Dano no fechamento e volta do Morto continuam usando essa mensagem de Vida. Fora de turno a
+sala tenta gravar imediatamente. Durante o turno grava no fechamento. Como nos efeitos, a
+confirmação vale para a sessão e uma falha de gravação fica pendente para a próxima tentativa.
+
+### Exclusividade de um efeito
+
+No `status_effects_updated` e no `match_full_state.statusEffects`, um jogador recebe
+`onlyYou: true` se for o único jogador da lista efetiva do efeito, inclusive em outra ficha.
+A névoa ainda filtra quem recebe o efeito, sem transformar uma lista compartilhada em exclusiva.
+Nos demais casos a chave é omitida. A lista e o campo `public` continuam exclusivos do mestre.
+
 ## 10. O que ainda não existe
 
 Para o front não procurar. **Nada disto está no fio**:
@@ -946,8 +1040,6 @@ Para o front não procurar. **Nada disto está no fio**:
   O **Congelando** continua sem cobrar nada (a barra de frio é um PR seguinte).
 - **Sair do Preso por personagem por teste**: espera o agarrar (fase 4). O Preso **por coisa** sai
   por um teste da corrente contra ele desde a fase 3, PR 2.
-  Tampouco existe um comando do mestre para **editar o HP** diretamente: o HP só muda pelo dano do
-  fechamento do turno e pela volta do Morto (`remove_status_effect` com `hp`).
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
 - **Escapes e movimento**: a desvantagem do Caído e da Guarda aberta nos dois testes dos três
   escapes é **provisória** (TODO até o redesenho do movimento).

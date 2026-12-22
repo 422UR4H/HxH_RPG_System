@@ -229,11 +229,23 @@ func TestWrite(t *testing.T) {
 		}
 
 		// Só barras, sem efeitos: também grava.
-		if err := repo.Write(ctx, nil, bars(3)); err != nil {
+		adjusted := bars(3)
+		adjusted[0].Stamina = status.ReconstructBar(0, 0, 10)
+		adjusted[0].Aura = status.ReconstructBar(0, 4, 5)
+		if err := repo.Write(ctx, nil, adjusted); err != nil {
 			t.Fatalf("bars only: %v", err)
 		}
 		if _, cur, _ := hp(t); cur != 3 {
 			t.Fatalf("hp = %d, want 3", cur)
+		}
+		var sp, aura int
+		if err := pool.QueryRow(ctx,
+			`SELECT stamina_curr_pts, aura_curr_pts FROM character_sheets WHERE uuid = $1`,
+			sheet).Scan(&sp, &aura); err != nil {
+			t.Fatalf("read stamina and aura: %v", err)
+		}
+		if sp != 0 || aura != 4 {
+			t.Fatalf("stamina=%d aura=%d, want 0 and 4", sp, aura)
 		}
 	})
 

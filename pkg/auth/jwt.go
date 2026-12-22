@@ -31,14 +31,20 @@ func jwtKey() []byte {
 const TokenTTL = 7 * 24 * time.Hour
 
 type Claims struct {
-	UserID uuid.UUID `json:"user_id"`
+	UserID   uuid.UUID        `json:"user_id"`
+	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
 	jwt.RegisteredClaims
 }
 
 func GenerateToken(userID uuid.UUID) (string, error) {
-	expirationTime := time.Now().Add(TokenTTL)
+	now := time.Now()
+	return sign(userID, now, now.Add(TokenTTL))
+}
+
+func sign(userID uuid.UUID, origin, expirationTime time.Time) (string, error) {
 	claims := &Claims{
-		UserID: userID,
+		UserID:   userID,
+		AuthTime: jwt.NewNumericDate(origin),
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expirationTime),
 		},
@@ -59,4 +65,32 @@ func ValidateToken(tokenStr string) (*Claims, error) {
 		return nil, err
 	}
 	return claims, nil
+}
+
+var (
+	ErrLoginRequired  = errors.New("match window exceeds login lifetime")
+	ErrExpiredSession = errors.New("session expired")
+)
+
+// MatchWindow consumes verified claims. An empty replacement keeps the original JWT.
+// JWT dates use whole seconds, so a concurrent retry in the same second signs the same token.
+func MatchWindow(c *Claims, now time.Time) (end time.Time, replacement string, err error) {
+	now = now.UTC().Truncate(time.Second)
+	if c.ExpiresAt == nil || !now.Before(c.ExpiresAt.Time) {
+		return time.Time{}, "", ErrExpiredSession
+	}
+	origin := c.AuthTime
+	if origin == nil {
+		// Tokens predating auth_time were issued only at login with a fixed seven-day TTL.
+		origin = jwt.NewNumericDate(c.ExpiresAt.Add(-TokenTTL))
+	}
+	end = now.Add(48 * time.Hour)
+	if end.After(origin.Add(9 * 24 * time.Hour)) {
+		return time.Time{}, "", ErrLoginRequired
+	}
+	if !end.After(c.ExpiresAt.Time) {
+		return end, "", nil
+	}
+	replacement, err = sign(c.UserID, origin.Time, end)
+	return end, replacement, err
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -433,7 +432,7 @@ func (r *Room) forgetAutomaticWrittenLocked(w appmatch.AutomaticWrites) {
 // pendingRoundCloseWritesLocked é o que um PersistRoundClose leva além dos rounds: os efeitos
 // pendentes (a cobrança do round inclusive), as barras das fichas não gravadas e o livro e os
 // testes. Devolve também as fichas copiadas, para o descarte. O chamador segura r.mu e persistMu.
-func (r *Room) pendingRoundCloseWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
+func (r *Room) pendingRoundCloseWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*pendingSheet) {
 	return r.pendingWritesLocked(false)
 }
 
@@ -442,12 +441,12 @@ func (r *Room) pendingRoundCloseWritesLocked() (appmatch.RoundCloseWrites, map[u
 // efeitos, livro e fichas juntos), MENOS o que é só de um turno e espera o fechamento dele
 // (turnSheets; os efeitos e eventos do turno moram nos turnWrites, nunca aqui) — Task 8, N-1.
 // O chamador segura r.mu e persistMu.
-func (r *Room) pendingClockChargeWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
+func (r *Room) pendingClockChargeWritesLocked() (appmatch.RoundCloseWrites, map[uuid.UUID]*pendingSheet) {
 	return r.pendingWritesLocked(true)
 }
 
-func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, map[uuid.UUID]*csSheet.CharacterSheet) {
-	sheets := make(map[uuid.UUID]*csSheet.CharacterSheet, len(r.unwrittenSheets))
+func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, map[uuid.UUID]*pendingSheet) {
+	sheets := make(map[uuid.UUID]*pendingSheet, len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
 		if skipTurn && r.turnSheets[id] {
 			continue
@@ -463,7 +462,7 @@ func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, ma
 
 // forgetRoundCloseWritesLocked descarta o que um PersistRoundClose bem-sucedido levou. O chamador
 // segura persistMu e r.mu (escrita).
-func (r *Room) forgetRoundCloseWritesLocked(w appmatch.RoundCloseWrites, sheets map[uuid.UUID]*csSheet.CharacterSheet) {
+func (r *Room) forgetRoundCloseWritesLocked(w appmatch.RoundCloseWrites, sheets map[uuid.UUID]*pendingSheet) {
 	r.dropWrittenStatusEffectsLocked(len(w.StatusEffects))
 	r.forgetSheetsWrittenLocked(sheets)
 	r.forgetAutomaticWrittenLocked(w.Automatic)

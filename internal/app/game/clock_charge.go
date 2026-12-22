@@ -9,7 +9,6 @@ import (
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/google/uuid"
@@ -496,7 +495,7 @@ func (r *Room) closeSceneWithCharge(end appmatch.RoundEnd, clk *clock.Snapshot) 
 		clk = nil
 	}
 	var w appmatch.RoundCloseWrites
-	var sheets map[uuid.UUID]*csSheet.CharacterSheet
+	var sheets map[uuid.UUID]*pendingSheet
 	if carry {
 		w, sheets = r.pendingClockChargeWritesLocked()
 	}

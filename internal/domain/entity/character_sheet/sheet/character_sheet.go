@@ -471,6 +471,19 @@ func (cs *CharacterSheet) GetAllStatusBar() map[enum.StatusName]status.IStatusBa
 	return cs.status.GetAllStatus()
 }
 
+// AvailableStatusBar devolve somente barras liberadas para uso na mesa.
+// A persistência continua usando GetAllStatusBar, inclusive antes do despertar.
+func (cs *CharacterSheet) AvailableStatusBar(name enum.StatusName) status.IStatusBar {
+	bar := cs.GetAllStatusBar()[name]
+	if name == enum.Aura && bar != nil {
+		level, err := cs.GetLevelOfAttribute(enum.Conscience)
+		if err != nil || level < 1 {
+			return nil
+		}
+	}
+	return bar
+}
+
 func (cs *CharacterSheet) GetProfile() CharacterProfile {
 	return cs.profile
 }

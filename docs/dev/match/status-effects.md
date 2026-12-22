@@ -378,6 +378,30 @@ fechamento, com o turno que fechou).
   o mestre revelar ([`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status)).
 - **O Congelando não cobra nada** (PR 3).
 
+## Barras e efeitos no mapa
+
+`Room.handleAdjustStatusBar` autoriza o mestre. Sob a trava de escrita da sala,
+`MatchSession.AdjustStatusBar` compara o valor da prévia e aplica o ajuste nos limites da
+ficha. O Morto continua dependendo da remoção do efeito para voltar. Uma mudança de Vida
+recalcula a prévia de morte do turno aberto e mantém a mensagem de variação de HP.
+
+`snapshotVitals` e `AdjustStatusBar` consultam `CharacterSheet.AvailableStatusBar`.
+A Aura só fica disponível com o Nen da Consciência a partir do nível 1. Antes disso,
+a sala omite a barra e recusa o ajuste mesmo que a ficha tenha pontos de Aura gravados.
+
+O ajuste marca a ficha em `unwrittenSheets`. Fora de turno, `flushStatusEffects` grava
+as três barras mesmo sem efeitos pendentes. Com turno aberto, o fechamento leva as barras
+atuais. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.
+Cada alteração cria uma referência `pendingSheet`. Se uma rolagem do jogador e um ajuste
+do mestre mexerem na mesma ficha enquanto o banco grava, só a referência que entrou na
+transação pode ser descartada. A mudança mais recente segue para a próxima gravação.
+
+A [projeção das barras](../api/match-status-effects.md#barras-da-ficha-no-mapa) só inclui
+o mestre e o dono. Para efeitos, depois do filtro de visão, a sala consulta a lista efetiva
+de `ResolveListing`. Se houver um único jogador nela, a projeção dele inclui `onlyYou`.
+Isso vale mesmo que seja um personagem de outro jogador.
+
+
 ## Morte (fase 2)
 
 Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-15-status-effects-design.pt-br.md`.
@@ -719,8 +743,7 @@ merge. Não é tratado nesta fase.
 
 Testes automáticos de resistência ao entrar e de equilíbrio do Tato, o Inconsciente automático
 (Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), sair do Preso por
-personagem (o agarrar, fase 4), um comando de **editar o HP** do mestre, asfixia e Fadiga, "não usa
-habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
+personagem (o agarrar, fase 4), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
 revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e desfazer depois do
 fechamento do turno. O sistema tira um efeito sozinho em três casos: a Guarda aberta no fim da batalha
 (acima), o efeito que zera numa cobrança ou num tratamento, e o Preso por coisa vencido pelo teste da

@@ -26,9 +26,10 @@ import (
 
 // fakeSkillTestStore faz as vezes do pgskilltest.Repository: guarda cada chamada de Write.
 type fakeSkillTestStore struct {
-	mu    sync.Mutex
-	calls []skillTestWrite
-	fail  error
+	beforeBarWrite func([]appmatch.SheetStatusBars)
+	mu             sync.Mutex
+	calls          []skillTestWrite
+	fail           error
 }
 
 func (s *fakeSkillTestStore) setFail(err error) {
@@ -48,6 +49,9 @@ func (s *fakeSkillTestStore) Write(
 	_ context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars,
 	auto appmatch.AutomaticWrites,
 ) error {
+	if len(bars) > 0 && s.beforeBarWrite != nil {
+		s.beforeBarWrite(bars)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {

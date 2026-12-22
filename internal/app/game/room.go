@@ -16,7 +16,6 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
@@ -189,12 +188,16 @@ type Room struct {
 	// were taken, not the order their DB round trips happened to finish. Lock order: persistMu,
 	// then r.mu. r.mu is only ever held for the snapshot half, never across the write.
 	persistMu sync.Mutex
+	// A leitura das barras e o envio ao cliente seguem a mesma ordem para
+	// character_hp_changed e character_vitals_updated. Sempre antes de r.mu,
+	// nunca durante uma operação de banco.
+	vitalsSendMu sync.Mutex
 	// pendingTurns is what happened inside each open turn and is written only with that turn's
 	// close (turnWrites, owner decision 2026-10-01), keyed by turn. Guarded by mu.
 	pendingTurns map[uuid.UUID]*turnWrites
 	// unwrittenSheets and unwrittenRoundEnds are what a failed write left for the next one to
 	// carry (unwritten.go). Guarded by mu.
-	unwrittenSheets    map[uuid.UUID]*csSheet.CharacterSheet
+	unwrittenSheets    map[uuid.UUID]*pendingSheet
 	unwrittenRoundEnds []appmatch.RoundEnd
 	// turnSheets marca, entre as unwrittenSheets, as fichas cujo HP pendente é SÓ de um turno (a
 	// volta do Morto dentro dele, o dano da corrente no fechamento): esperam o fechamento dele. A
@@ -1025,7 +1028,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	}
 	// Partida encerrada: o que ainda chegar pelas leituras abertas (o próximo quadro do próprio
 	// mestre incluído) não roda.
-	if r.isMatchEnded() {
+	// O ajuste responde com requestId mesmo depois do fim e verifica o encerramento sob r.mu.
+	if incoming.Type != MsgTypeAdjustStatusBar && r.isMatchEnded() {
 		client.SendMessage(NewErrorMessage("match_already_ended", matchsession.ErrMatchEnded.Error()))
 		return
 	}
@@ -1714,6 +1718,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// belongs to the session's queue, and reading its pointers after the unlock would race
 		// the next command.
 		r.mu.Lock()
+		if r.escapeLandingBlockedLocked(payload) {
+			r.mu.Unlock()
+			client.SendMessage(NewErrorMessage("move_blocked", wallBlockedMessage))
+			return
+		}
 		result, err := r.deps.EditActionUC.Execute(
 			context.Background(), session, r.masterUUID, client.userUUID, ma, escapeLandingEditOf(payload))
 		resAge := r.stampResolutionLocked()
@@ -2273,6 +2282,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			n.c.SendMessage(n.msg)
 		}
 
+	case MsgTypeAdjustStatusBar:
+		r.handleAdjustStatusBar(client, incoming.Payload)
 	case MsgTypeApplyStatusEffect:
 		r.handleApplyStatusEffect(client, incoming.Payload)
 	case MsgTypeEditStatusEffect:
@@ -2358,12 +2369,12 @@ func (r *Room) broadcastTurnClosed(turnID uuid.UUID) {
 //
 // It is called from the CLOSING path and not from turn_closed itself because damage is what
 // the close APPLIED, and the applied numbers live in the *Result the arm already holds —
-// turn_closed carries an id and nothing else. Healing and poison will move HP without any
-// turn closing at all; when they do, they call this same helper with their own list.
+// turn_closed carries an id and nothing else. Adjustments and revival call this same helper
+// with their own list, independently of turn close.
 //
 // PROJECTED, not broadcast, via dispatchPerPlayer — the mechanism the fog and the settled
 // resolution_updated already use. Do not grow a second one. The owner comes out of
-// charToPlayer; an NPC has no entry there, so the master is the only recipient.
+// charToPlayer; for an NPC it points to the master, who is the only recipient.
 //
 // Reading the maximum off the live sheet is session state, so it happens under r.mu — and
 // ONLY the reading does. The payloads are finished before the lock is released and every
@@ -2373,6 +2384,8 @@ func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 		return
 	}
 
+	r.vitalsSendMu.Lock()
+	defer r.vitalsSendMu.Unlock()
 	type projected struct {
 		payload CharacterHpChangedPayload
 		owner   uuid.UUID
@@ -2391,7 +2404,9 @@ func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 		// The maximum comes off the SAME bar NewHP came off — a maximum read anywhere else
 		// could disagree with the current value in the very payload that carries both.
 		bar, ok := d.Sheet.GetAllStatusBar()[enum.Health]
-		if !ok {
+		// Outra alteração já substituiu esta enquanto o banco gravava. Ela
+		// anuncia o HP atual, sem que este aviso atrasado desfaça a atualização.
+		if !ok || bar.GetCurrent() != d.NewHP {
 			continue
 		}
 		changes = append(changes, projected{
@@ -3101,6 +3116,13 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()
+	// Só o dono pode consultar o caminho da peça. O caso de uso recusa os demais.
+	if reaction.Move != nil && r.ownerOfLocked(reaction.GetActorID()) == client.userUUID &&
+		r.escapeBlockedLocked(reaction.GetActorID(), reaction.Move.Position) {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage("move_blocked", wallBlockedMessage))
+		return
+	}
 	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
 	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
 	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID())
@@ -3930,6 +3952,7 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	r.mu.Lock()
 	var views map[uuid.UUID][]byte
 	payload.StatusEffects, views = r.statusEffectsForLocked(playerID, isMaster)
+	payload.Vitals = r.vitalsForLocked(playerID, isMaster)
 	if r.statusViews == nil {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}
@@ -4717,6 +4740,34 @@ func (r *Room) boardGeometryLocked() (mapentity.GridShape, []mapentity.WallSegme
 	return r.grid, walls
 }
 
+const wallBlockedMessage = "Uma parede bloqueia o movimento."
+
+func (r *Room) pathBlockedLocked(from, to [3]int) bool {
+	grid, walls := r.boardGeometryLocked()
+	fx, fy := mapservice.SlotCenterToLocal(from[0], from[1], grid)
+	tx, ty := mapservice.SlotCenterToLocal(to[0], to[1], grid)
+	return mapservice.IsPathBlocked([2]float64{fx, fy}, [2]float64{tx, ty}, walls)
+}
+
+// O escape parte da peça, mesmo que o personagem tenha movimentos na fila.
+func (r *Room) escapeBlockedLocked(actorID uuid.UUID, to [3]int) bool {
+	from, ok := r.pieceSlotOf(actorID.String())
+	return ok && r.pathBlockedLocked(*from, to)
+}
+
+func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
+	if p.EscapeLanding == nil || p.EscapeLanding.Position == nil {
+		return false
+	}
+	round := r.session.GetActiveRound()
+	if round == nil || !round.HasOpenTurn() {
+		return false
+	}
+	reaction := round.CurrentTurn().ReactionRef(p.ActionID)
+	return reaction != nil && reaction.ReactionKind.Displaces() &&
+		r.escapeBlockedLocked(reaction.GetActorID(), *p.EscapeLanding.Position)
+}
+
 // enqueueRefusalLocked faz as checagens de tabuleiro de uma action declarada — a parede no
 // caminho do movimento e o alcance da mão na parede — e devolve o código e a mensagem da recusa,
 // ou "" quando passa. O caller segura r.mu para escrita, na mesma seção crítica do enqueue.
@@ -4746,12 +4797,8 @@ func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *actio
 			if tail := session.MoveChainTail(a.GetActorID()); tail != nil {
 				origin = tail.Move.Position
 			}
-			grid, walls := r.boardGeometryLocked()
-			to := a.Move.Position
-			fx, fy := mapservice.SlotCenterToLocal(origin[0], origin[1], grid)
-			tx, ty := mapservice.SlotCenterToLocal(to[0], to[1], grid)
-			if mapservice.IsPathBlocked([2]float64{fx, fy}, [2]float64{tx, ty}, walls) {
-				return "move_blocked", "movement blocked by a wall"
+			if r.pathBlockedLocked(origin, a.Move.Position) {
+				return "move_blocked", wallBlockedMessage
 			}
 		}
 	}

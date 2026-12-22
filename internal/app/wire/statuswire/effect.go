@@ -116,6 +116,8 @@ type Visibility struct {
 // Effect é um efeito como o destinatário o vê. Visibility e Public só vão ao mestre; Public
 // diz se todo jogador está na lista (a visão à parte).
 type Effect struct {
+	// OnlyYou só sai na sala, para o único jogador da lista efetiva.
+	OnlyYou    bool        `json:"onlyYou,omitempty"`
 	ID         uuid.UUID   `json:"id"`
 	Kind       string      `json:"kind"`
 	Sense      string      `json:"sense,omitempty"`

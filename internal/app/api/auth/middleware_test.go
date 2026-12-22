@@ -85,3 +85,15 @@ func TestAuthMiddleware(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionLookupFailureCanRetry(t *testing.T) {
+	token, err := jwtAuth.GenerateToken(uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &mockSessionRepo{validate: func(context.Context, uuid.UUID, string) (bool, error) { return false, context.DeadlineExceeded }}
+	resp := pingAPI(t, &sync.Map{}, repo).Get("/ping", "Authorization: Bearer "+token)
+	if resp.Code != http.StatusInternalServerError {
+		t.Fatal(resp.Code)
+	}
+}

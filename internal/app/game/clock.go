@@ -9,7 +9,6 @@ import (
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
@@ -243,7 +242,7 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 	snap := r.clockSnapshotForWriteLocked(sess)
 	sc, rd := snapshotSceneAndRound(sess.GetActiveScene(), sess.GetActiveRound())
 	var w appmatch.RoundCloseWrites
-	var sheets map[uuid.UUID]*csSheet.CharacterSheet
+	var sheets map[uuid.UUID]*pendingSheet
 	if carry {
 		w, sheets = r.pendingClockChargeWritesLocked()
 	}

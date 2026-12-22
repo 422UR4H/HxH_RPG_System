@@ -11,7 +11,6 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
-	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
@@ -653,10 +652,7 @@ func (r *Room) flushSkillTests() {
 	r.mu.Lock()
 	batches := orderedSkillTests(r.unwrittenSkillTests)
 	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
-	sheets := make(map[uuid.UUID]*csSheet.CharacterSheet, len(r.unwrittenSheets))
-	for id, sh := range r.unwrittenSheets {
-		sheets[id] = sh
-	}
+	sheets := r.sheetsToWriteLocked(nil)
 	bars := statusBarsLocked(sheets)
 	// A cobrança pendente vai inteira com os efeitos dela (os que estão em pending).
 	auto := r.automaticToWriteLocked()
