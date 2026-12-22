@@ -24,12 +24,13 @@ const (
 )
 
 type Client struct {
-	userUUID uuid.UUID
-	nickname string
-	conn     *websocket.Conn
-	send     chan []byte
-	room     *Room
-	done     chan struct{}
+	userUUID  uuid.UUID
+	nickname  string
+	conn      *websocket.Conn
+	send      chan []byte
+	room      *Room
+	roomReady chan struct{}
+	done      chan struct{}
 	// closeMu protege done e closeFrame: o quadro de fechamento é fixado junto do fechamento,
 	// para a WritePump ler o mesmo que CloseWith gravou.
 	closeMu sync.Mutex
@@ -44,11 +45,12 @@ type Client struct {
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {
 	return &Client{
-		userUUID: userUUID,
-		nickname: nickname,
-		conn:     conn,
-		send:     make(chan []byte, 256),
-		done:     make(chan struct{}),
+		userUUID:  userUUID,
+		nickname:  nickname,
+		conn:      conn,
+		send:      make(chan []byte, 256),
+		done:      make(chan struct{}),
+		roomReady: make(chan struct{}),
 	}
 }
 
@@ -64,8 +66,10 @@ func (c *Client) GetSendChan() <-chan []byte {
 	return c.send
 }
 
+// SetRoom publishes the room once, after Run has queued the initial state.
 func (c *Client) SetRoom(room *Room) {
 	c.room = room
+	close(c.roomReady)
 }
 
 // SendMessage queues a message for this client. It is safe to call concurrently with
@@ -144,6 +148,15 @@ func (c *Client) closeMessage() []byte {
 }
 
 func (c *Client) ReadPump() {
+	// Register hands us to Run before the board is loaded. Leave any early
+	// commands on the socket until the initial projections are ready.
+	select {
+	case <-c.roomReady:
+	case <-c.done:
+		// Rejected during registration. WritePump flushes the final frame.
+		return
+	}
+
 	defer func() {
 		if c.room != nil {
 			// B7 (spec §4.6): c.room.done is closed once Run has returned, which means

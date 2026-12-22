@@ -1,16 +1,19 @@
 package game_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -249,5 +252,57 @@ func TestClientReadPump_ExitsWhenItsRoomHasAlreadyClosed(t *testing.T) {
 	case <-exited:
 	case <-time.After(time.Second):
 		t.Fatal("ReadPump hung for over 1s trying to unregister against an already-closed room")
+	}
+}
+
+// Hold the initial lobby load while allowing start_match's own reload to proceed
+// if an early command races the registration.
+type delayedLobbyBoard struct {
+	loading atomic.Bool
+	release chan struct{}
+	mapID   uuid.UUID
+}
+
+func (b *delayedLobbyBoard) Load(_ context.Context, id uuid.UUID) (*matchboard.Board, error) {
+	if b.loading.CompareAndSwap(false, true) {
+		<-b.release
+	}
+	return &matchboard.Board{MatchUUID: id, MapUUID: b.mapID}, nil
+}
+
+func TestConnection_ImmediateStartWaitsForInitialBoard(t *testing.T) {
+	master := uuid.New()
+	loader := &delayedLobbyBoard{release: make(chan struct{}), mapID: uuid.New()}
+	room := game.NewRoom(uuid.New(), master, game.RoomDeps{
+		LoadBoardUC:   loader,
+		StartMatchUC:  &mockStartMatchUC{},
+		InitSessionUC: &mockInitSessionUCHandler{},
+		RoundRepo:     &mockRoundRepoHandler{},
+	})
+	go room.Run()
+	defer room.Stop()
+	release := sync.OnceFunc(func() { close(loader.release) })
+	defer release()
+
+	server, conn := newBareWSConn(t)
+	client := game.NewClient(master, server, "gm")
+	// devseed sends start_match immediately after the WebSocket upgrade.
+	sendWS(t, conn, string(game.MsgTypeStartMatch), struct{}{})
+	if err := room.Register(client); err != nil {
+		t.Fatal(err)
+	}
+	go client.WritePump()
+	go client.ReadPump()
+	msgs := collectFrom(conn)
+	if msgs.await(game.MsgTypeMatchStarted, 100*time.Millisecond) {
+		t.Fatal("start_match ran while the initial lobby board was still loading")
+	}
+	release()
+	if !msgs.await(game.MsgTypeMatchStarted, 2*time.Second) {
+		t.Fatalf("lost first start_match, got %v", messageTypes(msgs.snapshotMessages()))
+	}
+	got := msgs.snapshotMessages()
+	if len(got) < 3 || got[0].Type != game.MsgTypeRoomState || got[1].Type != game.MsgTypeMapFullState || got[2].Type != game.MsgTypeMatchStarted {
+		t.Fatalf("expected lobby and board before start, got %v", messageTypes(got))
 	}
 }

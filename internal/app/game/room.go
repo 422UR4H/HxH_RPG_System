@@ -493,7 +493,6 @@ func (r *Room) Run() {
 
 			r.mu.Lock()
 			r.clients[client.userUUID] = client
-			client.SetRoom(r)
 			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
 			// qualquer mensagem que lhe vá daqui em diante.
 			r.refreshNPCCardsLocked()
@@ -607,6 +606,7 @@ func (r *Room) Run() {
 			}
 			r.transitionMu.RUnlock()
 			r.broadcastPlayerJoined(client)
+			client.SetRoom(r)
 
 		case client := <-r.unregister:
 			// Guard: only remove if this exact client pointer is still registered.
