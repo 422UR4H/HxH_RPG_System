@@ -14,7 +14,7 @@ func (r *Repository) DetachMap(ctx context.Context, matchUUID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := lockLobby(ctx, tx, matchUUID); err != nil {
 		return err
 	}

@@ -696,7 +696,7 @@ func TestStartAfterConcurrentAttachment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	var pid int
 	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid() FROM matches WHERE uuid=$1 FOR UPDATE", match).Scan(&pid); err != nil {
 		t.Fatal(err)

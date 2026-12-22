@@ -35,7 +35,7 @@ func (r *Repository) AttachMap(ctx context.Context, id, mid uuid.UUID, src *uuid
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	campaign, err := lockLobby(ctx, tx, id)
 	if err != nil {
 		return nil, err

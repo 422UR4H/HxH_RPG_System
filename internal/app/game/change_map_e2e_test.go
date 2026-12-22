@@ -89,12 +89,12 @@ func TestChangeMapE2E(t *testing.T) {
 		if board.MapUUID != a || board.MapRevision != 2 || len(board.Pieces) != []int{2, 1, 1}[i] {
 			t.Fatalf("revisit %d: %+v", i, board)
 		}
-		c.Close()
+		_ = c.Close()
 	}
 	f.restart(t)
 	master, player = f.connect(t)
-	defer master.Close()
-	defer player.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
 	if got := read(master); got.MapUUID != a || got.MapRevision != 2 || len(got.VisitedMapUUIDs) != 2 {
 		t.Fatalf("restart: %+v", got)
 	}
@@ -133,7 +133,7 @@ func TestChangeMapOpeningHistory(t *testing.T) {
 				t.Fatal("no first board")
 			}
 		}
-		master.Close()
-		player.Close()
+		_ = master.Close()
+		_ = player.Close()
 	}
 }

@@ -103,7 +103,7 @@ func (r *Repository) Save(ctx context.Context, b *matchboard.Board) error {
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		var started bool
 		if err = tx.QueryRow(ctx, "SELECT game_start_at IS NOT NULL FROM matches WHERE uuid=$1 FOR UPDATE", b.MatchUUID).Scan(&started); err != nil {
 			return err

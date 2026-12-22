@@ -20,7 +20,7 @@ func (r *Repository) PersistMapChange(ctx context.Context, d appmatch.MapChangeD
 	if err != nil {
 		return fmt.Errorf("begin map change: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	id := d.Destination.MatchUUID
 	var origin *uuid.UUID
 	if d.Origin != nil {

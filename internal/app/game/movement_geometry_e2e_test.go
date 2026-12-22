@@ -411,9 +411,9 @@ func TestE2E_RelativeMovesAfterPlacement(t *testing.T) {
 	f := newCombatFixture(t, withBystander)
 	seedGeomBoard(t, f, mapentity.DefaultGrid(), []mapentity.Piece{squarePiece("p", f.attackerID, 5, 5)}, nil)
 	master, player, blind, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer blind.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	for i, to := range [][3]int{{8, 5}, {8, 7}, {24, 22}} {
 		if i == 2 {
 			sendMasterMove(t, master, f.attackerID, [3]int{20, 20})
@@ -458,8 +458,8 @@ func TestE2E_BlockedRelativeMovePreservesAttack(t *testing.T) {
 	wall := bandWall("wall", 11*64, 10.5*64, 64)
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece("p", f.attackerID, 5, 5)}, []mapentity.WallSegment{wall})
 	master, player := f.connect(t)
-	defer master.Close()
-	defer player.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
 	mc := collectFrom(master)
 	f.enqueueMoveAttackFrom(t, player, f.attackerID, f.victimID, "Sword", [3]int{5, 5}, [3]int{7, 5})
 	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
@@ -492,8 +492,8 @@ func TestChangeMapRelativeMovesReconnectAndRevisit(t *testing.T) {
 	piece.Coord.Z = 3.5
 	seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{piece}, nil)
 	master, player := f.connect(t)
-	defer master.Close()
-	defer player.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
 	read := func(c *websocket.Conn, kind game.MessageType, dst any) {
 		t.Helper()
 		for {
@@ -548,9 +548,9 @@ func TestChangeMapRelativeMovesReconnectAndRevisit(t *testing.T) {
 	read(player, game.MsgTypeMapFullState, &game.MapFullStatePayload{})
 	check(1, nil)
 	place(1, [3]int{10, 10})
-	player.Close()
+	_ = player.Close()
 	player = connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
-	defer player.Close()
+	defer player.Close() //nolint:errcheck
 	var snapshot game.MatchFullStatePayload
 	read(player, game.MsgTypeMatchFullState, &snapshot)
 	if snapshot.OwnQueue == nil || len(*snapshot.OwnQueue) != 2 {
