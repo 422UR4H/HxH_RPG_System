@@ -269,7 +269,7 @@ func sensePieces(s Sense, p Params) []Piece {
 			out = append(out, Piece{
 				Kind:     PieceTriggeredTest,
 				Triggers: []Trigger{TriggerOnHit, TriggerOnMove},
-				Test:     TestRef{Skill: enum.Tact},
+				Test:     TestRef{Skill: enum.Tact, Face: FaceBalance},
 				OnFail:   KindProne,
 			})
 			// G1: o equilíbrio afeta ataque, defesa, esquiva e movimento.

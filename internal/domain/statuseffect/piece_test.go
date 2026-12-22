@@ -65,7 +65,7 @@ func TestPieces_Composition(t *testing.T) {
 	ctrl := uuid.UUID{1}
 	tenacity := se.TestRef{Skill: enum.Tenacity}
 	resilience := se.TestRef{Attribute: enum.Resilience}
-	tact := se.TestRef{Skill: enum.Tact}
+	tact := se.TestRef{Skill: enum.Tact, Face: se.FaceBalance} // o teste de equilíbrio é o Tato pela face do equilíbrio
 
 	pen := func(s se.Scope, dis, n int) se.Piece {
 		return se.Piece{Kind: se.PieceTestPenalty, Scope: s, Disadvantage: dis, Penalty: n}

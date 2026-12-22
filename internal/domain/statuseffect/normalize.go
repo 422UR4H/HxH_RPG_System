@@ -303,7 +303,9 @@ func normExit(p *Params, in ParamsInput) error {
 	return nil
 }
 
-// validRecoveryTest: exatamente uma perícia ou um atributo que existe; a face só no Tato.
+// validRecoveryTest: exatamente uma perícia ou um atributo que existe; a face só no Tato. É a
+// mesma regra do assunto de um teste (skilltest.ParseSubject), aqui sem importar skilltest (que
+// importa statuseffect): uma mudança numa vai na outra.
 func validRecoveryTest(t TestRef) (TestRef, error) {
 	bad := errtext.Wrap(ErrInvalidParams, "Esse teste de recuperação não existe.")
 	switch {
