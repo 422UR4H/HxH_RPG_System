@@ -338,7 +338,7 @@ passa nem falha); CD = o dano final no atordoamento. **Não existe comando** sob
 hora (D2 vale: nunca re-rola).
 
 - **Contêiner** (exatamente um, `CHECK skill_tests_container`): a linha do livro (`Origin.TickID`,
-  `skill_tests.tick_uuid`, migration `20261220000001`) para a cobrança; a ação do turno (`ActionID`) para
+  `skill_tests.tick_uuid`, migration `20261222000001`) para a cobrança; a ação do turno (`ActionID`) para
   o golpe; o lote (`BatchID`) para a falha de um teste. Gravado por `pgskilltest.WriteAutomaticTx` /
   `WriteAutomaticWritesTx`, sempre **depois** do contêiner na mesma transação (upsert por uuid, que só
   reescreve uma linha automática: um `Check` de outra origem, ou um uuid já gravado por um lote ou uma

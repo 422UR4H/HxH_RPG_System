@@ -23,7 +23,7 @@ efeitos **pesarem nas rolagens** (vantagem/desvantagem, penalidade, falha autom�
 | Fio | `internal/app/game/message.go`; forma compartilhada sala + histórico REST em `internal/app/wire/statuswire/` |
 | Histórico: eventos, revelações, âncoras | `domain/statuseffect/event.go`; `gateway/pg/statuseffect/{events,reveals}.go`; `application/match/{get_match_history,reveal_status_effect}.go`; sala: `internal/app/game/status_anchor.go` |
 | Contas puras da cobrança (barra, reserva, desconto, recuperação) | `internal/domain/statuseffect/charge.go` |
-| Livro de cobranças | domínio `internal/domain/statustick/`; gateway `internal/gateway/pg/statustick/` (`WriteTx`, `ListAfter`, `ListForMatch`); migrations `20261220000001_status_ticks.sql`, `20261220000002_status_event_tick.sql` |
+| Livro de cobranças | domínio `internal/domain/statustick/`; gateway `internal/gateway/pg/statustick/` (`WriteTx`, `ListAfter`, `ListForMatch`); migrations `20261222000001_status_ticks.sql`, `20261222000002_status_event_tick.sql` |
 | Motor de cobrança, devolução, sobra | `internal/domain/match/matchsession/charge.go` (+ `CloseRoundWithCharge`/`SimulateSceneChange`/`ChangeSceneWithCharge` em `match_session.go`) |
 | Atordoamento depois do dano | `internal/domain/match/matchsession/stun.go`; resolvedor `service/turn_resolver.go` (`StunOutcome`) |
 | Corrente contra um status | `internal/domain/match/matchsession/chain_against.go`; sala `internal/app/game/chain.go` (`applyAgainstLocked`) |
@@ -279,7 +279,7 @@ perdas segundo a segundo — só os segundos com perda —, `Died`, `DiedAt`, `D
 devolvido). A sessão guarda em memória as linhas depois do limite do relógio (antes dele o relógio não
 volta); a poda é preguiçosa (`ApplyCharge`/`RefundPreview`/`Refund`/`LoadCharges`). Na carga,
 `ListAfter(limite)`. O histórico lê `ListForMatch` (devolvidas inclusive). O evento de status de uma
-cobrança leva `status_effect_events.tick_uuid` (migration `20261220000002`), sem `action_uuid`; só a
+cobrança leva `status_effect_events.tick_uuid` (migration `20261222000002`), sem `action_uuid`; só a
 reserva mudando não grava evento.
 
 ### A devolução
