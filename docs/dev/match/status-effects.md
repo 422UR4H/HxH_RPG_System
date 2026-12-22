@@ -224,7 +224,9 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
   (pontos) devolvem `merged` = o existente com a soma (`UpdatedAt = now`; id, apelido, audiência e reserva
   do existente). A soma que não muda nada (Atordoado com pontos + rascunho sem pontos) devolve
   `merged == nil`, `added` vazio, sem erro: quem chama trata como "nada mudou" (o caso de uso fica calado;
-  o `consequenceOf` da falha põe em `Skipped`). O caso de uso grava `merged` como `edited`.
+  o `consequenceOf` da falha põe em `Skipped`). O caso de uso grava `merged` como `edited`; a forma do que
+  gravar de um `Apply` é uma só, `ApplyWrites` (merged como `edited`, cada added como `applied`), usada pelo
+  caso de uso, pela falha de um teste (`consequenceOf`) e pelo atordoamento (`applyStunned`).
 - **Editar para 0** (`NormalizeEdit`, separado do `Normalize` da criação): intensidade ≥ 0 no Sangrando,
   Queimando e Envenenado. `Edit` devolve `removed = true` e `lastDiscount`; o caso de uso tira a Vida por
   `LoseHPBySystem` (a morte pelo caminho de sempre) e a sala chama `runStatusEffectChange` com

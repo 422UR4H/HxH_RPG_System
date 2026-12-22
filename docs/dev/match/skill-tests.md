@@ -340,7 +340,10 @@ hora (D2 vale: nunca re-rola).
 - **Contêiner** (exatamente um, `CHECK skill_tests_container`): a linha do livro (`Origin.TickID`,
   `skill_tests.tick_uuid`, migration `20261220000001`) para a cobrança; a ação do turno (`ActionID`) para
   o golpe; o lote (`BatchID`) para a falha de um teste. Gravado por `pgskilltest.WriteAutomaticTx` /
-  `WriteAutomaticWritesTx`, sempre **depois** do contêiner na mesma transação (upsert por uuid). As
+  `WriteAutomaticWritesTx`, sempre **depois** do contêiner na mesma transação (upsert por uuid, que só
+  reescreve uma linha automática: um `Check` de outra origem, ou um uuid já gravado por um lote ou uma
+  corrente, é recusado). O leitor de uma finta que passou conta desde o `ResolvedAt` do teste, como os da
+  cobrança (`feintsPassedLocked`). As
   leituras de lote e de corrente (`LoadOpen`, `ListForMatch`, `ListChainsForMatch`) excluem
   `origin_kind = 'automatic'`; o histórico lê `ListAutomaticForMatch` (ordenado por contêiner e ordinal:
   quem lê encaixa cada teste no seu contêiner).
