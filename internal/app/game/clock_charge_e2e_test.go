@@ -163,6 +163,27 @@ func TestE2E_ClockPreviewStale(t *testing.T) {
 	}
 }
 
+// O ajuste de Vida do mestre (adjust_status_bar) entre a prévia e a confirmação a deixa velha: a
+// prévia contou com a Vida de antes.
+func TestE2E_ClockPreviewStaleAfterHPAdjust(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour)
+	cf.bleedOn(t, cf.attackerID, 10)
+	mc, _ := cf.connectCollectors(t)
+
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 30})
+	pv := lastOf[game.ClockJumpPreviewPayload](t, mc, game.MsgTypeClockJumpPreview)
+	hp, _ := cf.hpOf(t, cf.attackerID)
+	sendWS(t, cf.masterConn, string(game.MsgTypeAdjustStatusBar), map[string]any{
+		"characterId": cf.attackerID, "resource": "hp", "operation": "subtract", "value": 1, "expectedCurrent": hp,
+	})
+	awaitVitals(t, mc, 1)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 30, "confirmPreview": pv.PreviewID})
+	awaitClockError(t, mc, "clock_preview_stale")
+	if !cf.storyNow(t).Equal(clockStart) {
+		t.Fatalf("clock moved to %v on a stale confirm", cf.storyNow(t))
+	}
+}
+
 // Review Focus 1: avançar, recuar sem devolver e avançar de novo até o mesmo ponto não cobra; passar
 // do ponto cobra só o excedente.
 func TestE2E_ClockRewindWithoutRefundThenAdvance(t *testing.T) {
@@ -571,6 +592,42 @@ func TestE2E_ClockChargeInsideOpenTurnKeepsTheTurnWrites(t *testing.T) {
 	// O HP devolvido dentro do turno vai com o fechamento (o golpe do turno pode tê-lo mexido).
 	if _, ok := barsOf(cds[len(cds)-1].StatusBars, cf.victimID); !ok {
 		t.Fatalf("turn close bars = %+v, want the victim's", cds[len(cds)-1].StatusBars)
+	}
+}
+
+// O ajuste de Vida do mestre (adjust_status_bar, #133) dentro de um turno aberto espera o
+// fechamento (turnSheets), como a volta do Morto: a gravação de um comando de relógio no meio do
+// turno não leva a barra, e o fechamento leva.
+func TestE2E_ClockChargeInsideOpenTurnLeavesTheAdjustedHPForTheClose(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}))
+	mc, pc := cf.connectCollectors(t)
+	cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+
+	hp, _ := cf.hpOf(t, cf.victimID)
+	sendWS(t, cf.masterConn, string(game.MsgTypeAdjustStatusBar), map[string]any{
+		"characterId": cf.victimID, "resource": "hp", "operation": "subtract", "value": 1, "expectedCurrent": hp,
+	})
+	if got := awaitVitals(t, mc, 1); got.Vitals.HP == nil || got.Vitals.HP.Current != hp-1 {
+		t.Fatalf("adjust vitals = %+v (errors %v)", got.Vitals, errorCodes(t, mc))
+	}
+
+	cf.stunnedOn(t, cf.attackerID, 1)
+	n := pc.count(game.MsgTypeClockChanged)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 30})
+	awaitClockChanged(t, pc, n+1)
+	awaitClockWrites(t, cf, 1)
+	if _, ok := barsOf(cf.repo.chargeWrites()[0].StatusBars, cf.victimID); ok {
+		t.Fatalf("the clock save wrote the in-turn adjust: %+v", cf.repo.chargeWrites()[0].StatusBars)
+	}
+
+	sendWS(t, cf.masterConn, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatal("the turn never closed")
+	}
+	cf.awaitPersisted(t)
+	cds := cf.roundRepo.closeData()
+	if _, ok := barsOf(cds[len(cds)-1].StatusBars, cf.victimID); !ok {
+		t.Fatalf("turn close bars = %+v, want the adjusted victim's", cds[len(cds)-1].StatusBars)
 	}
 }
 

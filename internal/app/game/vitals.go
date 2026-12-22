@@ -107,10 +107,16 @@ func (r *Room) handleAdjustStatusBar(client *Client, raw json.RawMessage) {
 		return
 	}
 	sheet, _ := s.GetCharSheet(p.CharacterID)
-	// As três barras viajam na mesma transação do fechamento ou do próximo flush.
+	// As três barras viajam na mesma transação do fechamento ou do próximo flush. Com turno
+	// aberto, a ficha espera o fechamento (turnSheets): a gravação de um comando de relógio não a
+	// leva antes dele (um comando do mestre, uma transação).
 	changed := []matchsession.DamagedCharacter{{CharacterID: p.CharacterID, Sheet: sheet}}
-	r.markSheetsUnwrittenLocked(changed)
 	turnID := r.openTurnIDLocked()
+	if turnID != uuid.Nil {
+		r.markTurnSheetsUnwrittenLocked(changed)
+	} else {
+		r.markSheetsUnwrittenLocked(changed)
+	}
 	var res *domainservice.TurnResolution
 	var age uint64
 	if p.Resource == "hp" {

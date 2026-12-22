@@ -390,8 +390,12 @@ A Aura só fica disponível com o Nen da Consciência a partir do nível 1. Ante
 a sala omite a barra e recusa o ajuste mesmo que a ficha tenha pontos de Aura gravados.
 
 O ajuste marca a ficha em `unwrittenSheets`. Fora de turno, `flushStatusEffects` grava
-as três barras mesmo sem efeitos pendentes. Com turno aberto, o fechamento leva as barras
-atuais. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.
+as três barras mesmo sem efeitos pendentes. Com turno aberto, a ficha ganha também a marca de
+turno (`markTurnSheetsUnwrittenLocked`, `turnSheets`) e o fechamento leva as barras atuais: a
+gravação de um comando de relógio no meio do turno não a leva antes dele. Um ajuste de Vida sobe o
+`statusVersion`, então uma prévia de salto do relógio pedida antes fica velha
+(`clock_preview_stale`). O ajuste nunca mata: ele recusa valores abaixo do mínimo da barra, e o
+Morto continua vindo só pelo caminho único da morte. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.
 Cada alteração cria uma referência `pendingSheet`. Se uma rolagem do jogador e um ajuste
 do mestre mexerem na mesma ficha enquanto o banco grava, só a referência que entrou na
 transação pode ser descartada. A mudança mais recente segue para a próxima gravação.
