@@ -39,10 +39,16 @@ type chainNews struct {
 	// closedChars são os personagens cuja Guarda mudou no fechamento de um turno: as escritas já
 	// estão no turno que fechou; falta só a lista nova de status a quem vê.
 	closedChars []uuid.UUID
+	// closedHP e closedCancelled são, no fechamento, a Vida que o último desconto de um tratar
+	// tirou e as ações da fila que o Morto dele tirou (E12/E15): já no turno que fechou; falta
+	// anunciar, como o fechamento anuncia os seus.
+	closedHP        []matchsession.DamagedCharacter
+	closedCancelled []cancelledNotice
 }
 
 func (n chainNews) empty() bool {
-	return len(n.deliveries) == 0 && len(n.statuses) == 0 && len(n.closedChars) == 0
+	return len(n.deliveries) == 0 && len(n.statuses) == 0 && len(n.closedChars) == 0 &&
+		len(n.closedHP) == 0 && len(n.closedCancelled) == 0
 }
 
 // merge junta duas notícias na ordem: as correntes de n antes das de o.
@@ -50,6 +56,8 @@ func (n chainNews) merge(o chainNews) chainNews {
 	n.deliveries = append(n.deliveries, o.deliveries...)
 	n.closedChars = append(n.closedChars, o.closedChars...)
 	n.statuses = append(n.statuses, o.statuses...)
+	n.closedHP = append(n.closedHP, o.closedHP...)
+	n.closedCancelled = append(n.closedCancelled, o.closedCancelled...)
 	return n
 }
 
@@ -67,6 +75,10 @@ func (r *Room) announceChainNews(n chainNews) {
 		s.res = nil
 		r.announceStatusChange(s)
 		defer r.publishResolution(s.turnID, res, age)
+	}
+	r.broadcastHpChanges(n.closedHP)
+	if len(n.closedCancelled) > 0 {
+		r.announceStatusCancelled(n.closedCancelled)
 	}
 	if len(n.closedChars) > 0 {
 		r.syncStatusViews(uniqueIDs(n.closedChars))
@@ -91,7 +103,8 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 	}
 	for range maxChainDrains {
 		h := r.session.TakeChainHappening()
-		if len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 {
+		if len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 &&
+			len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
 			break
 		}
 		out = out.merge(r.applyChainHappeningLocked(h, nil))
@@ -176,6 +189,7 @@ func (r *Room) applyChainHappeningReadersLocked(
 			out.statuses = append(out.statuses, settled)
 		}
 	}
+	out = out.merge(r.applyAgainstLocked(h, closed))
 	for _, id := range ids {
 		if ch := s.Chain(id); ch != nil && ch.HappenedAt != nil {
 			r.grantChainViewersLocked(ch, now)
@@ -212,7 +226,13 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 				continue
 			}
 			if !slices.ContainsFunc(ck.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == owner }) {
-				ck.Viewers = append(ck.Viewers, skilltest.Viewer{PlayerID: owner, GrantedAt: now})
+				// O leitor conta desde o teste (como os da cobrança, charge.go): um GrantedAt de agora,
+				// depois do ResolvedAt, o esconderia do histórico (SeesInHistory).
+				granted := now
+				if ck.ResolvedAt != nil {
+					granted = *ck.ResolvedAt
+				}
+				ck.Viewers = append(ck.Viewers, skilltest.Viewer{PlayerID: owner, GrantedAt: granted})
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
@@ -654,4 +674,81 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 	gone.Tests = nil
 	gone.Steps = slices.DeleteFunc(gone.Steps, func(st skilltest.Step) bool { return st.Kind == skilltest.StepTest })
 	return r.chainDeliveryLocked(&gone, readers, true)
+}
+
+// applyAgainstLocked aplica o que os testes contra um status fizeram (E12): as escritas (tratar,
+// sair do Preso, o Morto do último desconto), a Vida que o último desconto tirou e as ações da
+// fila que o Morto tirou — o mesmo caminho de toda morte. Cada evento fica com a âncora que traz
+// (a ação ou reação dona do teste). Com closed (a corrente aconteceu no fechamento), tudo vai no
+// turno que fechou, como o Morto do fechamento; sem ele, pela mudança de status do sistema
+// (settleStatusChangeLocked, sem desfazer): turno aberto, guardado para o fechamento; fora de
+// turno, gravado antes do aviso. O chamador segura r.mu (escrita) e r.session não é nil.
+func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
+	var out chainNews
+	if len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
+		return out
+	}
+	s := r.session
+	// M-3: as reações não abertas que o Morto trocou ficam registradas como as de toda mudança de
+	// status (no Morto que as causou), para o mestre vê-las no efeito (swappedReactionIds).
+	if turnID := r.openTurnIDLocked(); turnID != uuid.Nil {
+		for _, sw := range h.DeathSwaps {
+			r.turnWritesLocked(turnID).noteReactionSwap(sw.EffectID, sw.CharacterID, sw.Reactions)
+		}
+	}
+	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
+	chars := charactersOf(writes)
+	for _, d := range h.AgainstHP {
+		chars = append(chars, d.CharacterID)
+	}
+	chars = uniqueIDs(chars)
+	owners := s.GetCharToPlayer()
+	acts := matchsession.DroppedActions(h.DeathDrops)
+	if len(acts) > 0 {
+		r.clearClockMergeLocked()
+	}
+	if closed != nil {
+		turnID := closed.GetID()
+		r.stampStatusEventsLocked(writes, statusInstant{
+			at: r.now().Truncate(time.Microsecond), sight: r.sessionSightLocked(),
+			hidden: r.sessionHiddenFromLocked(), turnID: &turnID, keepActionID: true,
+		})
+		w := r.turnWritesLocked(turnID)
+		w.statusEffects = append(w.statusEffects, writes...)
+		r.markTurnSheetsUnwrittenLocked(h.AgainstHP)
+		out.closedHP = h.AgainstHP
+		out.closedChars = chars
+		for i, a := range acts {
+			owner := owners[a.GetActorID().String()]
+			cause := r.statusCauseLocked(a.GetActorID(), owner, h.DeathDrops[i].Kinds)
+			r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, turnID, nil)
+			out.closedCancelled = append(out.closedCancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
+		}
+		return out
+	}
+	before := r.statusBeforeLocked(s, nil)
+	before.instant.keepActionID = true
+	hp := make([]appmatch.HPChange, 0, len(h.AgainstHP))
+	for _, d := range h.AgainstHP {
+		hp = append(hp, appmatch.HPChange{CharacterID: d.CharacterID, Sheet: d.Sheet, NewHP: d.NewHP, Delta: d.Delta})
+	}
+	settled := r.settleStatusChangeLocked(s, before,
+		appmatch.StatusEffectChange{Characters: chars, Writes: writes, HP: hp}, statusUndo{allowed: false})
+	// Uma reação do turno aberto trocada pelo Morto muda o cálculo: o mestre recebe o novo.
+	if len(h.DeathSwaps) > 0 && settled.res == nil && r.openTurnIDLocked() != uuid.Nil {
+		settled.res = s.ResolveOpenTurn()
+		settled.resAge = r.stampResolutionLocked()
+	}
+	// A fila que o Morto do último desconto tirou já saiu na sessão (chain_against.go): registrada
+	// aqui como cancelada pelo mestre, anunciada pelo announceStatusChange.
+	for i, a := range acts {
+		owner := owners[a.GetActorID().String()]
+		cause := r.statusCauseLocked(a.GetActorID(), owner, h.DeathDrops[i].Kinds)
+		if w := r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, r.openTurnIDLocked(), nil); w != nil {
+			settled.cancelWrites = append(settled.cancelWrites, w)
+		}
+		settled.cancelled = append(settled.cancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
+	}
+	out.statuses = append(out.statuses, settled)
+	return out
 }

@@ -100,9 +100,7 @@ type IOpenReaction interface {
 
 type ICloseTurn = appmatch.ICloseTurn
 
-type IChangeScene interface {
-	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, category enum.SceneCategory, briefDesc string, sceneClose matchsession.SceneClose) (*sceneentity.Scene, *roundentity.Round, *clock.Pause, error)
-}
+type IChangeScene = appmatch.IChangeScene
 
 type IEnqueueMasterAction interface {
 	Execute(ctx context.Context, session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, ma *action.MasterAction) error
@@ -208,11 +206,29 @@ type Room struct {
 	// carry (unwritten.go). Guarded by mu.
 	unwrittenSheets    map[uuid.UUID]*pendingSheet
 	unwrittenRoundEnds []appmatch.RoundEnd
+	// turnSheets marca, entre as unwrittenSheets, as fichas cujo HP pendente é SÓ de um turno (a
+	// volta do Morto dentro dele, o dano da corrente no fechamento): esperam o fechamento dele. A
+	// gravação do relógio as deixa de fora; tudo o mais pendente (sobras de uma gravação que falhou,
+	// a cobrança) vai inteiro (Task 8, N-1). Uma ficha que também tem pendência de fora do turno
+	// perde a marca: as barras vão com o livro dela. Protegido por mu.
+	turnSheets map[uuid.UUID]bool
 	// unwrittenStatusEffects são as mudanças de efeitos de status ainda não gravadas, em ordem:
 	// as de fora de turno à espera do flushStatusEffects e as que uma gravação falha deixou
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
 	// todas na frente das suas. Protegido por mu; só é descartado com persistMu.
 	unwrittenStatusEffects []statuseffect.Write
+	// unwrittenAutomatic são as cobranças dos status (o livro) e os testes automáticos ainda não
+	// gravados: os de uma cobrança à espera da gravação do round (ou do turno) que a causou e os
+	// que uma gravação falha deixou. Vão no próximo PersistRoundClose ou PersistTurnClose, na
+	// frente do que ele traz. Protegido por mu; só é descartado com persistMu (charge.go).
+	unwrittenAutomatic appmatch.AutomaticWrites
+	// hitStunViewers são, do último turno fechado, os leitores do teste do atordoamento de cada
+	// alvo (turno → alvo → jogadores), para o corte do stun na resolução liquidada. Protegido por mu.
+	hitStunViewers map[uuid.UUID]map[uuid.UUID][]uuid.UUID
+	// hitDeaths são, do último turno fechado, os alvos que o Morto do fechamento (o golpe) matou
+	// (turno → alvo), fixados antes da cobrança do mesmo comando: um alvo que a cobrança matou
+	// depois não morreu no golpe e fica com o stun na resolução liquidada. Protegido por mu.
+	hitDeaths map[uuid.UUID]map[uuid.UUID]bool
 	// unwrittenSkillTests são os retratos de lotes de testes ainda não gravados — os de fora de
 	// turno à espera do flushSkillTests e os que uma gravação falha deixou —, por lote, com o de
 	// maior Version (D4). Protegido por mu; só é descartado com persistMu.
@@ -275,6 +291,28 @@ type Room struct {
 	nowFn func() time.Time
 	// clockCheckpointEvery é o intervalo do checkpoint do relógio rodando (Run).
 	clockCheckpointEvery time.Duration
+	// realTimeChargeEvery é o intervalo do tick do tempo real que cobra os status (Run, E8).
+	realTimeChargeEvery time.Duration
+	// realTimeBusy impede dois ticks do tempo real ao mesmo tempo (cada um roda numa goroutine).
+	realTimeBusy atomic.Bool
+
+	// O relógio que cobra (fase 3, PR 2; clock_charge.go). Protegidos por mu.
+	//   - clockPreview: a prévia de agora (uma por vez; a nova troca a anterior).
+	//   - dyingWarning: o tempo real parou antes de uma morte; some no próximo play, ajuste ou
+	//     troca de cena.
+	//   - deathAllowedAt: o play depois do dyingWarning — o tick cobra esse segundo sem parar.
+	clockPreview   *clockPreview
+	dyingWarning   *dyingWarning
+	deathAllowedAt *time.Time
+	// ending: o end_match planejou o fim e está gravando (fora de mu). Enquanto vale, o tempo real
+	// não cobra (chargeRealTime). Protegido por mu.
+	ending bool
+	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
+	// de mu (a janela da N-2). nil em produção.
+	afterTickCharge func()
+	// afterTickPersist, só em teste: roda no tick do tempo real depois da gravação e antes de
+	// decidir se avisa (a janela de um end_match que começa ali e falha). nil em produção.
+	afterTickPersist func()
 
 	deps RoomDeps
 }
@@ -304,9 +342,13 @@ func NewRoom(
 		nowFn:                deps.Now,
 		clockSeq:             uint64(time.Now().UnixMicro()),
 		clockCheckpointEvery: defaultClockCheckpointEvery,
+		realTimeChargeEvery:  defaultRealTimeChargeEvery,
 	}
 	if deps.ClockCheckpointEvery > 0 {
 		r.clockCheckpointEvery = deps.ClockCheckpointEvery
+	}
+	if deps.RealTimeChargeEvery > 0 {
+		r.realTimeChargeEvery = deps.RealTimeChargeEvery
 	}
 	return r
 }
@@ -454,10 +496,17 @@ func (r *Room) Run() {
 	defer close(r.done)
 	checkpoint := time.NewTicker(r.clockCheckpointEvery)
 	defer checkpoint.Stop()
+	realTime := time.NewTicker(r.realTimeChargeEvery)
+	defer realTime.Stop()
 	for {
 		select {
 		case <-checkpoint.C:
 			r.checkpointClock()
+
+		case <-realTime.C:
+			// O tempo real cobra os status segundo a segundo (E8). Em outra goroutine: grava e
+			// anuncia, e o Run não pode parar de entregar o broadcast.
+			go r.chargeRealTime()
 
 		case client := <-r.register:
 			// Keep both snapshots and the queued projections on the same map revision.
@@ -1079,6 +1128,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
+		var charge chargeNews
 		var closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
@@ -1088,11 +1138,22 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			result, err = r.deps.OpenNextActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID)
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
-			// Também o fim do round que este comando fez (CloseRound só anota no acumulador).
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
+			// Também o fim do round que este comando fez (CloseRound só anota no acumulador) e a
+			// cobrança dele: a recuperação que saiu re-deriva a fila (I-1 da revisão final).
+			var roundCharge *matchsession.ChargeResult
+			if result != nil {
+				roundCharge = result.RoundCharge
+			}
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore,
+				append(result.ChangedLedgers(), chargedCharacters(roundCharge)...))
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, result.ClosedRound, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
+				// A cobrança do round que o mesmo comando fechou (I-1), depois do fechamento do turno.
+				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn, nil)
 				// As correntes que aconteceram no fechamento e na abertura, na mesma seção crítica.
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
@@ -1153,6 +1214,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.announceDeaths(deaths)
 				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
 				r.announceChainNews(closedChains)
+				r.announceTurnCloseTests(deaths)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1185,6 +1247,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if result.ClosedTurn == nil {
 				r.persistRoundClose(session, result.ClosedRound)
 			}
+			// A cobrança do round (já gravada com ele, ou pendente), antes do round_closed.
+			r.announceCharge(charge)
 			out := NewServerMessage(MsgTypeRoundClosed, RoundClosedPayload{
 				RoundMode: string(result.ClosedRound.GetMode()),
 			})
@@ -1329,7 +1393,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
@@ -1382,6 +1449,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.announceDeaths(deaths)
 				// As correntes das reações que aconteceram no fechamento, antes do fim do turno.
 				r.announceChainNews(closedChains)
+				r.announceTurnCloseTests(deaths)
 				// The implicit close is announced exactly like the explicit one, in the same
 				// place in the sequence close_turn puts it: after the escapes and the write,
 				// before the settled resolution, and above all before the announceOpenedTurn
@@ -1454,6 +1522,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
 			return
 		}
+		r.aimChain(chain, client.userUUID)
 		// A character's hand on a wall: only the kinds a character declares (lock, unlock and
 		// reveal are the master's, through enqueue_master_action). The reach is checked below,
 		// under the lock, after the move.
@@ -1776,7 +1845,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if err == nil && result != nil {
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
-				deaths = r.recordDeathsLocked(result.ClosedTurn, nil, result.Deaths, result.DeathDrops)
+				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
+					deaths: result.Deaths, deathDrops: result.DeathDrops,
+					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+				})
 				closedChains, _ = r.transitionChainsLocked(result.ClosedTurn, result.ClosedChains, nil, matchsession.ChainHappening{})
 			}
 		}
@@ -1827,6 +1899,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// A morte que esse HP causou, antes do fim do turno (announceDeaths).
 		r.announceDeaths(deaths)
 		r.announceChainNews(closedChains)
+		r.announceTurnCloseTests(deaths)
 		r.broadcastTurnClosed(closedTurn.GetID())
 		r.publishResolution(closedTurn.GetID(), result.Resolution, resAge)
 		// A fila re-descrita vai antes das barras, como na mudança de status.
@@ -1893,6 +1966,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// dele — gravado junto do fechamento do par antigo, na mesma transação.
 		var clockFrom, clockTo time.Time
 		var clockSnap clock.Snapshot
+		// A cobrança dos status do trecho (fase 3, PR 2): uma cobrança clock do segundo do round
+		// contado mais o salto; com perda de Vida, a prévia (hold) e nada muda.
+		var hold *clockHold
+		var charge chargeNews
+		if session != nil && payload.ConfirmPreview != nil &&
+			(r.clockPreview == nil || r.clockPreview.id != *payload.ConfirmPreview) {
+			r.mu.Unlock()
+			client.SendMessage(NewErrorMessage("invalid_payload", previewGoneText))
+			return
+		}
 		var requeued []ActionQueuedPayload
 		if session != nil {
 			// Captured BEFORE ChangeScene resets it.
@@ -1901,13 +1984,25 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// A troca de cena derruba as mecânicas do fluxo disputado: a fila de antes, para
 			// re-descrever ao mestre a ação que perdeu o bônus ou a penalidade.
 			queuedBefore := r.queuedSnapshotLocked(session)
-			oldScene, oldRound, scenePause, err = r.deps.ChangeSceneUC.Execute(
-				context.Background(), session,
-				r.masterUUID, client.userUUID,
-				category, payload.BriefInitialDescription, sceneClose,
-			)
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
-			if err == nil {
+			var plan *matchsession.ChargePlan
+			plan, hold, err = r.sceneChargeLocked(client, session, sceneClose, payload.ConfirmPreview)
+			var res *matchsession.ChargeResult
+			if err == nil && hold == nil {
+				oldScene, oldRound, scenePause, res, err = r.deps.ChangeSceneUC.Execute(
+					context.Background(), session,
+					r.masterUUID, client.userUUID,
+					category, payload.BriefInitialDescription, sceneClose, plan,
+				)
+			}
+			// A cobrança da troca de cena também re-deriva a fila de quem ela tocou.
+			requeued = r.requeuedByLedgerLocked(session, queuedBefore, chargedCharacters(res))
+			if err == nil && hold == nil {
+				if payload.ConfirmPreview != nil {
+					r.clockPreview = nil
+				}
+				r.dyingWarning, r.deathAllowedAt = nil, nil
+				// A cobrança é do round que fechou (a linha do livro leva o id dele).
+				charge = r.recordChargeLocked(res, oldRound, nil, nil)
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
 				clockSnap = r.clockSnapshotForWriteLocked(session)
@@ -1943,8 +2038,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("invalid_payload", "O resumo final deve ter no máximo 255 caracteres."))
 			return
 		}
+		if errors.Is(err, matchsession.ErrChargePlanStale) {
+			client.SendMessage(NewErrorMessage(previewStale, gameErrorText(err)))
+			return
+		}
 		if err != nil {
 			client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
+			return
+		}
+		if hold != nil {
+			r.deliverClockOutcome(client, session, clockOutcome{hold: hold})
 			return
 		}
 
@@ -1957,9 +2060,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// one transaction (spec §4); on the unwritten path the new pair's ensure carries them
 		// (the end's scene snapshot, and PersistRoundClose's clock).
 		if sceneWasPersisted && oldEnd != nil {
-			if dbErr := r.deps.RoundRepo.CloseSceneAndRound(
-				context.Background(), r.matchUUID, *oldEnd, &clockSnap,
-			); dbErr != nil {
+			if dbErr := r.closeSceneWithCharge(*oldEnd, &clockSnap); dbErr != nil {
 				// Left open on disk, the old pair would sit next to the new one. Not just logged:
 				// it becomes an unwritten round end, and the new pair's write right below closes it
 				// in the same transaction — or, if that fails too, the next write does.
@@ -1990,6 +2091,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 
 		out := NewServerMessage(MsgTypeSceneChanged, scenePayload)
 		data, _ := json.Marshal(out)
+		// A cobrança já foi gravada (no fechamento do par antigo) ou ficou pendente.
+		r.announceCharge(charge)
 		r.broadcastInOrder(data, pauseData, sceneData)
 		// The new round has no price and no turn: everyone's bars changed here, and the players
 		// are told now, not at the next secret send by anyone (spec 2026-11-04 D1).
@@ -2007,6 +2110,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.handlePlayClock(client)
 	case MsgTypePauseClock:
 		r.handlePauseClock(client)
+	case MsgTypeAnnounceDying:
+		r.handleAnnounceDying(client, incoming.Payload)
 	case MsgTypeGetCombatSummary:
 		r.handleGetCombatSummary(client)
 	case MsgTypeEndMatch:
@@ -2898,6 +3003,8 @@ func (r *Room) persistClosedTurn(
 	// The bars of every sheet this close damaged — and of any an earlier failed close left
 	// unwritten — as the session holds them now: copies, read in this same critical section,
 	// since the next message may move the live ones.
+	// A Vida da cobrança do round que fechou junto (C-1) vai com a do turno.
+	damaged = append(slices.Clone(damaged), inTurn.chargeDamaged...)
 	sheets := r.sheetsToWriteLocked(damaged)
 	statusBars := statusBarsLocked(sheets)
 	// Round ends an earlier command could not write: closed in this same transaction, before the
@@ -2909,6 +3016,9 @@ func (r *Room) persistClosedTurn(
 	pendingStatus := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
 	// Os Mortos do fechamento vão por último: aconteceram depois de tudo o que o turno fez.
 	turnStatus := append(append([]statuseffect.Write(nil), inTurn.statusEffects...), inTurn.deaths...)
+	// A cobrança do round que o mesmo comando fechou vem depois de tudo o que o turno fez: a ordem
+	// da sessão (C-1). Um upsert/DELETE por uuid: a última escrita vence.
+	turnStatus = append(turnStatus, inTurn.chargeStatus...)
 	statusOps := append(append([]statuseffect.Write(nil), pendingStatus...), turnStatus...)
 	// Os lotes de testes: os que uma gravação anterior não gravou e os que mudaram no turno, o
 	// retrato mais novo de cada um (D4), na mesma transação, depois dos status.
@@ -2920,6 +3030,14 @@ func (r *Room) persistClosedTurn(
 	// sessão as esquece já (gravadas ou perdidas com o turno: a linha da ação é deste fechamento).
 	chains := r.closedTurnChainsLocked(t)
 	session.ForgetClosedChains(t.GetID())
+	// O livro e os testes automáticos pendentes (a cobrança do round que fechou junto) na frente dos
+	// testes do atordoamento do golpe deste turno.
+	pendingAuto := r.automaticToWriteLocked()
+	automatic := pendingAuto
+	automatic.Tests = append(slices.Clone(pendingAuto.Tests), inTurn.automaticTests...)
+	automatic.Charges = append(slices.Clone(pendingAuto.Charges), inTurn.chargeAuto.Charges...)
+	automatic.Tests = append(automatic.Tests, inTurn.chargeAuto.Tests...)
+	automatic.CancelledActions = append(slices.Clone(pendingAuto.CancelledActions), inTurn.chargeAuto.CancelledActions...)
 	r.mu.Unlock()
 
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
@@ -2932,6 +3050,7 @@ func (r *Room) persistClosedTurn(
 		SkillTests:       skillTests,
 		Chains:           chains,
 		ActionHiddenFrom: inTurn.actionHiddenFrom, ReactionHiddenFrom: reactionHiddenFrom,
+		Automatic: automatic,
 	})
 	if err != nil {
 		log.Printf("PersistTurnClose FAILED — turn %s of match %s was NOT persisted, nor the %d master action(s) applied and the %d action(s) cancelled inside it, "+
@@ -2955,9 +3074,16 @@ func (r *Room) persistClosedTurn(
 		// já estavam (a ordem em que aconteceram), e a próxima gravação os leva.
 		r.mu.Lock()
 		r.markSheetsUnwrittenLocked(damaged)
+		// O que era do turno virou sobra de uma gravação que falhou: vai com a próxima, inteiro.
+		for id := range sheets {
+			delete(r.turnSheets, id)
+		}
 		r.keepFailedTurnStatusEffectsLocked(len(pendingStatus), turnStatus)
 		// Os lotes do turno também ficam pendentes (o retrato mais novo de cada um).
 		r.keepSkillTestsUnwrittenLocked(inTurn.skillTests)
+		// A cobrança do round que fechou junto fica pendente inteira (os efeitos dela já vieram
+		// com turnStatus, as fichas com damaged): livro e testes atrás dos que já estavam.
+		r.keepAutomaticUnwrittenLocked(inTurn.chargeAuto)
 		r.mu.Unlock()
 		// The round's end is salvaged at once. The round DID end at the table, and leaving
 		// its row open while the successor is not one would have the successor's first write (a
@@ -2982,6 +3108,7 @@ func (r *Room) persistClosedTurn(
 	r.forgetRoundEndsWrittenLocked(roundEnds)
 	r.dropWrittenStatusEffectsLocked(len(pendingStatus))
 	r.forgetSkillTestsWrittenLocked(skillTests)
+	r.forgetAutomaticWrittenLocked(pendingAuto)
 	markRoundPersistedIfActiveLocked(session, written.GetID())
 	r.mu.Unlock()
 }
@@ -3009,6 +3136,29 @@ func (r *Room) closedReactionsHiddenFromLocked(
 	return out
 }
 
+// aimChain dá à corrente do envio o corte de quem a mandou (E12): um teste contra um
+// status só vale contra um efeito que o remetente vê agora — a mesma lista do
+// status_effects_updated dele. O mestre vê todos (nil). A função é lida sob r.mu, dentro do Execute;
+// o papel é fixado aqui, fora da trava (IsMaster toma r.mu).
+func (r *Room) aimChain(chain *matchsession.ChainSpec, sender uuid.UUID) {
+	if chain == nil || len(chain.Against) == 0 || r.IsMaster(sender) {
+		return
+	}
+	chain.CanSee = func(id uuid.UUID) bool {
+		e, ok := r.session.FindStatusEffect(id)
+		if !ok {
+			return false
+		}
+		list, _ := r.projectStatusEffectsLocked(e.CharacterID, sender, false)
+		for _, v := range list {
+			if v.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession, payload ActionPayload) {
 	reaction, err := buildAction(payload.ActorID, payload)
 	if err != nil {
@@ -3020,6 +3170,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
 		return
 	}
+	r.aimChain(chain, client.userUUID)
 	// Write lock across Execute: attaching a reaction rolls its dice and re-resolves the
 	// open turn, and the master may be closing that same turn from another goroutine.
 	r.mu.Lock()
@@ -3316,6 +3467,12 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 	}
 	r.sentResolutionAge = max(r.sentResolutionAge, age)
 
+	r.mu.RLock()
+	stunReaders := r.hitStunViewers[turnID]
+	// A morte aplicada no fechamento (o golpe), não a prevista (cr.Dies) nem a de uma cobrança do
+	// mesmo comando: fixada por recordTurnCloseLocked, antes da cobrança.
+	dead := r.hitDeaths[turnID]
+	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
 		// The landing gate reads the board and the visibility cache, so the payload is built
 		// under the same RLock as the Viewer; it is sent, as always, after the unlock.
@@ -3324,6 +3481,7 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 		p := newResolutionUpdatedPayload(turnID, domainservice.ProjectResolution(res, v))
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
+		gateSettledStun(&p, res, playerID, isMaster, stunReaders, dead)
 		msg := NewServerMessage(MsgTypeResolutionUpdate, p)
 		return &msg
 	})
@@ -3868,6 +4026,8 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	r.chainsForFullStateLocked(payload, playerID, isMaster)
 	if isMaster {
 		payload.ConfiguringReactions = r.configuringForFullStateLocked()
+		// O aviso de morte volta enquanto o relógio está parado por ele (fase 3, PR 2).
+		payload.DyingWarning = r.dyingWarningPayloadLocked()
 	}
 	r.mu.Unlock()
 	msg := NewServerMessage(MsgTypeMatchFullState, *payload)

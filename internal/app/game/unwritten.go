@@ -67,15 +67,47 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
 		}
 		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
+		// Pendente por uma unidade de fora do turno: as barras vão com ela (N-1).
+		delete(r.turnSheets, d.CharacterID)
+	}
+}
+
+// markTurnSheetsUnwrittenLocked guarda as fichas cujo HP mudou dentro de um turno e espera o
+// fechamento dele (turnSheets). Uma ficha que já está pendente por outra unidade (sobra de uma
+// falha, uma cobrança) não ganha a marca de turno: as barras dela vão com essa unidade. Ganha,
+// ainda assim, uma marca nova: essa unidade pode estar gravando agora (cópia já tirada), e o
+// descarte dela só esquece a marca que copiou — a mudança de agora fica para a próxima gravação.
+// O chamador segura r.mu (escrita).
+func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
+	for _, d := range damaged {
+		if d.Sheet == nil {
+			continue
+		}
+		_, pending := r.unwrittenSheets[d.CharacterID]
+		otherUnit := pending && !r.turnSheets[d.CharacterID]
+		if r.unwrittenSheets == nil {
+			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
+		}
+		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
+		if otherUnit {
+			continue
+		}
+		if r.turnSheets == nil {
+			r.turnSheets = make(map[uuid.UUID]bool)
+		}
+		r.turnSheets[d.CharacterID] = true
 	}
 }
 
 // forgetSheetsWrittenLocked drops the sheets a successful close just wrote. The caller must hold
 // r.mu.
+// Uma marca refeita enquanto o banco gravava (outra conexão mudou a ficha) fica pendente, e com
+// ela a marca de turno.
 func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*pendingSheet) {
 	for id, mark := range written {
 		if r.unwrittenSheets[id] == mark {
 			delete(r.unwrittenSheets, id)
+			delete(r.turnSheets, id)
 		}
 	}
 }

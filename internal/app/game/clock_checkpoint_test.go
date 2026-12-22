@@ -21,7 +21,7 @@ func (r *countingClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, e
 	return nil, nil
 }
 
-func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent) error {
+func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent, _ appmatch.RoundCloseWrites) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.saves = append(r.saves, snap)
@@ -52,7 +52,7 @@ func TestClockCheckpointSkipsWhenANewerWriteHappened(t *testing.T) {
 	_ = r.clockSnapshotForWriteLocked(sess)
 	r.mu.RUnlock()
 
-	if r.writeClockCheckpoint(stale, gen) || repo.count() != 0 {
+	if r.writeClockCheckpoint(sess, stale, gen) || repo.count() != 0 {
 		t.Fatalf("a checkpoint older than another clock write was written (%d saves)", repo.count())
 	}
 
@@ -60,7 +60,36 @@ func TestClockCheckpointSkipsWhenANewerWriteHappened(t *testing.T) {
 	fresh := sess.ClockSnapshot(r.now())
 	gen = r.clockWriteGen.Load()
 	r.mu.RUnlock()
-	if !r.writeClockCheckpoint(fresh, gen) || repo.count() != 1 {
+	if !r.writeClockCheckpoint(sess, fresh, gen) || repo.count() != 1 {
 		t.Fatalf("a current checkpoint was not written (%d saves)", repo.count())
+	}
+}
+
+// M-1: um checkpoint cujo retrato leva uma marca "cobrado até" mais velha que a da sessão (uma
+// cobrança foi gravada depois, sem o relógio) não grava: recuaria a marca no banco.
+func TestClockCheckpointNeverRewindsTheChargedMark(t *testing.T) {
+	repo := &countingClockRepo{}
+	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+	r := NewRoom(uuid.New(), uuid.New(), RoomDeps{ClockRepo: repo, Now: func() time.Time { return now }})
+	sess := matchsession.NewMatchSession(r.matchUUID, nil, nil)
+	story := time.Date(2000, 1, 1, 8, 0, 0, 0, time.UTC)
+	if _, err := sess.Clock().Set(story, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Clock().Play(now); err != nil {
+		t.Fatal(err)
+	}
+
+	r.mu.RLock()
+	stale := sess.ClockSnapshot(r.now())
+	gen := r.clockWriteGen.Load()
+	r.mu.RUnlock()
+	// uma cobrança gravada por outro caminho subiu a marca, sem tocar em clockWriteGen
+	r.mu.Lock()
+	sess.Clock().MarkCharged(story.Add(5 * time.Second))
+	r.mu.Unlock()
+
+	if r.writeClockCheckpoint(sess, stale, gen) || repo.count() != 0 {
+		t.Fatalf("a checkpoint with an older charged mark was written (%d saves)", repo.count())
 	}
 }

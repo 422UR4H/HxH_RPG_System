@@ -11,7 +11,6 @@ import (
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
-	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -96,16 +95,18 @@ func (r *Repository) PersistMatchEnd(ctx context.Context, d appmatch.MatchEndDat
 		}
 	}
 
-	// As mudanças de efeitos de status que uma gravação anterior não gravou, pelo mesmo motivo.
-	if len(d.StatusEffects) > 0 {
-		if err := pgstatuseffect.NewRepository(tx).Write(ctx, d.StatusEffects, nil); err != nil {
-			return fmt.Errorf("PersistMatchEnd status effects: %w", err)
-		}
+	// As mudanças de efeitos de status que uma gravação anterior não gravou, pelo mesmo motivo,
+	// e a cobrança pendente (livro, testes, canceladas) logo depois delas: o fim é a última escrita
+	// da partida. O mesmo gravador da cobrança do relógio e do fim de round (pgclock.WriteChargeTx).
+	if err := pgclock.WriteChargeTx(ctx, tx, d.MatchUUID, appmatch.RoundCloseWrites{
+		StatusEffects: d.StatusEffects, Automatic: d.Automatic,
+	}); err != nil {
+		return fmt.Errorf("PersistMatchEnd %w", err)
 	}
 
 	// Os lotes de testes de perícia que uma gravação anterior não gravou, depois dos efeitos.
 	if len(d.SkillTests) > 0 {
-		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			return fmt.Errorf("PersistMatchEnd skill tests: %w", err)
 		}
 	}

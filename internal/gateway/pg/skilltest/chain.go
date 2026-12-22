@@ -68,7 +68,8 @@ func writeChainCheck(
 }
 
 // ListChainsForMatch devolve as correntes gravadas da partida, por id da ação (ou da reação).
-// Os testes voltam na ordem do ordinal; os de finta, separados em FeintChecks.
+// Os testes voltam na ordem do ordinal; os de finta, separados em FeintChecks. Os automáticos
+// que moram na ação (o atordoamento do golpe) ficam de fora: são lidos por ListAutomaticForMatch.
 func (r *Repository) ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID) (map[uuid.UUID]skilltest.Chain, error) {
 	rows, err := r.q.Query(ctx, `
 		SELECT a.uuid, a.actor_uuid, a.react_to_uuid IS NOT NULL, a.chain
@@ -111,7 +112,7 @@ func (r *Repository) ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID
 	trows, err := r.q.Query(ctx, `
 		SELECT uuid, action_uuid, character_sheet_uuid, body
 		FROM skill_tests
-		WHERE action_uuid = ANY($1)
+		WHERE action_uuid = ANY($1) AND origin_kind <> 'automatic'
 		ORDER BY action_uuid, ordinal`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list chain skill tests: %w", err)

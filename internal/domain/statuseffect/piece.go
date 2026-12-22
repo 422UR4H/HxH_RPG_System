@@ -67,6 +67,7 @@ type Scope struct {
 type TestRef struct {
 	Skill     enum.SkillName
 	Attribute enum.AttributeName
+	Face      TouchFace // só com Skill == enum.Tact; "" = toque
 }
 
 // Piece usa só os campos que o seu Kind pede; o resto fica zerado.
@@ -107,17 +108,18 @@ func (e Effect) Pieces() []Piece {
 			restrict(ReactionEscape, RestrictionForbidden),
 		}
 	case KindInjured:
-		return injuredPieces(p.Injuries)
+		return injuredPieces(p.Injuries, p.InjuryLevels)
 	case KindSlowed:
 		return []Piece{{Kind: PieceTestPenalty, Scope: Scope{Attributes: []enum.AttributeName{enum.Agility, enum.Celerity}}, Disadvantage: p.Disadvantage}}
 	case KindSense:
-		return sensePieces(e.Sense, p)
+		return append(sensePieces(e.Sense, p), exitRecovery(p)...)
 	case KindWeakened:
-		return []Piece{penaltyPiece(Scope{Aptitude: e.Aptitude}, p)}
+		return append([]Piece{penaltyPiece(Scope{Aptitude: e.Aptitude}, p)}, exitRecovery(p)...)
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
 		// TODO(Congelando): fica como está (perde Vida pela intensidade, sem dano automático por
 		// round) até fechar a conversa da seção "Em construção" de docs/game/combate/efeitos-de-status.md
 		// (degraus do frio, família nova com o Asfixiando).
+		// A cobrança por round (LosesHP) deixa o Congelando de fora até a barra de frio (PR 3).
 		return []Piece{{Kind: PieceLosesHP, Intensity: p.Intensity}}
 	case KindAsphyxiating:
 		// Fôlego e afogamento: fase posterior (spec §5.3 Ar).
@@ -198,14 +200,20 @@ func stunnedPieces(points int, recovery bool) []Piece {
 	return out
 }
 
-func injuredPieces(injuries map[Domain]InjuryLevel) []Piece {
+// injuredPieces: cada parte marcada dá os seus níveis de desvantagem (ausente = 1); o
+// inutilizado carrega a desvantagem do machucado e ainda avisa o mestre.
+func injuredPieces(injuries map[Domain]InjuryLevel, levels map[Domain]int) []Piece {
 	var out []Piece
 	for _, d := range AllDomains() {
 		lvl, ok := injuries[d]
 		if !ok {
 			continue
 		}
-		out = append(out, Piece{Kind: PieceTestPenalty, Scope: Scope{Domain: d}, Disadvantage: 1})
+		n := levels[d]
+		if n < 1 {
+			n = 1
+		}
+		out = append(out, Piece{Kind: PieceTestPenalty, Scope: Scope{Domain: d}, Disadvantage: n})
 		if lvl == InjuryDisabled {
 			out = append(out, Piece{Kind: PieceDomainWarning, Domain: d})
 		}
@@ -215,6 +223,19 @@ func injuredPieces(injuries map[Domain]InjuryLevel) []Piece {
 
 func penaltyPiece(s Scope, p Params) Piece {
 	return Piece{Kind: PieceTestPenalty, Scope: s, Disadvantage: p.Disadvantage, Penalty: p.Penalty}
+}
+
+// exitRecovery é a recuperação da saída 2 do sentido e do Debilitado: só na saída por
+// recuperação, com o teste escolhido; Points 0 = não definidos (não se recupera sozinho).
+func exitRecovery(p Params) []Piece {
+	if p.EffectiveExit() != ExitRecovery {
+		return nil
+	}
+	test := p.RecoveryTest
+	if test == (TestRef{}) {
+		test = TestRef{Skill: enum.Tenacity}
+	}
+	return []Piece{{Kind: PieceRecovery, Test: test, Points: p.Points}}
 }
 
 func sensePieces(s Sense, p Params) []Piece {
@@ -248,7 +269,7 @@ func sensePieces(s Sense, p Params) []Piece {
 			out = append(out, Piece{
 				Kind:     PieceTriggeredTest,
 				Triggers: []Trigger{TriggerOnHit, TriggerOnMove},
-				Test:     TestRef{Skill: enum.Tact},
+				Test:     TestRef{Skill: enum.Tact, Face: FaceBalance},
 				OnFail:   KindProne,
 			})
 			// G1: o equilíbrio afeta ataque, defesa, esquiva e movimento.

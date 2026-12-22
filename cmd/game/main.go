@@ -27,6 +27,7 @@ import (
 	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	pguserpref "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/userpref"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	"github.com/422UR4H/HxH_RPG_System/pkg/auth"
@@ -105,7 +106,10 @@ func main() {
 	skillTestRepository := pgskilltest.NewRepository(pgPool)
 	initSessionUC := match.NewInitMatchSessionUC(matchRepository, sheetRepository, roundRepository, loadBoardUC, addMatchNPCUC, clockRepository).
 		WithStatusEffects(statusEffectRepository).
-		WithSkillTests(skillTestRepository)
+		WithSkillTests(skillTestRepository).
+		// O livro de cobranças dos status: as não devolvidas depois do limite do relógio voltam
+		// quando a sessão nasce (a escrita vai na transação de quem grava).
+		WithStatusTicks(pgstatustick.NewRepository(pgPool))
 	// The write side (spec §4.3, "Quando persiste", B3): the board row and every player's fog
 	// memory, saved together by Room.persistBoard. playerMemoryRepository doubles as
 	// RoomDeps.MemoryLoader — its FindByMatchMap is what seeds a rehydrated/started session.

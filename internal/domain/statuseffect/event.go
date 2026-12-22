@@ -26,6 +26,10 @@ type Event struct {
 	// ActionID é a action (ou reação) do turno aberto a que esta mudança pertence; nil = do
 	// turno (ou do round) como um todo. Na fase 1, só o mestre a informa.
 	ActionID *uuid.UUID
+	// TickID é a cobrança dos status (statustick.Charge) que causou esta mudança: a Cura ou a
+	// recuperação desceu a intensidade ou os pontos, o efeito zerou, a perda matou. nil = não veio
+	// de uma cobrança. Um evento com TickID não tem ActionID.
+	TickID *uuid.UUID
 	// Listing é quem a lista do efeito (ou o padrão do tipo) incluía no instante, já
 	// resolvida — nunca "padrão".
 	Listing Audience

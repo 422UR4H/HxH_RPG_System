@@ -350,8 +350,12 @@ func (m *mockCloseTurnUCHandler) Execute(
 
 type mockChangeSceneUCHandler struct{}
 
-func (m *mockChangeSceneUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _, _ uuid.UUID, _ enum.SceneCategory, _ string, _ matchsession.SceneClose) (*scene.Scene, *roundentity.Round, *clock.Pause, error) {
-	return scene.NewScene(enum.Roleplay, ""), roundentity.NewRound(enum.Free), nil, nil
+func (m *mockChangeSceneUCHandler) Simulate(_ *matchsession.MatchSession, _, _ uuid.UUID, _ matchsession.SceneClose) (*matchsession.ChargePlan, error) {
+	return nil, nil
+}
+
+func (m *mockChangeSceneUCHandler) Execute(_ context.Context, _ *matchsession.MatchSession, _, _ uuid.UUID, _ enum.SceneCategory, _ string, _ matchsession.SceneClose, _ *matchsession.ChargePlan) (*scene.Scene, *roundentity.Round, *clock.Pause, *matchsession.ChargeResult, error) {
+	return scene.NewScene(enum.Roleplay, ""), roundentity.NewRound(enum.Free), nil, nil, nil
 }
 
 // mockRoundRepoHandler is a no-op round repository, except it records every closed turn
@@ -439,6 +443,7 @@ type roundCloseCall struct {
 	closed *roundentity.Round
 	next   *roundentity.Round
 	clock  *clock.Snapshot
+	writes appmatch.RoundCloseWrites
 }
 
 // setFailRoundClose makes every later PersistRoundClose fail with err (nil restores success).
@@ -572,22 +577,23 @@ func (m *mockRoundRepoHandler) overridesFor(turnID uuid.UUID) []matchDomain.Over
 func (m *mockRoundRepoHandler) FindActiveSession(_ context.Context, _ uuid.UUID) (*matchsession.ActiveSessionData, error) {
 	return nil, nil
 }
-func (m *mockRoundRepoHandler) CloseSceneAndRound(_ context.Context, _ uuid.UUID, end appmatch.RoundEnd, clk *clock.Snapshot) error {
+func (m *mockRoundRepoHandler) CloseSceneAndRound(_ context.Context, _ uuid.UUID, end appmatch.RoundEnd, clk *clock.Snapshot, w appmatch.RoundCloseWrites) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failCloseScene != nil {
 		return m.failCloseScene
 	}
 	m.closedScenes = append(m.closedScenes, [2]uuid.UUID{end.Scene.GetID(), end.Round.GetID()})
-	m.sceneCloses = append(m.sceneCloses, sceneCloseCall{end: end, clock: clk})
+	m.sceneCloses = append(m.sceneCloses, sceneCloseCall{end: end, clock: clk, writes: w})
 	m.handed = append(m.handed, end.Scene, end.Round)
 	return nil
 }
 
 // sceneCloseCall is one successful CloseSceneAndRound: the closed pair and the clock written with it.
 type sceneCloseCall struct {
-	end   appmatch.RoundEnd
-	clock *clock.Snapshot
+	end    appmatch.RoundEnd
+	clock  *clock.Snapshot
+	writes appmatch.RoundCloseWrites
 }
 
 // sceneCloseCalls returns a snapshot of every successful CloseSceneAndRound.
@@ -623,13 +629,14 @@ func (m *mockRoundRepoHandler) EnsureSceneAndRound(_ context.Context, _ uuid.UUI
 // PersistRoundClose records round ends and the round written after them, written together.
 func (m *mockRoundRepoHandler) PersistRoundClose(
 	_ context.Context, _ uuid.UUID, ends []appmatch.RoundEnd, sc *scene.Scene, next *roundentity.Round, clk *clock.Snapshot,
+	w appmatch.RoundCloseWrites,
 ) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failRoundClose != nil {
 		return m.failRoundClose
 	}
-	call := roundCloseCall{ends: append([]appmatch.RoundEnd(nil), ends...), scene: sc, next: next, clock: clk}
+	call := roundCloseCall{ends: append([]appmatch.RoundEnd(nil), ends...), scene: sc, next: next, clock: clk, writes: w}
 	if len(ends) > 0 {
 		call.closed = ends[len(ends)-1].Round
 	}

@@ -64,6 +64,9 @@ type PlayerTest struct {
 	Passed          *bool     `json:"passed,omitempty"`
 	Margin          *int      `json:"margin,omitempty"`
 	SwapTo          *Subject  `json:"swapTo,omitempty"`
+	// Against é o efeito de status contra o qual o teste é (a corrente contra um status, o teste
+	// automático); ausente = contra nenhum. Vai a todo leitor do teste.
+	Against *uuid.UUID `json:"against,omitempty"`
 }
 
 // MasterBatch é o lote inteiro, como o mestre o vê.
@@ -96,6 +99,8 @@ type MasterTest struct {
 	AutoFailedBy *[]string      `json:"autoFailedBy,omitempty"`
 	Consequence  *Consequence   `json:"consequence,omitempty"`
 	ResolvedAt   *time.Time     `json:"resolvedAt,omitempty"`
+	// Against: como no PlayerTest.
+	Against *uuid.UUID `json:"against,omitempty"`
 }
 
 // DifficultyView é a CD como o mestre a vê: value é a CD valendo (a soma, na rolada);
@@ -193,7 +198,16 @@ func DraftOf(d statuseffect.Draft) FailureStatus {
 		Level: string(in.Level), Points: in.Points, Intensity: in.Intensity, Penalty: in.Penalty,
 		Disadvantage: in.Disadvantage, Conduct: in.Conduct, Irresistible: in.Irresistible,
 		ControllerID: in.ControllerID, By: string(in.RestrainedBy), HolderID: in.HolderID,
-		DifficultyDisplayMode: string(in.DisplayMode),
+		DifficultyDisplayMode: string(in.DisplayMode), Exit: string(in.Exit),
+	}
+	if in.RecoveryTest != nil {
+		p.Params.RecoveryTest = statuswire.RecoveryTestOf(*in.RecoveryTest)
+	}
+	if len(in.InjuryLevels) > 0 {
+		p.Params.InjuryLevels = make(map[string]int, len(in.InjuryLevels))
+		for dm, n := range in.InjuryLevels {
+			p.Params.InjuryLevels[string(dm)] = n
+		}
 	}
 	// A CD como o mestre a pediu (número ou dados): a da falha só rola quando a falha vale.
 	if dc := in.Difficulty; dc != nil {
@@ -247,7 +261,7 @@ func MasterTestOf(c *skilltest.Check) MasterTest {
 			Rolled: append([]int(nil), c.Difficulty.Rolled...),
 		},
 		Bias: c.Condition.Bias, Modifier: c.Condition.Modifier,
-		Outcome: OutcomeOf(c.Outcome), ResolvedAt: c.ResolvedAt,
+		Outcome: OutcomeOf(c.Outcome), ResolvedAt: c.ResolvedAt, Against: cloneID(c.Against),
 	}
 	if len(c.Failure.Statuses) > 0 || c.Failure.Damage != nil {
 		fv := &FailureView{}
@@ -315,7 +329,7 @@ func PlayerTestOf(v skilltest.CheckView, autoFailedBy []string) PlayerTest {
 		State: string(v.State), Producer: string(v.Producer),
 		Difficulty: v.Difficulty, Total: v.Total, Dice: v.Dice,
 		Critical: v.Critical, CriticalFailure: v.CriticalFailure, AutoFailed: v.AutoFailed,
-		Passed: v.Passed, Margin: v.Margin,
+		Passed: v.Passed, Margin: v.Margin, Against: cloneID(v.Against),
 	}
 	if v.SwapTo != nil {
 		s := SubjectOf(*v.SwapTo)
@@ -328,4 +342,72 @@ func PlayerTestOf(v skilltest.CheckView, autoFailedBy []string) PlayerTest {
 		t.AutoFailedBy = &autoFailedBy
 	}
 	return t
+}
+
+func cloneID(p *uuid.UUID) *uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	id := *p
+	return &id
+}
+
+// AutomaticMasterTest é um teste automático (E9) como o mestre o lê no automatic_tests e no
+// histórico: o MasterTest mais a leva.
+type AutomaticMasterTest struct {
+	MasterTest
+	AutomaticExtras
+}
+
+// AutomaticPlayerTest é um teste automático como um leitor o lê: o PlayerTest (o corte do
+// ViewFor no modo afterRoll) mais a leva.
+type AutomaticPlayerTest struct {
+	PlayerTest
+	AutomaticExtras
+}
+
+// AutomaticExtras é o que todo leitor de um teste automático recebe além do teste: o modo
+// (sempre afterRoll), se está sem CD, a origem (sempre automatic), a causa, o turno (só hit), o
+// lote (só skillTest) e a sobra (só quando vale, na cobrança do round disputado).
+type AutomaticExtras struct {
+	Display      string     `json:"display"`
+	NoDifficulty bool       `json:"noDifficulty,omitempty"`
+	Origin       string     `json:"origin"`
+	Cause        string     `json:"cause"`
+	TurnID       *uuid.UUID `json:"turnId,omitempty"`
+	BatchID      *uuid.UUID `json:"batchId,omitempty"`
+	Leftover     *int       `json:"leftover,omitempty"`
+}
+
+// AutomaticExtrasOf é a leva do teste. turnID é o turno que fechou (só para cause hit: o Check
+// não o guarda; quem chama o sabe).
+func AutomaticExtrasOf(c *skilltest.Check, turnID uuid.UUID) AutomaticExtras {
+	x := AutomaticExtras{
+		Display: string(skilltest.DisplayAfterRoll), NoDifficulty: c.NoDifficulty,
+		Origin: string(skilltest.OriginAutomatic), Cause: string(c.Cause),
+	}
+	if c.Cause == skilltest.CauseHit && turnID != uuid.Nil {
+		id := turnID
+		x.TurnID = &id
+	}
+	if c.Cause == skilltest.CauseSkillTest && c.Origin.BatchID != uuid.Nil {
+		id := c.Origin.BatchID
+		x.BatchID = &id
+	}
+	if c.Leftover > 0 {
+		n := c.Leftover
+		x.Leftover = &n
+	}
+	return x
+}
+
+// AutomaticMasterTestOf é o teste automático inteiro, como o mestre o lê.
+func AutomaticMasterTestOf(c *skilltest.Check, turnID uuid.UUID) AutomaticMasterTest {
+	return AutomaticMasterTest{MasterTest: MasterTestOf(c), AutomaticExtras: AutomaticExtrasOf(c, turnID)}
+}
+
+// AutomaticPlayerTestOf é o teste automático como um leitor o lê (já cortado por ViewFor no
+// modo afterRoll); autoFailedBy como no PlayerTestOf.
+func AutomaticPlayerTestOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []string, turnID uuid.UUID) AutomaticPlayerTest {
+	return AutomaticPlayerTest{PlayerTest: PlayerTestOf(v, autoFailedBy), AutomaticExtras: AutomaticExtrasOf(c, turnID)}
 }

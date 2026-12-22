@@ -19,7 +19,10 @@ func TestChangeSceneUC(t *testing.T) {
 		uc := appmatch.NewChangeSceneUC()
 		caller := uuid.New()
 
-		_, _, _, err := uc.Execute(context.Background(), s, masterUUID, caller, enum.Battle, "Arena", matchsession.SceneClose{})
+		if _, err := uc.Simulate(s, masterUUID, caller, matchsession.SceneClose{}); !errors.Is(err, appmatch.ErrNotMatchMaster) {
+			t.Errorf("Simulate: expected ErrNotMatchMaster, got %v", err)
+		}
+		_, _, _, _, err := uc.Execute(context.Background(), s, masterUUID, caller, enum.Battle, "Arena", matchsession.SceneClose{}, nil)
 		if !errors.Is(err, appmatch.ErrNotMatchMaster) {
 			t.Errorf("expected ErrNotMatchMaster, got %v", err)
 		}
@@ -29,7 +32,11 @@ func TestChangeSceneUC(t *testing.T) {
 		s := matchsession.NewMatchSession(uuid.New(), nil, nil)
 		uc := appmatch.NewChangeSceneUC()
 
-		oldScene, oldRound, _, err := uc.Execute(context.Background(), s, masterUUID, masterUUID, enum.Battle, "Arena fight", matchsession.SceneClose{})
+		plan, err := uc.Simulate(s, masterUUID, masterUUID, matchsession.SceneClose{})
+		if err != nil {
+			t.Fatalf("simulate: %v", err)
+		}
+		oldScene, oldRound, _, _, err := uc.Execute(context.Background(), s, masterUUID, masterUUID, enum.Battle, "Arena fight", matchsession.SceneClose{}, plan)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

@@ -294,6 +294,31 @@ func TestSkillTestsUC_AlreadyHasStatus(t *testing.T) {
 	}
 }
 
+func TestSkillTestsUC_FailureSumsOnExistingBleeding(t *testing.T) {
+	f := newSTFixture(t)
+	if _, err := appmatch.NewStatusEffectsUC().Apply(f.s, f.master, f.master, appmatch.ApplyStatusEffectInput{
+		CharacterIDs: []uuid.UUID{f.pc1}, Draft: statuseffect.Draft{Kind: statuseffect.KindBleeding},
+	}, skillTestUCNow); err != nil {
+		t.Fatal(err)
+	}
+	existing := f.s.StatusEffectsOf(f.pc1)[0]
+	req := f.request(t, 999, &skilltest.Failure{Statuses: []statuseffect.Draft{{Kind: statuseffect.KindBleeding}}}, f.pc1)
+
+	ch := f.roll(t, req, f.p1, f.pc1)
+
+	cons := checkOf(ch, f.pc1).Consequence
+	if cons == nil || len(cons.Skipped) != 0 || !slices.Equal(cons.Applied, []uuid.UUID{existing.ID}) {
+		t.Fatalf("consequence = %+v, want Applied [existing]", cons)
+	}
+	if len(ch.Status.Writes) != 1 || ch.Status.Writes[0].Event.Change != statuseffect.ChangeEdited ||
+		ch.Status.Writes[0].Effect.Params.Intensity != 20 {
+		t.Fatalf("writes = %+v, want one edited with intensity 20", ch.Status.Writes)
+	}
+	if got := f.s.StatusEffectsOf(f.pc1); len(got) != 1 || got[0].Params.Intensity != 20 {
+		t.Errorf("session = %+v", got)
+	}
+}
+
 func TestSkillTestsUC_HalfOnSuccess(t *testing.T) {
 	f := newSTFixture(t)
 	req := f.request(t, 0, damageFailure(9, false, true), f.pc1)
@@ -532,4 +557,62 @@ func TestSkillTestsUC_SelfHolderFailureIsSkipped(t *testing.T) {
 	if cons.Damage == nil || cons.Damage.Raw != 3 {
 		t.Errorf("the rest of the failure must still apply: damage %+v", cons.Damage)
 	}
+}
+
+// E10: o dano final da falha rola Tenacidade contra ele (dados 5: Tenacidade 0 + 10).
+func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
+	t.Run("a failed stun test applies stunned for the difference", func(t *testing.T) {
+		f := newSTFixture(t)
+		ch := f.roll(t, f.request(t, 999, damageFailure(12, false, false), f.pc1), f.p1, f.pc1)
+		c := checkOf(ch, f.pc1)
+		stun := c.Consequence.Stun
+		if stun == nil || stun.Outcome == nil || stun.Outcome.Total != 10 || stun.Difficulty.Value != 12 ||
+			stun.Origin.Kind != skilltest.OriginAutomatic || stun.Origin.BatchID != ch.Batch.ID ||
+			stun.Cause != "skillTest" || stun.Against == nil {
+			t.Fatalf("stun test = %+v, want Tenacity 10 against 12 in the batch", stun)
+		}
+		var stunned *statuseffect.Effect
+		for _, e := range f.s.StatusEffectsOf(f.pc1) {
+			if e.Kind == statuseffect.KindStunned {
+				stunned = &e
+			}
+		}
+		if stunned == nil || stunned.Params.Points != 2 || *stun.Against != stunned.ID {
+			t.Fatalf("stunned = %+v, want 12 − 10 = 2 points, the test against it", stunned)
+		}
+		if len(ch.Status.Writes) != 1 || ch.Status.Writes[0].Effect.ID != stunned.ID ||
+			ch.Status.Writes[0].Event == nil || ch.Status.Writes[0].Event.Change != statuseffect.ChangeApplied {
+			t.Fatalf("writes = %+v, want the stunned applied", ch.Status.Writes)
+		}
+		if !slices.Equal(ch.Status.Characters, []uuid.UUID{f.pc1}) {
+			t.Errorf("characters = %v", ch.Status.Characters)
+		}
+		// O retrato do lote é uma cópia profunda, o teste de atordoamento inclusive.
+		live := f.s.SkillTestBatches()[0].Checks[0].Consequence.Stun
+		if live == stun {
+			t.Error("the returned stun test must be a copy")
+		}
+	})
+
+	t.Run("a passed stun test applies nothing", func(t *testing.T) {
+		f := newSTFixture(t)
+		ch := f.roll(t, f.request(t, 999, damageFailure(8, false, false), f.pc1), f.p1, f.pc1)
+		stun := checkOf(ch, f.pc1).Consequence.Stun
+		if stun == nil || !stun.Passed() || stun.Against != nil || len(ch.Status.Writes) != 0 {
+			t.Fatalf("stun = %+v, writes = %+v, want a passed test and nothing applied", stun, ch.Status.Writes)
+		}
+	})
+
+	t.Run("killed by the damage, no stun test", func(t *testing.T) {
+		f := newSTFixture(t)
+		bar := f.sheet1.GetAllStatusBar()[enum.Health]
+		if err := bar.SetCurrent(bar.GetMin() + 2); err != nil {
+			t.Fatal(err)
+		}
+		ch := f.roll(t, f.request(t, 999, damageFailure(12, false, false), f.pc1), f.p1, f.pc1)
+		cons := checkOf(ch, f.pc1).Consequence
+		if cons == nil || !cons.Died || cons.Stun != nil {
+			t.Fatalf("consequence = %+v, want dead and no stun test", cons)
+		}
+	})
 }

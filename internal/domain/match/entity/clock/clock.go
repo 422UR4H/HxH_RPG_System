@@ -25,6 +25,12 @@ const (
 	PauseMasterLeft PauseReason = "masterLeft"
 	PauseEnd        PauseReason = "end"
 	PauseRestart    PauseReason = "restart"
+	// PauseDying: o tempo real parou 1 segundo antes de uma morte pela perda de Vida (L11). Só o
+	// mestre lê este motivo; os jogadores recebem PauseAwaitingMaster no lugar.
+	PauseDying PauseReason = "dying"
+	// PauseAwaitingMaster: uma prévia de avanço ou uma pergunta de recuo parou o tempo real (o
+	// relógio só anda quando o mestre responde).
+	PauseAwaitingMaster PauseReason = "awaitingMaster"
 )
 
 // LongSkip é o maior avanço sem confirmação.
@@ -38,6 +44,9 @@ type Snapshot struct {
 	RunningSince *time.Time
 	LimitAt      *time.Time
 	LimitReason  LimitReason
+	// ChargedThrough é a marca "cobrado até" dos status (E1): todo segundo da história até ela
+	// já foi cobrado. nil num relógio sem horário.
+	ChargedThrough *time.Time
 }
 
 type Pause struct {
@@ -57,6 +66,9 @@ type Clock struct {
 	playRealAt  time.Time
 	limitAt     time.Time
 	limitReason LimitReason
+	// chargedThrough é a marca "cobrado até": nasce igual ao instante inicial, só a cobrança a
+	// avança (MarkCharged) e só a devolução a recua (RewindCharged).
+	chargedThrough time.Time
 }
 
 func norm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
@@ -80,6 +92,12 @@ func Reconstruct(s Snapshot) *Clock {
 	} else {
 		c.limitAt = c.storyAt
 		c.limitReason = LimitStart
+	}
+	// sem a marca gravada (linha anterior a ela), nada antes do StoryAt é cobrado
+	if s.ChargedThrough != nil {
+		c.chargedThrough = norm(*s.ChargedThrough)
+	} else {
+		c.chargedThrough = c.storyAt
 	}
 	// rodando sem referência real não é reconstruível: fica pausado
 	if s.Running && s.RunningSince != nil {
@@ -123,7 +141,37 @@ func (c *Clock) Start(at time.Time) error {
 	c.storyAt = norm(at)
 	c.limitAt = c.storyAt
 	c.limitReason = LimitStart
+	c.chargedThrough = c.storyAt
 	return nil
+}
+
+// ChargedThrough é a marca "cobrado até"; relógio não definido devolve o time.Time zero.
+func (c *Clock) ChargedThrough() time.Time {
+	if !c.set {
+		return time.Time{}
+	}
+	return c.chargedThrough
+}
+
+// MarkCharged avança a marca até `to` (a cobrança chegou lá); nunca a recua.
+func (c *Clock) MarkCharged(to time.Time) {
+	if !c.set {
+		return
+	}
+	if to = norm(to); to.After(c.chargedThrough) {
+		c.chargedThrough = to
+	}
+}
+
+// RewindCharged recua a marca até `to` (a devolução das cobranças depois de `to`, E6); nunca a
+// avança.
+func (c *Clock) RewindCharged(to time.Time) {
+	if !c.set {
+		return
+	}
+	if to = norm(to); to.Before(c.chargedThrough) {
+		c.chargedThrough = to
+	}
 }
 
 // CheckMove valida um movimento para `to` sem mutar o relógio.
@@ -141,7 +189,9 @@ func (c *Clock) CheckMove(to, minimum time.Time, confirmLong bool, real time.Tim
 	return nil
 }
 
-func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
+// PlanMove valida um movimento para `to` como Set/Adjust, sem mutar: devolve o instante de
+// agora (o from do movimento). ErrZeroDelta quando `to` é o próprio agora.
+func (c *Clock) PlanMove(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
 	if !c.set {
 		return time.Time{}, ErrNotSet
 	}
@@ -150,10 +200,15 @@ func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time,
 	if to.Equal(from) {
 		return from, ErrZeroDelta
 	}
-	if err := c.CheckMove(to, c.limitAt, confirmLong, real); err != nil {
+	return from, c.CheckMove(to, c.limitAt, confirmLong, real)
+}
+
+func (c *Clock) move(to time.Time, confirmLong bool, real time.Time) (time.Time, error) {
+	from, err := c.PlanMove(to, confirmLong, real)
+	if err != nil {
 		return from, err
 	}
-	c.storyAt = to
+	c.storyAt = norm(to)
 	if c.running {
 		c.runningSince = real
 	}
@@ -206,6 +261,21 @@ func (c *Clock) Pause(reason PauseReason, real time.Time) *Pause {
 	return &Pause{From: from, To: to, Elapsed: elapsed.Truncate(time.Second), Reason: reason}
 }
 
+// PauseAt pausa o tempo real e deixa o relógio em `at` quando o agora passou dele (a pausa antes
+// da morte: o segundo que mataria não acontece, mesmo que o tick tenha chegado atrasado). Nunca
+// leva o relógio para a frente nem abaixo do limite. nil quando não estava rodando.
+func (c *Clock) PauseAt(reason PauseReason, at, real time.Time) *Pause {
+	p := c.Pause(reason, real)
+	if p == nil {
+		return nil
+	}
+	if at = norm(at); at.Before(c.storyAt) && !at.Before(c.limitAt) {
+		c.storyAt = at
+		p.To = at
+	}
+	return p
+}
+
 // RaiseLimit fixa o limite no tempo atual da história.
 func (c *Clock) RaiseLimit(reason LimitReason, real time.Time) {
 	if !c.set {
@@ -242,7 +312,11 @@ func (c *Clock) Snapshot(real time.Time) Snapshot {
 	}
 	now := c.Now(real)
 	limit := c.limitAt
-	s := Snapshot{StoryAt: &now, Running: c.running, LimitAt: &limit, LimitReason: c.limitReason}
+	charged := c.chargedThrough
+	s := Snapshot{
+		StoryAt: &now, Running: c.running, LimitAt: &limit, LimitReason: c.limitReason,
+		ChargedThrough: &charged,
+	}
 	if c.running {
 		r := real
 		s.RunningSince = &r

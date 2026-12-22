@@ -13,6 +13,8 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -385,6 +387,9 @@ func (r *Room) runSkillTestChange(
 		return false
 	}
 	settled := r.settleStatusChangeLocked(session, before, change.Status, statusUndo{allowed: false})
+	// O atordoamento da falha (E10): leitores fixados agora, no teste vivo e no retrato, antes de
+	// o retrato ir para a gravação (o teste mora no lote, Consequence.Stun).
+	stunTests := r.fixSkillTestStunViewersLocked(session, &change.Batch, change.Status.Writes)
 	// A gravação de fora de turno é uma só (flushSkillTests): lote, status e barras.
 	flush := settled.flushNow
 	settled.flushNow = false
@@ -404,7 +409,49 @@ func (r *Room) runSkillTestChange(
 		d.client.SendMessage(d.msg)
 	}
 	r.announceStatusChange(settled)
+	// Depois do skill_test_batch_updated e da lista nova de status: o teste do atordoamento.
+	r.sendAutomaticTests(stunTests, uuid.Nil)
 	return true
+}
+
+// fixSkillTestStunViewersLocked fixa os leitores dos testes do atordoamento (Consequence.Stun) que
+// o comando acabou de rolar — pelo Atordoado resultante, achado nas gravações da mudança — no
+// teste vivo da sessão e copia para o retrato do lote. Devolve os testes do retrato, para o
+// automatic_tests. O chamador segura r.mu (escrita).
+func (r *Room) fixSkillTestStunViewersLocked(
+	session *matchsession.MatchSession, snap *skilltest.Batch, writes []statuseffect.Write,
+) []*skilltest.Check {
+	var live *skilltest.Batch
+	for _, b := range session.SkillTestBatches() {
+		if b.ID == snap.ID {
+			live = b
+			break
+		}
+	}
+	effects := make(map[uuid.UUID]statuseffect.Effect, len(writes))
+	for _, w := range writes {
+		effects[w.Effect.ID] = w.Effect
+	}
+	now := r.now().Truncate(time.Microsecond)
+	var out []*skilltest.Check
+	for i, c := range snap.Checks {
+		if c.Consequence == nil || c.Consequence.Stun == nil || c.Consequence.Stun.ViewersFixed {
+			continue
+		}
+		var src *skilltest.Check
+		if live != nil && i < len(live.Checks) && live.Checks[i].ID == c.ID &&
+			live.Checks[i].Consequence != nil && live.Checks[i].Consequence.Stun != nil {
+			src = live.Checks[i].Consequence.Stun
+		}
+		if src == nil {
+			src = c.Consequence.Stun
+		}
+		r.fixAutomaticViewersLocked(src, effects, now)
+		c.Consequence.Stun.Viewers = slices.Clone(src.Viewers)
+		c.Consequence.Stun.ViewersFixed = true
+		out = append(out, c.Consequence.Stun)
+	}
+	return out
 }
 
 // skillTestRun ajusta o runSkillTestChange de um comando.
@@ -588,7 +635,8 @@ func (r *Room) holdSkillTestWriteLocked(b skilltest.Batch) (flushNow bool) {
 // cópia ao descarte, como no flushStatusEffects: descarta o prefixo de status copiado, as fichas
 // copiadas e cada lote copiado que ainda está pendente com a mesma Version (um mais novo que
 // chegou depois fica). Uma falha vai para o log e tudo continua pendente. Sem SkillTestRepo, cai
-// no flushStatusEffects.
+// no flushStatusEffects. A cobrança pendente leva a marca "cobrado até" junto do livro
+// (WriteAutomaticWritesTx a sobe no banco), mesmo sem gravar o retrato do relógio.
 //
 // O chamador NÃO segura nenhuma trava.
 func (r *Room) flushSkillTests() {
@@ -598,16 +646,21 @@ func (r *Room) flushSkillTests() {
 	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
+	if !r.chargeRoundRowsReady() {
+		return
+	}
 	r.mu.Lock()
 	batches := orderedSkillTests(r.unwrittenSkillTests)
 	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
 	sheets := r.sheetsToWriteLocked(nil)
 	bars := statusBarsLocked(sheets)
+	// A cobrança pendente vai inteira com os efeitos dela (os que estão em pending).
+	auto := r.automaticToWriteLocked()
 	r.mu.Unlock()
-	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 {
+	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 && auto.Empty() {
 		return
 	}
-	if err := r.deps.SkillTestRepo.Write(context.Background(), batches, pending, bars); err != nil {
+	if err := r.deps.SkillTestRepo.Write(context.Background(), batches, pending, bars, auto); err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
 			r.matchUUID, len(batches), len(pending), len(bars), err)
@@ -617,6 +670,7 @@ func (r *Room) flushSkillTests() {
 	r.dropWrittenStatusEffectsLocked(len(pending))
 	r.forgetSheetsWrittenLocked(sheets)
 	r.forgetSkillTestsWrittenLocked(batches)
+	r.forgetAutomaticWrittenLocked(auto)
 	r.mu.Unlock()
 }
 
@@ -650,4 +704,34 @@ func (r *Room) forgetSkillTestsWrittenLocked(written []skilltest.Batch) {
 			delete(r.unwrittenSkillTests, b.ID)
 		}
 	}
+}
+
+// chargeRoundRowsReady garante, antes de um flush que leva a cobrança pendente, as linhas de cena
+// e round que as canceladas dela referenciam (N-2; a guarda que o writeCancelledAction tinha). As
+// canceladas apontam o round que fechou (closedIn): se ele não é linha, o fim dele está em
+// unwrittenRoundEnds, e ensureSceneAndRoundRows o grava junto do par ativo. false = a gravação
+// falhou e tudo fica pendente (a FK barraria o flush inteiro). Os gravadores de round, de turno e
+// o end_match já garantem os rounds antes da cobrança.
+//
+// O chamador segura persistMu e NÃO segura r.mu.
+func (r *Room) chargeRoundRowsReady() bool {
+	r.mu.RLock()
+	sess := r.session
+	need := len(r.unwrittenAutomatic.CancelledActions) > 0 && sess != nil &&
+		(len(r.unwrittenRoundEndsLocked()) > 0 || !sess.IsRoundPersisted())
+	var sc *sceneentity.Scene
+	var rd *roundentity.Round
+	if need {
+		sc, rd = snapshotSceneAndRound(sess.GetActiveScene(), sess.GetActiveRound())
+	}
+	r.mu.RUnlock()
+	if !need {
+		return true
+	}
+	if !r.ensureSceneAndRoundRows(sess, sc, rd, "charge flush") {
+		log.Printf("gravação da cobrança ADIADA na partida %s: cena/round das canceladas não gravados; tudo continua pendente",
+			r.matchUUID)
+		return false
+	}
+	return true
 }

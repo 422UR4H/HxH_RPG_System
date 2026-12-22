@@ -37,8 +37,9 @@ type StatusEffectChange struct {
 	// HiddenChanged: um efeito escondido entrou, saiu ou teve a audiência trocada (quem o vê
 	// mudou, então a peça e as barras precisam ser reavaliadas).
 	HiddenChanged bool
-	// HP são as fichas cujo HP a mudança já moveu na sessão (a remoção do Morto). A sala as
-	// grava com as gravações de status e avisa o mestre e o dono (character_hp_changed).
+	// HP são as fichas cujo HP a mudança já moveu na sessão (a remoção do Morto; o último
+	// desconto da edição para intensidade 0, E15). A sala as grava com as gravações de status e
+	// avisa o mestre e o dono (character_hp_changed).
 	HP []HPChange
 }
 
@@ -165,6 +166,8 @@ func (uc *StatusEffectsUC) Apply(
 	}
 
 	// Tudo ou nada: calcula o conjunto seguinte de cada ficha; só depois troca todos.
+	// nexts[i] == nil é o sinal de que a ficha i não muda (reaplicar sem somar nada): fica fora da
+	// troca, das escritas e de change.Characters.
 	nexts := make([][]statuseffect.Effect, len(in.CharacterIDs))
 	var change StatusEffectChange
 	var existing []uuid.UUID
@@ -173,7 +176,7 @@ func (uc *StatusEffectsUC) Apply(
 		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
-		next, added, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
+		next, added, merged, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
 		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
 			if existsCause == nil {
@@ -185,11 +188,16 @@ func (uc *StatusEffectsUC) Apply(
 		if err != nil {
 			return StatusEffectChange{}, err
 		}
+		if merged == nil && len(added) == 0 {
+			// Reaplicar sem somar nada (Atordoado sem pontos): nada muda nesta ficha.
+			continue
+		}
 		nexts[i] = next
 		change.Characters = append(change.Characters, id)
-		for _, e := range added {
-			change.Writes = append(change.Writes, statuseffect.Write{Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeApplied}})
-			if e.Kind == statuseffect.KindHidden {
+		// E11: reaplicar soma no existente, gravado como edição.
+		for _, w := range statuseffect.ApplyWrites(added, merged) {
+			change.Writes = append(change.Writes, w)
+			if w.Effect.Kind == statuseffect.KindHidden {
 				change.HiddenChanged = true
 			}
 		}
@@ -198,6 +206,9 @@ func (uc *StatusEffectsUC) Apply(
 		return StatusEffectChange{}, &StatusEffectExistsError{CharacterIDs: existing, Cause: existsCause}
 	}
 	for i, id := range in.CharacterIDs {
+		if unchanged := nexts[i] == nil; unchanged {
+			continue
+		}
 		s.ReplaceStatusEffects(id, nexts[i])
 	}
 	return change, nil
@@ -213,7 +224,7 @@ func (uc *StatusEffectsUC) Edit(
 	cur, ok := s.FindStatusEffect(id)
 	if !ok {
 		// Pede ao domínio o erro de não encontrado, para ter uma só redação.
-		_, _, err := statuseffect.Edit(nil, id, p, now)
+		_, _, _, _, err := statuseffect.Edit(nil, id, p, now)
 		return StatusEffectChange{}, err
 	}
 	if p.SetAudience {
@@ -235,11 +246,28 @@ func (uc *StatusEffectsUC) Edit(
 		}
 		p.Params = &in
 	}
-	next, edited, err := statuseffect.Edit(s.StatusEffectsOf(cur.CharacterID), id, p, now)
+	next, edited, removed, lastDiscount, err := statuseffect.Edit(s.StatusEffectsOf(cur.CharacterID), id, p, now)
 	if err != nil {
 		return StatusEffectChange{}, err
 	}
 	s.ReplaceStatusEffects(cur.CharacterID, next)
+	if removed {
+		// E15: intensidade 0 tira o efeito (um evento removed, com o efeito como ficou).
+		change := StatusEffectChange{
+			Characters: []uuid.UUID{cur.CharacterID},
+			Writes:     []statuseffect.Write{{Delete: true, Effect: edited, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}}},
+		}
+		// O último desconto (reserva 5–9 → −1 de Vida) pelo caminho do dano; passou do mínimo, o
+		// Morto entra na hora (D8), depois da remoção. A fila do morto sai pela sala, como em toda
+		// mudança de status (o personagem já está em Characters).
+		if dc, death := s.LoseHPBySystem(cur.CharacterID, lastDiscount, now); dc != nil {
+			change.HP = []HPChange{{CharacterID: dc.CharacterID, Sheet: dc.Sheet, NewHP: dc.NewHP, Delta: dc.Delta}}
+			if death != nil {
+				change.Writes = append(change.Writes, *death)
+			}
+		}
+		return change, nil
+	}
 	return StatusEffectChange{
 		Characters:    []uuid.UUID{cur.CharacterID},
 		Writes:        []statuseffect.Write{{Effect: edited, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}}},

@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
 )
 
 // Os testes deste arquivo provam quando as mecânicas do fluxo disputado caem sem serem gastas
@@ -188,8 +190,10 @@ func TestDuelFlowStop_RaceRoundClose(t *testing.T) {
 		if !openNextOrCloseRound(t, r.s) {
 			t.Fatal("the round should close after Y's turn")
 		}
-		if r.holdsOwnAct(t, r.x) {
-			t.Fatal("did not act for any reason, a status included: the flow stopped for him")
+		// O round disputado contado também cobra o Atordoado (fase 3 dos testes): a recuperação que
+		// zera os pontos põe a sobra no mesmo ledger. O que este caso olha é o bônus do repelir.
+		if got := r.status(t, r.x).Ledger.TotalAmount(match.DimActionSpeed, []uuid.UUID{r.y}); got != 0 {
+			t.Fatalf("did not act for any reason, a status included: the flow stopped for him (bonus %d left)", got)
 		}
 	})
 

@@ -29,7 +29,7 @@ import (
 // predecessors' ends: the scene never holds two open rounds.
 func (r *Repository) PersistRoundClose(
 	ctx context.Context, matchUUID uuid.UUID, ends []appmatch.RoundEnd, sc *sceneentity.Scene, next *roundentity.Round,
-	clk *clock.Snapshot,
+	clk *clock.Snapshot, w appmatch.RoundCloseWrites,
 ) error {
 	if next == nil {
 		return fmt.Errorf("PersistRoundClose: the round being written is required")
@@ -55,6 +55,13 @@ func (r *Repository) PersistRoundClose(
 	}
 	if err := ensureSceneAndRound(ctx, tx, matchUUID, sc, next); err != nil {
 		return fmt.Errorf("PersistRoundClose next round: %w", err)
+	}
+
+	// A cobrança do round disputado que fechou (e o que uma gravação anterior deixou pendente):
+	// as fichas, os efeitos e seus eventos, o livro e os testes automáticos, nesta transação.
+	// O mesmo gravador da cobrança do relógio e da troca de cena (pgclock.WriteChargeTx).
+	if err := pgclock.WriteChargeTx(ctx, tx, matchUUID, w); err != nil {
+		return fmt.Errorf("PersistRoundClose %w", err)
 	}
 
 	// O round fechado pode ter movido o relógio (+1 s): vai na mesma transação (nil: não grava).

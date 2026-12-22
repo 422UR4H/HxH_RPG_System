@@ -24,12 +24,23 @@ import (
 type fakeNow struct {
 	mu sync.Mutex
 	t  time.Time
+	// step faz cada leitura andar (0 = parado): a sessão e a sala lendo instantes diferentes,
+	// como dois time.Now() em produção.
+	step time.Duration
 }
 
 func (f *fakeNow) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.t
+	at := f.t
+	f.t = f.t.Add(f.step)
+	return at
+}
+
+func (f *fakeNow) setStep(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.step = d
 }
 
 func (f *fakeNow) advance(d time.Duration) {
@@ -43,7 +54,24 @@ type fakeClockRepo struct {
 	mu     sync.Mutex
 	saves  []clock.Snapshot
 	events []matchevent.Event
+	// writes é a cobrança que cada Save levou (só os não vazios), na ordem.
+	writes []appmatch.RoundCloseWrites
 	fail   bool
+	// onSave roda no começo do Save, fora da trava do fake: o que acontece enquanto o relógio grava.
+	onSave func()
+}
+
+// chargeWrites devolve as cobranças que os Saves levaram.
+func (r *fakeClockRepo) chargeWrites() []appmatch.RoundCloseWrites {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]appmatch.RoundCloseWrites(nil), r.writes...)
+}
+
+func (r *fakeClockRepo) setOnSave(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onSave = fn
 }
 
 func (r *fakeClockRepo) setFail(v bool) {
@@ -54,13 +82,22 @@ func (r *fakeClockRepo) setFail(v bool) {
 
 func (r *fakeClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, error) { return nil, nil }
 
-func (r *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent) error {
+func (r *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent, w appmatch.RoundCloseWrites) error {
+	r.mu.Lock()
+	hook := r.onSave
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail {
 		return errors.New("save failed")
 	}
 	r.saves = append(r.saves, snap)
+	if len(w.StatusEffects) > 0 || len(w.StatusBars) > 0 || !w.Automatic.Empty() {
+		r.writes = append(r.writes, w)
+	}
 	if ev == nil {
 		return nil
 	}
@@ -86,6 +123,12 @@ func (r *fakeClockRepo) eventsOf(kind matchevent.Kind) []matchevent.Event {
 		}
 	}
 	return out
+}
+
+func (r *fakeClockRepo) saveCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.saves)
 }
 
 func (r *fakeClockRepo) eventCount() int {
@@ -129,7 +172,7 @@ type clockFixture struct {
 
 // newClockFixture monta a mesa de combate com o relógio ligado. unset deixa o relógio sem
 // horário (o diálogo obrigatório do mestre); senão ele nasce em 2000-01-01T00:00:00, pausado.
-func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *clockFixture {
+func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration, opts ...combatOpt) *clockFixture {
 	t.Helper()
 	cf := &clockFixture{
 		now:       &fakeNow{t: time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)},
@@ -137,14 +180,16 @@ func newClockFixture(t *testing.T, unset bool, checkpointEvery time.Duration) *c
 		summaries: &fakeSummaryRepo{},
 		ends:      &fakeMatchEndRepo{},
 	}
-	cf.combatFixture = newCombatFixture(t, withRoomDeps(func(d *game.RoomDeps) {
+	cf.combatFixture = newCombatFixture(t, append([]combatOpt{withRoomDeps(func(d *game.RoomDeps) {
 		d.ClockUC = appmatch.NewClockCommandsUC(fakeMatchGetter{storyStart: time.Date(1999, 4, 1, 0, 0, 0, 0, time.UTC)})
 		d.ClockRepo = cf.repo
 		d.Now = cf.now.Now
 		d.ClockCheckpointEvery = checkpointEvery
+		// O tick do tempo real não corre sozinho nos testes: ChargeRealTimeForTest o chama.
+		d.RealTimeChargeEvery = time.Hour
 		d.CombatSummaryRepo = cf.summaries
 		d.MatchEndRepo = cf.ends
-	}))
+	})}, opts...)...)
 	if unset {
 		cf.clock = clock.NewUnset()
 	} else {

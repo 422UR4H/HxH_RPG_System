@@ -67,5 +67,9 @@ func (s *MatchSession) AdjustStatusBar(charID uuid.UUID, resource, operation str
 	if err := bar.SetCurrent(next); err != nil {
 		return 0, errStatusBarLimit
 	}
+	// A Vida entra na cobrança dos status: uma prévia do relógio feita antes fica velha.
+	if name == enum.Health {
+		s.statusVersion++
+	}
 	return next, nil
 }

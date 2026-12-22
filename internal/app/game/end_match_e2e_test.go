@@ -27,6 +27,9 @@ type fakeMatchEndRepo struct {
 	// hideReads faz as primeiras leituras dizerem "não encerrada" — o fim que chega entre a
 	// primeira conferência do handler e a entrada na sala.
 	hideReads int
+	// onPersist roda no começo do PersistMatchEnd (fora da trava do fake): o que acontece
+	// enquanto o fim está sendo gravado.
+	onPersist func()
 }
 
 func (f *fakeMatchEndRepo) setFail(v bool) {
@@ -42,6 +45,9 @@ func (f *fakeMatchEndRepo) finish(st appmatch.MatchEndState) {
 }
 
 func (f *fakeMatchEndRepo) PersistMatchEnd(_ context.Context, d appmatch.MatchEndData) error {
+	if f.onPersist != nil {
+		f.onPersist()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {

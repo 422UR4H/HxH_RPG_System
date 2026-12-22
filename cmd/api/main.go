@@ -41,6 +41,7 @@ import (
 	cancelledactionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	enrollmentPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
 	mapPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
 	masteractionPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
@@ -229,7 +230,8 @@ func main() {
 	getMatchHistoryUC := match.NewGetMatchHistoryUC(
 		matchRepo, roundRepo, characterSheetRepo, matchEventRepo, masterActionRepo, cancelledActionRepo,
 	).WithStatusEffectEvents(statusEffectRepo).WithStatusEffectReveals(statusEffectRepo).
-		WithSkillTests(skillTestRepo).WithChains(skillTestRepo)
+		WithSkillTests(skillTestRepo).WithChains(skillTestRepo).
+		WithStatusTicks(pgstatustick.NewRepository(pgPool)).WithAutomaticTests(skillTestRepo)
 	addMatchNPCUC := match.NewAddMatchNPCUC(matchRepo, characterSheetRepo, matchRepo)
 	removeMatchNPCUC := match.NewRemoveMatchNPCUC(matchRepo, matchRepo)
 	revealStatusEffectUC := match.NewRevealStatusEffectUC(matchRepo, statusEffectRepo, statusEffectRepo)

@@ -31,6 +31,10 @@ type IClockCommands interface {
 	Start(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, at time.Time) error
 	Adjust(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, delta time.Duration, confirmLong bool, real time.Time) (from, to time.Time, err error)
 	Set(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, to time.Time, confirmLong bool, real time.Time) (from time.Time, err error)
+	// PlanAdjust e PlanSet validam o ajuste como Adjust e Set, sem mover o relógio: a sala cobra
+	// os status do trecho (ou pede a prévia, ou pergunta do recuo) antes de mover.
+	PlanAdjust(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, delta time.Duration, confirmLong bool, real time.Time) (from, to time.Time, err error)
+	PlanSet(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, to time.Time, confirmLong bool, real time.Time) (from time.Time, err error)
 	Play(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, real time.Time) error
 	// Pause devolve nil, nil quando o relógio já estava parado.
 	Pause(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, real time.Time) (*clock.Pause, error)
@@ -85,6 +89,35 @@ func (uc *ClockCommandsUC) Set(
 		return time.Time{}, ErrNotMatchMaster
 	}
 	return session.Clock().Set(to, confirmLong, real)
+}
+
+func (uc *ClockCommandsUC) PlanAdjust(
+	session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID,
+	delta time.Duration, confirmLong bool, real time.Time,
+) (time.Time, time.Time, error) {
+	if callerUUID != masterUUID {
+		return time.Time{}, time.Time{}, ErrNotMatchMaster
+	}
+	c := session.Clock()
+	if !c.IsSet() {
+		return time.Time{}, time.Time{}, clock.ErrNotSet
+	}
+	to := c.Now(real).Add(delta).UTC().Truncate(time.Second)
+	from, err := c.PlanMove(to, confirmLong, real)
+	if err != nil {
+		return from, time.Time{}, err
+	}
+	return from, to, nil
+}
+
+func (uc *ClockCommandsUC) PlanSet(
+	session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID,
+	to time.Time, confirmLong bool, real time.Time,
+) (time.Time, error) {
+	if callerUUID != masterUUID {
+		return time.Time{}, ErrNotMatchMaster
+	}
+	return session.Clock().PlanMove(to, confirmLong, real)
 }
 
 func (uc *ClockCommandsUC) Play(session *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, real time.Time) error {

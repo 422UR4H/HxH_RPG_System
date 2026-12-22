@@ -7,6 +7,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -19,6 +20,11 @@ type CloseTurnResult struct {
 	// (TurnTransition): a sala carimba os eventos e grava tudo na transação do turno fechado.
 	Deaths     []statuseffect.Write
 	DeathDrops []matchsession.StatusDrop
+	// Stuns, StunTests e StunDrops são o atordoamento depois do dano do fechamento
+	// (TurnTransition), gravados na transação do turno fechado.
+	Stuns     []statuseffect.Write
+	StunTests []*skilltest.Check
+	StunDrops []matchsession.StatusDrop
 	// Refused is the unopened reactions that blocked the close. Non-empty means nothing was
 	// closed: the master has to send it again with Confirm.
 	Refused []action.Action
@@ -82,11 +88,12 @@ func (uc *CloseTurnUC) Execute(
 		return nil, err
 	}
 	return &CloseTurnResult{
-		ClosedTurn:    tr.Closed,
-		Resolution:    tr.ClosedResolution,
-		Damaged:       tr.Damaged,
-		Deaths:        tr.Deaths,
-		DeathDrops:    tr.DeathDrops,
+		ClosedTurn: tr.Closed,
+		Resolution: tr.ClosedResolution,
+		Damaged:    tr.Damaged,
+		Deaths:     tr.Deaths,
+		DeathDrops: tr.DeathDrops,
+		Stuns:      tr.Stuns, StunTests: tr.StunTests, StunDrops: tr.StunDrops,
 		ClosedChains:  tr.ClosedChains,
 		LedgerChanged: tr.LedgerChanged,
 	}, nil

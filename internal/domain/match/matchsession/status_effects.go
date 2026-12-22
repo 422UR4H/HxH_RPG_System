@@ -53,6 +53,7 @@ func cloneEffects(es []statuseffect.Effect) []statuseffect.Effect {
 // SetStatusEffects troca todos os efeitos de uma vez (nascimento da sessão). Fichas sem efeito
 // não ficam no mapa.
 func (s *MatchSession) SetStatusEffects(byChar map[uuid.UUID][]statuseffect.Effect) {
+	s.statusVersion++
 	s.statusEffects = make(map[uuid.UUID][]statuseffect.Effect, len(byChar))
 	for id, es := range byChar {
 		if len(es) > 0 {
@@ -97,6 +98,7 @@ func (s *MatchSession) StatusEffectsOf(charID uuid.UUID) []statuseffect.Effect {
 
 // ReplaceStatusEffects troca o conjunto da ficha; vazio apaga a entrada.
 func (s *MatchSession) ReplaceStatusEffects(charID uuid.UUID, effects []statuseffect.Effect) {
+	s.statusVersion++
 	s.noteDead(charID, effects)
 	if len(effects) == 0 {
 		delete(s.statusEffects, charID)

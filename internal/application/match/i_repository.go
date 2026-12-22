@@ -20,6 +20,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
 )
 
@@ -119,6 +120,47 @@ type TurnCloseData struct {
 	// before anything here can give birth to the round the session is in now: written alone, that
 	// round would be a second open round next to a stale one. Empty in the normal case.
 	UnwrittenRoundEnds []RoundEnd
+	// Automatic são as cobranças dos status e os testes automáticos que este comando causou (o
+	// atordoamento do golpe, a cobrança do round disputado que o mesmo comando fechou), mais os de
+	// uma gravação anterior que falhou: nesta transação, depois das linhas de actions (o teste do
+	// golpe referencia a ação) e com o livro antes dos testes que moram nele.
+	Automatic AutomaticWrites
+}
+
+// AutomaticWrites é o que as cobranças dos status (E5) e os testes automáticos (E9) gravam, na
+// transação do comando que os causou (um comando do mestre, uma transação). Charges são as linhas
+// novas do livro (pgstatustick.WriteTx; idempotente), Refunded as devolvidas em RefundedAt, Tests
+// os testes automáticos já com os leitores (pgskilltest.WriteAutomaticTx; o contêiner — a linha do
+// livro, a ação do golpe ou o lote — precisa estar gravado antes, na mesma transação). Os testes
+// do atordoamento da falha de um teste não passam por aqui: vão com o lote (Consequence.Stun).
+//
+// CancelledActions são as ações da fila que a morte de uma cobrança tirou fora de turno (M-2): a
+// mesma transação da cobrança. MatchID é a partida dos testes (WriteAutomaticTx).
+//
+// Toda gravação que leva os efeitos pendentes da sala leva também estas, inteiras, na mesma
+// transação (PersistTurnClose, PersistRoundClose, o flush de fora de turno, o end_match): a
+// cobrança nunca é gravada pela metade. Tudo é idempotente (upsert ou DO NOTHING por uuid).
+type AutomaticWrites struct {
+	MatchID          uuid.UUID
+	Charges          []statustick.Charge
+	Refunded         []uuid.UUID
+	RefundedAt       time.Time
+	Tests            []skilltest.Check
+	CancelledActions []cancelledaction.Record
+}
+
+// Empty diz se não há nada a gravar.
+func (w AutomaticWrites) Empty() bool {
+	return len(w.Charges) == 0 && len(w.Refunded) == 0 && len(w.Tests) == 0 && len(w.CancelledActions) == 0
+}
+
+// RoundCloseWrites é o que o PersistRoundClose grava além dos rounds: a cobrança do round disputado
+// que fechou sem turno no mesmo comando (as fichas, os efeitos e seus eventos, o livro e os
+// testes), mais o que uma gravação anterior deixou pendente. Zero = só os rounds e o relógio.
+type RoundCloseWrites struct {
+	StatusEffects []statuseffect.Write
+	StatusBars    []SheetStatusBars
+	Automatic     AutomaticWrites
 }
 
 // RoundEnd is a round that ended, with the scene it ended in — both snapshots, the round carrying
@@ -160,7 +202,9 @@ type IRoundRepository interface {
 	// CloseSceneAndRound fecha o par que o change_scene encerrou (end, os dois já fechados, com
 	// o resumo final e o fim na história da cena) e grava o relógio (clk != nil), numa transação.
 	// Mesmo upsert idempotente de EnsureSceneAndRound: um par que nunca virou linha entra fechado.
-	CloseSceneAndRound(ctx context.Context, matchUUID uuid.UUID, end RoundEnd, clk *clock.Snapshot) error
+	// w é a cobrança dos status do trecho da troca de cena (e o que uma gravação anterior deixou
+	// pendente), na mesma transação — depois do par, que a linha do livro referencia.
+	CloseSceneAndRound(ctx context.Context, matchUUID uuid.UUID, end RoundEnd, clk *clock.Snapshot, w RoundCloseWrites) error
 	// PersistRoundClose writes round ends and the round the session is in now in one transaction:
 	// every end in ends closed (each carries its finished_at and its own scene), then sc/next. It is
 	// what a round that ends with no turn closing in the same command writes (open_next_action with
@@ -170,7 +214,8 @@ type IRoundRepository interface {
 	// to a predecessor still open on disk. All rows go through the same idempotent upsert as
 	// EnsureSceneAndRound. When a turn closes in the same command, PersistTurnClose writes them
 	// instead (TurnCloseData.NextRound, UnwrittenRoundEnds).
-	PersistRoundClose(ctx context.Context, matchUUID uuid.UUID, ends []RoundEnd, sc *sceneentity.Scene, next *roundentity.Round, clk *clock.Snapshot) error
+	// w é a cobrança do round disputado que fechou (RoundCloseWrites), na mesma transação.
+	PersistRoundClose(ctx context.Context, matchUUID uuid.UUID, ends []RoundEnd, sc *sceneentity.Scene, next *roundentity.Round, clk *clock.Snapshot, w RoundCloseWrites) error
 	// FindMatchHistory returns the match's scenes, rounds and closed turns as the TREE the
 	// domain already is — Scene -> Round -> Turn -> Action — not a flat list. See
 	// HistoryScene's own doc for why flattening here would be the wrong call. A scene or round
@@ -230,6 +275,9 @@ const (
 	// HistoryEventSkillTestBatch é um lote de testes de perícia pedido fora de turno (ou de um
 	// turno que não está na árvore).
 	HistoryEventSkillTestBatch HistoryEventKind = "skillTestBatch"
+	// HistoryEventStatusTick é uma cobrança dos status (uma linha do livro, E5), já cortada
+	// para este leitor.
+	HistoryEventStatusTick HistoryEventKind = "statusTick"
 	// Eventos do relógio da história (spec 2026-11-08 §7), com o payload como foi gravado.
 	HistoryEventClockStarted  HistoryEventKind = HistoryEventKind(matchevent.KindClockStarted)
 	HistoryEventClockAdjusted HistoryEventKind = HistoryEventKind(matchevent.KindClockAdjusted)
@@ -251,6 +299,50 @@ type HistoryEvent struct {
 	StatusEffect    *HistoryStatusEffect
 	// SkillTestBatch é o lote de testes, já cortado para este leitor.
 	SkillTestBatch *HistorySkillTestBatch
+	// StatusTick é a cobrança dos status, já cortada para este leitor.
+	StatusTick *HistoryStatusTick
+}
+
+// HistoryStatusTick é uma cobrança dos status (statustick.Charge) como um leitor a recebe: o
+// mestre, todos os personagens e testes; o jogador, só os personagens dele e os testes de que é
+// leitor (skilltest.SeesInHistory). Uma cobrança sem nada para o jogador não chega a ele.
+type HistoryStatusTick struct {
+	ID       uuid.UUID
+	Cause    statustick.Cause
+	From, To time.Time // trecho da história (ingênuo)
+	// Characters: só quem perdeu Vida ou morreu ali. Nunca nil depois do caso de uso.
+	Characters []HistoryTickCharacter
+	// Tests são os testes automáticos da cobrança, como o leitor os lê. Nunca nil.
+	Tests []HistoryAutomaticTest
+	// RefundedAt: o mestre devolveu a Vida dela ao recuar o relógio (nil = não devolvida). A
+	// linha devolvida continua no histórico, marcada (contrato).
+	RefundedAt *time.Time
+	CreatedAt  time.Time
+}
+
+// HistoryTickCharacter é o que uma cobrança fez a um personagem: a Vida perdida (a soma dos
+// segundos) e se o Morto entrou por ela.
+type HistoryTickCharacter struct {
+	CharacterID uuid.UUID
+	HPLost      int
+	Died        bool
+}
+
+// HistoryAutomaticTest é um teste automático (E9) já decidido para este leitor: o mestre o lê
+// inteiro (Master); o jogador, o corte do skilltest.ViewFor no modo afterRoll (View). Check vai
+// sempre (o fio precisa da causa, do contêiner e da sobra), mas só o corte chega ao jogador.
+type HistoryAutomaticTest struct {
+	Check  skilltest.Check
+	Master bool
+	View   skilltest.CheckView
+}
+
+// HistoryStun é o atordoamento do golpe de um alvo, remontado do teste automático (cause hit):
+// o desfecho contra o dano final. Master: o mestre lê a rolagem inteira; o jogador, a forma
+// cortada (o total).
+type HistoryStun struct {
+	Outcome service.StunOutcome
+	Master  bool
 }
 
 // HistoryChain é uma corrente como um leitor a recebe: o mestre, ela inteira (Master); o
@@ -271,6 +363,9 @@ type HistorySkillTestBatch struct {
 	Batch  skilltest.Batch
 	Master bool
 	Views  []skilltest.CheckView
+	// AutomaticTests são os testes automáticos do lote (o atordoamento da falha de um teste,
+	// cause skillTest), como este leitor os lê. Nunca nil depois do caso de uso.
+	AutomaticTests []HistoryAutomaticTest
 }
 
 // HistoryStatusEffect é um evento de efeito de status já decidido para este leitor
@@ -286,9 +381,11 @@ type HistoryStatusEffect struct {
 	Public *bool
 	// Revealed é só do mestre: uma revelação do mestre cobre este evento (o front oferece
 	// "revelar" quando não). Sem revelações ainda, sempre false.
-	Revealed   *bool
-	TurnUUID   *uuid.UUID
-	ActionID   *uuid.UUID
+	Revealed *bool
+	TurnUUID *uuid.UUID
+	ActionID *uuid.UUID
+	// TickID é a cobrança dos status que causou a mudança; nil fora de uma cobrança.
+	TickID     *uuid.UUID
 	HappenedAt time.Time
 }
 
@@ -354,6 +451,12 @@ type HistoryTurn struct {
 	// SkillTestBatches são os lotes de testes pedidos com este turno aberto, como este leitor os
 	// vê, na ordem do pedido. Nunca nil depois do caso de uso.
 	SkillTestBatches []HistorySkillTestBatch
+	// AutomaticTests são os testes automáticos do golpe deste turno (cause hit), como este leitor
+	// os lê. Nunca nil depois do caso de uso.
+	AutomaticTests []HistoryAutomaticTest
+	// Stuns é o atordoamento do golpe por alvo (TargetID), para quem lê o teste dele; nil quando
+	// nenhum. O registro da resolução não o guarda: vem do teste automático.
+	Stuns map[uuid.UUID]HistoryStun
 
 	// MoveViews is what each player of the session saw LIVE of the action's move — the
 	// verdict turn_opened's move gate reached for them at the opening (actions.move_views):
@@ -431,8 +534,19 @@ type ClockEvent struct {
 type IClockRepository interface {
 	// Load devolve o checkpoint, ou (nil, nil) quando a partida ainda não tem relógio.
 	Load(ctx context.Context, matchUUID uuid.UUID) (*clock.Snapshot, error)
-	// Save grava o checkpoint e, se ev != nil, o evento — na mesma transação.
-	Save(ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *ClockEvent) error
+	// Save grava o checkpoint e, se ev != nil, o evento — na mesma transação. w é a cobrança dos
+	// status que o comando de relógio causou (salto, devolução do recuo, tempo real) e o que uma
+	// gravação anterior deixou pendente (efeitos e eventos, fichas, livro, testes, canceladas),
+	// também nela: um comando do mestre, uma transação. Zero = só o relógio e o evento.
+	Save(ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *ClockEvent, w RoundCloseWrites) error
+}
+
+// IStatusTickRepository lê o livro de cobranças dos status (status_ticks, E5). A escrita
+// (pgstatustick.WriteTx) roda dentro da transação de quem grava: o fechamento de turno, de round,
+// o Save do relógio e a troca de cena.
+type IStatusTickRepository interface {
+	// ListAfter devolve as cobranças não devolvidas com story_to depois de `after`.
+	ListAfter(ctx context.Context, matchID uuid.UUID, after time.Time) ([]statustick.Charge, error)
 }
 
 // MatchEndData é tudo o que o end_match grava, numa transação (spec 2026-11-08 §5).
@@ -463,6 +577,9 @@ type MatchEndData struct {
 	// SkillTests são os lotes de testes que uma gravação anterior não gravou (retratos), pelo
 	// mesmo motivo: o fim é a última escrita da partida. Lote aberto fica como está (D11).
 	SkillTests []skilltest.Batch
+	// Automatic é a cobrança ainda não gravada (livro, testes automáticos, canceladas), pelo
+	// mesmo motivo: o fim é a última escrita da partida.
+	Automatic AutomaticWrites
 	// DeadMarks é a marca de morte das fichas (character_sheets.dead_at): Dead grava a data do fim
 	// (sem sobrescrever uma anterior); !Dead limpa a de quem teve a morte desfeita na partida.
 	DeadMarks []DeadMark

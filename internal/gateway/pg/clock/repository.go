@@ -9,6 +9,8 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,7 +39,8 @@ func naive(t *time.Time) *time.Time {
 }
 
 // UpsertTx grava o checkpoint do relógio dentro da transação de quem chama (turno, round,
-// cena...): o relógio e o que o moveu ficam duráveis juntos ou não ficam. updatedAt vem do Go
+// cena...): o relógio e o que o moveu ficam duráveis juntos ou não ficam. A marca "cobrado até"
+// (charged_through) vai junto: todo caminho que grava match_clocks passa por aqui. updatedAt vem do Go
 // (gateway-conventions: nada de now() no SQL).
 func UpsertTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, snap clock.Snapshot, updatedAt time.Time) error {
 	var runningSince *time.Time
@@ -46,15 +49,18 @@ func UpsertTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, snap clock.Sn
 		runningSince = &r
 	}
 	_, err := tx.Exec(ctx,
-		`INSERT INTO match_clocks (match_uuid, story_at, limit_at, limit_reason, running_since, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO match_clocks
+		   (match_uuid, story_at, limit_at, limit_reason, running_since, charged_through, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 ON CONFLICT (match_uuid) DO UPDATE SET
 		   story_at = EXCLUDED.story_at,
 		   limit_at = EXCLUDED.limit_at,
 		   limit_reason = EXCLUDED.limit_reason,
 		   running_since = EXCLUDED.running_since,
+		   charged_through = EXCLUDED.charged_through,
 		   updated_at = EXCLUDED.updated_at`,
-		matchUUID, naive(snap.StoryAt), naive(snap.LimitAt), string(snap.LimitReason), runningSince, updatedAt.UTC(),
+		matchUUID, naive(snap.StoryAt), naive(snap.LimitAt), string(snap.LimitReason), runningSince,
+		naive(snap.ChargedThrough), updatedAt.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert match clock: %w", err)
@@ -69,12 +75,13 @@ type rowQuerier interface {
 
 // LoadFrom lê o checkpoint em q; nil quando a partida não tem linha de relógio.
 func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Snapshot, error) {
-	var storyAt, limitAt, runningSince *time.Time
+	var storyAt, limitAt, runningSince, chargedThrough *time.Time
 	var reason string
 	err := q.QueryRow(ctx,
-		`SELECT story_at, limit_at, limit_reason, running_since FROM match_clocks WHERE match_uuid = $1`,
+		`SELECT story_at, limit_at, limit_reason, running_since, charged_through
+		 FROM match_clocks WHERE match_uuid = $1`,
 		matchUUID,
-	).Scan(&storyAt, &limitAt, &reason, &runningSince)
+	).Scan(&storyAt, &limitAt, &reason, &runningSince, &chargedThrough)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -83,6 +90,8 @@ func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Sn
 	}
 	snap := &clock.Snapshot{
 		StoryAt: naive(storyAt), LimitAt: naive(limitAt), LimitReason: clock.LimitReason(reason),
+		// NULL (linha anterior à marca) fica nil: o Reconstruct lê o StoryAt no lugar
+		ChargedThrough: naive(chargedThrough),
 	}
 	if runningSince != nil {
 		r := runningSince.UTC()
@@ -99,8 +108,14 @@ func (r *Repository) Load(ctx context.Context, matchUUID uuid.UUID) (*clock.Snap
 // Save grava o checkpoint e, se ev != nil, o evento, numa transação só: o relógio e o que o
 // moveu ficam duráveis juntos ou não ficam. Com ev.MergeInto, atualiza o payload dessa linha
 // de match_events (só se for da mesma partida) em vez de inserir ev.Event.
+//
+// w é a cobrança dos status que o comando causou (e o que ficou pendente): os efeitos e seus
+// eventos com as barras das fichas, depois o livro (com as devoluções), os testes automáticos e
+// as canceladas — na mesma transação, antes do relógio. A cena e o round que eles referenciam
+// precisam ser linhas antes (a sala os garante).
 func (r *Repository) Save(
 	ctx context.Context, matchUUID uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent,
+	w appmatch.RoundCloseWrites,
 ) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -114,6 +129,9 @@ func (r *Repository) Save(
 		_ = tx.Rollback(ctx) // no-op after Commit
 	}()
 
+	if err := WriteChargeTx(ctx, tx, matchUUID, w); err != nil {
+		return err
+	}
 	if err := UpsertTx(ctx, tx, matchUUID, snap, r.now()); err != nil {
 		return err
 	}
@@ -139,6 +157,24 @@ func (r *Repository) Save(
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit clock save: %w", err)
+	}
+	return nil
+}
+
+// WriteChargeTx grava, na transação tx, uma cobrança dos status (RoundCloseWrites): os efeitos e
+// seus eventos com as barras das fichas (pgstatuseffect.Write, em savepoint) e depois o livro, os
+// testes automáticos e as canceladas (o teste mora na linha do livro, que vem antes). Vazio =
+// nada. Usado pelo Save do relógio e pelo fechamento da troca de cena.
+func WriteChargeTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.RoundCloseWrites) error {
+	if len(w.StatusEffects) > 0 || len(w.StatusBars) > 0 {
+		if err := pgstatuseffect.NewRepository(tx).Write(ctx, w.StatusEffects, w.StatusBars); err != nil {
+			return fmt.Errorf("charge status effects: %w", err)
+		}
+	}
+	if !w.Automatic.Empty() {
+		if err := pgskilltest.WriteAutomaticWritesTx(ctx, tx, matchUUID, w.Automatic); err != nil {
+			return fmt.Errorf("charge: %w", err)
+		}
 	}
 	return nil
 }

@@ -105,6 +105,9 @@ func (r *Room) handleAddChainTest(client *Client, raw json.RawMessage) {
 		r.refuseChain(client, err)
 		return
 	}
+	if p.Against != nil {
+		e.Against = *p.Against
+	}
 	position := *p.Position
 	r.runChainCommand(client, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
 		return r.deps.ChainTestsUC.Add(s, r.masterUUID, client.userUUID, p.ActionID, subject, position, e)

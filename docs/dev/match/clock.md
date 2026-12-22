@@ -16,9 +16,11 @@ Contrato do fio: [`../api/match-clock.md`](../api/match-clock.md). Regra de jogo
 - **Casos de uso:** `application/match/clock_commands.go` (`ClockCommandsUC`: confere o mestre,
   delega; a única regra daqui é `ErrClockPlayInRace`), `combat_summary.go` (`BuildCombatSummary`,
   sem I/O) e `init_match_session.go` (`loadOrCreateClock`).
-- **Sala:** `internal/app/game/clock.go` e `end_match.go`. A sala segura `r.mu` para mutar e
-  **grava fora dele**; `clockPersistMu` ordena retrato e escrita (ordem de lock: `clockPersistMu`,
-  depois `r.mu`).
+- **Sala:** `internal/app/game/clock.go`, `clock_charge.go` (a cobrança dos status pelo relógio) e
+  `end_match.go`. A sala segura `r.mu` para mutar e **grava fora dele**; `clockPersistMu` ordena
+  retrato e escrita. Desde a fase 3 dos testes, PR 2, o `persistClock` segura a cadeia inteira,
+  `clockPersistMu` → `persistMu` → `r.mu`, como o `end_match` (ver
+  [Cadeia de trava](#cadeia-de-trava-e-latência)).
 - **Gateway:** `internal/gateway/pg/clock/` (`match_clocks`, upsert de retrato). O fim da partida
   vive em `internal/gateway/pg/round/persist_match_end.go` (`PersistMatchEnd`, `ReadMatchEnd`) —
   **no pacote `round` de propósito, para evitar ciclo de import**: precisa do upsert do par
@@ -38,8 +40,12 @@ aberto é gravado antes do fechamento dele.
 
 - O relógio vai na transação do fechamento de turno/round (`TurnCloseData`, `PersistRoundClose`) e
   do `change_scene` (`CloseSceneAndRound` recebe o retrato do relógio).
-- Os comandos de relógio têm a sua: `ClockRepo.Save` grava retrato + evento juntos. O retrato é um
-  upsert, então uma gravação que falha é curada pela próxima; o evento perdido fica no log.
+- Os comandos de relógio têm a sua: `ClockRepo.Save` grava retrato + evento juntos (e, desde a fase
+  3, PR 2, a cobrança dos status que o comando causou: ver
+  [A cobrança dos status](#a-cobrança-dos-status-fase-3-dos-testes-pr-2)). O retrato é um upsert,
+  então uma gravação que falha é curada pela próxima; o evento perdido fica no log.
+- **Exceção à regra do turno aberto:** um comando de relógio com turno aberto grava a cobrança dele
+  **na hora**, na transação do próprio comando, não no fechamento do turno (abaixo).
 - `match_events` exige `scene_uuid`/`round_uuid`: o evento de relógio garante antes as linhas do
   par ativo (`ensureSceneAndRoundRows`); a pausa da troca de cena pertence ao par que estava
   rodando (`pendingClockEvent.pair`).
@@ -47,7 +53,9 @@ aberto é gravado antes do fechamento dele.
   (`MatchSession.PlanMapChange`). O fechamento explícito usa o mesmo cálculo de
   `change_scene` (`planSceneChange`). Sem troca de cena, a sessão preserva o limite e o round.
   A sala grava o retrato e a chegada antes de chamar `ApplyMapChange`. A aplicação usa o
-  horário já calculado e só descarta os modificadores de duelo se houve troca de cena.
+  horário já calculado e só descarta os modificadores de duelo se houve troca de cena. Desde a
+  fase 3 dos testes (PR 2), a cobrança dos status do trecho vai na mesma transação
+  (`MapChangeData.Charge`; ver [A cobrança dos status](#a-cobrança-dos-status-fase-3-dos-testes-pr-2)).
 - **`end_match`** (`PersistMatchEnd`, uma transação): campos de fim da partida
   (`game_end_at`, `story_end_at`, `brief_final_description`; recusa partida já encerrada), fins de
   round ainda não gravados + cena/round ativos fechados, relógio parado no instante final,
@@ -110,4 +118,182 @@ parte de `time.Now().UnixMicro()` ao nascer a sala, para nunca recuar entre sala
 
 `rounds.counted` (abriu turno no disputado) e `rounds.drained` (fechou com a fila vazia) são fatos;
 quem decide o hiato é `BuildCombatSummary`, olhando o round seguinte com turno. A conversão para
-status é `clock.RoundEquivalents(from, to)` (= segundos). Nada de status é implementado aqui.
+status é `clock.RoundEquivalents(from, to)` (= segundos); a cobrança em si está abaixo.
+
+## A cobrança dos status (fase 3 dos testes, PR 2)
+
+Contrato: [`../api/match-clock.md`](../api/match-clock.md#mudanças-da-fase-3-pr-2). Regra de jogo:
+[`../../game/tempo.md`](../../game/tempo.md#os-status-e-o-relógio). O motor (a conta por segundo, o
+livro de cobranças, a devolução) está em [`status-effects.md`](status-effects.md#fase-3-dos-testes-pr-2-o-que-roda-sozinho);
+aqui, o que é do relógio. Plano: `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (E1–E8).
+
+### A marca "cobrado até"
+
+`Clock.ChargedThrough()` (domínio `clock`): o último segundo da história já cobrado. Mora **no retrato
+do relógio** (`Snapshot.ChargedThrough`, coluna `match_clocks.charged_through`), então toda gravação do
+relógio a leva. Nasce no instante inicial (`Start`); um retrato antigo sem ela reidrata com o
+`StoryAt`. `MarkCharged` só avança e `RewindCharged` só recua (os dois truncam ao segundo, no-op sem
+horário). A marca **não é limitada** pelo `Now` nem pelo limite: quem decide é o motor. Cada segundo
+depois dela é um round de status; o trecho cobrado é `(From, To]`.
+
+### Os caminhos
+
+| Caminho | Onde | Cobra |
+|---|---|---|
+| round disputado contado que fecha | `MatchSession.CloseRoundWithCharge` (via `CloseRoundUC`) | o segundo do round, `cause: round`; sem prévia |
+| `adjust_clock` / `set_clock` para a frente | `handleClockMove` (`clock_charge.go`) | o salto, `cause: clock`; prévia se alguém perde Vida |
+| `change_scene` | `sceneChargeLocked` + `IChangeScene.Simulate`/`Execute` (`SimulateSceneChange`/`ChangeSceneWithCharge`) | **uma** cobrança `clock` com o segundo do round contado **e** o salto até `storyAt`, ligada ao round que fecha |
+| `change_map` | `mapChargeLocked` (`change_map.go`) + `SimulateMapChange`/`PlanMapChangeWithCharge` | **uma** cobrança `clock` até a hora em que a troca deixa o relógio (com cena nova, o segundo do round contado e o `storyAt`; sem, o `storyAt`), ligada ao round ativo antes da troca; prévia se alguém perde Vida; nunca recua |
+| tempo real | `chargeRealTime` (ticker `RealTimeChargeEvery`, 1 s, no `Run`) | até o agora, `cause: realTime`, parando antes da morte |
+| `end_match` | — | **nada**: o salto final não cobra |
+
+O `ChangeScene` e o `CloseRound` sem cobrança não têm mais chamador de produção.
+
+**O plano antes da cobrança (troca de cena e de mapa).** As duas trocas são um plano sem mutação
+(`planSceneChange`/`PlanMapChange` → `MapChangePlan`, com o retrato do relógio) mais `ApplyMapChange`,
+que troca o relógio da sessão por esse retrato. A cobrança entra entre os dois (`applyPlanCharge`): o
+plano vem **antes** dela — valida tudo antes de mutar, e o round antigo lê `drained` antes de uma morte
+da cobrança esvaziar a fila — e a marca que ela sobe é copiada para o retrato do plano; sem isso, o
+`ApplyMapChange` a recuaria e o trecho seria cobrado de novo. `checkPlanCharge` confere que a cobrança é a
+do destino do plano (`To` = a hora em que a troca deixa o relógio). O `ApplyMapChange` sobe a versão dos
+status: uma prévia feita antes de uma troca de mapa fica velha (`clock_preview_stale`).
+
+**Troca de mapa: gravar antes de aplicar.** O `change_map` grava antes de mexer na sessão (a troca não
+acontece se a gravação falha), mas a cobrança precisa ser aplicada para ser gravada. Por isso
+`PlanMapChangeWithCharge` muta a sessão (só a cobrança) já decidido a gravar, e a cobrança entra nas
+pendências da sala (`recordChargeLocked`) e vai inteira na transação da troca
+(`pendingClockChargeWritesLocked` → `MapChangeData.Charge` → `pgclock.WriteChargeTx`, antes do
+`UpsertTx` do relógio; as linhas da cena e do round, e os fins pendentes, são garantidas antes na mesma
+transação, então a cobrança sempre pode ir). Se a gravação falha, a troca não acontece, mas a cobrança
+fica aplicada e pendente (anunciada à mesa; o próximo gravador a leva), como a de um comando de relógio
+cujo `Save` falha. O tick do tempo real segura `transitionMu` (leitura) e espera a troca: um segundo
+cobrado entre o plano e o `ApplyMapChange` subiria a marca da sessão por baixo do retrato, que a
+recuaria.
+
+**Recusas primeiro.** `ClockCommandsUC.PlanAdjust`/`PlanSet` (`clock.PlanMove`) validam como o
+`Set`/`Adjust` sem mover; as recusas de antes (`clock_below_limit`, `clock_long_skip_unconfirmed`)
+vêm antes da prévia ou da pergunta. Um `confirmPreview` que não é a prévia de agora é
+`invalid_payload` antes de tudo.
+
+### A prévia do salto
+
+Sem `confirmPreview`, o avanço chama `SimulateCharge(to, clock, false)`. Com `ChargePlan.LosesHP()`
+(perder Vida; a morte implica perda), a sala guarda o plano (`clockPreview`, um por vez: o novo troca
+o anterior; o `previewId` é um uuid próprio, não o da cobrança), manda `clock_jump_preview` só ao
+mestre e **não move** o relógio. Sem perda de Vida, aplica na hora. Com `confirmPreview`, outro tipo
+ou outro destino → `clock_preview_stale`; senão `ApplyCharge` do plano guardado (os **mesmos** dados:
+nada re-rola) e `ErrChargePlanStale` (versão dos status ou marca mudaram) → `clock_preview_stale`. Uma
+confirmação velha não apaga a prévia. Os dados de uma prévia descartada se perdem; pedir de novo rola
+de novo (o contrato).
+
+**Prévia velha com o tempo real.** Uma prévia ou pergunta com o relógio rodando pausa com
+`awaitingMaster`. Na troca de cena, `SimulateSceneChange` lê o `now` da sessão e a pausa o da sala
+logo depois: numa virada de segundo entre as duas leituras a confirmação dá `clock_preview_stale`, e
+o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto. A prévia da troca
+de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_preview_stale`.
+
+### O recuo e a devolução
+
+`RefundPreview(to)` vazio → só move. Com Vida a devolver e `refundHp` ausente → `clock_rewind_question`
+só ao mestre, sem mover. `true` → `Refund(to, now)` e move; `false` → só move (a marca fica, e
+`SimulateCharge` até um ponto ≤ marca devolve nil: nunca cobra duas vezes). Um `refundHp` presente é a
+resposta, sem pergunta. A sala (`recordRefundLocked`) carimba a saída do Morto (evento `removed`, sem
+turno), marca as fichas e põe no pendente da cobrança as linhas devolvidas (`Refunded`/`RefundedAt`; o
+`RefundedAt` das pendências é o da primeira devolução não gravada) e a linha nova da parte que fica.
+Anúncio: `character_hp_changed` positivo e `status_effects_updated`. O desenho da devolução que
+atravessa o `to`: [`status-effects.md`](status-effects.md#a-devolução).
+
+### Tempo real e a pausa antes da morte
+
+Com o relógio rodando, cada tick chama `SimulateCharge(agora, realTime, stopBeforeDeath=true)` +
+`ApplyCharge`. Sem ninguém a cobrar, o plano vazio **só anda a marca**: ela nunca fica mais de 1 s
+atrás, e um efeito aplicado depois não é cobrado pelo passado. O tick roda numa goroutine com guarda
+atômica e volta na hora enquanto `Room.ending` (sob `r.mu`, posto pelo `end_match` antes de soltar
+`r.mu` para gravar, limpo se a gravação falha) estiver ligado; o `handleClockMove` responde
+`match_already_ended` no mesmo caso. Se o `end_match` toma a vez entre a cobrança de um tick e o
+anúncio dela, o tick decide **depois do desfecho do fim**: ele segura `clockPersistMu` (que o
+`end_match` segura do "encerrando" até o `match_ended` ou a falha) para conferir `endingOrEnded` e
+mandar os avisos. Fim gravado: a cobrança foi com ele e o tick não anuncia nada. Fim que falhou: o
+tick anuncia a Vida e a pausa como sempre (antes, eles se perdiam e a mesa ficava com Vida e relógio
+velhos). Um `persistClock` que esperou o `end_match` nas travas não grava o relógio de uma partida
+encerrada.
+
+Com `StoppedBeforeDeath`: `Clock.PauseAt(dying, segundo anterior)` (pausa no segundo pedido mesmo se o
+tick chegou atrasado; nunca adianta, nunca desce do limite), `dyingWarning{ids: plan.Dying(), at}`,
+`clock_changed` com o motivo projetado (`dying` ao mestre, `awaitingMaster` aos jogadores; um retrato
+e um `seq` só, na pista direta), `dying_warning` só ao mestre e `match_full_state.dyingWarning`
+enquanto o aviso dura. O `play_clock` seguinte transforma o aviso em `deathAllowedAt`: o tick que chega
+àquele segundo cobra sem parar, e a morte entra. Ajuste, set e troca de cena limpam os dois. O evento
+`clockRealTime` grava `reason: dying`; o histórico o corta para `awaitingMaster` ao jogador.
+`announce_dying` (`handleAnnounceDying`) manda `character_dying` a cada jogador que vê o personagem
+(`seesCharacterLocked`), não grava nada.
+
+**A morte imprevisível (aceita).** A morte pelo **último desconto** do Sangrando depois da Cura daquele
+segundo depende do dado do próprio segundo: o motor só a vê rolando. Ela entra **na hora**, mesmo no
+tempo real, sem a pausa. É rara (o Inconsciente que sangra, com a reserva de 5 a 9, zerando a
+intensidade com a própria Cura e ficando abaixo do mínimo com o −1).
+
+**A sobra (L10).** A sala só passa `ChargeClock`/`ChargeRealTime` ao motor nesses caminhos; a sobra
+fica só com o `round`.
+
+### Gravação
+
+- **Salto, recuo, troca de cena e troca de mapa:** a cobrança grava na transação do próprio comando,
+  **antes** das mensagens (`persistClock` → `ClockRepo.Save(..., RoundCloseWrites)`; na troca de cena,
+  `closeSceneWithCharge` → `CloseSceneAndRound(..., w)`, sob `persistMu`, depois do par fechado e
+  antes do relógio; na troca de mapa, `PersistMapChange` com `MapChangeData.Charge`, depois das linhas
+  de cena e round e antes do relógio). O gateway é um só, `pgclock.WriteChargeTx`: efeitos e barras
+  (`pgstatuseffect.Write`), depois livro com as devoluções, testes automáticos e canceladas
+  (`pgskilltest.WriteAutomaticWritesTx`). Depois, o anúncio: a cobrança (`announceCharge`) e o
+  `clock_changed`.
+- **Com turno aberto (decisão deliberada).** O comando de relógio grava a cobrança **na hora**, não no
+  fechamento do turno — uma exceção à regra "nada antes do fechamento". Por quê: a marca mora no
+  retrato do relógio, que o comando grava; separar marca e livro seria pior. O comando leva **tudo o
+  que está pendente como unidade** (a cobrança e as sobras de uma gravação que falhou: efeitos, livro e
+  fichas juntos) **menos o que é só do turno** (`pendingClockChargeWritesLocked`): as fichas cujo HP
+  pendente é de dentro do turno (`turnSheets`, marcadas por `markTurnSheetsUnwrittenLocked`: a remoção
+  do Morto no turno, o dano de uma corrente no fechamento) ficam para o fechamento, e os efeitos e
+  eventos do turno moram no `turnWrites`, nunca no pendente. Uma ficha que fica pendente por uma
+  unidade de fora do turno perde a marca (`markSheetsUnwrittenLocked`): as barras dela vão sempre com o
+  livro dela. Um fechamento de turno que falha transforma as fichas dele em sobras. Os eventos da
+  cobrança e da devolução **não levam `TurnID`** (`statusInstant.noTurn`: só round e `TickID`): a
+  cobrança não é do turno, e o turno pode nunca virar linha. `unwrittenStatusEffects` vai inteiro (a
+  ordem de prefixo pede).
+- **Mesma ficha, cobrança e Vida do turno (aceito).** Se uma ficha leva uma cobrança do relógio e uma
+  mudança de Vida dentro do turno aberto, o `Save` do relógio grava a barra **atual** dela, com a Vida
+  do turno junto: a barra é um retrato da ficha e não se separa. Raro; a Vida do turno é gravada antes.
+- **Tempo real, a cadência.** Um segundo em que algo aconteceu (Vida, efeito, teste, morte) grava **na
+  hora**, pelo `persistClock`, relógio e cobrança numa transação; a pausa `dying` grava o
+  `clockRealTime` dela junto. A marca **sozinha** (segundos sem nada) vai com o checkpoint de 60 s: um
+  reinício perde no máximo segundos em que nada foi cobrado, e nenhuma linha do livro. Um checkpoint
+  com cobrança pendente (uma gravação que falhou) passa pelo `persistClock` e a leva junto.
+- **A marca nunca vai à frente do livro.** Em todo caminho de falha, a marca só é gravada junto do seu
+  livro: `persistClock` com cobrança pendente que não pode ir (`charged && !carry`) não grava nada e
+  deixa tudo pendente (o **evento de relógio daquele comando se perde**, como numa falha do `Save`;
+  aceito); `closeSceneWithCharge` com um fim de round anterior pendente grava sem relógio (`clk=nil`) e
+  deixa a cobrança para o próximo gravador; `ensureSceneAndRoundRows` (o `PersistRoundClose` que cura
+  fins pendentes) com cobrança pendente também vai sem relógio.
+- `persistClock` só leva a cobrança quando há cobrança pendente (`!unwrittenAutomatic.Empty()`), com
+  `chargeRoundRowsReady` antes (as canceladas referenciam o round). Efeitos soltos sem cobrança seguem
+  com o `flushStatusEffects`.
+- A prévia **não** é gravada: um reinício a perde.
+
+### Cadeia de trava e latência
+
+`persistClock` segura `clockPersistMu` → `persistMu` → `r.mu`, a mesma cadeia do `end_match` e do
+`change_map` (que antes segura `transitionMu` para escrita, tomado no `handleClientMessage`; os outros
+comandos e o tick do tempo real o seguram para leitura); `closeSceneWithCharge` segura `persistMu` →
+`r.mu`. A prévia do `change_map` sai depois de soltar `clockPersistMu`/`persistMu`
+(`deliverClockOutcome` grava a pausa do tempo real pelo `persistClock`, que as toma de novo). Não há deadlock: nada que segura `persistMu` toma
+`clockPersistMu`, e nenhum chamador de `persistClock`/`announceClockPause` segura `persistMu`.
+
+**M-2 (latência, aceita).** `finishClockMove` e `pauseClockMasterLeft` (pelo `persistClock`) agora
+esperam o `persistMu` atrás de um fechamento de turno, de um flush de status ou de um save de
+tabuleiro em andamento: o `clock_changed` de um comando de relógio ou da pausa do mestre que saiu pode
+chegar **uma gravação de banco depois**.
+
+### Reinício
+
+O livro em memória renasce com a sala: `InitMatchSessionUC.WithStatusTicks` + `adoptCharges`
+(`ListAfter(limite do relógio)` → `LoadCharges`; antes do limite o relógio não volta, então nada a
+devolver ali). Uma falha só vai ao log. A prévia e o aviso de morte se perdem (o relógio volta parado).

@@ -8,6 +8,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -25,6 +26,16 @@ type OpenNextActionResult struct {
 	// (TurnTransition): a sala carimba os eventos e grava tudo na transação do turno fechado.
 	Deaths     []statuseffect.Write
 	DeathDrops []matchsession.StatusDrop
+	// Stuns, StunTests e StunDrops são o atordoamento depois do dano do fechamento
+	// (TurnTransition): o Atordoado posto ou somado, os testes automáticos (sem leitores: a sala
+	// os fixa) e as ações da fila que ele tirou. Gravados na transação do turno fechado.
+	Stuns     []statuseffect.Write
+	StunTests []*skilltest.Check
+	StunDrops []matchsession.StatusDrop
+	// RoundCharge é a cobrança dos status do round disputado que ClosedRound fechou (nil sem nada
+	// cobrado): a sala a grava na transação do fim do round — a do turno fechado no mesmo
+	// comando, ou a do PersistRoundClose — e a anuncia.
+	RoundCharge *matchsession.ChargeResult
 	// ClosedRound is set when the round ended because no action in the queue could still pay its
 	// price, so it closed instead of opening anything. The caller writes it and announces
 	// round_closed.
@@ -83,6 +94,9 @@ func (uc *OpenNextActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
+		Stuns:            tr.Stuns,
+		StunTests:        tr.StunTests,
+		StunDrops:        tr.StunDrops,
 		OpenedChain:      tr.OpenedChain,
 		ClosedChains:     tr.ClosedChains,
 		LedgerChanged:    tr.LedgerChanged,
@@ -101,7 +115,7 @@ func (uc *OpenNextActionUC) Execute(
 		if uc.closeRound == nil {
 			return res, nil
 		}
-		closed, closeErr := uc.closeRound.Execute(ctx, session, masterUUID, callerUUID)
+		closed, charge, closeErr := uc.closeRound.Execute(ctx, session, masterUUID, callerUUID)
 		if closeErr != nil {
 			// The turn is already closed and applied, so refusing the whole operation would
 			// leave the table without the baton.
@@ -109,6 +123,7 @@ func (uc *OpenNextActionUC) Execute(
 			return res, nil
 		}
 		res.ClosedRound = closed
+		res.RoundCharge = charge
 		return res, nil
 	}
 

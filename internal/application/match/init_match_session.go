@@ -56,6 +56,7 @@ type InitMatchSessionUC struct {
 	clocks      IClockRepository
 	effects     IStatusEffectReader
 	skillTests  ISkillTestLoader
+	ticks       IStatusTickRepository
 }
 
 // NewInitMatchSessionUC wires the session loader. board and npcs are optional — nil for
@@ -83,6 +84,29 @@ func (uc *InitMatchSessionUC) WithStatusEffects(r IStatusEffectReader) *InitMatc
 func (uc *InitMatchSessionUC) WithSkillTests(r ISkillTestLoader) *InitMatchSessionUC {
 	uc.skillTests = r
 	return uc
+}
+
+// WithStatusTicks liga a leitura do livro de cobranças dos status (nil: o livro nasce vazio e
+// um salto do relógio para trás não acha o que devolver). Devolve o próprio UC para encadear.
+func (uc *InitMatchSessionUC) WithStatusTicks(r IStatusTickRepository) *InitMatchSessionUC {
+	uc.ticks = r
+	return uc
+}
+
+// adoptCharges põe no livro em memória da sessão as cobranças não devolvidas depois do limite do
+// relógio (as que um salto para trás ainda pode devolver). Uma falha de leitura só loga, como os
+// lotes: a partida segue, e o livro volta na próxima vez que a sessão nascer.
+func (uc *InitMatchSessionUC) adoptCharges(ctx context.Context, matchUUID uuid.UUID, session *matchsession.MatchSession) {
+	if uc.ticks == nil || session.Clock() == nil {
+		return
+	}
+	limit, _ := session.Clock().Limit()
+	cs, err := uc.ticks.ListAfter(ctx, matchUUID, limit)
+	if err != nil {
+		log.Printf("init match session %s: livro de cobranças dos status NÃO carregado (a partida segue sem ele): %v", matchUUID, err)
+		return
+	}
+	session.LoadCharges(cs)
 }
 
 func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*matchsession.MatchSession, error) {
@@ -149,12 +173,14 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 		adoptClock(session, storyClock)
 		adoptStatusEffects(session, effects)
 		uc.adoptSkillTests(ctx, matchUUID, session)
+		uc.adoptCharges(ctx, matchUUID, session)
 		return session, nil
 	}
 	session := matchsession.NewMatchSession(matchUUID, charSheets, participants)
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
 	uc.adoptSkillTests(ctx, matchUUID, session)
+	uc.adoptCharges(ctx, matchUUID, session)
 	return session, nil
 }
 
@@ -241,7 +267,7 @@ func (uc *InitMatchSessionUC) loadOrCreateClock(ctx context.Context, matchUUID u
 			midnight := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 			c = clock.NewAt(midnight.Add(*mt.StoryStartTime))
 		}
-		if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil); err != nil {
+		if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil, RoundCloseWrites{}); err != nil {
 			return nil, err
 		}
 		return c, nil
@@ -251,7 +277,7 @@ func (uc *InitMatchSessionUC) loadOrCreateClock(ctx context.Context, matchUUID u
 	if row.Running && row.RunningSince != nil {
 		// Pausar no instante do checkpoint dá exatamente StoryAt, sem o tempo parado.
 		if p := c.Pause(clock.PauseRestart, *row.RunningSince); p != nil {
-			if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil); err != nil {
+			if err := uc.clocks.Save(ctx, matchUUID, c.Snapshot(time.Now()), nil, RoundCloseWrites{}); err != nil {
 				return nil, err
 			}
 			log.Printf("clock of match %s was running at restart: paused at %s", matchUUID, p.To.Format(clock.WireLayout))

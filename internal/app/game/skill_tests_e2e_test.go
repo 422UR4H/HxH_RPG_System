@@ -42,10 +42,12 @@ type skillTestWrite struct {
 	batches []skilltest.Batch
 	ops     []statuseffect.Write
 	bars    []appmatch.SheetStatusBars
+	auto    appmatch.AutomaticWrites
 }
 
 func (s *fakeSkillTestStore) Write(
 	_ context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars,
+	auto appmatch.AutomaticWrites,
 ) error {
 	if len(bars) > 0 && s.beforeBarWrite != nil {
 		s.beforeBarWrite(bars)
@@ -59,6 +61,7 @@ func (s *fakeSkillTestStore) Write(
 		batches: append([]skilltest.Batch(nil), batches...),
 		ops:     append([]statuseffect.Write(nil), ops...),
 		bars:    append([]appmatch.SheetStatusBars(nil), bars...),
+		auto:    auto,
 	})
 	return nil
 }

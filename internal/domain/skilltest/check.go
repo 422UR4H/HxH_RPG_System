@@ -70,13 +70,18 @@ const (
 	OriginAction   OriginKind = "action"
 	OriginReaction OriginKind = "reaction"
 	OriginFeint    OriginKind = "feint" // o teste do alvo contra a finta
+	// OriginAutomatic: rolado pelo sistema (E9). O contêiner é um só dos três: a linha do livro
+	// de cobranças (TickID), a ação do golpe (ActionID) ou o lote da falha (BatchID).
+	OriginAutomatic OriginKind = "automatic"
 )
 
-// Origin é o contêiner do teste: o pedido do mestre (o lote) ou a ação/reação dona.
+// Origin é o contêiner do teste: o pedido do mestre (o lote), a ação/reação dona ou, num teste
+// automático, a cobrança.
 type Origin struct {
 	Kind     OriginKind
 	BatchID  uuid.UUID
 	ActionID uuid.UUID // a ação/reação dona; Nil num lote
+	TickID   uuid.UUID // a cobrança (status_ticks) de um teste automático; Nil fora dela
 }
 
 // Viewer é um jogador que vê o teste, e desde quando (D3).
@@ -97,6 +102,10 @@ type Consequence struct {
 	Skipped []statuseffect.Kind // já estavam no personagem (D6)
 	Damage  *DamageResult
 	Died    bool
+	// Stun é o teste automático de Tenacidade contra o dano final (o atordoamento depois do dano,
+	// E10; Origin = o lote, Cause "skillTest"); nil sem dano final ou com o Morto. Gravado à parte
+	// (skill_tests de origem automática), não no corpo deste teste.
+	Stun *Check
 }
 
 // Check é um teste de um personagem. O lote é só o primeiro contêiner dele (D1).
@@ -128,6 +137,20 @@ type Check struct {
 	// instante em que a corrente aconteceu, ou em que o teste foi acrescentado depois): mudar
 	// "Público" ou o modo depois não tira nem dá linhas (a regra da fase 1, quem viu, viu).
 	ViewersFixed bool
+
+	// Against é o efeito de status contra o qual o teste é (a corrente contra um status, E12, ou
+	// o efeito que pediu o teste automático, E9); nil = contra nenhum.
+	Against *uuid.UUID
+	// AgainstSettled: só em memória (não é gravado). O teste da corrente contra um status já
+	// passou pelo instante em que a corrente aconteceu: pesou no efeito (ou não pesou, porque
+	// foi pulado, não rolou ou o efeito já tinha saído). Nunca pesa duas vezes, e mudar a
+	// corrente depois não o desfaz (E12).
+	AgainstSettled bool
+	// Cause é a leva de um teste automático (cause.go); "" num teste que não é automático.
+	Cause Cause
+	// Leftover é a sobra de uma recuperação que zerou os pontos na cobrança do round disputado
+	// (E4); 0 = não vale.
+	Leftover int
 }
 
 // Resolved diz se o teste já tem desfecho: rolou ou ficou sem rolar.

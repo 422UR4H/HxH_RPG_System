@@ -23,3 +23,47 @@ A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. 
 `matches.active_map_uuid` é o mapa vigente. A troca aumenta `map_revision` com verificação da origem e da revisão esperada. Em `match_boards` a chave é o par partida e mapa. `player_memories` separa também por jogador. A migração 20261221174500 remove retratos e memórias legados sem anexo correspondente e recusa a reversão depois de uma troca. Faça backup antes de migrar.
 
 Na sala, `transitionMu` deixa comandos comuns compartilharem a leitura e reserva a escrita para a troca. A ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
+
+## Mudanças da fase 3, PR 2
+
+Resumo para o front (2026-12-22): a troca de mapa que **move o relógio** cobra os status do trecho, como o
+[`change_scene`](match-clock.md#mudanças-da-fase-3-pr-2) e o `adjust_clock`/`set_clock` (regra do dono:
+todo salto do relógio da história cobra os status). O trecho vai da marca "cobrado até" à hora em que a
+troca deixa o relógio: com cena nova, o segundo do round contado e o `storyAt`; sem cena, o `storyAt`.
+É **uma** cobrança `clock` (`statusTick` no histórico), no round ativo antes da troca (o que fecha, com
+cena nova).
+
+**Campos novos do payload** (os mesmos do `change_scene`, opcionais):
+
+| Campo | Tipo | Notas |
+|---|---|---|
+| `confirmPreview` | uuid | confirma a [prévia](match-clock.md#avançar-a-prévia-clock_jump_preview): o `previewId` do último `clock_jump_preview`. Mande **o mesmo comando** (mesmo `mapUuid`, `expectedRevision`, `category`, `storyAt`, `confirmLongSkip`) com ele |
+| `refundHp` | bool | aceito e **ignorado**: a troca de mapa nunca recua o relógio (o mínimo é o agora; um `storyAt` atrás dele é `clock_below_limit`), então nunca há a [pergunta do recuo](match-clock.md#recuar-a-pergunta-clock_rewind_question) |
+
+**Avançar com perda de Vida.** O mestre recebe `clock_jump_preview` (só ele) e **nada muda**: nem o mapa,
+nem a cena, nem o relógio; nada é gravado. Com o tempo real ligado, ele pausa com `awaitingMaster`
+(`clock_changed` à mesa), como no `adjust_clock`. O mestre reenvia o mesmo `change_map` com
+`confirmPreview`; a troca acontece e aplica **a mesma** simulação.
+
+**Avançar só com recuperações** (ninguém perde Vida): a troca acontece direto, com a cobrança.
+
+**Ordem das mensagens no sucesso:** `map_full_state` → a cobrança (`character_hp_changed` →
+`action_cancelled` → `status_effects_updated` → `automatic_tests`, como em
+[`match-status-effects.md`](match-status-effects.md#mudanças-da-fase-3-pr-2)) → `scene_changed` (com cena
+nova) → `clock_changed` (pausa, depois o salto).
+
+**Erros novos** (`error` com `sentType: "change_map"`):
+
+| `code` | `message` | Quando |
+|---|---|---|
+| `clock_preview_stale` | `A situação mudou desde a prévia. Peça o salto de novo.` | `confirmPreview` de uma prévia que ficou velha (mudou efeito, Vida, relógio, ou houve outra troca de mapa), de outro destino (outro `mapUuid`, outro horário) ou de outro comando (`adjust_clock`, `set_clock`, `change_scene`) |
+| `invalid_payload` | `Essa prévia não existe mais. Peça o salto de novo.` | `confirmPreview` que não é a prévia de agora (nunca existiu, foi trocada ou já foi usada) |
+
+Uma troca de mapa também deixa velha a prévia de **outro** comando pendente: um `adjust_clock` com
+`confirmPreview` de uma prévia anterior à troca recebe `clock_preview_stale`.
+
+**Persistência.** A cobrança (efeitos e eventos com `tickId`, fichas, livro, testes automáticos,
+canceladas — e o que uma gravação anterior deixou pendente) vai **na transação da troca**
+(`MapChangeData.Charge`, antes do relógio, que leva a marca). Se a gravação falhar, o mestre recebe
+`game_error` e a troca não acontece, mas a cobrança já foi aplicada: a mesa a recebe e ela fica pendente
+para a próxima gravação, como a de um comando de relógio cujo Save falha.

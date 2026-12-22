@@ -1,6 +1,7 @@
 package statuseffect
 
 import (
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"strings"
 	"unicode/utf8"
@@ -16,6 +17,7 @@ var fieldLabel = map[string]string{
 	"disadvantage": "a desvantagem", "conduct": "a conduta", "irresistible": "o irresistível",
 	"controllerId": "quem controla", "by": "o tipo de Preso", "holderId": "quem segura",
 	"difficulty": "a CD", "difficultyDisplayMode": "como a CD aparece",
+	"exit": "a saída", "recoveryTest": "o teste de recuperação", "injuryLevels": "os níveis da lesão",
 }
 
 // foreignLabel completa "Esse efeito não …" para o campo que o tipo não aceita.
@@ -26,6 +28,7 @@ var foreignLabel = map[string]string{
 	"disadvantage": "tem desvantagem", "conduct": "tem conduta", "irresistible": "pode ser irresistível",
 	"controllerId": "tem controlador", "by": "tem tipo de Preso", "holderId": "tem quem segura",
 	"difficulty": "tem CD", "difficultyDisplayMode": "tem modo de mostrar a CD",
+	"exit": "tem saída", "recoveryTest": "tem teste de recuperação", "injuryLevels": "tem níveis de lesão",
 }
 
 // missingText é a frase de um campo exigido: "Informe a penalidade do efeito."
@@ -47,6 +50,8 @@ func missing(field string) error {
 type allowed struct {
 	domains, injuries, level, faces, points, intensity, penalty, disadvantage, conduct, irresistible, controller bool
 	restraint                                                                                                    bool // by, holderId, difficulty, difficultyDisplayMode
+	exit                                                                                                         bool // exit, recoveryTest (sentido e Debilitado)
+	injuryLevels                                                                                                 bool
 }
 
 const (
@@ -54,9 +59,20 @@ const (
 	defaultIntensity      = 10
 )
 
-// Normalize valida os parâmetros de acordo com o tipo e aplica os padrões.
+// Normalize valida os parâmetros de um efeito novo de acordo com o tipo e aplica os padrões.
 // O que não pertence ao tipo deve vir vazio.
 func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
+	return normalize(k, s, a, in, false)
+}
+
+// NormalizeEdit é o Normalize da edição: a única diferença é que aceita intensidade 0 no
+// Sangrando, Queimando e Envenenado (o efeito sai, com o último desconto — ver Edit). O
+// Congelando continua pedindo 1 ou mais.
+func NormalizeEdit(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
+	return normalize(k, s, a, in, true)
+}
+
+func normalize(k Kind, s Sense, a Aptitude, in ParamsInput, edit bool) (Params, error) {
 	if _, err := ParseKind(string(k)); err != nil {
 		return Params{}, err
 	}
@@ -82,13 +98,13 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 	case KindStupefied, KindStunned:
 		al = allowed{points: true}
 	case KindInjured:
-		al = allowed{injuries: true}
+		al = allowed{injuries: true, injuryLevels: true}
 	case KindSlowed:
 		al = allowed{disadvantage: true}
 	case KindSense:
-		al = allowed{level: true, faces: s == SenseTact, penalty: true, disadvantage: true}
+		al = allowed{level: true, faces: s == SenseTact, penalty: true, disadvantage: true, points: true, exit: true}
 	case KindWeakened:
-		al = allowed{penalty: true, disadvantage: true}
+		al = allowed{penalty: true, disadvantage: true, points: true, exit: true}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
 		al = allowed{intensity: true}
 	case KindRestrained:
@@ -135,6 +151,11 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 			}
 			p.Injuries[d] = l
 		}
+		levels, err := normInjuryLevels(p.Injuries, in.InjuryLevels)
+		if err != nil {
+			return Params{}, err
+		}
+		p.InjuryLevels = levels
 	case KindSlowed:
 		p.Disadvantage = 1
 		if in.Disadvantage != nil {
@@ -165,14 +186,24 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 			}
 			p.Faces = faces
 		}
+		if err := normExit(&p, in); err != nil {
+			return Params{}, err
+		}
 	case KindWeakened:
 		if err := disadvantageOrPenalty(&p, in); err != nil {
+			return Params{}, err
+		}
+		if err := normExit(&p, in); err != nil {
 			return Params{}, err
 		}
 	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
 		p.Intensity = defaultIntensity
 		if in.Intensity != nil {
-			if *in.Intensity < 1 {
+			if edit && LosesHP(k) {
+				if *in.Intensity < 0 {
+					return Params{}, errtext.Wrap(ErrInvalidParams, "A intensidade precisa ser 0 ou mais.")
+				}
+			} else if *in.Intensity < 1 {
 				return Params{}, errtext.Wrap(ErrInvalidParams, "A intensidade precisa ser 1 ou mais.")
 			}
 			p.Intensity = *in.Intensity
@@ -229,8 +260,96 @@ func rejectForeign(al allowed, in ParamsInput) error {
 		return invalid("difficulty")
 	case !al.restraint && in.DisplayMode != "":
 		return invalid("difficultyDisplayMode")
+	case !al.exit && in.Exit != "":
+		return invalid("exit")
+	case !al.exit && in.RecoveryTest != nil:
+		return invalid("recoveryTest")
+	case !al.injuryLevels && len(in.InjuryLevels) > 0:
+		return invalid("injuryLevels")
 	}
 	return nil
+}
+
+// normExit lê a saída do sentido e do Debilitado (padrão: pela causa). Só a saída por
+// recuperação tem pontos (ausente = não definidos) e teste (padrão: Tenacidade).
+func normExit(p *Params, in ParamsInput) error {
+	x, err := ParseExit(string(in.Exit))
+	if err != nil {
+		return err
+	}
+	p.Exit = x
+	if x != ExitRecovery {
+		if in.Points != nil {
+			return errtext.Wrap(ErrInvalidParams, "Só a saída por recuperação tem pontos.")
+		}
+		if in.RecoveryTest != nil {
+			return errtext.Wrap(ErrInvalidParams, "Só a saída por recuperação tem teste.")
+		}
+		return nil
+	}
+	pts, err := optionalPositive(in.Points)
+	if err != nil {
+		return err
+	}
+	p.Points = pts
+	p.RecoveryTest = TestRef{Skill: enum.Tenacity}
+	if in.RecoveryTest != nil {
+		t, err := validRecoveryTest(*in.RecoveryTest)
+		if err != nil {
+			return err
+		}
+		p.RecoveryTest = t
+	}
+	return nil
+}
+
+// validRecoveryTest: exatamente uma perícia ou um atributo que existe; a face só no Tato. É a
+// mesma regra do assunto de um teste (skilltest.ParseSubject), aqui sem importar skilltest (que
+// importa statuseffect): uma mudança numa vai na outra.
+func validRecoveryTest(t TestRef) (TestRef, error) {
+	bad := errtext.Wrap(ErrInvalidParams, "Esse teste de recuperação não existe.")
+	switch {
+	case (t.Skill == "") == (t.Attribute == ""):
+		return TestRef{}, bad
+	case t.Skill != "":
+		if _, err := enum.SkillNameFrom(string(t.Skill)); err != nil {
+			return TestRef{}, bad
+		}
+	default:
+		if _, err := enum.AttributeNameFrom(string(t.Attribute)); err != nil {
+			return TestRef{}, bad
+		}
+	}
+	if t.Face != "" {
+		if t.Skill != enum.Tact {
+			return TestRef{}, bad
+		}
+		if _, err := ParseTouchFace(string(t.Face)); err != nil {
+			return TestRef{}, bad
+		}
+	}
+	return t, nil
+}
+
+// normInjuryLevels devolve os níveis de todas as partes marcadas (ausente = 1, de 1 a 10);
+// uma chave de parte não marcada é recusada.
+func normInjuryLevels(injuries map[Domain]InjuryLevel, in map[Domain]int) (map[Domain]int, error) {
+	for d, n := range in {
+		if _, ok := injuries[d]; !ok {
+			return nil, errtext.Wrap(ErrInvalidParams, "Só as partes marcadas têm níveis.")
+		}
+		if n < 1 || n > maxDisadvantageLevels {
+			return nil, errtext.Wrap(ErrInvalidParams, "Os níveis da lesão vão de 1 a 10.")
+		}
+	}
+	out := make(map[Domain]int, len(injuries))
+	for d := range injuries {
+		out[d] = 1
+		if n, ok := in[d]; ok {
+			out[d] = n
+		}
+	}
+	return out, nil
 }
 
 // optionalPositive lê os pontos de intensidade: ausente = 0 (não definida); se vier, precisa ser >= 1.

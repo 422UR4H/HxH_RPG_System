@@ -25,6 +25,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
 )
 
@@ -126,6 +127,12 @@ type MatchSession struct {
 	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
 	// (TakeChainHappening).
 	chainPending ChainHappening
+	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
+	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
+	statusVersion uint64
+	// charges é o livro de cobranças em memória (as linhas depois do limite do relógio), na
+	// ordem em que aconteceram; ver charge.go.
+	charges []statustick.Charge
 	// spent é o que cada ato gastou das mecânicas do fluxo disputado, pelo id da ação ou da
 	// reação (duel_modifiers.go): as velocidades dele e a resolução do turno continuam lendo isso,
 	// e não o ledger vivo. Vive só enquanto o turno do ato está aberto — closeOpenTurn o esvazia
@@ -408,6 +415,10 @@ func clockNorm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
 // ChangeScene fecha a cena e o round ativos (o relógio da história pausa, soma o segundo do
 // round contado e, se o mestre informou, vai ao horário de fim da cena) e abre os novos.
 // Valida tudo antes de mutar: uma recusa deixa a sessão como estava.
+//
+// Não cobra os status nem move a marca "cobrado até": é o caminho de antes da cobrança. A sala
+// usa SimulateSceneChange + ChangeSceneWithCharge (ChangeSceneUC); este não tem chamador de
+// produção e não deve ganhar um (o trecho da cena ficaria para a próxima cobrança).
 func (s *MatchSession) ChangeScene(
 	category enum.SceneCategory, briefDesc string, sc SceneClose,
 ) (*scene.Scene, *round.Round, *clock.Pause, error) {
@@ -418,6 +429,95 @@ func (s *MatchSession) ChangeScene(
 	oldScene, oldRound := s.activeScene, s.activeRound
 	s.ApplyMapChange(p)
 	return oldScene, oldRound, p.Pause, nil
+}
+
+// SimulateSceneChange simula, sem mutar, a cobrança da troca de cena: UMA cobrança clock do trecho
+// todo (o segundo do round contado e o salto até storyAt), até a hora em que a cena terminaria.
+// nil = nada a cobrar. As recusas são as do ChangeScene.
+func (s *MatchSession) SimulateSceneChange(sc SceneClose) (*ChargePlan, error) {
+	real := s.now()
+	// A categoria da cena nova não pesa na cobrança; o plano é descartado.
+	p, err := s.planSceneChange(enum.Roleplay, "", sc, clock.PauseScene, real, real)
+	if err != nil {
+		return nil, err
+	}
+	return s.simulatePlanCharge(p), nil
+}
+
+// ChangeSceneWithCharge é o ChangeScene que aplica junto a cobrança simulada por
+// SimulateSceneChange (os mesmos dados), antes de fechar o round (a linha leva o id dele).
+// ErrChargePlanStale, sem mutar nada, quando o plano ficou velho, é de outro destino, ou é nil
+// mas havia o que cobrar. O *ChargeResult é nil sem nada cobrado.
+func (s *MatchSession) ChangeSceneWithCharge(
+	category enum.SceneCategory, briefDesc string, sc SceneClose, plan *ChargePlan,
+) (*scene.Scene, *round.Round, *clock.Pause, *ChargeResult, error) {
+	real := s.now()
+	// O plano da troca vem antes da cobrança: é nele que o round antigo lê "drained" (como no
+	// CloseRoundWithCharge, a fila que a morte da cobrança esvazia não faz o round fechar como
+	// drained) e é ele que valida tudo antes de qualquer mutação.
+	p, err := s.planSceneChange(category, briefDesc, sc, clock.PauseScene, real, time.Now())
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	res, err := s.applyPlanCharge(p, plan, real)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	oldScene, oldRound := s.activeScene, s.activeRound
+	s.ApplyMapChange(p)
+	return oldScene, oldRound, p.Pause, res, nil
+}
+
+// simulatePlanCharge simula, sem mutar, UMA cobrança clock até a hora em que a troca p deixa o
+// relógio. nil = nada a cobrar (inclusive sem hora definida).
+func (s *MatchSession) simulatePlanCharge(p *MapChangePlan) *ChargePlan {
+	if p.Clock.StoryAt == nil {
+		return nil
+	}
+	return s.SimulateCharge(*p.Clock.StoryAt, ChargeClock, false)
+}
+
+// applyPlanCharge aplica a cobrança plan, conferida contra a troca p (de planSceneChange ou
+// PlanMapChange, feita antes dela), e leva a marca "cobrado até" que ela subiu para o retrato do
+// relógio de p: ApplyMapChange troca o relógio da sessão por esse retrato, e a marca de antes da
+// cobrança cobraria o mesmo trecho de novo. ErrChargePlanStale, sem mutar nada, quando plan ficou
+// velho, é de outro destino, ou é nil mas havia o que cobrar.
+func (s *MatchSession) applyPlanCharge(p *MapChangePlan, plan *ChargePlan, real time.Time) (*ChargeResult, error) {
+	if err := s.checkPlanCharge(p, plan); err != nil {
+		return nil, err
+	}
+	res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
+	if err != nil {
+		// Conferido em checkPlanCharge, sob a mesma trava: velho aqui é um defeito.
+		return nil, err
+	}
+	if p.Clock.ChargedThrough != nil {
+		mark := s.clock.ChargedThrough()
+		p.Clock.ChargedThrough = &mark
+	}
+	return res, nil
+}
+
+// checkPlanCharge confere que plan é a cobrança da troca p (até a hora em que ela deixa o
+// relógio), ainda válida; nil só vale quando não há o que cobrar.
+func (s *MatchSession) checkPlanCharge(p *MapChangePlan, plan *ChargePlan) error {
+	if p.Clock.StoryAt == nil {
+		if plan != nil {
+			return ErrChargePlanStale
+		}
+		return nil
+	}
+	end := clockNorm(*p.Clock.StoryAt)
+	if plan == nil {
+		if s.clock.IsSet() && end.After(s.clock.ChargedThrough()) {
+			return ErrChargePlanStale
+		}
+		return nil
+	}
+	if plan.Cause != ChargeClock || plan.StoppedBeforeDeath != nil || !plan.To.Equal(end) || s.planStale(plan) {
+		return ErrChargePlanStale
+	}
+	return nil
 }
 
 // IsEnded diz se a partida já foi encerrada nesta sessão.
@@ -493,7 +593,8 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 		return nil, nil
 	}
 	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
-		// A batalha acabou: o fluxo disputado para (item 2c). Antes de trocar o regime, para a
+		// A batalha acabou: o fluxo disputado para (item 2c), e a sobra das recuperações (E4), que
+		// mora no mesmo ledger, se perde com ele. Antes de trocar o regime, para a
 		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
 		s.dropDuelModifiers(true)
 	}
@@ -1225,6 +1326,17 @@ type TurnTransition struct {
 	// DeathDrops são as ações da fila que os mortos deste fechamento tinham e que o Morto tirou,
 	// em ordem — a sala as grava como canceladas pelo mestre, como as de qualquer status.
 	DeathDrops []StatusDrop
+	// Stuns são as gravações do Atordoado que o atordoamento depois do dano deste fechamento pôs
+	// (ChangeApplied) ou somou num existente (ChangeEdited), uma por alvo vivo que falhou. Como as
+	// do Morto, a sala carimba o evento e grava com o turno.
+	Stuns []statuseffect.Write
+	// StunTests são os testes automáticos de Tenacidade contra o dano final deste fechamento, um
+	// por alvo vivo com dano final > 0, passou ou não (Origin = a ação do golpe, Cause "hit",
+	// Against = o Atordoado criado ou somado, nil quando passou). Sem leitores: a sala os fixa.
+	StunTests []*skilltest.Check
+	// StunDrops são as ações da fila que o Atordoado tirou (o mesmo caminho de qualquer status);
+	// a sala as grava como canceladas pelo mestre, como as DeathDrops.
+	StunDrops []StatusDrop
 	// NoActionCanPay reports that no action in the queue can still pay its price — none passes
 	// the gate that applies to it — which is what ends a Race round. It is not an error: the
 	// actions still queued keep the roll they already made and belong to the next round. The
@@ -1547,7 +1659,11 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	s.spent = nil
 	// O Morto entra antes de o próximo turno abrir: a fila já não tem a ação do morto, e a
 	// reação sentada para ele num ataque novo é um nothing.
-	tr.Deaths, tr.DeathDrops = s.applyDeaths(tr.Damaged, s.now().Truncate(time.Microsecond))
+	now := s.now().Truncate(time.Microsecond)
+	// O turno já fechou: nenhuma reação a trocar.
+	tr.Deaths, tr.DeathDrops, _ = s.applyDeaths(tr.Damaged, now)
+	// O atordoamento depois do dano (E10), depois do Morto: quem morreu no golpe não fica Atordoado.
+	tr.Stuns, tr.StunTests, tr.StunDrops = s.applyStuns(tr.Closed, tr.ClosedResolution, now)
 	// O que era só deste turno morre com ele. Vem DEPOIS do applyResolution, para um modificador
 	// que devia contar neste turno ter contado, e ANTES da re-derivação abaixo, para nenhuma
 	// velocidade da fila levar uma entrada que já morreu.
@@ -1687,6 +1803,7 @@ func (s *MatchSession) applyDamage(cr service.CharacterResult) (DamagedCharacter
 		return DamagedCharacter{}, false
 	}
 	newHP := bar.DecreaseAt(cr.EffectiveDamage)
+	s.statusVersion++
 	return DamagedCharacter{
 		CharacterID: cr.TargetID,
 		Sheet:       sheet,
@@ -2149,9 +2266,21 @@ func (s *MatchSession) IsSeatedReaction(id uuid.UUID) bool {
 	return t != nil && t.IsSeated(id)
 }
 
+// CloseRound é CloseRoundWithCharge descartando o resultado da cobrança: a Vida, os efeitos e o
+// Morto mudam em memória e ninguém os grava nem anuncia. Depois da Task 7 (CloseRoundUC passa ao
+// CloseRoundWithCharge), não deve servir a nenhum caminho de produção; fica para os testes.
 func (s *MatchSession) CloseRound() (*round.Round, error) {
+	closed, _, err := s.CloseRoundWithCharge()
+	return closed, err
+}
+
+// CloseRoundWithCharge fecha o round ativo. O round disputado contado soma o segundo do relógio e
+// cobra os status até a hora nova (causa round, sem prévia: a morte entra direto, L3); o
+// resultado vem no *ChargeResult (nil sem nada cobrado). A cobrança roda antes de o round
+// fechar: a linha do livro leva o id dele, e a fila do morto sai antes do round seguinte.
+func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, error) {
 	if s.activeRound.HasOpenTurn() {
-		return nil, ErrRoundHasOpenTurn
+		return nil, nil, ErrRoundHasOpenTurn
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
 	dropped := s.closeRoundForDuels()
@@ -2163,16 +2292,32 @@ func (s *MatchSession) CloseRound() (*round.Round, error) {
 	// drained: a fila ativa estava vazia no instante do fechamento. Round disputado (counted)
 	// avança 1 s da história (1 round = 1 s); o novo round nasce sem contar.
 	s.activeRound.SetDrained(s.activeQueue.IsEmpty())
+	var charge *ChargeResult
 	if s.activeRound.IsCounted() {
-		s.clock.AddRoundSecond(s.now())
+		real := s.now()
+		s.clock.AddRoundSecond(real)
+		plan := s.SimulateCharge(s.clock.Now(real), ChargeRound, false)
+		res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
+		if err != nil {
+			// Simulada e aplicada sob a mesma trava, sem nada no meio: velha aqui é um defeito.
+			log.Printf("matchsession: cobrança do round %s recusada: %v", s.activeRound.GetID(), err)
+		}
+		charge = res
 	}
 	closed := s.roundOrch.CloseRound(s.activeRound, time.Now())
 	s.activeRound = round.NewRound(mode)
 	s.roundPersisted = false
-	// Com o round novo de pé: as ações que esperam na fila perdem o que caiu (a sala recolhe o
-	// conjunto por TakeLedgerChanged).
+	// Com o round novo de pé: as ações que esperam na fila perdem o que caiu e ganham a sobra
+	// das recuperações que a cobrança deu (a sala recolhe o conjunto por TakeLedgerChanged).
+	if charge != nil {
+		for _, id := range charge.Recovered {
+			if !slices.Contains(dropped, id) {
+				dropped = append(dropped, id)
+			}
+		}
+	}
 	s.rederiveChanged(dropped)
-	return closed, nil
+	return closed, charge, nil
 }
 
 // settleBars turns each character's round into the balance they carry into the next one, then
@@ -2462,6 +2607,12 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// numa reação, o autor da ação a que ela responde (speedTargets). Nenhum alvo = ninguém em
 	// particular.
 	against := s.speedTargets(a)
+	// A sobra das recuperações (E4) mora no mesmo ledger (match.DimBarSpeed) e é repartida pelas
+	// barras que o ato cobra.
+	a.RecoveryBonus = action.SpeedBonus{}
+	if ledger != nil {
+		a.RecoveryBonus = a.SplitSpeedBonus(ledger.TotalAmount(match.DimBarSpeed, nil))
+	}
 
 	if a.ChargesActionBar() {
 		// actionSpeed: Legerity, only for an action that charges the action bar. Passive in Free,
@@ -2485,6 +2636,8 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			SystemBias: systemBias,
 			AgainstIDs: against,
 			Status:     s.statusRoll(a.GetActorID(), statuseffect.Test{Skill: enum.Legerity}),
+			// A sobra da recuperação (E4), lida acima do ledger.
+			Bonus: a.RecoveryBonus.Action,
 		}).Total
 	}
 
@@ -2517,6 +2670,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
 		Status:     s.statusRoll(a.GetActorID(), moveTest),
+		Bonus:      a.RecoveryBonus.Move,
 	}).Total
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).

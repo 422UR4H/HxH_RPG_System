@@ -114,7 +114,7 @@ func TestGetMatchHistoryCarriesStatusEffects(t *testing.T) {
 		}
 		in := ro.Turns[0].StatusEffects
 		if len(in) != 1 || in[0].Change != "removed" || in[0].TurnID == nil || *in[0].TurnID != turnUUID ||
-			in[0].ActionID == nil || *in[0].ActionID != anchor || string(in[0].StatusEffect.Params) != `{"intensity":1}` {
+			in[0].ActionID == nil || *in[0].ActionID != anchor || string(in[0].StatusEffect.Params) != `{"intensity":1,"reserve":0}` {
 			t.Fatalf("turn status events = %+v", in)
 		}
 	})

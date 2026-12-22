@@ -107,6 +107,9 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
+			// O atordoamento depois do dano (E10) não passa por aqui: quem lê o teste é fixado
+			// pela sala (os leitores do teste automático), e a forma do jogador é cortada no fio.
+			cr.Stun = nil
 		}
 		if !v.SeesAllOf(cr.TargetID) {
 			public := publicKind(cr.ReactionKind)

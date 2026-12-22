@@ -30,7 +30,7 @@ func (f *combatFixture) npcDead(t *testing.T) (deadID uuid.UUID, min, before int
 	if err := bar.SetCurrent(before); err != nil {
 		t.Fatalf("SetCurrent: %v", err)
 	}
-	next, added, err := statuseffect.Apply(f.session.StatusEffectsOf(f.npcID), f.npcID,
+	next, added, _, err := statuseffect.Apply(f.session.StatusEffectsOf(f.npcID), f.npcID,
 		statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, time.Now().UTC().Truncate(time.Microsecond))
 	if err != nil {
 		t.Fatalf("apply dead: %v", err)

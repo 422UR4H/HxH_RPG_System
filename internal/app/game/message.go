@@ -140,6 +140,16 @@ const (
 	// Servidor → cliente (mesa inteira): o relógio mudou.
 	MsgTypeClockChanged MessageType = "clock_changed"
 
+	// Fase 3, PR 2 (o relógio cobra os status). Servidor → mestre: a prévia de um avanço com
+	// perda de Vida, a pergunta de um recuo com cobranças no trecho e o aviso de que o tempo real
+	// parou antes de uma morte. Mestre → servidor: announce_dying; servidor → jogador que vê o
+	// personagem: character_dying.
+	MsgTypeClockJumpPreview    MessageType = "clock_jump_preview"
+	MsgTypeClockRewindQuestion MessageType = "clock_rewind_question"
+	MsgTypeDyingWarning        MessageType = "dying_warning"
+	MsgTypeAnnounceDying       MessageType = "announce_dying"
+	MsgTypeCharacterDying      MessageType = "character_dying"
+
 	// Cliente → servidor (só o mestre): o resumo do combate da cena ativa (spec 2026-11-08 §4);
 	// a resposta, combat_summary, vai só a quem pediu.
 	MsgTypeGetCombatSummary MessageType = "get_combat_summary"
@@ -187,6 +197,9 @@ const (
 	// Servidor → cliente, projetado por destinatário: o lote como ele o vê (o mestre, inteiro; o
 	// jogador, só os testes de que é leitor, cortados pelo modo de mostrar).
 	MsgTypeSkillTestBatchUpdated MessageType = "skill_test_batch_updated"
+	// MsgTypeAutomaticTests: os testes automáticos de uma leva (cobrança, fechamento de turno,
+	// falha de teste), por leitor, na pista direta (charge.go).
+	MsgTypeAutomaticTests MessageType = "automatic_tests"
 	// Servidor → cliente, projetado por destinatário: a corrente de testes de uma ação ou reação
 	// (fase 2). O mestre recebe toda mudança, também na fila, com o resultado previsto; cada
 	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
@@ -497,7 +510,14 @@ type ActionPayload struct {
 	// testes → ataque → interação). A reação não manda ordem: os testes vêm antes dela.
 	Chain []ChainStepPayload `json:"chain,omitempty"`
 	// Tests são os testes da corrente (ação e reação), na ordem do toque.
-	Tests []SkillTestSubjectPayload `json:"tests,omitempty"`
+	Tests []ChainTestPayload `json:"tests,omitempty"`
+}
+
+// ChainTestPayload é um teste da corrente no envio: o assunto e, na fase 3 dos testes (PR 2),
+// o efeito de status contra o qual ele é (`against`: tratar, ou sair do Preso por coisa).
+type ChainTestPayload struct {
+	skilltestwire.Subject
+	Against *uuid.UUID `json:"against,omitempty"`
 }
 
 type RollCheckPayload struct {
@@ -981,6 +1001,37 @@ type CharacterResultPayload struct {
 	// follows the rest of the resolution: master-only while the turn is open, projected to
 	// everyone once it is settled (the numbers are public then).
 	Escape *EscapeResultPayload `json:"escape,omitempty"`
+	// Stun é o teste de Tenacidade contra o dano final (E10): ausente sem dano final. Turno
+	// aberto, só o mestre; liquidado, o mestre com o outcome e o jogador que lê o teste com a
+	// forma cortada (total no lugar do outcome); ausente no liquidado de um alvo que morreu.
+	Stun *StunPayload `json:"stun,omitempty"`
+}
+
+// StunPayload é service.StunOutcome no fio: Outcome só ao mestre, Total só ao jogador.
+type StunPayload struct {
+	Outcome     *skilltestwire.Outcome `json:"outcome,omitempty"`
+	Total       *int                   `json:"total,omitempty"`
+	FinalDamage int                    `json:"finalDamage"`
+	Failed      bool                   `json:"failed"`
+	Points      int                    `json:"points,omitempty"`
+}
+
+// stunPayloadOf é a forma do mestre (nil sem teste).
+func stunPayloadOf(st *service.StunOutcome) *StunPayload {
+	if st == nil {
+		return nil
+	}
+	roll := st.Roll
+	return &StunPayload{Outcome: skilltestwire.OutcomeOf(&roll), FinalDamage: st.FinalDamage, Failed: st.Failed, Points: st.Points}
+}
+
+// playerStunPayloadOf é a forma cortada do jogador: o total, sem o resto da rolagem.
+func playerStunPayloadOf(st *service.StunOutcome) *StunPayload {
+	if st == nil {
+		return nil
+	}
+	total := st.Roll.Total
+	return &StunPayload{Total: &total, FinalDamage: st.FinalDamage, Failed: st.Failed, Points: st.Points}
 }
 
 // EscapeResultPayload is service.EscapeResult on the wire. An escape clears its test only if
@@ -1057,6 +1108,7 @@ func newResolutionUpdatedPayload(turnID uuid.UUID, res *service.TurnResolution) 
 			Reaction:        reactionResultPayloadOf(cr),
 			Payouts:         payoutPayloadsOf(cr.Payouts),
 			Escape:          escapeResultPayloadOf(cr.Escape),
+			Stun:            stunPayloadOf(cr.Stun),
 		})
 	}
 	for _, pr := range res.PendingReactions {
@@ -1165,6 +1217,9 @@ type MatchFullStatePayload struct {
 	// Clock é o relógio da história, no mesmo formato do clock_changed; ausente só antes de
 	// existir sessão. storyAt null = horário não definido (o mestre recebe o diálogo).
 	Clock *ClockPayload `json:"clock,omitempty"`
+	// DyingWarning é o dying_warning de agora, só ao mestre, enquanto o relógio está parado antes
+	// de uma morte (fase 3, PR 2); ausente fora disso.
+	DyingWarning *DyingWarningPayload `json:"dyingWarning,omitempty"`
 	// PassiveValue is the dice set's base value — what a passive test reads instead of rolling
 	// (11 on 2D10, 10 on D20; MatchRules.PassiveValue). The master's editor names it when it says
 	// a bias makes a passive test roll against it. A rule of the match, so it travels with the
@@ -1386,6 +1441,10 @@ type ChangeScenePayload struct {
 	// contado). Não pode ficar abaixo do mínimo (clock_below_limit).
 	StoryAt         *string `json:"storyAt,omitempty"`
 	ConfirmLongSkip bool    `json:"confirmLongSkip,omitempty"`
+	// ConfirmPreview confirma a prévia (clock_jump_preview) do salto da troca de cena.
+	ConfirmPreview *uuid.UUID `json:"confirmPreview,omitempty"`
+	// RefundHp é aceito e ignorado: a troca de cena nunca recua o relógio.
+	RefundHp *bool `json:"refundHp,omitempty"`
 }
 
 type SceneChangedPayload struct {
@@ -1679,11 +1738,75 @@ type SetClockStartPayload struct {
 type AdjustClockPayload struct {
 	DeltaSeconds    int64 `json:"deltaSeconds"`
 	ConfirmLongSkip bool  `json:"confirmLongSkip,omitempty"`
+	// ConfirmPreview é o previewId do último clock_jump_preview; RefundHp responde ao
+	// clock_rewind_question. Ignorados quando o comando não pede nada (fase 3, PR 2).
+	ConfirmPreview *uuid.UUID `json:"confirmPreview,omitempty"`
+	RefundHp       *bool      `json:"refundHp,omitempty"`
 }
 
 type SetClockPayload struct {
-	StoryAt         string `json:"storyAt"`
-	ConfirmLongSkip bool   `json:"confirmLongSkip,omitempty"`
+	StoryAt         string     `json:"storyAt"`
+	ConfirmLongSkip bool       `json:"confirmLongSkip,omitempty"`
+	ConfirmPreview  *uuid.UUID `json:"confirmPreview,omitempty"`
+	RefundHp        *bool      `json:"refundHp,omitempty"`
+}
+
+// ClockJumpPreviewPayload é a prévia de um avanço do relógio em que alguém perde Vida (só ao
+// mestre): o relógio não andou; confirmPreview com o previewId aplica a mesma simulação.
+type ClockJumpPreviewPayload struct {
+	PreviewID  uuid.UUID                     `json:"previewId"`
+	From       string                        `json:"from"`
+	To         string                        `json:"to"`
+	Characters []JumpPreviewCharacterPayload `json:"characters"`
+}
+
+// JumpPreviewCharacterPayload é um personagem da prévia: quem perde Vida ou tem efeito saindo.
+type JumpPreviewCharacterPayload struct {
+	CharacterID   uuid.UUID             `json:"characterId"`
+	HPLost        int                   `json:"hpLost"`
+	HP            int                   `json:"hp"`
+	MaxHP         int                   `json:"maxHp"`
+	Dies          bool                  `json:"dies"`
+	EndingEffects []EndingEffectPayload `json:"endingEffects"`
+}
+
+// EndingEffectPayload é um efeito que sai no trecho da prévia.
+type EndingEffectPayload struct {
+	ID   uuid.UUID `json:"id"`
+	Kind string    `json:"kind"`
+}
+
+// ClockRewindQuestionPayload é a pergunta de um recuo com cobranças no trecho (só ao mestre): o
+// relógio não andou; o mesmo comando com refundHp responde.
+type ClockRewindQuestionPayload struct {
+	From       string                           `json:"from"`
+	To         string                           `json:"to"`
+	Characters []RewindQuestionCharacterPayload `json:"characters"`
+}
+
+// RewindQuestionCharacterPayload é quem perdeu Vida nas cobranças do trecho do recuo.
+type RewindQuestionCharacterPayload struct {
+	CharacterID uuid.UUID `json:"characterId"`
+	HPRefund    int       `json:"hpRefund"`
+	HP          int       `json:"hp"`
+	MaxHP       int       `json:"maxHp"`
+	Revives     bool      `json:"revives"`
+}
+
+// DyingWarningPayload é o dying_warning (só ao mestre): quem morreria e o segundo da morte.
+type DyingWarningPayload struct {
+	CharacterIDs []uuid.UUID `json:"characterIds"`
+	At           string      `json:"at"`
+}
+
+// AnnounceDyingPayload é o announce_dying do mestre: a quem contar que está morrendo.
+type AnnounceDyingPayload struct {
+	CharacterIDs []uuid.UUID `json:"characterIds"`
+}
+
+// CharacterDyingPayload é o character_dying: um por personagem, a cada jogador que o vê.
+type CharacterDyingPayload struct {
+	CharacterID uuid.UUID `json:"characterId"`
 }
 
 // EndMatchPayload é o end_match: o instante final da história (obrigatório, ingênuo) e o resumo
@@ -1926,6 +2049,7 @@ type RemoveChainTestPayload struct {
 type AddChainTestPayload struct {
 	ActionID    uuid.UUID                   `json:"actionId"`
 	Subject     SkillTestSubjectPayload     `json:"subject"`
+	Against     *uuid.UUID                  `json:"against,omitempty"`
 	Position    *int                        `json:"position"`
 	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
 	Bias        *int                        `json:"bias,omitempty"`
@@ -1974,3 +2098,9 @@ type (
 	// MasterSkillTestPayload é um teste inteiro, como o mestre o vê.
 	MasterSkillTestPayload = skilltestwire.MasterTest
 )
+
+// AutomaticTestsPayload é o automatic_tests: cada item é o teste como o leitor o lê
+// (skilltestwire.AutomaticMasterTest para o mestre, AutomaticPlayerTest para o jogador).
+type AutomaticTestsPayload struct {
+	Tests []any `json:"tests"`
+}

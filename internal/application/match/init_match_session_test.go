@@ -34,13 +34,13 @@ func (m *noopRoundRepo) FindActiveSession(_ context.Context, _ uuid.UUID) (*matc
 func (m *noopRoundRepo) PersistTurnClose(_ context.Context, _ match.TurnCloseData) error {
 	return nil
 }
-func (m *noopRoundRepo) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ match.RoundEnd, _ *clock.Snapshot) error {
+func (m *noopRoundRepo) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ match.RoundEnd, _ *clock.Snapshot, _ match.RoundCloseWrites) error {
 	return nil
 }
 func (m *noopRoundRepo) EnsureSceneAndRound(_ context.Context, _ uuid.UUID, _ *sceneentity.Scene, _ *roundentity.Round) error {
 	return nil
 }
-func (m *noopRoundRepo) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []match.RoundEnd, _ *sceneentity.Scene, _ *roundentity.Round, _ *clock.Snapshot) error {
+func (m *noopRoundRepo) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []match.RoundEnd, _ *sceneentity.Scene, _ *roundentity.Round, _ *clock.Snapshot, _ match.RoundCloseWrites) error {
 	return nil
 }
 func (m *noopRoundRepo) FindMatchHistory(_ context.Context, _ uuid.UUID) ([]match.HistoryScene, error) {
@@ -61,13 +61,13 @@ func (m *mockRoundRepo) FindActiveSession(ctx context.Context, matchUUID uuid.UU
 func (m *mockRoundRepo) PersistTurnClose(_ context.Context, _ match.TurnCloseData) error {
 	return nil
 }
-func (m *mockRoundRepo) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ match.RoundEnd, _ *clock.Snapshot) error {
+func (m *mockRoundRepo) CloseSceneAndRound(_ context.Context, _ uuid.UUID, _ match.RoundEnd, _ *clock.Snapshot, _ match.RoundCloseWrites) error {
 	return nil
 }
 func (m *mockRoundRepo) EnsureSceneAndRound(_ context.Context, _ uuid.UUID, _ *sceneentity.Scene, _ *roundentity.Round) error {
 	return nil
 }
-func (m *mockRoundRepo) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []match.RoundEnd, _ *sceneentity.Scene, _ *roundentity.Round, _ *clock.Snapshot) error {
+func (m *mockRoundRepo) PersistRoundClose(_ context.Context, _ uuid.UUID, _ []match.RoundEnd, _ *sceneentity.Scene, _ *roundentity.Round, _ *clock.Snapshot, _ match.RoundCloseWrites) error {
 	return nil
 }
 func (m *mockRoundRepo) FindMatchHistory(_ context.Context, _ uuid.UUID) ([]match.HistoryScene, error) {
@@ -661,7 +661,7 @@ func (f *fakeClockRepo) Load(_ context.Context, _ uuid.UUID) (*clock.Snapshot, e
 	return f.row, f.loadErr
 }
 
-func (f *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *match.ClockEvent) error {
+func (f *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *match.ClockEvent, _ match.RoundCloseWrites) error {
 	f.saved = append(f.saved, snap)
 	f.events = append(f.events, ev)
 	return nil

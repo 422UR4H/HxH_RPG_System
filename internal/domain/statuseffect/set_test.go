@@ -31,7 +31,7 @@ func kinds(es []statuseffect.Effect) []statuseffect.Kind {
 
 func mustApply(t *testing.T, cur []statuseffect.Effect, char uuid.UUID, d statuseffect.Draft, newID func() uuid.UUID) []statuseffect.Effect {
 	t.Helper()
-	next, _, err := statuseffect.Apply(cur, char, d, newID, fixedNow)
+	next, _, _, err := statuseffect.Apply(cur, char, d, newID, fixedNow)
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestApply(t *testing.T) {
 	t.Run("adds a normalized effect", func(t *testing.T) {
 		aud := &statuseffect.Audience{Everyone: true}
 		d := statuseffect.Draft{Kind: statuseffect.KindBleeding, Audience: aud}
-		next, added, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow)
+		next, added, _, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,37 +71,39 @@ func TestApply(t *testing.T) {
 		}
 	})
 	t.Run("refuses the same identity", func(t *testing.T) {
-		cur := mustApply(t, nil, char, stunned, counterID())
-		next, _, err := statuseffect.Apply(cur, char, stunned, counterID(), fixedNow)
+		// O Atordoado soma ao reaplicar (reapply_test.go); o Paralisado continua recusado.
+		paralyzed := statuseffect.Draft{Kind: statuseffect.KindParalyzed, Params: statuseffect.ParamsInput{Points: ip(2)}}
+		cur := mustApply(t, nil, char, paralyzed, counterID())
+		next, _, _, err := statuseffect.Apply(cur, char, paralyzed, counterID(), fixedNow)
 		if !errors.Is(err, statuseffect.ErrAlreadyApplied) || next != nil {
 			t.Fatalf("err=%v next=%v", err, next)
 		}
 	})
 	t.Run("different senses coexist", func(t *testing.T) {
 		cur := mustApply(t, nil, char, sense(statuseffect.SenseVision), counterID())
-		next, _, err := statuseffect.Apply(cur, char, sense(statuseffect.SenseHearing), counterID(), fixedNow)
+		next, _, _, err := statuseffect.Apply(cur, char, sense(statuseffect.SenseHearing), counterID(), fixedNow)
 		if err != nil || len(next) != 2 {
 			t.Fatalf("err=%v len=%d", err, len(next))
 		}
 	})
 	t.Run("same sense refused", func(t *testing.T) {
 		cur := mustApply(t, nil, char, sense(statuseffect.SenseVision), counterID())
-		_, _, err := statuseffect.Apply(cur, char, sense(statuseffect.SenseVision), counterID(), fixedNow)
+		_, _, _, err := statuseffect.Apply(cur, char, sense(statuseffect.SenseVision), counterID(), fixedNow)
 		if !errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			t.Fatalf("err=%v", err)
 		}
 	})
 	t.Run("one weakened per aptitude", func(t *testing.T) {
 		cur := mustApply(t, nil, char, weak(statuseffect.AptitudePhysical), counterID())
-		if _, _, err := statuseffect.Apply(cur, char, weak(statuseffect.AptitudePhysical), counterID(), fixedNow); !errors.Is(err, statuseffect.ErrAlreadyApplied) {
+		if _, _, _, err := statuseffect.Apply(cur, char, weak(statuseffect.AptitudePhysical), counterID(), fixedNow); !errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			t.Fatalf("same aptitude: %v", err)
 		}
-		if _, _, err := statuseffect.Apply(cur, char, weak(statuseffect.AptitudeMental), counterID(), fixedNow); err != nil {
+		if _, _, _, err := statuseffect.Apply(cur, char, weak(statuseffect.AptitudeMental), counterID(), fixedNow); err != nil {
 			t.Fatalf("other aptitude: %v", err)
 		}
 	})
 	t.Run("unconscious brings prone", func(t *testing.T) {
-		next, added, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindUnconscious}, counterID(), fixedNow)
+		next, added, _, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindUnconscious}, counterID(), fixedNow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +118,7 @@ func TestApply(t *testing.T) {
 	})
 	t.Run("unconscious keeps an existing prone", func(t *testing.T) {
 		cur := mustApply(t, nil, char, statuseffect.Draft{Kind: statuseffect.KindProne}, counterID())
-		next, added, err := statuseffect.Apply(cur, char, statuseffect.Draft{Kind: statuseffect.KindUnconscious}, counterID(), fixedNow)
+		next, added, _, err := statuseffect.Apply(cur, char, statuseffect.Draft{Kind: statuseffect.KindUnconscious}, counterID(), fixedNow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,16 +128,16 @@ func TestApply(t *testing.T) {
 	})
 	t.Run("alias over 60 runes refused", func(t *testing.T) {
 		d := statuseffect.Draft{Kind: statuseffect.KindProne, Alias: strings.Repeat("é", 61)}
-		if _, _, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow); !errors.Is(err, statuseffect.ErrInvalidParams) {
+		if _, _, _, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow); !errors.Is(err, statuseffect.ErrInvalidParams) {
 			t.Fatalf("err=%v", err)
 		}
 		d.Alias = strings.Repeat("é", 60)
-		if _, _, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow); err != nil {
+		if _, _, _, err := statuseffect.Apply(nil, char, d, counterID(), fixedNow); err != nil {
 			t.Fatalf("60 runes: %v", err)
 		}
 	})
 	t.Run("alias is trimmed", func(t *testing.T) {
-		_, added, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindProne, Alias: "  Tropeçou  "}, counterID(), fixedNow)
+		_, added, _, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindProne, Alias: "  Tropeçou  "}, counterID(), fixedNow)
 		if err != nil || added[0].Alias != "Tropeçou" {
 			t.Fatalf("err=%v alias=%q", err, added[0].Alias)
 		}
@@ -144,7 +146,7 @@ func TestApply(t *testing.T) {
 		cur := mustApply(t, nil, char, stunned, counterID())
 		cur = append(make([]statuseffect.Effect, 0, 10), cur...)
 		snapshot := []statuseffect.Effect{cur[0].Clone()}
-		next, _, err := statuseffect.Apply(cur, char, statuseffect.Draft{Kind: statuseffect.KindProne}, counterID(), fixedNow)
+		next, _, _, err := statuseffect.Apply(cur, char, statuseffect.Draft{Kind: statuseffect.KindProne}, counterID(), fixedNow)
 		if err != nil || len(next) != 2 {
 			t.Fatal(err)
 		}
@@ -185,7 +187,7 @@ func TestApply_BringAlong(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			next, added, err := statuseffect.Apply(nil, char, tt.draft, counterID(), fixedNow)
+			next, added, _, err := statuseffect.Apply(nil, char, tt.draft, counterID(), fixedNow)
 			if tt.wantMsg != "" {
 				if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != tt.wantMsg || next != nil {
 					t.Fatalf("want ErrInvalidParams %q, got %v (next=%v)", tt.wantMsg, err, next)
@@ -221,13 +223,13 @@ func TestApply_RestrainedHolderSelf(t *testing.T) {
 	const wantMsg = "Um personagem não segura a si mesmo."
 
 	t.Run("apply refuses the character holding itself", func(t *testing.T) {
-		next, _, err := statuseffect.Apply(nil, char, held(char), counterID(), fixedNow)
+		next, _, _, err := statuseffect.Apply(nil, char, held(char), counterID(), fixedNow)
 		if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != wantMsg || next != nil {
 			t.Fatalf("err=%v next=%v", err, next)
 		}
 	})
 	t.Run("apply accepts another holder", func(t *testing.T) {
-		_, added, err := statuseffect.Apply(nil, char, held(other), counterID(), fixedNow)
+		_, added, _, err := statuseffect.Apply(nil, char, held(other), counterID(), fixedNow)
 		if err != nil || added[0].Params.HolderID == nil || *added[0].Params.HolderID != other {
 			t.Fatalf("err=%v added=%+v", err, added)
 		}
@@ -235,7 +237,7 @@ func TestApply_RestrainedHolderSelf(t *testing.T) {
 	t.Run("edit refuses the character holding itself", func(t *testing.T) {
 		cur := mustApply(t, nil, char, statuseffect.Draft{Kind: statuseffect.KindRestrained}, counterID())
 		in := held(char).Params
-		next, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &in}, fixedNow)
+		next, _, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &in}, fixedNow)
 		if !errors.Is(err, statuseffect.ErrInvalidParams) || err.Error() != wantMsg || next != nil {
 			t.Fatalf("err=%v next=%v", err, next)
 		}
@@ -254,7 +256,7 @@ func TestEdit(t *testing.T) {
 
 	t.Run("replaces params whole", func(t *testing.T) {
 		cur := base(t)
-		next, edited, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &statuseffect.ParamsInput{Points: ip(5)}}, later)
+		next, edited, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &statuseffect.ParamsInput{Points: ip(5)}}, later)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +270,7 @@ func TestEdit(t *testing.T) {
 	t.Run("nil params keep params", func(t *testing.T) {
 		cur := base(t)
 		alias := "Novo"
-		_, edited, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Alias: &alias}, later)
+		_, edited, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Alias: &alias}, later)
 		if err != nil || edited.Params.Points != 2 || edited.Alias != "Novo" {
 			t.Fatalf("err=%v edited=%+v", err, edited)
 		}
@@ -276,14 +278,14 @@ func TestEdit(t *testing.T) {
 	t.Run("empty alias clears", func(t *testing.T) {
 		cur := base(t)
 		empty := "  "
-		_, edited, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Alias: &empty}, later)
+		_, edited, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Alias: &empty}, later)
 		if err != nil || edited.Alias != "" {
 			t.Fatalf("err=%v alias=%q", err, edited.Alias)
 		}
 	})
 	t.Run("set audience nil returns to default", func(t *testing.T) {
 		cur := base(t)
-		_, edited, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true}, later)
+		_, edited, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true}, later)
 		if err != nil || edited.Audience != nil {
 			t.Fatalf("err=%v audience=%v", err, edited.Audience)
 		}
@@ -291,7 +293,7 @@ func TestEdit(t *testing.T) {
 	t.Run("invalid params leave the set untouched", func(t *testing.T) {
 		cur := base(t)
 		before := cur[0].Clone()
-		next, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &statuseffect.ParamsInput{Points: ip(0)}}, later)
+		next, _, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{Params: &statuseffect.ParamsInput{Points: ip(0)}}, later)
 		if !errors.Is(err, statuseffect.ErrInvalidParams) || next != nil {
 			t.Fatalf("err=%v next=%v", err, next)
 		}
@@ -300,7 +302,7 @@ func TestEdit(t *testing.T) {
 		}
 	})
 	t.Run("unknown id", func(t *testing.T) {
-		if _, _, err := statuseffect.Edit(base(t), uuid.New(), statuseffect.Patch{}, later); !errors.Is(err, statuseffect.ErrNotFound) {
+		if _, _, _, _, err := statuseffect.Edit(base(t), uuid.New(), statuseffect.Patch{}, later); !errors.Is(err, statuseffect.ErrNotFound) {
 			t.Fatalf("err=%v", err)
 		}
 	})
@@ -354,21 +356,21 @@ func TestInvalidAudienceRefused(t *testing.T) {
 	bad := &statuseffect.Audience{Everyone: true, Players: []uuid.UUID{uuid.New()}}
 
 	t.Run("invalid audience refused on apply", func(t *testing.T) {
-		next, added, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindProne, Audience: bad}, counterID(), fixedNow)
+		next, added, _, err := statuseffect.Apply(nil, char, statuseffect.Draft{Kind: statuseffect.KindProne, Audience: bad}, counterID(), fixedNow)
 		if !errors.Is(err, statuseffect.ErrInvalidAudience) || next != nil || added != nil {
 			t.Fatalf("err=%v next=%v added=%v", err, next, added)
 		}
 	})
 	t.Run("invalid audience refused on edit", func(t *testing.T) {
 		cur := mustApply(t, nil, char, statuseffect.Draft{Kind: statuseffect.KindProne}, counterID())
-		next, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true, Audience: bad}, fixedNow)
+		next, _, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true, Audience: bad}, fixedNow)
 		if !errors.Is(err, statuseffect.ErrInvalidAudience) || next != nil {
 			t.Fatalf("err=%v next=%v", err, next)
 		}
 	})
 	t.Run("nil audience on edit resets to default", func(t *testing.T) {
 		cur := mustApply(t, nil, char, statuseffect.Draft{Kind: statuseffect.KindProne, Audience: &statuseffect.Audience{Everyone: true}}, counterID())
-		next, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true}, fixedNow)
+		next, _, _, _, err := statuseffect.Edit(cur, cur[0].ID, statuseffect.Patch{SetAudience: true}, fixedNow)
 		if err != nil || next[0].Audience != nil {
 			t.Fatalf("err=%v", err)
 		}

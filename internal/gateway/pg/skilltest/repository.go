@@ -4,6 +4,10 @@ package pgskilltest
 import (
 	"context"
 	"fmt"
+	pgcancelledaction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
+	"slices"
+	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -37,8 +41,9 @@ func NewRepository(q pgfs.IQuerier) *Repository {
 // status fazem com a ficha apagada).
 func (r *Repository) Write(
 	ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write, bars []appmatch.SheetStatusBars,
+	auto appmatch.AutomaticWrites,
 ) error {
-	if len(batches) == 0 && len(ops) == 0 && len(bars) == 0 {
+	if len(batches) == 0 && len(ops) == 0 && len(bars) == 0 && auto.Empty() {
 		return nil
 	}
 	tx, err := r.q.Begin(ctx)
@@ -61,8 +66,68 @@ func (r *Repository) Write(
 			return err
 		}
 	}
+	// A cobrança pendente (livro, testes, canceladas) vai com os efeitos dela, nesta transação.
+	if err := WriteAutomaticWritesTx(ctx, tx, auto.MatchID, auto); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit skill test write: %w", err)
+	}
+	return nil
+}
+
+// WriteAutomaticWritesTx grava, na transação tx, o que uma cobrança deixou além dos efeitos: as
+// linhas do livro (e as devolvidas), os testes automáticos (o contêiner antes: a linha do livro
+// vem primeiro) e as ações que a morte tirou da fila. Idempotente: uma gravação que se cura
+// depois de uma falha não duplica nada.
+func WriteAutomaticWritesTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w appmatch.AutomaticWrites) error {
+	if len(w.Charges) > 0 || len(w.Refunded) > 0 {
+		if err := pgstatustick.WriteTx(ctx, tx, w.Charges, w.Refunded, w.RefundedAt); err != nil {
+			return fmt.Errorf("status ticks: %w", err)
+		}
+		if err := raiseChargedThroughTx(ctx, tx, matchID, w); err != nil {
+			return err
+		}
+	}
+	if len(w.Tests) > 0 {
+		if err := WriteAutomaticTx(ctx, tx, matchID, w.Tests); err != nil {
+			return fmt.Errorf("automatic tests: %w", err)
+		}
+	}
+	if len(w.CancelledActions) > 0 {
+		cas := pgcancelledaction.NewRepository(tx)
+		for i := range w.CancelledActions {
+			if err := cas.Insert(ctx, w.CancelledActions[i]); err != nil {
+				return fmt.Errorf("charge cancelled action %d: %w", i, err)
+			}
+		}
+	}
+	return nil
+}
+
+// raiseChargedThroughTx leva a marca "cobrado até" de match_clocks junto das cobranças gravadas
+// (I-2 da revisão final): todo gravador de uma cobrança — não só os que gravam o relógio — sobe a
+// marca até o fim da última cobrança não devolvida, então um reinício nunca cobra de novo um
+// segundo que o livro já tem. Só sobe (GREATEST): a marca do retrato pode estar à frente (tempo sem
+// nada a cobrar) e um recuo a baixa pelo retrato, gravado por UpsertTx. Sem linha do relógio, nada.
+func raiseChargedThroughTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w appmatch.AutomaticWrites) error {
+	var mark time.Time
+	for _, c := range w.Charges {
+		if c.RefundedAt != nil || slices.Contains(w.Refunded, c.ID) {
+			continue
+		}
+		if c.To.After(mark) {
+			mark = c.To
+		}
+	}
+	if mark.IsZero() {
+		return nil
+	}
+	u := mark.UTC()
+	if _, err := tx.Exec(ctx,
+		`UPDATE match_clocks SET charged_through = GREATEST(charged_through, $2) WHERE match_uuid = $1`,
+		matchID, u); err != nil {
+		return fmt.Errorf("raise charged_through: %w", err)
 	}
 	return nil
 }
@@ -93,8 +158,20 @@ func writeBatch(ctx context.Context, tx pgx.Tx, b *skilltest.Batch) error {
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	var stuns []skilltest.Check
 	for i, c := range b.Checks {
 		if err := writeCheck(ctx, tx, b, i, c); err != nil {
+			return err
+		}
+		if c.Consequence != nil && c.Consequence.Stun != nil {
+			stuns = append(stuns, *c.Consequence.Stun)
+		}
+	}
+	// O atordoamento da falha de um teste (Consequence.Stun, fora do corpo do teste) é um teste
+	// automático que mora no lote: gravado depois dele, na mesma transação, com os leitores que a
+	// sala fixou. O histórico o relê por ListAutomaticForMatch (BatchID).
+	if len(stuns) > 0 {
+		if err := WriteAutomaticTx(ctx, tx, b.MatchID, stuns); err != nil {
 			return err
 		}
 	}
@@ -202,11 +279,13 @@ func (r *Repository) load(ctx context.Context, matchUUID uuid.UUID, onlyOpen boo
 	return out, nil
 }
 
+// loadChecks lê os testes pedidos nos lotes; os automáticos que moram num lote (o atordoamento
+// da falha) ficam de fora: são lidos por ListAutomaticForMatch.
 func (r *Repository) loadChecks(ctx context.Context, batchIDs []uuid.UUID) (map[uuid.UUID][]*skilltest.Check, error) {
 	rows, err := r.q.Query(ctx, `
 		SELECT uuid, batch_uuid, character_sheet_uuid, body
 		FROM skill_tests
-		WHERE batch_uuid = ANY($1)
+		WHERE batch_uuid = ANY($1) AND origin_kind <> 'automatic'
 		ORDER BY batch_uuid, ordinal`, batchIDs)
 	if err != nil {
 		return nil, fmt.Errorf("list skill tests: %w", err)

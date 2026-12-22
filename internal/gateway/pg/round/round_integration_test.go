@@ -28,12 +28,18 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/actioncodec"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
+	matchPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	sheetPg "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -341,7 +347,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		rd.SetDrained(true)
 		rd.Close(at)
 
-		err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, clockSnap(storyEnd, storyEnd))
+		err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, clockSnap(storyEnd, storyEnd), appmatch.RoundCloseWrites{})
 		if err != nil {
 			t.Fatalf("CloseSceneAndRound error: %v", err)
 		}
@@ -378,7 +384,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		rd := roundentity.ReconstructRound(uuid.New(), enum.Free, at, false, false)
 		sc.Close(at)
 		rd.Close(at)
-		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err != nil {
+		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("CloseSceneAndRound error: %v", err)
 		}
 		if finished, exists, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !exists || finished == nil || open != 0 {
@@ -394,7 +400,7 @@ func TestCloseSceneAndRound(t *testing.T) {
 		fx := seedMatchAndSheets(t, pool)
 		sc := sceneentity.NewScene(enum.Roleplay, "")
 		rd := roundentity.NewRound(enum.Free)
-		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err == nil {
+		if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Error("CloseSceneAndRound accepted a round with no finished_at")
 		}
 	})
@@ -2051,7 +2057,7 @@ func TestFindMatchHistoryKeepsWhatIsNotATurn(t *testing.T) {
 	}
 	sceneA.Close(at(5))
 	roundA.Close(at(5))
-	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sceneA, Round: roundA}, nil); err != nil {
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sceneA, Round: roundA}, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("CloseSceneAndRound A: %v", err)
 	}
 
@@ -2065,7 +2071,7 @@ func TestFindMatchHistoryKeepsWhatIsNotATurn(t *testing.T) {
 	// B1 ends with no turn: its end and B2's birth go together.
 	roundB1.Close(at(11))
 	roundB2 := roundentity.ReconstructRound(uuid.New(), enum.Race, at(12), false, false)
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sceneB, Round: roundB1}}, sceneB, roundB2, nil); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sceneB, Round: roundB1}}, sceneB, roundB2, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose B1 -> B2: %v", err)
 	}
 	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
@@ -2384,7 +2390,7 @@ func TestPersistRoundClose(t *testing.T) {
 		rd.Close(at(3))
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, _ := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f == nil || !f.Equal(at(3)) {
@@ -2407,7 +2413,7 @@ func TestPersistRoundClose(t *testing.T) {
 		rd.Close(at(3))
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f == nil || open != 1 {
@@ -2427,7 +2433,7 @@ func TestPersistRoundClose(t *testing.T) {
 		// rounds.mode is VARCHAR(16): a longer regime is refused by the database.
 		next := roundentity.ReconstructRound(uuid.New(), enum.RoundMode("a-regime-too-long-for-the-column"), at(3), false, false)
 
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose succeeded with a successor the database refuses")
 		}
 		if f, ok, open := roundRowsOf(t, pool, rd.GetID(), sc.GetID()); !ok || f != nil || open != 1 {
@@ -2441,7 +2447,7 @@ func TestPersistRoundClose(t *testing.T) {
 		sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at(0))
 		rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at(0), false, false)
 		next := roundentity.ReconstructRound(uuid.New(), enum.Race, at(3), false, false)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose accepted a round with no finished_at")
 		}
 	})
@@ -2520,7 +2526,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 
 	t.Run("an ensure of the successor goes through PersistRoundClose with the earlier end", func(t *testing.T) {
 		fx, sc, r1, r2 := setup(t)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r1}}, sc, r2, nil); err != nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r1}}, sc, r2, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, r2.GetID(), sc.GetID()); !ok || f != nil || open != 1 {
@@ -2534,7 +2540,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 		sc2 := sceneentity.ReconstructScene(uuid.New(), enum.Roleplay, "Taverna", at(7))
 		r3 := roundentity.ReconstructRound(uuid.New(), enum.Free, at(7), false, false)
 		if err := repo.PersistRoundClose(ctx, fx.matchUUID,
-			[]appmatch.RoundEnd{{Scene: sc, Round: r1}, {Scene: sc, Round: r2}}, sc2, r3, nil); err != nil {
+			[]appmatch.RoundEnd{{Scene: sc, Round: r1}, {Scene: sc, Round: r2}}, sc2, r3, nil, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("PersistRoundClose: %v", err)
 		}
 		if f, ok, open := roundRowsOf(t, pool, r2.GetID(), sc.GetID()); !ok || f == nil || open != 0 {
@@ -2548,7 +2554,7 @@ func TestRoundEndsAnEarlierCommandCouldNotWrite(t *testing.T) {
 	t.Run("an end that did not end is refused", func(t *testing.T) {
 		fx, sc, _, r2 := setup(t)
 		open := roundentity.ReconstructRound(uuid.New(), enum.Race, at(1), false, false)
-		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: open}}, sc, r2, nil); err == nil {
+		if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: open}}, sc, r2, nil, appmatch.RoundCloseWrites{}); err == nil {
 			t.Fatal("PersistRoundClose accepted an end with no finished_at")
 		}
 		act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
@@ -3174,7 +3180,7 @@ func TestPersistRoundCloseWritesCountedDrained(t *testing.T) {
 	next := roundentity.ReconstructRound(uuid.New(), enum.Race, base.Add(time.Minute), false, false)
 	at := time.Date(2000, 1, 1, 0, 0, 1, 0, time.UTC)
 
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, clockSnap(at, at)); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, clockSnap(at, at), appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose: %v", err)
 	}
 	var counted, drained bool
@@ -3229,7 +3235,7 @@ func TestListSceneRoundsForSummary(t *testing.T) {
 	// R2: Free, fechado sem turno. R3: aberto (o ativo) — fora.
 	r2.Close(at(4))
 	r3 := roundentity.ReconstructRound(uuid.New(), enum.Race, at(4), false, false)
-	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r2}}, sc, r3, nil); err != nil {
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: r2}}, sc, r3, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("PersistRoundClose: %v", err)
 	}
 	// Outra cena, com um round fechado: fora.
@@ -3292,7 +3298,7 @@ func TestHistoryCarriesClockFields(t *testing.T) {
 	sc.Close(base.Add(2 * time.Minute))
 	rd.SetDrained(true)
 	rd.Close(base.Add(2 * time.Minute))
-	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil); err != nil {
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, nil, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("CloseSceneAndRound: %v", err)
 	}
 
@@ -3651,4 +3657,300 @@ func TestPersistTurnCloseWritesTheSkillTestsWithTheTurn(t *testing.T) {
 			t.Fatalf("batch rows = %d, want 0", n)
 		}
 	})
+}
+
+// TestPersistRoundCloseCarriesTheCharge: a cobrança do round disputado (E5) vai na transação do
+// fim do round — o efeito e o evento (com tick_uuid), a linha do livro e o teste automático que
+// mora nela.
+func TestPersistRoundCloseCarriesTheCharge(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at, true, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	rd.Close(at.Add(time.Second))
+	next := roundentity.ReconstructRound(uuid.New(), enum.Race, at.Add(time.Second), true, false)
+
+	e := statuseffect.Effect{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindProne, AppliedAt: at, UpdatedAt: at,
+	}
+	tick := uuid.New()
+	ev := &statuseffect.Event{
+		ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.matchUUID,
+		SceneID: sc.GetID(), RoundID: rd.GetID(), TickID: &tick,
+		Listing: statuseffect.Audience{Everyone: true}, Views: map[uuid.UUID]masteraction.View{},
+		HappenedAt: e.AppliedAt,
+	}
+	ch := statustick.Charge{
+		ID: tick, MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: statustick.CauseRound,
+		From: at, To: at.Add(time.Second), CreatedAt: at,
+		Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: at.Add(time.Second), HP: 1}}}},
+	}
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: tick},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseRound, ResolvedAt: &at,
+	}
+	err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil,
+		appmatch.RoundCloseWrites{
+			StatusEffects: []statuseffect.Write{{Effect: e, Event: ev}},
+			Automatic:     appmatch.AutomaticWrites{Charges: []statustick.Charge{ch}, Tests: []skilltest.Check{ck}},
+		})
+	if err != nil {
+		t.Fatalf("PersistRoundClose: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_ticks WHERE uuid = $1`, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status_ticks rows = %d (%v), want 1", n, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM skill_tests WHERE uuid = $1 AND tick_uuid = $2`, ck.ID, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("automatic skill test rows = %d (%v), want 1 in the tick", n, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_effect_events WHERE uuid = $1 AND tick_uuid = $2`, ev.ID, tick).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("status event rows with tick = %d (%v), want 1", n, err)
+	}
+	evs, err := pgstatuseffect.NewRepository(pool).ListEventsByMatch(ctx, fx.matchUUID)
+	if err != nil || len(evs) != 1 || evs[0].Event.TickID == nil || *evs[0].Event.TickID != tick {
+		t.Fatalf("ListEventsByMatch = %+v (%v), want the event with its tick", evs, err)
+	}
+}
+
+// Fase 3, PR 2 (Task 8): o Save do relógio leva a cobrança de um salto (efeito, barras, livro,
+// teste) e, num recuo, a devolução (refunded_at + a linha nova) na transação dele; a troca de cena
+// leva a cobrança clock no CloseSceneAndRound, depois do par que a linha referencia.
+func TestClockSaveAndSceneCloseCarryTheCharge(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	clocks := pgclock.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	real := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Roleplay, "Taverna", real)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Free, real, false, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	chargeOf := func(from, to time.Time, cause statustick.Cause) statustick.Charge {
+		return statustick.Charge{
+			ID: uuid.New(), MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: cause,
+			From: from, To: to, CreatedAt: real,
+			Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: to, HP: 1}}}},
+		}
+	}
+	countTicks := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	snapAt := func(story, mark time.Time) clock.Snapshot {
+		return clock.Snapshot{StoryAt: &story, LimitAt: &at, LimitReason: clock.LimitStart, ChargedThrough: &mark}
+	}
+
+	jump := chargeOf(at, at.Add(5*time.Second), statustick.CauseClock)
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: jump.ID},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseClock, ResolvedAt: &real,
+	}
+	if err := clocks.Save(ctx, fx.matchUUID, snapAt(at.Add(5*time.Second), at.Add(5*time.Second)), nil, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{jump}, Tests: []skilltest.Check{ck}},
+	}); err != nil {
+		t.Fatalf("clock Save with a charge: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND cause = 'clock'`, jump.ID); n != 1 {
+		t.Fatalf("jump rows = %d", n)
+	}
+	if n := countTicks(`SELECT count(*) FROM skill_tests WHERE uuid = $1 AND tick_uuid = $2`, ck.ID, jump.ID); n != 1 {
+		t.Fatalf("automatic test rows = %d", n)
+	}
+
+	// O recuo devolvendo: a original fica devolvida e a parte até `to` vira linha nova, com o relógio.
+	kept := chargeOf(at, at.Add(2*time.Second), statustick.CauseClock)
+	if err := clocks.Save(ctx, fx.matchUUID, snapAt(at.Add(2*time.Second), at.Add(2*time.Second)), nil, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{kept}, Refunded: []uuid.UUID{jump.ID}, RefundedAt: real},
+	}); err != nil {
+		t.Fatalf("clock Save with a refund: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND refunded_at IS NOT NULL`, jump.ID); n != 1 {
+		t.Fatal("the refunded charge has no refunded_at")
+	}
+	snap, err := clocks.Load(ctx, fx.matchUUID)
+	if err != nil || snap == nil || !snap.ChargedThrough.Equal(at.Add(2*time.Second)) {
+		t.Fatalf("clock after the refund = %+v (%v), want the mark back at +2 s", snap, err)
+	}
+
+	// A troca de cena: a cobrança do trecho, depois do par fechado.
+	scene := chargeOf(at.Add(2*time.Second), at.Add(20*time.Second), statustick.CauseClock)
+	sc.Close(real.Add(time.Minute))
+	rd.Close(real.Add(time.Minute))
+	end := at.Add(20 * time.Second)
+	clk := snapAt(end, end)
+	if err := repo.CloseSceneAndRound(ctx, fx.matchUUID, appmatch.RoundEnd{Scene: sc, Round: rd}, &clk, appmatch.RoundCloseWrites{
+		Automatic: appmatch.AutomaticWrites{Charges: []statustick.Charge{scene}},
+	}); err != nil {
+		t.Fatalf("CloseSceneAndRound with a charge: %v", err)
+	}
+	if n := countTicks(`SELECT count(*) FROM status_ticks WHERE uuid = $1 AND round_uuid = $2`, scene.ID, rd.GetID()); n != 1 {
+		t.Fatalf("scene charge rows = %d", n)
+	}
+}
+
+// TestHistoryReadsTheChargeBack: ida e volta da cobrança pelo GET /history de verdade (fase 3,
+// PR 2, Task 9) — o que PersistRoundClose gravou (a linha do livro, o teste automático nela, o
+// evento de status com tick_uuid) volta pelo GetMatchHistoryUC ligado aos gateways reais: o
+// evento statusTick no round que fechou, com a Vida perdida e o teste, e o evento de status com
+// o tickId nos eventos do round.
+func TestHistoryReadsTheChargeBack(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	ctx := context.Background()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	sc := sceneentity.ReconstructScene(uuid.New(), enum.Battle, "Arena", at)
+	rd := roundentity.ReconstructRound(uuid.New(), enum.Race, at, true, false)
+	if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, sc, rd); err != nil {
+		t.Fatalf("EnsureSceneAndRound: %v", err)
+	}
+	rd.Close(at.Add(time.Second))
+	next := roundentity.ReconstructRound(uuid.New(), enum.Race, at.Add(time.Second), true, false)
+
+	// Dois jogadores da campanha: um é leitor do teste automático (granted_at = resolvedAt, como a
+	// sala fixa), o outro não lê nada da cobrança (o personagem dela é um NPC).
+	var campaign string
+	if err := pool.QueryRow(ctx, `SELECT campaign_uuid::text FROM matches WHERE uuid = $1`, fx.matchUUID).Scan(&campaign); err != nil {
+		t.Fatalf("campaign: %v", err)
+	}
+	reader := pgtest.InsertTestUser(t, pool, "tick-reader", "tick-reader@test.com", "pass")
+	stranger := pgtest.InsertTestUser(t, pool, "tick-stranger", "tick-stranger@test.com", "pass")
+	pgtest.InsertTestCharacterSheet(t, pool, &reader, nil, &campaign, "reader-pc")
+	pgtest.InsertTestCharacterSheet(t, pool, &stranger, nil, &campaign, "stranger-pc")
+	readerID, strangerID := uuid.MustParse(reader), uuid.MustParse(stranger)
+
+	tick := uuid.New()
+	charged := at.Add(time.Second)
+	listing := statuseffect.Audience{Everyone: true}
+	e := statuseffect.Effect{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindStunned,
+		Params: statuseffect.Params{Points: 2}, Audience: &listing, AppliedAt: at, UpdatedAt: charged,
+	}
+	ev := &statuseffect.Event{
+		ID: uuid.New(), Change: statuseffect.ChangeEdited, MatchID: fx.matchUUID,
+		SceneID: sc.GetID(), RoundID: rd.GetID(), TickID: &tick,
+		Listing: listing, Views: map[uuid.UUID]masteraction.View{}, HappenedAt: charged,
+	}
+	ch := statustick.Charge{
+		ID: tick, MatchID: fx.matchUUID, SceneID: sc.GetID(), RoundID: rd.GetID(), Cause: statustick.CauseRound,
+		From: at, To: at.Add(time.Second), CreatedAt: charged,
+		Characters: []statustick.CharacterCharge{{CharacterID: fx.victimSheet, Losses: []statustick.Loss{{At: at.Add(time.Second), HP: 3}}}},
+	}
+	ck := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: tick},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll, NoDifficulty: true,
+		Cause: skilltest.CauseRound, Against: &e.ID, Leftover: 4, ResolvedAt: &charged,
+		Outcome: &service.RollOutcome{Total: 6, Dice: []int{2, 4}, Rolled: []int{2, 4}, DiceTotal: 6},
+		Viewers: []skilltest.Viewer{{PlayerID: readerID, GrantedAt: charged}},
+	}
+	if err := repo.PersistRoundClose(ctx, fx.matchUUID, []appmatch.RoundEnd{{Scene: sc, Round: rd}}, sc, next, nil,
+		appmatch.RoundCloseWrites{
+			StatusEffects: []statuseffect.Write{{Effect: e, Event: ev}},
+			Automatic:     appmatch.AutomaticWrites{Charges: []statustick.Charge{ch}, Tests: []skilltest.Check{ck}},
+		}); err != nil {
+		t.Fatalf("PersistRoundClose: %v", err)
+	}
+
+	statusRepo := pgstatuseffect.NewRepository(pool)
+	skillRepo := pgskilltest.NewRepository(pool)
+	uc := appmatch.NewGetMatchHistoryUC(
+		matchPg.NewRepository(pool), repo, sheetPg.NewRepository(pool), nil, nil, nil,
+	).WithStatusEffectEvents(statusRepo).WithStatusEffectReveals(statusRepo).
+		WithSkillTests(skillRepo).WithChains(skillRepo).
+		WithStatusTicks(pgstatustick.NewRepository(pool)).WithAutomaticTests(skillRepo)
+	res, err := uc.Get(ctx, fx.matchUUID, fx.masterUUID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	var closed *appmatch.HistoryRound
+	for i := range res.Scenes {
+		for j := range res.Scenes[i].Rounds {
+			if res.Scenes[i].Rounds[j].UUID == rd.GetID() {
+				closed = &res.Scenes[i].Rounds[j]
+			}
+		}
+	}
+	if closed == nil {
+		t.Fatal("the closed round is not in the history")
+	}
+	var gotTick *appmatch.HistoryStatusTick
+	var gotEvent *appmatch.HistoryStatusEffect
+	for _, he := range closed.Events {
+		switch he.Kind {
+		case appmatch.HistoryEventStatusTick:
+			gotTick = he.StatusTick
+		case appmatch.HistoryEventStatusEffect:
+			gotEvent = he.StatusEffect
+		}
+	}
+	if gotTick == nil || gotTick.ID != tick || gotTick.Cause != statustick.CauseRound || gotTick.RefundedAt != nil ||
+		!gotTick.From.Equal(at) || !gotTick.To.Equal(at.Add(time.Second)) {
+		t.Fatalf("statusTick = %+v", gotTick)
+	}
+	if len(gotTick.Characters) != 1 || gotTick.Characters[0] != (appmatch.HistoryTickCharacter{CharacterID: fx.victimSheet, HPLost: 3}) {
+		t.Fatalf("tick characters = %+v", gotTick.Characters)
+	}
+	if len(gotTick.Tests) != 1 || !gotTick.Tests[0].Master {
+		t.Fatalf("tick tests = %+v", gotTick.Tests)
+	}
+	got := gotTick.Tests[0].Check
+	if got.ID != ck.ID || got.Cause != skilltest.CauseRound || got.Leftover != 4 || got.Against == nil || *got.Against != e.ID ||
+		got.Origin.TickID != tick || got.Outcome == nil || got.Outcome.Total != 6 {
+		t.Fatalf("tick test = %+v", got)
+	}
+	if gotEvent == nil || gotEvent.TickID == nil || *gotEvent.TickID != tick {
+		t.Fatalf("status event = %+v, want it with the tickId in the round's events", gotEvent)
+	}
+
+	// O lado do jogador: o leitor gravado recebe a cobrança só com o teste (o NPC não é dele),
+	// cortado por ViewFor; quem não lê nada não recebe o evento.
+	tickFor := func(player uuid.UUID) *appmatch.HistoryStatusTick {
+		t.Helper()
+		res, err := uc.Get(ctx, fx.matchUUID, player)
+		if err != nil {
+			t.Fatalf("Get as %s: %v", player, err)
+		}
+		for _, sc := range res.Scenes {
+			for _, ro := range sc.Rounds {
+				for _, he := range ro.Events {
+					if he.Kind == appmatch.HistoryEventStatusTick {
+						return he.StatusTick
+					}
+				}
+			}
+		}
+		return nil
+	}
+	pt := tickFor(readerID)
+	if pt == nil || pt.ID != tick || len(pt.Characters) != 0 || len(pt.Tests) != 1 {
+		t.Fatalf("reader's statusTick = %+v, want the tick with the test only", pt)
+	}
+	if v := pt.Tests[0]; v.Master || v.View.ID != ck.ID || v.View.Total == nil || *v.View.Total != 6 {
+		t.Fatalf("reader's test = %+v, want the afterRoll cut", v)
+	}
+	if st := tickFor(strangerID); st != nil {
+		t.Fatalf("stranger's statusTick = %+v, want none", st)
+	}
 }

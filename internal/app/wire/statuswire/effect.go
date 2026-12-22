@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -30,6 +31,71 @@ type Params struct {
 	HolderID              *uuid.UUID  `json:"holderId,omitempty"`
 	Difficulty            *Difficulty `json:"difficulty,omitempty"`
 	DifficultyDisplayMode string      `json:"difficultyDisplayMode,omitempty"`
+	// Reserve é o resto da barra do Sangrando, Queimando e Envenenado (0–9): só saída, sempre
+	// presente nesses três (0 inclusive); na entrada é ignorada (a edição mantém a do efeito).
+	Reserve *int `json:"reserve,omitempty"`
+	// Exit é a saída do sentido e do Debilitado ("cause" padrão, "recovery", "treatment"); na
+	// saída, sempre presente nesses dois. Points e RecoveryTest só com "recovery".
+	Exit         string        `json:"exit,omitempty"`
+	RecoveryTest *RecoveryTest `json:"recoveryTest,omitempty"`
+	// InjuryLevels são os níveis do Lesionado por parte marcada (1–10); na saída, sempre com
+	// todas as partes marcadas.
+	InjuryLevels map[string]int `json:"injuryLevels,omitempty"`
+}
+
+// RecoveryTest é o teste de recuperação da saída "recovery": skill OU attribute (os nomes do
+// enum), face só com a perícia Tact — a forma do subject dos testes de perícia.
+type RecoveryTest struct {
+	Skill     string `json:"skill,omitempty"`
+	Attribute string `json:"attribute,omitempty"`
+	Face      string `json:"face,omitempty"`
+}
+
+// RecoveryTestOf é o teste de recuperação no fio.
+func RecoveryTestOf(t statuseffect.TestRef) *RecoveryTest {
+	return &RecoveryTest{Skill: string(t.Skill), Attribute: string(t.Attribute), Face: string(t.Face)}
+}
+
+// RecoveryTestIn é o teste de recuperação da entrada (o domínio confere os nomes); nil = ausente.
+func RecoveryTestIn(t *RecoveryTest) *statuseffect.TestRef {
+	if t == nil {
+		return nil
+	}
+	return &statuseffect.TestRef{
+		Skill: enum.SkillName(t.Skill), Attribute: enum.AttributeName(t.Attribute), Face: statuseffect.TouchFace(t.Face),
+	}
+}
+
+// InjuryLevelsIn são os níveis da entrada por parte, crus (o domínio confere as partes); nil =
+// ausente. ok=false: uma chave que não é parte.
+func InjuryLevelsIn(in map[string]int) (map[statuseffect.Domain]int, bool) {
+	if in == nil {
+		return nil, true
+	}
+	out := make(map[statuseffect.Domain]int, len(in))
+	for k, v := range in {
+		d, err := statuseffect.ParseDomain(k)
+		if err != nil {
+			return nil, false
+		}
+		out[d] = v
+	}
+	return out, true
+}
+
+// exitOf põe a saída do sentido e do Debilitado: sempre a saída (a gravada antes lê "cause"); com
+// "recovery", os pontos (ausentes = não definidos) e o teste.
+func exitOf(out *Params, p statuseffect.Params) {
+	x := p.EffectiveExit()
+	out.Exit = string(x)
+	if x == statuseffect.ExitRecovery {
+		out.Points = pointsOf(p.Points)
+		t := p.RecoveryTest
+		if t.Skill == "" && t.Attribute == "" {
+			t = statuseffect.TestRef{Skill: enum.Tenacity}
+		}
+		out.RecoveryTest = RecoveryTestOf(t)
+	}
 }
 
 // Difficulty é a CD do Preso no fio. Na entrada, { value } ou { dice: [lados…] }; na saída do
@@ -129,8 +195,11 @@ func paramsOf(e statuseffect.Effect) Params {
 		out.Points = pointsOf(p.Points)
 	case statuseffect.KindInjured:
 		out.Injuries = make(map[string]string, len(p.Injuries))
+		out.InjuryLevels = make(map[string]int, len(p.Injuries))
 		for d, l := range p.Injuries {
 			out.Injuries[string(d)] = string(l)
+			// Parte marcada sem nível gravado (efeito de antes) vale 1.
+			out.InjuryLevels[string(d)] = max(p.InjuryLevels[d], 1)
 		}
 	case statuseffect.KindSlowed:
 		out.Disadvantage = intp(p.Disadvantage)
@@ -145,10 +214,15 @@ func paramsOf(e statuseffect.Effect) Params {
 				out.Faces = append(out.Faces, string(f))
 			}
 		}
+		exitOf(&out, p)
 	case statuseffect.KindWeakened:
 		out.Disadvantage = intp(p.Disadvantage)
 		out.Penalty = intp(p.Penalty)
-	case statuseffect.KindBleeding, statuseffect.KindBurning, statuseffect.KindFreezing, statuseffect.KindPoisoned:
+		exitOf(&out, p)
+	case statuseffect.KindBleeding, statuseffect.KindBurning, statuseffect.KindPoisoned:
+		out.Intensity = intp(p.Intensity)
+		out.Reserve = intp(p.Reserve)
+	case statuseffect.KindFreezing:
 		out.Intensity = intp(p.Intensity)
 	case statuseffect.KindRestrained:
 		out.By = string(p.RestrainedBy)

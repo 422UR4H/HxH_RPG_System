@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -38,7 +39,7 @@ func (s *MatchSession) DeathBySystem(charID uuid.UUID, now time.Time) (statuseff
 	if !ok || bar == nil || bar.GetCurrent() >= bar.GetMin() {
 		return statuseffect.Write{}, false
 	}
-	next, added, err := statuseffect.Apply(s.statusEffects[charID], charID,
+	next, added, _, err := statuseffect.Apply(s.statusEffects[charID], charID,
 		statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, now)
 	if err != nil {
 		// O Morto não tem parâmetros nem traz outro efeito: falhar aqui é um defeito.
@@ -55,19 +56,40 @@ func (s *MatchSession) DeathBySystem(charID uuid.UUID, now time.Time) (statuseff
 // applyDeaths aplica o Morto a cada ficha danificada que ficou abaixo do mínimo e ainda não
 // estava morta, e tira da fila (pelo mesmo caminho de qualquer status) o que ela tinha
 // pendente. Devolve as gravações (uma aplicação por morto, com o evento ChangeApplied que a sala
-// carimba) e as ações que saíram da fila, para a sala gravá-las como canceladas pelo mestre.
-func (s *MatchSession) applyDeaths(damaged []DamagedCharacter, now time.Time) ([]statuseffect.Write, []StatusDrop) {
+// carimba), as ações que saíram da fila, para a sala gravá-las como canceladas pelo mestre, e as
+// reações não abertas do morto que o Morto trocou pela sentada num turno aberto (uma cobrança do
+// relógio ou do tempo real com turno aberto, I-1 da revisão final): a sala refaz a resolução. No fechamento do turno não há turno
+// aberto, e as trocas vêm vazias.
+func (s *MatchSession) applyDeaths(damaged []DamagedCharacter, now time.Time) ([]statuseffect.Write, []StatusDrop, []DeathSwap) {
 	var writes []statuseffect.Write
 	var drops []StatusDrop
+	var swaps []DeathSwap
 	for _, dc := range damaged {
 		w, ok := s.DeathBySystem(dc.CharacterID, now)
 		if !ok {
 			continue
 		}
 		writes = append(writes, w)
-		// O turno já fechou: não há reação não aberta a refazer, só a fila.
-		d, _ := s.DropRefusedByStatusWithReactions(dc.CharacterID)
+		d, swapped := s.DropRefusedByStatusWithReactions(dc.CharacterID)
 		drops = append(drops, d...)
+		if len(swapped) > 0 {
+			swaps = append(swaps, DeathSwap{CharacterID: dc.CharacterID, EffectID: w.Effect.ID, Reactions: swapped})
+		}
 	}
-	return writes, drops
+	return writes, drops, swaps
+}
+
+// LoseHPBySystem tira hp de Vida do personagem pelo caminho do dano (applyDamage, que sobe o
+// statusVersion) e, se ele passou do mínimo da barra, aplica o Morto na hora (D8) — o último
+// desconto da edição para intensidade 0 (E15). Não mexe na fila: quem chama a tira, como em
+// DeathBySystem. nil, nil quando nada mudou (hp <= 0, ficha fora da partida).
+func (s *MatchSession) LoseHPBySystem(charID uuid.UUID, hp int, now time.Time) (*DamagedCharacter, *statuseffect.Write) {
+	dc, hit := s.applyDamage(service.CharacterResult{TargetID: charID, EffectiveDamage: hp})
+	if !hit {
+		return nil, nil
+	}
+	if w, died := s.DeathBySystem(charID, now); died {
+		return &dc, &w
+	}
+	return &dc, nil
 }

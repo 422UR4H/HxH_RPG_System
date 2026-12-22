@@ -6,6 +6,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/google/uuid"
 )
 
 // deriveCheck deriva um teste e, se faltarem dados para o viés que ele lê (Short), tira só
@@ -34,6 +35,11 @@ func (s *MatchSession) deriveCheck(rc *action.RollCheck, in service.RollInput) s
 func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage) {
 	calc := service.RollCalculator{}
 	for _, ds := range short {
+		if ds.Ref.StunTarget != uuid.Nil {
+			// O teste de atordoamento depois do dano guarda os dados no turno, por alvo.
+			calc.TopUp(s.rules, t.StunAttemptsRef(ds.Ref.StunTarget), ds.Need, s.rollSource)
+			continue
+		}
 		a, err := s.actionOnTurn(t, ds.Ref.ActionID)
 		if err != nil {
 			log.Printf("matchsession: falta de dados numa ação fora do turno %s: %+v: %v", t.GetID(), ds, err)

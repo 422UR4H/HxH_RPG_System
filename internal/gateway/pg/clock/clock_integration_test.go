@@ -87,7 +87,7 @@ func TestClockRepositorySaveLoadAndMerge(t *testing.T) {
 		RoundUUID: uuid.MustParse(roundStr), Kind: matchevent.KindRoundModeChanged,
 		Payload: json.RawMessage(`{"a":1}`), CreatedAt: time.Now().UTC(),
 	}
-	if err := repo.Save(ctx, matchUUID, clock.Snapshot{StoryAt: &at, LimitAt: &at, LimitReason: clock.LimitStart}, &appmatch.ClockEvent{Event: ev}); err != nil {
+	if err := repo.Save(ctx, matchUUID, clock.Snapshot{StoryAt: &at, LimitAt: &at, LimitReason: clock.LimitStart}, &appmatch.ClockEvent{Event: ev}, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("Save with event: %v", err)
 	}
 	got, err := repo.Load(ctx, matchUUID)
@@ -98,7 +98,7 @@ func TestClockRepositorySaveLoadAndMerge(t *testing.T) {
 	later := at.Add(time.Hour)
 	merged := ev
 	merged.Payload = json.RawMessage(`{"a":2}`)
-	if err := repo.Save(ctx, matchUUID, clock.Snapshot{StoryAt: &later, LimitAt: &at, LimitReason: clock.LimitStart}, &appmatch.ClockEvent{Event: merged, MergeInto: ev.UUID}); err != nil {
+	if err := repo.Save(ctx, matchUUID, clock.Snapshot{StoryAt: &later, LimitAt: &at, LimitReason: clock.LimitStart}, &appmatch.ClockEvent{Event: merged, MergeInto: ev.UUID}, appmatch.RoundCloseWrites{}); err != nil {
 		t.Fatalf("Save with merge: %v", err)
 	}
 	list, err := events.ListByMatch(ctx, matchUUID)
@@ -144,7 +144,7 @@ func TestClockMergeIsScopedToTheMatch(t *testing.T) {
 			Payload: json.RawMessage(payload), CreatedAt: time.Now().UTC(),
 		}
 		snap := clock.Snapshot{StoryAt: &at, LimitAt: &at, LimitReason: clock.LimitStart}
-		if err := repo.Save(ctx, matchUUID, snap, &appmatch.ClockEvent{Event: ev}); err != nil {
+		if err := repo.Save(ctx, matchUUID, snap, &appmatch.ClockEvent{Event: ev}, appmatch.RoundCloseWrites{}); err != nil {
 			t.Fatalf("Save %s: %v", name, err)
 		}
 		return matchUUID, ev
@@ -156,7 +156,7 @@ func TestClockMergeIsScopedToTheMatch(t *testing.T) {
 	hijack := secondEv
 	hijack.Payload = json.RawMessage(`{"deltaSeconds":999}`)
 	err := repo.Save(ctx, second, clock.Snapshot{StoryAt: &later, LimitAt: &at, LimitReason: clock.LimitStart},
-		&appmatch.ClockEvent{Event: hijack, MergeInto: firstEv.UUID})
+		&appmatch.ClockEvent{Event: hijack, MergeInto: firstEv.UUID}, appmatch.RoundCloseWrites{})
 	if err == nil {
 		t.Fatal("merging into another match's event must fail")
 	}
@@ -173,4 +173,69 @@ func TestClockMergeIsScopedToTheMatch(t *testing.T) {
 	if err != nil || got == nil || !got.StoryAt.Equal(at) {
 		t.Errorf("second match's clock = %+v, %v; want still at %v (rolled back)", got, err, at)
 	}
+}
+
+// A marca "cobrado até" (E1) vai e volta no retrato; sem ela gravada (linha anterior à marca),
+// o retrato volta sem marca e o relógio reconstruído lê o StoryAt.
+func TestClockChargedThroughRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	master := pgtest.InsertTestUser(t, pool, "gm4", "gm4@test.com", "pass")
+	camp := pgtest.InsertTestCampaign(t, pool, master, "Camp")
+	repo := pgclock.NewRepository(pool)
+	at := time.Date(2000, 1, 1, 8, 0, 0, 0, time.UTC)
+	mark := at.Add(-30 * time.Second)
+
+	tests := []struct {
+		name string
+		mark *time.Time
+		want time.Time // o ChargedThrough do relógio reconstruído
+	}{
+		{"with mark", &mark, mark},
+		{"without mark", nil, at},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			matchUUID := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, tt.name))
+			snap := clock.Snapshot{StoryAt: &at, LimitAt: &at, LimitReason: clock.LimitStart, ChargedThrough: tt.mark}
+			if err := repo.Save(ctx, matchUUID, snap, nil, appmatch.RoundCloseWrites{}); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+			got, err := repo.Load(ctx, matchUUID)
+			if err != nil || got == nil {
+				t.Fatalf("Load = %v, %v", got, err)
+			}
+			switch {
+			case tt.mark == nil && got.ChargedThrough != nil:
+				t.Errorf("ChargedThrough = %v, want nil", got.ChargedThrough)
+			case tt.mark != nil && (got.ChargedThrough == nil || !got.ChargedThrough.Equal(*tt.mark)):
+				t.Errorf("ChargedThrough = %v, want %v", got.ChargedThrough, *tt.mark)
+			}
+			if c := clock.Reconstruct(*got).ChargedThrough(); !c.Equal(tt.want) {
+				t.Errorf("reconstructed ChargedThrough = %v, want %v", c, tt.want)
+			}
+		})
+	}
+
+	// O upsert troca a marca (o caminho de toda gravação de match_clocks).
+	t.Run("upsert moves the mark", func(t *testing.T) {
+		matchUUID := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Upsert"))
+		first := clock.NewAt(at)
+		if err := repo.Save(ctx, matchUUID, first.Snapshot(time.Now()), nil, appmatch.RoundCloseWrites{}); err != nil {
+			t.Fatal(err)
+		}
+		first.MarkCharged(at.Add(-time.Second)) // não recua: fica no início
+		later := at.Add(10 * time.Second)
+		if _, err := first.Set(later, false, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		first.MarkCharged(later)
+		if err := repo.Save(ctx, matchUUID, first.Snapshot(time.Now()), nil, appmatch.RoundCloseWrites{}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.Load(ctx, matchUUID)
+		if err != nil || got == nil || got.ChargedThrough == nil || !got.ChargedThrough.Equal(later) {
+			t.Errorf("Load = %+v, %v; want mark %v", got, err, later)
+		}
+	})
 }

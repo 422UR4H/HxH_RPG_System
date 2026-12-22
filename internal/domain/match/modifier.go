@@ -17,6 +17,11 @@ type Dimension string
 const (
 	DimActionSpeed Dimension = "action_speed"
 	DimDodge       Dimension = "dodge"
+	// DimBarSpeed é um bônus de velocidade repartido pelas barras que o ato cobra
+	// (action.SplitSpeedBonus: a ação combinada, metade em cada; a de uma barra só, tudo nela).
+	// Hoje é só a sobra das recuperações da cobrança do round disputado (plano 2026-12-19, E4),
+	// LifetimeNextOwnAct: o próximo ato do dono que cobra alguma barra a usa.
+	DimBarSpeed Dimension = "bar_speed"
 )
 
 // Lifetime is when a Modifier stops applying.
@@ -29,7 +34,9 @@ const (
 // ação ou reação dele que usa velocidade de ação; o bônus do repelir (um bônus de fluxo, com
 // MadeWith) tem regra própria — ver ModifierLedger.Act. Não é um relógio nem a contagem de
 // turnos da partida: é implementado pelas operações do ledger Act, CloseRaceRound,
-// ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos.
+// ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos. A sobra das recuperações do
+// round disputado (DimBarSpeed, plano 2026-12-19 E4) tem a mesma vida: é gasta pelo próximo ato
+// do dono que cobra alguma barra.
 type Lifetime string
 
 const (

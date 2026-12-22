@@ -112,15 +112,15 @@ func insertEvent(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 	const q = `
 		INSERT INTO status_effect_events
 			(uuid, effect_uuid, character_sheet_uuid, match_uuid, scene_uuid, round_uuid, turn_uuid,
-			 action_uuid, change, snapshot, listing, views, hidden_from, happened_at)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+			 action_uuid, change, snapshot, listing, views, hidden_from, happened_at, tick_uuid)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
 		WHERE EXISTS (SELECT 1 FROM character_sheets WHERE uuid = $3)
 		  AND EXISTS (SELECT 1 FROM matches WHERE uuid = $4)
 		ON CONFLICT (uuid) DO NOTHING
 	`
 	if _, err := tx.Exec(ctx, q,
 		ev.ID, op.Effect.ID, op.Effect.CharacterID, ev.MatchID, ev.SceneID, ev.RoundID, ev.TurnID,
-		ev.ActionID, string(ev.Change), snapshot, listing, viewsJSON, hiddenFrom, ev.HappenedAt,
+		ev.ActionID, string(ev.Change), snapshot, listing, viewsJSON, hiddenFrom, ev.HappenedAt, ev.TickID,
 	); err != nil {
 		return fmt.Errorf("insert status effect event %s: %w", ev.ID, err)
 	}
@@ -133,7 +133,7 @@ func insertEvent(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID) ([]statuseffect.EventRecord, error) {
 	const q = `
 		SELECT uuid, effect_uuid, character_sheet_uuid, match_uuid, scene_uuid, round_uuid, turn_uuid,
-		       action_uuid, change, snapshot, listing, views, hidden_from, happened_at
+		       action_uuid, change, snapshot, listing, views, hidden_from, happened_at, tick_uuid
 		FROM status_effect_events
 		WHERE match_uuid = $1
 		ORDER BY happened_at, seq
@@ -151,7 +151,7 @@ func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID)
 		var change string
 		var snapshot, listing, views, hiddenFrom []byte
 		if err := rows.Scan(&ev.ID, &effectID, &sheetID, &ev.MatchID, &ev.SceneID, &ev.RoundID,
-			&ev.TurnID, &ev.ActionID, &change, &snapshot, &listing, &views, &hiddenFrom, &ev.HappenedAt); err != nil {
+			&ev.TurnID, &ev.ActionID, &change, &snapshot, &listing, &views, &hiddenFrom, &ev.HappenedAt, &ev.TickID); err != nil {
 			return nil, fmt.Errorf("scan status effect event: %w", err)
 		}
 		ev.Change = statuseffect.Change(change)

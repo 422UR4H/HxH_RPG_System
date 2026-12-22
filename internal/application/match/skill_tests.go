@@ -193,9 +193,9 @@ func (uc *SkillTestsUC) consequenceOf(
 			if err := s.RollStatusDifficulty(&d.Params); err != nil {
 				return nil, fmt.Errorf("roll skill test failure status %s difficulty for %s: %w", d.Kind, c.CharacterID, err)
 			}
-			next, added, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
+			next, added, merged, err := statuseffect.Apply(s.StatusEffectsOf(c.CharacterID), c.CharacterID, d, uuid.New, now)
 			if errors.Is(err, statuseffect.ErrAlreadyApplied) {
-				// D6: o que o personagem já tem fica como está; o resto da falha vale.
+				// D6: o que o personagem já tem (e não soma, E11) fica como está; o resto da falha vale.
 				cons.Skipped = append(cons.Skipped, d.Kind)
 				continue
 			}
@@ -209,14 +209,18 @@ func (uc *SkillTestsUC) consequenceOf(
 				// O pedido validou cada status: chegar aqui é um defeito.
 				return nil, fmt.Errorf("apply skill test failure status %s to %s: %w", d.Kind, c.CharacterID, err)
 			}
+			if merged == nil && len(added) == 0 {
+				// Reaplicar sem somar nada (Atordoado sem pontos): o que já tem fica como está.
+				cons.Skipped = append(cons.Skipped, d.Kind)
+				continue
+			}
 			s.ReplaceStatusEffects(c.CharacterID, next)
 			changed = true
-			for _, e := range added {
-				cons.Applied = append(cons.Applied, e.ID)
-				status.Writes = append(status.Writes, statuseffect.Write{
-					Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
-				})
-				if e.Kind == statuseffect.KindHidden {
+			// E11: reaplicar soma no existente; conta como aplicado, gravado como edição.
+			for _, w := range statuseffect.ApplyWrites(added, merged) {
+				cons.Applied = append(cons.Applied, w.Effect.ID)
+				status.Writes = append(status.Writes, w)
+				if w.Effect.Kind == statuseffect.KindHidden {
 					status.HiddenChanged = true
 				}
 			}
@@ -242,6 +246,17 @@ func (uc *SkillTestsUC) consequenceOf(
 				cons.Died = true
 				changed = true
 			}
+		}
+		// E10: o dano final rola Tenacidade contra ele; a falha põe (ou soma) o Atordoado. Quem
+		// morreu com o dano não rola (a sessão devolve nil).
+		stun, w, err := s.StunFromSkillTest(c.CharacterID, res.Final, c.Origin.BatchID, now)
+		if err != nil {
+			return nil, fmt.Errorf("apply skill test stun to %s: %w", c.CharacterID, err)
+		}
+		cons.Stun = stun
+		if w != nil {
+			status.Writes = append(status.Writes, *w)
+			changed = true
 		}
 	}
 	if changed && !slices.Contains(status.Characters, c.CharacterID) {

@@ -108,7 +108,8 @@ type HistoryRoundResponse struct {
 // HistoryEventResponse is one entry of a round's events. Kind is the discriminator:
 // "roundModeChanged" carries Payload ({"from", "to"}); "clockStarted", "clockAdjusted" and
 // "clockRealTime" carry Payload as recorded (spec 2026-11-08 §7); "masterAction" carries MasterAction;
-// "statusEffect" carries StatusEffect; "skillTestBatch" carries SkillTestBatch;
+// "statusEffect" carries StatusEffect; "skillTestBatch" carries SkillTestBatch; "statusTick" carries
+// StatusTick;
 // "actionCancelled" exists only for the master and the actor's owner (D1, 2026-11-20) and always
 // carries ActorID and Action — Full for the master, Declaration for the owner; the use case
 // decided which (matchUC.HistoryCancelledAction) — and, when a status took it out of the queue,
@@ -135,6 +136,28 @@ type HistoryEventResponse struct {
 	BlockedBy []string `json:"blockedBy,omitempty"`
 	// Denied: o mestre negou a ação só de teste (tirou o único teste da fila); nunca com byStatus.
 	Denied bool `json:"denied,omitempty"`
+	// StatusTick é só do kind statusTick: a cobrança dos status, cortada para este leitor. UUID é
+	// o da cobrança (o tickId dos eventos de status que ela causou); CreatedAt, quando foi cobrada.
+	StatusTick *HistoryStatusTickResponse `json:"statusTick,omitempty"`
+}
+
+// HistoryStatusTickResponse é uma cobrança dos status (contrato, "kind: statusTick"): a causa, o
+// trecho da história cobrado (ingênuo), a Vida perdida (o mestre, todos; o jogador, os dele), os
+// testes automáticos como o leitor os lê e, quando o mestre a devolveu, refundedAt.
+type HistoryStatusTickResponse struct {
+	Cause      string                         `json:"cause"`
+	From       string                         `json:"from"`
+	To         string                         `json:"to"`
+	Characters []HistoryTickCharacterResponse `json:"characters"`
+	Tests      []any                          `json:"tests"`
+	RefundedAt *string                        `json:"refundedAt,omitempty"`
+}
+
+// HistoryTickCharacterResponse é a Vida que a cobrança tirou de um personagem e se ele morreu nela.
+type HistoryTickCharacterResponse struct {
+	CharacterID uuid.UUID `json:"characterId"`
+	HPLost      int       `json:"hpLost"`
+	Died        bool      `json:"died"`
 }
 
 // HistoryStatusEffectResponse é um evento de efeito de status já decidido para este leitor
@@ -152,6 +175,8 @@ type HistoryStatusEffectResponse struct {
 	StatusEffect statuswire.Effect `json:"statusEffect"`
 	// Revealed é só do mestre: uma revelação cobre este evento.
 	Revealed *bool `json:"revealed,omitempty"`
+	// TickID é a cobrança dos status (o uuid do statusTick) que causou a mudança; ausente fora dela.
+	TickID *uuid.UUID `json:"tickId,omitempty"`
 }
 
 // HistoryMasterActionResponse is one master action as this reader saw it live — already run
@@ -193,6 +218,9 @@ type HistoryTurnResponse struct {
 	// vê (a forma de HistoryEventResponse.SkillTestBatch), na ordem do pedido. Sempre lista,
 	// nunca null.
 	SkillTestBatches []any `json:"skillTestBatches"`
+	// AutomaticTests são os testes automáticos do golpe deste turno (cause hit), como este leitor
+	// os lê (a forma do automatic_tests). Sempre lista, nunca null.
+	AutomaticTests []any `json:"automaticTests"`
 	// ConcealedBy são os efeitos Escondido que ainda escondem algo deste turno de alguém — só
 	// para o mestre (o front oferece "revelar"); omitido quando nenhum.
 	ConcealedBy []uuid.UUID `json:"concealedBy,omitempty"`
@@ -324,6 +352,33 @@ type CharacterResultResponse struct {
 	// The REST mirror of the WebSocket's EscapeResultPayload, same fields, same derivation of
 	// awaitsMaster (see EscapeResultResponse).
 	Escape *EscapeResultResponse `json:"escape,omitempty"`
+	// Stun é o atordoamento do golpe deste alvo, remontado do teste automático: o mestre com o
+	// outcome; o jogador que lê o teste com a forma cortada (total). Ausente para os outros e
+	// num alvo sem teste (sem dano final, ou que morreu no golpe).
+	Stun *StunResponse `json:"stun,omitempty"`
+}
+
+// StunResponse é o espelho REST do StunPayload do WS: Outcome só ao mestre, Total só ao jogador.
+type StunResponse struct {
+	Outcome     *skilltestwire.Outcome `json:"outcome,omitempty"`
+	Total       *int                   `json:"total,omitempty"`
+	FinalDamage int                    `json:"finalDamage"`
+	Failed      bool                   `json:"failed"`
+	Points      int                    `json:"points,omitempty"`
+}
+
+// toStunResponse dá ao stun a forma do leitor que o caso de uso decidiu.
+func toStunResponse(h matchUC.HistoryStun) *StunResponse {
+	st := h.Outcome
+	out := &StunResponse{FinalDamage: st.FinalDamage, Failed: st.Failed, Points: st.Points}
+	if h.Master {
+		roll := st.Roll
+		out.Outcome = skilltestwire.OutcomeOf(&roll)
+	} else {
+		total := st.Roll.Total
+		out.Total = &total
+	}
+	return out
 }
 
 // EscapeResultResponse is an escape's verdict: it escaped only if the movement AND the dodge
@@ -508,6 +563,12 @@ func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool)
 			CreatedAt:    e.At.Format(time.RFC3339Nano),
 			StatusEffect: &se,
 		}, true
+	case e.Kind == matchUC.HistoryEventStatusTick && e.StatusTick != nil:
+		return HistoryEventResponse{
+			UUID: e.StatusTick.ID, Kind: string(e.Kind),
+			CreatedAt:  e.At.Format(time.RFC3339Nano),
+			StatusTick: toHistoryStatusTickResponse(*e.StatusTick),
+		}, true
 	case e.Kind == matchUC.HistoryEventSkillTestBatch && e.SkillTestBatch != nil:
 		return HistoryEventResponse{
 			UUID: e.SkillTestBatch.Batch.ID, Kind: string(e.Kind),
@@ -519,19 +580,62 @@ func toHistoryEventResponse(e matchUC.HistoryEvent) (HistoryEventResponse, bool)
 	}
 }
 
+// historyMasterBatch e historyPlayerBatch são o lote do WS mais automaticTests: o único campo do
+// lote que o skill_test_batch_updated ao vivo não tem (ao vivo, o teste chega em automatic_tests).
+type historyMasterBatch struct {
+	skilltestwire.MasterBatch
+	AutomaticTests []any `json:"automaticTests"`
+}
+
+type historyPlayerBatch struct {
+	skilltestwire.PlayerBatch
+	AutomaticTests []any `json:"automaticTests"`
+}
+
 // toHistorySkillTestBatch dá ao lote a forma do WS: o mestre, o lote inteiro; o jogador, os
 // testes que o caso de uso deixou passar. O autoFailedBy do jogador sai sempre vazio ("um status
 // que ele não conhece"): o histórico não sabe quais efeitos ele via no instante do teste, e a
 // falha fechada é a forma segura (no WS a sala filtra pelos efeitos vistos naquele momento).
+// Mais os testes automáticos do lote (o atordoamento da falha), sempre lista.
 func toHistorySkillTestBatch(h matchUC.HistorySkillTestBatch) any {
+	auto := toAutomaticTests(h.AutomaticTests, uuid.Nil)
 	if h.Master {
-		return skilltestwire.MasterBatchOf(&h.Batch)
+		return historyMasterBatch{MasterBatch: skilltestwire.MasterBatchOf(&h.Batch), AutomaticTests: auto}
 	}
 	out := skilltestwire.PlayerBatchHeader(&h.Batch)
 	for _, v := range h.Views {
 		out.Tests = append(out.Tests, skilltestwire.PlayerTestOf(v, nil))
 	}
+	return historyPlayerBatch{PlayerBatch: out, AutomaticTests: auto}
+}
+
+// toAutomaticTests dá a cada teste automático a forma do automatic_tests, como o caso de uso
+// decidiu que o leitor o lê. turnID é o turno do golpe (só para cause hit). O autoFailedBy do
+// jogador sai vazio, como no lote. Sempre lista.
+func toAutomaticTests(tests []matchUC.HistoryAutomaticTest, turnID uuid.UUID) []any {
+	out := make([]any, 0, len(tests))
+	for _, t := range tests {
+		c := t.Check
+		if t.Master {
+			out = append(out, skilltestwire.AutomaticMasterTestOf(&c, turnID))
+			continue
+		}
+		out = append(out, skilltestwire.AutomaticPlayerTestOf(&c, t.View, nil, turnID))
+	}
 	return out
+}
+
+// toHistoryStatusTickResponse mapeia uma cobrança já cortada pelo caso de uso.
+func toHistoryStatusTickResponse(h matchUC.HistoryStatusTick) *HistoryStatusTickResponse {
+	chars := make([]HistoryTickCharacterResponse, 0, len(h.Characters))
+	for _, c := range h.Characters {
+		chars = append(chars, HistoryTickCharacterResponse{CharacterID: c.CharacterID, HPLost: c.HPLost, Died: c.Died})
+	}
+	return &HistoryStatusTickResponse{
+		Cause: string(h.Cause), From: clock.FormatStory(h.From), To: clock.FormatStory(h.To),
+		Characters: chars, Tests: toAutomaticTests(h.Tests, uuid.Nil),
+		RefundedAt: formatTimePtr(h.RefundedAt),
+	}
 }
 
 // toHistoryStatusEffectResponse mapeia um evento de status; a visibilidade só entra quando o
@@ -550,7 +654,7 @@ func toHistoryStatusEffectResponse(h matchUC.HistoryStatusEffect) HistoryStatusE
 	}
 	return HistoryStatusEffectResponse{
 		UUID: h.UUID, Change: string(h.Change), CharacterID: h.Effect.CharacterID,
-		TurnID: h.TurnUUID, ActionID: h.ActionID, Revealed: h.Revealed,
+		TurnID: h.TurnUUID, ActionID: h.ActionID, Revealed: h.Revealed, TickID: h.TickID,
 		HappenedAt:   h.HappenedAt.Format(time.RFC3339Nano),
 		StatusEffect: w,
 	}
@@ -613,6 +717,11 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 	}
 	res := toTurnResolutionResponse(t.Resolution)
 	if res != nil {
+		for i := range res.Targets {
+			if st, ok := t.Stuns[res.Targets[i].TargetID]; ok {
+				res.Targets[i].Stun = toStunResponse(st)
+			}
+		}
 		// After awaitsMaster was derived from the real landing: a landing withheld from this
 		// reader is not a landing the master never chose.
 		for i := range res.Targets {
@@ -632,6 +741,7 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 		MasterActions:    masterActions,
 		StatusEffects:    statusEffects,
 		SkillTestBatches: skillTestBatches,
+		AutomaticTests:   toAutomaticTests(t.AutomaticTests, t.UUID),
 		ConcealedBy:      t.ConcealedBy,
 	}
 }

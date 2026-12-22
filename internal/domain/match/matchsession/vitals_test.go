@@ -103,3 +103,27 @@ func TestAdjustStatusBar(t *testing.T) {
 		t.Fatal("manual changes cannot undo death")
 	}
 }
+
+// Um ajuste de Vida muda o que a cobrança dos status calcula: a prévia pendente do relógio fica
+// velha. Um ajuste recusado não mexe em nada e não a envelhece.
+func TestAdjustStatusBarHPStalesChargePreview(t *testing.T) {
+	s, ids := raceSessionWithSheets(t, enum.Race, uuid.New())
+	sh, err := s.GetCharSheet(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	hp := sh.GetAllStatusBar()[enum.Health]
+	before := s.StatusVersion()
+	if _, err := s.AdjustStatusBar(ids[0], "hp", "subtract", 1, hp.GetCurrent()+1); !errors.Is(err, matchsession.ErrStaleStatusBar) {
+		t.Fatalf("stale adjust: %v", err)
+	}
+	if s.StatusVersion() != before {
+		t.Fatal("a refused adjust bumped the status version")
+	}
+	if _, err := s.AdjustStatusBar(ids[0], "hp", "subtract", 1, hp.GetCurrent()); err != nil {
+		t.Fatal(err)
+	}
+	if s.StatusVersion() == before {
+		t.Fatal("hp adjust left the status version alone: a pending clock preview would apply stale HP")
+	}
+}

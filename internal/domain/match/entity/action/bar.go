@@ -91,3 +91,24 @@ func (a *Action) SpeedOn(bar Bar) int {
 	}
 	return a.Speed.Result
 }
+
+// SpeedBonus é um bônus em cada barra (velocidade da ação e do movimento).
+type SpeedBonus struct {
+	Action, Move int
+}
+
+// SplitSpeedBonus reparte um bônus pelas barras que a ação cobra: a ação combinada recebe
+// metade em cada barra (para baixo); a de uma barra só, tudo nela.
+func (a *Action) SplitSpeedBonus(total int) SpeedBonus {
+	bars := a.Bars()
+	switch {
+	case len(bars) == 0 || total == 0:
+		return SpeedBonus{}
+	case len(bars) == 2:
+		return SpeedBonus{Action: total / 2, Move: total / 2}
+	case bars[0] == BarMove:
+		return SpeedBonus{Move: total}
+	default:
+		return SpeedBonus{Action: total}
+	}
+}

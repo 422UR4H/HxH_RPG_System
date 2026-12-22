@@ -1,4 +1,4 @@
-# Testes de perícia — desenho (fases 1 e 2)
+# Testes de perícia — desenho (fases 1, 2 e 3)
 
 Contrato do fio: [`../api/match-skill-tests.md`](../api/match-skill-tests.md). Histórico REST:
 [`../api/match-history.md`](../api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
@@ -6,7 +6,9 @@ Regras para quem joga: [`../../game/testes.md`](../../game/testes.md). Spec de p
 `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4 e §16); plano:
 `docs/superpowers/plans/2026-12-08-skill-tests-phase-1.md`. A **fase 2** (a corrente, o Walk, a finta
 e o histórico) tem a seção [Fase 2](#fase-2--a-corrente-t1t15) e o plano
-`docs/superpowers/plans/2026-12-10-skill-tests-phase-2.md` (spec §5 e §17).
+`docs/superpowers/plans/2026-12-10-skill-tests-phase-2.md` (spec §5 e §17). A **fase 3, PR 2** (os testes
+automáticos, o atordoamento depois do dano e a corrente contra um status) tem a seção
+[Fase 3, PR 2](#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status).
 
 (Texto da fase 1; a fase 2 entregou a corrente, e a seção própria diz como.) A fase 1 entrega **a base do teste**: o mestre pede um lote, cada jogador rola o seu, o mestre decide a
 troca de perícia e conclui; a falha aplica status e dano. **Não** entrega a corrente (fase 2), os
@@ -44,8 +46,9 @@ conclude_skill_test_batch   → Session.ConcludeSkillTestBatch → rola por quem
 ```
 
 Os quatro passam por `runSkillTestChange` (`skill_tests.go` da sala): tudo sob `r.mu`, a gravação e o
-envio fora dela. **A sessão não tem trava própria**; cadeia: `persistMu` → `r.mu` (nada novo segura
-`clockPersistMu`).
+envio fora dela. **A sessão não tem trava própria**; cadeia: `persistMu` → `r.mu` (os testes não tomam
+`clockPersistMu`; quem segura a cadeia maior é o `end_match` e o `persistClock`, ver
+[`clock.md`](clock.md#cadeia-de-trava-e-latência)).
 
 ## Decisões (D1–D11)
 
@@ -317,3 +320,94 @@ Só decide **quem a vê** (spec §17.7): o alvo que passa no teste contra ela v�
 abertura (e recebe `feint_perceived`); depois do fechamento a mesa inteira a vê. **Não pesa no golpe nem
 na reação.** O total da finta fica pronto em `Action.Feint.Result` (`deriveFeint`) para o dia em que ela
 pesar (`TODO(finta)` em `turn_resolver.go`).
+
+## Fase 3, PR 2 — testes automáticos, atordoamento e a corrente contra um status
+
+Plano `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (E9, E10, E12); contrato em
+[`../api/match-skill-tests.md`](../api/match-skill-tests.md#mudanças-da-fase-3-pr-2). O motor que rola as
+recuperações e a Cura, o atordoamento e o lado do status da corrente contra um status estão em
+[`status-effects.md`](status-effects.md#fase-3-dos-testes-pr-2-o-que-roda-sozinho).
+
+### O teste automático
+
+Um `skilltest.Check` com `Origin.Kind = OriginAutomatic`, `Producer = system`, `State = rolled`,
+`Against` = o efeito que o pediu (nil no atordoamento que passou), `Cause` (`skilltest.Cause`: `round` ·
+`clock` · `realTime` · `hit` · `skillTest`; `CauseOfCharge` traduz a causa da cobrança) e `Leftover` (a
+sobra, só na causa `round`). Sem CD (`NoDifficulty`) na Cura e nas recuperações (o total desconta, não
+passa nem falha); CD = o dano final no atordoamento. **Não existe comando** sobre ele. Rola uma vez, na
+hora (D2 vale: nunca re-rola).
+
+- **Contêiner** (exatamente um, `CHECK skill_tests_container`): a linha do livro (`Origin.TickID`,
+  `skill_tests.tick_uuid`, migration `20261222000001`) para a cobrança; a ação do turno (`ActionID`) para
+  o golpe; o lote (`BatchID`) para a falha de um teste. Gravado por `pgskilltest.WriteAutomaticTx` /
+  `WriteAutomaticWritesTx`, sempre **depois** do contêiner na mesma transação (upsert por uuid, que só
+  reescreve uma linha automática: um `Check` de outra origem, ou um uuid já gravado por um lote ou uma
+  corrente, é recusado). O leitor de uma finta que passou conta desde o `ResolvedAt` do teste, como os da
+  cobrança (`feintsPassedLocked`). As
+  leituras de lote e de corrente (`LoadOpen`, `ListForMatch`, `ListChainsForMatch`) excluem
+  `origin_kind = 'automatic'`; o histórico lê `ListAutomaticForMatch` (ordenado por contêiner e ordinal:
+  quem lê encaixa cada teste no seu contêiner).
+- **Leitores (E9, ruling).** `fixAutomaticViewersLocked` (`internal/app/game/charge.go`): a lista e a visão
+  do efeito do `against` (procurado primeiro na leva, porque o efeito pode ter saído), o dono **só se
+  listado** (o dono de um status só do mestre não vê a recuperação dele: é a intenção); sem `against` (o
+  atordoamento que passou), o dono e quem enxerga o personagem (quem veria um Atordoado público). Efeito
+  não achado = ninguém (falha fechada). Marca `ViewersFixed`. **`GrantedAt = ResolvedAt`** do teste (e não
+  o relógio da sala, que lê depois da sessão: o leitor ficaria fora do `SeesInHistory`).
+- **Fio:** `automatic_tests` por leitor, na pista direta, depois das mensagens que a leva causou
+  (`AutomaticMasterTest`/`AutomaticPlayerTest` em `skilltestwire`; `autoFailedBy` vazio ao jogador). Não
+  volta no `match_full_state`.
+
+### O atordoamento do golpe
+
+- O mestre vê o `stun` em `resolution_updated.targets[]` com o turno aberto; no liquidado, o jogador só o
+  recebe se lê o teste (`gateSettledStun`, pelos leitores guardados em `Room.hitStunViewers`, que só
+  guarda o **último** turno fechado: hoje não há reenvio de um liquidado antigo). Um alvo que morreu
+  **no golpe** não tem `stun` no liquidado: a sala guarda as mortes do fechamento (`hitDeaths[turno]`,
+  antes da cobrança do round), para que uma morte pela cobrança do mesmo comando não apague o `stun`.
+- `recordHitTestsLocked` fixa os leitores pelo Atordoado resultante e guarda os testes em
+  `turnWrites.automaticTests`, gravados no `PersistTurnClose` depois das ações e das correntes.
+  `announceTurnCloseTests` manda o `automatic_tests` (com `turnId`) depois das novidades da corrente e
+  antes do `turn_closed`, pelos três verbos.
+- **Um fechamento de turno que falha perde o teste do golpe (M-6, deliberado):** a linha da ação não
+  existe. O Atordoado não se perde (volta ao pendente pelo caminho do Morto).
+- O registro da resolução fechada não leva o `Stun`: o histórico o remonta do teste automático
+  (`service.NewStunOutcome(outcome, CD)`, a mesma conta da sala).
+
+### O atordoamento da falha de um teste
+
+`consequenceOf` chama `StunFromSkillTest` depois do dano e da morte; o Atordoado vai em `status.Writes` (a
+fila que ele recusa sai por `dropRefusedByStatusLocked`). `fixSkillTestStunViewersLocked` fixa os
+leitores no teste vivo e copia para o retrato antes da gravação; `pgskilltest.writeBatch` grava cada
+`Consequence.Stun` como automático no lote, na transação do lote (a regra de gravação do próprio lote:
+flush, fechamento, `end_match`). `automatic_tests` sai depois do `skill_test_batch_updated` e da lista de
+status. Um lote aberto relido do banco perde o `Consequence.Stun` (o codec não o grava); o teste continua
+em `ListAutomaticForMatch`.
+
+### A corrente contra um status
+
+O lado do teste: `against` em `DeclaredTest`/`MasterCheck`/`PlayerCheck`/`MasterTest`/`PlayerTest`, a todo
+leitor do teste. Recusas (todas antes de rolar, `ErrChainInvalid` → `skill_test_invalid`), com a
+precedência "Esse efeito não existe." (não existe ou o remetente não o vê) antes de qualquer frase que
+dependa do tipo. Duas frases da edição, escolhidas na implementação e postas no contrato: "Esse teste não
+tem CD: ele trata o efeito." e "A CD de sair do Preso vem do efeito." (sem elas, uma CD dada ao tratar o
+faria derrubar e passar margem, e uma CD editada no sair seria sobrescrita em silêncio quando a corrente
+acontece). `edit_chain_test` não muda o `against`.
+
+### No histórico
+
+- Os testes de uma cobrança vão no evento `statusTick` (`statusTickFor`); os do golpe, em
+  `turns[].automaticTests` (`projectTurn`), com `stun` remontado no alvo; os da falha, em `automaticTests`
+  do lote. O jogador os lê pela regra única (`SeesInHistory` sobre os `Viewers` gravados) e o corte
+  `ViewFor(…, DisplayAfterRoll, dono)`. Uma linha do livro sem personagem com perda ou morte e sem teste
+  não chega a ninguém, nem ao mestre.
+- **Os testes do golpe somem com o turno de um ator Escondido** para o leitor, e o evento do Atordoado
+  também (a âncora está escondida), até o mestre revelar o Escondido. Falha fechada aceita (a regra do
+  Escondido de sempre); custo: o dono do alvo viu a perda de Vida e o Atordoado ao vivo e não os acha
+  depois até a revelação.
+- Um lote secreto para o jogador que lê o atordoamento da falha chega com `tests: []` e o teste em
+  `automaticTests`.
+
+### Conhecido, não corrigido aqui
+
+`feintsPassedLocked` (fase 2, `chain.go`) concede ao leitor o instante de agora, depois de o teste da
+finta já ter sido resolvido: aquele leitor provavelmente não vê o teste no histórico. Anterior a este PR.

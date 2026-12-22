@@ -41,7 +41,7 @@ func (s *MatchSession) speedTargets(a *action.Action) []uuid.UUID {
 // carrega o bônus do repelir que ela usaria). nil quando o ator não tem status.
 //
 // Depois de gastar, o ato lê SÓ o ledger gasto, sem o vivo. Está certo porque hoje só os prêmios
-// do duelo (match.LifetimeNextOwnAct) escrevem no ledger; uma vida futura que precise alcançar um
+// do duelo e a sobra das recuperações (match.LifetimeNextOwnAct) escrevem no ledger; uma vida futura que precise alcançar um
 // ato que já gastou tem de ser juntada aqui.
 func (s *MatchSession) ledgerFor(a *action.Action) *match.ModifierLedger {
 	if l, ok := s.spent[a.GetID()]; ok {

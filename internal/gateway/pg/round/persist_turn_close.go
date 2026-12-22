@@ -193,7 +193,7 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 	// Os lotes de testes de perícia que mudaram com o turno aberto vão na mesma transação, depois
 	// dos efeitos de status (retratos: só o de version maior vale).
 	if len(d.SkillTests) > 0 {
-		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil); err != nil {
+		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			return fmt.Errorf("PersistTurnClose skill tests: %w", err)
 		}
 	}
@@ -204,6 +204,14 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		if err := pgskilltest.WriteChains(ctx, tx, matchUUID, d.Chains); err != nil {
 			return fmt.Errorf("PersistTurnClose chains: %w", err)
 		}
+	}
+
+	// As cobranças dos status e os testes automáticos do comando (o atordoamento do golpe, a
+	// cobrança do round que fechou junto), depois das actions: o teste do golpe mora na ação.
+	// O mesmo gravador da cobrança do relógio e do fim de round (pgclock.WriteChargeTx); os efeitos
+	// e as barras do fechamento foram acima, antes das actions.
+	if err := pgclock.WriteChargeTx(ctx, tx, matchUUID, appmatch.RoundCloseWrites{Automatic: d.Automatic}); err != nil {
+		return fmt.Errorf("PersistTurnClose %w", err)
 	}
 
 	// The board the close left — the turn's move, its escapes, the master's changes inside it —

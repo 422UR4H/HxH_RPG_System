@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
@@ -45,6 +46,62 @@ type paramsRow struct {
 	HolderID     *uuid.UUID        `json:"holderId,omitempty"`
 	Difficulty   *difficultyRow    `json:"difficulty,omitempty"`
 	DisplayMode  string            `json:"difficultyDisplayMode,omitempty"`
+	// Fase 3, PR 2. Ausentes (efeitos gravados antes) leem como antes: reserva 0, saída ""
+	// (= cause, EffectiveExit), sem teste de recuperação e sem níveis (= 1 por parte).
+	Reserve      int            `json:"reserve,omitempty"`
+	Exit         string         `json:"exit,omitempty"`
+	RecoveryTest *testRefRow    `json:"recoveryTest,omitempty"`
+	InjuryLevels map[string]int `json:"injuryLevels,omitempty"`
+}
+
+// testRefRow é o formato de armazenamento de um statuseffect.TestRef (o teste de recuperação).
+type testRefRow struct {
+	Skill     string `json:"skill,omitempty"`
+	Attribute string `json:"attribute,omitempty"`
+	Face      string `json:"face,omitempty"`
+}
+
+// encodeTestRef devolve nil para o TestRef zero (nada a gravar).
+func encodeTestRef(t statuseffect.TestRef) *testRefRow {
+	if t == (statuseffect.TestRef{}) {
+		return nil
+	}
+	return &testRefRow{Skill: string(t.Skill), Attribute: string(t.Attribute), Face: string(t.Face)}
+}
+
+// decodeTestRef devolve o TestRef zero para nil.
+func decodeTestRef(r *testRefRow) statuseffect.TestRef {
+	if r == nil {
+		return statuseffect.TestRef{}
+	}
+	return statuseffect.TestRef{
+		Skill: enum.SkillName(r.Skill), Attribute: enum.AttributeName(r.Attribute),
+		Face: statuseffect.TouchFace(r.Face),
+	}
+}
+
+// encodeInjuryLevels devolve nil para o mapa vazio.
+func encodeInjuryLevels(m map[statuseffect.Domain]int) map[string]int {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(m))
+	for d, n := range m {
+		out[string(d)] = n
+	}
+	return out
+}
+
+// decodeInjuryLevels devolve nil para o mapa vazio.
+func decodeInjuryLevels(m map[string]int) map[statuseffect.Domain]int {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[statuseffect.Domain]int, len(m))
+	for d, n := range m {
+		out[statuseffect.Domain(d)] = n
+	}
+	return out
 }
 
 // difficultyRow é a CD do Preso por coisa: o número e, numa CD rolada, os lados e as faces.
@@ -67,6 +124,8 @@ func encodeParams(p statuseffect.Params) ([]byte, error) {
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID, By: string(p.RestrainedBy), HolderID: p.HolderID,
 		DisplayMode: string(p.DisplayMode),
+		Reserve:     p.Reserve, Exit: string(p.Exit), RecoveryTest: encodeTestRef(p.RecoveryTest),
+		InjuryLevels: encodeInjuryLevels(p.InjuryLevels),
 	}
 	if d := p.Difficulty; d != nil {
 		row.Difficulty = &difficultyRow{Value: d.Value, Dice: nilIfEmpty(d.Dice), Rolled: nilIfEmpty(d.Rolled)}
@@ -99,6 +158,8 @@ func decodeParams(kind statuseffect.Kind, raw []byte) (statuseffect.Params, erro
 		Irresistible: row.Irresistible, ControllerID: row.ControllerID,
 		RestrainedBy: statuseffect.Restraint(row.By), HolderID: row.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(row.DisplayMode),
+		Reserve:     row.Reserve, Exit: statuseffect.Exit(row.Exit),
+		RecoveryTest: decodeTestRef(row.RecoveryTest), InjuryLevels: decodeInjuryLevels(row.InjuryLevels),
 	}
 	if kind == statuseffect.KindRestrained && p.RestrainedBy == "" {
 		p.RestrainedBy = statuseffect.RestraintThing

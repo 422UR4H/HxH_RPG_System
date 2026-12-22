@@ -290,6 +290,8 @@ mappings:
     dev_docs:
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
     notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint
   - code_path: internal/app/game/end_match.go
     dev_docs:
@@ -725,6 +727,130 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: possibly_affected
     notes: 'parâmetros gravados na forma da fase 3: disadvantage em níveis, intensity (×10 do hpPerRound), Lento em níveis; efeitos, eventos e status das falhas de teste'
+  # ─── Fase 3 dos testes, PR 2: o que roda sozinho (cobrança dos status) ───
+  - code_path: internal/domain/statustick/
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'Livro de cobranças: Charge (causa, trecho, perdas por segundo, morte, refundedAt)'
+  - code_path: internal/gateway/pg/statustick/
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'status_ticks: WriteTx (imutável salvo refunded_at), ListAfter (carga), ListForMatch (histórico)'
+  - code_path: internal/domain/statuseffect/charge.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: 'O tempo dos status: perda de Vida com reserva, Cura, recuperações, sobra, atordoamento depois do dano, tratar e sair'
+    notes: 'Contas puras: barra e reserva, último desconto, tratar/Cura, recuperação e sobra'
+  - code_path: internal/domain/match/matchsession/charge.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: 'O tempo dos status: perda de Vida com reserva, Cura, recuperações, sobra, atordoamento depois do dano, tratar e sair'
+      - path: docs/game/tempo.md
+        confidence: directly_affected
+        reason: 'Os status e o relógio: prévia do salto, devolução no recuo, pausa antes da morte'
+    notes: 'Motor de cobrança (SimulateCharge/ApplyCharge), ordem L4, curto-circuito, trava do AutoFailed, devolução (Refund), sobra (recoveryBonus)'
+  - code_path: internal/domain/match/matchsession/stun.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: 'O tempo dos status: perda de Vida com reserva, Cura, recuperações, sobra, atordoamento depois do dano, tratar e sair'
+    notes: 'Atordoamento depois do dano: applyStuns no fechamento, StunFromSkillTest na falha de um teste'
+  - code_path: internal/domain/match/matchsession/chain_against.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: 'O tempo dos status: perda de Vida com reserva, Cura, recuperações, sobra, atordoamento depois do dano, tratar e sair'
+      - path: docs/game/testes.md
+        confidence: directly_affected
+        reason: 'Um teste contra um status'
+    notes: 'Corrente contra um status: tratar (sai da intensidade), sair do Preso por coisa (CD relida ao acontecer), AgainstSettled'
+  - code_path: internal/app/game/charge.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    notes: 'Sala: recordChargeLocked/announceCharge, leitores dos automáticos (fixAutomaticViewersLocked, GrantedAt = ResolvedAt), atordoamento do golpe (hitStunViewers, gateSettledStun), unidade de gravação da cobrança'
+  - code_path: internal/app/game/clock_charge.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/tempo.md
+        confidence: directly_affected
+        reason: 'Os status e o relógio: prévia do salto, devolução no recuo, pausa antes da morte'
+    notes: 'Prévia do salto, pergunta do recuo e devolução, tempo real (ticker, pausa dying, deathAllowedAt), announce_dying, gravação com turno aberto (sem TurnID)'
+  - code_path: internal/application/match/get_match_history_automatic.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: 'Histórico: statusTick, testes automáticos por contêiner (tick, ação, lote), stun remontado, clockRealTime dying → awaitingMaster ao jogador'
+  - code_path: migrations/20261222000001_status_ticks.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'status_ticks, match_clocks.charged_through, skill_tests.tick_uuid e o CHECK de contêiner do automático'
+  - code_path: migrations/20261222000002_status_event_tick.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'status_effect_events.tick_uuid: o evento de status causado por uma cobrança'
   - code_path: migrations/20261212000001_cancelled_actions_denied.sql
     dev_docs:
       - path: docs/dev/api/match-history.md

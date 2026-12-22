@@ -79,12 +79,19 @@ func (r *Room) ensureSceneAndRoundRows(
 	// pelo chamador é de outra seção crítica, mas nada move o relógio entre as duas sem que
 	// o mestre mande outra mensagem, que passa pelo mesmo laço de leitura que esta gravação.
 	snap := r.clockSnapshotForWriteLocked(sess)
+	clk := &snap
+	if !r.unwrittenAutomatic.Empty() {
+		// M-1: com uma cobrança pendente o retrato leva a marca dela, e esta gravação não leva o
+		// livro (nem todo chamador segura persistMu para descartá-lo): o relógio fica para o
+		// gravador que levar a cobrança. A marca nunca vai à frente do livro.
+		clk = nil
+	}
 	r.mu.RUnlock()
 	var err error
 	if len(ends) == 0 {
 		err = r.deps.RoundRepo.EnsureSceneAndRound(context.Background(), r.matchUUID, sc, rd)
 	} else {
-		err = r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, rd, &snap)
+		err = r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, rd, clk, appmatch.RoundCloseWrites{})
 	}
 	if err != nil {
 		log.Printf("%s FAILED — scene %s / round %s of match %s NOT written, nor the %d round end(s) still waiting: %v",
@@ -132,6 +139,10 @@ func (r *Room) ensureActiveSceneAndRound(why string) {
 // round the use case returned; the scene and the successor are read here, under r.mu. The caller
 // must NOT hold r.mu.
 func (r *Room) persistRoundClose(sess *matchsession.MatchSession, closed *roundentity.Round) {
+	// persistMu da cópia ao descarte: a transação leva os efeitos pendentes (a cobrança do round),
+	// e cada gravador descarta exatamente o prefixo que copiou (flushStatusEffects).
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
 	r.mu.RLock()
 	sc, closedCopy := snapshotSceneAndRound(sess.GetActiveScene(), closed)
 	_, next := snapshotSceneAndRound(nil, sess.GetActiveRound())
@@ -163,8 +174,11 @@ func (r *Room) writeRoundClose(
 	end := appmatch.RoundEnd{Scene: sc, Round: closed}
 	r.mu.RLock()
 	ends := append(r.unwrittenRoundEndsLocked(), end)
+	// A cobrança do round (e o que uma gravação anterior deixou pendente: efeitos, fichas, livro e
+	// testes automáticos) vai na mesma transação do fim do round — um comando, uma transação.
+	w, sheets := r.pendingRoundCloseWritesLocked()
 	r.mu.RUnlock()
-	if err := r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, next, &snap); err != nil {
+	if err := r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, next, &snap, w); err != nil {
 		log.Printf("%s FAILED — the end of round %s and the birth of round %s (scene %s, match %s) were NOT written "+
 			"(kept for the next write of round %s): %v",
 			why, closed.GetID(), next.GetID(), sc.GetID(), r.matchUUID, next.GetID(), err)
@@ -175,6 +189,7 @@ func (r *Room) writeRoundClose(
 	}
 	r.mu.Lock()
 	r.forgetRoundEndsWrittenLocked(ends)
+	r.forgetRoundCloseWritesLocked(w, sheets)
 	markRoundPersistedIfActiveLocked(sess, next.GetID())
 	r.mu.Unlock()
 }

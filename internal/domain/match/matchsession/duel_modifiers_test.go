@@ -750,6 +750,9 @@ func TestDuelModifiers_NeutralReactionsKeepTheBonus(t *testing.T) {
 			if _, err := r.s.CloseOpenTurn(); err != nil {
 				t.Fatalf("CloseOpenTurn: %v", err)
 			}
+			// A esquiva fechada e o não fazer nada levam o golpe, e o dano pode deixar X Atordoado
+			// (o atordoamento depois do dano, fase 3 dos testes): tirado aqui, para X poder agir.
+			setEffects(r.s, r.x)
 			if a := r.enqueue(t, r.px, attackOn(r.x, r.y)); a.Speed.Result != freeSpeed+7 {
 				t.Errorf("speed after %s = %d, want %d", kind, a.Speed.Result, freeSpeed+7)
 			}

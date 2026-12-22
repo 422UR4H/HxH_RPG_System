@@ -64,8 +64,9 @@ type PlayerCheck struct {
 
 // DeclaredTest é um teste como o dono o declarou: só o id e o assunto.
 type DeclaredTest struct {
-	ID      uuid.UUID `json:"id"`
-	Subject Subject   `json:"subject"`
+	ID      uuid.UUID  `json:"id"`
+	Subject Subject    `json:"subject"`
+	Against *uuid.UUID `json:"against,omitempty"`
 }
 
 func chainHeader(c *skilltest.Chain) Chain { return chainHeaderWith(c, c.Steps) }
@@ -115,7 +116,7 @@ func DeclaredChain(c *skilltest.Chain) Chain {
 	out := chainHeaderWith(c, c.Declared.Steps)
 	out.Happened = false
 	for _, t := range c.Declared.Tests {
-		out.Tests = append(out.Tests, DeclaredTest{ID: t.ID, Subject: SubjectOf(t.Subject)})
+		out.Tests = append(out.Tests, DeclaredTest{ID: t.ID, Subject: SubjectOf(t.Subject), Against: cloneID(t.Against)})
 	}
 	return out
 }

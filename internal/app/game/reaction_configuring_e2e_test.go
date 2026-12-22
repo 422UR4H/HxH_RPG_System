@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -312,5 +314,42 @@ func TestPerceivedFeintSurvivesAMasterEditOnReconnect(t *testing.T) {
 	}
 	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil {
 		t.Fatalf("target owner: the feint he saw is gone after a master edit and a reconnect: %+v", full.OpenTurn)
+	}
+}
+
+// O dono do alvo que passou no teste contra a finta o lê no histórico: o leitor é dado com o
+// instante do teste (ResolvedAt), não com o de depois, mesmo com um relógio que anda a cada
+// leitura (sessão e sala leem instantes diferentes, como em produção).
+func TestFeintReaderSeesTheTestInHistory(t *testing.T) {
+	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
+		d.Now = advancingClock()
+	}))
+	f.setRollSource(faceSource(1))
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	f.enqueueFeintAtBystander(t, player, mc)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	if len(feintPerceived(t, bc)) != 1 {
+		t.Fatalf("target owner: no feint_perceived; errors: %v", errorCodes(t, bc))
+	}
+	sendWS(t, master, "close_turn", map[string]any{"confirm": true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatalf("master: the turn never closed; errors: %v", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+
+	closes := f.roundRepo.closeData()
+	if len(closes) != 1 || len(closes[0].Chains) != 1 || len(closes[0].Chains[0].FeintChecks) != 1 {
+		t.Fatalf("persisted closes = %+v, want one chain with the feint test", closes)
+	}
+	ck := closes[0].Chains[0].FeintChecks[0]
+	if ck.ResolvedAt == nil || !skilltest.SeesInHistory(ck, f.bystanderUUID) {
+		t.Fatalf("the target owner does not read the feint test in history: viewers %+v resolvedAt %v", ck.Viewers, ck.ResolvedAt)
 	}
 }

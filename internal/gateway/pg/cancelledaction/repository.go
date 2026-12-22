@@ -40,6 +40,7 @@ func (r *Repository) Insert(ctx context.Context, rec cancelledaction.Record) err
 			(uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, actor_uuid, cancelled_by, action, cancelled_at,
 			 blocked_by, blocked_by_owner, denied)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		ON CONFLICT (uuid) DO NOTHING
 	`
 	_, err = r.q.Exec(ctx, q,
 		rec.UUID, rec.MatchUUID, rec.SceneUUID, rec.RoundUUID, rec.TurnUUID, rec.ActorUUID,

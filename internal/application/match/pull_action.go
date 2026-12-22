@@ -6,6 +6,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -23,6 +24,11 @@ type PullActionResult struct {
 	// (TurnTransition): a sala carimba os eventos e grava tudo na transação do turno fechado.
 	Deaths     []statuseffect.Write
 	DeathDrops []matchsession.StatusDrop
+	// Stuns, StunTests e StunDrops são o atordoamento depois do dano do fechamento
+	// (TurnTransition), gravados na transação do turno fechado.
+	Stuns     []statuseffect.Write
+	StunTests []*skilltest.Check
+	StunDrops []matchsession.StatusDrop
 	// OpenedChain e ClosedChains são o que as correntes fizeram ao acontecer na abertura e no
 	// fechamento (matchsession.TurnTransition): a sala grava a Guarda aberta, dá os leitores e
 	// anuncia.
@@ -80,9 +86,10 @@ func (uc *PullActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
-		OpenedChain:      tr.OpenedChain,
-		ClosedChains:     tr.ClosedChains,
-		LedgerChanged:    tr.LedgerChanged,
+		Stuns:            tr.Stuns, StunTests: tr.StunTests, StunDrops: tr.StunDrops,
+		OpenedChain:   tr.OpenedChain,
+		ClosedChains:  tr.ClosedChains,
+		LedgerChanged: tr.LedgerChanged,
 	}
 
 	if err != nil {

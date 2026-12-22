@@ -80,6 +80,7 @@ func TestRestoreCancelledByStatus_RestoresOriginalIDAndOrder(t *testing.T) {
 // contra as que chegaram antes e depois dela — inclusive as que chegaram depois do cancelamento.
 func TestRestoreCancelledByStatus_KeepsItsPlaceInTies(t *testing.T) {
 	f := newDefaultFixture(t)
+	steadyAgainstStun(f.turn, f.b, f.c)
 	before := mustEnqueue(t, f.session, f.playerC, attackBy(f.c, f.b))
 	bAttack := mustEnqueue(t, f.session, f.playerB, attackBy(f.b, f.c))
 	afterIt := mustEnqueue(t, f.session, f.playerC, attackBy(f.c, f.b))
@@ -104,10 +105,16 @@ func TestRestoreCancelledByStatus_KeepsItsPlaceInTies(t *testing.T) {
 	}
 	for _, id := range want[:2] {
 		// O ataque de C em B fecha antes do de B: B volta ao HP cheio para o golpe não o matar
-		// (o Morto tiraria o ataque dele da fila, e o desempate não seria provado).
+		// (o Morto tiraria o ataque dele da fila, e o desempate não seria provado). Pelo mesmo
+		// motivo, o golpe não o atordoa.
 		healToMax(t, f.session, f.b)
-		if got := openedID(t, f.session); got != id {
-			t.Fatalf("opened %v, want %v", got, id)
+		tr := mustOpenNext(t, f.session)
+		if tr.Opened == nil {
+			t.Fatal("OpenNextAction opened nothing")
+		}
+		steadyAgainstStun(tr.Opened, f.b)
+		if got := tr.Opened.GetAction(); got.GetID() != id {
+			t.Fatalf("opened %v, want %v", got.GetID(), id)
 		}
 	}
 }
@@ -312,6 +319,7 @@ func TestRestoreCancelledByStatus_AStackedMoveWhoseBaseOpenedIsAHead(t *testing.
 	setup := func(t *testing.T) (*defaultFixture, *action.Action, []matchsession.StatusDrop) {
 		t.Helper()
 		f := newDefaultFixture(t)
+		steadyAgainstStun(f.turn, f.b)
 		base := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
 		stacked := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
 		follower := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
@@ -359,6 +367,7 @@ func TestRestoreCancelledByStatus_AStackedMoveWhoseBaseOpenedIsAHead(t *testing.
 // saída (discardEdits → deriveSpeeds) leu o ledger sem ele.
 func TestRestoreCancelledByStatus_GivesBackTheSpeedItHadBeforeTheCancel(t *testing.T) {
 	f := newDefaultFixture(t)
+	steadyAgainstStun(f.turn, f.b)
 	status, err := f.session.GetCharacterStatus(f.b)
 	if err != nil {
 		t.Fatalf("GetCharacterStatus: %v", err)
