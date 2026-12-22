@@ -120,7 +120,7 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 			}},
 			Damage: &skilltest.Damage{
 				Fixed: 2, Dice: []enum.DieSides{enum.D10}, Rolled: []int{7},
-				Defendable: true, HalfOnSuccess: true,
+				Defendable: true,
 			},
 		},
 		Attempts: action.RollAttempts{Primary: []int{3, 9}, Extra: []int{12}},
@@ -202,6 +202,31 @@ func TestSkillTestRepository(t *testing.T) {
 		all, err := repo.ListForMatch(ctx, fx.match)
 		if err != nil || len(all) != 1 || !reflect.DeepEqual(all[0], b) {
 			t.Fatalf("list for match = %+v (%v), want the same batch", all, err)
+		}
+	})
+
+	// O halfOnSuccess saiu (dono, 2026-12-22): uma linha gravada antes, que ainda tenha a chave,
+	// decodifica igual (a chave é ignorada).
+	t.Run("a stored halfOnSuccess key is ignored on read", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seed(t, pool)
+		at := now()
+		b := newBatch(fx, 1, at, fx.sheetA)
+		b.Checks[0] = fullCheck(b.ID, fx.sheetA, fx.player, at)
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if _, err := pool.Exec(ctx,
+			`UPDATE skill_tests SET body = jsonb_set(body, '{failure,damage,halfOnSuccess}', 'true') WHERE uuid = $1`,
+			b.Checks[0].ID); err != nil {
+			t.Fatalf("plant the old key: %v", err)
+		}
+		got, err := repo.LoadOpen(ctx, fx.match)
+		if err != nil {
+			t.Fatalf("load open: %v", err)
+		}
+		if len(got) != 1 || !reflect.DeepEqual(got[0], b) {
+			t.Fatalf("old row decodes differently:\n got  %+v\n want %+v", got, b)
 		}
 	})
 

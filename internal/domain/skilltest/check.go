@@ -17,13 +17,12 @@ type Difficulty struct {
 	Rolled []int           // as faces que caíram (só na rolada)
 }
 
-// Damage é o dano que a falha causa.
+// Damage é o dano que a falha causa. Quem passa no teste não leva dano nenhum (dono, 2026-12-22).
 type Damage struct {
-	Fixed         int
-	Dice          []enum.DieSides
-	Rolled        []int
-	Defendable    bool
-	HalfOnSuccess bool
+	Fixed      int
+	Dice       []enum.DieSides
+	Rolled     []int
+	Defendable bool
 }
 
 // Raw é o dano bruto: o fixo mais a soma dos dados que caíram.

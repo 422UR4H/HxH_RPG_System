@@ -168,19 +168,21 @@ func (uc *SkillTestsUC) settle(
 }
 
 // consequenceOf aplica o que a falha causa a um teste (spec §4.6): rolou e falhou, ou não rolou
-// (quem não rolou falha), leva os status e o dano inteiro; rolou e passou leva só a metade do
-// dano, se o pedido a pede. Devolve nil quando nada foi causado: o teste passou sem metade no
-// sucesso, a falha não causa nada, ou a ficha saiu da partida (não há em quem aplicar).
+// (quem não rolou falha), leva os status e o dano inteiro; quem passou não leva nada, nem dano
+// nem o atordoamento que viria dele (dono, 2026-12-22). Devolve nil quando nada foi causado: o
+// teste passou, a falha não causa nada, ou a ficha saiu da partida (não há em quem aplicar).
 func (uc *SkillTestsUC) consequenceOf(
 	s *matchsession.MatchSession, c *skilltest.Check, status *StatusEffectChange, now time.Time,
 ) (*skilltest.Consequence, error) {
 	if _, err := s.GetCharSheet(c.CharacterID); err != nil {
 		return nil, nil
 	}
-	passed := c.Passed()
+	if c.Passed() {
+		return nil, nil
+	}
 	dmg := c.Failure.Damage
-	hasStatuses := !passed && len(c.Failure.Statuses) > 0
-	hasDamage := dmg != nil && (!passed || dmg.HalfOnSuccess)
+	hasStatuses := len(c.Failure.Statuses) > 0
+	hasDamage := dmg != nil
 	if !hasStatuses && !hasDamage {
 		return nil, nil
 	}
@@ -227,11 +229,7 @@ func (uc *SkillTestsUC) consequenceOf(
 		}
 	}
 	if hasDamage {
-		raw := dmg.Raw()
-		if passed {
-			raw /= 2 // metade do bruto, para baixo, antes da defesa
-		}
-		res, dc, err := s.DamageFromSkillTest(c.CharacterID, raw, dmg.Defendable)
+		res, dc, err := s.DamageFromSkillTest(c.CharacterID, dmg.Raw(), dmg.Defendable)
 		if err != nil {
 			return nil, fmt.Errorf("apply skill test damage to %s: %w", c.CharacterID, err)
 		}

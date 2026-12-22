@@ -113,11 +113,10 @@ type DifficultyView struct {
 
 // DamageView é o dano da falha como o mestre o vê (dados já rolados no pedido).
 type DamageView struct {
-	Value         int   `json:"value"`
-	Dice          []int `json:"dice,omitempty"`
-	Rolled        []int `json:"rolled,omitempty"`
-	Defendable    bool  `json:"defendable"`
-	HalfOnSuccess bool  `json:"halfOnSuccess"`
+	Value      int   `json:"value"`
+	Dice       []int `json:"dice,omitempty"`
+	Rolled     []int `json:"rolled,omitempty"`
+	Defendable bool  `json:"defendable"`
 }
 
 // FailureView é o que a falha causa, como o mestre pediu.
@@ -271,7 +270,7 @@ func MasterTestOf(c *skilltest.Check) MasterTest {
 		if dm := c.Failure.Damage; dm != nil {
 			fv.Damage = &DamageView{
 				Value: dm.Fixed, Dice: SidesOf(dm.Dice), Rolled: append([]int(nil), dm.Rolled...),
-				Defendable: dm.Defendable, HalfOnSuccess: dm.HalfOnSuccess,
+				Defendable: dm.Defendable,
 			}
 		}
 		t.Failure = fv

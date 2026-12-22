@@ -130,7 +130,7 @@ func failureOf(p *SkillTestFailurePayload) (*skilltest.Failure, error) {
 			return nil, skillTestPayloadErr("Escolha o dano da falha.")
 		}
 		d := &skilltest.Damage{
-			Dice: diceOf(p.Damage.Dice), Defendable: p.Damage.Defendable, HalfOnSuccess: p.Damage.HalfOnSuccess,
+			Dice: diceOf(p.Damage.Dice), Defendable: p.Damage.Defendable,
 		}
 		if len(p.Damage.Dice) == 0 {
 			d.Dice = nil

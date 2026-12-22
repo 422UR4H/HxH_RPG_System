@@ -472,6 +472,43 @@ func TestE2E_SkillTestFailureAppliesStatusAndHP(t *testing.T) {
 	}
 }
 
+// O halfOnSuccess saiu (dono, 2026-12-22): quem passa não leva dano nenhum. Um pedido que ainda
+// mande a chave é aceito e ela é ignorada; o teste que passa não tira Vida nem deixa consequência.
+func TestE2E_SkillTestHalfOnSuccessIgnoredPassTakesNoDamage(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	req := skillRequest(1, f.victimID)
+	req["failure"] = map[string]any{
+		"damage": map[string]any{"value": 50, "defendable": false, "halfOnSuccess": true},
+	}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitSkillTestCount(t, "master", mc, 2)
+	awaitSkillTestCount(t, "owner", pc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+
+	mt := lastSkillTestUpdate(t, "master", mc).Batch.Tests[0]
+	if mt.Passed == nil || !*mt.Passed {
+		t.Fatalf("test setup: the check must pass, got passed = %v", mt.Passed)
+	}
+	if len(mt.Consequence) != 0 && string(mt.Consequence) != "null" {
+		t.Errorf("master: a passed test carries a consequence: %s", mt.Consequence)
+	}
+	if n := mc.count(game.MsgTypeCharacterHpChanged) + pc.count(game.MsgTypeCharacterHpChanged); n != 0 {
+		t.Errorf("character_hp_changed sent %d times, want none", n)
+	}
+	for _, raw := range rawSkillTestUpdates(mc) {
+		if strings.Contains(raw, "halfOnSuccess") {
+			t.Fatalf("master: the batch still carries halfOnSuccess: %s", raw)
+		}
+	}
+}
+
 func TestE2E_SkillTestAutoFailHidesUnseenCause(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
