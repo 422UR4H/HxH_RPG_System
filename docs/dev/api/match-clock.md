@@ -204,6 +204,9 @@ definida, ajustes e nova cena falham com `clock_not_set`. Valem `clock_below_lim
 recuo e `clock_long_skip_unconfirmed` para avanço acima de 48 horas sem `confirmLongSkip`.
 Em Disputado só vale a troca simples.
 
+Desde a fase 3 dos testes (PR 2), a troca que move o relógio cobra os status do trecho como o
+`change_scene` ([abaixo](#change_map-1)), com `confirmPreview` e os mesmos erros da prévia.
+
 ### `change_scene` (campos novos)
 
 O verbo é o de [`match-combat-ws.md`](match-combat-ws.md#change_scene). Campos **novos**, todos
@@ -470,8 +473,8 @@ Formato `error` de `match-combat-ws.md` §5. Vão **só** a quem enviou. Código
 | `match_in_battle` | `end_match` com a cena ativa de combate | `end_match` |
 | `match_already_ended` | a partida já foi encerrada e **qualquer mensagem de qualquer cliente** chegou depois do fim (o guarda roda no topo de `handleClientMessage`: mestre, jogadores, chat, tudo) — só uma mensagem em voo na corrida o vê, pois a sala fecha as conexões em seguida. **Terminal para o front**: trate como `match_ended` (parar, não reenviar, não reconectar). | qualquer mensagem |
 | `not_battle_scene` | a cena ativa não é combate | `get_combat_summary` |
-| `clock_preview_stale` | fase 3, PR 2: `A situação mudou desde a prévia. Peça o salto de novo.` — `confirmPreview` de uma prévia que ficou velha (mudou efeito, Vida ou relógio) ou com outro destino ([prévia](#avançar-a-prévia-clock_jump_preview)) | `adjust_clock`, `set_clock`, `change_scene` |
-| `invalid_payload` | fase 3, PR 2: `Essa prévia não existe mais. Peça o salto de novo.` — `confirmPreview` que não é a prévia de agora | `adjust_clock`, `set_clock`, `change_scene` |
+| `clock_preview_stale` | fase 3, PR 2: `A situação mudou desde a prévia. Peça o salto de novo.` — `confirmPreview` de uma prévia que ficou velha (mudou efeito, Vida ou relógio, ou houve uma troca de mapa) ou com outro destino ([prévia](#avançar-a-prévia-clock_jump_preview)) | `adjust_clock`, `set_clock`, `change_scene`, `change_map` |
+| `invalid_payload` | fase 3, PR 2: `Essa prévia não existe mais. Peça o salto de novo.` — `confirmPreview` que não é a prévia de agora | `adjust_clock`, `set_clock`, `change_scene`, `change_map` |
 
 Reaproveitados: `forbidden` (não é o mestre) · `invalid_payload` (JSON inválido; `deltaSeconds` 0 ou
 `set_clock` para o instante corrente; `storyAt`/`time` fora do formato; `briefFinalDescription` > 255)
@@ -541,19 +544,19 @@ cobrado **uma vez**; o mesmo tempo **nunca** é cobrado duas vezes.
 
 ### Campos novos nos comandos
 
-`adjust_clock`, `set_clock` e `change_scene` aceitam, opcionais:
+`adjust_clock`, `set_clock`, `change_scene` e `change_map` aceitam, opcionais:
 
 | Campo | Tipo | Notas |
 |---|---|---|
 | `confirmPreview` | uuid | confirma a **prévia** de um avanço: o `previewId` do último [`clock_jump_preview`](#avançar-a-prévia-clock_jump_preview). Mande **o mesmo comando** (mesmo `deltaSeconds`/`storyAt`, mesmo `confirmLongSkip`) com ele |
-| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. **Ignorado** quando o comando não pergunta nada (recuo sem cobrança no trecho, avanço; o `change_scene` nunca recua, então nele o campo nunca pesa). Com cobrança no trecho, um `refundHp` já presente é a resposta: aplicado, sem a pergunta |
+| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. **Ignorado** quando o comando não pergunta nada (recuo sem cobrança no trecho, avanço; o `change_scene` e o `change_map` nunca recuam, então neles o campo nunca pesa). Com cobrança no trecho, um `refundHp` já presente é a resposta: aplicado, sem a pergunta |
 
 As recusas de antes vêm primeiro (`invalid_payload`, `clock_not_set`, `clock_below_limit`,
 `clock_long_skip_unconfirmed`); depois, a prévia ou a pergunta.
 
 ### Avançar: a prévia (`clock_jump_preview`)
 
-Um avanço (`adjust_clock`/`set_clock` para a frente, `change_scene` com `storyAt` à frente) em que **alguém
+Um avanço (`adjust_clock`/`set_clock` para a frente, `change_scene`, `change_map` com `storyAt` à frente ou com cena nova) em que **alguém
 perderia Vida** **não move o relógio**: o servidor simula o salto segundo a segundo **com dados de
 verdade** e responde **só ao mestre**:
 
@@ -581,7 +584,7 @@ verdade** e responde **só ao mestre**:
 | Campo | Notas |
 |---|---|
 | `previewId` | o que o mestre devolve em `confirmPreview` |
-| `from`, `to` | naïve: o trecho que seria cobrado (no `change_scene`, inclui o segundo do round contado) |
+| `from`, `to` | naïve: o trecho que seria cobrado (no `change_scene` e no `change_map` com cena nova, inclui o segundo do round contado) |
 | `characters[]` | só quem perde Vida ou tem efeito saindo; sempre lista |
 | `.hpLost` | Vida perdida no trecho (≥ 0) |
 | `.hp`, `.maxHp` | a Vida no fim do trecho (ou no segundo da morte) e o máximo da barra |
@@ -592,8 +595,8 @@ verdade** e responde **só ao mestre**:
 simulação** (os mesmos dados; nada re-rola), move o relógio e anuncia como sempre (`clock_changed` e as
 mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser trocada.
 
-- **Prévia velha:** qualquer mudança de efeito de status, Vida ou relógio entre a prévia e a confirmação a
-  invalida → `clock_preview_stale` (`A situação mudou desde a prévia. Peça o salto de novo.`). Pedir de
+- **Prévia velha:** qualquer mudança de efeito de status, Vida ou relógio, ou uma troca de mapa, entre a
+  prévia e a confirmação a invalida → `clock_preview_stale` (`A situação mudou desde a prévia. Peça o salto de novo.`). Pedir de
   novo (sem `confirmPreview`) simula de novo, **com dados novos**.
 - **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
   → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
@@ -708,11 +711,20 @@ trecho, ele entra **numa prévia só** (`clock_jump_preview`, a cena não troca)
 a cena troca e a cobrança é gravada na transação do fechamento do par antigo. Sem perda de Vida, troca direto.
 A sobra de uma recuperação se perde (a cena troca).
 
+### `change_map`
+
+A troca de mapa que move o relógio (com `storyAt` à frente, ou com cena nova: o segundo do round contado)
+cobra como o `change_scene`: **uma cobrança `clock`** do trecho, no round ativo antes da troca (o que fecha,
+com cena nova). Com perda de Vida, a prévia (`clock_jump_preview`; nem o mapa nem a cena trocam, nada é
+gravado); confirmada com `confirmPreview` (o mesmo `change_map`, mesmo `mapUuid`), a troca acontece e a
+cobrança vai na transação dela, antes do relógio. Sem perda de Vida, troca direto. Nunca recua (`refundHp` é
+ignorado). Detalhes em [`match-maps-live.md`](match-maps-live.md#mudanças-da-fase-3-pr-2).
+
 ### Erros novos
 
 | `code` | Mensagem | Onde |
 |---|---|---|
-| `clock_preview_stale` | `A situação mudou desde a prévia. Peça o salto de novo.` | `adjust_clock`, `set_clock`, `change_scene` com `confirmPreview` de uma prévia que ficou velha ou de outro destino |
+| `clock_preview_stale` | `A situação mudou desde a prévia. Peça o salto de novo.` | `adjust_clock`, `set_clock`, `change_scene`, `change_map` com `confirmPreview` de uma prévia que ficou velha ou de outro destino |
 | `invalid_payload` | `Essa prévia não existe mais. Peça o salto de novo.` | `confirmPreview` que não é a prévia de agora (nunca existiu, ou foi trocada) |
 
 ### Gravação

@@ -17,9 +17,10 @@ import (
 // O relógio que cobra os status (fase 3, PR 2; E6, E7, E8, L2, L11). Cada segundo da história
 // depois da marca "cobrado até" é cobrado uma vez:
 //
-//   - avançar (adjust_clock/set_clock para a frente, change_scene): a sessão simula o trecho; com
-//     perda de Vida o relógio NÃO anda e o mestre recebe clock_jump_preview; o mesmo comando com
-//     confirmPreview aplica a mesma simulação. Sem perda, aplica direto, no mesmo comando;
+//   - avançar (adjust_clock/set_clock para a frente, change_scene, change_map): a sessão simula o
+//     trecho; com perda de Vida o relógio NÃO anda e o mestre recebe clock_jump_preview; o mesmo
+//     comando com confirmPreview aplica a mesma simulação. Sem perda, aplica direto, no mesmo
+//     comando. O change_scene e o change_map nunca recuam (o mínimo é o agora);
 //   - recuar com cobranças no trecho: o relógio NÃO anda e o mestre recebe clock_rewind_question;
 //     o mesmo comando com refundHp decide (true devolve a Vida e traz a marca; false só move);
 //   - tempo real: um tick de 1 s cobra até o agora (causa realTime) e, antes do segundo que
@@ -303,6 +304,12 @@ func (r *Room) chargeRealTime() {
 		return
 	}
 	defer r.realTimeBusy.Store(false)
+	// Uma troca de mapa planeja o relógio (o retrato que o ApplyMapChange instala), grava e só
+	// então aplica: um segundo cobrado no meio subiria a marca da sessão por baixo do retrato, que
+	// a recuaria, e o mesmo segundo seria cobrado de novo. O tick espera a troca acabar (ela pausa
+	// o relógio). A mesma ordem do resto: transitionMu → clockPersistMu → persistMu → r.mu.
+	r.transitionMu.RLock()
+	defer r.transitionMu.RUnlock()
 
 	r.mu.Lock()
 	sess := r.session

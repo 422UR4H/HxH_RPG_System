@@ -54,7 +54,10 @@ na fila continuam como estavam. É possível trocar de mapa mesmo antes de defin
 
 Em round livre, se a hora já estiver definida, o mestre também pode começar uma nova cena,
 avançar o horário ou fazer as duas coisas na mesma troca. Nesse momento só é possível manter
-o horário ou avançar. Se a cena terminar, o mínimo inclui o segundo do round contado.
+o horário ou avançar. Se a cena terminar, o mínimo inclui o segundo do round contado. O tempo
+que a troca avança cobra os status como qualquer salto do relógio (ver
+[Os status e o relógio](#os-status-e-o-relógio)): se alguém perderia Vida, o mestre vê antes e a
+troca só acontece quando ele confirma.
 
 ## Um round, um segundo
 
@@ -102,11 +105,11 @@ cobrou os status, e **o mesmo tempo nunca é cobrado duas vezes**. O que cada st
 
 - **Rodada disputada:** cada rodada que conta cobra 1 segundo dos status quando termina. A morte
   entra direto, como a do golpe.
-- **Avançar o relógio** (um ajuste, ir a um horário, a troca de cena): cobra todos os segundos do
-  salto de uma vez. Se alguém **perderia Vida** no salto, o relógio **não anda ainda**: o mestre vê
+- **Avançar o relógio** (um ajuste, ir a um horário, a troca de cena, a troca de mapa que avança o
+  horário ou começa uma cena): cobra todos os segundos do salto de uma vez. Se alguém **perderia Vida** no salto, o relógio **não anda ainda**: o mestre vê
   antes, só ele, quanto cada personagem perde, com quanta Vida fica, se morre e quais status saem. Os
   dados já caíram nessa conta: confirmando, vale exatamente o que ele viu. Se algo muda antes da
-  confirmação (um status, a Vida, o relógio), a conta fica velha e o mestre pede o salto de novo, com
+  confirmação (um status, a Vida, o relógio, o mapa), a conta fica velha e o mestre pede o salto de novo, com
   dados novos. Um salto em que ninguém perde Vida (só recuperações) anda direto.
 - **Recuar o relógio** sobre um trecho que já cobrou Vida: o relógio **não volta ainda**. O sistema
   pergunta ao mestre se devolve a Vida perdida nesse trecho, mostrando quanto volta a cada um e quem

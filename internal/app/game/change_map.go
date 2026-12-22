@@ -3,6 +3,7 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"time"
 
@@ -88,25 +89,37 @@ func mapEvents(match, id uuid.UUID, name string, now time.Time, p *matchsession.
 
 // transitionMu is exclusive until all per-recipient projections have been sent.
 // No database call holds r.mu. The clock checkpoint follows the same lock order as end_match.
+//
+// A cobrança dos status (fase 3 dos testes, PR 2): a troca que move o relógio cobra o trecho como
+// o change_scene — com perda de Vida, a prévia (clock_jump_preview) e nada muda; o mesmo comando
+// com confirmPreview aplica a mesma simulação. A prévia sai depois das travas de gravação, que o
+// deliverClockOutcome toma de novo para gravar a pausa do tempo real.
 func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
+	if s, hold := r.changeMap(c, raw); hold != nil {
+		r.deliverClockOutcome(c, s, clockOutcome{hold: hold})
+	}
+}
+
+// changeMap faz a troca; devolve a espera (a prévia) quando a cobrança precisa do mestre.
+func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSession, *clockHold) {
 	fail := func(code, msg string) {
 		c.SendMessage(NewServerMessage(MsgTypeError, ErrorPayload{SentType: MsgTypeChangeMap, Code: code, Message: msg}))
 	}
 	if !r.IsMaster(c.userUUID) {
 		fail("forbidden", ErrNotMaster.Error())
-		return
+		return nil, nil
 	}
 	var p ChangeMapPayload
 	if json.Unmarshal(raw, &p) != nil || p.MapUUID == uuid.Nil || p.ExpectedRevision == nil {
 		fail("invalid_payload", "Confira o mapa escolhido.")
-		return
+		return nil, nil
 	}
 	change := matchsession.MapChange{BriefInitialDescription: p.BriefInitialDescription, SceneClose: matchsession.SceneClose{BriefFinalDescription: p.BriefFinalDescription, ConfirmLongSkip: p.ConfirmLongSkip}}
 	if p.Category != "" {
 		category, err := enum.SceneCategoryFrom(p.Category)
 		if err != nil {
 			fail("invalid_payload", gameErrorText(err))
-			return
+			return nil, nil
 		}
 		change.Category = &category
 	}
@@ -114,7 +127,7 @@ func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
 		at, err := clock.ParseStory(*p.StoryAt)
 		if err != nil {
 			fail("invalid_payload", "Hora da história inválida.")
-			return
+			return nil, nil
 		}
 		change.StoryAt = &at
 	}
@@ -128,58 +141,102 @@ func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
 	r.mu.RUnlock()
 	if r.isMatchEnded() {
 		fail("match_already_ended", matchsession.ErrMatchEnded.Error())
-		return
+		return nil, nil
 	}
 	if s == nil || r.GetState() != RoomStatePlaying {
 		fail("match_not_started", "A partida ainda não começou.")
-		return
+		return nil, nil
 	}
 	if replaced || rev != *p.ExpectedRevision {
 		fail("stale_map", "O mapa mudou. Confira o destino.")
-		return
+		return nil, nil
 	}
 	if current == p.MapUUID {
 		fail("invalid_map", "Escolha outro mapa.")
-		return
+		return nil, nil
 	}
 	if failed || r.deps.MapDestination == nil || r.deps.MapWriter == nil {
 		fail("game_error", "Não foi possível trocar o mapa agora.")
-		return
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	dest, name, err := r.deps.MapDestination.Destination(ctx, r.matchUUID, p.MapUUID)
 	if err != nil || dest == nil || dest.MatchUUID != r.matchUUID || dest.MapUUID != p.MapUUID {
 		fail("invalid_map", "O mapa escolhido não está disponível nesta campanha.")
-		return
+		return nil, nil
 	}
 	var memories []fog.PlayerMemory
 	if r.deps.MemoryLoader != nil {
 		memories, err = r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, p.MapUUID)
 		if err != nil {
 			fail("game_error", "Não foi possível recuperar a exploração do mapa.")
-			return
+			return nil, nil
 		}
 	}
 	r.mu.Lock()
+	if p.ConfirmPreview != nil && (r.clockPreview == nil || r.clockPreview.id != *p.ConfirmPreview) {
+		r.mu.Unlock()
+		fail("invalid_payload", previewGoneText)
+		return nil, nil
+	}
 	now := r.now()
-	plan, err := s.PlanMapChange(change, now)
+	kind := mapPreviewKind(p.MapUUID)
+	charge, hold, err := r.mapChargeLocked(s, change, kind, p.ConfirmPreview, now)
+	if err == nil && hold != nil {
+		r.mu.Unlock()
+		return s, hold
+	}
+	// A fila de antes da cobrança e da troca: as duas re-derivam ações (a cobrança, de quem ela
+	// tocou; a troca de cena, as mecânicas do fluxo disputado).
+	before := r.queuedSnapshotLocked(s)
+	var plan *matchsession.MapChangePlan
+	var res *matchsession.ChargeResult
+	if err == nil {
+		plan, res, err = s.PlanMapChangeWithCharge(change, charge, now)
+	}
 	if err != nil {
 		r.mu.Unlock()
-		fail(clockErrorCode(err), gameErrorText(err))
-		return
+		if errors.Is(err, matchsession.ErrChargePlanStale) {
+			fail(previewStale, gameErrorText(err))
+		} else {
+			fail(clockErrorCode(err), gameErrorText(err))
+		}
+		return nil, nil
+	}
+	if p.ConfirmPreview != nil {
+		r.clockPreview = nil
+	}
+	// A cobrança é do round ativo antes da troca (com cena nova, o que fecha).
+	news := r.recordChargeLocked(res, s.GetActiveRound(), nil, nil)
+	// Uma cobrança pendente (esta e o que uma gravação anterior deixou) vai inteira na transação
+	// da troca, como no persistClock: a marca do retrato nunca fica à frente do livro.
+	var charged appmatch.RoundCloseWrites
+	var chargedSheets map[uuid.UUID]*pendingSheet
+	carry := !r.unwrittenAutomatic.Empty()
+	if carry {
+		charged, chargedSheets = r.pendingClockChargeWritesLocked()
 	}
 	origin, mems := r.boardSnapshotLocked()
-	data := appmatch.MapChangeData{Plan: plan, Origin: origin, Destination: dest, Memories: mems, ExpectedRevision: rev, Events: mapEvents(r.matchUUID, p.MapUUID, name, now, plan), UnwrittenRoundEnds: r.unwrittenRoundEndsLocked()}
+	data := appmatch.MapChangeData{Plan: plan, Origin: origin, Destination: dest, Memories: mems, ExpectedRevision: rev, Events: mapEvents(r.matchUUID, p.MapUUID, name, now, plan), UnwrittenRoundEnds: r.unwrittenRoundEndsLocked(), Charge: charged}
 	r.mu.Unlock()
 	if err := r.deps.MapWriter.PersistMapChange(ctx, data); err != nil {
-		log.Printf("persist map change %s: %v", r.matchUUID, err)
+		log.Printf("persist map change %s (a status charge stays applied and pending for the next write): %v", r.matchUUID, err)
+		// A troca não acontece, mas a cobrança já está na sessão (e pendente): a mesa a recebe.
+		r.mu.Lock()
+		requeued := r.requeuedByLedgerLocked(s, before, chargedCharacters(res))
+		r.mu.Unlock()
+		r.announceCharge(news)
+		r.announceRequeued(requeued)
 		fail("game_error", "Não foi possível salvar a troca de mapa.")
-		return
+		return nil, nil
 	}
 	r.mu.Lock()
-	before := r.queuedSnapshotLocked(s)
+	if carry {
+		r.forgetRoundCloseWritesLocked(charged, chargedSheets)
+	}
 	s.ApplyMapChange(plan)
+	r.dyingWarning, r.deathAllowedAt = nil, nil
 	s.MarkRoundPersisted()
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
 	r.clearClockMergeLocked()
@@ -190,13 +247,15 @@ func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
 	r.rebaseMovesLocked()
 	r.refreshNPCCardsLocked()
 	chars := s.CharacterIDs()
-	requeued := r.requeuedByLedgerLocked(s, before, nil)
+	requeued := r.requeuedByLedgerLocked(s, before, chargedCharacters(res))
 	r.mu.Unlock()
 	r.dispatchPerPlayer(r.buildMapFullState)
 	if plan.OldScene != nil {
 		msg := NewServerMessage(MsgTypeSceneChanged, SceneChangedPayload{SceneID: plan.Scene.GetID(), Category: string(plan.Scene.GetCategory()), BriefInitialDescription: plan.Scene.BriefInitialDescription})
 		r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
 	}
+	// A cobrança já foi gravada com a troca: antes do relógio, como no change_scene.
+	r.announceCharge(news)
 	var pause, advance []byte
 	if plan.Pause != nil {
 		pause = r.clockChangedData(s, pauseChange(plan.Pause))
@@ -215,4 +274,32 @@ func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
 	r.sendPendingMoves()
 	r.syncStatusViews(chars)
 	r.broadcastBars(s)
+	return nil, nil
+}
+
+// mapPreviewKind é o comando da prévia de uma troca de mapa: preso ao destino, para uma
+// confirmação com outro mapa sair velha.
+func mapPreviewKind(id uuid.UUID) string { return "map:" + id.String() }
+
+// mapChargeLocked decide a cobrança da troca de mapa (uma cobrança clock até a hora em que a troca
+// deixa o relógio): a confirmação usa a prévia guardada; senão simula e, com perda de Vida, pede a
+// prévia (hold) sem trocar nada. plan nil sem hold e sem erro = nada a cobrar. O chamador segura
+// r.mu (escrita) e já conferiu que confirm é a prévia de agora.
+func (r *Room) mapChargeLocked(
+	s *matchsession.MatchSession, change matchsession.MapChange, kind string, confirm *uuid.UUID, now time.Time,
+) (*matchsession.ChargePlan, *clockHold, error) {
+	if confirm != nil {
+		if r.clockPreview.kind != kind {
+			return nil, nil, matchsession.ErrChargePlanStale
+		}
+		return r.clockPreview.plan, nil, nil
+	}
+	plan, err := s.SimulateMapChange(change, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if plan.LosesHP() {
+		return nil, r.previewLocked(s, kind, plan.To, plan, now), nil
+	}
+	return plan, nil, nil
 }

@@ -74,6 +74,11 @@ func (r *Repository) PersistMapChange(ctx context.Context, d appmatch.MapChangeD
 	if err := ensureSceneAndRound(ctx, tx, id, p.Scene, p.Round); err != nil {
 		return err
 	}
+	// A cobrança antes do relógio: o retrato leva a marca dela, e as linhas que ela referencia (a
+	// cena e o round antigos, os fins pendentes) já foram garantidas acima.
+	if err := pgclock.WriteChargeTx(ctx, tx, id, d.Charge); err != nil {
+		return err
+	}
 	if err := pgclock.UpsertTx(ctx, tx, id, p.Clock, time.Now()); err != nil {
 		return err
 	}

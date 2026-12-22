@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -900,4 +901,99 @@ func TestSceneChangeReadsDrainedBeforeTheCharge(t *testing.T) {
 	if old.IsDrained() {
 		t.Error("the round must not read as drained: the queue held an action before the charge")
 	}
+}
+
+// A troca de mapa cobra como a troca de cena (fase 3 dos testes, PR 2): o plano vem antes da
+// cobrança (drained lido antes da morte que esvazia a fila), a marca que a cobrança sobe vai no
+// retrato do plano e sobrevive ao ApplyMapChange, e uma prévia feita antes de uma troca fica velha.
+func TestMapChangeWithCharge(t *testing.T) {
+	roleplay := enum.Roleplay
+	end := storyStart.Add(sec(10))
+	setup := func(t *testing.T) (*chargeFixture, int) {
+		t.Helper()
+		f := newChargeFixture(t)
+		// A morre na cobrança e tem a única ação da fila (round livre: a troca de mapa recusa a cena
+		// e o horário no disputado).
+		if err := f.s.EnqueueAction(f.playerA, makeActionWithSpeed(f.a, 5)); err != nil {
+			t.Fatal(err)
+		}
+		setHP(t, f.sheetA, minHP(f.sheetA))
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 50, 0)})
+		return f, currentHP(t, f.sheetA)
+	}
+	t.Run("plan before the charge, mark carried into the plan", func(t *testing.T) {
+		f, hp0 := setup(t)
+		change := matchsession.MapChange{Category: &roleplay, SceneClose: matchsession.SceneClose{StoryAt: &end}}
+		real := time.Now()
+		plan, err := f.s.SimulateMapChange(change, real)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan == nil || !plan.To.Equal(end) || plan.Cause != matchsession.ChargeClock || !plan.LosesHP() {
+			t.Fatalf("plan = %+v", plan)
+		}
+		if currentHP(t, f.sheetA) != hp0 || len(f.s.PendingActions()) != 1 || !f.s.Clock().ChargedThrough().Equal(storyStart) {
+			t.Fatal("the simulation mutated the session")
+		}
+		oldRound := f.s.GetActiveRound().GetID()
+		p, res, err := f.s.PlanMapChangeWithCharge(change, plan, real)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res == nil || len(res.DeathDrops) == 0 || res.Charge.RoundID != oldRound {
+			t.Fatalf("fixture: the charge must kill A, drop the action and sit on the old round: %+v", res)
+		}
+		if p.OldRound == nil || p.OldRound.GetID() != oldRound || p.OldRound.IsDrained() {
+			t.Fatal("the old round must not read as drained: the queue held an action before the charge")
+		}
+		if p.Clock.ChargedThrough == nil || !p.Clock.ChargedThrough.Equal(end) {
+			t.Fatalf("plan mark = %v, want %v", p.Clock.ChargedThrough, end)
+		}
+		f.s.ApplyMapChange(p)
+		if !f.s.Clock().ChargedThrough().Equal(end) || !f.s.Clock().Now(real).Equal(end) {
+			t.Fatalf("after apply: mark %v, clock %v", f.s.Clock().ChargedThrough(), f.s.Clock().Now(real))
+		}
+	})
+	t.Run("a preview made before a map change is stale", func(t *testing.T) {
+		f, hp0 := setup(t)
+		change := matchsession.MapChange{SceneClose: matchsession.SceneClose{StoryAt: &end}}
+		real := time.Now()
+		plan, err := f.s.SimulateMapChange(change, real)
+		if err != nil || plan == nil {
+			t.Fatalf("plan = %+v, %v", plan, err)
+		}
+		// Uma troca só de mapa (sem cena, sem horário) no meio: nada a cobrar, mas a prévia envelhece.
+		keep, err := f.s.PlanMapChange(matchsession.MapChange{}, real)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.s.ApplyMapChange(keep)
+		if _, _, err := f.s.PlanMapChangeWithCharge(change, plan, real); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want stale", err)
+		}
+		if currentHP(t, f.sheetA) != hp0 || !f.s.Clock().ChargedThrough().Equal(storyStart) || !f.s.Clock().Now(real).Equal(storyStart) {
+			t.Error("a refused map change mutated the session")
+		}
+	})
+	t.Run("nil plan when one was due is stale", func(t *testing.T) {
+		f, _ := setup(t)
+		change := matchsession.MapChange{SceneClose: matchsession.SceneClose{StoryAt: &end}}
+		if _, _, err := f.s.PlanMapChangeWithCharge(change, nil, time.Now()); !errors.Is(err, matchsession.ErrChargePlanStale) {
+			t.Fatalf("err = %v, want stale", err)
+		}
+	})
+	t.Run("an unset clock charges nothing", func(t *testing.T) {
+		f, hp0 := setup(t)
+		f.s.SetClock(clock.NewUnset())
+		plan, err := f.s.SimulateMapChange(matchsession.MapChange{}, time.Now())
+		if err != nil || plan != nil {
+			t.Fatalf("plan = %+v, %v; want nothing to charge", plan, err)
+		}
+		if _, _, err := f.s.PlanMapChangeWithCharge(matchsession.MapChange{}, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if currentHP(t, f.sheetA) != hp0 {
+			t.Error("an unset clock charged")
+		}
+	})
 }

@@ -17,6 +17,10 @@ type MapChangeData struct {
 	Memories            []fog.PlayerMemory
 	ExpectedRevision    int64
 	Events              []matchevent.Event
+	// Charge é a cobrança dos status que a troca causou, com tudo o que estava pendente (a regra
+	// do persistClock: uma unidade). Vai na mesma transação, antes do relógio, que leva a marca
+	// "cobrado até" dela. Vazio = nada a cobrar.
+	Charge RoundCloseWrites
 }
 
 type IMapChangeRepository interface {

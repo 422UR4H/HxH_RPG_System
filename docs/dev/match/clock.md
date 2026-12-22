@@ -53,7 +53,9 @@ aberto é gravado antes do fechamento dele.
   (`MatchSession.PlanMapChange`). O fechamento explícito usa o mesmo cálculo de
   `change_scene` (`planSceneChange`). Sem troca de cena, a sessão preserva o limite e o round.
   A sala grava o retrato e a chegada antes de chamar `ApplyMapChange`. A aplicação usa o
-  horário já calculado e só descarta os modificadores de duelo se houve troca de cena.
+  horário já calculado e só descarta os modificadores de duelo se houve troca de cena. Desde a
+  fase 3 dos testes (PR 2), a cobrança dos status do trecho vai na mesma transação
+  (`MapChangeData.Charge`; ver [A cobrança dos status](#a-cobrança-dos-status-fase-3-dos-testes-pr-2)).
 - **`end_match`** (`PersistMatchEnd`, uma transação): campos de fim da partida
   (`game_end_at`, `story_end_at`, `brief_final_description`; recusa partida já encerrada), fins de
   round ainda não gravados + cena/round ativos fechados, relógio parado no instante final,
@@ -141,10 +143,32 @@ depois dela é um round de status; o trecho cobrado é `(From, To]`.
 | round disputado contado que fecha | `MatchSession.CloseRoundWithCharge` (via `CloseRoundUC`) | o segundo do round, `cause: round`; sem prévia |
 | `adjust_clock` / `set_clock` para a frente | `handleClockMove` (`clock_charge.go`) | o salto, `cause: clock`; prévia se alguém perde Vida |
 | `change_scene` | `sceneChargeLocked` + `IChangeScene.Simulate`/`Execute` (`SimulateSceneChange`/`ChangeSceneWithCharge`) | **uma** cobrança `clock` com o segundo do round contado **e** o salto até `storyAt`, ligada ao round que fecha |
+| `change_map` | `mapChargeLocked` (`change_map.go`) + `SimulateMapChange`/`PlanMapChangeWithCharge` | **uma** cobrança `clock` até a hora em que a troca deixa o relógio (com cena nova, o segundo do round contado e o `storyAt`; sem, o `storyAt`), ligada ao round ativo antes da troca; prévia se alguém perde Vida; nunca recua |
 | tempo real | `chargeRealTime` (ticker `RealTimeChargeEvery`, 1 s, no `Run`) | até o agora, `cause: realTime`, parando antes da morte |
 | `end_match` | — | **nada**: o salto final não cobra |
 
 O `ChangeScene` e o `CloseRound` sem cobrança não têm mais chamador de produção.
+
+**O plano antes da cobrança (troca de cena e de mapa).** As duas trocas são um plano sem mutação
+(`planSceneChange`/`PlanMapChange` → `MapChangePlan`, com o retrato do relógio) mais `ApplyMapChange`,
+que troca o relógio da sessão por esse retrato. A cobrança entra entre os dois (`applyPlanCharge`): o
+plano vem **antes** dela — valida tudo antes de mutar, e o round antigo lê `drained` antes de uma morte
+da cobrança esvaziar a fila — e a marca que ela sobe é copiada para o retrato do plano; sem isso, o
+`ApplyMapChange` a recuaria e o trecho seria cobrado de novo. `checkPlanCharge` confere que a cobrança é a
+do destino do plano (`To` = a hora em que a troca deixa o relógio). O `ApplyMapChange` sobe a versão dos
+status: uma prévia feita antes de uma troca de mapa fica velha (`clock_preview_stale`).
+
+**Troca de mapa: gravar antes de aplicar.** O `change_map` grava antes de mexer na sessão (a troca não
+acontece se a gravação falha), mas a cobrança precisa ser aplicada para ser gravada. Por isso
+`PlanMapChangeWithCharge` muta a sessão (só a cobrança) já decidido a gravar, e a cobrança entra nas
+pendências da sala (`recordChargeLocked`) e vai inteira na transação da troca
+(`pendingClockChargeWritesLocked` → `MapChangeData.Charge` → `pgclock.WriteChargeTx`, antes do
+`UpsertTx` do relógio; as linhas da cena e do round, e os fins pendentes, são garantidas antes na mesma
+transação, então a cobrança sempre pode ir). Se a gravação falha, a troca não acontece, mas a cobrança
+fica aplicada e pendente (anunciada à mesa; o próximo gravador a leva), como a de um comando de relógio
+cujo `Save` falha. O tick do tempo real segura `transitionMu` (leitura) e espera a troca: um segundo
+cobrado entre o plano e o `ApplyMapChange` subiria a marca da sessão por baixo do retrato, que a
+recuaria.
 
 **Recusas primeiro.** `ClockCommandsUC.PlanAdjust`/`PlanSet` (`clock.PlanMove`) validam como o
 `Set`/`Adjust` sem mover; as recusas de antes (`clock_below_limit`, `clock_long_skip_unconfirmed`)
@@ -165,7 +189,8 @@ de novo (o contrato).
 **Prévia velha com o tempo real.** Uma prévia ou pergunta com o relógio rodando pausa com
 `awaitingMaster`. Na troca de cena, `SimulateSceneChange` lê o `now` da sessão e a pausa o da sala
 logo depois: numa virada de segundo entre as duas leituras a confirmação dá `clock_preview_stale`, e
-o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto.
+o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto. A prévia da troca
+de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_preview_stale`.
 
 ### O recuo e a devolução
 
@@ -213,10 +238,11 @@ fica só com o `round`.
 
 ### Gravação
 
-- **Salto, recuo e troca de cena:** a cobrança grava na transação do próprio comando, **antes** das
-  mensagens (`persistClock` → `ClockRepo.Save(..., RoundCloseWrites)`; na troca de cena,
+- **Salto, recuo, troca de cena e troca de mapa:** a cobrança grava na transação do próprio comando,
+  **antes** das mensagens (`persistClock` → `ClockRepo.Save(..., RoundCloseWrites)`; na troca de cena,
   `closeSceneWithCharge` → `CloseSceneAndRound(..., w)`, sob `persistMu`, depois do par fechado e
-  antes do relógio). O gateway é um só, `pgclock.WriteChargeTx`: efeitos e barras
+  antes do relógio; na troca de mapa, `PersistMapChange` com `MapChangeData.Charge`, depois das linhas
+  de cena e round e antes do relógio). O gateway é um só, `pgclock.WriteChargeTx`: efeitos e barras
   (`pgstatuseffect.Write`), depois livro com as devoluções, testes automáticos e canceladas
   (`pgskilltest.WriteAutomaticWritesTx`). Depois, o anúncio: a cobrança (`announceCharge`) e o
   `clock_changed`.
@@ -254,8 +280,11 @@ fica só com o `round`.
 
 ### Cadeia de trava e latência
 
-`persistClock` segura `clockPersistMu` → `persistMu` → `r.mu`, a mesma cadeia do `end_match`;
-`closeSceneWithCharge` segura `persistMu` → `r.mu`. Não há deadlock: nada que segura `persistMu` toma
+`persistClock` segura `clockPersistMu` → `persistMu` → `r.mu`, a mesma cadeia do `end_match` e do
+`change_map` (que antes segura `transitionMu` para escrita, tomado no `handleClientMessage`; os outros
+comandos e o tick do tempo real o seguram para leitura); `closeSceneWithCharge` segura `persistMu` →
+`r.mu`. A prévia do `change_map` sai depois de soltar `clockPersistMu`/`persistMu`
+(`deliverClockOutcome` grava a pausa do tempo real pelo `persistClock`, que as toma de novo). Não há deadlock: nada que segura `persistMu` toma
 `clockPersistMu`, e nenhum chamador de `persistClock`/`announceClockPause` segura `persistMu`.
 
 **M-2 (latência, aceita).** `finishClockMove` e `pauseClockMasterLeft` (pelo `persistClock`) agora
