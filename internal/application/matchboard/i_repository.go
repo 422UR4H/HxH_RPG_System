@@ -13,7 +13,9 @@ import (
 // IBoardRepository is the match board's own store: the line, if the match has already saved
 // one (spec §4.3, "Ciclo de vida"). Satisfied by pgmatchboard.Repository.
 type IBoardRepository interface {
-	Get(ctx context.Context, matchUUID uuid.UUID) (*matchboard.Board, error)
+	GetByMap(ctx context.Context, matchUUID, mapUUID uuid.UUID) (*matchboard.Board, error)
+	Campaign(ctx context.Context, matchUUID uuid.UUID) (uuid.UUID, error)
+	MapState(ctx context.Context, matchUUID uuid.UUID) (int64, []uuid.UUID, error)
 }
 
 // IMatchMapRepository tells which campaign map a match is attached to, if any. Satisfied by

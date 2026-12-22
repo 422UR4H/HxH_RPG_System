@@ -254,5 +254,10 @@ func TestMapAccessAndDeletion(t *testing.T) {
 	exec("INSERT INTO match_boards(match_uuid,map_uuid,grid) VALUES ($1,$2,'{}')", match, id)
 	exec("DELETE FROM match_maps WHERE match_uuid=$1", match)
 	check(false)
+	exec("UPDATE matches SET active_map_uuid=$1 WHERE uuid=$2", id, match)
+	check(true)
+	checkConflict()
+	exec("UPDATE matches SET active_map_uuid=NULL WHERE uuid=$1", match)
+	check(false)
 	checkConflict()
 }

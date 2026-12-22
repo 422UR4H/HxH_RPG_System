@@ -213,6 +213,11 @@ func TestRemoveStatusEffect_InTurnUndo_RestoresCancelledActions(t *testing.T) {
 	if !awaitCount(h.mc, game.MsgTypeActionQueued, 4, 2*time.Second) {
 		t.Fatalf("the later action was never queued; errors: %v", errorCodes(t, h.pc))
 	}
+	// A projeção do mestre e o ack do dono passam por conexões diferentes.
+	// Conte só depois de o jogador receber a confirmação da última declaração.
+	if !awaitCount(h.pc, game.MsgTypeActionEnqueued, 4, 2*time.Second) {
+		t.Fatal("the owner never received the ack for the later action")
+	}
 	later := lastActionQueuedID(t, h.mc)
 	queuedBefore := len(queuedIDs(t, h.mc))
 	enqueuedBefore := h.pc.count(game.MsgTypeActionEnqueued)

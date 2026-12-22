@@ -217,7 +217,7 @@ Notas sobre os campos de `action`/`reactions`:
 
 - `skills`, `move`, `attack`, `defense`, `dodge`, `repel`, `interact` só aparecem quando a
   action de fato os carrega — ausentes (não `null`), do contrário.
-- `move.from` é a posição da PEÇA do ator no tabuleiro no instante do enfileiramento — nunca o
+- `move.from` é a origem efetiva do trecho no tabuleiro vigente na execução — nunca o
   que o cliente declarou em `move.from` do payload de `enqueue_action`, que o servidor sempre
   descarta (B6, spec §4.3 "B5, B6 e B10"). Ausente quando o ator não tinha peça no tabuleiro.
   Convenção de coordenada, igual em `move.position`: `[a, b, z]`, `(a, b) = (col, row)` numa
@@ -887,3 +887,11 @@ curl -s -H "Authorization: Bearer $TOKEN_JOGADOR" \
 | 403 | Quem chama não é o mestre da partida (`detail`: `Só o mestre da partida pode revelar.`) |
 | 404 | Partida não encontrada (`detail`: `Partida não encontrada.`), **ou o efeito não é revelável nesta partida**: não tem evento de status em partida alguma (inclusive um efeito aplicado antes do histórico de status existir: ele não pode ser revelado) ou a ficha dele não participa desta partida. Um Escondido aplicado em **outra** partida e ainda ativo nesta é revelável aqui — é ele que o `concealedBy` desta nomeia. `uuid.Nil` é sempre 404 (`detail`: `Esse efeito não está mais no personagem.`) |
 | 500 | Erro interno (`detail`: `Não foi possível revelar agora.`) |
+
+### Entrada em um mapa
+
+O evento de round `mapEntered` é público. A abertura com mapa registra uma entrada. Cada [troca confirmada](match-maps-live.md) registra outra, mesmo antes do primeiro turno. Não há registro ao reconectar. O nome vem da campanha no instante da visita e permanece no histórico após uma renomeação. `storyAt` é omitido sem relógio definido. Se a cena também mudou, a entrada pertence ao novo round, no horário de chegada.
+
+```json
+{"uuid":"7065e855-f1a8-4a25-a0c1-213f30d2e845","kind":"mapEntered","createdAt":"2026-12-21T18:00:00Z","payload":{"mapUuid":"ab166fef-d06b-4075-a0ac-8a19ca541be8","name":"Ponte","storyAt":"2000-01-02T14:00:00"}}
+```

@@ -122,3 +122,13 @@ func TestSaveMatchBoardUC_Save(t *testing.T) {
 		}
 	})
 }
+
+func TestSaveRefusesMemoryFromAnotherBoard(t *testing.T) {
+	b := &matchboard.Board{MatchUUID: uuid.New(), MapUUID: uuid.New()}
+	repo := &fakeSaveBoardRepo{}
+	memories := &fakeMemoryRepo{}
+	err := matchboarduc.NewSaveMatchBoardUC(repo, memories).Save(context.Background(), b, []fogentity.PlayerMemory{{MatchID: b.MatchUUID, MapID: uuid.New()}})
+	if err == nil || repo.calls != 0 || len(memories.saved) != 0 {
+		t.Fatal("foreign fog saved")
+	}
+}

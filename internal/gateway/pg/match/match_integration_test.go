@@ -683,3 +683,48 @@ func TestCreateMatch_EmojiTitleFitsVarchar(t *testing.T) {
 		t.Errorf("Title = %q, want %q", got.Title, title)
 	}
 }
+
+func TestStartAfterConcurrentAttachment(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	master := pgtest.InsertTestUser(t, pool, "gm-lobby", "gm-lobby@test.com", "pass")
+	campaign := pgtest.InsertTestCampaign(t, pool, master, "Lobby")
+	match := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, campaign, "Start"))
+	mid := uuid.MustParse(pgtest.InsertTestMap(t, pool, campaign, "Forest"))
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var pid int
+	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid() FROM matches WHERE uuid=$1 FOR UPDATE", match).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO match_maps(match_uuid,map_uuid) VALUES ($1,$2)", match, mid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- pgMatch.NewRepository(pool).StartMatch(ctx, match, time.Now()) }()
+	// Commit only when StartMatch is already waiting on the lobby lock.
+	for {
+		var waiting bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var got uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT active_map_uuid FROM matches WHERE uuid=$1", match).Scan(&got); err != nil || got != mid {
+		t.Fatalf("active %v %v", got, err)
+	}
+}
