@@ -57,7 +57,7 @@ avançar o horário ou fazer as duas coisas na mesma troca. Nesse momento só é
 o horário ou avançar. Se a cena terminar, o mínimo inclui o segundo do round contado. O tempo
 que a troca avança cobra os status como qualquer salto do relógio (ver
 [Os status e o relógio](#os-status-e-o-relógio)): se alguém perderia Vida, o mestre vê antes e a
-troca só acontece quando ele confirma.
+troca só acontece quando ele confirma. Enquanto ele olha essa conta, o tempo real fica parado.
 
 ## Um round, um segundo
 
