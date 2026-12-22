@@ -216,19 +216,11 @@ func (uc *SkillTestsUC) consequenceOf(
 			}
 			s.ReplaceStatusEffects(c.CharacterID, next)
 			changed = true
-			if merged != nil {
-				// E11: reaplicar soma no existente; conta como aplicado, gravado como edição.
-				cons.Applied = append(cons.Applied, merged.ID)
-				status.Writes = append(status.Writes, statuseffect.Write{
-					Effect: *merged, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited},
-				})
-			}
-			for _, e := range added {
-				cons.Applied = append(cons.Applied, e.ID)
-				status.Writes = append(status.Writes, statuseffect.Write{
-					Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
-				})
-				if e.Kind == statuseffect.KindHidden {
+			// E11: reaplicar soma no existente; conta como aplicado, gravado como edição.
+			for _, w := range statuseffect.ApplyWrites(added, merged) {
+				cons.Applied = append(cons.Applied, w.Effect.ID)
+				status.Writes = append(status.Writes, w)
+				if w.Effect.Kind == statuseffect.KindHidden {
 					status.HiddenChanged = true
 				}
 			}

@@ -261,3 +261,24 @@ func TestPieces_InjuryLevelsAndRecoveryExit(t *testing.T) {
 		t.Errorf("sense on recovery: got %+v", got)
 	}
 }
+
+// ApplyWrites é a forma única do que gravar de um Apply: o merged como edição, cada added como
+// aplicação, cópias (mexer no que voltou não mexe no efeito).
+func TestApplyWrites(t *testing.T) {
+	char := uuid.New()
+	if ws := se.ApplyWrites(nil, nil); len(ws) != 0 {
+		t.Fatalf("nothing changed: %+v", ws)
+	}
+	m := se.Effect{ID: uuid.New(), CharacterID: char, Kind: se.KindBleeding,
+		Audience: &se.Audience{Players: []uuid.UUID{uuid.New()}}}
+	a := se.Effect{ID: uuid.New(), CharacterID: char, Kind: se.KindProne}
+	ws := se.ApplyWrites([]se.Effect{a}, &m)
+	if len(ws) != 2 || ws[0].Effect.ID != m.ID || ws[0].Event.Change != se.ChangeEdited ||
+		ws[1].Effect.ID != a.ID || ws[1].Event.Change != se.ChangeApplied || ws[0].Delete || ws[1].Delete {
+		t.Fatalf("writes = %+v", ws)
+	}
+	ws[0].Effect.Audience.Players[0] = uuid.Nil
+	if m.Audience.Players[0] == uuid.Nil {
+		t.Fatal("the write shares the merged effect's audience")
+	}
+}

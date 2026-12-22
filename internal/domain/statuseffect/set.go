@@ -133,6 +133,20 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 	return next, added, nil, nil
 }
 
+// ApplyWrites é o que gravar do resultado de um Apply, a forma única de todo chamador: o merged
+// (reaplicar soma, E11) como edição e cada added como aplicação, nessa ordem. Vazio quando nada
+// mudou (merged nil e added vazio).
+func ApplyWrites(added []Effect, merged *Effect) []Write {
+	out := make([]Write, 0, len(added)+1)
+	if merged != nil {
+		out = append(out, Write{Effect: merged.Clone(), Event: &Event{Change: ChangeEdited}})
+	}
+	for _, e := range added {
+		out = append(out, Write{Effect: e.Clone(), Event: &Event{Change: ChangeApplied}})
+	}
+	return out
+}
+
 func has(es []Effect, id Identity) bool {
 	for _, e := range es {
 		if e.Identity() == id {

@@ -136,15 +136,11 @@ func (s *MatchSession) applyStunned(charID uuid.UUID, points int, now time.Time)
 	if err != nil {
 		return statuseffect.Write{}, fmt.Errorf("apply stunned to %s: %w", charID, err)
 	}
-	switch {
-	case merged != nil:
-		s.ReplaceStatusEffects(charID, next)
-		return statuseffect.Write{Effect: *merged, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}}, nil
-	case len(added) == 1:
-		s.ReplaceStatusEffects(charID, next)
-		return statuseffect.Write{Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied}}, nil
-	default:
-		// Pontos >= 1 sempre somam ou acrescentam: nada mudou é um defeito.
-		return statuseffect.Write{}, fmt.Errorf("apply stunned to %s: nothing changed", charID)
+	ws := statuseffect.ApplyWrites(added, merged)
+	if len(ws) != 1 {
+		// Pontos >= 1 sempre somam ou acrescentam um efeito só: outra coisa é um defeito.
+		return statuseffect.Write{}, fmt.Errorf("apply stunned to %s: %d writes, want 1", charID, len(ws))
 	}
+	s.ReplaceStatusEffects(charID, next)
+	return ws[0], nil
 }

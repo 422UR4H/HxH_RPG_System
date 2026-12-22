@@ -166,6 +166,8 @@ func (uc *StatusEffectsUC) Apply(
 	}
 
 	// Tudo ou nada: calcula o conjunto seguinte de cada ficha; só depois troca todos.
+	// nexts[i] == nil é o sinal de que a ficha i não muda (reaplicar sem somar nada): fica fora da
+	// troca, das escritas e de change.Characters.
 	nexts := make([][]statuseffect.Effect, len(in.CharacterIDs))
 	var change StatusEffectChange
 	var existing []uuid.UUID
@@ -192,13 +194,10 @@ func (uc *StatusEffectsUC) Apply(
 		}
 		nexts[i] = next
 		change.Characters = append(change.Characters, id)
-		if merged != nil {
-			// E11: reaplicar soma no existente, gravado como edição.
-			change.Writes = append(change.Writes, statuseffect.Write{Effect: *merged, Event: &statuseffect.Event{Change: statuseffect.ChangeEdited}})
-		}
-		for _, e := range added {
-			change.Writes = append(change.Writes, statuseffect.Write{Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeApplied}})
-			if e.Kind == statuseffect.KindHidden {
+		// E11: reaplicar soma no existente, gravado como edição.
+		for _, w := range statuseffect.ApplyWrites(added, merged) {
+			change.Writes = append(change.Writes, w)
+			if w.Effect.Kind == statuseffect.KindHidden {
 				change.HiddenChanged = true
 			}
 		}
@@ -207,9 +206,10 @@ func (uc *StatusEffectsUC) Apply(
 		return StatusEffectChange{}, &StatusEffectExistsError{CharacterIDs: existing, Cause: existsCause}
 	}
 	for i, id := range in.CharacterIDs {
-		if nexts[i] != nil {
-			s.ReplaceStatusEffects(id, nexts[i])
+		if unchanged := nexts[i] == nil; unchanged {
+			continue
 		}
+		s.ReplaceStatusEffects(id, nexts[i])
 	}
 	return change, nil
 }
