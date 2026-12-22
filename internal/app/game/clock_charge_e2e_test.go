@@ -3,6 +3,7 @@ package game_test
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -628,6 +629,67 @@ func TestE2E_ClockChargeInsideOpenTurnLeavesTheAdjustedHPForTheClose(t *testing.
 	cds := cf.roundRepo.closeData()
 	if _, ok := barsOf(cds[len(cds)-1].StatusBars, cf.victimID); !ok {
 		t.Fatalf("turn close bars = %+v, want the adjusted victim's", cds[len(cds)-1].StatusBars)
+	}
+}
+
+// Um ajuste de Vida dentro de um turno aberto, numa ficha que uma cobrança do relógio está
+// gravando agora (cópia já tirada), não se perde: o descarte da cobrança esquece só a marca que
+// copiou, e a barra ajustada vai com a próxima gravação (aqui, o fechamento do turno). O ajuste
+// chega por uma aba nova do mestre enquanto a da cobrança espera o banco (o relógio não roda com
+// turno aberto: o tick não serve aqui).
+func TestE2E_InTurnHPAdjustSurvivesAConcurrentClockSave(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}))
+	mc, _ := cf.connectCollectors(t)
+	cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+	cf.inRoomLock(t, func() { cf.bleedOn(t, cf.attackerID, 10) })
+
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 2})
+	pv := lastOf[game.ClockJumpPreviewPayload](t, mc, game.MsgTypeClockJumpPreview)
+	saving, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	cf.repo.setOnSave(func() {
+		once.Do(func() {
+			close(saving)
+			<-release
+		})
+	})
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 2, "confirmPreview": pv.PreviewID})
+	select {
+	case <-saving:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("the clock never saved its charge: %v", errorCodes(t, mc))
+	}
+	hp, _ := cf.hpOf(t, cf.attackerID)
+
+	tab := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
+	t.Cleanup(func() { tab.Close() }) //nolint:errcheck
+	readMessage(t, tab)               // room_state
+	tc := collectFrom(tab)
+	if !tc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("the new tab never got match_full_state")
+	}
+	sendWS(t, tab, string(game.MsgTypeAdjustStatusBar), map[string]any{
+		"characterId": cf.attackerID, "resource": "hp", "operation": "subtract", "value": 1, "expectedCurrent": hp,
+	})
+	if got := awaitVitals(t, tc, 1); got.Vitals.HP == nil || got.Vitals.HP.Current != hp-1 {
+		t.Fatalf("adjust vitals = %+v (errors %v)", got.Vitals, errorCodes(t, tc))
+	}
+	close(release)
+	awaitClockWrites(t, cf, 1)
+	if b, ok := barsOf(cf.repo.chargeWrites()[0].StatusBars, cf.attackerID); !ok || b.Health.GetCurrent() != hp {
+		t.Fatalf("the charge's save = %+v, want the attacker's bars as copied before the adjust (%d)",
+			cf.repo.chargeWrites()[0].StatusBars, hp)
+	}
+
+	sendWS(t, tab, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	if !tc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatalf("the turn never closed: %v", errorCodes(t, tc))
+	}
+	cf.awaitPersisted(t)
+	cds := cf.roundRepo.closeData()
+	b, ok := barsOf(cds[len(cds)-1].StatusBars, cf.attackerID)
+	if !ok || b.Health.GetCurrent() != hp-1 {
+		t.Fatalf("turn close bars = %+v, want the adjusted attacker at %d", cds[len(cds)-1].StatusBars, hp-1)
 	}
 }
 

@@ -57,6 +57,8 @@ type fakeClockRepo struct {
 	// writes é a cobrança que cada Save levou (só os não vazios), na ordem.
 	writes []appmatch.RoundCloseWrites
 	fail   bool
+	// onSave roda no começo do Save, fora da trava do fake: o que acontece enquanto o relógio grava.
+	onSave func()
 }
 
 // chargeWrites devolve as cobranças que os Saves levaram.
@@ -64,6 +66,12 @@ func (r *fakeClockRepo) chargeWrites() []appmatch.RoundCloseWrites {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]appmatch.RoundCloseWrites(nil), r.writes...)
+}
+
+func (r *fakeClockRepo) setOnSave(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onSave = fn
 }
 
 func (r *fakeClockRepo) setFail(v bool) {
@@ -75,6 +83,12 @@ func (r *fakeClockRepo) setFail(v bool) {
 func (r *fakeClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, error) { return nil, nil }
 
 func (r *fakeClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, ev *appmatch.ClockEvent, w appmatch.RoundCloseWrites) error {
+	r.mu.Lock()
+	hook := r.onSave
+	r.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail {

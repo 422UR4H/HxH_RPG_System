@@ -74,21 +74,24 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 
 // markTurnSheetsUnwrittenLocked guarda as fichas cujo HP mudou dentro de um turno e espera o
 // fechamento dele (turnSheets). Uma ficha que já está pendente por outra unidade (sobra de uma
-// falha, uma cobrança) não ganha a marca: as barras dela vão com essa unidade. O chamador segura
-// r.mu (escrita).
+// falha, uma cobrança) não ganha a marca de turno: as barras dela vão com essa unidade. Ganha,
+// ainda assim, uma marca nova: essa unidade pode estar gravando agora (cópia já tirada), e o
+// descarte dela só esquece a marca que copiou — a mudança de agora fica para a próxima gravação.
+// O chamador segura r.mu (escrita).
 func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter) {
 	for _, d := range damaged {
 		if d.Sheet == nil {
 			continue
 		}
 		_, pending := r.unwrittenSheets[d.CharacterID]
-		if pending && !r.turnSheets[d.CharacterID] {
-			continue
-		}
+		otherUnit := pending && !r.turnSheets[d.CharacterID]
 		if r.unwrittenSheets == nil {
 			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
 		}
 		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
+		if otherUnit {
+			continue
+		}
 		if r.turnSheets == nil {
 			r.turnSheets = make(map[uuid.UUID]bool)
 		}
