@@ -43,6 +43,34 @@ func TestStatusEffectsUC_SumOnReapply(t *testing.T) {
 		}
 	})
 
+	t.Run("a merge keeps the restricted audience and the alias", func(t *testing.T) {
+		for _, kind := range []statuseffect.Kind{statuseffect.KindStunned, statuseffect.KindBleeding} {
+			f := newSESession(t)
+			draft := statuseffect.Draft{Kind: kind, Alias: "Golpe na nuca",
+				Audience: &statuseffect.Audience{Players: []uuid.UUID{f.p2}}}
+			if kind == statuseffect.KindStunned {
+				draft.Params.Points = intp(5)
+			}
+			mustApply(t, uc, f, f.pc1, draft, now)
+			// Reaplicado sem apelido nem audiência (o padrão do tipo): ficam os do existente.
+			again := statuseffect.Draft{Kind: kind}
+			if kind == statuseffect.KindStunned {
+				again.Params.Points = intp(3)
+			}
+			ch, err := uc.Apply(f.s, f.master, f.master,
+				appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: again}, now)
+			if err != nil || len(ch.Writes) != 1 {
+				t.Fatalf("%s: err=%v writes=%+v", kind, err, ch.Writes)
+			}
+			for where, e := range map[string]statuseffect.Effect{"write": ch.Writes[0].Effect, "session": f.s.StatusEffectsOf(f.pc1)[0]} {
+				if e.Alias != "Golpe na nuca" || e.Audience == nil || e.Audience.Everyone || e.Audience.Owner ||
+					len(e.Audience.Players) != 1 || e.Audience.Players[0] != f.p2 {
+					t.Errorf("%s %s: alias %q audience %+v, want the existing ones", kind, where, e.Alias, e.Audience)
+				}
+			}
+		}
+	})
+
 	t.Run("stunned without points on an existing stunned changes nothing", func(t *testing.T) {
 		f := newSESession(t)
 		mustApply(t, uc, f, f.pc1, statuseffect.Draft{Kind: statuseffect.KindStunned, Params: statuseffect.ParamsInput{Points: intp(5)}}, now)

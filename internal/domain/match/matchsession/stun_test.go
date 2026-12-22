@@ -178,6 +178,9 @@ func TestStunAfterTheBlow(t *testing.T) {
 		var existing statuseffect.Effect
 		s, tn, b := openAttackOn(t, 9, func(b uuid.UUID) []statuseffect.Effect {
 			existing = effectOf(b, statuseffect.KindStunned, statuseffect.Params{Points: 5})
+			// Apelido e quem vê restritos: a soma fica com os do existente.
+			existing.Alias = "Golpe na nuca"
+			existing.Audience = &statuseffect.Audience{Players: []uuid.UUID{uuid.New()}}
 			return []statuseffect.Effect{existing}
 		})
 		cr := stunOn(t, s.ResolveTurn(tn), b)
@@ -198,6 +201,12 @@ func TestStunAfterTheBlow(t *testing.T) {
 		if len(tr.Stuns) != 1 || tr.Stuns[0].Event == nil || tr.Stuns[0].Event.Change != statuseffect.ChangeEdited ||
 			tr.Stuns[0].Effect.Params.Points != 8 {
 			t.Fatalf("Stuns = %+v, want the sum recorded as an edit", tr.Stuns)
+		}
+		for where, e := range map[string]statuseffect.Effect{"session": *st, "write": tr.Stuns[0].Effect} {
+			if e.Alias != existing.Alias || e.Audience == nil || len(e.Audience.Players) != 1 ||
+				e.Audience.Players[0] != existing.Audience.Players[0] || e.Audience.Everyone || e.Audience.Owner {
+				t.Fatalf("%s: alias %q audience %+v, want the existing %q %+v", where, e.Alias, e.Audience, existing.Alias, existing.Audience)
+			}
 		}
 		if len(tr.StunTests) != 1 || tr.StunTests[0].Against == nil || *tr.StunTests[0].Against != existing.ID {
 			t.Fatalf("StunTests = %+v, want the test against the summed stunned", tr.StunTests)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	"github.com/google/uuid"
 )
 
@@ -66,6 +67,37 @@ func TestChainAgainstOverTheWire(t *testing.T) {
 		}
 		if n := pc.count(game.MsgTypeActionEnqueued); n != 0 {
 			t.Fatalf("got %d action_enqueued, want the refusal only", n)
+		}
+	})
+
+	t.Run("a reaction against an effect the sender does not see is refused as missing", func(t *testing.T) {
+		f := newSkillTestFixture(t, nil, nil)
+		master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+		defer master.Close() //nolint:errcheck
+		defer player.Close() //nolint:errcheck
+		defer blind.Close()  //nolint:errcheck
+
+		sendApplyStatus(t, master, map[string]any{
+			"characterIds": []string{f.victimID.String()}, "kind": "bleeding",
+			"visibility": map[string]any{"mode": "players", "playerIds": []string{f.bystanderUUID.String()}},
+		})
+		if !awaitCount(mc, game.MsgTypeStatusEffectsUpdated, 1, 2*time.Second) {
+			t.Fatalf("apply never reached the master; errors: %v", errorCodes(t, mc))
+		}
+		id := lastEffectID(t, mc, f.victimID, "bleeding")
+		f.openAttackTurn(t, master, player, mc)
+		actionID := lastTurnOpened(t, mc).ActionID
+
+		sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+			ActorID: f.victimID, ReactToID: actionID, ReactionKind: "dodge", Dodge: &game.DodgePayload{},
+			Tests: []game.ChainTestPayload{{Subject: skilltestwire.Subject{Skill: "Force"}, Against: &id}},
+		})
+		e := awaitBlockedError(t, pc, "skill_test_invalid")
+		if e.Message != "Esse efeito não existe." {
+			t.Fatalf("refusal = %q, want the missing-effect sentence", e.Message)
+		}
+		if n := pc.count(game.MsgTypeReactionAttached); n != 0 {
+			t.Fatalf("got %d reaction_attached, want the refusal only", n)
 		}
 	})
 
