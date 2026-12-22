@@ -765,9 +765,10 @@ Já combinado [dono]:
     para o próximo teste da corrente, como qualquer diferença. É uma aposta do alvo: deixar quem finta
     afundar mais, esperando uma brecha maior para o contra-ataque, correndo o risco de a guarda
     fechar no meio-tempo.
-  - 💬 **Quando a guarda fecha.** Proposta do Claude: quando uma finta seguinte da corrente **passa**
-    (a diferença volta a zero ou mais). Uma melhora pequena (de −12 para −9) não basta: quem finta
-    precisa se recuperar de verdade. Não cria número novo: usa o "passar" que já existe.
+  - **Quando a guarda fecha** [dono, 2026-12-22, proposta do Claude]: quando uma finta seguinte da
+    corrente **passa** (a diferença volta a zero ou mais). Uma melhora pequena (de −12 para −9) não
+    basta: quem finta precisa se recuperar de verdade. Não cria número novo: usa o "passar" que já
+    existe.
 - **A finta de movimento nunca deixa a Guarda aberta** [dono, 2026-12-20]: a guarda se abre no
   momento do ataque, e na finta de movimento não há ataque.
 - **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
