@@ -3,7 +3,8 @@
 **Status:** implementado (back, fases 1 e 2 dos testes de perícia; a fase 2, a corrente, está na
 [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação); a fase 3, PR 2 — a corrente contra um status, os
 testes automáticos e o Atordoado pelo dano —, em [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2), contrato
-escrito antes do código). Contrato de handoff para o
+escrito antes do código; o "Metade no sucesso" saiu em 2026-12-22: [Mudanças de
+2026-12-22](#mudanças-de-2026-12-22-sem-metade-no-sucesso)). Contrato de handoff para o
 front. Cada nome, campo, valor de enum, código de erro e frase abaixo foi conferido contra
 `internal/app/game/message.go`, `internal/app/game/skill_tests.go`, `internal/app/wire/skilltestwire/`,
 `internal/domain/skilltest/`, `internal/domain/match/matchsession/skill_tests.go` (+ `error.go`),
@@ -152,7 +153,7 @@ ou nada**: validado inteiro antes de mudar ou rolar qualquer coisa; um pedido re
     "modifier": 0,
     "failure": {
       "statuses": [ { "kind": "prone", "params": {} } ],
-      "damage": { "value": 2, "dice": [6], "defendable": true, "halfOnSuccess": true }
+      "damage": { "value": 2, "dice": [6], "defendable": true }
     },
     "characters": [
       { "characterId": "11111111-1111-4111-8111-111111111111" },
@@ -178,7 +179,7 @@ ou nada**: validado inteiro antes de mudar ou rolar qualquer coisa; um pedido re
 | `failure.damage.value` | int | um dos dois | dano **fixo**, ≥ 0. |
 | `failure.damage.dice` | int[] | um dos dois | dados do dano; **rolados uma vez no pedido** (é a mesma explosão para todos que usam este dano). Pode vir com `value`: **bruto = `value` + soma dos dados**. Sem `value` e sem `dice` → `invalid_payload`. |
 | `failure.damage.defendable` | bool | não | `true` = a **Defesa passiva** do personagem reduz o dano ([§9](#9-o-que-a-falha-causa)). Padrão `false`. |
-| `failure.damage.halfOnSuccess` | bool | não | `true` = quem **passa** leva **metade** do bruto, arredondada para baixo, antes da defesa. Padrão `false`. |
+| ~~`failure.damage.halfOnSuccess`~~ | | | **saiu** (2026-12-22): quem passa não leva dano. Se vier, é **ignorado** (sem erro). Ver [Mudanças de 2026-12-22](#mudanças-de-2026-12-22-sem-metade-no-sucesso). |
 | `characters` | lista | **sim** | ao menos um. Cada item é `{ characterId, difficulty?, bias?, modifier?, failure? }`. `characterId` é o id de **ficha** (o mesmo das peças e de `bars.characters`), sem repetição. |
 | `characters[].difficulty` / `.bias` / `.modifier` / `.failure` | | não | o **ajuste por personagem**: cada campo dito **troca o do lote, inteiro** (um `failure` do personagem troca status **e** dano do lote; para tirar a falha de um personagem, mande `failure: {}`). O `bias` do personagem **troca** o do lote (não soma). Os campos não ditos herdam do lote. |
 
@@ -367,7 +368,7 @@ dois vêm no **mesmo `type`**; diferencie pelo papel do usuário (o mestre nunca
           "modifier": 0,
           "failure": {
             "statuses": [ { "kind": "prone", "params": {} } ],
-            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true, "halfOnSuccess": true }
+            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true }
           },
           "outcome": {
             "skillValue": 3, "dice": [4, 6], "rolled": [4, 6], "diceTotal": 10,
@@ -398,7 +399,7 @@ dois vêm no **mesmo `type`**; diferencie pelo papel do usuário (o mestre nunca
           "modifier": 0,
           "failure": {
             "statuses": [ { "kind": "prone", "params": {} } ],
-            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true, "halfOnSuccess": true }
+            "damage": { "value": 8, "dice": [6], "rolled": [6], "defendable": true }
           }
         }
       ]
@@ -425,7 +426,7 @@ dois vêm no **mesmo `type`**; diferencie pelo papel do usuário (o mestre nunca
 | `.bias`, `.modifier` | int | o que o **mestre** pediu para este teste (o viés de status entra só em `outcome.bias`) |
 | `.failure` | objeto | o que a falha causa **para este personagem**, como pedido; ausente = nada |
 | `.failure.statuses[]` | lista | o formato do pedido (`{ kind, sense?, aptitude?, params, alias?, visibility? }`) |
-| `.failure.damage` | objeto | `value` = a parte **fixa** (sempre presente; 0 num dano só de dados); `dice` = lados; `rolled` = as faces que caíram no pedido; `defendable`, `halfOnSuccess`. **Bruto = `value` + soma de `rolled`.** |
+| `.failure.damage` | objeto | `value` = a parte **fixa** (sempre presente; 0 num dano só de dados); `dice` = lados; `rolled` = as faces que caíram no pedido; `defendable`. **Bruto = `value` + soma de `rolled`.** |
 | `.swapTo` | `subject` | só em `swapRequested`: a perícia que o jogador pediu |
 | `.outcome` | objeto | só em `rolled`: a rolagem inteira (abaixo) |
 | `.passed` | bool | em `rolled` e `notRolled` (`notRolled` = `false`) |
@@ -587,8 +588,8 @@ passivo/falha automática), o servidor aplica a falha **na hora**, no mesmo coma
 
 - **Falhou** (`passed: false`, inclusive `notRolled` e falha automática): leva os **status** e o
   **dano inteiro**.
-- **Passou**: não leva status; leva **metade do dano bruto, arredondada para baixo** (antes da defesa),
-  **só se** `halfOnSuccess`.
+- **Passou**: não leva **nada** — nem status, nem dano, nem o Atordoado que viria do dano (dono,
+  2026-12-22).
 - Sucesso que aplica status: não existe (o mestre aplica na mão).
 
 **Status da falha.** Aplicados como o `apply_status_effect` os aplicaria (Inconsciente traz Caído; o
@@ -615,8 +616,8 @@ a reconciliação é da fase 4.
 pelo mesmo caminho de um status; a fila do morto cai como no fechamento de turno.
 
 `consequence` (só o **mestre**): `applied` (ids dos efeitos aplicados), `skipped` (kinds pulados),
-`damage` (`raw`, `defense`, `final`, `newHp`, `defenseRoll?`), `died`. Ausente = nada foi causado (passou
-sem metade, falha sem nada, ou a ficha saiu da partida). O jogador não recebe `consequence`: vê o efeito
+`damage` (`raw`, `defense`, `final`, `newHp`, `defenseRoll?`), `died`. Ausente = nada foi causado (passou,
+falha sem nada, ou a ficha saiu da partida). O jogador não recebe `consequence`: vê o efeito
 pelas mensagens que já existem (`status_effects_updated`, `character_hp_changed`) e **só** se elas o
 alcançam (HP é do mestre e do dono; status segue a lista de quem vê).
 
@@ -1289,3 +1290,18 @@ do turno, antes do `turn_closed`. Na falha de um teste, depois do `skill_test_ba
 **Histórico:** os testes de uma cobrança ficam no evento `statusTick`; o atordoamento do golpe, em
 `turns[].automaticTests`; o da falha de um teste, em `automaticTests` do lote — ver
 [`match-history.md`](match-history.md#mudanças-da-fase-3-pr-2). O jogador os lê pela regra do `granted_at`.
+
+---
+
+## Mudanças de 2026-12-22: sem "Metade no sucesso"
+
+Resumo para o front (2026-12-22). Regra do dono: **quem passa no teste não leva dano nenhum.**
+
+- `failure.damage.halfOnSuccess` **saiu** do `request_skill_test` (do lote e do ajuste por personagem).
+  Um pedido que ainda o mande **é aceito** e a chave é **ignorada** (sem erro): o teste que passa não
+  leva dano.
+- `failure.damage.halfOnSuccess` **saiu** do `skill_test_batch_updated`, do `match_full_state` e do
+  histórico (`GET /history`): o dano da falha é `{ value, dice?, rolled?, defendable }`.
+- Um teste que passa nunca tem `consequence` e nunca causa `character_hp_changed` nem o Atordoado pelo
+  dano.
+- A migração `20261223000000` tirou a chave dos testes gravados; não há volta (o `down` não a restaura).

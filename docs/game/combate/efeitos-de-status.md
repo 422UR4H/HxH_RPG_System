@@ -195,8 +195,8 @@ Quando um dano chega à Vida, o alvo rola **Tenacidade** contra o **dano final**
 Vida). Tirou menos, fica **Atordoado** com pontos iguais à diferença; se já estava Atordoado, os
 pontos somam. Empate passa. O sistema rola sozinho [dono, 2026-12-19].
 
-- **Vale para o golpe** e para o **dano de um teste pedido pelo mestre** (inclusive a metade do dano
-  que quem passou leva). **Não vale** para a perda de Vida de cada round nem para a Vida que o
+- **Vale para o golpe** e para o **dano de um teste pedido pelo mestre** (quem passa no teste não leva
+  dano nenhum, então não rola [dono, 2026-12-22]). **Não vale** para a perda de Vida de cada round nem para a Vida que o
   mestre muda direto; nesses casos, se quiser, o próprio mestre pede o teste [dono, 2026-12-22].
 - **No golpe:** o teste é rolado uma vez, quando o mestre vê o cálculo do turno, e o mestre o vê
   ali. Se ele muda o golpe antes de fechar, o mesmo resultado é comparado com o dano novo: os dados
