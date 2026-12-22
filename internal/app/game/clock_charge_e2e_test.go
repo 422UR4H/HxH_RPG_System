@@ -812,6 +812,58 @@ func TestE2E_TickChargedBeforeEndMatchSaysNothingAfterTheEnd(t *testing.T) {
 	}
 }
 
+// Um end_match que começa depois de o tick gravar e FALHA não cala o tick: ele decide depois do
+// desfecho do fim (clockPersistMu), e a Vida e a pausa dying chegam à mesa.
+func TestE2E_TickAnnouncesAfterAFailedEndMatch(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour)
+	cf.bleedOn(t, cf.attackerID, 10)
+	mc, pc := cf.connectCollectors(t)
+	hp0, minHP := cf.hpOf(t, cf.attackerID)
+	room, ok := cf.hub.GetRoom(cf.matchUUID)
+	if !ok {
+		t.Fatal("no room")
+	}
+	sendWS(t, cf.masterConn, "play_clock", map[string]any{})
+	awaitClockChanged(t, pc, 1)
+	// Passa do segundo da morte: o tick cobra até o anterior e pausa (dying).
+	cf.now.advance(time.Duration(hp0-minHP+1) * time.Second)
+
+	cf.ends.setFail(true)
+	persisting, release := make(chan struct{}), make(chan struct{})
+	cf.ends.onPersist = func() {
+		close(persisting)
+		<-release
+	}
+	room.SetAfterTickPersistForTest(func() {
+		// O fim começa agora (encerrando) e fica gravando; falha depois que o tick já decidiria.
+		sendWS(t, cf.masterConn, "end_match", map[string]any{"storyAt": "2000-01-01T05:00:00"})
+		select {
+		case <-persisting:
+		case <-time.After(2 * time.Second):
+			t.Fatal("end_match never started writing")
+		}
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			close(release)
+		}()
+	})
+	room.ChargeRealTimeForTest()
+
+	awaitClockError(t, mc, "game_error")
+	if len(hpChangesFor(t, pc, cf.attackerID)) == 0 {
+		t.Fatal("the tick's HP never reached the owner after the failed end")
+	}
+	if c := awaitClockChanged(t, pc, 2); c.Change.Reason != "awaitingMaster" {
+		t.Fatalf("player's pause = %+v, want the dying pause as awaitingMaster", c.Change)
+	}
+	if c := awaitClockChanged(t, mc, 2); c.Change.Reason != "dying" {
+		t.Fatalf("master's pause = %+v, want dying", c.Change)
+	}
+	if mc.count(game.MsgTypeMatchEnded) != 0 {
+		t.Fatal("the failed end sent match_ended")
+	}
+}
+
 // N-1: com um turno aberto, a gravação do relógio deixa de fora só o que é do turno. A sobra de uma
 // gravação que falhou (a cobrança do round: livro, efeitos e a ficha cobrada) vai inteira, com as
 // barras da ficha — nunca o livro sem a Vida.

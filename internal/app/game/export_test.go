@@ -16,3 +16,11 @@ func (r *Room) SetAfterTickChargeForTest(fn func()) {
 	defer r.mu.Unlock()
 	r.afterTickCharge = fn
 }
+
+// SetAfterTickPersistForTest põe o gancho que roda no tick do tempo real depois da gravação do
+// relógio, antes da decisão de avisar.
+func (r *Room) SetAfterTickPersistForTest(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.afterTickPersist = fn
+}

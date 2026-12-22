@@ -181,8 +181,12 @@ atrás, e um efeito aplicado depois não é cobrado pelo passado. O tick roda nu
 atômica e volta na hora enquanto `Room.ending` (sob `r.mu`, posto pelo `end_match` antes de soltar
 `r.mu` para gravar, limpo se a gravação falha) estiver ligado; o `handleClockMove` responde
 `match_already_ended` no mesmo caso. Se o `end_match` toma a vez entre a cobrança de um tick e o
-anúncio dela (a cobrança foi com o fim), o tick não anuncia nada (`endingOrEnded`); e um
-`persistClock` que esperou o `end_match` nas travas não grava o relógio de uma partida encerrada.
+anúncio dela, o tick decide **depois do desfecho do fim**: ele segura `clockPersistMu` (que o
+`end_match` segura do "encerrando" até o `match_ended` ou a falha) para conferir `endingOrEnded` e
+mandar os avisos. Fim gravado: a cobrança foi com ele e o tick não anuncia nada. Fim que falhou: o
+tick anuncia a Vida e a pausa como sempre (antes, eles se perdiam e a mesa ficava com Vida e relógio
+velhos). Um `persistClock` que esperou o `end_match` nas travas não grava o relógio de uma partida
+encerrada.
 
 Com `StoppedBeforeDeath`: `Clock.PauseAt(dying, segundo anterior)` (pausa no segundo pedido mesmo se o
 tick chegou atrasado; nunca adianta, nunca desce do limite), `dyingWarning{ids: plan.Dying(), at}`,

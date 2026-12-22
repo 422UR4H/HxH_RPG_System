@@ -303,6 +303,9 @@ type Room struct {
 	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
 	// de mu (a janela da N-2). nil em produção.
 	afterTickCharge func()
+	// afterTickPersist, só em teste: roda no tick do tempo real depois da gravação e antes de
+	// decidir se avisa (a janela de um end_match que começa ali e falha). nil em produção.
+	afterTickPersist func()
 
 	deps RoomDeps
 }

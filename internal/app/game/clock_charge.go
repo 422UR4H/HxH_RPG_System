@@ -337,7 +337,7 @@ func (r *Room) chargeRealTime() {
 		}
 	}
 	warning := r.dyingWarningPayloadLocked()
-	hook := r.afterTickCharge
+	hook, afterPersist := r.afterTickCharge, r.afterTickPersist
 	r.mu.Unlock()
 	if hook != nil {
 		hook()
@@ -349,8 +349,17 @@ func (r *Room) chargeRealTime() {
 	case res != nil:
 		r.persistClock(sess, nil, "real time charge")
 	}
+	if afterPersist != nil {
+		afterPersist()
+	}
 	// N-2: o end_match pode ter tomado a vez entre a cobrança e aqui (a cobrança foi com o fim):
-	// nada depois do match_ended.
+	// nada depois do match_ended. A decisão espera o desfecho do fim: o end_match segura
+	// clockPersistMu do "encerrando" até o match_ended (ou até a falha), então, com ela, a partida
+	// está encerrada ou não está encerrando. Um fim que falha não cala o tick (a mesa receberia a
+	// Vida e o relógio dele nunca). Os avisos saem com ela segura, para nenhum fim começar e mandar
+	// o match_ended antes deles.
+	r.clockPersistMu.Lock()
+	defer r.clockPersistMu.Unlock()
 	if r.endingOrEnded() {
 		return
 	}
