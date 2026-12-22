@@ -226,7 +226,13 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 				continue
 			}
 			if !slices.ContainsFunc(ck.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == owner }) {
-				ck.Viewers = append(ck.Viewers, skilltest.Viewer{PlayerID: owner, GrantedAt: now})
+				// O leitor conta desde o teste (como os da cobrança, charge.go): um GrantedAt de agora,
+				// depois do ResolvedAt, o esconderia do histórico (SeesInHistory).
+				granted := now
+				if ck.ResolvedAt != nil {
+					granted = *ck.ResolvedAt
+				}
+				ck.Viewers = append(ck.Viewers, skilltest.Viewer{PlayerID: owner, GrantedAt: granted})
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
