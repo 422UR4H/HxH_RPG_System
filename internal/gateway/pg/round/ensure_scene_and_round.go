@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/google/uuid"
@@ -80,6 +81,15 @@ func ensureSceneAndRound(
 	)
 	if err != nil {
 		return fmt.Errorf("insert round: %w", err)
+	}
+	// O round livre não trava ninguém por empate: os da batalha que acabou nele não voltam num
+	// reinício, mesmo que outra comece no mesmo round.
+	if rd.GetMode() == enum.Free {
+		if _, err := q.Exec(ctx,
+			`UPDATE turns SET tied_holds = NULL WHERE round_uuid = $1 AND tied_holds IS NOT NULL`, rd.GetID(),
+		); err != nil {
+			return fmt.Errorf("forget hold ties: %w", err)
+		}
 	}
 	return nil
 }

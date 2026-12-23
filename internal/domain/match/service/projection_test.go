@@ -460,3 +460,18 @@ func TestProjectResolutionHidesTotalsThatCarryAHiddenShortfall(t *testing.T) {
 		}
 	}
 }
+
+// A reserva da esquiva fechada é reflexo − Evasão: com um crítico num deles, entrega a falta ao dono.
+func TestProjectResolutionHidesTheReserveOfAHiddenDodge(t *testing.T) {
+	target, reaction := uuid.New(), uuid.New()
+	res := &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{
+		TargetID: target, ReactionID: reaction, ReactionKind: string(action.ReactClosedDodge),
+		ReactionTotal: 37, Payouts: []match.Modifier{{Amount: 37}},
+	}}}
+	for _, hidden := range []bool{false, true} {
+		v := service.Viewer{Owns: map[uuid.UUID]bool{target: true}, HideReactionTotals: map[uuid.UUID]bool{reaction: hidden}}
+		if got := service.ProjectResolution(res, v).CharacterResults[0].Payouts; (len(got) == 0) != hidden {
+			t.Errorf("total hidden = %v, payouts %+v", hidden, got)
+		}
+	}
+}

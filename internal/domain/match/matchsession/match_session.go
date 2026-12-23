@@ -601,6 +601,11 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 		// mora no mesmo ledger, se perde com ele. Antes de trocar o regime, para a
 		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
 		s.dropDuelModifiers(true)
+		// A trava do empate também acaba, e não volta se outra batalha começar no mesmo round.
+		clear(s.tiedHolds)
+		if t := s.openTurn(); t != nil {
+			t.ForgetHoldTies()
+		}
 	}
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)

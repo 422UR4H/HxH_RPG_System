@@ -70,6 +70,9 @@ type HoldTie struct {
 
 func (t *Turn) AddHoldTie(tie HoldTie) { t.tiedHolds = append(t.tiedHolds, tie) }
 
+// ForgetHoldTies vale quando a batalha acaba com o turno aberto: a trava acabou com ela.
+func (t *Turn) ForgetHoldTies() { t.tiedHolds = nil }
+
 func (t *Turn) TiedHolds() []HoldTie { return slices.Clone(t.tiedHolds) }
 
 func NewTurn(action action.Action) *Turn {

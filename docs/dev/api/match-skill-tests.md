@@ -910,7 +910,8 @@ Enquanto a falta oculta segue adiante, **cada teste que a leva** vem sem `total`
 sem o cálculo da Carga (`chargeShortfall`, `chargeBonus`, `strikeSpeed`). Se ela chega ao golpe ou à reação,
 somem os totais deles em [`resolution_updated`](match-combat-ws.md#total-que-levou-uma-penalidade-oculta) e no
 histórico. **Os dados, os sinais de crítico, `passed` e o dano final sempre ficam.** Sem o total, não dá para
-refazer a conta. O front não mostra penalidade nenhuma nesse caso.
+refazer a conta, salvo pelo efeito visível que o total causa (o dano de uma Carga, a intensidade que um
+tratamento descontou). O front não mostra penalidade nenhuma nesse caso.
 
 A margem de um teste que recebeu a falta já a carrega, então a cadeia continua escondida mesmo se esse teste
 passar ou se o leitor vir a CD dele. Ela só termina quando:

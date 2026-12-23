@@ -806,12 +806,13 @@ O mestre pode remover o efeito pelo comando habitual, inclusive quando o
 aviso aparece. A incapacidade de quem segura zera sua oposição e preserva
 o efeito até a saída ou a soltura.
 
-A sala fixa em `Event.HolderViewers` quem via o personagem que segurava
+A sala fixa em `Event.HolderViewers` os jogadores que podiam saber quem segurava:
+todos, menos aqueles para quem ele estava Escondido (a névoa não conta). Faz isso
 na aplicação automática (`recordTurnCloseLocked`) e na remoção (`applyAgainstLocked`).
 A lista protege o evento mesmo se a persistência perder a ação e o turno. O histórico do evento precisa
 dessa lista própria porque o mestre pode apagar o teste e a soltura não tem
 teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
-quando ninguém o viu. O campo fica ausente nos demais eventos, inclusive
+quando ele estava Escondido para todos. O campo fica ausente nos demais eventos, inclusive
 nas remoções manuais. Para um jogador fora da lista, `statusEventFor`
 retira `HolderID` da cópia do efeito antes da resposta.
 

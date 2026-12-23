@@ -313,7 +313,10 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   diferentes: campo novo no `PlayerCheck` tem de passar por ele. `ViewFor` (os lotes do mestre) não mudou.
 - **O que ainda dá para deduzir**, aceito porque o dono mantém dados e dano final à vista: a ausência do total diz
   que existia uma penalidade; o dono de uma Carga oculta que falhou pode chegar à falta pelo dano; o
-  bônus de um repelir cujo valor não veio ainda pesa na próxima velocidade de quem o ganhou.
+  bônus de um repelir cujo valor não veio ainda pesa na próxima velocidade de quem o ganhou; tratar um
+  Sangrando, Queimando ou Envenenado logo depois da falha entrega a falta, porque o total desconta a
+  intensidade, que é pública, e os dados aparecem (**pergunta aberta ao dono, 2026-12-23**); a recusa de uma
+  nova tentativa de sair avisa que a anterior empatou.
 - **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
   mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
 - **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
@@ -480,7 +483,8 @@ consome uma das dez vagas da corrente manual.
 `recordEscape` guarda os empates
 em `tiedHolds` por efeito e personagem que segura, só no round **disputado**
 (dono, 2026-12-23). Até a troca de round ninguém repete a disputa empatada, mesmo com outra
-ação já enfileirada. `HoldTied` também confere o regime: a trava acaba com a batalha.
+ação já enfileirada. A trava acaba com a batalha: `SetRoundMode`
+esquece os empates na sessão e no turno aberto, e gravar o round livre limpa `turns.tied_holds`.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de
 identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
 Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa

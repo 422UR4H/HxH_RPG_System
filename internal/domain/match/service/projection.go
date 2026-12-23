@@ -99,7 +99,8 @@ func (v Viewer) hideTotals(cr *CharacterResult) bool {
 		cr.ReactionTotal, cr.Dodge.Total, cr.ReactionTotalHidden = 0, 0, true
 	}
 	cr.Ladder = LadderOutcome{Rung: cr.Ladder.Rung}
-	if cr.ReactionKind == string(action.ReactRepel) {
+	// O que o repelir rendeu sai dos dois totais; a reserva da esquiva fechada, só do da reação.
+	if reaction || cr.ReactionKind == string(action.ReactRepel) {
 		cr.Payouts = nil
 	}
 	return true

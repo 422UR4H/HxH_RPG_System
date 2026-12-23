@@ -131,7 +131,14 @@ func TestDisputedTieStopsLockingWhenTheBattleEnds(t *testing.T) {
 		t.Fatal("setup: the disputed tie must lock")
 	}
 	setMode(t, f.s, enum.Free)
+	if ties := f.s.GetActiveRound().CurrentTurn().TiedHolds(); len(ties) != 0 {
+		t.Errorf("the open turn would persist a tie of a battle that ended: %v", ties)
+	}
 	f.enqueueAgainst(t, e.ID)
+	setMode(t, f.s, enum.Race)
+	if f.s.HoldTied(e.ID, *e.Params.HolderID) {
+		t.Error("another battle in the same round brought the lock back")
+	}
 }
 
 // A margem do teste anterior passa por cima da tentativa que não aconteceu, como pelo movimento.

@@ -3045,7 +3045,7 @@ aquela CD recebe a resolução sem os números que a entregariam por conta. **O 
 | A falta chegou | Somem |
 |---|---|
 | ao golpe | `action.total`, `action.margin` |
-| a uma reação | `reaction.total` e `dodgeTotal` daquele alvo, `action.margin` |
+| a uma reação | `reaction.total` e `dodgeTotal` daquele alvo, `action.margin`, e os `payouts` (a reserva da esquiva fechada) |
 | a qualquer um dos dois, num **repelir** | também `margin` e `difference` do degrau e os `payouts`; o `rung` fica |
 
 `diceRolled`, `isCritical`, `isCriticalFailure`, `criticalDamage`, `rawDamage`, `defenseTotal`,
