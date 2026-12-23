@@ -923,7 +923,8 @@ margem de teste em teste, e **para** onde a corrente cai.
   O que vem depois **não acontece**: testes ficam `skipped`, e `effect.skipped`/`moveSkipped`/`interactSkipped`
   dizem o que a ação perdeu. A ação conta como usada e o personagem fica com **Guarda aberta** (só ela; Caído
   e dano o mestre aplica à mão). **Na reação**, cair é falhar a reação: o golpe **pega** sem esquiva nem
-  repelir, mas a defesa do corpo ainda reduz o dano (rolada, por causa da Guarda aberta) — spec §17.3e.
+  repelir. Se disponível, a Defesa do corpo é rolada por causa da Guarda aberta.
+  A queda de uma fuga também respeita o bloqueio da Defesa por Paralisado.
 - **A marca `breaks`** é do mestre: `breaksOverride` `true`/`false` liga/desliga (`edit_chain_test.breaks`
   `yes`/`no`; `auto` volta ao automático). A Guarda aberta **segue a marca**: entra quando a corrente cai,
   sai se o mestre desliga; a corrente só tira a que ela mesma pôs (se o personagem já a tinha, nada entra nem

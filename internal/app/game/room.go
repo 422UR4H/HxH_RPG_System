@@ -3060,7 +3060,7 @@ func (r *Room) persistClosedTurn(
 	// As correntes da ação e das reações do turno, com os leitores, vão na transação dele; a
 	// sessão as esquece já (gravadas ou perdidas com o turno: a linha da ação é deste fechamento).
 	chains := r.closedTurnChainsLocked(t)
-	session.ForgetClosedChains(t.GetID())
+	session.ForgetClosedChains(t)
 	// O livro e os testes automáticos pendentes (a cobrança do round que fechou junto) na frente dos
 	// testes do atordoamento do golpe deste turno.
 	pendingAuto := r.automaticToWriteLocked()

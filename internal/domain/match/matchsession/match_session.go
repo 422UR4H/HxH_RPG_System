@@ -1088,7 +1088,10 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 
 	held := make(map[string]action.RollCheck, len(a.Skills))
 	for _, prev := range a.Skills {
-		held[prev.SkillName] = prev.RollCheck
+		// A resolução e a edição de condições leem a primeira ocorrência.
+		if _, exists := held[prev.SkillName]; !exists {
+			held[prev.SkillName] = prev.RollCheck
+		}
 	}
 
 	next := make([]action.Skill, 0, len(want))
@@ -2851,8 +2854,13 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
 	for _, id := range slices.Clone(s.chainOrder) {
 		if c := s.chains[id]; c != nil && c.ActorID == charID {
+			// O efeito do próprio golpe não reescreve a corrente já liquidada.
+			a := s.liveAction(id)
+			if a == nil {
+				continue
+			}
 			before := strikeReading(c)
-			s.walkChain(id)
+			s.addChainHappening(s.walkChainOn(id, a))
 			if before != strikeReading(c) {
 				s.addChainHappening(ChainHappening{Chains: []uuid.UUID{id}})
 			}

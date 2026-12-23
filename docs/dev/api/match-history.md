@@ -1007,7 +1007,8 @@ A resolução do turno inclui os campos opcionais `targets[].returned` e `return
 [com o mesmo corte do WS](match-combat-ws.md#o-dano-que-volta). A Defesa de cada
 retorno fica no resultado do respectivo alvo. A Tenacidade do atacante fica em
 `turns[].automaticTests` com causa `hit`, vinculada à ação. Só quem lê esse teste
-recebe `return.stun`. Turnos antigos continuam sem os campos novos.
+recebe `return.stun`. O Atordoado do retorno não recalcula os testes do golpe
+que acabou de acertar. Turnos antigos continuam sem os campos novos.
 
 Se o atacante também constar entre os alvos e receber retorno líquido positivo,
 a ficha perde Vida uma vez. O teste único em `return.stun` considera o dano direto

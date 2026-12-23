@@ -266,10 +266,13 @@ resto.
   abertura, um por alvo personagem. Passou, o dono do alvo vira leitor. A linha nunca é tirada.
 - **T11.** Acrescentar e reordenar só no turno aberto; editar e remover a qualquer momento. Remover o
   único teste de uma ação só de teste **na fila** = negar.
-- **T12.** Os testes da corrente vão **com o fechamento do turno**; a fila nunca é gravada.
+- **T12.** Os testes da corrente vão **com o fechamento do turno**. A fila nunca é gravada.
+  Os status decorrentes do golpe só recalculam correntes ainda na fila ou no turno aberto.
+  Depois de copiar os testes, a sala descarta as correntes do próprio turno fechado,
+  mesmo que o comando já tenha aberto outro round.
 - **T13.** O histórico lê `granted_at`.
 - **T14.** O card "configurando" mora na sala e não é gravado.
-- **T15.** Até 10 testes por corrente.
+- **T15.** Até 10 testes manuais por corrente, contando jogador e mestre. Os automáticos ficam fora do limite.
 
 ### O `Walk`
 

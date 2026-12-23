@@ -213,7 +213,9 @@ e nas fugas) ou para o **repelir**, e não para a defesa padrão nem para o movi
 **não muda o custo** da reação: esquivar com Acrobacia custa o mesmo que esquivar sem. O patamar do 10
 vale: se a corrente cai, **a reação falha**. Nesse caso o personagem **leva o golpe**, sem esquiva e sem
 repelir, **mas a defesa do corpo ainda reduz o dano**, como em todo golpe que pega. Como a falha deixa a
-guarda aberta, essa defesa é **rolada**.
+guarda aberta, essa defesa é **rolada**. Se a Defesa estiver bloqueada, nem a queda
+de uma fuga permite usá-la. Um status causado pelo golpe, como o Atordoado pelo dano
+que volta, não muda os testes que já decidiram aquele golpe.
 
 Quando um jogador abre o painel para configurar a reação, o mestre vê um aviso **"fulano está
 configurando a reação"**. Se o jogador fecha o painel sem enviar, o aviso some. O aviso **não impede** o

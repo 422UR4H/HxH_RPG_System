@@ -397,7 +397,10 @@ func TestForgetClosedChains(t *testing.T) {
 	if f.s.Chain(a.GetID()) == nil {
 		t.Fatal("closing the turn must not erase the chain")
 	}
-	f.s.ForgetClosedChains(tn.GetID())
+	if _, err := f.s.CloseRound(); err != nil {
+		t.Fatal(err)
+	}
+	f.s.ForgetClosedChains(tn)
 	if f.s.Chain(a.GetID()) != nil || len(f.s.Chains()) != 0 {
 		t.Fatal("ForgetClosedChains left the chain")
 	}

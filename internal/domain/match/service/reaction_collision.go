@@ -159,8 +159,10 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 // rolled força a defesa a ser rolada (StatusRoll.RolledOnly): é como ela é lida numa reação que
 // caiu na corrente (spec §17.3e), que não tem mais esquiva, repelir nem fuga para ser lida.
 func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOutcome, rolled bool) ReactionOutcome {
-	if in.Grab || (in.Reaction != nil && in.Reaction.WithoutDefaultDefense) {
-		// Um status tirou a defesa padrão (domínio de defesa travado): nada a amparar.
+	// A fuga normalmente dispensa a Defesa e por isso pode não trazer
+	// WithoutDefaultDefense. A queda da corrente não remove o bloqueio.
+	if in.Grab || (in.Reaction != nil && in.Reaction.WithoutDefaultDefense) ||
+		(rolled && defenseBlocked(statuseffect.Summarize(in.Effects))) {
 		return out
 	}
 	// The master's condition on the default defense lives on the reaction's DefaultDefense

@@ -2095,7 +2095,9 @@ só completa os dados pedidos, inclusive após veto, troca de reação e reconex
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
 positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
 confere também `CannotReact`. Com uma reação derrubada, a prévia já força
-a Defesa rolada antes de a sessão aplicar Guarda aberta. O crítico do acerto
+a Defesa rolada antes de a sessão aplicar Guarda aberta. Em golpes comuns,
+`deriveDefaultDefense` também confere o bloqueio por status se a reação caiu.
+Isso inclui a fuga, que normalmente dispensa essa Defesa. O crítico do acerto
 dobra o resultado depois da Defesa. O esmagamento segue o fluxo de Vida, morte e
 Tenacidade e nunca gera devolução. `GrabOutcome.Held` registra a disputa e
 `ApplyRestraint` prevê o vínculo. O fechamento aplica a previsão vigente.

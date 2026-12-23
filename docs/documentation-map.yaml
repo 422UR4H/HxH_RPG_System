@@ -650,7 +650,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
-    notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação'
+    notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação e descarte por turno após troca de round'
   - code_path: internal/domain/match/matchsession/chain_master.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -2445,7 +2445,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4. ResolveReaction — as sete linhas do catálogo e a escada do repelir,
-      função pura (deriva, nunca rola). A reserva da esquiva fechada
+      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
       (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
       alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.
       Fase 8: a condição do mestre é lida em todas as derivações (reflexo, Evasion,

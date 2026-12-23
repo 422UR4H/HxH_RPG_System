@@ -355,30 +355,21 @@ func (s *MatchSession) Chains() []*skilltest.Chain {
 
 // ForgetClosedChains apaga as correntes de um turno fechado (a ação e as reações dele), depois
 // de a sala montar a gravação. O fechamento em si não apaga: a sala as lê para gravar.
-func (s *MatchSession) ForgetClosedChains(turnID uuid.UUID) {
-	if s.activeRound == nil {
-		return
-	}
-	for _, t := range s.activeRound.Turns() {
-		if t.GetID() != turnID {
-			continue
-		}
-		s.dropChain(t.ActionRef().GetID())
-		for _, r := range t.GetReactions() {
-			s.dropChain(r.GetID())
-		}
+// Usa o próprio turno porque o round ativo já pode ser o seguinte.
+func (s *MatchSession) ForgetClosedChains(t *turn.Turn) {
+	s.dropChain(t.ActionRef().GetID())
+	for _, r := range t.GetReactions() {
+		s.dropChain(r.GetID())
 	}
 }
 
-// liveAction acha a ação viva de um id: na fila, ou no turno corrente (aberto ou recém-fechado).
+// liveAction acha uma ação na fila ou no turno aberto. A resolução final
+// recebe o turno diretamente, mesmo quando ele já tem hora de fechamento.
 func (s *MatchSession) liveAction(id uuid.UUID) *action.Action {
 	if a := s.queuedAction(id); a != nil {
 		return a
 	}
-	if s.activeRound == nil {
-		return nil
-	}
-	t := s.activeRound.CurrentTurn()
+	t := s.openTurn()
 	if t == nil {
 		return nil
 	}

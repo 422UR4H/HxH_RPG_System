@@ -64,14 +64,23 @@ func TestReactionCountsInheritedManualChecks(t *testing.T) {
 }
 
 func TestClosedReactionPreservesRequiredEvasion(t *testing.T) {
-	for _, kind := range []action.ReactionKind{action.ReactClosedDodge, action.ReactClosedEscape} {
+	for _, tc := range []struct {
+		kind   action.ReactionKind
+		copies int
+	}{
+		{action.ReactClosedDodge, 1}, {action.ReactClosedEscape, 1},
+		{action.ReactClosedDodge, 2}, {action.ReactClosedEscape, 2},
+	} {
+		kind := tc.kind
 		t.Run(kind.String(), func(t *testing.T) {
 			f, r := prepareGrabReaction(t)
 			r.ReactionKind = kind
 			if kind.Displaces() {
 				r.Move = &action.Move{}
 			}
-			r.Skills = []action.Skill{{SkillName: enum.Evasion.String(), RollCheck: action.RollCheck{SkillName: enum.Evasion.String()}}}
+			for range tc.copies {
+				r.Skills = append(r.Skills, action.Skill{SkillName: enum.Evasion.String(), RollCheck: action.RollCheck{SkillName: enum.Evasion.String()}})
+			}
 			if _, err := f.s.AttachReaction(f.players[1], r); err != nil {
 				t.Fatal(err)
 			}

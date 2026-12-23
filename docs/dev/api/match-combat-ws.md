@@ -772,7 +772,7 @@ independente — mande só o que muda.
 - **`skills` e `targetIds` substituem a lista inteira**: não há merge parcial, porque o wire não
   tem identidade por entrada. A Evasão obrigatória de `closedDodge` e `closedEscape`
   permanece mesmo com `skills: []`. Uma perícia mantida conserva seus dados e a condição
-  anterior, salvo edição explícita em `conditions`.
+  anterior, salvo edição explícita em `conditions`. Se o nome se repetir, vale a primeira ocorrência.
 - **A ação editada é a ação** (PO, 2026-12-14): alvos editados no turno aberto mudam a ação viva,
   e o jogador que recarrega já os recebe no `openTurn.action` do `match_full_state`, antes do
   fechamento. Uma reação aberta de um alvo removido fica no registro, mas não
