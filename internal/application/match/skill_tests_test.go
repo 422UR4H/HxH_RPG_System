@@ -72,12 +72,12 @@ func (f *stFixture) has(char uuid.UUID, k statuseffect.Kind) bool {
 	return slices.ContainsFunc(f.s.StatusEffectsOf(char), func(e statuseffect.Effect) bool { return e.Kind == k })
 }
 
-func damageFailure(fixed int, defendable, half bool) *skilltest.Failure {
-	return &skilltest.Failure{Damage: &skilltest.Damage{Fixed: fixed, Defendable: defendable, HalfOnSuccess: half}}
+func damageFailure(fixed int, defendable bool) *skilltest.Failure {
+	return &skilltest.Failure{Damage: &skilltest.Damage{Fixed: fixed, Defendable: defendable}}
 }
 
 func proneFailure(fixed int) *skilltest.Failure {
-	f := damageFailure(fixed, false, false)
+	f := damageFailure(fixed, false)
 	f.Statuses = []statuseffect.Draft{{Kind: statuseffect.KindProne}}
 	return f
 }
@@ -319,35 +319,19 @@ func TestSkillTestsUC_FailureSumsOnExistingBleeding(t *testing.T) {
 	}
 }
 
-func TestSkillTestsUC_HalfOnSuccess(t *testing.T) {
-	f := newSTFixture(t)
-	req := f.request(t, 0, damageFailure(9, false, true), f.pc1)
-
-	ch := f.roll(t, req, f.p1, f.pc1)
-
-	c := checkOf(ch, f.pc1)
-	if !c.Passed() {
-		t.Fatal("test setup: the check must pass")
-	}
-	if c.Consequence == nil || c.Consequence.Damage == nil || c.Consequence.Damage.Raw != 4 || c.Consequence.Damage.Final != 4 {
-		t.Fatalf("consequence = %+v, want raw 4 (9/2 floored)", c.Consequence)
-	}
-	if len(ch.Status.HP) != 1 || ch.Status.HP[0].Delta != -4 {
-		t.Errorf("HP = %+v", ch.Status.HP)
-	}
-	if len(ch.Status.Writes) != 0 {
-		t.Errorf("no statuses on success: %+v", ch.Status.Writes)
-	}
-}
-
-func TestSkillTestsUC_SuccessWithoutHalfCausesNothing(t *testing.T) {
+// Quem passa não leva dano nenhum, nem status, nem o atordoamento do dano (dono, 2026-12-22).
+func TestSkillTestsUC_SuccessCausesNothing(t *testing.T) {
 	f := newSTFixture(t)
 	req := f.request(t, 0, proneFailure(9), f.pc1)
 
 	ch := f.roll(t, req, f.p1, f.pc1)
 
-	if checkOf(ch, f.pc1).Consequence != nil || len(ch.Status.HP) != 0 || f.has(f.pc1, statuseffect.KindProne) {
-		t.Errorf("a pass without half-on-success causes nothing: %+v", ch)
+	if !checkOf(ch, f.pc1).Passed() {
+		t.Fatal("test setup: the check must pass")
+	}
+	if checkOf(ch, f.pc1).Consequence != nil || len(ch.Status.HP) != 0 || len(ch.Status.Writes) != 0 ||
+		f.has(f.pc1, statuseffect.KindProne) || f.has(f.pc1, statuseffect.KindStunned) {
+		t.Errorf("a pass causes nothing: %+v", ch)
 	}
 	if ch.Batch.Version != 2 {
 		t.Errorf("version = %d, want 2 (only the roll)", ch.Batch.Version)
@@ -360,7 +344,7 @@ func TestSkillTestsUC_DeathOnFailure(t *testing.T) {
 	if err := bar.SetCurrent(bar.GetMin() + 2); err != nil {
 		t.Fatal(err)
 	}
-	req := f.request(t, 999, damageFailure(8, false, false), f.pc1)
+	req := f.request(t, 999, damageFailure(8, false), f.pc1)
 
 	ch := f.roll(t, req, f.p1, f.pc1)
 
@@ -413,7 +397,7 @@ func TestSkillTestsUC_NotRolledFails(t *testing.T) {
 
 func TestSkillTestsUC_ConcludeRollMissingAppliesFailure(t *testing.T) {
 	f := newSTFixture(t)
-	req := f.request(t, 999, damageFailure(5, false, false), f.pc1)
+	req := f.request(t, 999, damageFailure(5, false), f.pc1)
 
 	ch, err := f.uc.Conclude(f.s, f.master, f.master, req.Batch.ID, true, skillTestUCNow)
 	if err != nil {
@@ -563,7 +547,7 @@ func TestSkillTestsUC_SelfHolderFailureIsSkipped(t *testing.T) {
 func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 	t.Run("a failed stun test applies stunned for the difference", func(t *testing.T) {
 		f := newSTFixture(t)
-		ch := f.roll(t, f.request(t, 999, damageFailure(12, false, false), f.pc1), f.p1, f.pc1)
+		ch := f.roll(t, f.request(t, 999, damageFailure(12, false), f.pc1), f.p1, f.pc1)
 		c := checkOf(ch, f.pc1)
 		stun := c.Consequence.Stun
 		if stun == nil || stun.Outcome == nil || stun.Outcome.Total != 10 || stun.Difficulty.Value != 12 ||
@@ -596,7 +580,7 @@ func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 
 	t.Run("a passed stun test applies nothing", func(t *testing.T) {
 		f := newSTFixture(t)
-		ch := f.roll(t, f.request(t, 999, damageFailure(8, false, false), f.pc1), f.p1, f.pc1)
+		ch := f.roll(t, f.request(t, 999, damageFailure(8, false), f.pc1), f.p1, f.pc1)
 		stun := checkOf(ch, f.pc1).Consequence.Stun
 		if stun == nil || !stun.Passed() || stun.Against != nil || len(ch.Status.Writes) != 0 {
 			t.Fatalf("stun = %+v, writes = %+v, want a passed test and nothing applied", stun, ch.Status.Writes)
@@ -609,7 +593,7 @@ func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 		if err := bar.SetCurrent(bar.GetMin() + 2); err != nil {
 			t.Fatal(err)
 		}
-		ch := f.roll(t, f.request(t, 999, damageFailure(12, false, false), f.pc1), f.p1, f.pc1)
+		ch := f.roll(t, f.request(t, 999, damageFailure(12, false), f.pc1), f.p1, f.pc1)
 		cons := checkOf(ch, f.pc1).Consequence
 		if cons == nil || !cons.Died || cons.Stun != nil {
 			t.Fatalf("consequence = %+v, want dead and no stun test", cons)

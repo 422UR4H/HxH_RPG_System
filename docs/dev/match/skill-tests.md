@@ -375,7 +375,9 @@ hora (D2 vale: nunca re-rola).
 
 ### O atordoamento da falha de um teste
 
-`consequenceOf` chama `StunFromSkillTest` depois do dano e da morte; o Atordoado vai em `status.Writes` (a
+`consequenceOf` chama `StunFromSkillTest` depois do dano e da morte, só num teste que falhou (quem passa
+não leva nada: o `HalfOnSuccess` saiu em 2026-12-22, regra do dono, e `consequenceOf` devolve nil para um
+teste que passou); o Atordoado vai em `status.Writes` (a
 fila que ele recusa sai por `dropRefusedByStatusLocked`). `fixSkillTestStunViewersLocked` fixa os
 leitores no teste vivo e copia para o retrato antes da gravação; `pgskilltest.writeBatch` grava cada
 `Consequence.Stun` como automático no lote, na transação do lote (a regra de gravação do próprio lote:

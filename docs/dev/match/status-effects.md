@@ -320,8 +320,8 @@ no) Atordoado (`TurnTransition.Stuns`), a fila que ele recusa sai (`StunDrops`) 
 alvo com dano final > 0 (`StunTests`, contêiner = a ação do turno, `Cause "hit"`). Morto no golpe (ou
 antes): nem Atordoado nem teste; o `Stun` fica na resolução do mestre. Na falha de um teste,
 `StunFromSkillTest` depois do `DamageFromSkillTest` + `DeathBySystem` (contêiner = o lote,
-`Cause "skillTest"`), **também** com a metade do dano de quem passou (`HalfOnSuccess`): a regra é sobre o
-dano tomado. `Consequence.Stun` não vai no corpo do lote: é gravado como automático à parte.
+`Cause "skillTest"`), só para quem falhou: quem passa não leva dano (o `HalfOnSuccess` saiu em
+2026-12-22, regra do dono), então não rola. `Consequence.Stun` não vai no corpo do lote: é gravado como automático à parte.
 
 ### A corrente contra um status (`chain_against.go`)
 

@@ -42,12 +42,13 @@ type difficultyBody struct {
 	Rolled []int `json:"rolled,omitempty"`
 }
 
+// damageBody não tem mais halfOnSuccess (dono, 2026-12-22); a migração 20261223000000 tirou a
+// chave das linhas gravadas, e uma linha que ainda a tenha decodifica igual (chave ignorada).
 type damageBody struct {
-	Fixed         int   `json:"fixed,omitempty"`
-	Dice          []int `json:"dice,omitempty"`
-	Rolled        []int `json:"rolled,omitempty"`
-	Defendable    bool  `json:"defendable,omitempty"`
-	HalfOnSuccess bool  `json:"halfOnSuccess,omitempty"`
+	Fixed      int   `json:"fixed,omitempty"`
+	Dice       []int `json:"dice,omitempty"`
+	Rolled     []int `json:"rolled,omitempty"`
+	Defendable bool  `json:"defendable,omitempty"`
 }
 
 type paramsBody struct {
@@ -311,7 +312,7 @@ func encodeDamage(d *skilltest.Damage) *damageBody {
 	}
 	return &damageBody{
 		Fixed: d.Fixed, Dice: encodeDice(d.Dice), Rolled: nilIfEmpty(d.Rolled),
-		Defendable: d.Defendable, HalfOnSuccess: d.HalfOnSuccess,
+		Defendable: d.Defendable,
 	}
 }
 
@@ -321,7 +322,7 @@ func decodeDamage(b *damageBody) *skilltest.Damage {
 	}
 	return &skilltest.Damage{
 		Fixed: b.Fixed, Dice: decodeDice(b.Dice), Rolled: b.Rolled,
-		Defendable: b.Defendable, HalfOnSuccess: b.HalfOnSuccess,
+		Defendable: b.Defendable,
 	}
 }
 

@@ -1963,10 +1963,11 @@ type SkillTestDifficultyPayload struct {
 // SkillTestDamagePayload é o dano que a falha causa: value (fixo) e/ou dice (rolados uma vez no
 // pedido; o bruto é a soma dos dois).
 type SkillTestDamagePayload struct {
-	Value         *int  `json:"value,omitempty"`
-	Dice          []int `json:"dice,omitempty"`
-	Defendable    bool  `json:"defendable"`
-	HalfOnSuccess bool  `json:"halfOnSuccess"`
+	Value      *int  `json:"value,omitempty"`
+	Dice       []int `json:"dice,omitempty"`
+	Defendable bool  `json:"defendable"`
+	// halfOnSuccess saiu (dono, 2026-12-22): quem passa não leva dano. Um pedido que ainda o
+	// mande é aceito e a chave, ignorada (o json.Unmarshal descarta chaves desconhecidas).
 }
 
 // SkillTestFailurePayload é o que a falha causa: status e/ou dano.

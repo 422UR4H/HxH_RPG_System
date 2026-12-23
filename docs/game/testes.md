@@ -103,6 +103,7 @@ feito**: quem passa a enxergar seu personagem depois não passa a ver aquele tes
 ## O que a falha pode causar
 
 O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar nada, o teste só informa.
+**Quem passa não leva nada**: nem status, nem dano, nem o Atordoado que viria do dano [dono, 2026-12-22].
 
 - **Um ou mais efeitos de status** (Caído, Atordoado, Envenenado…), como se o mestre os aplicasse na
   hora: veja [Efeitos de status](combate/efeitos-de-status.md). Se o personagem **já tem** aquele
@@ -116,8 +117,6 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
     (vale o valor base, como na defesa padrão): o dano final é o dano **menos a sua Defesa**, e nunca
     menos que zero. Se a sua guarda está aberta, é preciso **rolar** a Defesa. Se não pode ser
     defendido, você leva tudo.
-  - O mestre também pode marcar que, **mesmo passando**, você leva **metade do dano**, arredondada
-    **para baixo** — e a Defesa reduz depois.
   - O dano tira da sua Vida como qualquer outro. Se a Vida cair abaixo do mínimo, o personagem
     **morre** ([Vida negativa e morte](combate/efeitos-de-status.md#vida-negativa-e-morte)).
   - Depois do dano, o sistema rola a sua **Tenacidade** contra o dano final; tirou menos, você fica
