@@ -360,7 +360,9 @@ incluídos, contra as que chegaram antes e depois — também depois do cancelam
 id**, os mesmos dados já rolados, as **edições do mestre** que o cancelamento tinha descartado
 (condições; `damageSkill` só existe em linhas antigas, de quando o mestre podia trocar a perícia do dano (Fase 8 até 2026-11-27); hoje é ignorada) e as **velocidades exatamente como estavam no instante antes do
 cancelamento** — a editada pelo mestre inclusive. Não são derivadas de novo: um turno que fechou
-desde o enqueue pode ter mudado os modificadores do personagem, e a ação voltaria noutro lugar. O servidor **revalida** cada uma contra o estado
+desde o enqueue pode ter mudado os modificadores do personagem, e a ação voltaria noutro lugar.
+A exceção é o que mudou **entre o cancelamento e o desfazer**: se outro status do personagem entrou,
+saiu ou foi editado, ou se um modificador do duelo dele mudou, a velocidade é refeita com os mesmos dados. O servidor **revalida** cada uma contra o estado
 de agora e recusa, com motivo, a que não cabe mais: outro status ainda a recusa; uma ação com
 esse id já está na fila; o personagem saiu da partida; a cadeia de movimentos não está como
 estava no cancelamento — um movimento que se apoiava numa base ainda na fila volta só se essa

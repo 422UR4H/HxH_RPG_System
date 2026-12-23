@@ -3423,6 +3423,8 @@ Defesa 50, Defesa do atacante 22 e Tenacidade 6.
   `final` for zero. O mestre recebe `defense` com o resultado completo no lugar de
   `defenseTotal`. O retorno não muda o residual que chega ao próximo alvo.
 - `return` agrega as perdas líquidas do atacante. Só existe quando houve devolução.
+  Se o atacante também for um dos `targets`, `return.dies` já conta o golpe e a devolução
+  juntos e vale sobre o `targets[].dies` dele.
   `dies` só chega ao mestre quando verdadeiro. Uma Tenacidade contra a soma positiva
   usa a mesma projeção de `targets[].stun` e um teste em `automatic_tests` com
   `cause: "hit"` para o atacante. Se o retorno for letal,
@@ -3468,6 +3470,18 @@ O jogador escolhe o modo. O servidor define a perícia e ignora a indicada em
   vale para o esmagamento mesmo em `nothing`. Se o alvo não pode reagir,
   a Defesa bloqueada vale zero. A prévia de uma reação derrubada já usa
   a Defesa rolada da Guarda aberta.
+
+Toda recusa abaixo chega em `error` com o código `invalid_action`, antes de cobrar a barra.
+
+| Mensagem | Motivo |
+|---|---|
+| `Escolha um modo de agarrar válido.` | `grab` diferente de `simple` e `targeted`. |
+| `Escolha um único outro personagem para agarrar.` | Nenhum alvo, mais de um, o próprio ator ou uma parede. |
+| `O agarrão não aceita arma, carga ou ataque em área.` | Arma, `charge` ou `spread` no ataque. |
+| `Agarrar exige uma ação.` | `attack.grab` numa reação. |
+| `A resistência ao agarrão pertence à reação.` | `grabResistance` no `enqueue_action`. |
+| `Escolha Forçar ou Deslizar para resistir ao agarrão.` | Reação ativa ao agarrão sem `grabResistance` válido. |
+| `Só uma reação ativa a um agarrão permite escolher a resistência.` | `grabResistance` numa reação passiva ou a outro ataque. |
 
 Exemplo de reação ativa ao agarrão com Deslizar.
 

@@ -292,6 +292,17 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   e depois de percorrer a corrente. Uma diferença anuncia a releitura para
   os leitores, mesmo se a Guarda não mudar. Uma disputa já resolvida conserva
   os dados de quem segurava e a decisão sobre o vínculo.
+- **O status que a própria corrente pôs não pesa nela** (`Chain.OwnEffects`, em memória): a Guarda
+  aberta da queda e o Morto que uma saída trouxe valem dali em diante, não nos testes que já
+  aconteceram. Sem isso, reler a corrente mudaria o teste que os causou.
+- **Um teste tirado e recolocado volta com os mesmos dados** (`chain_dice.go`; ver `combat-engine.md`,
+  "Perícia removida").
+- **A última leitura fica por último na tela** (`app/game/chain_ledger.go`). O
+  `action_chain_updated` é montado sob `r.mu` e às vezes sai depois; cada um leva um número, e um
+  atrasado é trocado pela leitura mais nova já enviada àquela conexão.
+- **O que uma corrente pôs é recolhido antes de soltar `r.mu`** (`drainChainHappeningLocked`), também
+  no teste rolado, no tick do tempo real e nos três fechamentos antes do `Execute`: a escrita é do
+  turno em que aconteceu. O `drainChainsAfterCommand` é só a rede de segurança.
 - **Negar não põe `swapMark`**: a barra não volta, mas negar não pune o jogador como o cancelar.
 - **`bonus`/`breaks` só chegam a quem vê a margem** do teste (`ViewFor`); o que o `ViewFor` esconde, fica fora.
 - **Teste visível depois de um oculto** ainda mostra o bônus dele: o bônus já está no modificador visível.

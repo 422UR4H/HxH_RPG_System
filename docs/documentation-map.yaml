@@ -676,6 +676,17 @@ mappings:
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
     notes: 'Os comandos do mestre na sessão: EditChainTest, RemoveChainTest (negar), AddChainTest, ReorderChain; BreaksMark'
+  - code_path: internal/domain/match/matchsession/chain_dice.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+        reason: 'Tirar não é jogar fora: o teste recolocado volta com os mesmos dados'
+    notes: 'Dados dos testes tirados da corrente, guardados até o turno fechar'
   - code_path: internal/domain/match/matchsession/chain_happen.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -709,6 +720,13 @@ mappings:
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
     notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
+  - code_path: internal/app/game/chain_ledger.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: 'A última leitura de cada corrente fica por último em cada conexão (Client.SendMessage)'
   - code_path: internal/app/game/chain_commands.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

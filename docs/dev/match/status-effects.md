@@ -570,11 +570,11 @@ que copiou: a ordem real) **ou o `end_match`** (`MatchEndData.StatusEffects`, na
 `PersistMatchEnd`). Cada gravador descarta **exatamente o prefixo que copiou**. Uma sala que
 fecha com gravações pendentes (ou com um turno aberto) registra no log (`logDroppedTurn`).
 
-Limite conhecido de ordem: entre o caso de uso fechar o turno em memória e o `persistClosedTurn`
-tirar o retrato, um **segundo socket do mestre** pode fazer uma mudança fora de turno que entra
-em `unwrittenStatusEffects` na frente das do turno que fecha; se ela edita o mesmo efeito, a
-ordem de gravação seria edit → apply. Com um socket só não acontece (o fechamento e o próximo
-comando dividem a bomba de leitura).
+**A ordem das gravações.** Entre o fechamento em memória e o retrato do `persistClosedTurn`, outro
+comando (um segundo socket do mestre, um teste rolado, o tick do tempo real) pode mudar o mesmo
+efeito fora de turno. A mudança dele vai antes no banco, então o valor que o turno fechado carrega já
+é velho: `holdStatusEffectWritesLocked` e a cobrança chamam `preserveTurnEventsLocked`, que o deixa
+só com o evento (`Write.EventOnly`). O último estado é sempre o que fica na ficha.
 
 ### Cadeia de trava
 
@@ -701,10 +701,12 @@ próprio personagem gasta os modificadores do duelo num ato e quando eles somem 
 guarda um contador do ator (`StatusDrop.ledgerEpoch`, que `noteLedgerChanged` avança a cada vez que
 eles nascem, são usados, gastos, perdidos ou somem), e, se ele mudou até o desfazer, a velocidade
 de antes da saída carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que
-nasceu — a ação volta então re-derivada pelo mesmo caminho das que ficaram na fila
-(`rederiveIfLedgerMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
+nasceu. O mesmo vale se **outro** status do ator mudou nesse intervalo (`StatusDrop.reading` guarda
+a leitura da saída). Nos dois casos a ação volta re-derivada pelo mesmo caminho das que ficaram na fila
+(`rederiveIfReadingMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
 o viés do sistema com que ela chegou, `SystemBias`). **O desfazer só re-deriva quando o ledger do
-duelo do dono mudou (o contador `ledgerEpoch`); senão, mantém os valores de antes da saída.** Sem
+duelo do dono (o contador `ledgerEpoch`) ou a leitura dos status dele mudou; senão, mantém os valores
+de antes da saída.** Sem
 mudança, volta exatamente como saiu; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
 devolvida apaga o seu registro em `turnWrites.cancelledActions` e sai do registro de todo efeito
 (`forgetRestored`). Uma recusa por outro status (`RestoreRefusal.BlockedBy`) passa o `StatusDrop`

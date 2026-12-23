@@ -41,6 +41,8 @@ de um jogador: não é uma re-rolagem, é a primeira rolagem de um teste que nã
 continuam guardados. Se o mestre mudar de ideia e recolocá-la, ela volta com os dados que já
 tinha — senão, tirar e pôr de volta seria uma re-rolagem de graça.
 
+Vale também para a reação: trocar a reação de alguém e voltar atrás não rola a defesa dele de novo.
+
 Quando o turno fecha, esses dados somem: um teste que não aconteceu não deixa rastro no
 histórico da partida.
 

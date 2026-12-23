@@ -957,7 +957,7 @@ antes de mudar ou rolar; o resultado vem nas mensagens da [§16.9](#169-a-ordem-
 |---|---|---|
 | `edit_chain_test` | `{ testId, subject?, difficulty?, bias?, modifier?, displayMode?, public?, breaks? }` | o que vier muda, o que faltar fica. `difficulty` = `{ value }` ou `{ dice }` (nunca os dois; CD de dados rola **uma vez**); dar CD limpa o "sem CD". `displayMode` = `afterRoll` · `hidden` · `secret` (**não existe `explicit`**: ninguém vê nada antes de a ação abrir). `breaks` = `auto` · `yes` · `no`. Trocar `subject`/viés **não re-rola** os dados que já caíram |
 | `remove_chain_test` | `{ testId }` | tira o teste e a ação segue. Se era o **único** teste de uma ação **só de teste na fila**, a ação é **negada** (§16.5) |
-| `add_chain_test` | `{ actionId, subject, position, difficulty?, bias?, modifier?, displayMode?, public? }` | acrescenta um teste na posição `position` (índice do passo) de uma ação **ou reação do turno aberto**. **O sistema rola na hora** (`producer: "system"`). Numa ação/reação sem corrente, ela nasce com a ordem padrão. Passo da reação: antes do passo `reaction` |
+| `add_chain_test` | `{ actionId, subject, position, difficulty?, bias?, modifier?, displayMode?, public? }` | acrescenta um teste na posição `position` (índice do passo) de uma ação **ou reação do turno aberto**. **O sistema rola na hora** (`producer: "system"`); o mesmo `subject` tirado antes desta ação volta com os dados que já tinha. Numa ação/reação sem corrente, ela nasce com a ordem padrão. Passo da reação: antes do passo `reaction` |
 | `reorder_chain` | `{ actionId, order: [{ kind, testId? }] }` | a ordem nova. **Ação**: todos os passos atuais, uma vez cada. **Reação**: só os testes (o passo `reaction` não vai; mandá-lo é recusado) |
 
 Detalhes que valem para os quatro:
@@ -1059,7 +1059,11 @@ mudar; o mestre sempre antes dos jogadores. A posição relativa ao resto:
 | `close_turn` / abertura que fecha | o `action_chain_updated` de quem aconteceu no fechamento · (status) · `turn_closed` |
 | `edit_chain_test` e os outros três | `action_chain_updated` (mestre, depois os jogadores) · (status da Guarda) · `resolution_updated` no turno aberto, ou `action_queued` re-descrevendo a ação na fila |
 | `remove_chain_test` que nega | `action_cancelled` (`denied: true`) · `bars_updated` · (a forma "sumida" a quem a lia) |
+| um teste rolado ou o tempo real que muda uma corrente já acontecida | as mensagens do lote ou da cobrança · `action_chain_updated` · (status da Guarda) |
 | status aplicado/removido que muda uma corrente já acontecida | o fluxo de status de sempre, e o `action_chain_updated` de quem teve o total ou a marca mexidos |
+
+O último `action_chain_updated` de uma corrente é sempre a leitura mais nova. Quando dois comandos se
+cruzam, a mesma leitura pode chegar duas vezes seguidas; cada mensagem substitui a anterior inteira.
 
 O `feint_perceived` sai logo depois das mensagens da corrente que o causaram. A gravação, quando há
 (fora de turno), termina **antes** de qualquer mensagem sair.
@@ -1358,8 +1362,8 @@ A releitura não refaz a oposição nem desfaz a remoção.
 
 - O mestre recebe `holderId` e, resolvida a disputa, `grab` com o resultado
   completo de Agarrar. `unavailable: true` indica que a oposição não ocorreu.
-- Um jogador precisa ler o teste, ter visto quem segurava quando os leitores
-  foram fixados e poder ver a CD. Recebe `holderId` e `grabTotal`, sem dados.
+- Um jogador precisa ler o teste, ter visto quem segurava e estar na lista de quem vê
+  o Preso quando os leitores foram fixados, e poder ver a CD. Recebe `holderId` e `grabTotal`, sem dados.
   Nos dois formatos, `tiedAtSettlement: true` registra o empate quando a disputa
   aconteceu. Se o mestre editar depois, `passed` e `margin` refletem o cálculo
   editado. O bloqueio da nova tentativa continua. Indicadores ausentes valem falso.
@@ -1372,7 +1376,8 @@ A releitura não refaz a oposição nem desfaz a remoção.
 - Se a margem chegar ao ataque, o acerto público permitiria refazer a conta.
   Nesse caso, a tentativa de saída preserva `passed` e omite também `total`,
   `dice` e os indicadores de crítico. O acerto mantém o total público e
-  oculta os dados e sinais de crítico na resolução e nas tentativas do histórico. A declaração ao dono só identifica o
+  oculta os dados e sinais de crítico na resolução e nas tentativas do histórico. O dano final
+  continua público, então um dano dobrado ainda deixa deduzir o crítico. A declaração ao dono só identifica o
   efeito por `against`. Quem vê a oposição continua com a leitura usual.
 
 Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histórico.

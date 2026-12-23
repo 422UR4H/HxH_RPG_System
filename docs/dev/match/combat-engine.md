@@ -768,7 +768,7 @@ agir.
 `AddEarned(m, turnos do round)`), e a sessão re-deriva **na hora** a velocidade das ações dele que
 estão na fila; gastar e sumir também re-derivam. A ação que um status tirou da fila e o desfazer
 devolve segue a mesma regra: se os modificadores do duelo do personagem mudaram entre a saída e o
-desfazer, ela volta re-derivada — nunca com um bônus que ele já gastou (`rederiveIfLedgerMoved`; ver
+desfazer, ou outro status dele mudou, ela volta re-derivada — nunca com um bônus que ele já gastou (`rederiveIfReadingMoved`; ver
 `status-effects.md`). O agendador lê a velocidade na escolha, então a
 ordem e o porteiro mudam com ela: é isso que deixa o personagem agir num turno em que não agiria.
 Por isso `OpenNextAction` e `PullAction` **fecham o turno antes de escolher** (e de medir o preço
@@ -1079,6 +1079,10 @@ Enquanto o turno está aberto, os dados de uma perícia removida ficam guardados
 recolocar seria re-rolagem grátis. Quando o turno fecha, eles vão para a **tabela de valores
 sobrepostos**, junto com todo o resto que o mestre atropelou. Uma perícia removida é um valor
 descartado como qualquer outro.
+
+Vale o mesmo para um teste da **corrente** (`matchsession/chain_dice.go`): `remove_chain_test` guarda
+os dados dele e `add_chain_test` com o mesmo assunto, na mesma ação ou reação, os devolve.
+O turno que fecha e a ação que sai os descartam.
 
 ⚠️ **O que eles não podem fazer é entrar no histórico da action.** Um teste que não aconteceu
 apareceria como se tivesse acontecido, e o histórico é superfície de jogo, não log. Guardado
@@ -1505,11 +1509,14 @@ round `Free`, que não tem preço nenhum.
 
 `MatchSession.recordActed` grava a velocidade de uma ação em cada barra que ela cobrou, mas só
 quando a ação **abre** (dentro de `OpenNextAction`/`PullAction`) — nunca quando ela chega à
-fila — e **só em `Race`**. `Free` não congela preço nenhum e `settleBars` pula toda barra que
-não precificou, então uma velocidade gravada em `Free` seria cobrada por nada e zerada por nada:
+fila — e **só em `Race`**. `Free` não congela preço nenhum, então uma velocidade gravada em `Free`
 sobreviveria à troca de regime e faria `IsEligible` ler o personagem como quem "já agiu",
 negando a **primeira** ação dele no round disputado. O porteiro fica dentro do próprio
-`recordActed`, fechando para os dois chamadores de uma vez. `deriveSpeeds`, chamado por `EnqueueAction`, só calcula o número da velocidade; não o
+`recordActed`, fechando para os dois chamadores de uma vez. No fim do round, `settleBars` acerta o saldo só da barra que
+precificou, mas zera as velocidades **das duas**: a fuga fechada cobra a barra de movimento sem dar
+preço a ela, e a velocidade que sobrasse leria o personagem como quem "já agiu" no round seguinte.
+`ApplyMapChange` também as zera, porque a cena nova começa outro round.
+`deriveSpeeds`, chamado por `EnqueueAction`, só calcula o número da velocidade; não o
 registra em `ResourceBar.Speeds`. Essa separação é o que compra a regra "action atrasada ainda
 age inteira": uma ação que nunca alcançou o preço nunca entrou em `acted`, então não há nada
 para desfazer quando ela rola para o round seguinte — ela simplesmente carrega o valor que já
@@ -2095,8 +2102,11 @@ O agarrão não consome os dados de dano do Punho.
 `ResolveReaction` decide o contato, sem derivar a Defesa comum. Em Repelir, margem
 de −1 a −9 apara. Em −10 o ataque já alcança o alvo, inclusive no golpe comum.
 `resolveGrabStep` pede os dados de Agarrar, da resistência ativa e, se necessário,
-da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade. A sessão
+da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade, menos o de
+Agarrar, que é um só por turno: é a rolagem de quem ataca, e trocar o alvo não a refaz. A sessão
 só completa os dados pedidos, inclusive após veto, troca de reação e reconexão.
+Os dados que a defesa e o reflexo da reação padrão rolam por viés também moram em `Turn`
+por alvo (`DefaultDefenseRef`, `DefaultDodgeRef`): trocar a reação e voltar não os rola de novo.
 
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
 positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
