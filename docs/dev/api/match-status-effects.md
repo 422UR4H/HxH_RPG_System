@@ -1400,3 +1400,11 @@ O efeito é visível por padrão ao mestre e ao dono. Ver Inconsciente ou Morto 
 a barra. Os vínculos internos de causa ficam fora do fio. Efeitos ativos e consequências pendentes
 anteriores à mudança retomam no nível 1, barra e degrau zero. Eventos antigos preservam a
 intensidade histórica e podem não ter `cold`.
+
+## Guarda aberta por falha da Carga
+
+Uma falta de 10 ou mais no [golpe carregado](match-skill-tests.md#golpe-carregado)
+pode aplicar `openGuard` na abertura mesmo com `breaks: false`. A corrente
+não duplica nem remove uma Guarda aberta que já existia. Essa falha não
+gera teste de Tenacidade nem Lesionado. O dano efetivo do golpe segue
+as regras comuns de atordoamento.

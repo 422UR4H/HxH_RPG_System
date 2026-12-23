@@ -66,6 +66,12 @@ livre segue a mesma regra: abre primeiro quem tem a maior velocidade.
 **Seu personagem só tem uma velocidade por round.** Se ele agir mais de uma vez, a velocidade
 do round é a **média** de todas as ações que ele fez.
 
+No [golpe carregado](../testes.md#golpe-carregado), a carga inteira sai da
+prioridade da ação depois da média, antes da comparação com o movimento.
+No round livre, ela sai da prioridade simples. O atraso não muda o preço,
+o saldo nem a possibilidade de agir. A velocidade do golpe fica registrada
+à parte.
+
 ## O preço de agir
 
 Todo mundo paga o mesmo por ação: **a menor velocidade do round**.

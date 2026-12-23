@@ -221,3 +221,22 @@ func TestWalkStampsResolvedAtOnSkippedTests(t *testing.T) {
 		t.Errorf("skipped test: state %s resolvedAt %v, want skipped at %v", t2.State, t2.ResolvedAt, now)
 	}
 }
+
+func TestChargedStrikeFailure(t *testing.T) {
+	for _, tc := range []struct{ total, bonus, short int }{{35, 20, 0}, {30, 20, 0}, {26, 16, 4}, {21, 11, 9}, {20, 10, 10}, {17, 7, 13}, {4, 0, 26}} {
+		f := newChain(skilltest.OriginAction)
+		f.test(10, 12)
+		charge := f.test(30, tc.total-2)
+		charge.ChargePoints = 20
+		f.step(skilltest.StepAttack)
+		r := f.walk(time.Now())
+		if charge.ChargeBonus != tc.bonus || charge.ChargeShortfall != tc.short || r.FinalBonus != -tc.short || r.FinalSkipped || charge.Breaks || r.BrokenAt != uuid.Nil || charge.Bonus != 2 {
+			t.Errorf("total %d: charge=%+v result=%+v", tc.total, charge, r)
+		}
+		f.base[f.chain.Tests[0].ID] = 0
+		r = f.walk(time.Now())
+		if !r.FinalSkipped || charge.State != skilltest.StateSkipped || charge.ChargeBonus != 0 || charge.ChargeShortfall != 0 {
+			t.Fatal("previous break must skip strike")
+		}
+	}
+}

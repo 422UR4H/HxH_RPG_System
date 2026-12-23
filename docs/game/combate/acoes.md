@@ -136,8 +136,8 @@ não acontece. A ação conta como usada e a Guarda fica aberta. O mestre pode m
 derruba a corrente e decidir outras consequências, como queda e dano.
 
 O [golpe carregado](../testes.md#golpe-carregado) tem uma exceção nesse patamar.
-Se a própria Carga falhar por 10 ou mais, a Guarda abre e o golpe ainda sai. ⏳ O mestre
-aplica essa exceção por enquanto.
+Se a própria Carga falhar por 10 ou mais, a Guarda abre e o golpe ainda sai. O sistema aplica essa
+regra quando o ataque abre.
 
 ## Ataque
 

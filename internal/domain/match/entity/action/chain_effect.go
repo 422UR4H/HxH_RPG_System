@@ -9,4 +9,8 @@ type ChainEffect struct {
 	Skipped         bool // o ataque (ou a esquiva/repelir) não acontece
 	MoveSkipped     bool
 	InteractSkipped bool
+	ChargePoints    int // atraso integral na fila
+	ChargeBonus     int // acréscimo ao dano e à velocidade do golpe
+	ChargeShortfall int // falta já descontada em Bonus
+	StrikeSpeed     int // velocidade do golpe, sem efeito na fila
 }

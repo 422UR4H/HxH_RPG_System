@@ -609,6 +609,35 @@ mappings:
         confidence: directly_affected
         reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
     notes: 'ChainEffect: o resumo da corrente que o resolvedor lê (Tests, Bonus, Skipped, MoveSkipped, InteractSkipped)'
+  - code_path: internal/domain/match/matchsession/charged_strike.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: >-
+      Carga declarada no último teste antes do golpe, atraso na fila, dano,
+      acerto, velocidade própria e Guarda aberta sem interrupção do ataque.
+
   - code_path: internal/domain/match/matchsession/chain.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

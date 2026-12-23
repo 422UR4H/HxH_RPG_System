@@ -93,3 +93,34 @@ func TestReturnedDamageWhenActorAlsoTakesDirectDamage(t *testing.T) {
 		t.Fatalf("expected one tenacity against 16 returned + 5 direct, got %+v, targets %d", res.Return, len(res.CharacterResults))
 	}
 }
+
+func TestChargedStrikeDamage(t *testing.T) {
+	for _, tc := range []struct {
+		name                                      string
+		face, defenseBonus, hit, damage, returned int
+	}{
+		{"shortfall reduces hit once", 9, 0, 14, 21, 0},
+		{"critical doubles net damage", 10, 0, 32, 64, 0},
+		{"excess after charge", 9, 39, 14, 0, 18},
+		{"critical halves excess", 10, 39, 32, 0, 9},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actor, target := uuid.New(), uuid.New()
+			tn := attackTurn(actor, target, []int{tc.face, tc.face}, []int{6, 6, 4}, nil)
+			tn.ActionRef().Chain = action.ChainEffect{Tests: 1, ChargePoints: 20, ChargeBonus: 16, ChargeShortfall: 4, Bonus: -4, StrikeSpeed: 56}
+			r := reactionOf(target, action.ReactDefault)
+			r.DefaultDefense = &action.RollCheck{}
+			r.DefaultDefense.Context.Condition = &action.RollCondition{Modifier: tc.defenseBonus}
+			withReaction(tn, r)
+			tn.ReturnDefenseRef(target).Primary = []int{3, 3}
+			res := service.TurnResolver{}.Resolve(resolveInput(t, actor, target, tn))
+			cr := res.CharacterResults[0]
+			if cr.Hit.Total != tc.hit || cr.RawDamage != 32 || cr.EffectiveDamage != tc.damage {
+				t.Errorf("hit=%d raw=%d damage=%d", cr.Hit.Total, cr.RawDamage, cr.EffectiveDamage)
+			}
+			if tc.returned == 0 && cr.Returned != nil || tc.returned > 0 && (cr.Returned == nil || cr.Returned.Raw != tc.returned || cr.Returned.Final != tc.returned-6) {
+				t.Errorf("returned = %+v", cr.Returned)
+			}
+		})
+	}
+}

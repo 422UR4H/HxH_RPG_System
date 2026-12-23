@@ -552,19 +552,16 @@ func (tr TurnResolver) actorDamageSkill(in ResolveInput, a action.Action) int {
 	return skillValueOf(cs, enum.Force.String())
 }
 
-// rawDamage is the attack's raw damage as the chain and a wall read it: RawDamage (the
-// weapon's dice, its flat bonus and the skill that measures damage) plus the master's flat
-// adjustment on the damage (edit_action, field "damage"). Only the Modifier: damage rolls one
-// set of dice, so a bias has nothing to choose, and the session refuses one.
-//
-// Floored at zero. A cut bigger than the blow would otherwise seed the chain with a negative
-// residual; EffectiveDamage and the chain's own floorZero already floor every later step, and
-// this is the same floor one step earlier.
+// rawDamage soma ao dano da arma e da perícia o bônus da Carga e o ajuste
+// do mestre. Só o modificador vale aqui, pois o dano tem um único conjunto
+// de dados. O piso zero evita iniciar a transmissão com dano negativo.
+// Tanto as paredes quanto os personagens recebem esse mesmo dano bruto.
 func (tr TurnResolver) rawDamage(in ResolveInput, a action.Action) (int, error) {
 	raw, err := RawDamage(a.Attack.Damage.Attempts.Primary, a.Attack.Weapon, in.Weapons, tr.actorDamageSkill(in, a))
 	if err != nil {
 		return 0, err
 	}
+	raw += a.Chain.ChargeBonus
 	if c := a.Attack.Damage.Context.Condition; c != nil {
 		raw = floorZero(raw + c.Modifier)
 	}

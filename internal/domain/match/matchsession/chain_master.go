@@ -4,8 +4,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
@@ -25,6 +25,7 @@ const (
 
 // ChainTestEdit é o que o mestre muda num teste da corrente; campo nil = não dito.
 type ChainTestEdit struct {
+	ChargePoints   *int
 	Subject        *skilltest.Subject
 	Difficulty     *skilltest.Difficulty // Value ou Dice (os dados da CD rolam uma vez, agora)
 	Bias, Modifier *int
@@ -133,6 +134,9 @@ func (s *MatchSession) EditChainTest(testID uuid.UUID, e ChainTestEdit) (*skillt
 	}
 	if err := validChainTestEdit(e, feint); err != nil {
 		return nil, ChainHappening{}, err
+	}
+	if e.ChargePoints != nil || (ck.ChargePoints > 0 && (e.Difficulty != nil || e.Breaks != nil || (e.Subject != nil && e.Subject.Skill != enum.Charge))) {
+		return nil, ChainHappening{}, skillTestInvalid(chargeFixed)
 	}
 	if err := s.validAgainstEdit(ck, e); err != nil {
 		return nil, ChainHappening{}, err
@@ -298,6 +302,26 @@ func (s *MatchSession) AddChainTest(
 		return nil, nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
 	}
 
+	points := 0
+	if e.ChargePoints != nil {
+		if err := s.validateCharge(a, subject, e.Against, *e.ChargePoints); err != nil {
+			return nil, nil, ChainHappening{}, err
+		}
+		if e.Difficulty != nil || e.Breaks != nil {
+			return nil, nil, ChainHappening{}, skillTestInvalid(chargeFixed)
+		}
+		points = *e.ChargePoints
+	}
+	id := uuid.New()
+	next := slices.Insert(slices.Clone(steps), position, skilltest.Step{Kind: skilltest.StepTest, TestID: id})
+	if err := validateChargeOrder(next, func(testID uuid.UUID) bool {
+		if testID == id {
+			return points > 0
+		}
+		return c != nil && c.Test(testID).ChargePoints > 0
+	}); err != nil {
+		return nil, nil, ChainHappening{}, err
+	}
 	origin := skilltest.OriginAction
 	if a.ReactToID != uuid.Nil {
 		origin = skilltest.OriginReaction
@@ -313,7 +337,7 @@ func (s *MatchSession) AddChainTest(
 		}
 	}
 	ck := &skilltest.Check{
-		ID: uuid.New(), CharacterID: a.GetActorID(),
+		ID: id, CharacterID: a.GetActorID(),
 		Origin:       skilltest.Origin{Kind: origin, ActionID: a.GetID()},
 		Subject:      subject,
 		NoDifficulty: true,
@@ -321,15 +345,15 @@ func (s *MatchSession) AddChainTest(
 		Public:       skilltest.PublicByDefault(subject, nil),
 		Producer:     skilltest.ProducerSystem,
 		State:        skilltest.StateAwaiting,
-		Attempts:     service.RollCalculator{}.Roll(s.rules, s.rollSource),
 	}
+	s.prepareChainCheck(ck, points)
 	e.Subject = nil
 	s.applyChainTestEdit(ck, e)
 	if e.Against != uuid.Nil {
 		s.aimCheckAt(ck, e.Against)
 	}
 	c.Tests = append(c.Tests, ck)
-	c.Steps = slices.Insert(c.Steps, position, skilltest.Step{Kind: skilltest.StepTest, TestID: ck.ID})
+	c.Steps = next
 	s.storeChain(c)
 	if a.ReactToID != uuid.Nil {
 		a.Chain.Tests = len(c.Tests)
@@ -382,6 +406,9 @@ func (s *MatchSession) ReorderChain(actionID uuid.UUID, order []skilltest.Step) 
 	}
 	if a.ReactToID != uuid.Nil {
 		next = append(next, skilltest.Step{Kind: skilltest.StepReaction})
+	}
+	if err := validateChargeOrder(next, func(id uuid.UUID) bool { return c.Test(id).ChargePoints > 0 }); err != nil {
+		return nil, ChainHappening{}, err
 	}
 	c.Steps = next
 	return c, s.walkChainOn(actionID, a), nil

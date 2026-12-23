@@ -405,12 +405,18 @@ func chainSpecOf(p ActionPayload) (*matchsession.ChainSpec, error) {
 	}
 	spec := &matchsession.ChainSpec{}
 	hasAgainst := false
-	for _, t := range p.Tests {
+	for i, t := range p.Tests {
 		sub, err := subjectOf(t.Subject)
 		if err != nil {
 			return nil, err
 		}
 		spec.Tests = append(spec.Tests, sub)
+		if t.ChargePoints != nil {
+			if spec.ChargePoints == nil {
+				spec.ChargePoints = make([]*int, len(p.Tests))
+			}
+			spec.ChargePoints[i] = t.ChargePoints
+		}
 		against := uuid.Nil
 		if t.Against != nil {
 			against, hasAgainst = *t.Against, true

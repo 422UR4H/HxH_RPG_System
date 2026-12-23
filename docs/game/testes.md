@@ -230,9 +230,13 @@ O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura.
 
 ### Golpe carregado
 
-⏳ Por enquanto o mestre faz essa conta. Em um ataque corpo a corpo, você pode declarar **uma
+Em um ataque corpo a corpo, você pode declarar **uma
 carga**. Carregar atrasa sua vez na fila, mas pode aumentar o dano e a velocidade do golpe quando
 ele sai. Um teste avulso de Carga continua sendo um teste comum.
+
+A Carga declarada é o **último teste antes do ataque**. Você pode se mover ou
+interagir sem teste entre os dois. A margem do teste anterior entra na Carga.
+O mestre pode ajustar o resultado, mas a escolha da carga já determina a CD.
 
 1. **Escolha a carga.** O mínimo é 1 e o máximo é seu valor de Carga + 10. Use o nível da perícia
    mais o poder do atributo, já descontadas as penalidades numéricas dos status.

@@ -65,8 +65,9 @@ const maxChainTests = 10
 
 // ChainSpec é a corrente como o jogador a manda (o mapper da sala a monta).
 type ChainSpec struct {
-	Steps []ChainStepSpec     // vazio = ordem padrão (T5)
-	Tests []skilltest.Subject // reação: os testes, na ordem; ação: os sujeitos referidos por Steps
+	ChargePoints []*int
+	Steps        []ChainStepSpec     // vazio = ordem padrão (T5)
+	Tests        []skilltest.Subject // reação: os testes, na ordem; ação: os sujeitos referidos por Steps
 	// Against é paralelo a Tests: o efeito de status contra o qual cada teste é (E12);
 	// uuid.Nil (ou o índice ausente) = contra nenhum.
 	Against []uuid.UUID
@@ -85,10 +86,11 @@ func chainInvalid(msg string) error { return errtext.Wrap(ErrChainInvalid, msg) 
 
 // chainPlan é a corrente validada, ainda sem dados nem ids: ordem dos passos como índices.
 type chainPlan struct {
-	subjects []skilltest.Subject
-	against  []uuid.UUID // paralelo a subjects; Nil = contra nenhum
-	steps    []ChainStepSpec
-	reaction bool
+	chargeIndex, chargePoints int
+	subjects                  []skilltest.Subject
+	against                   []uuid.UUID // paralelo a subjects; Nil = contra nenhum
+	steps                     []ChainStepSpec
+	reaction                  bool
 }
 
 func (p *chainPlan) testCount() int {
@@ -135,6 +137,9 @@ func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan,
 	}
 	reaction := a.ReactToID != uuid.Nil
 	plan := &chainPlan{subjects: slices.Clone(spec.Tests), against: against, reaction: reaction}
+	if err := s.planCharge(a, plan, spec.ChargePoints); err != nil {
+		return nil, err
+	}
 	if reaction {
 		if len(spec.Steps) > 0 {
 			return nil, chainInvalid("A reação não tem ordem: os testes vêm antes dela.")
@@ -192,6 +197,9 @@ func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan,
 			return nil, chainInvalid("A ordem da corrente não bate com a ação.")
 		}
 	}
+	if err := plan.validateChargeOrder(); err != nil {
+		return nil, err
+	}
 	if len(plan.subjects) == 0 {
 		return nil, nil
 	}
@@ -213,7 +221,7 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 	if s.isNPCCharacter(a.GetActorID()) {
 		producer = skilltest.ProducerSystem
 	}
-	calc := service.RollCalculator{}
+
 	c := &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin}
 	ids := make([]uuid.UUID, len(plan.subjects))
 	for i, sub := range plan.subjects {
@@ -228,8 +236,12 @@ func (s *MatchSession) buildChain(a *action.Action, plan *chainPlan) *skilltest.
 			Public:       skilltest.PublicByDefault(sub, nil),
 			Producer:     producer,
 			State:        skilltest.StateAwaiting,
-			Attempts:     calc.Roll(s.rules, s.rollSource),
 		})
+		points := 0
+		if i == plan.chargeIndex {
+			points = plan.chargePoints
+		}
+		s.prepareChainCheck(c.Tests[i], points)
 		if plan.against[i] != uuid.Nil {
 			s.aimCheckAt(c.Tests[i], plan.against[i])
 		}
@@ -405,7 +417,12 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 		if t.Hold != nil && t.Hold.Unavailable {
 			return service.RollOutcome{}
 		}
-		out := s.deriveSkillTestWithBonus(t, false, bonus)
+		var out service.RollOutcome
+		if t.ChargePoints > 0 {
+			out = s.deriveCharge(t, bonus)
+		} else {
+			out = s.deriveSkillTestWithBonus(t, false, bonus)
+		}
 		if contest {
 			s.recordEscape(t, out)
 		}
@@ -419,6 +436,7 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
 		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
 	}
+	syncStrikeSpeed(a, c)
 	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}
 	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
 	h.Writes = s.syncChainGuard(c, now)

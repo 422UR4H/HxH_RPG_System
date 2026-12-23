@@ -56,17 +56,24 @@ func (a *Action) ChargesActionBar() bool {
 	return false
 }
 
-// OrderSpeed is the speed this action is ordered by: the lowest SpeedOn across the bars it
-// charges, as a combined action happens at the time of its slower half. 0 when it charges no
-// bar. It is the one rule shared by combat (reactionKey) and the Free queue.
+// QueueDelay desconta a carga inteira só na chave de ação, depois da média
+// quando houver. A velocidade que paga a barra permanece intacta.
+func (a *Action) QueueDelay(bar Bar) int {
+	if bar == BarAction {
+		return a.Chain.ChargePoints
+	}
+	return 0
+}
+
+// OrderSpeed usa a menor chave das barras para a fila livre e as reações.
 func (a *Action) OrderSpeed() int {
 	bars := a.Bars()
 	if len(bars) == 0 {
 		return 0
 	}
-	key := a.SpeedOn(bars[0])
+	key := a.SpeedOn(bars[0]) - a.QueueDelay(bars[0])
 	for _, b := range bars[1:] {
-		if v := a.SpeedOn(b); v < key {
+		if v := a.SpeedOn(b) - a.QueueDelay(b); v < key {
 			key = v
 		}
 	}

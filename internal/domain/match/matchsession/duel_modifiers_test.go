@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -198,11 +199,14 @@ func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
 	cases := []struct {
 		name       string
 		repelDice  [2]int
+		charge     int
 		wantSpeed  int
 		wantOpener func(r *duelRig) uuid.UUID
 	}{
-		{"a great success makes X open before Z", [2]int{9, 9}, 4 + 13, func(r *duelRig) uuid.UUID { return r.x }},
-		{"a plain success leaves X after Z", [2]int{4, 4}, 4, func(r *duelRig) uuid.UUID { return r.z }},
+		{"a great success makes X open before Z", [2]int{9, 9}, 0, 4 + 13, func(r *duelRig) uuid.UUID { return r.x }},
+		{"a plain success leaves X after Z", [2]int{4, 4}, 0, 4, func(r *duelRig) uuid.UUID { return r.z }},
+		{"charge 5 leaves X ahead at 6.5", [2]int{9, 9}, 5, 17, func(r *duelRig) uuid.UUID { return r.x }},
+		{"charge 6 delays X to 5.5", [2]int{9, 9}, 6, 17, func(r *duelRig) uuid.UUID { return r.z }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,7 +223,15 @@ func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
 			rep := repelTo(r.x, yAtk.GetID(), tc.repelDice)
 			r.attach(t, r.px, rep)
 			r.s.SetRollSource(fixedSource{face: 2})
-			xAtk := r.enqueue(t, r.px, attackOn(r.x, r.y))
+			xAtk := attackOn(r.x, r.y)
+			if tc.charge == 0 {
+				r.enqueue(t, r.px, xAtk)
+			} else {
+				spec := &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Charge}}, ChargePoints: []*int{&tc.charge}}
+				if err := r.s.EnqueueActionWithChain(r.px, xAtk, spec); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if xAtk.Speed.Result != 4 {
 				t.Fatalf("X's attack speed at enqueue = %d, want 4 (the bonus is not born yet)", xAtk.Speed.Result)
 			}
@@ -238,6 +250,10 @@ func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
 			speed := opened.Speed.Result
 			if opened.GetActorID() != r.x {
 				speed = r.s.PendingActions()[0].Speed.Result
+			}
+			// A Carga de 2+2 falha sem bônus. O golpe ainda ganha os 13 do repelir.
+			if tc.charge > 0 && xAtk.Chain.StrikeSpeed != 17 {
+				t.Errorf("strike speed after repel = %d, want 17", xAtk.Chain.StrikeSpeed)
 			}
 			if speed != tc.wantSpeed {
 				t.Errorf("X's attack speed = %d, want %d", speed, tc.wantSpeed)
@@ -888,5 +904,31 @@ func TestDuelModifiers_RestoreRederiveKeepsTheSwapDisadvantage(t *testing.T) {
 	}
 	if walking.SystemBias != -1 {
 		t.Errorf("restored SystemBias = %d, want -1 — the re-derive keeps the swap disadvantage", walking.SystemBias)
+	}
+}
+
+func TestChargedStrikeRestoredAfterRepel(t *testing.T) {
+	r := newDuelRig(t, enum.Free)
+	r.grant(t, r.x, repelBonus(r.y, 7))
+	src := &countingSource{face: 9}
+	r.s.SetRollSource(src)
+	a := attackOn(r.x, r.y)
+	points := 8
+	spec := &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Charge}}, ChargePoints: []*int{&points}}
+	if err := r.s.EnqueueActionWithChain(r.px, a, spec); err != nil {
+		t.Fatal(err)
+	}
+	before := src.rolls
+	setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindUnconscious))
+	drops := r.s.DropRefusedByStatus(r.x)
+	setEffects(r.s, r.x)
+	restored, refused := r.s.RestoreCancelledByStatus(drops)
+	if len(restored) != 1 || restored[0].GetID() != a.GetID() || len(refused) != 0 {
+		t.Fatalf("restored=%v refused=%v", idsOf(restored), refused)
+	}
+	// Velocidade 11+7, fila 18−8, golpe 18+8. A Carga conserva os dois noves.
+	ck := r.s.Chain(a.GetID()).Tests[0]
+	if src.rolls != before || !slices.Equal(ck.Attempts.Primary, []int{9, 9}) || a.OrderSpeed() != 10 || a.Chain.StrikeSpeed != 26 || ck.StrikeSpeed != 26 {
+		t.Fatalf("rolls=%d (was %d), dice=%v order=%d strike=%d check=%d", src.rolls, before, ck.Attempts.Primary, a.OrderSpeed(), a.Chain.StrikeSpeed, ck.StrikeSpeed)
 	}
 }

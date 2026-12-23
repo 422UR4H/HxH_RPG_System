@@ -515,11 +515,12 @@ type ActionPayload struct {
 	Tests []ChainTestPayload `json:"tests,omitempty"`
 }
 
-// ChainTestPayload é um teste da corrente no envio: o assunto e, na fase 3 dos testes (PR 2),
-// o efeito de status contra o qual ele é (`against`: tratar, ou sair do Preso por coisa).
+// ChainTestPayload leva o assunto e, se houver, o efeito a enfrentar (against)
+// ou os pontos do golpe carregado (chargePoints).
 type ChainTestPayload struct {
 	skilltestwire.Subject
-	Against *uuid.UUID `json:"against,omitempty"`
+	Against      *uuid.UUID `json:"against,omitempty"`
+	ChargePoints *int       `json:"chargePoints,omitempty"`
 }
 
 type RollCheckPayload struct {
@@ -2076,14 +2077,15 @@ type ConcludeSkillTestBatchPayload struct {
 // EditChainTestPayload é o edit_chain_test (só o mestre): o que vier muda, o que faltar fica.
 // displayMode é afterRoll | hidden | secret; breaks é "auto" | "yes" | "no".
 type EditChainTestPayload struct {
-	TestID      uuid.UUID                   `json:"testId"`
-	Subject     *SkillTestSubjectPayload    `json:"subject,omitempty"`
-	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
-	Bias        *int                        `json:"bias,omitempty"`
-	Modifier    *int                        `json:"modifier,omitempty"`
-	DisplayMode *string                     `json:"displayMode,omitempty"`
-	Public      *bool                       `json:"public,omitempty"`
-	Breaks      *string                     `json:"breaks,omitempty"`
+	ChargePoints *int                        `json:"chargePoints,omitempty"` // Só para recusar a troca sem remover o teste.
+	TestID       uuid.UUID                   `json:"testId"`
+	Subject      *SkillTestSubjectPayload    `json:"subject,omitempty"`
+	Difficulty   *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias         *int                        `json:"bias,omitempty"`
+	Modifier     *int                        `json:"modifier,omitempty"`
+	DisplayMode  *string                     `json:"displayMode,omitempty"`
+	Public       *bool                       `json:"public,omitempty"`
+	Breaks       *string                     `json:"breaks,omitempty"`
 }
 
 // RemoveChainTestPayload é o remove_chain_test (só o mestre).
@@ -2094,15 +2096,16 @@ type RemoveChainTestPayload struct {
 // AddChainTestPayload é o add_chain_test (só o mestre, só no turno aberto). position é o índice
 // do passo da corrente onde o teste entra.
 type AddChainTestPayload struct {
-	ActionID    uuid.UUID                   `json:"actionId"`
-	Subject     SkillTestSubjectPayload     `json:"subject"`
-	Against     *uuid.UUID                  `json:"against,omitempty"`
-	Position    *int                        `json:"position"`
-	Difficulty  *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
-	Bias        *int                        `json:"bias,omitempty"`
-	Modifier    *int                        `json:"modifier,omitempty"`
-	DisplayMode *string                     `json:"displayMode,omitempty"`
-	Public      *bool                       `json:"public,omitempty"`
+	ActionID     uuid.UUID                   `json:"actionId"`
+	Subject      SkillTestSubjectPayload     `json:"subject"`
+	Against      *uuid.UUID                  `json:"against,omitempty"`
+	ChargePoints *int                        `json:"chargePoints,omitempty"`
+	Position     *int                        `json:"position"`
+	Difficulty   *SkillTestDifficultyPayload `json:"difficulty,omitempty"`
+	Bias         *int                        `json:"bias,omitempty"`
+	Modifier     *int                        `json:"modifier,omitempty"`
+	DisplayMode  *string                     `json:"displayMode,omitempty"`
+	Public       *bool                       `json:"public,omitempty"`
 }
 
 // ChainOrderStepPayload é um passo da ordem nova do reorder_chain (testId só no passo test).

@@ -694,3 +694,64 @@ func TestRoundScheduler_Admits(t *testing.T) {
 		}
 	})
 }
+
+func TestChargedStrikeOrder(t *testing.T) {
+	sch := service.RoundScheduler{}
+	actor := uuid.New()
+	charged := chargeAt(actor, 40, 25)
+	charged.Chain = action.ChainEffect{Tests: 1, ChargePoints: 20, ChargeBonus: 16, StrikeSpeed: 56}
+	other := attackAt(uuid.New(), 23)
+
+	t.Run("free delays only action before comparing movement", func(t *testing.T) {
+		q := newQueue(charged, other)
+		r := round.NewRound(enum.Free)
+		in := service.ScheduleInput{Queue: &q, Round: r}
+		order := sch.ProjectOrder(in)
+		if len(order) != 2 || order[1].ActorID != actor || order[1].Key != 20 || sch.ProvisionalPrices(in) != nil {
+			t.Errorf("free order = %+v", order)
+		}
+		opened, err := (service.RoundOrchestrator{}).NextAction(r, &q)
+		if err != nil || opened.ActionRef().GetID() != other.GetID() {
+			t.Fatalf("free opening = %v, %v", opened, err)
+		}
+	})
+
+	t.Run("race delays after averaging and preserves economy", func(t *testing.T) {
+		bars := newFakeBars()
+		bars.act(attackAt(actor, 30))
+		q := newQueue(charged, other)
+		r := round.NewRound(enum.Race)
+		r.FreezePrice(action.BarAction, 10)
+		in := service.ScheduleInput{Queue: &q, Round: r, Bars: bars}
+		in.Provisional = sch.ProvisionalPrices(in)
+		order := sch.ProjectOrder(in)
+		// (30 + 40)/2 - 10 - 20 = 5. O movimento mantém os 25.
+		if len(order) != 2 || order[1].ActorID != actor || order[1].Key != 5 || order[1].Speeds[action.BarAction] != 40 || in.Provisional[action.BarMove] != 25 || sch.SelectNext(in) != other {
+			t.Fatalf("race order = %+v, prices = %v", order, in.Provisional)
+		}
+	})
+
+	t.Run("charge does not lower price or affect eligibility", func(t *testing.T) {
+		q := newQueue(charged)
+		in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race)}
+		in.Provisional = sch.ProvisionalPrices(in)
+		if in.Provisional[action.BarAction] != 40 || !sch.Admits(in, charged) {
+			t.Fatalf("prices = %v, expected eligible at 40", in.Provisional)
+		}
+	})
+}
+
+func TestChargedStrikeNegativeOrder(t *testing.T) {
+	actor := uuid.New()
+	a := attackAt(actor, 4)
+	a.Chain = action.ChainEffect{Tests: 1, ChargePoints: 12, ChargeBonus: 10}
+	other := attackAt(uuid.New(), 6)
+	q := newQueue(a, other)
+	in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race)}
+	sch := service.RoundScheduler{}
+	sch.FreezeAt(in.Round, sch.ProvisionalPrices(in))
+	order := sch.ProjectOrder(in)
+	if len(order) != 2 || order[1].ActorID != actor || order[1].Key != -8 {
+		t.Fatalf("negative order = %+v", order)
+	}
+}

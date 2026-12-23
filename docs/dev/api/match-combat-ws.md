@@ -3529,3 +3529,13 @@ permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 
 Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
 O mestre também pode [remover o efeito diretamente](match-status-effects.md).
+
+## Golpe carregado
+
+A declaração usa [o teste de Carga com pontos](match-skill-tests.md#golpe-carregado).
+A quantidade atrasa a chave de ação na fila. A indicação de velocidade da barra,
+o preço e o saldo mantêm o significado anterior. O teste registra `strikeSpeed`
+separadamente. A resolução inclui a falta da Carga no acerto e o bônus no
+dano bruto, inclusive para o cálculo do dano que volta no punho. A Guarda aberta
+por falta de 10 ou mais aparece em `status_effects_updated` na abertura.
+Os campos legados `attack.charge` e `move.charge` não declaram pontos.

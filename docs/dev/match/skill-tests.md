@@ -474,3 +474,19 @@ gera um teste automático com CD igual à barra atualizada e `against` apontando
 A sessão lê os modificadores dos degraus anteriores na própria simulação. A confirmação
 reutiliza os dados da prévia. Os testes vão na ordem da cobrança, com `Origin.TickID` e
 leitores do status. Ver [testes automáticos](../api/match-skill-tests.md#automatic_tests).
+
+## Golpe carregado
+
+O [contrato](../api/match-skill-tests.md#golpe-carregado) separa Carga comum
+de Carga com pontos. Na sessão, `planCharge` valida a declaração antes dos
+dados. `prepareChainCheck` fixa a CD e adia a rolagem para `deriveCharge`.
+O valor da ficha com a penalidade dos status determina a dispensa de dados.
+A margem recebida e o modificador do mestre entram no total. Quando precisa
+rolar, o teste reutiliza `Attempts` e completa apenas os dados ausentes.
+
+`Walk` registra a falta real e o bônus com piso zero. Só a falta chega ao
+acerto, com sinal negativo. A queda de outro teste ainda pula o golpe.
+`syncStrikeSpeed` grava o resumo na ação e a velocidade no teste, inclusive
+ao reler a velocidade com a reserva de repelir. O codec guarda o resultado
+no corpo JSON do teste, sem migração. A declaração original do dono mantém
+apenas a escolha e a identificação do teste.

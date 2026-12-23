@@ -866,3 +866,39 @@ func TestFreezingMigration(t *testing.T) {
 		}
 	}
 }
+
+func TestPhase4HistoryChargedStrike(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	at := now()
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(id uuid.UUID) []skilltest.Chain {
+		ck := &skilltest.Check{
+			ID: uuid.New(), CharacterID: fx.sheetA, Origin: skilltest.Origin{Kind: skilltest.OriginAction, ActionID: id},
+			Subject: skilltest.Subject{Skill: enum.Charge}, Difficulty: skilltest.Difficulty{Value: 30},
+			Display: skilltest.DisplayAfterRoll, Producer: skilltest.ProducerPlayer, State: skilltest.StateRolled,
+			Outcome: &service.RollOutcome{SkillName: "Charge", Total: 17}, ResolvedAt: &at,
+			Viewers:      []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}},
+			ChargePoints: 20, ChargeBonus: 7, ChargeShortfall: 13, StrikeSpeed: 31,
+		}
+		return []skilltest.Chain{{
+			ActionID: id, ActorID: fx.sheetA, Origin: skilltest.OriginAction,
+			Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: ck.ID}, {Kind: skilltest.StepAttack}},
+			Tests: []*skilltest.Check{ck},
+		}}
+	})
+	got, err := pgskilltest.NewRepository(pool).ListChainsForMatch(context.Background(), fx.match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := got[actionID].Tests
+	if len(tests) != 1 {
+		t.Fatalf("expected one charge check, got %d", len(tests))
+	}
+	ck := tests[0]
+	if ck.ChargePoints != 20 || ck.ChargeBonus != 7 || ck.ChargeShortfall != 13 || ck.StrikeSpeed != 31 || ck.Breaks {
+		t.Fatalf("charged strike lost in history: %+v", ck)
+	}
+	if len(ck.Viewers) != 1 || ck.Viewers[0].PlayerID != fx.player || !ck.Viewers[0].GrantedAt.Equal(at) {
+		t.Fatalf("wrong viewers: %+v", ck.Viewers)
+	}
+}

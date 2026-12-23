@@ -806,3 +806,10 @@ teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
 quando ninguém o viu. O campo fica ausente nos demais eventos, inclusive
 nas remoções manuais. Para um jogador fora da lista, `statusEventFor`
 retira `HolderID` da cópia do efeito antes da resposta.
+
+## Carga e Guarda aberta
+
+`syncChainGuard` considera tanto uma quebra da corrente quanto
+`ChargeShortfall >= 10`. O vínculo `GuardEffectID` permite retirar só a
+Guarda que a corrente criou se o mestre corrigir a falta. O resultado
+da Carga não pede Tenacidade nem aplica Lesionado.

@@ -168,8 +168,8 @@ func (s *MatchSession) refreshFeintChecks(c *skilltest.Chain, a *action.Action) 
 }
 
 // syncChainGuard, depois de um Walk numa corrente que já aconteceu, põe ou tira a Guarda aberta
-// do ator (T9). Entra na passagem de "não quebrada" para "quebrada" (e só se o ator ainda não a
-// tem: a que ele já tinha não é da corrente); sai se a corrente deixa de quebrar, mas só a que
+// do ator (T9). A quebra da corrente ou a falta de 10 na Carga pede a Guarda (só se o ator ainda não a
+// tem: a que ele já tinha não é da corrente); sai se nenhum teste a pede mais, mas só a que
 // ela mesma pôs. A Guarda que outro caminho tirou (o mestre) solta o vínculo e não volta
 // sozinha. Devolve as escritas de status, com o evento que a sala carimba; vazio se nada mudou
 // — e então nada é relido, o que corta a recursão (rederiveForStatus anda a corrente de novo).
@@ -177,7 +177,7 @@ func (s *MatchSession) syncChainGuard(ch *skilltest.Chain, now time.Time) []stat
 	if ch == nil || ch.HappenedAt == nil {
 		return nil
 	}
-	broken := slices.ContainsFunc(ch.Tests, func(t *skilltest.Check) bool { return t.Breaks })
+	broken := slices.ContainsFunc(ch.Tests, func(t *skilltest.Check) bool { return t.Breaks || t.ChargeShortfall >= 10 })
 	actor := ch.ActorID
 	effects := s.statusEffects[actor]
 	var writes []statuseffect.Write

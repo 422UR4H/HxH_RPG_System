@@ -526,7 +526,7 @@ testes do escape também (provisório, até o movimento ser redesenhado).
 escape tem desvantagem e todo teste de percepção também.
 - **Quem vê:** todos.
 - **Entra:** o mestre; o sistema, quando alguém falha por 10 ou mais num teste da corrente.
-- ⏳ No [golpe carregado](../testes.md#golpe-carregado), faltar 10 ou mais na Carga abre a
+- No [golpe carregado](../testes.md#golpe-carregado), faltar 10 ou mais na Carga abre a
   Guarda, mas o golpe sai. A falha da Carga por si só não pede Tenacidade nem causa Lesionado.
 - **Sai:** sozinha, quando a batalha acaba (a mesa passa do round disputado para o livre).
   O mestre também pode tirá-la antes.

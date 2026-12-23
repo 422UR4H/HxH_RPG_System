@@ -182,3 +182,14 @@ func TestReleaseHoldDocument(t *testing.T) {
 		t.Fatalf("lost release in %s", raw)
 	}
 }
+
+func TestPhase4LegacyChargeDocument(t *testing.T) {
+	raw := []byte(`{"attack":{"Charge":{"SkillName":"Charge","Result":26}}}`)
+	got, err := actioncodec.Unmarshal(uuid.New(), uuid.New(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Attack == nil || got.Attack.Charge == nil || got.Attack.Charge.Result != 26 || got.Chain != (action.ChainEffect{}) {
+		t.Fatalf("legacy attack charge must stay separate from the chain: %+v", got)
+	}
+}
