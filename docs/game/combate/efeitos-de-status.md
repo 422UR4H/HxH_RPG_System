@@ -232,13 +232,13 @@ jogador vê.
 
 ### Sair do agarrão ou soltar
 
-⏳ O mestre ainda conduz a disputa. Se o [agarrão](../testes.md#agarrar) alcançar o alvo e
+Se o [agarrão](../testes.md#agarrar) alcançar o alvo e
 quem agarra vencer ou empatar a disputa, o alvo fica **Preso por quem agarrou** no fechamento
 do turno, se sobreviver. O mestre pode tirar essa consequência antes de fechar. Se a pessoa
 já estava Presa, mantenha o vínculo anterior e avise o mestre. Nos dois casos o dano do
 esmagamento continua valendo.
 
-**Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
+⏳ O mestre ainda conduz a saída e a soltura. **Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
 que combine com a narração. Quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
 Se não puder agir, a resistência dele é zero. Essa disputa não causa novo esmagamento.
 

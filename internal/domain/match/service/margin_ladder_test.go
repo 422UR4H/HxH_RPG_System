@@ -20,7 +20,8 @@ func TestClimbLadder(t *testing.T) {
 		{"one under the step is a plain success", 9, service.RungSuccess, 0},
 		{"landing exactly on the CD is a success", 0, service.RungSuccess, 0},
 		{"one under the CD is a near miss", -1, service.RungNearMiss, 1},
-		{"a full step under is still a near miss", -10, service.RungNearMiss, 10},
+		{"just above a full step under is a near miss", -9, service.RungNearMiss, 9},
+		{"a full step under is a failure", -10, service.RungFailure, 0},
 		{"more than a step under is a failure", -11, service.RungFailure, 0},
 		{"far under is a failure", -40, service.RungFailure, 0},
 	}

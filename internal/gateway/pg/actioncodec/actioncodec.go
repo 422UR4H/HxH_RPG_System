@@ -71,6 +71,7 @@ type Row struct {
 	ReactToID         *uuid.UUID
 	TargetIDs         []uuid.UUID
 	ReactionKind      *string
+	GrabResistance    string
 	SystemBias        int
 	ConsumedActionIDs []uuid.UUID
 	Columns
@@ -154,6 +155,7 @@ func DecodeRow(r Row) (*action.Action, error) {
 	// nothing. See action.Action.SystemBias for why a stored 0 and a re-derived 0 are not the
 	// same claim — reading it back is what keeps the history's version honest.
 	act.SystemBias = r.SystemBias
+	act.GrabResistance = r.GrabResistance
 	if r.ReactionKind != nil {
 		act.ReactionKind = action.ReactionKind(*r.ReactionKind)
 	}
@@ -181,6 +183,7 @@ type document struct {
 	TargetIDs         []uuid.UUID     `json:"target_ids"`
 	ReactToUUID       *uuid.UUID      `json:"react_to_uuid,omitempty"`
 	ReactionKind      *string         `json:"reaction_kind,omitempty"`
+	GrabResistance    string          `json:"grab_resistance,omitempty"`
 	SystemBias        int             `json:"system_bias"`
 	ConsumedActionIDs []uuid.UUID     `json:"consumed_action_ids,omitempty"`
 }
@@ -198,6 +201,7 @@ func Marshal(act *action.Action) ([]byte, error) {
 		// Never null, as in actions.target_ids.
 		TargetIDs:         act.TargetID,
 		SystemBias:        act.SystemBias,
+		GrabResistance:    act.GrabResistance,
 		ConsumedActionIDs: act.ConsumedActionIDs,
 	}
 	if doc.TargetIDs == nil {
@@ -222,7 +226,7 @@ func Unmarshal(id, actorID uuid.UUID, raw []byte) (*action.Action, error) {
 	}
 	return DecodeRow(Row{
 		ID: id, ActorID: actorID, ReactToID: doc.ReactToUUID, TargetIDs: doc.TargetIDs,
-		ReactionKind: doc.ReactionKind, SystemBias: doc.SystemBias,
+		ReactionKind: doc.ReactionKind, SystemBias: doc.SystemBias, GrabResistance: doc.GrabResistance,
 		ConsumedActionIDs: doc.ConsumedActionIDs,
 		Columns: Columns{
 			Speed: doc.Speed, Skills: doc.Skills, Move: doc.Move, Attack: doc.Attack,

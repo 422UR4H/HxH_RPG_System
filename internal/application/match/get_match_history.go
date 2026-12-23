@@ -297,7 +297,7 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	for _, re := range tu.Reactions {
 		cut.stored[re.GetID()] = tu.UUID
 	}
-	// O instante de cada registro é o real: a abertura do turno para a action e os alvos; a da
+	// O instante de cada registro é o real: a abertura para a ação, a entrada na mira para os alvos, a da
 	// reação para o reator — a nunca aberta foi registrada no fechamento.
 	concealedAt := func(m HiddenFrom, c uuid.UUID, at time.Time) bool {
 		return !viewer.IsMaster && !viewer.Owns[c] && m.Conceals(c, userUUID, at, reveals)
@@ -330,8 +330,8 @@ func (uc *GetMatchHistoryUC) projectTurn(
 		}
 		return HistoryTurn{}, false
 	}
-	// Os alvos saem só pelo registro da abertura (ActionHiddenFrom): o leitor viu o turno abrir
-	// com eles, e nada se esconde para trás (dono do produto). O registro de uma reação corta a
+	// Os alvos saem pelo registro da primeira aparição na ação (ActionHiddenFrom). O que o leitor já
+	// viu continua visível. O registro de uma reação corta a
 	// reação e o resultado do reator, não o id dele nos alvos.
 	onOpening := maps.Clone(hidden)
 	reactions := make([]action.Action, 0, len(tu.Reactions))
@@ -421,7 +421,7 @@ func concealedEffects(tu HistoryTurn, reveals statuseffect.RevealLookup) []uuid.
 	seen := map[uuid.UUID]bool{}
 	add := func(m HiddenFrom, at time.Time) {
 		for _, h := range m {
-			if h.Effect != uuid.Nil && !reveals.Covers(h.Effect, at) {
+			if h.Effect != uuid.Nil && !h.CoveredBy(reveals, at) {
 				seen[h.Effect] = true
 			}
 		}

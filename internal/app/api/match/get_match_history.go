@@ -344,6 +344,7 @@ type ReturnResponse struct {
 }
 
 type CharacterResultResponse struct {
+	Grab            *skilltestwire.Grab     `json:"grab,omitempty"`
 	Returned        *ReturnedDamageResponse `json:"returned,omitempty"`
 	TargetID        uuid.UUID               `json:"targetId"`
 	Avoided         bool                    `json:"avoided"`
@@ -811,6 +812,7 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 			RawDamage: cr.RawDamage, DefenseApplied: cr.DefenseApplied,
 			ProjectedDamage: cr.EffectiveDamage,
 			Returned:        toReturnedDamageResponse(cr.Returned, master),
+			Grab:            skilltestwire.GrabOf(cr.Grab, master),
 			Reaction:        toReactionResultResponse(cr),
 			Payouts:         toModifierResponses(cr.Payouts),
 			Escape:          toEscapeResultResponse(cr.Escape),

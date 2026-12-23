@@ -148,6 +148,14 @@ Um ataque contém:
 - **Carga** — teste opcional para o golpe carregado corpo a corpo
 - **Velocidade Relativa** — diferença de velocidade entre ator e alvo (bônus/penalidade)
 
+### Agarrar
+
+Escolha um alvo. Para [agarrar](../testes.md#agarrar), use Rapidez no acerto.
+Para pegar uma parte específica, use Precisão. Um único acerto dá lugar à disputa.
+Só o esmagamento pode causar dano, sem os dados da arma ou do Punho. Quem vence
+ou empata a disputa prende o alvo se ele sobreviver. O mestre pode vetar o novo
+Preso sem anular o dano.
+
 ### Dano
 
 - **O dano rola os dados da arma**, não os 2 D10 dos testes: os dados da arma, mais o dano fixo

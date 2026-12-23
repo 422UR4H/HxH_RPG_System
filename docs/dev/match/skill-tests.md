@@ -413,3 +413,12 @@ acontece). `edit_chain_test` não muda o `against`.
 
 `feintsPassedLocked` (fase 2, `chain.go`) concede ao leitor o instante de agora, depois de o teste da
 finta já ter sido resolvido: aquele leitor provavelmente não vê o teste no histórico. Anterior a este PR.
+
+## Fase 4, PR 2 — Disputa do agarrão
+
+A intenção explícita em `attack.grab` distingue o [agarrão](combat-engine.md#agarrão-e-esmagamento)
+de `Grab` avulso. Agarrar recebe os efeitos de ataque, Forçar ou Deslizar recebe
+os da perícia. Quem não respondeu usa Forçar passivo sem dados. Quem escolheu
+não reagir ou perdeu as reações resiste com zero. Paralisia parcial respeita
+os domínios marcados. O esmagamento usa a Defesa do corpo de D7, inclusive
+Guarda aberta. A disputa inicial não participa da quebra nem da margem da corrente.

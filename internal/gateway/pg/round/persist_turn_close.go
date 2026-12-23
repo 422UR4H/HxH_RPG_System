@@ -309,15 +309,15 @@ func insertAction(
 		 (uuid, turn_uuid, actor_uuid, react_to_uuid, target_ids, type,
 		  speed, skills, move, attack, defense, dodge, repel, feint, trigger,
 		  interact, system_bias, reaction_kind, created_at, move_views, consumed_action_ids,
-		  default_defense, hidden_from, opened_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+		  default_defense, hidden_from, opened_at, grab_resistance)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,NULLIF($25,''))`,
 		act.GetID(), turnID, act.GetActorID(), reactToUUID,
 		targetIDs, act.TypeName(),
 		cols.Speed, cols.Skills, cols.Move, cols.Attack,
 		cols.Defense, cols.Dodge, cols.Repel, cols.Feint, cols.Trigger,
 		cols.Interact, act.SystemBias,
 		reactionKind, createdAt, moveViewsJSON, consumedOrNil(act.ConsumedActionIDs),
-		cols.DefaultDefense, hiddenFromJSON, openedAt,
+		cols.DefaultDefense, hiddenFromJSON, openedAt, act.GrabResistance,
 	)
 	return err
 }

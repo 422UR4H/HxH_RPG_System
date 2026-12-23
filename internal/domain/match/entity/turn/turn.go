@@ -45,6 +45,7 @@ type Turn struct {
 	// dano, E10), um conjunto por alvo: caem uma vez, na primeira resolução em que o alvo tem dano
 	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
 	// cada resolução seguinte os relê contra o dano final dela. nil até o primeiro.
+	grabDice map[grabKey]*action.RollAttempts
 	stunDice map[uuid.UUID]*action.RollAttempts
 	// Cada alvo que devolve dano pede uma Defesa independente do atacante.
 	returnDefense map[uuid.UUID]*action.RollAttempts

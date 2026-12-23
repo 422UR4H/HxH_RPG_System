@@ -25,12 +25,12 @@ O #127 e o #134 foram integrados. A worktree passou de `89bd2a47` para `origin/m
 |---|---|
 | 0. Leitura, base, plano e lacunas L1–L16 | respostas recebidas em 22/12 |
 | 1–2. PR 1 — Defesa e dano que volta | implementado |
-| 3–4. PR 2 — Agarrar e esmagamento | pendente |
+| 3–4. PR 2 — Agarrar e esmagamento | implementado |
 | 5. PR 3 — Sair e soltar | pendente |
 | 6–7. PR 4 — Golpe carregado e Guarda aberta | pendente |
-| 8. Contrato, integração, histórico, docs e entrega | PR 1 implementado. Repetir em cada PR |
+| 8. Contrato, integração, histórico, docs e entrega | PRs 1 e 2 implementados. Repetir em cada PR |
 
-A PO autorizou a execução do **PR 1**. Registrar as regras aprovadas nas páginas vivas, distinguindo o que o mestre ainda resolve à mão. Preservar os specs aprovados. A remoção da opção de metade no sucesso pertence à fase 3 em paralelo.
+O PR 1 entrou no #138. O PR 2 usa `feat/skill-tests-phase4-grab` sobre `bc185f20` na mesma worktree. Registrar as regras aprovadas nas páginas vivas, distinguindo o que o mestre ainda resolve à mão. Preservar os specs aprovados. A remoção da opção de metade no sucesso pertence à fase 3 em paralelo.
 
 ## Global Constraints
 
@@ -173,22 +173,22 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 **Files:** mapa de entrada, ação e colisão. Criar `service/grab.go`, `service/grab_test.go` e `internal/app/game/grab_e2e_test.go`.
 **Interfaces:** propor `attack.grab` com modo simples ou dirigido e `grabResistance` na reação. Internamente usar `enum.Quickness`, `enum.Accuracy`, `enum.Grab`, `enum.Force`, `enum.Sneak`. Produzir `ResolveGrab(grab, resistance, defense int) (held bool, damage int)` após contato.
 
-- [ ] `TestGrabContact` cobre empate no acerto, repelir com margens 0, −1, −9 e −10, fuga com um teste falho, Forçar passivo sem resposta, resistência zero na renúncia e na incapacidade, corrente derrubada, Guarda aberta, NPC e alvo incapacitado. `TestResolveGrab` verifica `30/18/7 → true,5`, `18/18/7 → true,0`, `17/18/7 → false,0`.
-- [ ] Rodar `go test ./internal/domain/match/service ./internal/app/game -run 'Test(Grab|ResolveGrab)'` e confirmar a falha.
-- [ ] Ajustar o ponto de `action_mapper.go` que hoje força Accuracy. Preservar ataque comum e vetar escolha arbitrária pelo jogador. Validar a troca do mestre. Reusar a colisão sem deixar a Defesa comum impedir contato ou descontar duas vezes. Não somar dados de Punho ou Forçar ao esmagamento.
-- [ ] Repetir até passar. Verificar com fonte contada que um contato evitado não dispara resistência condicional e que a reação declarada substitui a padrão sem perder testes do mestre.
-- [ ] Commit local com a declaração e a resolução.
+- [x] `TestGrabContact` cobre empate no acerto, repelir com margens 0, −1, −9 e −10, fuga com um teste falho, Forçar passivo sem resposta, resistência zero na renúncia e na incapacidade, corrente derrubada, Guarda aberta, NPC e alvo incapacitado. `TestResolveGrab` verifica `30/18/7 → true,5`, `18/18/7 → true,0`, `17/18/7 → false,0`.
+- [x] Rodar `go test ./internal/domain/match/service ./internal/app/game -run 'Test(Grab|ResolveGrab)'` e confirmar a falha.
+- [x] Ajustar o ponto de `action_mapper.go` que hoje força Accuracy. Preservar ataque comum e vetar escolha arbitrária pelo jogador. Validar a troca do mestre. Reusar a colisão sem deixar a Defesa comum impedir contato ou descontar duas vezes. Não somar dados de Punho ou Forçar ao esmagamento.
+- [x] Repetir até passar. Verificar com fonte contada que um contato evitado não dispara resistência condicional e que a reação declarada substitui a padrão sem perder testes do mestre.
+- [x] Commit local com a declaração e a resolução.
 
 ### Task 4 — PR 2 — Prever e aplicar Preso (L7–L10)
 
 **Files:** criar `matchsession/grab.go` e `grab_test.go`. Usar `match_session.go`, `status_effects.go`, `stun.go`, `application/match/edit_action.go` e a saída do mapa.
 **Interfaces:** `CharacterResult` recebe `Grab *GrabOutcome` com disputa e previsão. Reusar `statuseffect.ParamsInput` com `RestraintCharacter`, `HolderID` da ficha do ator e sem CD. Propagar `[]statuseffect.Write` e cancelamentos em `TurnTransition`.
 
-- [ ] `TestGrabSettlement` verifica veto antes de fechar, troca de alvo, perda do contato após edição, Preso prévio por coisa ou pessoa, morte, efeito único e Tenacidade CD 5. `TestGrabHolderVisibility` cobre quem segura Escondido, leitura do mestre e aviso de soltura sem remoção automática.
-- [ ] Rodar `go test ./internal/domain/match/matchsession ./internal/app/game -run TestGrab` e confirmar a falha.
-- [ ] Aplicar no fechamento o cálculo vigente. Distinguir o veto do mestre de remover um status existente. Reusar bloqueio de movimento e fugas, preservar ações permitidas, rederivar antes da próxima seleção. Manter leitores e evento ancorado à ação.
-- [ ] Repetir os testes, incluindo reconexão antes e depois do fechamento.
-- [ ] Commit local e T8 para o PR 2.
+- [x] `TestGrabSettlement` verifica veto antes de fechar, troca de alvo, perda do contato após edição, Preso prévio por coisa ou pessoa, morte, efeito único e Tenacidade CD 5. `TestGrabHolderVisibility` cobre quem segura Escondido, leitura do mestre e o vínculo de Preso. O aviso de soltura continua no fluxo da fase 3.
+- [x] Rodar `go test ./internal/domain/match/matchsession ./internal/app/game -run TestGrab` e confirmar a falha.
+- [x] Aplicar no fechamento o cálculo vigente. Distinguir o veto do mestre de remover um status existente. Reusar bloqueio de movimento e fugas, preservar ações permitidas, rederivar antes da próxima seleção. Manter leitores e evento ancorado à ação.
+- [x] Repetir os testes, incluindo reconexão antes e depois do fechamento.
+- [x] Commit local e T8 para o PR 2.
 
 ### Task 5 — PR 3 — Sair ou soltar (L9, L11–L12)
 
@@ -224,6 +224,8 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 - [ ] Commit local e T8 para o PR 4.
 
 ### Task 8 — Em cada PR — Contrato, projeção, integração, histórico e entrega
+
+**Registro do PR 2.** Modos `simple` e `targeted`, escolha de resistência na reação ativa e migração `20261223000001`. A revisão cobriu troca para alvo Escondido, Defesa reeditada, paralisia parcial e visibilidade da disputa. O teste WS com empate cobre os três fechamentos. O de esmagamento confere Vida, Tenacidade, cancelamento, Preso, ordem e reconexão. A mesa do devseed confirmou o veto, a resistência zero, a reconexão e o histórico para dois leitores.
 
 **Registro do PR 1.** WS e REST verificados com mestre e jogador no devseed. O retorno de 45 perdeu 16 na Defesa e descontou 29 de Vida. A Tenacidade 23 deixou 6 pontos de Atordoado. A prévia da reconexão e os históricos por leitor confirmaram o resultado. As caixas abaixo são reutilizadas por fatia.
 

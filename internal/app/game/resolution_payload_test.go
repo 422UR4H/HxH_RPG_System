@@ -841,3 +841,23 @@ func TestResolutionPayload_CriticalDamageAndAutoFailed(t *testing.T) {
 		}
 	})
 }
+
+func TestGrabPayoutsHideTheOpponent(t *testing.T) {
+	actor, target := uuid.New(), uuid.New()
+	res := &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{
+		TargetID: target, Grab: &service.GrabOutcome{}, Payouts: []match.Modifier{
+			{Against: match.ScopeOnly(actor)}, {Against: match.ScopeAllBut(actor)}, {Against: match.ScopeAnyone(), Amount: -3},
+		},
+	}}}
+	for _, owns := range []bool{true, false} {
+		v := service.Viewer{Hidden: map[uuid.UUID]bool{actor: true}, Owns: map[uuid.UUID]bool{target: owns}}
+		p := resolutionPayloadFor(uuid.New(), service.ProjectResolution(res, v), false)
+		body, err := json.Marshal(p)
+		if err != nil || strings.Contains(string(body), actor.String()) || len(p.Targets[0].Payouts) != 1 || p.Targets[0].Payouts[0].Amount != -3 {
+			t.Fatalf("unexpected payouts: %+v", p.Targets[0].Payouts)
+		}
+	}
+	if len(res.CharacterResults[0].Payouts) != 3 || res.CharacterResults[0].Payouts[0].Against.ID() != actor {
+		t.Fatal("projection mutated original payouts")
+	}
+}

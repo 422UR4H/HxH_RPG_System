@@ -120,7 +120,21 @@ type returnRecord struct {
 	Dies    bool      `json:"dies,omitempty"`
 }
 
+// A disputa não carrega holderId. O vínculo pertence ao efeito Preso.
+type grabRecord struct {
+	Contact           bool              `json:"contact"`
+	Held              bool              `json:"held,omitempty"`
+	ApplyRestraint    bool              `json:"applyRestraint,omitempty"`
+	AlreadyRestrained bool              `json:"alreadyRestrained,omitempty"`
+	Vetoed            bool              `json:"vetoed,omitempty"`
+	ResistanceSkill   string            `json:"resistanceSkill,omitempty"`
+	Grab              rollOutcomeRecord `json:"grab"`
+	Resistance        rollOutcomeRecord `json:"resistance"`
+	Defense           rollOutcomeRecord `json:"defense"`
+}
+
 type characterResultRecord struct {
+	Grab     *grabRecord           `json:"grab,omitempty"`
 	Returned *returnedDamageRecord `json:"returned,omitempty"`
 	TargetID uuid.UUID             `json:"targetId"`
 	// ReactionID is a real sentinel, not an omission: uuid.Nil already means "no reaction
@@ -246,6 +260,13 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 			DefenseApplied: cr.DefenseApplied, EffectiveDamage: cr.EffectiveDamage,
 			CriticalDamage: cr.CriticalDamage, Dies: cr.Dies,
 		}
+		if g := cr.Grab; g != nil {
+			out.Grab = &grabRecord{
+				Contact: g.Contact, Held: g.Held, ApplyRestraint: g.ApplyRestraint,
+				AlreadyRestrained: g.AlreadyRestrained, Vetoed: g.Vetoed, ResistanceSkill: g.ResistanceSkill,
+				Grab: rollOutcomeRecord(g.Grab), Resistance: rollOutcomeRecord(g.Resistance), Defense: rollOutcomeRecord(g.Defense),
+			}
+		}
 		if r := cr.Returned; r != nil {
 			out.Returned = &returnedDamageRecord{Raw: r.Raw, Defense: rollOutcomeRecord(r.Defense), Final: r.Final}
 		}
@@ -321,6 +342,13 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 			DamageDice: c.DamageDice, RawDamage: c.RawDamage,
 			DefenseApplied: c.DefenseApplied, EffectiveDamage: c.EffectiveDamage,
 			CriticalDamage: c.CriticalDamage, Dies: c.Dies,
+		}
+		if g := c.Grab; g != nil {
+			cr.Grab = &service.GrabOutcome{
+				Contact: g.Contact, Held: g.Held, ApplyRestraint: g.ApplyRestraint,
+				AlreadyRestrained: g.AlreadyRestrained, Vetoed: g.Vetoed, ResistanceSkill: g.ResistanceSkill,
+				Grab: service.RollOutcome(g.Grab), Resistance: service.RollOutcome(g.Resistance), Defense: service.RollOutcome(g.Defense),
+			}
 		}
 		if r := c.Returned; r != nil {
 			cr.Returned = &service.ReturnedDamage{Raw: r.Raw, Defense: service.RollOutcome(r.Defense), Final: r.Final}

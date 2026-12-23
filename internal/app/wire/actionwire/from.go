@@ -59,6 +59,7 @@ func From(a action.Action, lvl Level) Action {
 			Bar:       a.Speed.Bar,
 			RollCheck: rollCheck(a.Speed.RollCheck, speedKeep),
 		},
+		GrabResistance:    a.GrabResistance,
 		SystemBias:        a.SystemBias,
 		ConsumedActionIDs: a.ConsumedActionIDs,
 	}
@@ -94,6 +95,7 @@ func From(a action.Action, lvl Level) Action {
 	}
 	if a.Attack != nil {
 		out.Attack = &Attack{
+			Grab:   a.Attack.Grab,
 			Weapon: weaponPtr(a.Attack.Weapon),
 			Hit:    rollCheck(a.Attack.Hit, numbersKeep), Damage: rollCheck(a.Attack.Damage, numbersKeep),
 			Charge: rollCheckPtr(a.Attack.Charge, numbersKeep), Spread: string(a.Attack.Spread),

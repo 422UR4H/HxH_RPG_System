@@ -754,8 +754,17 @@ merge. Não é tratado nesta fase.
 
 Testes automáticos de resistência ao entrar e de equilíbrio do Tato, o Inconsciente automático
 (Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), sair do Preso por
-personagem (o agarrar, fase 4), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
+personagem (fase 4, PR 3), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
 revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e desfazer depois do
 fechamento do turno. O sistema tira um efeito sozinho em três casos: a Guarda aberta no fim da batalha
 (acima), o efeito que zera numa cobrança ou num tratamento, e o Preso por coisa vencido pelo teste da
 corrente (PR 2, acima). Lista no contrato, §10.
+
+## Preso pelo agarrão
+
+`applyGrab` usa o resultado do turno após Vida, Morto e Atordoado. O alvo vivo
+sem vínculo anterior recebe Preso por personagem quando `ApplyRestraint` vale
+verdadeiro. A sessão retira da fila o que o status impede antes de selecionar
+a próxima ação. `Restraints` e `RestraintDrops` chegam a `recordTurnCloseLocked`
+nos três fechamentos. Efeitos e cancelamentos usam a transação do turno. A
+incapacidade de quem segura preserva o aviso de soltura da fase 3.

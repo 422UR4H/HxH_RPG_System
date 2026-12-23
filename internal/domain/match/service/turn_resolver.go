@@ -150,9 +150,7 @@ type TurnResolution struct {
 	Blows            []*battle.Blow
 	WallResults      []WallResult
 	IsSettled        bool
-	// DamageSkill names the skill that measured the attack's damage — always "Force" now (an old
-	// turn's record may say otherwise, read as stored). Empty when the action has no attack. Public, like rawDamage: once settled,
-	// whoever reads the damage reads what measured it.
+	// DamageSkill identifica o dano comum (Force) ou o esmagamento (Grab).
 	DamageSkill string
 	// Conditions is every master condition in force on the turn — filled only while the turn
 	// is OPEN, when the whole resolution is the master's. It is how a master who reloads
@@ -239,6 +237,7 @@ type RollResult struct {
 
 // CharacterResult is the computed outcome of one attack against one character.
 type CharacterResult struct {
+	Grab     *GrabOutcome
 	Returned *ReturnedDamage
 	TargetID uuid.UUID
 	Hit      RollOutcome
@@ -366,6 +365,9 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 	a := in.Turn.GetAction()
 	if a.Attack != nil {
 		res.DamageSkill = enum.Force.String()
+		if a.Attack.Grab != "" {
+			res.DamageSkill = enum.Grab.String()
+		}
 	}
 
 	if in.Targets != nil {
@@ -384,6 +386,10 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 			chain := tr.seedChain(in, a)
 			landings := in.Turn.EscapeLandings()
 			for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {
+				// Uma reação aberta antes da troca de alvo não cria um segundo agarrão.
+				if a.Attack.Grab != "" && (len(a.TargetID) != 1 || step.targetID != a.TargetID[0]) {
+					continue
+				}
 				if in.Targets.CategorizeTarget(step.targetID) != TargetKindCharacter {
 					continue
 				}
@@ -575,7 +581,7 @@ func (tr TurnResolver) rawDamage(in ResolveInput, a action.Action) (int, error) 
 // same reason actorDamageSkill nil-guards) adds zero, which is the honest answer, not a penalty.
 func (tr TurnResolver) actorWeaponProficiency(in ResolveInput, a action.Action) int {
 	cs, ok := in.Sheets[a.GetActorID()]
-	if !ok || cs == nil || a.Attack == nil {
+	if !ok || cs == nil || a.Attack == nil || a.Attack.Grab != "" {
 		return 0
 	}
 	name := enum.Fist
@@ -593,6 +599,9 @@ func (tr TurnResolver) actorWeaponProficiency(in ResolveInput, a action.Action) 
 // arrived and never re-rolled. Every target in the walk only ever subtracts from this one
 // number — it is not recomputed per target.
 func (tr TurnResolver) seedChain(in ResolveInput, a action.Action) ChainState {
+	if a.Attack.Grab != "" {
+		return ChainState{}
+	}
 	raw, err := tr.rawDamage(in, a)
 	if err != nil {
 		return ChainState{}
@@ -673,6 +682,7 @@ func (tr TurnResolver) resolveCharacterStep(
 	}
 	out := ResolveReaction(ReactionInput{
 		Kind:       kind,
+		Grab:       a.Attack.Grab != "",
 		Reaction:   step.reaction,
 		Target:     targetSheet,
 		Ledger:     ledger,
@@ -685,7 +695,7 @@ func (tr TurnResolver) resolveCharacterStep(
 	cr.ReactionKind = string(out.Kind)
 	cr.Dodge = out.Dodge
 	cr.Defense = out.Defense
-	cr.Avoided = out.Avoided
+	cr.Avoided = out.Avoided || (a.Attack.Grab != "" && cr.Hit.AutoFailed)
 	cr.Defended = out.Defended
 	cr.Escape = out.Escape
 	cr.Ladder = out.Ladder
@@ -718,7 +728,9 @@ func (tr TurnResolver) resolveCharacterStep(
 	//    what carries on. Collapsing them would change what a bare-handed default defense
 	//    does to an armed attack today — see the single-target test that pins EffectiveDamage
 	//    at the full raw value even though Defended is true.
-	if !chainIn.Stopped && !out.Avoided {
+	if a.Attack.Grab != "" {
+		short = resolveGrabStep(in, a, step.reaction, &cr, short)
+	} else if !chainIn.Stopped && !out.Avoided {
 		cr.DamageDice = append([]int(nil), a.Attack.Damage.Attempts.Primary...)
 		cr.RawDamage = chainIn.Residual
 		def := ApplicableDefense(DefenseInput{

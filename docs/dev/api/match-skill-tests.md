@@ -677,7 +677,7 @@ Para o front não procurar. **Nada disto está no fio** (a corrente, a reação 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
   percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
-- **Sair do Preso por personagem** por teste: com o agarrar (fase 4). Tratar e sair do Preso por coisa
+- **Sair do Preso por personagem** por teste fica para o PR 3 da fase 4. Tratar e sair do Preso por coisa
   chegam na fase 3, PR 2 (`against`).
 - **O efeito da finta no golpe**: a finta só decide quem a vê ([§16](#a-finta)); o que ela faz no golpe
   ou na reação do alvo **ainda não foi decidido** (spec §17.7).
@@ -1305,3 +1305,10 @@ Resumo para o front (2026-12-22). Regra do dono: **quem passa no teste não leva
 - Um teste que passa nunca tem `consequence` e nunca causa `character_hp_changed` nem o Atordoado pelo
   dano.
 - A migração `20261223000000` tirou a chave dos testes gravados; não há volta (o `down` não a restaura).
+
+## Disputa inicial de Agarrar
+
+O contato de [um agarrão](match-combat-ws.md#agarrar) abre uma disputa dentro
+da resolução. Não cria lote, etapa da corrente nem margem transferível. Um teste
+avulso de `Grab` continua sendo só um teste. A Tenacidade do esmagamento usa
+`cause: "hit"` e o ID do ataque. A saída do Preso por pessoa continua manual.

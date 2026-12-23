@@ -75,3 +75,21 @@ func TestPhase4HistoryReturnedDamageRecord(t *testing.T) {
 		t.Fatalf("unexpected return for legacy turn: %+v", legacy)
 	}
 }
+
+func TestPhase4GrabResolutionRecord(t *testing.T) {
+	for _, tc := range []struct{ name, record, want string }{
+		{"legacy", "{}", ""}, {"avoided", `{"grab":{"contact":false}}`, `"contact":false`},
+		{"veto", `{"grab":{"contact":true,"held":true,"vetoed":true}}`, `"vetoed":true`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := DecodeResolution([]byte(`{"isSettled":true,"characters":[` + tc.record + `]}`))
+			raw, err := encodeResolution(res, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (tc.want == "" && strings.Contains(string(raw), `"grab"`)) || !strings.Contains(string(raw), tc.want) {
+				t.Fatalf("grab record changed: %s", raw)
+			}
+		})
+	}
+}

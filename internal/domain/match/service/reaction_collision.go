@@ -21,6 +21,7 @@ import (
 // once, at turn close, by MatchSession.applyResolution — never from inside this pure
 // function.
 type ReactionInput struct {
+	Grab       bool // a Defesa do corpo só entra depois da disputa
 	Kind       action.ReactionKind
 	Reaction   *action.Action // nil = the turn holds no reaction for this target; the passives apply
 	Target     *csSheet.CharacterSheet
@@ -158,7 +159,7 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 // rolled força a defesa a ser rolada (StatusRoll.RolledOnly): é como ela é lida numa reação que
 // caiu na corrente (spec §17.3e), que não tem mais esquiva, repelir nem fuga para ser lida.
 func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOutcome, rolled bool) ReactionOutcome {
-	if in.Reaction != nil && in.Reaction.WithoutDefaultDefense {
+	if in.Grab || (in.Reaction != nil && in.Reaction.WithoutDefaultDefense) {
 		// Um status tirou a defesa padrão (domínio de defesa travado): nada a amparar.
 		return out
 	}

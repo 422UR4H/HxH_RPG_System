@@ -1151,6 +1151,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+					restraints: result.Restraints, restraintDrops: result.RestraintDrops,
 				})
 				// A cobrança do round que o mesmo comando fechou (I-1), depois do fechamento do turno.
 				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn, nil)
@@ -1396,6 +1397,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+					restraints: result.Restraints, restraintDrops: result.RestraintDrops,
 				})
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
@@ -1746,7 +1748,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		}
 		if payload.DamageSkill != nil {
 			// Cliente antigo: a Força sempre mede o dano. Recusa inteira, sem aplicar o resto.
-			client.SendMessage(NewErrorMessage("invalid_payload", "A perícia que mede o dano não pode mais ser trocada: é sempre a Força."))
+			client.SendMessage(NewErrorMessage("invalid_payload", "A perícia que mede o dano não pode ser trocada."))
 			return
 		}
 		ma, err := buildEditAction(payload)
@@ -1777,6 +1779,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		result, err := r.deps.EditActionUC.Execute(
 			context.Background(), session, r.masterUUID, client.userUUID, ma, escapeLandingEditOf(payload))
 		resAge := r.stampResolutionLocked()
+		if err == nil && !result.Queued && ma.TargetID != nil {
+			r.recordActionSightLocked(result.TurnID, r.now().UTC().Truncate(time.Microsecond), ma.TargetID...)
+		}
 		// Uma sentada que saiu (o mestre trocou os alvos) passa as âncoras para a action.
 		followed := r.followAnchorsLocked()
 		var requeued ActionQueuedPayload
@@ -1848,6 +1853,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
+					restraints: result.Restraints, restraintDrops: result.RestraintDrops,
 				})
 				closedChains, _ = r.transitionChainsLocked(result.ClosedTurn, result.ClosedChains, nil, matchsession.ChainHappening{})
 			}
@@ -2624,7 +2630,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	// O registro do ator e de cada alvo Escondido agora (efeito e quem o percebe), na abertura —
 	// o mesmo instante do corte do turn_opened abaixo. Antes do retorno de "sem movimento": vale para toda action.
 	chars := append([]uuid.UUID{act.GetActorID()}, act.TargetID...)
-	r.turnWritesLocked(turnID).actionHiddenFrom = r.hiddenFromOfLocked(chars...)
+	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
 	if act.Move == nil || act.Move.Unplaced || act.Chain.MoveSkipped {
@@ -2634,6 +2640,28 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	r.turnWritesLocked(turnID).moveViews = r.sessionPlayerViewsLocked(r.ownerOfLocked(actorID), func(pid uuid.UUID) (masteraction.View, bool) {
 		return r.openedMoveViewLocked(pid, actorID, from, &to, origin)
 	})
+}
+
+// recordActionSightLocked fixa quem percebia cada personagem quando ele
+// entrou na ação. Trocar de alvo não esconde retroativamente o que a mesa viu.
+func (r *Room) recordActionSightLocked(turnID uuid.UUID, targetedAt time.Time, chars ...uuid.UUID) {
+	w := r.turnWritesLocked(turnID)
+	if w.actionSeen == nil {
+		w.actionSeen = make(map[uuid.UUID]bool)
+	}
+	for _, id := range chars {
+		if w.actionSeen[id] {
+			continue
+		}
+		w.actionSeen[id] = true
+		if hidden, ok := r.hiddenRecordLocked(id); ok {
+			if w.actionHiddenFrom == nil {
+				w.actionHiddenFrom = appmatch.HiddenFrom{}
+			}
+			hidden.TargetedAt = targetedAt
+			w.actionHiddenFrom[id] = hidden
+		}
+	}
 }
 
 // recordOpenedReactionMoveViews records what each session player saw of an opened reaction's
@@ -3014,7 +3042,7 @@ func (r *Room) persistClosedTurn(
 	// mesma transação; persistMu (segurado acima) impede um flushStatusEffects de descartá-los
 	// no meio.
 	pendingStatus := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
-	// Os Mortos do fechamento vão por último: aconteceram depois de tudo o que o turno fez.
+	// Morto, Atordoado e Preso do fechamento entram depois dos efeitos do turno aberto.
 	turnStatus := append(append([]statuseffect.Write(nil), inTurn.statusEffects...), inTurn.deaths...)
 	// A cobrança do round que o mesmo comando fechou vem depois de tudo o que o turno fez: a ordem
 	// da sessão (C-1). Um upsert/DELETE por uuid: a última escrita vence.
@@ -4239,6 +4267,9 @@ func newActionQueuedPayload(a *action.Action) ActionQueuedPayload {
 	}
 	if a.Attack != nil {
 		p.DamageSkill = enum.Force.String()
+		if a.Attack.Grab != "" {
+			p.DamageSkill = enum.Grab.String()
+		}
 	}
 	return p
 }

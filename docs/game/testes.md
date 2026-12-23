@@ -256,7 +256,7 @@ Se um teste anterior já derrubou a corrente, a Carga e o golpe que viriam depoi
 
 ### Agarrar
 
-⏳ O mestre ainda resolve o agarrão. Escolha um personagem. **Só Agarrar** usa Rapidez no acerto.
+Escolha outro personagem. O sistema resolve o agarrão e mostra a previsão ao mestre. **Só Agarrar** usa Rapidez no acerto.
 **Ataque junto de Agarrar** usa Precisão para pegar uma parte, como o braço, a roupa ou a arma.
 O mestre pode trocar a perícia conforme a narração. É um único acerto, sem proficiência de arma.
 A margem anterior da corrente entra nesse acerto. Não se combina o agarrão com Carga.

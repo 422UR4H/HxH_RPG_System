@@ -12,6 +12,9 @@ type Action struct {
 	TargetID  []uuid.UUID
 	ReactToID uuid.UUID // maybe change to *Action
 
+	// GrabResistance é a escolha da reação ativa a um agarrão.
+	GrabResistance string
+
 	Speed  ActionSpeed
 	Skills []Skill
 

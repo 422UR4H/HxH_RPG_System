@@ -35,6 +35,10 @@ func (s *MatchSession) deriveCheck(rc *action.RollCheck, in service.RollInput) s
 func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage) {
 	calc := service.RollCalculator{}
 	for _, ds := range short {
+		if ds.Ref.GrabTarget != uuid.Nil {
+			calc.TopUp(s.rules, t.GrabAttemptsRef(ds.Ref.GrabTarget, ds.Ref.GrabRoll), ds.Need, s.rollSource)
+			continue
+		}
 		if ds.Ref.ReturnSource != uuid.Nil {
 			calc.TopUp(s.rules, t.ReturnDefenseRef(ds.Ref.ReturnSource), ds.Need, s.rollSource)
 			continue

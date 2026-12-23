@@ -13,6 +13,7 @@ import (
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/item"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -670,6 +671,22 @@ func (s *MatchSession) ApplyMasterAction(
 	if t == nil && (ma.TargetID != nil || ma.Skills != nil) {
 		return nil, ErrQueuedEditUnsupported
 	}
+	grab := target.Attack != nil && target.Attack.Grab != ""
+	if ma.VetoRestraint != nil || ma.HitSkill != nil {
+		if !grab || t == nil || target != t.ActionRef() {
+			return nil, errtext.Sentence("Essa edição exige um agarrão no turno aberto.")
+		}
+		if ma.HitSkill != nil {
+			if _, err := enum.SkillNameFrom(*ma.HitSkill); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if grab && ma.TargetID != nil {
+		if err := s.validateGrabTarget(target.GetActorID(), ma.TargetID); err != nil {
+			return nil, err
+		}
+	}
 	// Validate every condition edit BEFORE mutating TargetID, Skills or any condition. A
 	// mid-loop resolveRollCheck failure used to return nil, err after TargetID/Skills had
 	// already mutated (and, for an earlier condition in the same list, already captured an
@@ -698,6 +715,14 @@ func (s *MatchSession) ApplyMasterAction(
 		}
 	}
 
+	if ma.HitSkill != nil {
+		s.captureOverride(target.GetID(), "hit.skillName", match.OriginSystem, masterUUID, target.Attack.Hit.SkillName, *ma.HitSkill)
+		target.Attack.Hit.SkillName = *ma.HitSkill
+	}
+	if ma.VetoRestraint != nil {
+		s.captureOverride(target.GetID(), "vetoRestraint", match.OriginSystem, masterUUID, target.Attack.VetoRestraint, *ma.VetoRestraint)
+		target.Attack.VetoRestraint = *ma.VetoRestraint
+	}
 	if ma.TargetID != nil {
 		s.captureOverride(target.GetID(), "targetIds", match.OriginPlayer, masterUUID,
 			target.TargetID, ma.TargetID)
@@ -744,7 +769,10 @@ func (s *MatchSession) ApplyMasterAction(
 			// A zeroed default defense is "the master did not edit": drop the carrier
 			// resolveRollCheck created, or the close would store JSON where NULL belongs —
 			// unless a bias already rolled dice into it, which have to survive a re-bias.
-			if rc == target.DefaultDefense && rc.Attempts.IsEmpty() {
+			// No agarrão os dados ficam no turno e a Defesa precisa continuar
+			// editável até nas reações que abrem mão da defesa padrão.
+			crush := t != nil && t.ActionRef().Attack != nil && t.ActionRef().Attack.Grab != ""
+			if rc == target.DefaultDefense && rc.Attempts.IsEmpty() && !crush {
 				target.DefaultDefense = nil
 			}
 		} else {
@@ -976,7 +1004,7 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		}
 		return &a.Attack.Hit, nil
 	case action.FieldDamage:
-		if a.Attack == nil {
+		if a.Attack == nil || a.Attack.Grab != "" {
 			return nil, ErrConditionTargetMissing
 		}
 		return &a.Attack.Damage, nil
@@ -994,8 +1022,9 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		// estar caída agora: a marca "derruba" do mestre vira Skipped depois da edição, e o
 		// desfazer dela (a captura) tem de achar o mesmo portador. Por isso vale para toda
 		// reação com corrente (Chain.Tests) e para a que já tem o portador.
-		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() ||
-			((a.Chain.Skipped || a.Chain.Tests > 0 || a.DefaultDefense != nil) && a.ReactionKind != action.ReactNothing)) {
+		// No agarrão o portador também serve à Defesa do corpo, até em "Não fazer nada".
+		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() || a.DefaultDefense != nil ||
+			((a.Chain.Skipped || a.Chain.Tests > 0) && a.ReactionKind != action.ReactNothing)) {
 			if a.DefaultDefense == nil {
 				a.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 			}
@@ -1337,6 +1366,9 @@ type TurnTransition struct {
 	// StunDrops são as ações da fila que o Atordoado tirou (o mesmo caminho de qualquer status);
 	// a sala as grava como canceladas pelo mestre, como as DeathDrops.
 	StunDrops []StatusDrop
+	// Restraints e RestraintDrops registram o Preso do agarrão e o que ele tirou da fila.
+	Restraints     []statuseffect.Write
+	RestraintDrops []StatusDrop
 	// NoActionCanPay reports that no action in the queue can still pay its price — none passes
 	// the gate that applies to it — which is what ends a Race round. It is not an error: the
 	// actions still queued keep the roll they already made and belong to the next round. The
@@ -1664,6 +1696,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	tr.Deaths, tr.DeathDrops, _ = s.applyDeaths(tr.Damaged, now)
 	// O atordoamento depois do dano (E10), depois do Morto: quem morreu no golpe não fica Atordoado.
 	tr.Stuns, tr.StunTests, tr.StunDrops = s.applyStuns(tr.Closed, tr.ClosedResolution, now)
+	tr.Restraints, tr.RestraintDrops = s.applyGrab(tr.Closed.ActionRef().GetActorID(), tr.ClosedResolution, now)
 	// O que era só deste turno morre com ele. Vem DEPOIS do applyResolution, para um modificador
 	// que devia contar neste turno ter contado, e ANTES da re-derivação abaixo, para nenhuma
 	// velocidade da fila levar uma entrada que já morreu.
@@ -1880,6 +1913,17 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if act.GetID() != r.ReactToID {
 		return nil, nil, service.ErrReactionNotCompatible
 	}
+	if r.Attack != nil && r.Attack.Grab != "" {
+		return nil, nil, errtext.Sentence("Agarrar exige uma ação.")
+	}
+	grab := act.Attack != nil && act.Attack.Grab != ""
+	if grab && r.ReactionKind != action.ReactNothing && !r.ReactionKind.IsPassive() {
+		if r.GrabResistance != enum.Force.String() && r.GrabResistance != enum.Sneak.String() {
+			return nil, nil, errtext.Sentence("Escolha Forçar ou Deslizar para resistir ao agarrão.")
+		}
+	} else if r.GrabResistance != "" {
+		return nil, nil, errtext.Sentence("Só uma reação ativa a um agarrão permite escolher a resistência.")
+	}
 	// One reaction per character per action, refused before a die falls or a bar is charged —
 	// the same "validate before mutating" rule as the checks above. A second one was accepted,
 	// charged and then silently skipped by the chain (buildChainOrder counts a character once).
@@ -1913,10 +1957,16 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	// have fallen for it and the master's edits on it — nothing is rolled again.
 	if seated != nil && r.ReactionKind == seated.ReactionKind {
 		s.inheritSeated(seated, r)
-	} else if seated != nil && r.ReactionKind.KeepsDefault() {
+	} else if seated != nil && (grab || r.ReactionKind.KeepsDefault()) {
 		// Uma esquiva, uma esquiva fechada ou uma fuga defensiva mantêm a defesa padrão: os
 		// dados dela que já caíram e a condição do mestre vão junto, senão cairiam de novo.
 		s.inheritSeatedDefaultDefense(seated, r)
+	}
+
+	// A Defesa contra o esmagamento independe do tipo de reação. Manter o
+	// portador permite ao mestre editá-la mesmo depois da troca da sentada.
+	if grab && !r.ReactionKind.KeepsDefault() && r.DefaultDefense == nil {
+		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 	}
 
 	s.rollActionDice(r)
@@ -2365,6 +2415,13 @@ func (s *MatchSession) settleBars() {
 	}
 }
 
+func (s *MatchSession) validateGrabTarget(actor uuid.UUID, targets []uuid.UUID) error {
+	if len(targets) != 1 || targets[0] == actor || s.CategorizeTarget(targets[0]) != service.TargetKindCharacter {
+		return errtext.Sentence("Escolha um único outro personagem para agarrar.")
+	}
+	return nil
+}
+
 // EnqueueAction validates that playerUUID may act and that the character they are acting
 // through is theirs, then puts the action in the queue.
 //
@@ -2391,6 +2448,19 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 			return ErrParticipantNotFound
 		}
 		return ErrActionActorMismatch
+	}
+	if a.GrabResistance != "" {
+		return errtext.Sentence("A resistência ao agarrão pertence à reação.")
+	}
+	if atk := a.Attack; atk != nil && atk.Grab != "" {
+		if err := s.validateGrabTarget(a.GetActorID(), a.TargetID); err != nil {
+			return err
+		}
+		skill, err := atk.GrabHitSkill()
+		if err != nil {
+			return err
+		}
+		atk.Hit.SkillName = skill
 	}
 	// Os status do ator, antes de qualquer dado cair: vale para toda entrada, o NPC do mestre
 	// incluído.
@@ -2849,7 +2919,7 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 		test(a.Attack.Charge)
 		// Damage is the OTHER family of roll: the weapon's own dice, not the match set.
 		// Only Primary, because damage has no advantage.
-		if a.Attack.Damage.Attempts.IsEmpty() {
+		if a.Attack.Grab == "" && a.Attack.Damage.Attempts.IsEmpty() {
 			if sides, err := service.WeaponDice(a.Attack.Weapon, s.weapons); err == nil {
 				a.Attack.Damage.Attempts = action.RollAttempts{
 					Primary: calc.RollDice(sides, s.rollSource),

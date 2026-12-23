@@ -260,3 +260,60 @@ func TestPhase4HistoryReturnedDamage(t *testing.T) {
 		})
 	}
 }
+
+func TestPhase4HistoryGrab(t *testing.T) {
+	actor, target := uuid.New(), uuid.New()
+	act := action.NewAction(actor, []uuid.UUID{target}, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{Grab: "simple", VetoRestraint: true}, nil, nil, nil, nil)
+	now := time.Now()
+	for _, tc := range []struct {
+		name            string
+		master, contact bool
+	}{
+		{"master", true, true}, {"player", false, true}, {"avoided", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &service.GrabOutcome{Contact: tc.contact, Held: true, Vetoed: true, ResistanceSkill: "Sneak", Grab: service.RollOutcome{Total: 30, Dice: []int{6, 7}}, Resistance: service.RollOutcome{Total: 18}, Defense: service.RollOutcome{Total: 7}}
+			turn := match.HistoryTurn{UUID: uuid.New(), Action: *act, CreatedAt: now, FinishedAt: now, Master: tc.master, Resolution: &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{TargetID: target, Grab: g}}}}
+			raw := getHistory(t, []match.HistoryScene{{UUID: uuid.New(), CreatedAt: now, Rounds: []match.HistoryRound{{UUID: uuid.New(), CreatedAt: now, Turns: []match.HistoryTurn{turn}}}}})
+			var body struct {
+				Scenes []struct {
+					Rounds []struct {
+						Turns []struct {
+							Action     struct{ Attack map[string]any }
+							Resolution struct {
+								Targets []struct{ Grab map[string]any }
+							}
+						}
+					}
+				}
+			}
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatal(err)
+			}
+			got := body.Scenes[0].Rounds[0].Turns[0]
+			if got.Action.Attack["grab"] != "simple" || got.Action.Attack["vetoRestraint"] != nil {
+				t.Fatalf("attack: %+v", got.Action.Attack)
+			}
+			wire := got.Resolution.Targets[0].Grab
+			if wire["contact"] != tc.contact {
+				t.Fatalf("grab contact: %+v", wire)
+			}
+			if !tc.contact {
+				if len(wire) != 1 {
+					t.Fatalf("unexpected contest: %+v", wire)
+				}
+				return
+			}
+			if wire["held"] != true || wire["resistanceSkill"] != "Sneak" || wire["holderId"] != nil {
+				t.Fatalf("grab result: %+v", wire)
+			}
+			if tc.master {
+				if wire["grab"] == nil || wire["resistance"] == nil || wire["defense"] == nil || wire["vetoed"] != true || wire["grabTotal"] != nil {
+					t.Fatalf("master: %+v", wire)
+				}
+			} else if wire["grabTotal"] != float64(30) || wire["resistanceTotal"] != float64(18) || wire["defenseTotal"] != float64(7) || wire["grab"] != nil || wire["resistance"] != nil || wire["defense"] != nil || wire["vetoed"] != nil || wire["applyRestraint"] != nil || wire["alreadyRestrained"] != nil {
+				t.Fatalf("player: %+v", wire)
+			}
+		})
+	}
+}

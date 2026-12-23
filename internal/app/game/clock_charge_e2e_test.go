@@ -912,6 +912,11 @@ func TestE2E_TickAnnouncesAfterAFailedEndMatch(t *testing.T) {
 	room.ChargeRealTimeForTest()
 
 	awaitClockError(t, mc, "game_error")
+	// O erro chega pelo socket do mestre. O leitor do jogador pode ainda
+	// não ter recebido a atualização de Vida quando o mestre já recebeu o erro.
+	if !pc.await(game.MsgTypeCharacterHpChanged, 2*time.Second) {
+		t.Fatal("missing HP update after the failed end")
+	}
 	if len(hpChangesFor(t, pc, cf.attackerID)) == 0 {
 		t.Fatal("the tick's HP never reached the owner after the failed end")
 	}

@@ -53,7 +53,7 @@ type turnWrites struct {
 	// que aconteceram (holdStatusEffectWritesLocked): gravadas pelo PersistTurnClose
 	// (TurnCloseData.StatusEffects), atrás das que uma gravação anterior não gravou.
 	statusEffects []statuseffect.Write
-	// deaths são os Mortos que o fechamento deste turno aplicou (recordDeathsLocked), já
+	// deaths reúne Morto, Atordoado e Preso do fechamento (recordDeathsLocked), já
 	// carimbados: gravados pelo PersistTurnClose depois de statusEffects. À parte deles porque
 	// não são uma mudança do turno aberto — nenhum desfazer no turno nem âncora viva os lê.
 	deaths []statuseffect.Write
@@ -65,6 +65,8 @@ type turnWrites struct {
 	// (recordOpenedMoveViews), o efeito e quem o percebia (hiddenRecordLocked) — gravado com a
 	// action (actions.hidden_from). nil = nenhum.
 	actionHiddenFrom appmatch.HiddenFrom
+	// Inclui quem estava visível na primeira vez, mesmo após troca de alvo.
+	actionSeen map[uuid.UUID]bool
 	// reactionHiddenFrom é, por reação aberta, o registro do reator Escondido na abertura
 	// dela (recordOpenedReactionMoveViews). A entrada existe (mesmo nil) para toda reação aberta:
 	// é o que diz ao fechamento que ela já foi registrada; a que nunca abriu é registrada lá.

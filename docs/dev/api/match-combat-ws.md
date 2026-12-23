@@ -68,8 +68,8 @@ Toda mensagem, nos dois sentidos, é um `Message`:
     peça no tabuleiro — não "zero não enviado".
 - **O servidor nunca confia no cliente para** qual barra a ação paga (`speed.bar` é
   descartado), qual perícia mede a velocidade (é Legerity, e só numa ação que cobra a barra de ação), a perícia de velocidade
-  de um movimento (vem da categoria), **qual perícia mede o acerto de um ataque (é sempre
-  `Accuracy`)** ou os dados. **Os dados caem no servidor**, no instante em que a ação é
+  de um movimento (vem da categoria), **qual perícia mede o acerto de um ataque (por padrão,
+  `Accuracy`, ou `Quickness` no agarrão simples)** ou os dados. **Os dados caem no servidor**, no instante em que a ação é
   aceita, e nunca são rolados de novo.
 
 ## 2. Quem é quem
@@ -217,8 +217,8 @@ porque uma ação plausível carregue todas.
 | `interact.kind` | `open` · `close` · `toggle` · `lockpick` · `examine`. Qualquer outro valor é `invalid_action` — `reveal`, `lock`, `unlock` e `destroy` são **do mestre**, por [`enqueue_master_action`](#enqueue_master_action). Ver [Interagir com parede](#interagir-com-parede-alcance-e-tranca) logo abaixo. |
 | `dodge.category` | **Descartado pelo mapper** — o campo existe no payload e nada o lê. Só `dodge.rollCheck` importa. |
 | `attack.weapon`, `defense.weapon` | Nome do catálogo (`enum.WeaponName`). Ausente = desarmado. |
-| `attack.hit.skillName` | **Derivado pelo servidor: sempre `Accuracy`.** O que o payload mandar é **validado** (nome desconhecido é recusado na fronteira, como sempre foi) e depois **substituído** — o jogador escolhe arma e alvo, nunca a perícia que lê o acerto. O front **não precisa mandar** nome de perícia aqui; mandar um não muda nada. A arma escolhida entra pela **proficiência**, não pela perícia — ver abaixo. |
-| `attack.damage.skillName` | **Descartado.** O dano soma a **`Force`** do atacante, lido direto da ficha (`TurnResolver.actorDamageSkill`) — nunca a perícia que o payload manda. O campo continua **validado quando não-vazio** (`buildRollCheck` só chama `SkillNameFrom` se a string não for `""`, então `"damage": {}` passa em branco) mas não decide mais nada, o mesmo estado de `speed`. A perícia do dano é sempre a Força; o mestre não a troca mais. Este campo continua sendo o do jogador, descartado. |
+| `attack.hit.skillName` | **O servidor usa `Accuracy` ou, no agarrão simples, `Quickness`.** O que o payload mandar é **validado** (nome desconhecido é recusado na fronteira, como sempre foi) e depois **substituído** — o jogador escolhe arma e alvo, nunca a perícia que lê o acerto. O front **não precisa mandar** nome de perícia aqui; mandar um não muda nada. A arma escolhida entra pela **proficiência**, não pela perícia — ver abaixo. |
+| `attack.damage.skillName` | **Descartado.** No ataque comum, o dano soma a **`Force`** do atacante, lido direto da ficha (`TurnResolver.actorDamageSkill`) — nunca a perícia que o payload manda. O campo continua **validado quando não-vazio** (`buildRollCheck` só chama `SkillNameFrom` se a string não for `""`, então `"damage": {}` passa em branco) mas não decide mais nada, o mesmo estado de `speed`. A perícia do dano comum é sempre a Força; o mestre não a troca mais. Este campo continua sendo o do jogador, descartado. |
 
 #### Movimentos empilhados
 
@@ -276,7 +276,7 @@ para (20,20). A conversão entre grades usa a distância local em passos entre c
 A célula que contém a ponta do vetor na grade de chegada é a aproximação escolhida. Assim,
 duas casas para baixo na quadrada viram aproximadamente (−1,+2) em coordenadas hexagonais axiais.
 
-**Como o acerto é montado.** A perícia é `Accuracy`, sempre, e a arma entra pela
+**Como o acerto é montado.** No ataque comum a perícia é `Accuracy` e a arma entra pela
 **proficiência**: o acerto soma o `proficiencyLevel` que o personagem tem **com a arma que
 está empunhando** — o mesmo número que o
 [catálogo de combate](character-sheet.md) publica por arma. Sem arma (`attack.weapon` ausente),
@@ -414,7 +414,7 @@ as separa, porque o que as separa é a intenção do jogador.
 entrada `{ "skillName": "Evasion" }` em `skills` quando ela falta (uma entrada `Evasion` já
 presente não é duplicada). O que o payload mandar nesses campos é validado — nome de perícia
 desconhecido continua recusado com `invalid_action` — e substituído: o mesmo estado do
-`attack.hit`, que é sempre `Accuracy`. O front não escreve nome de perícia nenhum para reagir.
+`attack.hit` no ataque comum, que usa `Accuracy`. O front não escreve nome de perícia nenhum para reagir.
 
 Payload mínimo de cada tipo, além de `actorId`, `reactToId` e `reactionKind`:
 
@@ -805,7 +805,7 @@ independente — mande só o que muda.
 | `conditions[].skillName` | **Alternativa** a `field`, nomeando uma entrada de `skills`. Mandar os dois é erro. |
 | `bias` | **Níveis** de vantagem (positivo) ou desvantagem (negativo) nos dados, inteiro; teto técnico de 10 níveis por teste (acima disso lê como 10). Cada nível acrescenta **um dado**; **não** é somado ao total — ver [O teste de dados](#o-teste-de-dados-vantagem-desvantagem-e-crítico). O que vale é o viés **líquido**: o do mestre, o do sistema (troca de reação), o do ledger e o dos efeitos de status somam e se cancelam nível a nível. **Recusado no dano** (`field: "damage"`): o dano rola um conjunto só de dados, não há o que escolher — `game_error` `O dano não aceita vantagem nem desvantagem.`. O `modifier` no dano soma ao dano bruto (piso zero) e vale para toda a cadeia de alvos. |
 | `modifier` | Ajuste plano no total. |
-| `damageSkill` | **Removido (2026-11-27).** A Força sempre mede o dano. Um `edit_action` que ainda mande a chave é **recusado inteiro** (`error` `invalid_payload`, `A perícia que mede o dano não pode mais ser trocada: é sempre a Força.`) — nada do resto do payload é aplicado. Para ler qual perícia mediu, use `resolution_updated.damageSkill` / `action_queued.damageSkill` (somente leitura). |
+| `damageSkill` | **Removido (2026-11-27).** O tipo de ataque determina a perícia do dano. Um `edit_action` que ainda mande a chave é **recusado inteiro** (`error` `invalid_payload`, `A perícia que mede o dano não pode ser trocada.`) — nada do resto do payload é aplicado. Para ler qual perícia mediu, use `resolution_updated.damageSkill` / `action_queued.damageSkill` (somente leitura). |
 | `escapeLanding.position` | Onde a peça de uma **fuga que falhar** vai parar — ver abaixo. `null` limpa. |
 
 > **O que cada rolagem muda com o turno aberto.**
@@ -1382,7 +1382,7 @@ redundante com ela.
 ([`edit_action`](#edit_action)): `conditions` no mesmo formato de `resolution_updated.conditions`
 (ausente sem condição nenhuma — o `actionwire` nunca leva a condição do mestre, então esta é a
 única superfície onde ela aparece antes do turno), e `damageSkill` a perícia que mede o dano
-(somente leitura; ausente sem ataque; sempre `"Force"`).
+(somente leitura; ausente sem ataque; `"Force"` no golpe comum e `"Grab"` no agarrão).
 
 **Disparado por:** `enqueue_action` aceito, logo após o ack de quem enviou — e de novo depois de
 um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` que o cliente já tem
@@ -2146,7 +2146,7 @@ junto é de turno aberto.
 | `walls` | O que o turno fez a **cada parede** que mirou, na ordem de `targetId`. **Ausente** sem parede. Projeção como `targets`: com o turno aberto, só o mestre; fechado, todos — menos uma `secret_door` não revelada, que só o mestre vê. Ver abaixo. |
 | `errors` | **Sempre master-only.** Faltas do **motor**, não do jogo — ver abaixo. Ausente numa resolução limpa. |
 | `hiddenTargetsHit` | Quantos golpes **acertaram** um alvo Escondido que **este destinatário não percebe** (dono do produto, D2). **Só o número**: nenhum id, valor, reação ou posição — o alvo segue fora de `targets` e de `targetId`. O front mostra "Desconhecido 1..N" a partir da contagem (dois alvos anônimos no mesmo turno = "Desconhecido 1" e "Desconhecido 2"). Um alvo que esquivou, aparou ou foi barrado antes na cadeia **não conta**: a mesa não pode saber que havia alguém ali. **Ausente** (`omitempty`) = nenhum; o mestre e o dono do alvo **nunca** o recebem (percebem o alvo e veem o resultado real). Depois da revelação do mestre o destinatário percebe o alvo: o resultado real volta e a contagem cai. Segue o eixo do TEMPO de `targets` (turno aberto: só o mestre recebe a resolução; assentado: todos). |
-| `damageSkill` | A perícia que mediu o dano: sempre `Force` (somente leitura). **Ausente** sem ataque. Segue o eixo de `rawDamage`: com o turno aberto, só o mestre; fechado, todos. |
+| `damageSkill` | A perícia que mediu o dano: `Force` no golpe comum e `Grab` no agarrão (somente leitura). **Ausente** sem ataque. Segue o eixo de `rawDamage`: com o turno aberto, só o mestre; fechado, todos. |
 | `conditions` | As condições do mestre **em vigor** no turno aberto: uma entrada por rolagem com condição, no formato de uma entrada de `edit_action.conditions` mais `actionId` (sempre o ID real, inclusive da ação do turno). **Só o mestre, só com turno aberto** — nunca no payload liquidado, nunca no histórico (a condição fica gravada dentro da ação, na tabela `actions`). É o que o editor do mestre mostra depois de recarregar. Ausente = nada editado. `field: "defense"` numa reação é a defesa padrão dela. |
 
 **`walls[]`** — `{ wallId, kind, effectiveDamage, hp, maxHp, destroyed, open, failure? }`:
@@ -3427,3 +3427,73 @@ Se o atacante também constar entre os alvos e receber retorno líquido positivo
 a ficha perde Vida uma vez. O teste único em `return.stun` considera o dano direto
 mais o retorno. Cada parcela continua no seu campo, `targets[].projectedDamage`
 e `return.final`, respectivamente.
+
+## Agarrar
+
+Em `enqueue_action`, use `attack.grab` com um único outro personagem em `targetId`.
+O modo `simple` usa Rapidez (`Quickness`) e `targeted` usa Precisão (`Accuracy`).
+O jogador escolhe o modo. O servidor define a perícia e ignora a indicada em
+`hit.skillName` depois de validar o nome. Ataque sem `grab` mantém o comportamento anterior.
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "targetId": ["22222222-2222-4222-8222-222222222222"],
+    "attack": {"grab": "simple", "hit": {}}
+  }
+}
+```
+
+- Arma, área, Carga, alvo duplicado, o próprio ator ou parede invalidam o agarrão.
+  Sem proficiência, dados de arma ou golpe adicional. `attack.damage` não alimenta a conta.
+  `damageSkill` vale `Grab` na fila e na resolução.
+- Em `attach_reaction`, a reação ativa precisa de `grabResistance` no topo do payload.
+  Aceita `Force` ou `Sneak`. A reação padrão usa Forçar passivo sem dado. `nothing`
+  e incapacidade dão zero. Enviar a escolha fora de uma reação ativa ao agarrão é inválido.
+- Em `edit_action` do agarrão aberto, o mestre pode enviar `hitSkill` com um nome
+  de perícia válido e `vetoRestraint` booleano. `true` veta o novo Preso e `false`
+  desfaz o veto. O dano permanece. A troca de alvo em `targetIds` mantém as exigências
+  da declaração. Condição sobre `damage` é recusada. A condição `defense` da reação
+  vale para o esmagamento mesmo em `nothing`.
+
+Exemplo de reação ativa ao agarrão com Deslizar.
+
+```json
+{
+  "type": "attach_reaction",
+  "payload": {
+    "actorId": "22222222-2222-4222-8222-222222222222",
+    "reactToId": "33333333-3333-4333-8333-333333333333",
+    "reactionKind": "dodge",
+    "dodge": {"rollCheck": {"skillName": "Reflex"}},
+    "grabResistance": "Sneak"
+  }
+}
+```
+
+### Resultado do agarrão
+
+`resolution_updated.targets[].grab` só aparece no agarrão. Sem contato traz
+apenas `{"contact":false}`. Com contato informa `contact: true`, `held` quando
+quem agarrou venceu ou empatou e `resistanceSkill` quando houve resistência.
+Os indicadores opcionais omitidos valem falso.
+
+| Leitor | Dados da disputa |
+|---|---|
+| Mestre | `grab`, `resistance` e `defense` com os resultados completos. `applyRestraint` prevê o novo Preso, `alreadyRestrained` avisa de vínculo anterior e `vetoed` indica veto. |
+| Jogador que vê o resultado | `grabTotal`, `resistanceTotal` e `defenseTotal`, sem dados nem decisões do mestre. |
+
+`rawDamage` é a diferença positiva da disputa. `defenseApplied` desconta a Defesa do
+corpo. `projectedDamage` já inclui o crítico do acerto. Uma falha automática do acerto impede a disputa. Um empate na disputa prende com dano
+zero. O dano positivo segue o fluxo de `stun` do golpe. O turno aberto e sua
+reconexão mostram a prévia só ao mestre. O fechamento emite a resolução por leitor
+e atualiza os [status](match-status-effects.md) pela via habitual.
+
+Quando o leitor não percebe quem agarrou, a resolução liquidada preserva o dano público
+e omite o bloco `grab` inteiro. A projeção também omite modificadores
+que identificariam um personagem Escondido pelo campo `againstId`. Não se envia a resistência que permitiria recompor o
+total do oponente. Se o alvo recusar a reação ou estiver incapaz, a resistência zero
+faz o dano bruto coincidir com o total do agarrão. O status oculta o `holderId`
+para quem não percebe o personagem.

@@ -50,7 +50,7 @@ func ClimbLadder(margin, step int) LadderOutcome {
 		out.Difference = margin
 	case margin >= 0:
 		out.Rung = RungSuccess
-	case margin >= -step:
+	case margin > -step:
 		out.Rung = RungNearMiss
 		out.Difference = -margin
 	default:
