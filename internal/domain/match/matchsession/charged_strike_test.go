@@ -200,6 +200,11 @@ func TestChargedStrikeGuardOwnership(t *testing.T) {
 		if len(f.s.StatusEffectsOf(actor)) != original || f.src.rolls != before || ck.ChargeShortfall != 9 || ck.Breaks {
 			t.Fatal("guard not restored or dice changed")
 		}
+		totalTo(t, f, ck, 7)
+		if ck.ChargeShortfall != 13 || ck.Breaks || len(f.s.StatusEffectsOf(actor)) != 1 ||
+			(c.GuardEffectID != nil) == existing || f.src.rolls != before {
+			t.Fatal("shortfall above ten must open guard without breaking or rerolling")
+		}
 	}
 }
 
