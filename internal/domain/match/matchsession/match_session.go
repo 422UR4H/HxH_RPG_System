@@ -1945,7 +1945,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		return nil, nil, errtext.Sentence("Agarrar exige uma ação.")
 	}
 	grab := act.Attack != nil && act.Attack.Grab != ""
-	if grab && r.ReactionKind != action.ReactCounterattack && r.ReactionKind != action.ReactNothing && !r.ReactionKind.IsPassive() {
+	if grab && r.ReactionKind != action.ReactNothing && !r.ReactionKind.IsPassive() {
 		if r.GrabResistance != enum.Force.String() && r.GrabResistance != enum.Sneak.String() {
 			return nil, nil, errtext.Sentence("Escolha Forçar ou Deslizar para resistir ao agarrão.")
 		}
@@ -1982,7 +1982,15 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if c := s.chains[seatedID]; c != nil {
 		inherited = len(c.Tests)
 	}
-	plan, err := s.planChain(r, spec, inherited)
+	// Selecionar uma vez, antes de rolar. A Carga compatível também ocupa
+	// uma vaga enquanto fica guardada no repelir.
+	pending := s.pendingFor(r)
+	reserved := inherited
+	if isStrikeReaction(r) && len(pending) > 0 && pending[0].Chain.ChargePoints > 0 &&
+		matchesStrike(pending[0], act.GetActorID(), strikeWeapon(r)) {
+		reserved++
+	}
+	plan, err := s.planChain(r, spec, reserved)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2004,8 +2012,6 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 	}
 
-	// Escolha única, antes de rolar e antes de consumeFromQueue desfazer as edições.
-	pending := s.pendingFor(r)
 	s.prepareStrike(&act, r, pending)
 	s.rollActionDice(r)
 	// skills[] ganha o total em toda reação, livre ou não: é um teste declarado, não uma
@@ -2053,15 +2059,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// master's edit on a reading the target just replaced with one of their own.
 		s.dropEdits(seatedID)
 		if chain != nil && t.IsOpened(r.GetID()) {
-			// A reação herdou a abertura. Sem corrente anterior, a nova acontece agora.
-			// Com ela, os testes do jogador entram como os que o mestre acrescenta
-			// depois da abertura. AgainstSettled preserva os efeitos já aplicados.
-			if chain.HappenedAt == nil {
-				s.addChainHappening(s.happenChain(t.ReactionRef(r.GetID())))
-			} else {
-				s.walkChain(r.GetID())
-				s.addChainHappening(s.settleAgainstTests(chain, s.now().Truncate(time.Microsecond)))
-			}
+			s.resumeChain(t.ReactionRef(r.GetID()), chain)
 		}
 	}
 	return s.ResolveTurn(s.activeRound.CurrentTurn()), cancelled, nil
@@ -2351,6 +2349,12 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	if t.GetFinishedAt() != nil {
 		return nil, nil, ChainHappening{}, ErrTurnAlreadyClosed
 	}
+	// Reconciliar antes de marcar a abertura. A corrente que abre agora
+	// deve devolver seus efeitos ao chamador, sem passar pela retomada.
+	if t.ReactionRef(reactionID) == nil {
+		return nil, nil, ChainHappening{}, ErrReactionNotFound
+	}
+	s.reconcileStrikes(t)
 	if !t.OpenReactionAt(reactionID, s.now().Truncate(time.Microsecond)) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
@@ -2363,7 +2367,6 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	live := t.ReactionRef(reactionID)
 	var h ChainHappening
 	if live != nil {
-		s.reconcileStrikes(t)
 		h = s.happenChain(live)
 	}
 	return live, s.ResolveTurn(t), h, nil

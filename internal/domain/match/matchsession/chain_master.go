@@ -303,6 +303,9 @@ func (s *MatchSession) AddChainTest(
 	if c != nil {
 		steps, tests = c.Steps, len(c.Tests)
 	}
+	if b := s.strikes[actionID]; b != nil && b.charge != nil && (c == nil || c.Test(b.charge.ID) == nil) {
+		tests++ // Carga reservada para a volta do contra-ataque.
+	}
 	if tests >= maxChainTests {
 		return nil, nil, ChainHappening{}, chainInvalid("Uma corrente aceita até 10 testes.")
 	}
@@ -340,10 +343,8 @@ func (s *MatchSession) AddChainTest(
 	}
 	if c == nil {
 		c = &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin, Steps: steps}
-		// A ação do turno aberto (e a reação já aberta) aconteceu: a corrente que nasce agora, com
-		// o teste que o mestre acrescenta, nasce acontecida; a da reação ainda fechada acontece
-		// quando ela abrir (happenChain).
-		if t := s.openTurn(); a == t.ActionRef() || t.IsOpened(a.GetID()) {
+		// A corrente da reação fechada ou suspensa espera a abertura ou a retomada.
+		if t := s.openTurn(); a == t.ActionRef() || (t.IsOpened(a.GetID()) && !a.StrikeSuspended) {
 			now := s.now().Truncate(time.Microsecond)
 			c.HappenedAt = &now
 		}
@@ -374,9 +375,10 @@ func (s *MatchSession) AddChainTest(
 		a.Chain.Tests = len(c.Tests)
 	}
 	h := s.walkChainOn(actionID, a)
-	// Acrescentado a uma corrente que já aconteceu, o teste contra um status pesa agora, uma
-	// vez (na reação ainda fechada, pesa quando ela abrir).
-	h.add(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
+	// Mesmo na corrente já acontecida, a suspensão adia o teste novo.
+	if !a.StrikeSuspended {
+		h.add(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
+	}
 	return c, ck, h, nil
 }
 

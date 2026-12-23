@@ -245,8 +245,8 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		if b.charge != nil {
 			s.syncRush(t, r, b.charge)
 		}
-		if t.IsOpened(v.GetID()) && !r.StrikeSuspended && (v.StrikeSuspended || v.ReactionKind != r.ReactionKind) {
-			s.addChainHappening(s.happenChain(r))
+		if c := s.chains[v.GetID()]; c != nil && t.IsOpened(v.GetID()) && !r.StrikeSuspended && (c.HappenedAt == nil || v.StrikeSuspended) {
+			s.resumeChain(r, c)
 		}
 	}
 }

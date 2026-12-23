@@ -385,3 +385,160 @@ func TestCounterattackChoiceRechecksReachBeforeSettlement(t *testing.T) {
 		t.Fatalf("suspended reaction settled on close: %+v", e)
 	}
 }
+
+func TestCounterattackChoiceGrabResistanceOnReturn(t *testing.T) {
+	for _, skill := range []enum.SkillName{enum.Force, enum.Sneak} {
+		t.Run(skill.String(), func(t *testing.T) {
+			f := newChainFixture(t)
+			f.s.SetStrikeReach(func(uuid.UUID, uuid.UUID, *enum.WeaponName) bool { return true })
+			a := attackOn(f.chars[1], f.chars[0])
+			a.Attack.Grab, a.Attack.Weapon = "targeted", nil
+			f.src.face = 8
+			if err := f.s.EnqueueActionWithChain(f.players[1], a, &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}); err != nil {
+				t.Fatal(err)
+			}
+			ck := f.s.Chain(a.GetID()).Tests[0]
+			failBy(t, f, ck)
+			tn := mustOpen(t, f.s)
+			r := counterChoice(f.chars[0], a.GetID())
+			before := f.src.rolls
+			for _, invalid := range []string{"", enum.Accuracy.String()} {
+				r.GrabResistance = invalid
+				if _, err := f.s.AttachReaction(f.players[0], r); err == nil || f.src.rolls != before {
+					t.Fatalf("accepted or rolled invalid resistance %q", invalid)
+				}
+			}
+			r.GrabResistance = skill.String()
+			if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+				t.Fatal(err)
+			}
+			f.src.face = 2
+			setChainCD(t, f, ck.ID, ck.Outcome.Total)
+			res := f.s.ResolveOpenTurn()
+			live := tn.ReactionRef(r.GetID())
+			g := res.CharacterResults[0].Grab
+			if live.ReactionKind != action.ReactRepel || live.StrikeSuspended || g == nil || !g.Contact || g.ResistanceSkill != skill.String() || g.Resistance.Passive {
+				t.Fatalf("restored reaction=%s grab=%+v", live.ReactionKind, g)
+			}
+		})
+	}
+}
+
+func queueCounterCharge(t *testing.T, f *chainFixture) *action.Action {
+	t.Helper()
+	q := attackOn(f.chars[0], f.chars[1])
+	if err := f.s.EnqueueActionWithChain(f.players[0], q, &matchsession.ChainSpec{Tests: f.subjects(enum.Charge), ChargePoints: []*int{intp(10)}}); err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func TestCounterattackChoiceChargeInheritsOpening(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	actor := f.chars[0]
+	queueCounterCharge(t, f)
+	tn := f.s.GetActiveRound().CurrentTurn()
+	if _, _, err := f.s.OpenReaction(tn.SeatedFor(actor).GetID()); err != nil {
+		t.Fatal(err)
+	}
+	f.s.TakeChainHappening()
+	r := counterChoice(actor, parent.GetID())
+	if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+		t.Fatal(err)
+	}
+	c := f.s.Chain(r.GetID())
+	if !tn.IsOpened(r.GetID()) || c == nil || c.HappenedAt == nil || !hasOpenGuard(f, actor) || len(f.s.TakeChainHappening().Writes) != 1 {
+		t.Fatalf("charge on inherited opening: %+v", c)
+	}
+	f.s.ResolveOpenTurn()
+	if len(f.s.TakeChainHappening().Writes) != 0 {
+		t.Fatal("applied guard twice")
+	}
+}
+
+func TestCounterattackChoiceChargeCountsTowardsLimit(t *testing.T) {
+	for _, inherited := range []bool{false, true} {
+		name := "submitted tests"
+		if inherited {
+			name = "inherited tests"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newChainFixture(t)
+			parent, _, _ := incomingBlow(t, f, true)
+			actor := f.chars[0]
+			q := queueCounterCharge(t, f)
+			r := counterChoice(actor, parent.GetID())
+			spec := &matchsession.ChainSpec{Tests: slices.Repeat(f.subjects(enum.Acrobatics), 10)}
+			if inherited {
+				seated := f.s.GetActiveRound().CurrentTurn().SeatedFor(actor)
+				for _, test := range spec.Tests {
+					if _, _, _, err := f.s.AddChainTest(seated.GetID(), test, 0, matchsession.ChainTestEdit{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				spec = nil
+			}
+			before := f.src.rolls
+			_, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec)
+			if _, speeds := f.s.BarState(actor, action.BarAction); err == nil || !f.s.IsQueued(q.GetID()) || f.src.rolls != before || len(speeds) != 0 {
+				t.Fatalf("overflow: err=%v speeds=%v rolls=%d", err, speeds, f.src.rolls-before)
+			}
+			r.Attack.Weapon = nil
+			if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+				t.Fatalf("incompatible charge took a slot: %v", err)
+			}
+		})
+	}
+	t.Run("charge stored while repelling", func(t *testing.T) {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, false)
+		queueCounterCharge(t, f)
+		r := repelTo(f.chars[0], parent.GetID(), [2]int{5, 6})
+		spec := &matchsession.ChainSpec{Tests: slices.Repeat(f.subjects(enum.Acrobatics), 9)}
+		if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+			t.Fatal(err)
+		}
+		before := f.src.rolls
+		if _, _, _, err := f.s.AddChainTest(r.GetID(), spec.Tests[0], 0, matchsession.ChainTestEdit{}); err == nil || f.src.rolls != before {
+			t.Fatal("added or rolled the eleventh test")
+		}
+		setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+		f.s.ResolveOpenTurn()
+		c := f.s.Chain(r.GetID())
+		if len(c.Tests) != 10 || c.Tests[9].ChargePoints != 10 {
+			t.Fatalf("charge did not use the reserved slot: %+v", c.Tests)
+		}
+	})
+}
+
+func TestCounterattackChoiceSuspendedGuardWaitsForReturn(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, reach := incomingBlow(t, f, true)
+	actor := f.chars[0]
+	r := counterChoice(actor, parent.GetID())
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+	if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	*reach = false
+	f.s.ResolveOpenTurn()
+	f.s.TakeChainHappening()
+	_, _, h, err := f.s.AddChainTest(r.GetID(), spec.Tests[0], 0, matchsession.ChainTestEdit{Difficulty: &skilltest.Difficulty{Value: 999}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.ResolveOpenTurn()
+	if hasOpenGuard(f, actor) || len(h.Writes) != 0 || len(f.s.TakeChainHappening().Writes) != 0 {
+		t.Fatal("new test opened guard while suspended")
+	}
+	*reach = true
+	f.s.ResolveOpenTurn()
+	f.s.ResolveOpenTurn()
+	if !hasOpenGuard(f, actor) || len(f.s.TakeChainHappening().Writes) != 1 {
+		t.Fatal("expected one guard on return")
+	}
+}

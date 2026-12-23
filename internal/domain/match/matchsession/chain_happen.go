@@ -72,6 +72,18 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 	return h
 }
 
+// resumeChain trata a abertura herdada e a retomada depois da suspensão.
+// AgainstSettled preserva os efeitos anteriores quando há testes novos.
+func (s *MatchSession) resumeChain(a *action.Action, c *skilltest.Chain) {
+	if c.HappenedAt == nil {
+		s.addChainHappening(s.happenChain(a))
+		return
+	}
+	s.syncEscapeDifficulties(c)
+	s.addChainHappening(s.walkChainOn(c.ActionID, a))
+	s.addChainHappening(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
+}
+
 // happenClosingChains faz acontecer, no fechamento, a corrente de toda reação do turno que ainda
 // não aconteceu (a que ninguém abriu), antes da resolução final. A de quem o mestre tirou dos
 // alvos não acontece (dono, 2026-12-23): a corrente sai da sessão sem abrir a Guarda de ninguém e
