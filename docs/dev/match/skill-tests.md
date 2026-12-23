@@ -465,3 +465,12 @@ na recarga e no histórico. Sem prova de leitura da oposição, oculta a CD
 e a margem. Percorre também os passos que o leitor não recebe para marcar
 `HideBonus` no teste seguinte. Assim `PlayerCheckOf` não publica a margem
 da disputa como bônus recebido. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
+
+## Congelando na fase 3, PR 3
+
+O mestre pede a Tenacidade de entrada com CD própria e escolhe Congelando como consequência
+da falha. Aplicar diretamente pula esse pedido. A partir daí cada subida antes do quinto degrau
+gera um teste automático com CD igual à barra atualizada e `against` apontando o efeito.
+A sessão lê os modificadores dos degraus anteriores na própria simulação. A confirmação
+reutiliza os dados da prévia. Os testes vão na ordem da cobrança, com `Origin.TickID` e
+leitores do status. Ver [testes automáticos](../api/match-skill-tests.md#automatic_tests).

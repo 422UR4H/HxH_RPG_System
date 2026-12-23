@@ -152,7 +152,7 @@ func TestPieces_Composition(t *testing.T) {
 		}},
 		{"bleeding", se.Effect{Kind: se.KindBleeding, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
 		{"burning", se.Effect{Kind: se.KindBurning, Params: se.Params{Intensity: 20}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 20}}},
-		{"freezing", se.Effect{Kind: se.KindFreezing, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
+		{"freezing", se.Effect{Kind: se.KindFreezing, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceCounter}}},
 		{"poisoned", se.Effect{Kind: se.KindPoisoned, Params: se.Params{Intensity: 10}}, []se.Piece{{Kind: se.PieceLosesHP, Intensity: 10}}},
 		{"asphyxiating", se.Effect{Kind: se.KindAsphyxiating}, []se.Piece{{Kind: se.PieceCounter}}},
 		{"prone", se.Effect{Kind: se.KindProne}, []se.Piece{

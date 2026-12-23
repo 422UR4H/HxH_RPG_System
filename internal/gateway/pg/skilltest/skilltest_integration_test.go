@@ -69,6 +69,8 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 		Condition: action.RollCondition{Bias: -1, Modifier: 3, Description: "chuva"},
 		Failure: skilltest.Failure{
 			Statuses: []statuseffect.Draft{{
+				Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Cold: &statuseffect.ColdState{Mode: "warmed", Bar: 30, Step: 5}},
+			}, {
 				Kind: statuseffect.KindBleeding, Alias: "corte",
 				Params:   statuseffect.ParamsInput{Intensity: intPtr(2), Disadvantage: intPtr(1)},
 				Audience: &statuseffect.Audience{Players: []uuid.UUID{viewer}},

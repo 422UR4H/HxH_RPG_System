@@ -30,6 +30,7 @@ type CharacterCharge struct {
 	CharacterID uuid.UUID
 	Losses      []Loss
 	Died        bool
+	ColdDeath   bool // O recuo da Vida preserva a morte por frio.
 	// DiedAt é o segundo da história da morte (nil sem morte). A devolução de um recuo para
 	// `to` tira o Morto só quando DiedAt > to.
 	DiedAt *time.Time

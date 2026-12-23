@@ -192,10 +192,11 @@ func (uc *StatusEffectsUC) Apply(
 			// Reaplicar sem somar nada (Atordoado sem pontos): nada muda nesta ficha.
 			continue
 		}
+		next, writes := applicationWrites(next, added, merged, now)
 		nexts[i] = next
 		change.Characters = append(change.Characters, id)
 		// E11: reaplicar soma no existente, gravado como edição.
-		for _, w := range statuseffect.ApplyWrites(added, merged) {
+		for _, w := range writes {
 			change.Writes = append(change.Writes, w)
 			if w.Effect.Kind == statuseffect.KindHidden {
 				change.HiddenChanged = true
@@ -212,6 +213,17 @@ func (uc *StatusEffectsUC) Apply(
 		s.ReplaceStatusEffects(id, nexts[i])
 	}
 	return change, nil
+}
+
+// applicationWrites também monta os degraus iniciais de uma exposição já em andamento.
+// O mestre e a falha de um teste passam pela mesma operação.
+func applicationWrites(next, added []statuseffect.Effect, merged *statuseffect.Effect, now time.Time) ([]statuseffect.Effect, []statuseffect.Write) {
+	writes := statuseffect.ApplyWrites(added, merged)
+	if len(added) == 0 || added[0].Kind != statuseffect.KindFreezing || added[0].Params.Cold.Step == 0 {
+		return next, writes
+	}
+	next, children := matchsession.ColdChildren(next, added[0], 0, added[0].Params.Cold.Step, now)
+	return next, append(writes, children...)
 }
 
 func (uc *StatusEffectsUC) Edit(
@@ -302,12 +314,27 @@ func (uc *StatusEffectsUC) Remove(
 	if err != nil {
 		return StatusEffectChange{}, err
 	}
-	s.ReplaceStatusEffects(cur.CharacterID, next)
 	change := StatusEffectChange{
 		Characters:    []uuid.UUID{cur.CharacterID},
 		Writes:        []statuseffect.Write{{Delete: true, Effect: removed, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}}},
 		HiddenChanged: removed.Kind == statuseffect.KindHidden,
 	}
+	switch removed.Kind {
+	case statuseffect.KindFreezing:
+		var children []statuseffect.Write
+		next, children = matchsession.ColdChildren(next, removed, removed.Params.Cold.Step, 0, time.Now().Truncate(time.Microsecond))
+		change.Writes = append(change.Writes, children...)
+	case statuseffect.KindDead:
+		for i, e := range next {
+			if e.Kind == statuseffect.KindFreezing && e.Params.Cold.UnconsciousRises > 0 {
+				e.Params.Cold.UnconsciousRises = 0
+				e.UpdatedAt = time.Now().Truncate(time.Microsecond)
+				next[i] = e
+				change.Writes = append(change.Writes, statuseffect.ApplyWrites(nil, &e)...)
+			}
+		}
+	}
+	s.ReplaceStatusEffects(cur.CharacterID, next)
 	if revive != nil {
 		old := revive.bar.GetCurrent()
 		if err := revive.bar.SetCurrent(revive.hp); err != nil {

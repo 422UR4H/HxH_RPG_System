@@ -77,6 +77,7 @@ func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error
 	// by e difficultyDisplayMode passam crus: o domínio os confere (status_effect_invalid).
 	in := statuseffect.ParamsInput{
 		Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
+		Cold:         statuswire.ColdIn(p.Cold),
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID, RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(p.DifficultyDisplayMode),

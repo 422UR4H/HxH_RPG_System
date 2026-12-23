@@ -175,6 +175,20 @@ func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect
 		if err := notSelfHolder(params, e.CharacterID); err != nil {
 			return nil, Effect{}, false, 0, err
 		}
+		if e.Kind == KindFreezing {
+			if err := preserveColdProgress(&params, e.Params); err != nil {
+				return nil, Effect{}, false, 0, err
+			}
+		}
+		params.ColdSource = e.Params.ColdSource
+		if params.ColdSource != uuid.Nil && e.Sense == SenseTact {
+			// O toque pertence ao frio. As faces que o mestre acrescentou ficam ao aquecer.
+			if !slices.Contains(params.Faces, FaceTouch) {
+				params.ColdSource = uuid.Nil
+			} else {
+				params.ColdTouch = len(params.Faces) > 1
+			}
+		}
 		params.Reserve = e.Params.Reserve
 		e.Params = params
 	}

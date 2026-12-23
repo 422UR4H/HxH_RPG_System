@@ -12,16 +12,16 @@
 
 ## Restrições gerais
 
-Plano interrompido para decisão da PO. As recomendações abaixo são propostas. Antes de implementar, incorporar as respostas ao plano e às regras vivas.
+**Resposta da PO em 22/12/2026** — L1 a L8 aprovadas integralmente. Em L7 o recuo pergunta só pela Vida. Gravar cada mudança automática da barra e dos degraus, cada entrada e saída de status e cada teste com o mesmo `tickId` da cobrança, inclusive dentro de um salto. O retorno integral do relógio junto com o Desfazer fica para outra sessão.
 
 - Só o back, em worktree própria de main. Sem merge, sem trocar a branch principal. A fase 4 segue em paralelo.
 - Identificadores e nomes de teste em inglês. Comentários, textos de interface e documentação em português. Contrato em camelCase.
 - Reusar `charged_through`, `status_ticks`, `OriginAutomatic`, `SimulateCharge`, `ApplyCharge` e `WriteChargeTx`. Preservar a transação de cada comando, o reenvio de gravações pendentes e a ordem das travas do PR 2.
 - TDD por tarefa, em pacote externo. Rodar o teste novo, conferir a falha esperada, implementar o mínimo, repetir até passar e refatorar. Atualizar o contrato junto da mudança correspondente.
 
-## Decisões para a PO
+## Decisões aprovadas pela PO
 
-| ID | Lacuna e exemplo | Recomendação |
+| ID | Lacuna e exemplo | Decisão |
 |---|---|---|
 | L1 | O card distingue a Tenacidade de entrada da do degrau 1. Qual é a CD inicial, quem pede e quando começa a barra? | O mestre pede Tenacidade com CD escolhida por ele pelo fluxo de testes existente. Na falha entra Congelando com barra 0. Aplicar diretamente significa que a entrada já foi resolvida. A primeira subida testa o degrau 1 contra 1. |
 | L2 | O mestre pode aplicar já aquecendo. Com quanto frio e quais degraus? | Permitir informar barra e degrau iniciais ao aplicar. Exigir barra positiva ao começar aquecendo. Padrão no frio de 0 e 0. Nunca deduzir o degrau do valor da barra. |

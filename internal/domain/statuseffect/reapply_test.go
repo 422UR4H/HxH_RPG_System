@@ -63,8 +63,12 @@ func TestApply_SumsOnReapply(t *testing.T) {
 	})
 	t.Run("prone and freezing are still refused", func(t *testing.T) {
 		for _, k := range []se.Kind{se.KindProne, se.KindFreezing} {
-			cur := mustApply(t, nil, char, se.Draft{Kind: k}, counterID())
-			next, _, merged, err := se.Apply(cur, char, se.Draft{Kind: k}, counterID(), later)
+			d := se.Draft{Kind: k}
+			if k == se.KindFreezing {
+				d.Params.Intensity = ip(1)
+			}
+			cur := mustApply(t, nil, char, d, counterID())
+			next, _, merged, err := se.Apply(cur, char, d, counterID(), later)
 			if !errors.Is(err, se.ErrAlreadyApplied) || merged != nil || next != nil {
 				t.Fatalf("%s: err=%v merged=%v", k, err, merged)
 			}
@@ -127,7 +131,7 @@ func TestIntensityZero(t *testing.T) {
 		}
 	})
 	t.Run("freezing refuses 0 on edit", func(t *testing.T) {
-		cur := mustApply(t, nil, char, se.Draft{Kind: se.KindFreezing}, counterID())
+		cur := mustApply(t, nil, char, se.Draft{Kind: se.KindFreezing, Params: se.ParamsInput{Intensity: ip(1)}}, counterID())
 		_, _, _, _, err := se.Edit(cur, cur[0].ID, se.Patch{Params: &se.ParamsInput{Intensity: ip(0)}}, later)
 		if !errors.Is(err, se.ErrInvalidParams) || err.Error() != "A intensidade precisa ser 1 ou mais." {
 			t.Fatalf("err=%v", err)

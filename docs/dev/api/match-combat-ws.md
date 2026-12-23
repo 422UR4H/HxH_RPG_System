@@ -3345,8 +3345,11 @@ turno, o teste).
 
 Um round **contado** que fecha (`open_next_action`, o mesmo do `clock_changed` `kind: "round"`) cobra **um
 round de status** de cada personagem com efeito que cobra ([`match-status-effects.md`](match-status-effects.md#o-round-de-status)):
-Vida pela intensidade, a Cura de quem sangra desacordado e as recuperações. **Sem prévia**: uma morte entra
-direto. As mensagens da cobrança (`character_hp_changed` → `action_cancelled` → `status_effects_updated` →
+Vida pela intensidade, Cura de quem sangra desacordado, recuperações e, por último, a barra de frio.
+**A morte entra direto, sem prévia**, inclusive por frio. O frio por si só não gera
+`character_hp_changed`. Os testes de cada subida vão em `automatic_tests` para quem vê o Congelando.
+Ver o Inconsciente ou o Morto não dá acesso à barra nem aos testes. A sala grava o progresso do
+intervalo, as mudanças dos efeitos e os testes com o mesmo `tickId` da cobrança. As mensagens da cobrança (`character_hp_changed` → `action_cancelled` → `status_effects_updated` →
 `automatic_tests` com `cause: "round"`) vêm pela pista direta, **sem ordem garantida** contra o
 `round_closed` e o `clock_changed` (pista de broadcast). Gravada na transação do fim do round
 (`PersistRoundClose`, ou na do fechamento do turno quando o mesmo comando fecha os dois).

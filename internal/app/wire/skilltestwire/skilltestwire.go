@@ -195,6 +195,7 @@ func DraftOf(d statuseffect.Draft) FailureStatus {
 	in := d.Params
 	p.Params = statuswire.Params{
 		Level: string(in.Level), Points: in.Points, Intensity: in.Intensity, Penalty: in.Penalty,
+		Cold:         statuswire.ColdDraft(in.Cold),
 		Disadvantage: in.Disadvantage, Conduct: in.Conduct, Irresistible: in.Irresistible,
 		ControllerID: in.ControllerID, By: string(in.RestrainedBy), HolderID: in.HolderID,
 		DifficultyDisplayMode: string(in.DisplayMode), Exit: string(in.Exit),

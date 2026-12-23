@@ -744,6 +744,18 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: 'status_ticks: WriteTx (imutável salvo refunded_at), ListAfter (carga), ListForMatch (histórico)'
+  - code_path: internal/domain/match/matchsession/freezing.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: 'Escada de frio, aquecimento e morte'
   - code_path: internal/domain/statuseffect/charge.go
     dev_docs:
       - path: docs/dev/match/status-effects.md

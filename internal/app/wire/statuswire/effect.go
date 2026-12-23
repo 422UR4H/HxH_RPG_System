@@ -20,6 +20,7 @@ type Params struct {
 	Faces     []string          `json:"faces,omitempty"`
 	Points    *int              `json:"points,omitempty"`
 	Intensity *int              `json:"intensity,omitempty"`
+	Cold      *Cold             `json:"cold,omitempty"`
 	Penalty   *int              `json:"penalty,omitempty"`
 	// Disadvantage são níveis (0–10); um bool no fio é erro de tipo (invalid_payload).
 	Disadvantage *int       `json:"disadvantage,omitempty"`
@@ -223,7 +224,15 @@ func paramsOf(e statuseffect.Effect) Params {
 		out.Intensity = intp(p.Intensity)
 		out.Reserve = intp(p.Reserve)
 	case statuseffect.KindFreezing:
-		out.Intensity = intp(p.Intensity)
+		if p.Intensity > 0 {
+			out.Intensity = intp(p.Intensity)
+		}
+		if p.Cold.Mode != "" {
+			out.Cold = ColdDraft(&p.Cold)
+			out.Cold.Elapsed = intp(p.Cold.Elapsed)
+			out.Cold.Descents = intp(p.Cold.Descents)
+			out.Cold.UnconsciousRises = intp(p.Cold.UnconsciousRises)
+		}
 	case statuseffect.KindRestrained:
 		out.By = string(p.RestrainedBy)
 		if p.HolderID != nil {

@@ -9,12 +9,16 @@ import (
 
 // Params são os parâmetros normalizados de um efeito.
 type Params struct {
-	Domains   []Domain
-	Injuries  map[Domain]InjuryLevel
-	Level     SenseLevel
-	Faces     []TouchFace
-	Points    int
-	Intensity int // família da Vida: 10 de intensidade = 1 de Vida por round
+	Cold ColdState
+	// ColdSource marca o efeito do degrau. ColdTouch restringe a contribuição ao toque de um Tato preexistente.
+	ColdSource uuid.UUID
+	ColdTouch  bool
+	Domains    []Domain
+	Injuries   map[Domain]InjuryLevel
+	Level      SenseLevel
+	Faces      []TouchFace
+	Points     int
+	Intensity  int // família da Vida: 10 de intensidade = 1 de Vida por round
 	// Reserve é o resto da barra de perda de Vida (0–9): barra = reserva + intensidade. Só
 	// leitura para o mestre; quem a muda é a cobrança (ChargeHP).
 	Reserve      int
@@ -39,6 +43,7 @@ type Params struct {
 
 // ParamsInput é o que o mestre envia; ponteiro nil = não informado.
 type ParamsInput struct {
+	Cold         *ColdState
 	Domains      []Domain
 	Injuries     map[Domain]InjuryLevel
 	Level        SenseLevel

@@ -18,10 +18,10 @@ import (
 // depois da marca "cobrado até" é cobrado uma vez:
 //
 //   - avançar (adjust_clock/set_clock para a frente, change_scene, change_map): a sessão simula o
-//     trecho; com perda de Vida o relógio NÃO anda e o mestre recebe clock_jump_preview; o mesmo
-//     comando com confirmPreview aplica a mesma simulação. Sem perda, aplica direto, no mesmo
-//     comando. O change_scene e o change_map nunca recuam (o mínimo é o agora);
-//   - recuar com cobranças no trecho: o relógio NÃO anda e o mestre recebe clock_rewind_question;
+//     trecho. Se alguém perde Vida ou morre de frio, o relógio para e o mestre recebe
+//     clock_jump_preview. O mesmo comando com confirmPreview aplica a mesma simulação.
+//     Nos demais avanços aplica direto. O change_scene e o change_map nunca recuam.
+//   - recuar com Vida a devolver: o relógio NÃO anda e o mestre recebe clock_rewind_question;
 //     o mesmo comando com refundHp decide (true devolve a Vida e traz a marca; false só move);
 //   - tempo real: um tick de 1 s cobra até o agora (causa realTime) e, antes do segundo que
 //     mataria, pausa no anterior com motivo dying (o mestre recebe dying_warning; os jogadores,
@@ -74,8 +74,8 @@ type clockOutcome struct {
 type clockPlanFn func(sess *matchsession.MatchSession, real time.Time) (from, to time.Time, err error)
 
 // handleClockMove é o adjust_clock e o set_clock: as recusas de antes, depois a prévia (avanço com
-// perda de Vida) ou a pergunta (recuo com cobranças), depois a cobrança e o movimento, gravados
-// juntos (persistClock) antes de anunciar.
+// perda de Vida ou morte por frio) ou a pergunta (recuo com Vida a devolver). O movimento e a
+// cobrança são gravados juntos (persistClock) antes de anunciar.
 func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, confirm *uuid.UUID, refundHp *bool) {
 	sess := r.sessionForClock(client)
 	if sess == nil {
@@ -163,7 +163,7 @@ func (r *Room) chargeForwardLocked(
 		plan = pv.plan
 	} else {
 		plan = sess.SimulateCharge(to, matchsession.ChargeClock, false)
-		if plan.LosesHP() {
+		if plan.NeedsPreview() {
 			return clockOutcome{hold: r.previewLocked(sess, kind, to, plan, real)}
 		}
 	}
@@ -207,7 +207,7 @@ func jumpPreviewPayloadOf(id uuid.UUID, plan *matchsession.ChargePlan) ClockJump
 }
 
 // rewindLocked é o recuo para `to` (L2): sem Vida a devolver no trecho, só move; com, pergunta ao
-// mestre (refundHp nil) ou aplica a resposta — true devolve (a Vida, o Morto, a marca volta a
+// mestre (refundHp nil) ou aplica a resposta — true devolve (a Vida, o Morto por perda de Vida, a marca volta a
 // `to`), false só move (a marca fica). O chamador segura r.mu (escrita).
 func (r *Room) rewindLocked(
 	sess *matchsession.MatchSession, from, to time.Time, refundHp *bool, real time.Time,
@@ -269,8 +269,9 @@ func (r *Room) recordRefundLocked(
 // ─── troca de cena ──────────────────────────────────────────────────────────
 
 // sceneChargeLocked decide a cobrança da troca de cena (uma cobrança clock do trecho todo): a
-// confirmação usa a prévia guardada; senão simula e, com perda de Vida, pede a prévia (hold) sem
-// trocar nada. plan nil sem hold e sem erro = nada a cobrar. O chamador segura r.mu (escrita).
+// confirmação usa a prévia guardada. Se a simulação prevê perda de Vida ou morte por frio,
+// pede a prévia (hold) antes de trocar. plan nil sem hold e sem erro = nada a cobrar.
+// O chamador segura r.mu (escrita).
 func (r *Room) sceneChargeLocked(
 	client *Client, sess *matchsession.MatchSession, sc matchsession.SceneClose, confirm *uuid.UUID,
 ) (*matchsession.ChargePlan, *clockHold, error) {
@@ -284,7 +285,7 @@ func (r *Room) sceneChargeLocked(
 	if err != nil {
 		return nil, nil, err
 	}
-	if plan.LosesHP() {
+	if plan.NeedsPreview() {
 		return nil, r.previewLocked(sess, "scene", plan.To, plan, r.now()), nil
 	}
 	return plan, nil, nil

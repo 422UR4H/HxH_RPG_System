@@ -71,7 +71,7 @@ func fullBatch() *skilltest.Batch {
 					RecoveryTest: &se.TestRef{Skill: enum.Tenacity},
 					InjuryLevels: map[se.Domain]int{se.DomainAttack: recoveryLevel},
 				},
-			}},
+			}, {Kind: se.KindFreezing, Params: se.ParamsInput{Cold: &se.ColdState{Mode: "cold", IntervalSeconds: 17}}}},
 			Damage: &skilltest.Damage{Fixed: 1, Dice: []enum.DieSides{enum.D8}, Rolled: []int{5}},
 		},
 		Attempts:      action.RollAttempts{Primary: []int{3, 4}, Extra: []int{6}},
@@ -133,6 +133,7 @@ func TestBatchCloneIsDeep(t *testing.T) {
 	*cc.Against = uuid.Nil
 	cc.Failure.Statuses[1].Params.RecoveryTest.Skill = enum.Heal
 	cc.Failure.Statuses[1].Params.InjuryLevels[se.DomainAttack] = 9
+	cc.Failure.Statuses[2].Params.Cold.IntervalSeconds = 9
 
 	if len(orig.Checks) != 1 || *orig.TurnID != origTurn || orig.RollMissing == nil || !*orig.RollMissing {
 		t.Error("batch level fields aliased")
@@ -168,6 +169,8 @@ func TestBatchCloneIsDeep(t *testing.T) {
 		t.Error("Against aliased")
 	case oc.Failure.Statuses[1].Params.RecoveryTest.Skill != enum.Tenacity:
 		t.Error("Failure.Statuses RecoveryTest aliased")
+	case oc.Failure.Statuses[2].Params.Cold.IntervalSeconds != 17:
+		t.Error("Failure.Statuses Cold aliased")
 	case oc.Failure.Statuses[1].Params.InjuryLevels[se.DomainAttack] != 3:
 		t.Error("Failure.Statuses InjuryLevels aliased")
 	}

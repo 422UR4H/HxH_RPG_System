@@ -188,7 +188,7 @@ Plano `docs/superpowers/plans/2026-12-13-skill-tests-phase-3.md` (D1–D8); cont
   os testes de atributo desses dois. O `Scope.MoveSpeed` e o `Test.MoveSpeed` saíram (só o Lento os
   lia).
 - **Intensidade.** `Params.Intensity` substitui o `HPPerRound` nos quatro da família da Vida (padrão
-  10, ≥ 1). A peça `losesHp` a carrega; o PR 2 a cobra (barra e reserva, abaixo), menos no Congelando.
+  10, ≥ 1). A peça `losesHp` a carrega; o PR 2 a cobra (barra e reserva, abaixo), apenas nos três efeitos que tiram Vida.
 - **Preso.** `RestrainedBy` (`character`/`thing`, padrão `thing`), `HolderID` (por personagem; não o
   próprio preso), `Difficulty` (`Value`, `Dice`, `Rolled`) e `DisplayMode` (por coisa). O domínio
   **não rola**: `Normalize` recebe `ParamsInput.RolledDifficulty`, preenchido pela sessão
@@ -216,7 +216,7 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
 ### Domínio dos status
 
 - **Contas puras** (`charge.go`): `LosesHP(k)` (Sangrando, Queimando, Envenenado; o Congelando fica de
-  fora, `TODO(Congelando)` em `piece.go`); `ChargeHP(e)` (barra = `Reserve` + `Intensity`, ÷10, o resto
+  fora); `ChargeHP(e)` (barra = `Reserve` + `Intensity`, ÷10, o resto
   é a reserva nova); `LastDiscount(reserve)` (5–9 → 1); `Discount(e, total)` (tratar/Cura: ≤ 0 → sai, com
   o último desconto); `Recover(e, total)` (≤ 0 → sai, `leftover` = o que passou); `RecoveryOf(e)` lê a
   peça `PieceRecovery` (fonte única) e só roda com pontos > 0.
@@ -383,7 +383,24 @@ fechamento, com o turno que fechou).
   fechado no mesmo comando.
 - **Os testes do golpe somem do histórico do jogador** junto do turno de um ator Escondido para ele, até
   o mestre revelar ([`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status)).
-- **O Congelando não cobra nada** (PR 3).
+
+## Congelando na fase 3 dos testes, PR 3
+
+A [regra](../../game/combate/efeitos-de-status.md#sobrevivência) usa o relógio da história.
+`statuseffect.ColdState` acompanha os parâmetros do efeito. `AdvanceCold` conserva o tempo
+incompleto e `chargeCold` processa cada ponto depois das recuperações. `ColdChildren` também
+monta os degraus iniciais na aplicação direta ou na falha de um teste e os limpa na remoção manual.
+`ColdSource` identifica a origem dos efeitos. `ColdTouch` limita a contribuição ao toque quando
+o Tato já tinha outras faces. Caído continua independente.
+
+Cada transição e o progresso parcial final geram escritas com eventos no mesmo `tickId`.
+O servidor grava na mesma transação os retratos, o livro e os testes automáticos.
+`ColdDeath` distingue a morte pelo frio até numa cobrança que também tirou Vida.
+`Refund` preserva essa morte e a escada. A volta integral do relógio fica para o Desfazer.
+
+A migração `20261223000004` reinicia no nível 1 os efeitos ativos e as consequências pendentes
+do modelo antigo. Eventos históricos preservam a intensidade antiga. Ver o
+[contrato da barra de frio](../api/match-status-effects.md#barra-de-frio).
 
 ## Barras e efeitos no mapa
 
@@ -754,7 +771,7 @@ merge. Não é tratado nesta fase.
 ## O que não está aqui
 
 Testes automáticos de resistência ao entrar e de equilíbrio do Tato, o Inconsciente automático
-(Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
+(Vitalidade e Cura do §7 do spec), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
 revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e desfazer depois do
 fechamento do turno. A Guarda aberta sai no fim da batalha. Um efeito que zera numa cobrança
 ou num tratamento também sai. O Preso pode sair por teste ou por soltura. Lista no contrato, §10.

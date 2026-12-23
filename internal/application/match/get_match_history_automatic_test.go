@@ -434,3 +434,26 @@ func TestPhase4HistoryOnlyHitTestsProduceStun(t *testing.T) {
 		}
 	}
 }
+
+func TestFreezingHistoryWithoutDamageOrRoll(t *testing.T) {
+	f := newAutomaticFixture()
+	tick := statustick.Charge{ID: uuid.New(), MatchID: f.match, SceneID: f.scene, RoundID: f.round, Cause: statustick.CauseClock, CreatedAt: f.at(20)}
+	readers := statuseffect.Audience{Players: []uuid.UUID{f.ownerA}}
+	ev := statuseffect.EventRecord{
+		Event:  statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeEdited, MatchID: f.match, SceneID: f.scene, RoundID: f.round, TickID: &tick.ID, Listing: readers, Views: map[uuid.UUID]masteraction.View{f.ownerA: masteraction.ViewFull, f.ownerB: masteraction.ViewFull}, HappenedAt: tick.CreatedAt},
+		Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: f.pcA, Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Cold: statuseffect.ColdState{Mode: "warmed", Bar: 12}}, Audience: &readers, AppliedAt: f.at(5)}}
+	uc := f.uc([]statustick.Charge{tick}, nil).WithStatusEffectEvents(&fakeStatusEventLister{recs: []statuseffect.EventRecord{ev}, latest: map[uuid.UUID]statuseffect.Audience{ev.Effect.ID: readers}})
+	for _, reader := range []uuid.UUID{f.master, f.ownerA, f.ownerB} {
+		ro := f.get(t, uc, reader)
+		got := roundTicks(t, ro)
+		if reader == f.ownerB {
+			if len(got) > 0 {
+				t.Fatal("private tick leaked")
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].ID != tick.ID || len(got[0].Tests) > 0 || len(got[0].Characters) > 0 {
+			t.Fatalf("warming tick = %+v", got)
+		}
+	}
+}

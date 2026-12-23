@@ -28,9 +28,22 @@ func NewRepository(q pgfs.IQuerier) *Repository {
 	return &Repository{q: q}
 }
 
+type coldRow struct {
+	Mode             string `json:"mode"`
+	IntervalSeconds  int    `json:"intervalSeconds,omitempty"`
+	Bar              int    `json:"bar"`
+	Step             int    `json:"step"`
+	Elapsed          int    `json:"elapsed,omitempty"`
+	Descents         int    `json:"descents,omitempty"`
+	UnconsciousRises int    `json:"unconsciousRises,omitempty"`
+}
+
 // paramsRow e audienceRow são o formato de armazenamento (JSON camelCase); ficam aqui para o
 // domínio não precisar de tags. Campos zerados são omitidos.
 type paramsRow struct {
+	Cold         *coldRow          `json:"cold,omitempty"`
+	ColdSource   uuid.UUID         `json:"coldSource,omitzero"`
+	ColdTouch    bool              `json:"coldTouch,omitempty"`
 	Domains      []string          `json:"domains,omitempty"`
 	Injuries     map[string]string `json:"injuries,omitempty"`
 	Level        string            `json:"level,omitempty"`
@@ -120,12 +133,17 @@ type audienceRow struct {
 
 func encodeParams(p statuseffect.Params) ([]byte, error) {
 	row := paramsRow{
+		ColdSource: p.ColdSource, ColdTouch: p.ColdTouch,
 		Level: string(p.Level), Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID, By: string(p.RestrainedBy), HolderID: p.HolderID,
 		DisplayMode: string(p.DisplayMode),
 		Reserve:     p.Reserve, Exit: string(p.Exit), RecoveryTest: encodeTestRef(p.RecoveryTest),
 		InjuryLevels: encodeInjuryLevels(p.InjuryLevels),
+	}
+	if p.Cold.Mode != "" {
+		c := coldRow(p.Cold)
+		row.Cold = &c
 	}
 	if d := p.Difficulty; d != nil {
 		row.Difficulty = &difficultyRow{Value: d.Value, Dice: nilIfEmpty(d.Dice), Rolled: nilIfEmpty(d.Rolled)}
@@ -153,6 +171,7 @@ func decodeParams(kind statuseffect.Kind, raw []byte) (statuseffect.Params, erro
 		return statuseffect.Params{}, err
 	}
 	p := statuseffect.Params{
+		ColdSource: row.ColdSource, ColdTouch: row.ColdTouch,
 		Level: statuseffect.SenseLevel(row.Level), Points: row.Points, Intensity: row.Intensity,
 		Penalty: row.Penalty, Disadvantage: row.Disadvantage, Conduct: row.Conduct,
 		Irresistible: row.Irresistible, ControllerID: row.ControllerID,
@@ -160,6 +179,9 @@ func decodeParams(kind statuseffect.Kind, raw []byte) (statuseffect.Params, erro
 		DisplayMode: statuseffect.DifficultyDisplay(row.DisplayMode),
 		Reserve:     row.Reserve, Exit: statuseffect.Exit(row.Exit),
 		RecoveryTest: decodeTestRef(row.RecoveryTest), InjuryLevels: decodeInjuryLevels(row.InjuryLevels),
+	}
+	if row.Cold != nil {
+		p.Cold = statuseffect.ColdState(*row.Cold)
 	}
 	if kind == statuseffect.KindRestrained && p.RestrainedBy == "" {
 		p.RestrainedBy = statuseffect.RestraintThing

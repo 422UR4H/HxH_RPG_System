@@ -64,8 +64,8 @@ func TestFrom(t *testing.T) {
 			`{"intensity":1,"reserve":0}`},
 		{"burning", statuseffect.Effect{Kind: statuseffect.KindBurning, Params: statuseffect.Params{Intensity: 2}},
 			`{"intensity":2,"reserve":0}`},
-		{"freezing", statuseffect.Effect{Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 1}},
-			`{"intensity":1}`},
+		{"freezing", statuseffect.Effect{Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 1, Cold: statuseffect.ColdState{Mode: "cold", Elapsed: 29}}},
+			`{"intensity":1,"cold":{"mode":"cold","bar":0,"step":0,"elapsed":29,"descents":0,"unconsciousRises":0}}`},
 		{"poisoned", statuseffect.Effect{Kind: statuseffect.KindPoisoned, Params: statuseffect.Params{Intensity: 3}},
 			`{"intensity":3,"reserve":0}`},
 		{"asphyxiating", statuseffect.Effect{Kind: statuseffect.KindAsphyxiating}, `{}`},
@@ -171,5 +171,23 @@ func TestForPlayer(t *testing.T) {
 				t.Fatalf("params = %s, want %s", got, c.params)
 			}
 		})
+	}
+}
+
+func TestFreezingReadOnlyCounters(t *testing.T) {
+	var params statuswire.Params
+	if err := json.Unmarshal([]byte(`{"cold":{"mode":"treated","bar":5,"step":2,"elapsed":119,"descents":4,"unconsciousRises":29}}`), &params); err != nil {
+		t.Fatal(err)
+	}
+	cold := statuswire.ColdIn(params.Cold)
+	if cold == nil || *cold != (statuseffect.ColdState{Mode: "treated", Bar: 5, Step: 2}) {
+		t.Fatal(cold)
+	}
+}
+
+func TestFreezingLegacyHistory(t *testing.T) {
+	got, err := json.Marshal(statuswire.From(statuseffect.Effect{Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 10}}).Params)
+	if err != nil || string(got) != `{"intensity":10}` {
+		t.Fatal(string(got), err)
 	}
 }

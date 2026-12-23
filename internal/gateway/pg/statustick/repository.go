@@ -33,6 +33,7 @@ type characterBody struct {
 	CharacterID uuid.UUID  `json:"characterId"`
 	Losses      []lossBody `json:"losses,omitempty"`
 	Died        bool       `json:"died,omitempty"`
+	ColdDeath   bool       `json:"coldDeath,omitempty"`
 	// DiedAt (ingênuo, UTC) e DeathEffectID: o segundo da morte e o Morto que a cobrança pôs.
 	DiedAt        *time.Time `json:"diedAt,omitempty"`
 	DeathEffectID *uuid.UUID `json:"deathEffectId,omitempty"`
@@ -52,7 +53,7 @@ func naive(t time.Time) time.Time {
 func encodeBody(cs []statustick.CharacterCharge) ([]byte, error) {
 	body := chargeBody{Characters: make([]characterBody, 0, len(cs))}
 	for _, c := range cs {
-		cb := characterBody{CharacterID: c.CharacterID, Died: c.Died, DeathEffectID: c.DeathEffectID}
+		cb := characterBody{CharacterID: c.CharacterID, ColdDeath: c.ColdDeath, Died: c.Died, DeathEffectID: c.DeathEffectID}
 		if c.DiedAt != nil {
 			at := naive(*c.DiedAt)
 			cb.DiedAt = &at
@@ -72,7 +73,7 @@ func decodeBody(raw []byte) ([]statustick.CharacterCharge, error) {
 	}
 	var out []statustick.CharacterCharge
 	for _, cb := range body.Characters {
-		c := statustick.CharacterCharge{CharacterID: cb.CharacterID, Died: cb.Died, DeathEffectID: cb.DeathEffectID}
+		c := statustick.CharacterCharge{CharacterID: cb.CharacterID, ColdDeath: cb.ColdDeath, Died: cb.Died, DeathEffectID: cb.DeathEffectID}
 		if cb.DiedAt != nil {
 			at := naive(*cb.DiedAt)
 			c.DiedAt = &at

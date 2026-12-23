@@ -115,11 +115,9 @@ func (e Effect) Pieces() []Piece {
 		return append(sensePieces(e.Sense, p), exitRecovery(p)...)
 	case KindWeakened:
 		return append([]Piece{penaltyPiece(Scope{Aptitude: e.Aptitude}, p)}, exitRecovery(p)...)
-	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
-		// TODO(Congelando): fica como está (perde Vida pela intensidade, sem dano automático por
-		// round) até fechar a conversa da seção "Em construção" de docs/game/combate/efeitos-de-status.md
-		// (degraus do frio, família nova com o Asfixiando).
-		// A cobrança por round (LosesHP) deixa o Congelando de fora até a barra de frio (PR 3).
+	case KindFreezing:
+		return []Piece{{Kind: PieceCounter}}
+	case KindBleeding, KindBurning, KindPoisoned:
 		return []Piece{{Kind: PieceLosesHP, Intensity: p.Intensity}}
 	case KindAsphyxiating:
 		// Fôlego e afogamento: fase posterior (spec §5.3 Ar).
@@ -249,7 +247,9 @@ func sensePieces(s Sense, p Params) []Piece {
 	nullified := p.Level == SenseNullified
 	var out []Piece
 	for _, sc := range scopes {
-		if nullified {
+		if p.ColdTouch && sc.Face == FaceTouch {
+			out = append(out, Piece{Kind: PieceTestPenalty, Scope: sc, Disadvantage: 1})
+		} else if nullified {
 			out = append(out, Piece{Kind: PieceAutoFail, Scope: sc})
 		} else {
 			out = append(out, penaltyPiece(sc, p))

@@ -216,10 +216,11 @@ func (uc *SkillTestsUC) consequenceOf(
 				cons.Skipped = append(cons.Skipped, d.Kind)
 				continue
 			}
+			next, writes := applicationWrites(next, added, merged, now)
 			s.ReplaceStatusEffects(c.CharacterID, next)
 			changed = true
 			// E11: reaplicar soma no existente; conta como aplicado, gravado como edição.
-			for _, w := range statuseffect.ApplyWrites(added, merged) {
+			for _, w := range writes {
 				cons.Applied = append(cons.Applied, w.Effect.ID)
 				status.Writes = append(status.Writes, w)
 				if w.Effect.Kind == statuseffect.KindHidden {

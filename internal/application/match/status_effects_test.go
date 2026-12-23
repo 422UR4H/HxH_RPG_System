@@ -429,3 +429,19 @@ func TestApplyRestrainedUnknownHolder(t *testing.T) {
 		t.Fatalf("edit to a stranger holder = %v, want status_effect_invalid", err)
 	}
 }
+
+func TestFreezingManualSteps(t *testing.T) {
+	f := newSESession(t)
+	uc := appmatch.NewStatusEffectsUC()
+	now := time.Now()
+	input := appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: statuseffect.Draft{Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Cold: &statuseffect.ColdState{Mode: "warmed", Bar: 30, Step: 5}}}}
+	ch, err := uc.Apply(f.s, f.master, f.master, input, now)
+	if err != nil || len(ch.Writes) != 8 || len(f.s.StatusEffectsOf(f.pc1)) != 8 {
+		t.Fatalf("apply = %+v, %v", ch, err)
+	}
+	removed, err := uc.Remove(f.s, f.master, f.master, ch.Writes[0].Effect.ID, nil)
+	left := f.s.StatusEffectsOf(f.pc1)
+	if err != nil || len(removed.Writes) != 7 || len(left) != 1 || left[0].Kind != statuseffect.KindProne {
+		t.Fatalf("remove = %+v, %v, remaining = %+v", removed, err, left)
+	}
+}
