@@ -4,7 +4,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/google/uuid"
 )
@@ -42,9 +41,9 @@ type Turn struct {
 	// the seated one's dice and edits onto theirs, so nothing is rolled again. nil until the
 	// first seat.
 	seated map[uuid.UUID]bool
-	// Enquanto o alvo está fora, só os dados da Defesa ficam no turno.
-	// As condições do mestre saem junto com a reação.
-	unseatedDefense map[uuid.UUID]action.RollAttempts
+	// Os dados da Defesa padrão pertencem ao alvo no turno, mesmo se a
+	// reação sair ou mudar. As condições continuam na reação.
+	defaultDefense map[uuid.UUID]*action.RollAttempts
 	// stunDice são os dados do teste de Tenacidade contra o dano final (o atordoamento depois do
 	// dano, E10), um conjunto por alvo: caem uma vez, na primeira resolução em que o alvo tem dano
 	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
@@ -125,10 +124,6 @@ func (t *Turn) AddReaction(action *action.Action) {
 // Seat attaches a reaction on the target's behalf — the default one, before the target says
 // anything. See the seated field's own doc.
 func (t *Turn) Seat(r *action.Action) {
-	if dice, ok := t.unseatedDefense[r.GetActorID()]; ok && r.ReactionKind == action.ReactDefault {
-		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String(), Attempts: dice}
-		delete(t.unseatedDefense, r.GetActorID())
-	}
 	t.AddReaction(r)
 	if t.seated == nil {
 		t.seated = make(map[uuid.UUID]bool)
@@ -183,13 +178,6 @@ func (t *Turn) ReplaceSeated(seatedID, newID uuid.UUID) bool {
 func (t *Turn) Unseat(id uuid.UUID) bool {
 	if !t.seated[id] {
 		return false
-	}
-	r := t.ReactionRef(id)
-	if d := r.DefaultDefense; d != nil && !d.Attempts.IsEmpty() {
-		if t.unseatedDefense == nil {
-			t.unseatedDefense = make(map[uuid.UUID]action.RollAttempts)
-		}
-		t.unseatedDefense[r.GetActorID()] = copyAttempts(&d.Attempts)
 	}
 	delete(t.seated, id)
 	t.removeReaction(id)
@@ -397,6 +385,11 @@ func copyAttempts(a *action.RollAttempts) action.RollAttempts {
 		Primary: slices.Clone(a.Primary),
 		Extra:   slices.Clone(a.Extra),
 	}
+}
+
+// DefaultDefenseRef guarda o conjunto e os extras já tirados para o alvo.
+func (t *Turn) DefaultDefenseRef(targetID uuid.UUID) *action.RollAttempts {
+	return attemptsRef(&t.defaultDefense, targetID)
 }
 
 // StunAttemptsRef é o conjunto vivo do alvo, criado vazio na primeira vez: quem rola (a sessão)

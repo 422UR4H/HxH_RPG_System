@@ -58,6 +58,18 @@ func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage)
 			log.Printf("matchsession: falta de dados num teste que a ação não tem: %+v: %v", ds, err)
 			continue
 		}
+		if rc == a.DefaultDefense {
+			// A falta foi calculada sobre a reação atual. Outra reação do mesmo
+			// alvo pode já ter tirado o conjunto e parte ou todos os extras.
+			dice := t.DefaultDefenseRef(a.GetActorID())
+			if dice.IsEmpty() {
+				*dice = rc.Attempts
+			}
+			need := ds.Need + len(rc.Attempts.Primary) + len(rc.Attempts.Extra)
+			calc.TopUp(s.rules, dice, need-len(dice.Primary)-len(dice.Extra), s.rollSource)
+			rc.Attempts = *dice
+			continue
+		}
 		calc.TopUp(s.rules, &rc.Attempts, ds.Need, s.rollSource)
 	}
 }
