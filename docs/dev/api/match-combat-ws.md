@@ -3534,7 +3534,9 @@ permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 
 Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
 Se a margem dessa disputa chegar ao acerto, quem não vê a oposição recebe
-`resolution_updated.action.diceRolled` nulo. O total do acerto continua público.
+`resolution_updated.action.diceRolled` nulo. Nesse caso, `isCritical` e
+`isCriticalFailure` vêm como `false` e `targets[].criticalDamage` fica ausente
+para não identificar as faces. O total do acerto e o dano final continuam públicos.
 O mestre também pode [remover o efeito diretamente](match-status-effects.md).
 
 ## Golpe carregado

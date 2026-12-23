@@ -1041,7 +1041,8 @@ o jogador também não recebe CD, margem, `breaks`, `bonus` ou o `bonus` do
 teste seguinte. O histórico aplica o [mesmo corte da sala](match-skill-tests.md#campo-hold-no-teste)
 aos totais e dados derivados, inclusive no tratamento e na Carga.
 Quando a margem oculta chega ao acerto, `resolution.action.diceRolled` vem
-nulo e `action.attack.hit.attempts` não contém os dados das tentativas.
+nulo, `isCritical` e `isCriticalFailure` vêm como `false` e
+`action.attack.hit.attempts` não contém os dados das tentativas.
 O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
 Sem edição posterior, o teste mostra `passed: false` e `margin: 0`. Uma edição
 pode mudar os dois valores calculados, preservando o empate original e seu

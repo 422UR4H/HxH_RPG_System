@@ -467,7 +467,7 @@ não recebe. Cada teste influenciado perde total, margem, dados e sinais
 de crítico na cópia projetada, inclusive no tratamento sem CD.
 Assim `PlayerCheckOf` também omite a conta da Carga. Se a margem chegar ao
 acerto público, a disputa original perde total, dados e sinais de crítico.
-O sinal `HideHitDice` corta os dados do acerto na resolução e nas tentativas
+O sinal `HideHitDice` corta os dados e críticos do acerto na resolução e os dados das tentativas
 do histórico. A sala guarda uma cópia da corrente no fechamento para aplicar
 o mesmo corte no WS depois de descartar a corrente da sessão.
 O mestre continua recebendo os resultados completos. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).

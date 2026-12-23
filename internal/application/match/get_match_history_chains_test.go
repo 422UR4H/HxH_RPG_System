@@ -72,8 +72,8 @@ func (f *chainHistoryFixture) get(t *testing.T, reader uuid.UUID) match.HistoryT
 			action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil, action.WithReconstructedID(f.reactionID))},
 	}
 	if c := f.chains[f.actionID]; len(c.Steps) > 0 && c.Steps[len(c.Steps)-1].Kind == skilltest.StepAttack {
-		turn.Action.Attack = &action.Attack{Hit: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{5, 5}}}}
-		turn.Resolution = &service.TurnResolution{ActionResult: service.RollResult{Total: 17, SkillValue: 10, DiceRolled: []int{5, 5}}}
+		turn.Action.Attack = &action.Attack{Hit: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{10, 10}}}}
+		turn.Resolution = &service.TurnResolution{ActionResult: service.RollResult{Total: 54, SkillValue: 10, DiceRolled: []int{10, 10}, IsCritical: true}}
 	}
 	uc := match.NewGetMatchHistoryUC(
 		&testutil.MockMatchRepo{
@@ -183,7 +183,7 @@ func TestHistoryHidesAttackDiceForUnseenOpposition(t *testing.T) {
 	for _, reader := range []uuid.UUID{f.ownerA, f.ownerB, f.masterUUID, f.outsider} {
 		tu := f.get(t, reader)
 		visible := reader == f.masterUUID || reader == f.ownerB
-		if (len(tu.Resolution.ActionResult.DiceRolled) > 0) != visible || !tu.Action.Attack.Hit.Attempts.IsEmpty() != visible || tu.Resolution.ActionResult.Total != 17 {
+		if (len(tu.Resolution.ActionResult.DiceRolled) > 0) != visible || !tu.Action.Attack.Hit.Attempts.IsEmpty() != visible || tu.Resolution.ActionResult.Total != 54 || tu.Resolution.ActionResult.IsCritical != visible {
 			t.Errorf("visible %t, hit %+v, attempts %+v", visible, tu.Resolution.ActionResult, tu.Action.Attack.Hit.Attempts)
 		}
 	}

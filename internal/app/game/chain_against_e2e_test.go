@@ -183,6 +183,7 @@ func TestEscapeHoldOverTheWire(t *testing.T) {
 func TestHiddenOppositionCutsHitDiceWhenSettling(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	f.seedHiddenNPC()
+	f.setRollSource(faceSource(10))
 	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck
 	defer player.Close() //nolint:errcheck
@@ -205,8 +206,12 @@ func TestHiddenOppositionCutsHitDiceWhenSettling(t *testing.T) {
 		if !awaitSettled(c, 2*time.Second) {
 			t.Fatal("missing settled resolution")
 		}
-		hit := findSettledResolution(t, c).Action
-		if hit.Total == 0 || (len(hit.DiceRolled) > 0) != (c == mc) {
+		res := findSettledResolution(t, c)
+		hit := res.Action
+		if c == pc && len(res.Targets) > 0 && res.Targets[0].CriticalDamage {
+			t.Error("critical damage disclosed the hit dice")
+		}
+		if hit.Total == 0 || hit.IsCritical != (c == mc) || (len(hit.DiceRolled) > 0) != (c == mc) {
 			t.Errorf("master %t hit %+v", c == mc, hit)
 		}
 	}

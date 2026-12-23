@@ -1362,7 +1362,7 @@ Editar a corrente depois não refaz a oposição nem desfaz a remoção.
 - Se a margem chegar ao ataque, o acerto público permitiria refazer a conta.
   Nesse caso, a tentativa de saída preserva `passed` e omite também `total`,
   `dice` e os indicadores de crítico. O acerto mantém o total público e
-  oculta os dados na resolução e nas tentativas do histórico. A declaração ao dono só identifica o
+  oculta os dados e sinais de crítico na resolução e nas tentativas do histórico. A declaração ao dono só identifica o
   efeito por `against`. Quem vê a oposição continua com a leitura usual.
 
 Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histórico.

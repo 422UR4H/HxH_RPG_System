@@ -18,6 +18,8 @@ import (
 // feint — privileging the target would delete the feint from the game.
 type Viewer struct {
 	IsMaster bool
+	// HideHitDice vale para o acerto que recebeu a margem de uma disputa oculta.
+	HideHitDice bool
 	// Owns is the set of character sheet UUIDs this viewer controls.
 	Owns map[uuid.UUID]bool
 	// Hidden são os personagens Escondidos para este leitor: na sala, os que estão agora; no
@@ -92,6 +94,11 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		return nil
 	}
 	out := *res
+	if v.HideHitDice && !v.IsMaster {
+		// O crítico e a falha crítica também identificam todas as faces do conjunto.
+		out.ActionResult.DiceRolled = nil
+		out.ActionResult.IsCritical, out.ActionResult.IsCriticalFailure = false, false
+	}
 	if ret := res.Return; ret != nil && !v.IsMaster {
 		out.Return = nil
 		if v.Perceives(ret.ActorID) {
@@ -116,6 +123,10 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
+			if v.HideHitDice {
+				cr.Hit = RollOutcome{Total: cr.Hit.Total}
+				cr.CriticalDamage = false
+			}
 			// O bônus de repelir e a reserva de esquiva podem nomear o
 			// oponente Escondido. O livro de modificadores fica intacto.
 			if len(v.Hidden) > 0 && len(cr.Payouts) > 0 {

@@ -360,6 +360,14 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	for l, react := range reactions {
 		pt.Reactions[l] = service.ProjectAction(react, ta, settled)
 	}
+	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
+	tv.HideHitDice = pt.ActionChain != nil && pt.ActionChain.HideHitDice
+	if tv.HideHitDice && pt.Action.Attack != nil {
+		// A própria ação também registra as tentativas do acerto.
+		attack := *pt.Action.Attack
+		attack.Hit.Attempts = action.RollAttempts{}
+		pt.Action.Attack = &attack
+	}
 	pt.Resolution = service.ProjectResolution(tu.Resolution, tv)
 	pt.MoveSight = moveSightFor(tu, viewer, userUUID)
 	pt.ShownLandings = shownLandingsFor(tu, viewer, userUUID)
@@ -370,18 +378,6 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	pt.ConcealedBy = nil
 	if viewer.IsMaster {
 		pt.ConcealedBy = concealedEffects(tu, reveals)
-	}
-	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
-	if pt.ActionChain != nil && pt.ActionChain.HideHitDice {
-		// A resolução e as tentativas da própria ação registram os mesmos dados.
-		if pt.Resolution != nil {
-			pt.Resolution.ActionResult.DiceRolled = nil
-		}
-		if pt.Action.Attack != nil {
-			attack := *pt.Action.Attack
-			attack.Hit.Attempts = action.RollAttempts{}
-			pt.Action.Attack = &attack
-		}
 	}
 	pt.ReactionChains = nil
 	for _, re := range reactions {

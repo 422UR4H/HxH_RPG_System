@@ -3509,20 +3509,20 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 	dead := r.hitDeaths[turnID]
 	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
+		var hideHitDice bool
+		if ch != nil && !isMaster {
+			// Aqui importa só o corte do acerto, mesmo para quem não lê nenhum teste.
+			proj, _ := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: playerID, Perceives: true})
+			hideHitDice = proj.HideHitDice
+		}
 		// The landing gate reads the board and the visibility cache, so the payload is built
 		// under the same RLock as the Viewer; it is sent, as always, after the unlock.
 		r.mu.RLock()
 		v := r.viewerFor(playerID, isMaster)
+		v.HideHitDice = hideHitDice
 		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
-		if ch != nil && !isMaster {
-			// Aqui importa só o corte do acerto, mesmo para quem não lê nenhum teste.
-			proj, _ := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: playerID, Perceives: true})
-			if proj.HideHitDice {
-				p.Action.DiceRolled = nil
-			}
-		}
 		gateSettledStun(&p, res, playerID, isMaster, stunReaders, dead)
 		msg := NewServerMessage(MsgTypeResolutionUpdate, p)
 		return &msg
