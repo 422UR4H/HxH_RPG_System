@@ -462,9 +462,15 @@ quando o mestre edita a corrente.
 que também veem quem segura. O codec de `pg/skilltest` conserva a oposição
 e os leitores no corpo do teste. `ProjectChainFor` usa essa lista no WS,
 na recarga e no histórico. Sem prova de leitura da oposição, oculta a CD
-e a margem. Percorre também os passos que o leitor não recebe para marcar
-`HideBonus` no teste seguinte. Assim `PlayerCheckOf` não publica a margem
-da disputa como bônus recebido. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
+e a margem. `projectSteps` acompanha a margem mesmo nos passos que o leitor
+não recebe. Cada teste influenciado perde total, margem, dados e sinais
+de crítico na cópia projetada, inclusive no tratamento sem CD.
+Assim `PlayerCheckOf` também omite a conta da Carga. Se a margem chegar ao
+acerto público, a disputa original perde total, dados e sinais de crítico.
+O sinal `HideHitDice` corta os dados do acerto na resolução e nas tentativas
+do histórico. A sala guarda uma cópia da corrente no fechamento para aplicar
+o mesmo corte no WS depois de descartar a corrente da sessão.
+O mestre continua recebendo os resultados completos. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
 
 ## Congelando na fase 3, PR 3
 

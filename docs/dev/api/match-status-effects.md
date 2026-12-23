@@ -206,8 +206,8 @@ O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
 (Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. No [histórico](match-history.md#saída-do-agarrão-e-soltura),
-a saída e a soltura também omitem `holderId` para quem não viu quem segurava
-no instante da remoção. Os eventos manuais continuam com a pendência de
+a aplicação automática, a saída e a soltura omitem `holderId` para quem não viu
+quem segurava no instante de cada evento. Os eventos manuais continuam com a pendência de
 visibilidade que afeta o `controllerId`.
 
 **O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver

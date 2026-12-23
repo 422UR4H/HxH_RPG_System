@@ -781,7 +781,9 @@ Pontos que o front não pode errar:
 Regras (todas recusam com `skill_test_invalid`, **antes de rolar ou mudar qualquer coisa**: dados e fila
 intactos):
 
-- até **10 testes manuais** entre a declaração e os acréscimos do mestre, sem contar rolagens automáticas (`Uma corrente aceita até 10 testes.`);
+- até **10 testes manuais** entre a declaração e os acréscimos do mestre, sem contar rolagens automáticas (`Uma corrente aceita até 10 testes.`).
+  Na reação, somam-se os testes manuais da reação padrão aos que o jogador envia.
+  Se o total passar de dez, a recusa mantém a reação anterior, os dados, a fila e as barras.
 - a `chain` traz **cada componente da ação uma vez** (só os que a ação tem) e **cada teste uma vez**, sem nada
   a mais (`A ordem da corrente não bate com a ação.`); um passo `test` sem índice, ou fora do alcance, é a
   mesma recusa;
@@ -1353,8 +1355,15 @@ Editar a corrente depois não refaz a oposição nem desfaz a remoção.
   editado. O bloqueio da nova tentativa continua. Indicadores ausentes valem falso.
 - Sem acesso à oposição, o leitor do teste não recebe `hold`, `difficulty`,
   `margin`, `breaks` ou `bonus`. Também falta o `bonus` do teste seguinte.
-  O teste resolvido ainda pode mostrar o próprio total e se passou.
-  A declaração ao dono só identifica o efeito por `against`.
+  Enquanto a margem oculta influenciar outros testes, esses testes omitem
+  os dados, os indicadores de crítico, `total`, `margin`, `bonus`, `breaks` e o cálculo da Carga. Isso inclui passos
+  separados por testes secretos. Um teste sem CD recebe a margem e encerra
+  a transmissão. Uma quebra também a interrompe.
+- Se a margem chegar ao ataque, o acerto público permitiria refazer a conta.
+  Nesse caso, a tentativa de saída preserva `passed` e omite também `total`,
+  `dice` e os indicadores de crítico. O acerto mantém o total público e
+  oculta os dados na resolução e nas tentativas do histórico. A declaração ao dono só identifica o
+  efeito por `against`. Quem vê a oposição continua com a leitura usual.
 
 Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histórico.
 

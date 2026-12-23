@@ -236,7 +236,8 @@ Se o [agarrão](../testes.md#agarrar) alcançar o alvo e
 quem agarra vencer ou empatar a disputa, o alvo fica **Preso por quem agarrou** no fechamento
 do turno, se sobreviver. O mestre pode tirar essa consequência antes de fechar. Se a pessoa
 já estava Presa, mantenha o vínculo anterior e avise o mestre. Nos dois casos o dano do
-esmagamento continua valendo.
+esmagamento continua valendo. Quem está Atônito não resiste ao agarrão e não desconta
+Defesa do esmagamento. Quem podia reagir e escolheu “Não fazer nada” ainda desconta a Defesa do corpo.
 
 **Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
 que combine com a narração. Quando a corrente chega a esse teste, quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.

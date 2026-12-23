@@ -2082,7 +2082,9 @@ código, então adicionar e remover skills muda uma lista que não decide nada.
 `Attack.GrabHitSkill` valida o modo e fixa o acerto sem proficiência. A sessão
 valida o alvo antes de gastar a barra e repete a validação na edição. No agarrão
 a corrente só modifica o acerto. Uma reação de alvo anterior que já estava aberta
-não acrescenta outro alvo. O ataque não consome os dados de dano do Punho.
+não acrescenta outro alvo. `buildChainOrder` restringe o percurso aos alvos
+atuais de qualquer ataque antes de calcular dano, devolução ou transmissão.
+O agarrão não consome os dados de dano do Punho.
 
 `ResolveReaction` decide o contato, sem derivar a Defesa comum. Em Repelir, margem
 de −1 a −9 apara. Em −10 o ataque já alcança o alvo, inclusive no golpe comum.
@@ -2091,7 +2093,9 @@ da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade. A sessã
 só completa os dados pedidos, inclusive após veto, troca de reação e reconexão.
 
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
-positiva pede Defesa, inclusive se o alvo escolheu não reagir. O crítico do acerto
+positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
+confere também `CannotReact`. Com uma reação derrubada, a prévia já força
+a Defesa rolada antes de a sessão aplicar Guarda aberta. O crítico do acerto
 dobra o resultado depois da Defesa. O esmagamento segue o fluxo de Vida, morte e
 Tenacidade e nunca gera devolução. `GrabOutcome.Held` registra a disputa e
 `ApplyRestraint` prevê o vínculo. O fechamento aplica a previsão vigente.

@@ -1021,7 +1021,10 @@ se não houver contato. Em `turns[].resolution.targets[].grab`, os campos seguem
 [o resultado do agarrão no WS](match-combat-ws.md#resultado-do-agarrão).
 O Preso automático aparece nos eventos de status do turno. A ação de quem está
 Escondido para o leitor leva o evento junto até a revelação. Permanece a limitação
-anterior de `holderId` nos eventos manuais. Turnos sem agarrão omitem os novos campos.
+anterior de `holderId` nos eventos manuais. O Preso automático fixa os leitores de
+`holderId` ao fechar. Se uma falha de gravação deixar o evento sem a ação, a lista
+continua valendo em `round.events`. Sem a ação e sem essa lista, só o mestre vê
+quem agarrou. Turnos sem agarrão omitem os novos campos.
 
 Quando o mestre troca o alvo no turno aberto, o registro da ação inclui a
 visibilidade do novo alvo no instante em que ele entrou na mira. A primeira
@@ -1035,7 +1038,11 @@ e o [campo `hold` da disputa](match-skill-tests.md#sair-de-um-agarrão).
 O histórico usa os leitores da oposição fixados na hora. Ver quem segurava
 mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão
 o jogador também não recebe CD, margem, `breaks`, `bonus` ou o `bonus` do
-teste seguinte. O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
+teste seguinte. O histórico aplica o [mesmo corte da sala](match-skill-tests.md#campo-hold-no-teste)
+aos totais e dados derivados, inclusive no tratamento e na Carga.
+Quando a margem oculta chega ao acerto, `resolution.action.diceRolled` vem
+nulo e `action.attack.hit.attempts` não contém os dados das tentativas.
+O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
 Sem edição posterior, o teste mostra `passed: false` e `margin: 0`. Uma edição
 pode mudar os dois valores calculados, preservando o empate original e seu
 bloqueio. Não há dano nem remoção nesse caso.

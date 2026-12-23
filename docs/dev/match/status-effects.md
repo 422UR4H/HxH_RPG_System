@@ -799,8 +799,9 @@ O mestre pode remover o efeito pelo comando habitual, inclusive quando o
 aviso aparece. A incapacidade de quem segura zera sua oposição e preserva
 o efeito até a saída ou a soltura.
 
-Em `applyAgainstLocked`, a sala fixa em `Event.HolderViewers` quem via o
-personagem que segurava quando o vínculo saiu. O histórico do evento precisa
+A sala fixa em `Event.HolderViewers` quem via o personagem que segurava
+na aplicação automática (`recordTurnCloseLocked`) e na remoção (`applyAgainstLocked`).
+A lista protege o evento mesmo se a persistência perder a ação e o turno. O histórico do evento precisa
 dessa lista própria porque o mestre pode apagar o teste e a soltura não tem
 teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
 quando ninguém o viu. O campo fica ausente nos demais eventos, inclusive

@@ -770,10 +770,13 @@ ou **uma ação que ainda está na fila** (2026-10-12; ver abaixo). Toda seção
 independente — mande só o que muda.
 
 - **`skills` e `targetIds` substituem a lista inteira**: não há merge parcial, porque o wire não
-  tem identidade por entrada.
+  tem identidade por entrada. A Evasão obrigatória de `closedDodge` e `closedEscape`
+  permanece mesmo com `skills: []`. Uma perícia mantida conserva seus dados e a condição
+  anterior, salvo edição explícita em `conditions`.
 - **A ação editada é a ação** (PO, 2026-12-14): alvos editados no turno aberto mudam a ação viva,
   e o jogador que recarrega já os recebe no `openTurn.action` do `match_full_state`, antes do
-  fechamento. É o esperado. (Na fila é diferente: `targetIds` numa ação ainda não aberta é
+  fechamento. Uma reação aberta de um alvo removido fica no registro, mas não
+  participa do golpe, da transmissão do dano nem do retorno. (Na fila é diferente: `targetIds` numa ação ainda não aberta é
   recusado.)
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
@@ -3459,7 +3462,9 @@ O jogador escolhe o modo. O servidor define a perícia e ignora a indicada em
   de perícia válido e `vetoRestraint` booleano. `true` veta o novo Preso e `false`
   desfaz o veto. O dano permanece. A troca de alvo em `targetIds` mantém as exigências
   da declaração. Condição sobre `damage` é recusada. A condição `defense` da reação
-  vale para o esmagamento mesmo em `nothing`.
+  vale para o esmagamento mesmo em `nothing`. Se o alvo não pode reagir,
+  a Defesa bloqueada vale zero. A prévia de uma reação derrubada já usa
+  a Defesa rolada da Guarda aberta.
 
 Exemplo de reação ativa ao agarrão com Deslizar.
 
@@ -3528,6 +3533,8 @@ permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 | `Soltar exige uma ação própria, sem teste.` | Reação ou combinação com teste, alvo, movimento, ataque ou outra parte da ação. |
 
 Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
+Se a margem dessa disputa chegar ao acerto, quem não vê a oposição recebe
+`resolution_updated.action.diceRolled` nulo. O total do acerto continua público.
 O mestre também pode [remover o efeito diretamente](match-status-effects.md).
 
 ## Golpe carregado

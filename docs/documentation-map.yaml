@@ -594,7 +594,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
-    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (sala e histórico)'
+    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (corte da margem de Agarrar e dos resultados derivados na sala e no histórico)'
   - code_path: internal/domain/match/entity/action/chain_effect.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -2085,7 +2085,8 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4, PR 2. O contato abre a disputa. Só o esmagamento pede Defesa e
-      Tenacidade. O fechamento aplica Preso por personagem com holderId.
+      Tenacidade. A reação derrubada usa Defesa rolada se ela estiver disponível.
+      O fechamento aplica Preso por personagem e registra os leitores de holderId.
       A escolha da reação é guardada na coluna actions.grab_resistance.
 
   - code_path: migrations/20261223000003_turn_hold_ties.sql
@@ -2391,7 +2392,8 @@ mappings:
       Fase 4. Os sete valores do catálogo, declarados no envio — nunca inferidos da
       forma do payload. Bars() responde o custo pelo tipo e PODE ser vazio (só para
       reação; a invariante "nunca vazio" continua valendo para Action.Bars(), que é
-      agendada). RequiredComponents()/Displaces() vivem aqui, e são o que
+      agendada). WithRequiredSkills mantém Evasão nas reações fechadas, inclusive após edição.
+      RequiredComponents()/Displaces() vivem aqui, e são o que
       action_mapper.go usa para recusar uma reação malformada na fronteira, antes de
       ela chegar ao domínio. enum.DodgeCategory foi absorvida e removida.
       backend-prep-front-combat: RequiredMoveCategory() fixa a matriz escape/

@@ -225,6 +225,9 @@ Um teste da ação ou da reação pode ser **contra um status** que você vê, s
 tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade, sem CD) ou sair do
 Preso por algo (contra a CD do Preso). Para sair de um agarrão, só vale uma ação.
 Cada tentativa custa uma ação. A rolagem automática de quem segura não ocupa uma das dez vagas de testes manuais.
+O limite de dez reúne os testes que o jogador escolheu e os que o mestre acrescentou.
+Isso também vale quando o jogador envia uma reação depois que o mestre já incluiu testes
+na reação padrão. As rolagens que a regra pede automaticamente ficam fora dessa conta.
 O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura. As regras estão em
 [Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
 
@@ -282,14 +285,15 @@ a perícia, sem custo adicional.
 - Se não enviou reação, vale a reação padrão. Se o agarrão chegar, usa **Forçar passivo**,
   com o valor base, sem dado.
 - **Não fazer nada** é uma escolha explícita. A resistência é **zero**, como a de quem não pode
-  reagir por estar Inconsciente, Atordoado ou Paralisado.
+  reagir por estar Atônito, Inconsciente, Atordoado ou com a reação bloqueada por Paralisado.
 
 Quem agarra vence **inclusive no empate**. A disputa inicial não passa margem nem derruba a
 corrente. Quem está escondido não se denuncia pela margem da disputa.
 
 **Esmagamento.** Só a diferença positiva a favor de quem agarra vira dano. A Defesa do corpo
 reduz esse dano mesmo que a reação tenha aberto mão da defesa padrão. Use o valor passivo,
-role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Um crítico no acerto
+role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Quando a corrente
+da reação cai, a Guarda abre e a Defesa contra o esmagamento já é rolada. Um crítico no acerto
 dobra o dano final. Um crítico no Agarrar dobra só o total daquele teste. Não há golpe de arma
 adicional nem [dano que volta](combate/acoes.md#o-dano-que-volta).
 
