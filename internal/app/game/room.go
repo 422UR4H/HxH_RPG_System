@@ -1224,7 +1224,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// The settled resolution of the turn that just ended — this is the one whose
 				// damage was actually applied.
 				if result.ClosedResolution != nil {
-					r.publishResolution(closedTurn.GetID(), result.ClosedResolution, resAge)
+					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.hitChain)
 				}
 			}
 		}
@@ -1460,7 +1460,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// The settled resolution of the turn that just ended — this is the one whose
 				// damage was actually applied.
 				if result.ClosedResolution != nil {
-					r.publishResolution(closedTurn.GetID(), result.ClosedResolution, resAge)
+					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.hitChain)
 				}
 			}
 		}
@@ -1910,7 +1910,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.announceChainNews(closedChains)
 		r.announceTurnCloseTests(deaths)
 		r.broadcastTurnClosed(closedTurn.GetID())
-		r.publishResolution(closedTurn.GetID(), result.Resolution, resAge)
+		r.publishResolutionWithChain(closedTurn.GetID(), result.Resolution, resAge, closedChains.hitChain)
 		// A fila re-descrita vai antes das barras, como na mudança de status.
 		r.announceRequeued(requeued)
 		r.broadcastBars(session)
@@ -3482,6 +3482,10 @@ func (r *Room) stampResolutionLocked() uint64 {
 // resolutionSendMu envolve a decisão E o envio, para que a ordem de entrega siga a ordem das
 // idades. Quem chama não segura mu (dispatchPerPlayer e sendToMaster exigem).
 func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64) {
+	r.publishResolutionWithChain(turnID, res, age, nil)
+}
+
+func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64, ch *skilltest.Chain) {
 	if res == nil {
 		return
 	}
@@ -3512,6 +3516,13 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
+		if ch != nil && !isMaster {
+			// Aqui importa só o corte do acerto, mesmo para quem não lê nenhum teste.
+			proj, _ := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: playerID, Perceives: true})
+			if proj.HideHitDice {
+				p.Action.DiceRolled = nil
+			}
+		}
 		gateSettledStun(&p, res, playerID, isMaster, stunReaders, dead)
 		msg := NewServerMessage(MsgTypeResolutionUpdate, p)
 		return &msg

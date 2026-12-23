@@ -71,6 +71,10 @@ func (f *chainHistoryFixture) get(t *testing.T, reader uuid.UUID) match.HistoryT
 		Reactions: []action.Action{*action.NewAction(f.pcB, nil, uuid.Nil, nil,
 			action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil, action.WithReconstructedID(f.reactionID))},
 	}
+	if c := f.chains[f.actionID]; len(c.Steps) > 0 && c.Steps[len(c.Steps)-1].Kind == skilltest.StepAttack {
+		turn.Action.Attack = &action.Attack{Hit: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{5, 5}}}}
+		turn.Resolution = &service.TurnResolution{ActionResult: service.RollResult{Total: 17, SkillValue: 10, DiceRolled: []int{5, 5}}}
+	}
 	uc := match.NewGetMatchHistoryUC(
 		&testutil.MockMatchRepo{
 			GetMatchFn: func(_ context.Context, _ uuid.UUID) (*matchEntity.Match, error) {
@@ -166,5 +170,21 @@ func TestHistorySecretChainTestMasterOnly(t *testing.T) {
 	}
 	if tu := f.get(t, f.masterUUID); tu.ActionChain == nil || len(tu.ActionChain.Chain.Tests) != 1 {
 		t.Fatal("the master must read the secret test")
+	}
+}
+
+func TestHistoryHidesAttackDiceForUnseenOpposition(t *testing.T) {
+	f := newChainHistoryFixture()
+	ck := f.check(f.pcA, skilltest.DisplayAfterRoll, skilltest.Viewer{PlayerID: f.ownerA}, skilltest.Viewer{PlayerID: f.ownerB})
+	ck.Hold = &skilltest.HoldContest{HolderID: uuid.New(), Viewers: []uuid.UUID{f.ownerB}}
+	c := f.chainOf(f.actionID, f.pcA, skilltest.OriginAction, ck)
+	c.Steps = append(c.Steps, skilltest.Step{Kind: skilltest.StepAttack})
+	f.chains = map[uuid.UUID]skilltest.Chain{f.actionID: c}
+	for _, reader := range []uuid.UUID{f.ownerA, f.ownerB, f.masterUUID, f.outsider} {
+		tu := f.get(t, reader)
+		visible := reader == f.masterUUID || reader == f.ownerB
+		if (len(tu.Resolution.ActionResult.DiceRolled) > 0) != visible || !tu.Action.Attack.Hit.Attempts.IsEmpty() != visible || tu.Resolution.ActionResult.Total != 17 {
+			t.Errorf("visible %t, hit %+v, attempts %+v", visible, tu.Resolution.ActionResult, tu.Action.Attack.Hit.Attempts)
+		}
 	}
 }

@@ -179,3 +179,35 @@ func TestEscapeHoldOverTheWire(t *testing.T) {
 		})
 	}
 }
+
+func TestHiddenOppositionCutsHitDiceWhenSettling(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.seedHiddenNPC()
+	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	sendApplyStatus(t, master, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "restrained", "params": map[string]any{"by": "character", "holderId": f.npcID.String()}, "visibility": map[string]any{"mode": "public"}})
+	awaitStatusCount(t, "master", mc, 1)
+	id := lastEffectID(t, mc, f.victimID, "restrained")
+	sendWS(t, player, "enqueue_action", map[string]any{
+		"actorId": f.attackerID, "targetId": []string{f.victimID.String()}, "attack": map[string]any{"hit": map[string]any{}, "damage": map[string]any{}},
+		"tests": []map[string]any{{"skill": "Force", "against": id}},
+	})
+	awaitChainCount(t, "master", mc, 1)
+	first := lastChainUpdate(t, "master", mc).Chain.Tests[0]
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": first.ID, "modifier": 100})
+	awaitChainCount(t, "master", mc, 2)
+	sendWS(t, master, "open_next_action", struct{}{})
+	awaitChainCount(t, "player", pc, 1)
+	closeTurnAndWait(t, master, mc)
+	for _, c := range []*collector{mc, pc} {
+		if !awaitSettled(c, 2*time.Second) {
+			t.Fatal("missing settled resolution")
+		}
+		hit := findSettledResolution(t, c).Action
+		if hit.Total == 0 || (len(hit.DiceRolled) > 0) != (c == mc) {
+			t.Errorf("master %t hit %+v", c == mc, hit)
+		}
+	}
+}

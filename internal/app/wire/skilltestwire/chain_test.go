@@ -232,6 +232,7 @@ func TestHiddenHoldDoesNotExposeOppositionThroughTheChain(t *testing.T) {
 			}
 			if steps == "ordinary then hit" || steps == "no difficulty" {
 				c := rolledCheck(skilltest.DisplayExplicit)
+				c.Outcome.Dice = []int{5, 5}
 				c.NoDifficulty = steps == "no difficulty"
 				add(c)
 			}
@@ -255,7 +256,7 @@ func TestHiddenHoldDoesNotExposeOppositionThroughTheChain(t *testing.T) {
 					if len(proj.Tests) == 2 {
 						ct := proj.Tests[1]
 						next := skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil)
-						if player == reader && (next.Total != nil || next.Margin != nil || next.Bonus != nil || next.ChargeShortfall != nil || next.ChargeBonus != nil || next.StrikeSpeed != nil) {
+						if player == reader && (len(next.Dice) > 0 || next.Total != nil || next.Margin != nil || next.Bonus != nil || next.ChargeShortfall != nil || next.ChargeBonus != nil || next.StrikeSpeed != nil) {
 							t.Fatalf("history %v: derived margin leaked %+v", history, next)
 						}
 						if player == witness && (next.Total == nil || ct.Check.ChargePoints > 0 && next.ChargeShortfall == nil) {

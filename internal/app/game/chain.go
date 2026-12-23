@@ -31,6 +31,8 @@ import (
 
 // chainNews é o que applyChainHappeningLocked deixou para anunciar sem a trava.
 type chainNews struct {
+	// A corrente pode sair da sessão antes de publicar o acerto do turno fechado.
+	hitChain *skilltest.Chain
 	// deliveries são os action_chain_updated montados sob a trava (o mestre primeiro).
 	deliveries []skillTestDelivery
 	// statuses são a Guarda aberta posta ou tirada no turno aberto (ou fora dele), assentada pelo
@@ -613,6 +615,11 @@ func (r *Room) transitionChainsLocked(
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
 		closedNews = r.applyChainHappeningLocked(closedH, closed)
+		ch := r.session.Chain(closed.ActionRef().GetID())
+		if ch != nil && slices.ContainsFunc(ch.Tests, func(t *skilltest.Check) bool { return t.Hold != nil }) {
+			snapshot := ch.Clone()
+			closedNews.hitChain = &snapshot
+		}
 	}
 	if opened != nil {
 		openedNews = r.applyChainHappeningLocked(openedH, nil)

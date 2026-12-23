@@ -372,6 +372,17 @@ func (uc *GetMatchHistoryUC) projectTurn(
 		pt.ConcealedBy = concealedEffects(tu, reveals)
 	}
 	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
+	if pt.ActionChain != nil && pt.ActionChain.HideHitDice {
+		// A resolução e as tentativas da própria ação registram os mesmos dados.
+		if pt.Resolution != nil {
+			pt.Resolution.ActionResult.DiceRolled = nil
+		}
+		if pt.Action.Attack != nil {
+			attack := *pt.Action.Attack
+			attack.Hit.Attempts = action.RollAttempts{}
+			pt.Action.Attack = &attack
+		}
+	}
 	pt.ReactionChains = nil
 	for _, re := range reactions {
 		if hc := chainFor(cut.chains, re.GetID(), re.GetActorID(), tv, userUUID); hc != nil {
@@ -410,7 +421,7 @@ func chainFor(chains map[uuid.UUID]skilltest.Chain, id, actorID uuid.UUID, v ser
 	if !ok {
 		return nil
 	}
-	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests}
+	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests, HideHitDice: proj.HideHitDice}
 }
 
 // concealedEffects são os Escondidos que ainda escondem algo do turno de alguém (não revelados

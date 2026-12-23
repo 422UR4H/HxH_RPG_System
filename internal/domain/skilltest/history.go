@@ -39,7 +39,8 @@ type ChainTest struct {
 
 // ChainProjection é o que um jogador recebe de uma corrente já acontecida.
 type ChainProjection struct {
-	Tests []ChainTest
+	Tests       []ChainTest
+	HideHitDice bool // A margem da disputa oculta chegou ao acerto.
 	// Steps são os passos que vão ao leitor (percebe o ator ou lê algum teste), só com os
 	// passos de teste dos testes que ele lê: um teste que ele não lê (secreto, de outro, fora da
 	// visão) não deixa nem o passo — o jogador nem sabe que houve teste (spec §4.3). Lista vazia =
@@ -87,6 +88,12 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 	return out, true
 }
 
+// Até o desconto visível de um tratamento pode revelar o total de um teste sem CD.
+func (v *CheckView) hideRoll() {
+	v.Total, v.Margin, v.Dice = nil, nil, nil
+	v.Critical, v.CriticalFailure = false, false
+}
+
 // projectSteps acompanha a margem mesmo pelos testes que o leitor não vê.
 // A disputa não tem CD pública se quem segura está oculto. Os totais
 // seguintes também denunciam a oposição até a corrente zerar a margem.
@@ -98,9 +105,9 @@ func (out *ChainProjection) projectSteps(ch *Chain) {
 		case StepAttack:
 			// O acerto é público. Se ele recebeu a margem da disputa, o total
 			// e os dados de quem tentou sair permitiriam refazer a subtração.
+			out.HideHitDice = hidden
 			if contest != nil {
-				contest.Total, contest.Dice = nil, nil
-				contest.Critical, contest.CriticalFailure = false, false
+				contest.hideRoll()
 			}
 			hidden, contest = false, nil
 		case StepTest:
@@ -113,7 +120,7 @@ func (out *ChainProjection) projectSteps(ch *Chain) {
 				view = &out.Tests[i].View
 			}
 			if hidden && view != nil {
-				view.Total, view.Margin = nil, nil
+				view.hideRoll()
 			}
 			if t.NoDifficulty || t.Breaks || t.State != StateRolled {
 				hidden, contest = false, nil
