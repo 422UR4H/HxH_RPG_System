@@ -291,6 +291,10 @@ func (r *Repository) Write(ctx context.Context, ops []statuseffect.Write, bars [
 
 // writeOp grava (upsert) ou apaga um efeito, dentro da transação de Write.
 func writeOp(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
+	if op.EventOnly {
+		// O relógio já gravou um estado mais recente durante o turno.
+		return nil
+	}
 	if op.Delete {
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM character_status_effects WHERE uuid = $1`, op.Effect.ID); err != nil {

@@ -272,3 +272,102 @@ func TestFreezingMixedRewindKeepsDeath(t *testing.T) {
 		t.Fatal("refund rolled back cold")
 	})
 }
+
+// A cobrança do relógio grava durante o turno. O fechamento ainda deve guardar os eventos
+// originais e respeitar os ajustes do mestre posteriores à cobrança.
+func TestFreezingChargeDuringOpenTurn(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		params   map[string]any
+		seconds  int
+		after    string
+		affected int
+	}{
+		{"fraction", map[string]any{"intensity": 5}, 29, "", 1},
+		{"manual removal after charge", map[string]any{"intensity": 5}, 29, "remove", 1},
+		{"later edit wins", map[string]any{"intensity": 5}, 29, "edit", 1},
+		{"warming removes children", map[string]any{"cold": map[string]any{"mode": "treated", "step": 1, "bar": 1}}, 120, "", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}))
+			mc, _ := cf.connectCollectors(t)
+			turnID := cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+			sendApplyStatus(t, cf.masterConn, map[string]any{"characterIds": []string{cf.attackerID.String()}, "kind": "freezing", "params": tc.params})
+			if !awaitStatusKind(mc, cf.attackerID, statuseffect.KindFreezing) {
+				t.Fatalf("apply failed: %v", errorCodes(t, mc))
+			}
+			id := lastEffectID(t, mc, cf.attackerID, "freezing")
+			sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": tc.seconds})
+			chatBarrierMaster(t, cf, mc)
+			awaitClockWrites(t, cf, 1)
+			clock := cf.repo.chargeWrites()[0]
+			checkColdTick(t, clock)
+			if len(clock.StatusEffects) != tc.affected {
+				t.Fatalf("clock changes: %v", opsOn(clock.StatusEffects))
+			}
+			switch tc.after {
+			case "remove":
+				sendWS(t, cf.masterConn, "remove_status_effect", map[string]any{"statusEffectId": id})
+			case "edit":
+				sendWS(t, cf.masterConn, "edit_status_effect", map[string]any{"statusEffectId": id, "params": map[string]any{"intensity": 4}})
+			}
+			closeTurnAndWait(t, cf.masterConn, mc)
+			count := 0
+			var latest *statuseffect.Write
+			for _, op := range lastCloseStatusOps(t, cf.combatFixture) {
+				if op.Effect.CharacterID != cf.attackerID {
+					continue
+				}
+				if op.Event == nil || op.Event.TurnID == nil || *op.Event.TurnID != turnID {
+					t.Fatalf("missing turn event: %+v", op)
+				}
+				if op.Event.Change == statuseffect.ChangeApplied {
+					count++
+					if !op.EventOnly || op.Effect.Params.Cold.Elapsed != 0 {
+						t.Fatalf("stale %s re-applied or changed its original event", op.Effect.Kind)
+					}
+				} else if op.Effect.ID == id && !op.EventOnly {
+					latest = &op
+				}
+			}
+			if count != tc.affected {
+				t.Fatalf("got %d applied events, expected %d", count, tc.affected)
+			}
+			if tc.after == "remove" && (latest == nil || !latest.Delete) {
+				t.Fatal("manual removal must delete the already persisted effect")
+			}
+			if tc.after == "edit" && (latest == nil || latest.Effect.Params.Intensity != 4) {
+				t.Fatal("later edit lost")
+			}
+		})
+	}
+}
+
+// Mesmo se o relógio falha, o fechamento grava a cobrança pendente antes dos eventos do turno.
+func TestFreezingFailedClockWriteSupersedesTurnEdit(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}))
+	seedFreezing(cf.combatFixture, statuseffect.Params{Intensity: 1, Cold: statuseffect.ColdState{Mode: "cold"}})
+	id := cf.session.StatusEffectsOf(cf.attackerID)[0].ID
+	mc, _ := cf.connectCollectors(t)
+	turnID := cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+	sendWS(t, cf.masterConn, "edit_status_effect", map[string]any{"statusEffectId": id, "params": map[string]any{"intensity": 5}})
+	cf.repo.setFail(true)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 29})
+	chatBarrierMaster(t, cf, mc)
+	cf.repo.setFail(false)
+	closeTurnAndWait(t, cf.masterConn, mc)
+	var charged, edited bool
+	for _, op := range lastCloseStatusOps(t, cf.combatFixture) {
+		if op.Effect.ID != id || op.Event == nil {
+			continue
+		}
+		if op.Event.TickID != nil {
+			charged = !op.EventOnly && op.Effect.Params.Intensity == 5 && op.Effect.Params.Cold.Elapsed == 29
+		} else if op.Event.TurnID != nil && *op.Event.TurnID == turnID {
+			edited = op.EventOnly && op.Effect.Params.Intensity == 5 && op.Effect.Params.Cold.Elapsed == 0
+		}
+	}
+	if !charged || !edited {
+		t.Fatalf("charged state = %t, original edit = %t", charged, edited)
+	}
+}

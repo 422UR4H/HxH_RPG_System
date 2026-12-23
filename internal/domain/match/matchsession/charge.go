@@ -123,12 +123,11 @@ type simChar struct {
 	startHP, hp    int
 	minHP, maxHP   int
 	start, effects []statuseffect.Effect
-	ending         []statuseffect.Effect // os que saíram, no último estado
 	losses         []statustick.Loss
 	diedAt         *time.Time
 	leftover       int
 	coldDeath      bool
-	coldWrites     []statuseffect.Write
+	transitions    []statuseffect.Write // mudanças intermediárias e saídas na ordem da simulação
 	// stalled são os efeitos cujo teste (Cura ou recuperação) falhou automaticamente nesta
 	// cobrança (Outcome.AutoFailed: o total é 0 por estrutura e nunca anda), então rola uma vez e
 	// é pulado no resto dela, e a conta do fim pode entrar. Um total <= 0 por azar (falha crítica,
@@ -139,7 +138,6 @@ type simChar struct {
 func (c *simChar) clone() *simChar {
 	out := *c
 	out.effects = cloneEffects(c.effects)
-	out.ending = cloneEffects(c.ending)
 	out.losses = slices.Clone(c.losses)
 	if c.stalled != nil {
 		out.stalled = make(map[uuid.UUID]bool, len(c.stalled))
@@ -209,7 +207,9 @@ func (c *simChar) stall(id uuid.UUID, out *service.RollOutcome) {
 }
 
 func (c *simChar) remove(i int, last statuseffect.Effect) {
-	c.ending = append(c.ending, last)
+	c.transitions = append(c.transitions, statuseffect.Write{
+		Delete: true, Effect: last.Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
+	})
 	c.effects = slices.Delete(c.effects, i, i+1)
 }
 
@@ -370,27 +370,29 @@ func (s *MatchSession) chargeRolls(p *ChargePlan, c *simChar, t time.Time) {
 		ck := s.automaticCheck(p, c, e, ref)
 		c.stall(e.ID, ck.Outcome)
 		next, gone, left := statuseffect.Recover(e, max(ck.Outcome.Total, 0))
-		if !gone {
-			c.effects[i] = next
-			i++
-			continue
-		}
 		if p.Cause == ChargeRound && left > 0 {
 			// A sobra só vale no round disputado (L10, E4).
 			ck.Leftover = left
 			c.leftover += left
 		}
 		// A recuperação do Tato de outra causa não cura o toque emprestado pelo frio.
-		if e.Params.ColdTouch {
+		if gone && !e.Params.ColdTouch {
+			c.remove(i, next)
+			continue
+		}
+		if gone {
 			next.Params = statuseffect.Params{
 				Level: statuseffect.SenseImpaired, Faces: []statuseffect.TouchFace{statuseffect.FaceTouch},
 				ColdSource: e.Params.ColdSource, Disadvantage: 1, Exit: statuseffect.ExitCause,
 			}
-			c.effects[i] = next
-			i++
-			continue
 		}
-		c.remove(i, next)
+		// O frio pode editar ou tirar o mesmo Tato ainda neste segundo.
+		// Guarde o resultado da recuperação antes que esse estado se perca.
+		if e.Sense == statuseffect.SenseTact && changed(e, next) && c.has(statuseffect.KindFreezing) {
+			c.transitions = append(c.transitions, statuseffect.ApplyWrites(nil, &next)...)
+		}
+		c.effects[i] = next
+		i++
 	}
 }
 
@@ -518,7 +520,7 @@ func (p *ChargePlan) Empty() bool {
 		return false
 	}
 	for _, c := range p.chars {
-		if c.hpLost() != 0 || c.diedAt != nil || len(c.ending) > 0 {
+		if c.hpLost() != 0 || c.diedAt != nil || len(c.transitions) > 0 {
 			return false
 		}
 		if _, writes := c.writes(time.Time{}); len(writes) > 0 {
@@ -548,17 +550,14 @@ func (p *ChargePlan) Preview() []ChargePreview {
 	}
 	var out []ChargePreview
 	for _, c := range p.chars {
-		if c.hpLost() == 0 && !c.coldDeath && len(c.ending) == 0 && !slices.ContainsFunc(c.coldWrites, func(w statuseffect.Write) bool { return w.Delete }) {
+		if c.hpLost() == 0 && !c.coldDeath && !slices.ContainsFunc(c.transitions, func(w statuseffect.Write) bool { return w.Delete }) {
 			continue
 		}
 		pv := ChargePreview{
 			CharacterID: c.id, HPLost: c.hpLost(), HP: c.hp, MaxHP: c.maxHP,
 			Dies: c.diedAt != nil, DiesAt: c.diedAt, Ending: []EndingEffect{},
 		}
-		for _, e := range c.ending {
-			pv.Ending = append(pv.Ending, EndingEffect{ID: e.ID, Kind: e.Kind})
-		}
-		for _, w := range c.coldWrites {
+		for _, w := range c.transitions {
 			if w.Delete {
 				pv.Ending = append(pv.Ending, EndingEffect{ID: w.Effect.ID, Kind: w.Effect.Kind})
 			}
@@ -584,19 +583,20 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 		startByID[e.ID] = e
 	}
 	// Os pontos e as transições intermediárias do salto pertencem à mesma cobrança.
-	touched := map[uuid.UUID]bool{}
-	for _, w := range c.coldWrites {
+	last := map[uuid.UUID]statuseffect.Effect{}
+	for _, w := range c.transitions {
 		w.Effect.UpdatedAt = now
 		if w.Event.Change == statuseffect.ChangeApplied {
 			w.Effect.AppliedAt = now
 		}
-		touched[w.Effect.ID] = true
+		last[w.Effect.ID] = w.Effect
 		writes = append(writes, w)
 	}
 	for _, e := range c.effects {
 		e = e.Clone()
 		before, existed := startByID[e.ID]
-		if touched[e.ID] {
+		if previous, ok := last[e.ID]; ok {
+			before = previous
 			e.UpdatedAt = now
 			if !existed {
 				e.AppliedAt = now
@@ -617,11 +617,6 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 			writes = append(writes, w)
 		}
 		final = append(final, e)
-	}
-	for _, e := range c.ending {
-		e = e.Clone()
-		e.UpdatedAt = now
-		writes = append(writes, statuseffect.Write{Delete: true, Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}})
 	}
 	return final, writes
 }
@@ -671,7 +666,7 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 				blocker = w.Effect.ID
 			}
 		} else {
-			for _, w := range c.coldWrites {
+			for _, w := range c.transitions {
 				if w.Effect.Kind == statuseffect.KindUnconscious && !w.Delete {
 					blocker = w.Effect.ID
 				}

@@ -140,12 +140,12 @@ func (s *MatchSession) chargeCold(p *ChargePlan, c *simChar, t time.Time) {
 	if state.Bar == 0 {
 		c.remove(i, cold)
 	} else {
-		c.coldWrites = append(c.coldWrites, se.ApplyWrites(nil, &cold)...)
+		c.transitions = append(c.transitions, se.ApplyWrites(nil, &cold)...)
 	}
 	if before != cold.Params.Cold.Step {
 		next, writes := ColdChildren(c.effects, cold, before, cold.Params.Cold.Step, time.Time{})
 		c.effects = next
-		c.coldWrites = append(c.coldWrites, writes...)
+		c.transitions = append(c.transitions, writes...)
 	}
 }
 

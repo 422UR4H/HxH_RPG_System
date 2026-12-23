@@ -171,8 +171,10 @@ func cloneAudience(a *Audience) *Audience {
 
 // Write é uma gravação (inclusão/edição ou remoção) de um efeito.
 type Write struct {
-	Delete bool
-	Effect Effect
+	// EventOnly conserva o evento original quando a cobrança já gravou um estado posterior.
+	EventOnly bool
+	Delete    bool
+	Effect    Effect
 	// Event é o registro desta mudança no histórico, gravado na mesma operação; nil = nada a
 	// registrar.
 	Event *Event

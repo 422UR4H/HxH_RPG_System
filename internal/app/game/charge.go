@@ -95,6 +95,7 @@ func (r *Room) recordChargeLocked(
 		tw.chargeAuto.Charges = append(tw.chargeAuto.Charges, auto.Charges...)
 		tw.chargeAuto.Tests = append(tw.chargeAuto.Tests, auto.Tests...)
 	} else {
+		r.preserveTurnEventsLocked(writes)
 		r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
 		r.markSheetsUnwrittenLocked(res.Damaged)
 		r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, auto.Charges...)
@@ -133,6 +134,34 @@ func (r *Room) recordChargeLocked(
 		r.settleChargeLocked(&out, writes, res.DeathSwaps, queuedBefore)
 	}
 	return out
+}
+
+// preserveTurnEventsLocked impede que o fechamento reponha um estado anterior à cobrança.
+// A cobrança vai ao banco antes do turno, mesmo quando fica pendente para a próxima gravação.
+// O upsert substitui qualquer efeito da mesma identidade na ficha. Uma remoção pelo UUID antigo
+// continua necessária se o mestre trocou de efeito. Só as escritas já enfileiradas ficam marcadas.
+// O chamador segura r.mu (escrita), inclusive entre o fechamento na sessão e o dreno do turno.
+func (r *Room) preserveTurnEventsLocked(writes []statuseffect.Write) {
+	if len(r.pendingTurns) == 0 || len(writes) == 0 {
+		return
+	}
+	type key struct {
+		character uuid.UUID
+		identity  statuseffect.Identity
+	}
+	charged := make(map[key]bool)
+	for _, w := range writes {
+		charged[key{w.Effect.CharacterID, w.Effect.Identity()}] = true
+	}
+	for _, turn := range r.pendingTurns {
+		for _, ops := range [][]statuseffect.Write{turn.statusEffects, turn.deaths, turn.chargeStatus} {
+			for i, op := range ops {
+				if !op.Delete && charged[key{op.Effect.CharacterID, op.Effect.Identity()}] {
+					ops[i].EventOnly = true
+				}
+			}
+		}
+	}
 }
 
 // queuedForChargeLocked é a fila do mestre antes de uma cobrança, para re-descrever o que ela

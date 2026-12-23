@@ -19,10 +19,9 @@ Complementa [`match-combat-ws.md`](match-combat-ws.md) (envelope, `error`, `matc
 
 Um **efeito** é uma condição que o mestre põe num personagem da partida (PJ ou NPC): Paralisado,
 Preso, Escondido… Cada efeito tem um `id`, um `kind` (tipo), parâmetros próprios do tipo, um
-apelido opcional e uma **lista de quem o vê**. **Só o mestre** aplica, edita e remove — com uma
-exceção: o **Morto** (`dead`) entra só pela regra, no fechamento do turno, e o mestre só o
-**desfaz** ([§6](#morto-dead)). Não há teste automático nem origem automática — ver
-[§10](#10-o-que-ainda-não-existe).
+apelido opcional e uma **lista de quem o vê**. O mestre aplica, edita e remove efeitos. O sistema também resolve
+as consequências dos testes e as cobranças do relógio, incluindo a [barra de frio](#barra-de-frio).
+Só a regra aplica **Morto** (`dead`). O mestre pode desfazer a morte ([§6](#morto-dead)).
 
 O que o servidor **faz** com um efeito já nesta fase:
 
@@ -345,10 +344,12 @@ nunca recusa nada novo; reações sentadas como `nothing` por causa do efeito **
 inteira**.
 
 **Desfazer no turno.** Remover, com o turno aberto, um efeito **aplicado nesse mesmo turno**
-desfaz a aplicação: nada desse efeito é gravado no fechamento (nem a aplicação, nem edições, nem
+desfaz a aplicação enquanto ela estiver pendente. Nesse caso nada desse efeito é gravado no fechamento (nem a aplicação, nem edições, nem
 evento `removed` no histórico). Ao vivo é uma remoção como as outras. As ações da fila que o
 efeito já derrubou **continuam canceladas** (e as reações que ele trocou continuam trocadas), a
 não ser que o mestre peça a volta delas.
+Se o relógio já cobrou esse efeito durante o turno, o evento original fica no histórico e a
+remoção é gravada no fechamento. Isso vale inclusive para a fração de um intervalo de frio.
 Qualquer outra remoção (efeito de antes do turno, ou sem turno aberto) é uma remoção normal,
 gravada (com o turno aberto, no fechamento dele). Depois do fechamento não há volta.
 
@@ -603,7 +604,9 @@ O mínimo é negativo e por ficha: `−⌊10 + nível de Vitality + valor de Res
 Físicos⌋` (ver `status.health.min` em [`character-sheet.md`](character-sheet.md)). Um golpe grande
 deixa o HP no valor exato (−40 continua −40; o HP não é cortado no mínimo).
 
-- **Quem aplica:** só o sistema, no fechamento do turno (`close_turn`, `open_next_action`,
+- **Quem aplica** — O sistema pode aplicar o Morto numa cobrança, inclusive na 30ª subida após
+  atingir o quinto degrau do Congelando. Nesse caso não há perda de Vida pelo frio. O evento
+  aponta para a cobrança por `tickId`. Para o dano do golpe, a aplicação ocorre no fechamento do turno (`close_turn`, `open_next_action`,
   `pull_action`). Com o turno **aberto**, o mestre só vê no cálculo (`targets[].dies`, só dele —
   [`match-combat-ws.md`](match-combat-ws.md#resolution_updated)); **nada é aplicado antes do
   fechamento**. `apply_status_effect` com `kind: "dead"` é recusado (`status_effect_invalid`,
@@ -1035,16 +1038,13 @@ Nos demais casos a chave é omitida. A lista e o campo `public` continuam exclus
 
 Para o front não procurar. **Nada disto está no fio**:
 
-- **Testes automáticos** de resistência ao entrar, o teste de equilíbrio do Tato e o Inconsciente
-  automático. (A Recuperação, a Cura de quem sangra e o atordoamento pelo dano chegam na fase 3, PR 2.) Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
-  exibidos.
-- **Dano e Recuperação por round**: chegam na fase 3, PR 2 ([Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)).
-  A [barra de frio](#barra-de-frio) chegou no PR 3.
+- **Testes automáticos de entrada e de equilíbrio do Tato.** O mestre pede a Tenacidade de
+  entrada do Congelando. O sistema assume os testes das subidas da barra.
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
 - **Escapes e movimento**: a desvantagem do Caído e da Guarda aberta nos dois testes dos três
   escapes é **provisória** (TODO até o redesenho do movimento).
-- **Aplicar o `dead` à mão**: recusado de propósito; o Morto entra só pela regra, no fechamento do
-  turno, e só sai pelo desfazer do mestre ([§6](#morto-dead)).
+- **Aplicar o `dead` à mão**: recusado de propósito; o Morto entra só pela regra e o mestre pode
+  desfazer a morte ([§6](#morto-dead)).
 - **Os testes de `skills[]` ainda não decidem desfecho**: ganham o total derivado
   (`rollCheck.result`, com condição e status), mas nada o lê até a corrente de testes.
 - **Morte e névoa**: o `dead` é público e segue a névoa como todo status público; a mesa não recebe

@@ -143,7 +143,7 @@ Vida, a perda de Vida do Sangrando, do Queimando e do Envenenado, a escada do Co
 
 **Um round de status é um segundo da história.** É a mesma conta do
 [relógio da história](../tempo.md): cada rodada disputada vale 1 segundo. A cada round de status, o
-sistema cobra os status de cada personagem: a Vida que eles tiram e os testes para sair deles. O
+sistema cobra os efeitos de cada personagem, incluindo a perda de Vida, as recuperações e o frio. O
 **mesmo tempo nunca é cobrado duas vezes**.
 
 O tempo dos status passa de três jeitos:
@@ -170,10 +170,9 @@ cobra o tempo até o horário final.
    resultado sai dos pontos. Atordoado e Paralisado rolam **Tenacidade**; o Atônito, **Resiliência**;
    o sentido e o Debilitado que saem quando o corpo se recupera, o teste que o mestre escolheu ao
    aplicar (o padrão é Tenacidade).
-
 4. **O Congelando** avança ou recua a barra e resolve os degraus depois das recuperações.
 
-Os testes de Cura e recuperação o **sistema rola sozinho**, na hora, uma vez: ninguém aperta nada, e o mestre não os
+O **sistema rola sozinho** os testes de Cura e recuperação, na hora, uma vez. Ninguém aperta nada, e o mestre não os
 edita. Eles não passam nem falham: o resultado só desconta. Quem vê o status vê o teste dele (o
 dono também, se ele vê o status).
 
@@ -864,7 +863,7 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 >
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >
-> - **Congelando (fase 3, PR 3)** — A cobrança vincula a barra, os degraus, os eventos dos efeitos e os testes ao mesmo `tickId`. O recuo só devolve Vida. A volta integral fica para o futuro Desfazer. Ver [contrato](../../dev/api/match-status-effects.md).
+> - **Congelando (fase 3, PR 3)** — A cobrança vincula a barra, os degraus, os eventos dos efeitos e os testes ao mesmo `tickId`. O recuo só devolve Vida. A volta integral fica para o futuro Desfazer. A migração dos efeitos ativos e das consequências pendentes começa no nível 1 com barra e degrau zero, sem cobrança retroativa. Os eventos anteriores ficam intactos. Ver [contrato](../../dev/api/match-status-effects.md).
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >

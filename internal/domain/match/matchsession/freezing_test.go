@@ -192,3 +192,45 @@ func TestFreezingJumpRetainsPartialIntervals(t *testing.T) {
 		t.Fatalf("remainders: %v %v", x.Params.Cold, y.Params.Cold)
 	}
 }
+
+func TestFreezingTactTransitionOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		points      int
+		warming     bool
+		first, last se.Change
+	}{
+		{"balance recovers before touch is applied", 1, false, se.ChangeRemoved, se.ChangeApplied},
+		{"balance improves before touch is added", 100, false, se.ChangeEdited, se.ChangeEdited},
+		{"balance recovers before touch leaves", 1, true, se.ChangeEdited, se.ChangeRemoved},
+		{"balance improves before touch leaves", 100, true, se.ChangeEdited, se.ChangeEdited},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChargeFixture(t)
+			cold := effectOf(f.a, se.KindFreezing, se.Params{Intensity: 5, Cold: se.ColdState{Mode: "cold", Bar: 50, Elapsed: 29}})
+			tact := effectOf(f.a, se.KindSense, se.Params{Level: se.SenseImpaired, Faces: []se.TouchFace{se.FaceBalance}, Disadvantage: 2, Exit: se.ExitRecovery, Points: tc.points, RecoveryTest: se.TestRef{Skill: enum.Tenacity}})
+			tact.Sense = se.SenseTact
+			es := []se.Effect{cold, tact}
+			if tc.warming {
+				cold.Params = se.Params{Cold: se.ColdState{Mode: "warmed", Elapsed: 239, Bar: 1, Step: 1}}
+				es, _ = matchsession.ColdChildren([]se.Effect{cold, tact}, cold, 0, 1, storyStart)
+			}
+			f.s.ReplaceStatusEffects(f.a, es)
+			res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(1)), matchsession.ChargeClock, false))
+			var changes []se.Change
+			for _, w := range res.Writes {
+				changes = append(changes, w.Event.Change)
+			}
+			if len(res.Writes) != 4 || res.Writes[0].Effect.ID != tact.ID || changes[0] != tc.first || res.Writes[1].Effect.ID != cold.ID || res.Writes[1].Delete != tc.warming || res.Writes[2].Effect.Kind != se.KindSlowed || changes[3] != tc.last || res.Writes[3].Effect.Sense != se.SenseTact {
+				t.Fatalf("expected recovery, cold, slow and touch in order, got %v", changes)
+			}
+			before, after := res.Writes[0].Effect, res.Writes[3].Effect
+			if before.Params.Points >= tc.points || slices.Contains(before.Params.Faces, se.FaceTouch) != tc.warming {
+				t.Fatalf("invalid recovery snapshot %+v", before.Params)
+			}
+			if (before.ID != after.ID) != (tc.first == se.ChangeRemoved) || after.Params.Points != before.Params.Points {
+				t.Fatalf("unexpected touch transition %+v", after)
+			}
+		})
+	}
+}

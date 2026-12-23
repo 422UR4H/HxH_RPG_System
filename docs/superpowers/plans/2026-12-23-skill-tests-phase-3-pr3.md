@@ -42,30 +42,46 @@
 
 ## Tarefa 1 — Parâmetros e intervalos
 
-- [ ] Em `internal/domain/statuseffect/freezing_test.go`, escrever `TestFreezingInterval` com 600, 240, 120, 60 e 30 segundos no frio, 600, 240 e 120 aquecendo e intervalo próprio de Nen de 17 s. Em cada caso conferir o segundo anterior, o limite e o resto. Testar combinações inválidas e L1–L3.
-- [ ] Rodar `go test ./internal/domain/statuseffect -run Freezing` e confirmar a falha.
-- [ ] Criar `freezing.go` com a conta pura do intervalo. Ajustar `effect.go`, `normalize.go` e `piece.go` para guardar situação, progresso, degrau e contadores fora da perda de Vida. Separar parâmetros do mestre e estado calculado em `internal/app/wire/statuswire/` e `docs/dev/api/match-status-effects.md`.
-- [ ] Repetir o teste, conferir que passa e registrar o commit.
+- [x] Em `internal/domain/statuseffect/freezing_test.go`, escrever `TestFreezingInterval` com 600, 240, 120, 60 e 30 segundos no frio, 600, 240 e 120 aquecendo e intervalo próprio de Nen de 17 s. Em cada caso conferir o segundo anterior, o limite e o resto. Testar combinações inválidas e L1–L3.
+- [x] Rodar `go test ./internal/domain/statuseffect -run Freezing` e confirmar a falha.
+- [x] Criar `freezing.go` com a conta pura do intervalo. Ajustar `effect.go`, `normalize.go` e `piece.go` para guardar situação, progresso, degrau e contadores fora da perda de Vida. Separar parâmetros do mestre e estado calculado em `internal/app/wire/statuswire/` e `docs/dev/api/match-status-effects.md`.
+- [x] Repetir o teste, conferir que passa e registrar o commit.
 
 ## Tarefa 2 — Escada na sessão
 
-- [ ] Em `internal/domain/match/matchsession/freezing_test.go`, escrever `TestFreezingCharge` com sucesso no primeiro ponto e cinco falhas seguintes. Esperar CDs 1 a 6, Tenacidade duas vezes, Energia, Resiliência, Força de Vontade e Vitalidade. Conferir vieses acumulados, toque isolado, Caído, 29 e 30 subidas posteriores sem rolar, Vida intacta e parada ao morrer.
-- [ ] Cobrir L4–L7, salto versus avanços separados e o exemplo do card em teste independente. Com barra 30 no degrau 5, Aquecido acorda em 20 minutos e zera em 120, sem testes.
-- [ ] Rodar `go test ./internal/domain/match/matchsession -run Freezing` e conferir a falha.
-- [ ] Integrar `freezing.go` ao laço de `charge.go`, às regras de unicidade de `statuseffect/set.go` e à morte de `death.go`. Usar testes automáticos com desfecho contra a barra após o incremento. Preservar leitores por teste e registrar a causa da morte.
-- [ ] Repetir até passar, atualizar `docs/dev/api/match-skill-tests.md` e registrar o commit.
+- [x] Em `internal/domain/match/matchsession/freezing_test.go`, escrever `TestFreezingCharge` com sucesso no primeiro ponto e cinco falhas seguintes. Esperar CDs 1 a 6, Tenacidade duas vezes, Energia, Resiliência, Força de Vontade e Vitalidade. Conferir vieses acumulados, toque isolado, Caído, 29 e 30 subidas posteriores sem rolar, Vida intacta e parada ao morrer.
+- [x] Cobrir L4–L7, salto versus avanços separados e o exemplo do card em teste independente. Com barra 30 no degrau 5, Aquecido acorda em 20 minutos e zera em 120, sem testes.
+- [x] Rodar `go test ./internal/domain/match/matchsession -run Freezing` e conferir a falha.
+- [x] Integrar `freezing.go` ao laço de `charge.go`, às regras de unicidade de `statuseffect/set.go` e à morte de `death.go`. Usar testes automáticos com desfecho contra a barra após o incremento. Preservar leitores por teste e registrar a causa da morte.
+- [x] Repetir até passar, atualizar `docs/dev/api/match-skill-tests.md` e registrar o commit.
 
 ## Tarefa 3 — Persistência e retomada
 
-- [ ] Criar `TestFreezingRoundTrip` em `internal/gateway/pg/clock/freezing_test.go`. Recarregar após 29 s, avançar 1 s e esperar um ponto e um teste. Cobrir falha transacional, repetição, L8 e recuo misto sem ressuscitar por engano.
-- [ ] Rodar `go test -tags=integration -p 1 ./internal/gateway/pg/... -run Freezing` e verificar a falha.
-- [ ] Acrescentar migração goose posterior à última de main em `migrations/`. Ajustar `internal/gateway/pg/{clock,statuseffect,statustick,skilltest}/` e `internal/domain/statustick/` conforme o estado aprovado. Persistir também frações de intervalo sem criar eventos visíveis por segundo.
-- [ ] Repetir a integração, verificar rollback e registrar o commit.
+- [x] Criar `TestFreezingRoundTrip` em `internal/gateway/pg/clock/freezing_test.go`. Recarregar após 29 s, avançar 1 s e esperar um ponto e um teste. Cobrir falha transacional, repetição, L8 e recuo misto sem ressuscitar por engano.
+- [x] Rodar `go test -tags=integration -p 1 ./internal/gateway/pg/... -run Freezing` e verificar a falha.
+- [x] Acrescentar migração goose posterior à última de main em `migrations/`. Ajustar `internal/gateway/pg/{clock,statuseffect,statustick,skilltest}/` e `internal/domain/statustick/` conforme o estado aprovado. Persistir também frações de intervalo sem criar eventos visíveis por segundo.
+- [x] Repetir a integração, verificar rollback e registrar o commit.
 
 ## Tarefa 4 — Sala, histórico e entrega
 
-- [ ] Em `internal/app/game/freezing_test.go` e `internal/app/api/match/freezing_test.go`, cobrir rodada, salto, cena, mapa, pausa, retomada, reconexão e histórico via handler real. Conferir projeções de mestre, dono e terceiro, confirmação sem nova rolagem e ausência de cobrança no encerramento.
-- [ ] Rodar `go test ./internal/app/game ./internal/app/api/match -run Freezing` e conferir a falha.
-- [ ] Ajustar `internal/app/game/{charge,clock,status_effects}.go` e `internal/application/match/history*.go`. Atualizar em `docs/dev/api/` os contratos `match-clock.md`, `match-history.md` e `match-combat-ws.md`. Repetir até passar.
-- [ ] Atualizar o card, a família Sobrevivência, as setas, o tempo e o TODO específico em `docs/game/combate/efeitos-de-status.md`, além de `docs/game/tempo.md`, `docs/dev/match/{status-effects,clock,skill-tests}.md` e `AGENTS.md`. Conferir `docs/documentation-map.yaml`.
-- [ ] Rodar `go test ./...`, integração PostgreSQL e `go vet ./...` também com tags integration e smoke. Validar o fluxo real WS e o histórico HTTP. Registrar o commit e abrir PR com evidências e limitações, sem merge.
+- [x] Em `internal/app/game/freezing_test.go` e `internal/app/api/match/freezing_test.go`, cobrir rodada, salto, cena, mapa, pausa, retomada, reconexão e histórico via handler real. Conferir projeções de mestre, dono e terceiro, confirmação sem nova rolagem e ausência de cobrança no encerramento.
+- [x] Rodar `go test ./internal/app/game ./internal/app/api/match -run Freezing` e conferir a falha.
+- [x] Ajustar `internal/app/game/{charge,clock,status_effects}.go` e `internal/application/match/history*.go`. Atualizar em `docs/dev/api/` os contratos `match-clock.md`, `match-history.md` e `match-combat-ws.md`. Repetir até passar.
+- [x] Atualizar o card, a família Sobrevivência, as setas, o tempo e o TODO específico em `docs/game/combate/efeitos-de-status.md`, além de `docs/game/tempo.md`, `docs/dev/match/{status-effects,clock,skill-tests}.md` e `AGENTS.md`. Conferir `docs/documentation-map.yaml`.
+- [x] Rodar `go test ./...`, integração PostgreSQL e `go vet ./...` também com tags integration e smoke. Validar o fluxo real WS e o histórico HTTP. Registrar o commit e abrir PR com evidências e limitações, sem merge.
+
+## Registro da execução
+
+As tarefas foram integradas em um commit de funcionalidade e uma correção de revisão, pois
+o motor, a sala e a persistência compartilham as mesmas estruturas. Os testes de PostgreSQL
+e histórico foram reunidos nas suítes existentes. O rebase em `bc185f20` incorporou o PR #138.
+
+A revisão identificou duas regressões. Os testes agora conferem a ordem da recuperação do
+Tato antes de uma nova entrada por frio e a preservação da cobrança feita durante um turno
+aberto. A integração confirmou que o fechamento pode gravar apenas o evento anterior sem
+sobrescrever o estado atual. O teste de falha no encerramento passou a aguardar a conexão do
+dono antes de conferir a Vida recebida.
+
+Passaram 66 pacotes de testes Go, 22 de integração PostgreSQL e as três variantes de vet.
+O fluxo WebSocket e o histórico via Huma foram validados com os repositórios simulados.
+A persistência foi verificada em banco isolado.

@@ -247,7 +247,7 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
   `to <= marca` (nunca cobra duas vezes); sem ninguém a cobrar, um plano **vazio**, que só anda a marca.
 - **Por segundo** (L4): (a) a perda de **todos** (morte abaixo do mínimo, na hora, sem rolar); depois
   (b) a Cura do Inconsciente que sangra (`enum.Heal`, `Discount`; o último desconto pode matar: checado de
-  novo, e aí (c) não roda); (c) cada `RecoveryOf` com pontos (`Recover`). A fase (a) de todos vem antes de
+  novo, e aí (c) não roda); (c) cada `RecoveryOf` com pontos (`Recover`) e (d) o frio. A fase (a) de todos vem antes de
   qualquer dado: o retrato do `stopBeforeDeath` é tirado antes dela, e nenhum dado é descartado. Total
   negativo conta como 0. O teste lê os status **da simulação** (`deriveSkillTestReading`).
 - **Curto-circuito:** quando ninguém vivo rola nada, o resto é conta (perda acumulada ⌊(r + k·i)/10⌋,
@@ -273,7 +273,7 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
 ### O livro de cobranças (`statustick`, `status_ticks`)
 
 Uma linha por cobrança (`Charge`: `Cause` round/clock/realTime, `From`/`To` ingênuos, por personagem as
-perdas segundo a segundo — só os segundos com perda —, `Died`, `DiedAt`, `DeathEffectID`, `RefundedAt`,
+perdas segundo a segundo — só os segundos com perda —, `Died`, `DiedAt`, `ColdDeath`, `DeathEffectID`, `RefundedAt`,
 `CreatedAt`; cena e round `NOT NULL`, sem FK: a sessão sempre tem um par ativo quando cobra). A linha é
 **imutável** salvo `refunded_at` (`INSERT … ON CONFLICT DO NOTHING`; devolver só marca o que não foi
 devolvido). A sessão guarda em memória as linhas depois do limite do relógio (antes dele o relógio não
@@ -394,6 +394,9 @@ monta os degraus iniciais na aplicação direta ou na falha de um teste e os lim
 o Tato já tinha outras faces. Caído continua independente.
 
 Cada transição e o progresso parcial final geram escritas com eventos no mesmo `tickId`.
+Quando o relógio cobra um efeito com turno aberto, `preserveTurnEventsLocked` marca os
+registros pendentes anteriores da mesma identidade como `EventOnly`. O fechamento mantém
+os eventos sem sobrescrever o estado cobrado. Uma remoção posterior grava a exclusão.
 O servidor grava na mesma transação os retratos, o livro e os testes automáticos.
 `ColdDeath` distingue a morte pelo frio até numa cobrança que também tirou Vida.
 `Refund` preserva essa morte e a escada. A volta integral do relógio fica para o Desfazer.

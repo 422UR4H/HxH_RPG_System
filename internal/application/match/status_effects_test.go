@@ -445,3 +445,15 @@ func TestFreezingManualSteps(t *testing.T) {
 		t.Fatalf("remove = %+v, %v, remaining = %+v", removed, err, left)
 	}
 }
+
+func TestFreezingRevivalResetsOnlyUnconsciousCount(t *testing.T) {
+	f := newSTFixture(t)
+	dead := statuseffect.Effect{ID: uuid.New(), CharacterID: f.pc1, Kind: statuseffect.KindDead}
+	cold := statuseffect.Effect{ID: uuid.New(), CharacterID: f.pc1, Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 5, Cold: statuseffect.ColdState{Mode: "cold", Step: 5, Bar: 53, UnconsciousRises: 30}}}
+	f.s.ReplaceStatusEffects(f.pc1, []statuseffect.Effect{dead, cold})
+	ch, err := appmatch.NewStatusEffectsUC().Remove(f.s, f.master, f.master, dead.ID, nil)
+	cold.Params.Cold.UnconsciousRises = 0
+	if err != nil || len(ch.HP) != 0 || len(ch.Writes) != 2 || ch.Writes[1].Effect.Params.Cold != cold.Params.Cold || ch.Writes[1].Event.Change != statuseffect.ChangeEdited {
+		t.Fatalf("revival: %+v %v", ch, err)
+	}
+}
