@@ -771,6 +771,15 @@ Já combinado [dono]:
   percepção do alvo, e a diferença, de sucesso ou de falha por menos de 10, entra no acerto.
 - **Quem percebe a finta vê no card da ação que ela é uma finta**, e não precisa reagir a ela como se
   fosse de verdade.
+- **Toda finta é uma ação própria** [dono, 2026-12-22]: a ação **é** a finta, não contém uma. O golpe
+  de verdade vem na ação seguinte, com a configuração dele (no futuro, a porcentagem de aura do
+  Ryu). Exemplo: o Kuroro finta um soco, o Hisoka defende, e o golpe de verdade é um chute por trás
+  na nuca, na ação seguinte. Contra um Transformador, que defende quase todo o dano, fintar é o que
+  garante golpes que machucam.
+- **O alvo enganado vê o acerto da finta como um acerto de verdade** [dono, 2026-12-22]: ele reage a
+  ela como a um golpe, e esse acerto pode ser maior ou menor que o do golpe de verdade.
+- **Muitas fintas num piscar de olhos** [dono, 2026-12-22]: "quantas fintas ele usou agora? Oito?"
+  (o Kalluto vendo o Feitan contra a formiga-rainha) cabe na mesma mecânica, sem regra à parte.
 - **Depois da finta, o ator faz o que quiser:** um ataque de verdade, só movimento, ou nada. Exemplo:
   contra o Hisoka, o Gon finta um soco, faz vários movimentos sem atacar, pula para trás, levanta um
   bloco do piso com um soco e se esconde nos escombros para acertar o Hisoka depois.
