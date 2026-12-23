@@ -2251,9 +2251,7 @@ mappings:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
     notes: >-
-      A escada de margem como função pura, sem nenhuma reação ligada nela (Fase 2).
-      A forma da escada fica em código; só o degrau é regra de partida
-      (MatchRules.LadderStep). Empate favorece o defensor. A Fase 4 liga o repelir.
+      A margem bruta decide contato e transmissão. O saldo de velocidade é independente do patamar positivo.
 
   - code_path: internal/domain/match/service/roll_source.go
     dev_docs:
@@ -2480,11 +2478,15 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
     notes: >-
-      Fase 4. ResolveReaction — as sete linhas do catálogo e a escada do repelir,
+      ResolveReaction calcula o saldo do repelir pela margem menos a perda de velocidade,
       função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
       (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
       alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.

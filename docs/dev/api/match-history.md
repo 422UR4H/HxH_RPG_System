@@ -152,19 +152,7 @@ renderiza os cards de ação dentro do escopo de cada cena. Cada round carrega t
                       "total": 12,
                       "reactionId": "bb22...",
                       "stopsAttack": false
-                    },
-                    "payouts": [
-                      {
-                        "amount": -3,
-                        "bias": 0,
-                        "applies": "action_speed",
-                        "source": "system",
-                        "againstKind": "anyone",
-                        "againstId": "00000000-0000-0000-0000-000000000000",
-                        "expiresAt": "next_own_act",
-                        "reason": "repel: near miss penalty"
-                      }
-                    ]
+                    }
                   }
                 ],
                 "errors": [
@@ -1065,3 +1053,12 @@ O histórico conserva em `turns[].action.chain.tests[]` os
 mesmo corte de leitura da sala. A velocidade registrada é a do golpe no
 fechamento. Uma abertura da Guarda causada pela Carga usa o evento normal
 de status do turno. Registros sem pontos continuam sem esses campos.
+
+
+## Repelir liquidado (23/12/2026)
+
+Leia o saldo assinado de velocidade nos `payouts` gravados, conforme o
+[contrato de combate](match-combat-ws.md#repelir-e-velocidade-de-ação-23122026).
+O registro preserva a velocidade da reação e os ids consumidos conforme a projeção do leitor.
+Em resultados antigos, mantenha `great_success` e os valores originais, sem recalcular pelo
+critério novo. Um aparo recente pode dar bônus e um sucesso pode deixar penalidade.
