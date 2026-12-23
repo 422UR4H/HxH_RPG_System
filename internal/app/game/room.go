@@ -1082,7 +1082,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	// O que uma corrente fez num caminho que não o devolve e que o comando não recolheu na
-	// própria seção crítica (o enqueue, a reação presa, um teste de perícia, a troca de regime…):
+	// própria seção crítica (o enqueue, um teste de perícia, a troca de regime…):
 	// recolhido no fim de todo comando, sucesso ou falha (drainChainHappeningLocked).
 	defer r.drainChainsAfterCommand()
 
@@ -3249,15 +3249,18 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		masterChain = r.masterChainDeliveryLocked(reaction.GetID())
 		goneSeated = r.goneSeatedChainLocked(seatedChain, seatedReaders)
 		if c := session.Chain(reaction.GetID()); c != nil && c.HappenedAt != nil {
-			// A corrente herdou o "aconteceu" da sentada: ela vai a todos pelo recolhimento do fim
-			// do comando (drainChainsAfterCommand), o mestre incluído — uma cópia só.
+			// A corrente já aconteceu. O anúncio abaixo inclui o mestre.
 			masterChain = nil
 		}
 	}
+	// A reação já aberta pode ter resolvido um teste contra um status.
+	// Registre a escrita neste turno antes que o mestre possa abrir outro.
+	news := r.drainChainHappeningLocked()
 	// A reação do personagem substituiu a sentada: as âncoras presas a ela a seguem.
 	followed := r.followAnchorsLocked()
 	r.mu.Unlock()
 	r.syncStatusViews(followed)
+	defer r.announceChainNews(news)
 	if err != nil {
 		client.SendMessage(NewErrorMessage(actionErrorCode(err), errText))
 		return

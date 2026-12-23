@@ -344,3 +344,69 @@ func TestReplacingOpenReactionTreatsEachCheckOnce(t *testing.T) {
 		t.Fatalf("esperava um desconto por teste, recebi %+v", writes)
 	}
 }
+
+func TestReactionReleaseStaysOnOriginalTurnDuringConcurrentPull(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.setRollSource(faceSource(8))
+	m, p, b, mc, pc, bc := f.connectNoBoard(t)
+	defer m.Close() //nolint:errcheck
+	defer p.Close() //nolint:errcheck
+	defer b.Close() //nolint:errcheck
+	sendApplyStatus(t, m, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "restrained", "params": map[string]any{"difficulty": map[string]any{"value": 2}}, "visibility": map[string]any{"mode": "public"}})
+	awaitStatusCount(t, "master", mc, 1)
+	eff := lastEffectID(t, mc, f.victimID, "restrained")
+	turn := f.openAttackTurn(t, m, p, mc)
+	action := lastTurnOpened(t, mc).ActionID
+	awaitCount(mc, "resolution_updated", 1, 2*time.Second)
+	rid := lastResolutionUpdated(t, mc).Targets[0].Reaction.ReactionID
+	sendWS(t, m, "open_reaction", map[string]any{"reactionId": rid})
+	if !mc.await(game.MsgTypeReactionOpened, 2*time.Second) {
+		t.Fatal("not opened")
+	}
+	f.enqueueAttackAt(t, m, f.npcID, f.attackerID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatalf("queue failed %v", errorCodes(t, mc))
+	}
+	next := lastActionQueuedID(t, mc)
+	chatBarrier(t, m, mc, pc, bc)
+	r, _ := f.hub.GetRoom(f.matchUUID)
+	unlock := r.PauseDeliveryForTest(f.playerUUID)
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
+	sendWS(t, p, "attach_reaction", map[string]any{"actorId": f.victimID, "reactToId": action, "reactionKind": "dodge", "dodge": map[string]any{}, "tests": []map[string]any{{"skill": "Acrobatics", "against": eff}}})
+	wait := func(fn func() bool) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+			ok := false
+			f.inRoomLock(t, func() { ok = fn() })
+			if ok {
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		t.Fatalf("timeout %v", errorCodes(t, mc))
+	}
+	wait(func() bool { _, ok := f.session.FindStatusEffect(eff); return !ok })
+	sendWS(t, m, "pull_action", game.PullActionPayload{ActionID: next})
+	wait(func() bool { return f.session.CurrentTurnID() != turn })
+	unlock()
+	unlock = nil
+	f.awaitPersistedTurn(t, turn)
+	chatBarrier(t, p, mc, pc, bc)
+	chatBarrier(t, m, mc, pc, bc)
+	first := lastCloseStatusOps(t, f)
+	if len(first) != 1 || first[0].Effect.ID != eff || !first[0].Delete {
+		t.Fatalf("missing release on first turn: %+v", first)
+	}
+	second := lastTurnOpened(t, mc).TurnID
+	closeTurnAndWait(t, m, mc)
+	f.awaitPersistedTurn(t, second)
+	for _, w := range lastCloseStatusOps(t, f) {
+		if w.Effect.ID == eff {
+			t.Fatal("release leaked to next turn")
+		}
+	}
+}
