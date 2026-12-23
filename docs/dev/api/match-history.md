@@ -299,8 +299,7 @@ Notas sobre `resolution`:
   expõem. `isCritical`/`isCriticalFailure`/`total` do acerto e o `projectedDamage` (dano final, já
   dobrado num crítico) seguem valendo. Quem precisar de "morreu" no histórico lê o evento de status
   `dead` ([`statusEffects`](#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects)).
-- `damageSkill` é a perícia que mediu o dano: sempre `Force` hoje (a Força mede o dano; o mestre
-  não troca mais). Pública, como `rawDamage`. **Ausente** em turno sem ataque e em turnos gravados
+- `damageSkill` é a perícia que mediu o dano: `Force` no golpe comum e `Grab` no agarrão. Pública, como `rawDamage`. **Ausente** em turno sem ataque e em turnos gravados
   antes da Fase 8. Turnos antigos, de quando o mestre podia trocar a perícia, podem dizer `Grab`
   ou `"None"` (só a arma): o histórico devolve o que foi gravado. Antes de 2026-11-27 a perícia de Força se chamava `Push` (e `Carry` a de carga); a migração `20261127000000_rename_strength_skills` renomeou os valores gravados, então um turno antigo que dizia `Push` hoje diz `Force`.
 - `walls[]` — `{ wallId, kind, effectiveDamage, failure? }`: o que o turno fez a cada parede que
@@ -1004,3 +1003,16 @@ Se o atacante também constar entre os alvos e receber retorno líquido positivo
 a ficha perde Vida uma vez. O teste único em `return.stun` considera o dano direto
 mais o retorno. Cada parcela continua no seu campo, `targets[].projectedDamage`
 e `return.final`, respectivamente.
+
+## Agarrão
+
+O ataque conserva `attack.grab` e a reação ativa conserva `grabResistance` mesmo
+se não houver contato. Em `turns[].resolution.targets[].grab`, os campos seguem
+[o resultado do agarrão no WS](match-combat-ws.md#resultado-do-agarrão).
+O Preso automático aparece nos eventos de status do turno. A ação de quem está
+Escondido para o leitor leva o evento junto até a revelação. Permanece a limitação
+anterior de `holderId` nos eventos manuais. Turnos sem agarrão omitem os novos campos.
+
+Quando o mestre troca o alvo no turno aberto, o registro da ação inclui a
+visibilidade do novo alvo no instante em que ele entrou na mira. A primeira
+leitura do personagem é preservada se ele voltar à lista.

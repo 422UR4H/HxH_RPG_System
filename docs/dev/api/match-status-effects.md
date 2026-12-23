@@ -1038,7 +1038,7 @@ Para o front não procurar. **Nada disto está no fio**:
   exibidos.
 - **Dano e Recuperação por round**: chegam na fase 3, PR 2 ([Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)).
   O **Congelando** continua sem cobrar nada (a barra de frio é um PR seguinte).
-- **Sair do Preso por personagem por teste**: espera o agarrar (fase 4). O Preso **por coisa** sai
+- **Sair do Preso por personagem por teste**: fica para o PR 3 da fase 4. O Preso **por coisa** sai
   por um teste da corrente contra ele desde a fase 3, PR 2.
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
 - **Escapes e movimento**: a desvantagem do Caído e da Guarda aberta nos dois testes dos três
@@ -1324,3 +1324,11 @@ contra a soma positiva recebida. O teste usa `cause: "hit"` e o ID da ação ori
 O resultado aparece em `return.stun` para os leitores do teste. O Atordoado acumula
 os pontos da falha e retira ações incompatíveis da fila pelas mesmas regras do golpe.
 Ver [a resolução do combate](match-combat-ws.md).
+
+## Preso pelo agarrão
+
+O fechamento pode aplicar `restrained` com `params.by: "character"` e
+`params.holderId` igual ao UUID da ficha de quem agarrou, sem CD. O evento
+pertence ao turno e segue a visibilidade de quem segura. No WS, quem não percebe
+o personagem não recebe seu identificador. O mestre pode vetar a previsão em
+[`edit_action`](match-combat-ws.md#agarrar). O veto não remove um Preso anterior.

@@ -1174,7 +1174,7 @@ sentou para ele — é nela que a condição da esquiva e da defesa passivas mor
 padrão a torna rolada, e o portador guarda o dado que caiu (zerar a condição não apaga um
 portador que já tem dado: o dado tem de sobreviver a um novo viés).
 
-**A perícia do dano.** Sempre a **Força** (`enum.Force`): `actorDamageSkill` lê a Força do
+**A perícia do dano comum.** Sempre a **Força** (`enum.Force`): `actorDamageSkill` lê a Força do
 atacante direto da ficha, e o `Damage.SkillName` que o jogador manda é descartado. Não há campo na
 `Attack` nem edição do mestre: a troca (`edit_action.damageSkill`, inclusive `"None"` = só a arma)
 foi removida em 2026-11-27, e um `edit_action` que ainda a mande é recusado (`invalid_payload`).
@@ -1182,7 +1182,7 @@ Uma futura seção de edição mais complexa do mestre pode reintroduzir tirar a
 de fogo só com o dano da arma virá com os tipos de dano (`TODO(armas)` em `actorDamageSkill`).
 Linhas antigas de `overridden_action_values` com o campo `damageSkill` e `actions.attack` com a
 chave `DamageSkill` ficam no banco e são ignoradas na leitura. A resolução diz qual mediu
-(`TurnResolution.DamageSkill`, sempre `Force` quando há ataque).
+(`TurnResolution.DamageSkill`, `Force` no golpe comum e `Grab` no agarrão).
 
 **Condição zerada é sem condição.** O wire não consegue mandar `nil`; o mais perto que o mestre
 chega é `{bias: 0, modifier: 0, description: ""}`. `ApplyMasterAction` trata a condição zerada
@@ -1248,7 +1248,7 @@ Uma ação que sai da fila sem abrir — cancelada (`CancelAction`) ou consumida
 captura (`restoreOriginal`, pelas mesmas chaves de `captureOverride`), descarta as capturas e
 re-deriva a velocidade. O `cancelled_actions` grava a ação como o dono a declarou.
 
-O mestre vê o que editou no `action_queued` (`Conditions`; `DamageSkill` é sempre `Force`), reenviado a cada
+O mestre vê o que editou no `action_queued` (`Conditions`; `DamageSkill` identifica o tipo de dano), reenviado a cada
 edição; o dono não vê nada. A ordem é pública como sempre.
 
 ### Os fluxos, e quais confirmações existem de verdade
@@ -2076,3 +2076,27 @@ código, então adicionar e remover skills muda uma lista que não decide nada.
 | Persistência do turno | ✅ Fase 4 (fix) — FK de `actor_uuid` para `character_sheets`, reações gravadas com a action, colunas `reaction_kind`/`repel`. ✅ Fase 5 — o resultado assentado também é persistido, em `turns.resolution` |
 | Action History (leitura) | ✅ Fase 5 — `GET /matches/{uuid}/history` lê a árvore Scene→Round→Turn→Action, projetada por destinatário com `service.ProjectAction`/`ProjectResolution`, as mesmas funções da difusão ao vivo |
 | Armadura | reduz zero — não existe entidade nem campo de ficha; a linha está codificada em `ChainState.Reduce`, o valor não. Fase futura |
+
+## Agarrão e esmagamento
+
+`Attack.GrabHitSkill` valida o modo e fixa o acerto sem proficiência. A sessão
+valida o alvo antes de gastar a barra e repete a validação na edição. No agarrão
+a corrente só modifica o acerto. Uma reação de alvo anterior que já estava aberta
+não acrescenta outro alvo. O ataque não consome os dados de dano do Punho.
+
+`ResolveReaction` decide o contato, sem derivar a Defesa comum. Em Repelir, margem
+de −1 a −9 apara. Em −10 o ataque já alcança o alvo, inclusive no golpe comum.
+`resolveGrabStep` pede os dados de Agarrar, da resistência ativa e, se necessário,
+da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade. A sessão
+só completa os dados pedidos, inclusive após veto, troca de reação e reconexão.
+
+`ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
+positiva pede Defesa, inclusive se o alvo escolheu não reagir. O crítico do acerto
+dobra o resultado depois da Defesa. O esmagamento segue o fluxo de Vida, morte e
+Tenacidade e nunca gera devolução. `GrabOutcome.Held` registra a disputa e
+`ApplyRestraint` prevê o vínculo. O fechamento aplica a previsão vigente.
+
+A migração reversível `20261223000001_grab_resistance.sql` guarda em
+`actions.grab_resistance` a escolha da reação. O ataque guarda o modo e o veto em
+seu JSON. A resolução guarda a disputa e o histórico lê registros antigos sem
+agarrão. O WS e o histórico usam `skilltestwire.GrabOf` depois do corte por leitor.
