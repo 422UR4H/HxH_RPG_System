@@ -381,7 +381,10 @@ func TestPhase4HistoryChargedStrike(t *testing.T) {
 					Rounds []struct {
 						Turns []struct {
 							Action struct {
-								Chain struct{ Tests []map[string]json.RawMessage }
+								Chain struct {
+									Happened bool
+									Tests    []map[string]json.RawMessage
+								}
 							}
 						}
 					}
@@ -390,7 +393,11 @@ func TestPhase4HistoryChargedStrike(t *testing.T) {
 			if err := json.Unmarshal(body, &w); err != nil {
 				t.Fatal(err)
 			}
-			got := w.Scenes[0].Rounds[0].Turns[0].Action.Chain.Tests[0]
+			saved := w.Scenes[0].Rounds[0].Turns[0].Action.Chain
+			if !saved.Happened {
+				t.Error("history returned a pending chain")
+			}
+			got := saved.Tests[0]
 			for k, want := range map[string]string{"chargePoints": "20", "chargeBonus": "16", "chargeShortfall": "4", "strikeSpeed": "36"} {
 				if !tc.visible {
 					want = ""

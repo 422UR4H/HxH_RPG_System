@@ -251,15 +251,18 @@ func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
 	if h == nil {
 		return nil
 	}
+	var out skilltestwire.Chain
 	if h.Master {
-		out := skilltestwire.MasterChainOf(&h.Chain, skilltestwire.ChainEffect{})
+		out = skilltestwire.MasterChainOf(&h.Chain, skilltestwire.ChainEffect{})
 		out.Effect = nil
-		return &out
+	} else {
+		out = skilltestwire.PlayerChainHeader(&h.Chain, h.Steps)
+		for _, ct := range h.Tests {
+			out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil))
+		}
 	}
-	out := skilltestwire.PlayerChainHeader(&h.Chain, h.Steps)
-	for _, ct := range h.Tests {
-		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil))
-	}
+	// Só turnos fechados chegam ao histórico. HappenedAt existe apenas na sala.
+	out.Happened = true
 	return &out
 }
 

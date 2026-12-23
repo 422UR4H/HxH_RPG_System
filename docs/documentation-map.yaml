@@ -1335,6 +1335,7 @@ mappings:
       the actor's owner (D1, 2026-11-20) and always carries actorId and action — Full for the
       master, Declaration for the owner; the use case (GetMatchHistoryUC,
       HistoryCancelledAction.Cut) decides, this file only applies the cut.
+      A corrente gravada de uma ação ou reação sempre traz happened igual a true.
 
   # ─── Match: Maps REST + WS API ───
   - code_path: internal/app/api/matchmap/

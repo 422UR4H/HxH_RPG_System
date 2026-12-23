@@ -663,6 +663,8 @@ corrente gravada **ou** o leitor não tem nada a ver com ela. A forma é a do `c
 [`action_chain_updated`](match-skill-tests.md#162-action_chain_updated) (`origin`, `actorId`, `steps`,
 `tests`, `feintChecks` só do mestre, `happened: true`); contrato completo em
 [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
+Toda corrente do histórico já aconteceu, inclusive quando um passo foi pulado.
+O campo `happened` vale `true` para o mestre e para os jogadores que recebem a corrente.
 
 | Leitor | O que vê |
 |---|---|
