@@ -18,7 +18,7 @@ Uma ação é composta por:
 | Velocidade | Determina prioridade de resolução |
 | Perícias | Perícias utilizadas na ação |
 | Gatilho | Condição que pode ativar a ação automaticamente |
-| Finta | Tentativa de enganar o oponente |
+| Finta | Marca a ação inteira como finta: tudo nela é falso (ver [A finta](../testes.md#a-finta)) |
 | Movimento | Deslocamento do personagem |
 | Ataque | Componente ofensivo |
 | Defesa | Componente defensivo |
@@ -132,7 +132,8 @@ de testes independentes — é uma sequência em que você vai ganhando ou perde
 ### Quando a corrente morre
 
 Se **faltarem 10 ou mais** em um teste da corrente, o que veio antes vale e o que viria depois
-não acontece. A ação conta como usada e a Guarda fica aberta. O mestre pode mudar se o teste
+não acontece. A ação conta como usada, e a Guarda fica aberta quando o teste que caiu compromete o
+corpo ([o patamar do 10](../testes.md#o-patamar-do-10-quando-o-resto-falha-sozinho)). O mestre pode mudar se o teste
 derruba a corrente e decidir outras consequências, como queda e dano.
 
 O [golpe carregado](../testes.md#golpe-carregado) tem uma exceção nesse patamar.

@@ -171,4 +171,4 @@ Palavras que as regras usam sempre com o mesmo sentido (dono, 2026-12-19).
 | Termo | O que quer dizer |
 |---|---|
 | Degrau | Um passo de 1 em 1: o valor que vem do próprio dado, ou uma posição numa escada de status (os degraus do Congelando) |
-| Patamar | Uma faixa de valores com uma regra em cima. Exemplo: o patamar do 10, que separa o repelir bem-sucedido do aparar e faz o resto da corrente falhar |
+| Patamar | Uma faixa de valores com uma regra em cima. Exemplo: o patamar do 10, que separa o aparar do golpe que entra no repelir e faz o resto da corrente falhar |
