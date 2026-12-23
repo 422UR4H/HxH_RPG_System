@@ -1700,14 +1700,19 @@ func (s *MatchSession) ResolveTurn(t *turn.Turn) *service.TurnResolution {
 	// As correntes andam antes de o turno ser lido: o efeito delas na ação é o que o resolvedor lê.
 	s.walkTurnChains(t)
 	res := s.resolveOnce(t)
-	// Até três etapas dependentes: colisão, Defesa de cada retorno e
-	// Tenacidade contra a soma. Cada uma pede somente o que ainda falta.
-	for pass := 0; pass < 3 && len(res.DiceShort) > 0; pass++ {
+	// A esquiva pode liberar a Defesa do alvo, que libera a Defesa do atacante
+	// e por fim a Tenacidade. Cada teste recebe todos os dados de uma vez.
+	drawn := make(map[service.DiceRef]bool)
+	for len(res.DiceShort) > 0 {
+		for _, ds := range res.DiceShort {
+			if drawn[ds.Ref] {
+				log.Printf("matchsession: turno %s voltou a pedir dados para o mesmo teste: %+v", t.GetID(), ds)
+				return res
+			}
+			drawn[ds.Ref] = true
+		}
 		s.drawShortDice(t, res.DiceShort)
 		res = s.resolveOnce(t)
-	}
-	if len(res.DiceShort) > 0 {
-		log.Printf("matchsession: turno %s ainda sem dados depois de completar: %+v", t.GetID(), res.DiceShort)
 	}
 	return res
 }
@@ -1763,7 +1768,13 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 	if res == nil {
 		return nil, nil
 	}
+	ret := res.Return
 	for _, cr := range res.CharacterResults {
+		// A ficha que também aparece entre os alvos recebe um único desconto.
+		if ret != nil && cr.TargetID == ret.ActorID {
+			cr.EffectiveDamage += ret.Final
+			ret = nil
+		}
 		if dc, ok := s.applyDamage(cr); ok {
 			out = append(out, dc)
 		}
@@ -1783,7 +1794,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 			earned = append(earned, cr.TargetID)
 		}
 	}
-	if ret := res.Return; ret != nil {
+	if ret != nil {
 		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: ret.ActorID, EffectiveDamage: ret.Final}); ok {
 			out = append(out, dc)
 		}

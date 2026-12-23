@@ -269,7 +269,7 @@ sozinha não impede o contato.
 **Depois, a disputa.** Quem agarrou rola Agarrar como teste de ataque. O alvo resiste só com
 a perícia, sem custo adicional.
 
-- Se enviou uma reação, escolhe **Forçar** ou **Deslizar** e rola. Sem escolha de perícia, usa Forçar.
+- Se reagiu ativamente, escolhe **Forçar** ou **Deslizar** e rola.
 - Se não enviou reação, vale a reação padrão. Se o agarrão chegar, usa **Forçar passivo**,
   com o valor base, sem dado.
 - **Não fazer nada** é uma escolha explícita. A resistência é **zero**, como a de quem não pode

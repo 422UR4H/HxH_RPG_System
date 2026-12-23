@@ -1420,8 +1420,8 @@ excedente por dois no acerto crítico, arredondando para baixo, ou dobra no erro
 A Defesa rolada de quem bateu reduz esse valor até zero. Um status que bloqueia a Defesa
 deixa passar tudo. O retorno termina aí. A redução do golpe que segue usa `ReduceSpread`.
 
-`ResolveTurn` completa os dados em até três etapas, conforme a necessidade. Primeiro resolve
-a colisão. Para cada devolução positiva usa `DiceRef.ReturnSource` e os dados guardados no
+`ResolveTurn` completa os dados enquanto surgem novos testes. Uma esquiva que falha ao
+receber dados pode liberar a Defesa do alvo na passagem seguinte. Para cada devolução positiva usa `DiceRef.ReturnSource` e os dados guardados no
 turno pelo ID do alvo, mesmo que a ordem das reações mude. Por fim deriva uma Tenacidade
 contra a soma líquida positiva. A prévia guarda `CharacterResult.Returned` por origem e
 `TurnResolution.Return` para o atacante. O fechamento aplica essa soma uma vez e grava os

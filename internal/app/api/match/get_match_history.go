@@ -735,12 +735,15 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 	}
 	res := toTurnResolutionResponse(t.Resolution, t.Master)
 	if res != nil {
-		if r := res.Return; r != nil {
+		if r := res.Return; r != nil && r.Final > 0 {
 			if st, ok := t.Stuns[r.ActorID]; ok {
 				r.Stun = toStunResponse(st)
 			}
 		}
 		for i := range res.Targets {
+			if r := res.Return; r != nil && r.Final > 0 && res.Targets[i].TargetID == r.ActorID {
+				continue
+			}
 			if st, ok := t.Stuns[res.Targets[i].TargetID]; ok {
 				res.Targets[i].Stun = toStunResponse(st)
 			}

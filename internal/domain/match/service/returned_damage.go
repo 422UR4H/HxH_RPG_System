@@ -37,8 +37,7 @@ func returnedDamage(in ResolveInput, actorID, sourceID uuid.UUID, raw int) *Retu
 // A Tenacidade espera todas as Defesas. Um retorno inteiramente absorvido
 // não pede dados e um golpe em vários alvos só produz um teste de quem bateu.
 func (tr TurnResolver) resolveReturns(in ResolveInput, res *TurnResolution, actorID uuid.UUID) {
-	var total ReturnResult
-	total.ActorID = actorID
+	total := ReturnResult{ActorID: actorID}
 	for _, cr := range res.CharacterResults {
 		if cr.Returned == nil {
 			continue
@@ -49,9 +48,19 @@ func (tr TurnResolver) resolveReturns(in ResolveInput, res *TurnResolution, acto
 	if res.Return == nil || total.Final == 0 || len(res.DiceShort) > 0 {
 		return
 	}
+	// Se o atacante também é alvo, a mesma ficha recebe um único teste no turno.
+	damage := total.Final
+	for i := range res.CharacterResults {
+		cr := &res.CharacterResults[i]
+		if cr.TargetID == actorID {
+			damage += cr.EffectiveDamage
+			cr.Stun = nil
+			break
+		}
+	}
 	sheet := in.Sheets[actorID]
-	total.Dies = dies(sheet, total.Final, in.Effects[actorID])
-	stun := tr.deriveStun(in, actorID, sheet, total.Final)
+	total.Dies = dies(sheet, damage, in.Effects[actorID])
+	stun := tr.deriveStun(in, actorID, sheet, damage)
 	total.Stun = &stun
 	res.DiceShort = noteShortage(res.DiceShort, DiceRef{StunTarget: actorID}, stun.Roll.Short)
 }

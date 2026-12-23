@@ -17,7 +17,7 @@ Em conflito valem [Testes](../../game/testes.md), [Ações](../../game/combate/a
 [plano do PR 2 da fase 3](2026-12-19-skill-tests-phase-3-pr2.md).
 
 **Branch:** `feat/skill-tests-phase4`, worktree `.worktrees/skill-tests-phase4` do back.
-O #127 e o #134 foram integrados. A worktree passou de `89bd2a47` para `origin/main` em `6b98409b` antes da implementação.
+O #127 e o #134 foram integrados. A worktree passou de `89bd2a47` para `origin/main` em `6b98409b` antes da implementação. Após a entrada do #137, o PR 1 foi atualizado sobre `7e229b0b`.
 
 ## Progresso
 
@@ -28,7 +28,7 @@ O #127 e o #134 foram integrados. A worktree passou de `89bd2a47` para `origin/m
 | 3–4. PR 2 — Agarrar e esmagamento | pendente |
 | 5. PR 3 — Sair e soltar | pendente |
 | 6–7. PR 4 — Golpe carregado e Guarda aberta | pendente |
-| 8. Contrato, integração, histórico, docs e entrega | PR 1 em verificação. Repetir em cada PR |
+| 8. Contrato, integração, histórico, docs e entrega | PR 1 implementado. Repetir em cada PR |
 
 A PO autorizou a execução do **PR 1**. Registrar as regras aprovadas nas páginas vivas, distinguindo o que o mestre ainda resolve à mão. Preservar os specs aprovados. A remoção da opção de metade no sucesso pertence à fase 3 em paralelo.
 
@@ -148,25 +148,25 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 
 ### Task 1 — PR 1 — Separar redução e excedente (L1–L3)
 
-**Files:** `service/damage.go`, `damage_test.go`, `turn_resolver.go`, `turn_resolver_test.go`, sob `internal/domain/match/`.
+**Files:** `service/damage.go`, `damage_test.go`, `turn_resolver.go`, `character_collision_test.go`, sob `internal/domain/match/`.
 **Interfaces:** consumir `ApplicableDefense(DefenseInput) DefenseOutcome` e o resultado de `ResolveReaction`. Propor `SplitDamage(raw, reduction int) (taken, excess int)` e `ReturnDamage(excess int, hit RollOutcome) int`.
 
-- [ ] Escrever `TestSplitDamage` com `(20, 50) → (0, 30)`, `(20, 20) → (0, 0)`, `(20, 15) → (5, 0)`. Em `TestReturnDamage`, cobrir 31 normal, crítico e erro crítico. Em `TestDefenseContact`, cruzar acerto 30 com Defesa 19/20, punho explícito/implícito, arma, distância, aparo, esquiva e golpe parado. Confirmar bloqueio integral sem excedente inventado.
-- [ ] Rodar `go test ./internal/domain/match/service -run 'Test(SplitDamage|ReturnDamage|DefenseContact)'` e observar a falha.
-- [ ] Aplicar L1–L3 sobre o residual que chegou ao alvo antes de perder o sinal em `EffectiveDamage`. Manter `ReduceSpread` independente. Dobrar só dano final positivo do alvo no acerto crítico. Cobrir a defesa do lote e a parede como regressões.
-- [ ] Repetir o comando e rodar `go test ./internal/domain/match/...`. Revisar explicitamente cada expectativa antiga afetada por L1.
-- [ ] Commit local com a conta e os testes.
+- [x] Escrever `TestSplitDamage` com `(20, 50) → (0, 30)`, `(20, 20) → (0, 0)`, `(20, 15) → (5, 0)`. Em `TestReturnDamage`, cobrir 31 normal, crítico e erro crítico. Em `TestDefenseContact`, cruzar Defesa 11 com acerto 21/22, punho explícito/implícito, arma e distância. Rever aparo, esquiva e golpe parado na suíte de colisão. Confirmar bloqueio integral sem excedente inventado.
+- [x] Rodar `go test ./internal/domain/match/service -run 'Test(SplitDamage|ReturnDamage|DefenseContact)'` e observar a falha.
+- [x] Aplicar L1–L3 sobre o residual que chegou ao alvo em `DefenseOutcome.Split`. Manter `ReduceSpread` independente. Dobrar só dano final positivo do alvo no acerto crítico. Cobrir a defesa do lote e a parede como regressões.
+- [x] Repetir o comando e rodar `go test ./internal/domain/match/...`. Revisar explicitamente cada expectativa antiga afetada por L1.
+- [x] Commit local com a conta e os testes.
 
 ### Task 2 — PR 1 — Devolver o dano ao ator (L3–L4)
 
 **Files:** mapa de colisão, turno, sessão e saída. Criar `service/returned_damage.go`, `matchsession/returned_damage_test.go` e `internal/app/game/returned_damage_e2e_test.go`.
 **Interfaces:** Cada `CharacterResult` carrega `Returned *ReturnedDamage` com o bruto, a Defesa e o dano líquido. `TurnResolution.Return` aponta para `ReturnResult` com ficha do ator, dano somado, previsão de morte e atordoamento. Estender `DiceRef` para a Defesa por origem.
 
-- [ ] `TestReturnedDamagePreview` fixa 20 contra 50, retorno 30 contra 22, perda 8, Tenacidade 6 e 2 pontos. Recalcular com Defesa alterada, zerar e restaurar o retorno. Mesmos dados, nenhum HP alterado na prévia. `TestReturnedDamageClose` cobre duas origens reordenadas, sobrevivência, morte, Atordoado prévio e fila cancelada.
-- [ ] Rodar `go test ./internal/domain/match/... -run TestReturnedDamage` e confirmar a falha.
-- [ ] Derivar a Defesa rolada com status do atacante. Enviar ao fluxo de dano somente a perda positiva. Integrar `applyResolution`, `applyDeaths` e `applyStuns` em `closeOpenTurn`. O ator não vira alvo adicional da cadeia. Sem teste de Tenacidade aplicado a morto, sem retorno do retorno, sem sugerir Lesionado.
-- [ ] Repetir os testes e provar os três fechamentos em T8. Conferir a ordem das próximas ações após a retirada das incompatíveis.
-- [ ] Commit local e T8 para o PR 1.
+- [x] `TestReturnedDamagePreview` fixa 20 contra 50, retorno 30 por origem, reordenação e Defesa bloqueada. `TestReturnedDamageClose` cobre perda 8, Tenacidade 6, Atordoado de 2 pontos, fila cancelada, morte e retorno absorvido. Zerar e restaurar o retorno preserva os dados e a Vida na prévia. O acúmulo de pontos usa a suíte de Atordoado da fase 3.
+- [x] Rodar `go test ./internal/domain/match/... -run TestReturnedDamage` e confirmar a falha.
+- [x] Derivar a Defesa rolada com status do atacante. Enviar ao fluxo de dano somente a perda positiva. Integrar `applyResolution`, `applyDeaths` e `applyStuns` em `closeOpenTurn`. O ator não vira alvo adicional da cadeia. Se já constar como alvo, aplicar uma vez o dano somado da ficha e uma única Tenacidade. Sem teste de Tenacidade aplicado a morto, sem retorno do retorno, sem sugerir Lesionado.
+- [x] Repetir os testes e provar os três fechamentos em T8. Conferir a retirada da ação incompatível da fila.
+- [x] Commit local e T8 para o PR 1.
 
 ### Task 3 — PR 2 — Declarar e resolver o agarrão (L5–L9)
 
@@ -224,6 +224,8 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 - [ ] Commit local e T8 para o PR 4.
 
 ### Task 8 — Em cada PR — Contrato, projeção, integração, histórico e entrega
+
+**Registro do PR 1.** WS e REST verificados com mestre e jogador no devseed. O retorno de 45 perdeu 16 na Defesa e descontou 29 de Vida. A Tenacidade 23 deixou 6 pontos de Atordoado. A prévia da reconexão e os históricos por leitor confirmaram o resultado. As caixas abaixo são reutilizadas por fatia.
 
 **Files:** saída, PostgreSQL e histórico do mapa. Testes em `internal/gateway/pg/{round/round_integration_test,skilltest/skilltest_integration_test}.go`, `internal/app/game/history_e2e_test.go` e `internal/application/match/get_match_history_test.go`.
 **Interfaces:** `resolution_updated`, `automatic_tests`, `status_effects_updated`, `character_hp_changed`, `match_full_state`, `turns[].automaticTests`, `TurnCloseData` e `PersistTurnClose`.

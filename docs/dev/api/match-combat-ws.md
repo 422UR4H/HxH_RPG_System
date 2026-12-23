@@ -3422,3 +3422,8 @@ Defesa 50, Defesa do atacante 22 e Tenacidade 6.
   o jogador não recebe o detalhe de um alvo Escondido nem os campos de retorno de
   um atacante que não percebe. Vida continua privada. Sem retorno, os campos novos
   ficam ausentes. Armas, paredes, esquiva, aparo, repelir e golpe já parado não devolvem dano.
+
+Se o atacante também constar entre os alvos e receber retorno líquido positivo,
+a ficha perde Vida uma vez. O teste único em `return.stun` considera o dano direto
+mais o retorno. Cada parcela continua no seu campo, `targets[].projectedDamage`
+e `return.final`, respectivamente.

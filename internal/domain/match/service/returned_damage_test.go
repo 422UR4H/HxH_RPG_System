@@ -75,3 +75,21 @@ func TestReturnedDamageProjection(t *testing.T) {
 		t.Fatal("master data mutated")
 	}
 }
+
+func TestReturnedDamageWhenActorAlsoTakesDirectDamage(t *testing.T) {
+	actor, target := uuid.New(), uuid.New()
+	tn := attackTurn(actor, target, []int{9, 9}, []int{6, 6, 4}, nil)
+	tn.ActionRef().TargetID = append(tn.ActionRef().TargetID, actor)
+	in := resolveInput(t, actor, target, tn)
+	in.Targets = charTargets{map[uuid.UUID]bool{target: true, actor: true}}
+	r := reactionOf(target, action.ReactDefault)
+	r.DefaultDefense = &action.RollCheck{}
+	r.DefaultDefense.Context.Condition = &action.RollCondition{Modifier: 39}
+	withReaction(tn, r)
+	tn.ReturnDefenseRef(target).Primary = []int{9, 9}
+	tn.StunAttemptsRef(actor).Primary = []int{3, 3}
+	res := service.TurnResolver{}.Resolve(in)
+	if res.Return == nil || res.Return.Final != 16 || res.Return.Stun == nil || res.Return.Stun.FinalDamage != 21 || len(res.CharacterResults) != 2 || res.CharacterResults[1].Stun != nil {
+		t.Fatalf("expected one tenacity against 16 returned + 5 direct, got %+v, targets %d", res.Return, len(res.CharacterResults))
+	}
+}
