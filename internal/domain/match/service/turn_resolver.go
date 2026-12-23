@@ -144,6 +144,7 @@ type ResolveInput struct {
 // second list keyed differently would be a parallel truth to keep in sync with those, for no
 // reader — so the stub was removed rather than implemented.
 type TurnResolution struct {
+	Return           *ReturnResult
 	ActionResult     RollResult
 	CharacterResults []CharacterResult
 	Blows            []*battle.Blow
@@ -238,6 +239,7 @@ type RollResult struct {
 
 // CharacterResult is the computed outcome of one attack against one character.
 type CharacterResult struct {
+	Returned *ReturnedDamage
 	TargetID uuid.UUID
 	Hit      RollOutcome
 	Dodge    RollOutcome
@@ -725,7 +727,7 @@ func (tr TurnResolver) resolveCharacterStep(
 			// not by this per-target damage math.
 			DefenseWeapon: nil,
 			Defended:      cr.Defended,
-			Catalogue:     in.Weapons,
+			Total:         cr.Defense.Total,
 		})
 		cr.DefenseApplied = def.Amount
 		// O crítico do acerto dobra o dano FINAL deste alvo, depois de toda redução; o resíduo

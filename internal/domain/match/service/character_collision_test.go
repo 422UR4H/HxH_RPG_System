@@ -181,8 +181,7 @@ func TestResolve_CharacterBranch(t *testing.T) {
 	})
 
 	t.Run("an unarmed attack is reduced by the defense instead of blocked", func(t *testing.T) {
-		// Bare hands are the Fist entry: D6 + D6 + D4, flat damage 0. Its defense bonus is
-		// what subtracts — 0 in today's catalogue, so the shape is what this asserts.
+		// A Defesa 11 absorve o soco de 11 por inteiro, sem excedente.
 		tn := attackTurn(actorID, targetID, []int{10, 8}, []int{5, 4, 2}, nil)
 		res := service.TurnResolver{}.Resolve(resolveInput(t, actorID, targetID, tn))
 
@@ -394,4 +393,25 @@ func TestResolve_SurfacesEngineFaults(t *testing.T) {
 			t.Fatalf("a clean resolution reported faults: %+v", res.Errors)
 		}
 	})
+}
+
+func TestDefenseContact(t *testing.T) {
+	fist, sword, bow := enum.Fist, enum.Sword, enum.Bow
+	for _, tc := range []struct {
+		name           string
+		weapon         *enum.WeaponName
+		hit, reduction int
+	}{
+		{"explicit fist", &fist, 21, 11}, {"bare hands", nil, 21, 11}, {"failed defense", nil, 22, 0}, {"armed", &sword, 21, 0}, {"ranged", &bow, 21, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actor, target := uuid.New(), uuid.New()
+			tn := attackTurn(actor, target, []int{9, 9}, []int{6, 6, 4}, tc.weapon)
+			tn.ActionRef().Attack.Hit.Context.Condition = &action.RollCondition{Modifier: tc.hit - 18}
+			cr := service.TurnResolver{}.Resolve(resolveInput(t, actor, target, tn)).CharacterResults[0]
+			if cr.DefenseApplied != tc.reduction || cr.EffectiveDamage != cr.RawDamage-tc.reduction {
+				t.Fatalf("hit %d defense %d: applied %d, damage %d of %d", cr.Hit.Total, cr.Defense.Total, cr.DefenseApplied, cr.EffectiveDamage, cr.RawDamage)
+			}
+		})
+	}
 }
