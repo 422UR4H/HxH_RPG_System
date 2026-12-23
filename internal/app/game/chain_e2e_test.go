@@ -2,9 +2,11 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,9 +38,13 @@ type chainMsg struct {
 			TestID *uuid.UUID `json:"testId"`
 		} `json:"steps"`
 		Tests []struct {
-			Hold    *skilltestwire.MasterHold `json:"hold"`
-			ID      uuid.UUID                 `json:"id"`
-			Subject struct {
+			Hold            *skilltestwire.MasterHold `json:"hold"`
+			ChargePoints    int                       `json:"chargePoints"`
+			ChargeBonus     *int                      `json:"chargeBonus"`
+			ChargeShortfall *int                      `json:"chargeShortfall"`
+			StrikeSpeed     *int                      `json:"strikeSpeed"`
+			ID              uuid.UUID                 `json:"id"`
+			Subject         struct {
 				Skill string `json:"skill"`
 			} `json:"subject"`
 			State   string `json:"state"`
@@ -709,7 +715,9 @@ func TestOwnQueueKeepsTheDeclarationAsSent(t *testing.T) {
 	defer master.Close() //nolint:errcheck
 	defer blind.Close()  //nolint:errcheck
 
-	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	tests := chainTests("Acrobatics", "Charge")
+	tests[1]["chargePoints"] = 5
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": tests})
 	sendWS(t, master, "edit_chain_test", map[string]any{
 		"testId": m.Chain.Tests[0].ID, "subject": map[string]any{"skill": "Vision"},
 	})
@@ -732,7 +740,7 @@ func TestOwnQueueKeepsTheDeclarationAsSent(t *testing.T) {
 		t.Fatalf("owner: ownQueue without the declared chain: %+v", full.OwnQueue)
 	}
 	raw, _ := json.Marshal((*full.OwnQueue)[0].Chain)
-	if !strings.Contains(string(raw), "Acrobatics") || strings.Contains(string(raw), "Vision") {
+	if !strings.Contains(string(raw), `"chargePoints":5`) || strings.Contains(string(raw), `"strikeSpeed"`) || !strings.Contains(string(raw), "Acrobatics") || strings.Contains(string(raw), "Vision") {
 		t.Fatalf("owner: declared chain = %s, want Acrobatics as he sent it (the master's Vision is not his)", raw)
 	}
 }
@@ -785,5 +793,217 @@ func TestSkippedMoveLeavesThePlayersOpenedAction(t *testing.T) {
 	}
 	if full.OpenTurn == nil || full.OpenTurn.Action.Move != nil {
 		t.Fatalf("owner: openTurn after reconnect = %+v, want no move (skipped at the opening)", full.OpenTurn)
+	}
+}
+
+func TestChargedStrikeDeclaration(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	tests := chainTests("Vision", "Charge")
+	tests[1]["chargePoints"] = 5
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": tests})
+	chatBarrier(t, master, mc, pc, bc)
+	raw := payloadOf(t, pc, game.MsgTypeActionEnqueued)
+	if !strings.Contains(raw, `"chargePoints":5`) || strings.Contains(raw, `"chargeBonus"`) ||
+		strings.Contains(raw, `"chargeShortfall"`) || strings.Contains(raw, `"strikeSpeed"`) {
+		t.Fatalf("unexpected charge declaration: %s", raw)
+	}
+	if m.Chain.Tests[1].ChargePoints != 5 || m.Chain.Tests[1].ChargeBonus == nil || m.Chain.Tests[0].ChargePoints != 0 {
+		t.Fatalf("incorrect charge preview: %+v", m.Chain.Tests)
+	}
+}
+
+func TestChargedStrikeAddedByMaster(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	enqueueChainAttack(t, player, f.attackerID, f.victimID, nil)
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("attack not queued")
+	}
+	id := lastActionQueuedID(t, mc)
+	openNext(t, master, mc)
+	sendWS(t, master, "add_chain_test", map[string]any{
+		"actionId": id, "position": 0, "subject": map[string]any{"skill": "Charge"}, "chargePoints": 5, "displayMode": "hidden",
+	})
+	awaitChainCount(t, "master", mc, 1)
+	added := lastChainUpdate(t, "master", mc).Chain.Tests[0]
+	if added.ChargePoints != 5 || added.ChargeBonus == nil {
+		t.Fatalf("missing charge added by master: %+v", added)
+	}
+	awaitChainCount(t, "owner", pc, 1)
+	got := lastChainUpdate(t, "owner", pc).Chain.Tests[0]
+	if got.ChargePoints != 0 || got.ChargeBonus != nil || got.ChargeShortfall != nil || got.StrikeSpeed != nil {
+		t.Fatalf("unexpected hidden charge: %+v", got)
+	}
+}
+
+func TestChargedStrikeRejectsPointEdit(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, _, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 5}}})
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID, "chargePoints": 6})
+	awaitSkillTestError(t, "master", mc, "skill_test_invalid")
+}
+
+type chargedStrikeRolls struct{ count atomic.Int32 }
+
+func (r *chargedStrikeRolls) RollDie(d enum.DieSides) int {
+	r.count.Add(1)
+	return faceSource(3).RollDie(d)
+}
+
+func TestPhase4TurnCloseChargedStrikeFailure(t *testing.T) {
+	for _, verb := range []string{"close_turn", "open_next_action", "pull_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			rolls := new(chargedStrikeRolls)
+			f.setRollSource(rolls)
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 10}}})
+			check := m.Chain.Tests[0]
+			if check.Outcome == nil {
+				t.Fatalf("no preview: %+v", check)
+			}
+			sendWS(t, master, "edit_chain_test", map[string]any{"testId": check.ID, "modifier": 10 - check.Outcome.Total, "public": true})
+			awaitChainCount(t, "master", mc, 2)
+			openNext(t, master, mc)
+			awaitChainCount(t, "master", mc, 3)
+			awaitChainCount(t, "owner", pc, 1)
+			awaitChainCount(t, "observer", bc, 1)
+			chatBarrier(t, master, mc, pc, bc)
+			effect := lastChainUpdate(t, "master", mc).Chain.Effect
+			if !hasOpenGuard(t, mc, f.attackerID) || effect == nil || effect.Skipped || len(lastResolutionUpdated(t, mc).Targets) != 1 {
+				t.Fatal("severe failure must open guard and keep the strike")
+			}
+			for who, c := range map[string]*collector{"master": mc, "owner": pc, "observer": bc} {
+				got := lastChainUpdate(t, who, c).Chain.Tests[0]
+				if got.ChargePoints != 10 || got.ChargeShortfall == nil || *got.ChargeShortfall != 10 || got.ChargeBonus == nil || *got.ChargeBonus != 0 || got.StrikeSpeed == nil || isTrue(got.Breaks) {
+					t.Fatalf("%s incorrect charge: %+v", who, got)
+				}
+			}
+			var body any = struct{}{}
+			switch verb {
+			case "close_turn":
+				before := rolls.count.Load()
+				full := reconnectMatchFullState(t, f, player, f.playerUUID)
+				if rolls.count.Load() != before || len(full.Chains) != 1 || !full.Chains[0].Chain.Happened || len(full.Chains[0].Chain.Tests) != 1 {
+					t.Fatal("reconnect rerolled or lost the charged strike")
+				}
+				got := full.Chains[0].Chain.Tests[0].(map[string]any)
+				if got["chargePoints"] != float64(10) || got["chargeShortfall"] != float64(10) || got["chargeBonus"] != float64(0) || got["strikeSpeed"] == nil {
+					t.Fatalf("wrong charge on reconnect: %+v", got)
+				}
+				body = game.CloseTurnPayload{Confirm: true}
+			case "pull_action":
+				n := mc.count(game.MsgTypeActionQueued)
+				f.enqueueAttackAt(t, player, f.victimID, f.npcID)
+				if !awaitCount(mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
+					t.Fatal("second action not queued")
+				}
+				body = game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)}
+			}
+			sendWS(t, master, verb, body)
+			if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) || !awaitSettled(mc, 2*time.Second) {
+				t.Fatalf("turn not closed: %v", errorCodes(t, mc))
+			}
+			f.awaitPersisted(t)
+			writes := f.roundRepo.closeData()
+			if len(writes) != 1 || len(writes[0].Chains) != 1 || len(writes[0].Chains[0].Tests) != 1 || writes[0].Chains[0].Tests[0].ChargeShortfall != 10 {
+				t.Fatal("charge not persisted exactly once")
+			}
+		})
+	}
+}
+
+func TestChargedStrikeSpeedUpdate(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.setRollSource(faceSource(4))
+	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 5}}})
+	speed := *m.Chain.Tests[0].StrikeSpeed
+	edit := func(mod int) {
+		sendWS(t, master, "edit_action", map[string]any{"actionId": m.ActionID, "conditions": []map[string]any{{"field": "speed", "modifier": mod}}})
+	}
+	edit(5)
+	awaitChainCount(t, "master", mc, 2)
+	if got := lastChainUpdate(t, "master", mc).Chain.Tests[0].StrikeSpeed; got == nil || *got != speed+5 || pc.count(game.MsgTypeActionChainUpdated) != 0 {
+		t.Fatal("queued speed edit must reach only master")
+	}
+	openNext(t, master, mc)
+	awaitChainCount(t, "owner", pc, 1)
+	edit(8)
+	awaitChainCount(t, "owner", pc, 2)
+	if got := lastChainUpdate(t, "owner", pc).Chain.Tests[0].StrikeSpeed; got == nil || *got != speed+8 {
+		t.Fatal("owner did not receive new strike speed")
+	}
+}
+
+func TestOwnQueueKeepsRemovedChargeOnReconnect(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 8}}})
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	if len(lastChainUpdate(t, "master", mc).Chain.Tests) != 0 {
+		t.Fatal("master still sees the charge")
+	}
+	var ack game.ActionEnqueuedPayload
+	if err := json.Unmarshal([]byte(payloadOf(t, pc, game.MsgTypeActionEnqueued)), &ack); err != nil {
+		t.Fatal(err)
+	}
+	full := reconnectMatchFullState(t, f, player, f.playerUUID)
+	if full.OwnQueue == nil || len(*full.OwnQueue) != 1 || ack.Chain == nil ||
+		!reflect.DeepEqual((*full.OwnQueue)[0].Chain, ack.Chain) || len(full.Chains) != 0 {
+		t.Fatalf("owner did not receive the original charge: queue %+v, chains %+v", full.OwnQueue, full.Chains)
+	}
+}
+
+func TestOwnReactionKeepsDeclarationAfterTestReplacement(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	f.openAttackTurn(t, master, player, mc)
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: lastTurnOpened(t, mc).ActionID, ReactionKind: "dodge", Dodge: &game.DodgePayload{},
+		Tests: []game.ChainTestPayload{{Subject: skilltestwire.Subject{Skill: "Acrobatics"}}},
+	})
+	awaitChainCount(t, "master", mc, 1)
+	m := lastChainUpdate(t, "master", mc)
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, 2)
+	sendWS(t, master, "add_chain_test", map[string]any{
+		"actionId": m.ActionID, "subject": map[string]any{"skill": "Vision"}, "position": 0,
+	})
+	awaitChainCount(t, "master", mc, 3)
+	chatBarrier(t, master, mc, pc, bc)
+	if got := lastChainUpdate(t, "master", mc).Chain.Tests; len(got) != 1 || got[0].Subject.Skill != "Vision" {
+		t.Fatalf("master sees %+v, want only Vision", got)
+	}
+	ack := lastReactionAttached(t, pc)
+	full := reconnectMatchFullState(t, f, player, f.playerUUID)
+	if len(full.OwnReactions) != 1 || ack.Chain == nil || !reflect.DeepEqual(full.OwnReactions[0].Chain, ack.Chain) || len(full.Chains) != 0 {
+		t.Fatalf("owner did not receive the original reaction: %+v, chains %+v", full.OwnReactions, full.Chains)
 	}
 }

@@ -61,6 +61,7 @@ func (r *Room) handleEditChainTest(client *Client, raw json.RawMessage) {
 		}
 		e.Subject = &sub
 	}
+	e.ChargePoints = p.ChargePoints
 	if p.Breaks != nil {
 		b := matchsession.BreaksMark(*p.Breaks)
 		e.Breaks = &b
@@ -105,6 +106,7 @@ func (r *Room) handleAddChainTest(client *Client, raw json.RawMessage) {
 		r.refuseChain(client, err)
 		return
 	}
+	e.ChargePoints = p.ChargePoints
 	if p.Against != nil {
 		e.Against = *p.Against
 	}

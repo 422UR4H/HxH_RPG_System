@@ -2119,3 +2119,17 @@ o efeito, recalcula o personagem vivo e entrega a mudança à sala pelo
 A tentativa do preso ou de um aliado usa a [corrente contra o Preso](skill-tests.md#disputa-para-sair-do-preso).
 Ela não volta a resolver o ataque do agarrão nem produz esmagamento.
 Exemplo de declaração no [contrato WS](../api/match-combat-ws.md#soltar).
+
+## Golpe carregado
+
+A [corrente de Carga](skill-tests.md#golpe-carregado) entrega `ChainEffect`.
+`QueueDelay` vale a carga inteira na barra de ação e zero na de movimento.
+`RoundScheduler.keyOnBar` desconta o atraso depois da média. `OrderSpeed` usa
+a mesma redução na fila livre. Mesmo após mudar o modo no meio do round,
+a projeção e a escolha de ação consumida pela reação ignoram o preço congelado,
+as velocidades anteriores e o saldo no modo livre. A menor chave das duas barras ordena a ação
+composta. A elegibilidade, a velocidade usada para pagar e o saldo não mudam.
+
+`TurnResolver.rawDamage` soma `ChargeBonus` uma vez, antes da Defesa e do
+crítico do acerto. `Bonus` já inclui a penalidade de acerto. A velocidade do
+golpe é `Speed.Result + ChargeBonus` e não alimenta a chave da fila.

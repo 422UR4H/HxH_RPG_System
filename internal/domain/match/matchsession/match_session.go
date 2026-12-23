@@ -2737,6 +2737,13 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action,
 		}).Total
+		if a.Chain.ChargePoints > 0 {
+			previous := a.Chain.StrikeSpeed
+			syncStrikeSpeed(a, s.chains[a.GetID()])
+			if previous != a.Chain.StrikeSpeed {
+				s.addChainHappening(ChainHappening{Chains: []uuid.UUID{a.GetID()}})
+			}
+		}
 	}
 
 	if a.Move == nil {
@@ -2841,7 +2848,11 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
 	for _, id := range slices.Clone(s.chainOrder) {
 		if c := s.chains[id]; c != nil && c.ActorID == charID {
+			before := strikeReading(c)
 			s.walkChain(id)
+			if before != strikeReading(c) {
+				s.addChainHappening(ChainHappening{Chains: []uuid.UUID{id}})
+			}
 		}
 	}
 	for _, a := range s.activeQueue.All() {

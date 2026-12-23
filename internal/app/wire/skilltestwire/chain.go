@@ -10,7 +10,7 @@ import (
 //     testes contra a finta e o efeito na ação;
 //   - jogador, depois de acontecer: os passos e, dos testes, só os de que ele é leitor, cada um
 //     cortado por skilltest.ViewFor (a sala junta os testes: PlayerChainHeader + PlayerCheckOf);
-//   - dono, antes de acontecer (DeclaredChain): só a declaração — passos, ids e assuntos.
+//   - dono, antes de acontecer (DeclaredChain): só a declaração original.
 
 // ChainStep é um passo da corrente; testId só num passo "test".
 type ChainStep struct {
@@ -53,10 +53,31 @@ type PlayerHold struct {
 	Tied      bool      `json:"tiedAtSettlement,omitempty"`
 }
 
+// ChargedStrike separa a quantidade declarada dos resultados protegidos pela margem.
+type ChargedStrike struct {
+	ChargePoints    int  `json:"chargePoints,omitempty"`
+	ChargeBonus     *int `json:"chargeBonus,omitempty"`
+	ChargeShortfall *int `json:"chargeShortfall,omitempty"`
+	StrikeSpeed     *int `json:"strikeSpeed,omitempty"`
+}
+
+func chargedStrikeOf(c *skilltest.Check, showResult bool) ChargedStrike {
+	if c.ChargePoints <= 0 {
+		return ChargedStrike{}
+	}
+	out := ChargedStrike{ChargePoints: c.ChargePoints}
+	if showResult && c.State == skilltest.StateRolled {
+		bonus, shortfall, speed := c.ChargeBonus, c.ChargeShortfall, c.StrikeSpeed
+		out.ChargeBonus, out.ChargeShortfall, out.StrikeSpeed = &bonus, &shortfall, &speed
+	}
+	return out
+}
+
 // MasterCheck é um teste da corrente como o mestre o vê: o MasterTest da fase 1 e os campos
 // próprios de um teste fora de lote.
 type MasterCheck struct {
 	MasterTest
+	ChargedStrike
 	Hold           *MasterHold `json:"hold,omitempty"`
 	Display        string      `json:"display"`
 	Public         bool        `json:"public"`
@@ -72,6 +93,7 @@ type MasterCheck struct {
 // assim denunciariam a margem de um teste oculto, secreto ou fora do alcance do leitor).
 type PlayerCheck struct {
 	PlayerTest
+	ChargedStrike
 	Hold         *PlayerHold `json:"hold,omitempty"`
 	Display      string      `json:"display"`
 	Bonus        *int        `json:"bonus,omitempty"`
@@ -79,11 +101,12 @@ type PlayerCheck struct {
 	NoDifficulty bool        `json:"noDifficulty,omitempty"`
 }
 
-// DeclaredTest é um teste como o dono o declarou: só o id e o assunto.
+// DeclaredTest é um teste como o dono o declarou, sem resultados.
 type DeclaredTest struct {
-	ID      uuid.UUID  `json:"id"`
-	Subject Subject    `json:"subject"`
-	Against *uuid.UUID `json:"against,omitempty"`
+	ChargePoints int        `json:"chargePoints,omitempty"`
+	ID           uuid.UUID  `json:"id"`
+	Subject      Subject    `json:"subject"`
+	Against      *uuid.UUID `json:"against,omitempty"`
 }
 
 func chainHeader(c *skilltest.Chain) Chain { return chainHeaderWith(c, c.Steps) }
@@ -108,7 +131,7 @@ func chainHeaderWith(c *skilltest.Chain, steps []skilltest.Step) Chain {
 // MasterCheckOf é um teste da corrente inteiro, como o mestre o vê.
 func MasterCheckOf(c *skilltest.Check) MasterCheck {
 	out := MasterCheck{
-		MasterTest: MasterTestOf(c), Display: string(c.Display), Public: c.Public,
+		ChargedStrike: chargedStrikeOf(c, true), MasterTest: MasterTestOf(c), Display: string(c.Display), Public: c.Public,
 		Bonus: c.Bonus, Breaks: c.Breaks, BreaksOverride: c.BreaksOverride, NoDifficulty: c.NoDifficulty,
 	}
 	if h := c.Hold; h != nil {
@@ -140,7 +163,7 @@ func DeclaredChain(c *skilltest.Chain) Chain {
 	out := chainHeaderWith(c, c.Declared.Steps)
 	out.Happened = false
 	for _, t := range c.Declared.Tests {
-		out.Tests = append(out.Tests, DeclaredTest{ID: t.ID, Subject: SubjectOf(t.Subject), Against: cloneID(t.Against)})
+		out.Tests = append(out.Tests, DeclaredTest{ID: t.ID, Subject: SubjectOf(t.Subject), Against: cloneID(t.Against), ChargePoints: t.ChargePoints})
 	}
 	return out
 }
@@ -157,6 +180,10 @@ func PlayerChainHeader(c *skilltest.Chain, steps []skilltest.Step) Chain {
 // oculto, troca pedida, teste que não aconteceu ou não rolou) ficam de fora.
 func PlayerCheckOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []string) PlayerCheck {
 	out := PlayerCheck{PlayerTest: PlayerTestOf(v, autoFailedBy), Display: string(c.Display), NoDifficulty: c.NoDifficulty}
+	// A quantidade revela a CD do golpe carregado.
+	if v.Difficulty != nil {
+		out.ChargedStrike = chargedStrikeOf(c, v.Margin != nil)
+	}
 	if v.Margin != nil {
 		bonus, breaks := c.Bonus, c.Breaks
 		out.Breaks = &breaks

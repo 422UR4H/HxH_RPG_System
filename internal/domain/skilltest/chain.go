@@ -58,8 +58,9 @@ type Declaration struct {
 
 // DeclaredTest é um teste declarado: o id e o assunto, sem dado nem resultado.
 type DeclaredTest struct {
-	ID      uuid.UUID
-	Subject Subject
+	ChargePoints int
+	ID           uuid.UUID
+	Subject      Subject
 	// Against é o efeito contra o qual o jogador declarou o teste (E12); nil = contra nenhum.
 	Against *uuid.UUID
 }
@@ -69,7 +70,7 @@ type DeclaredTest struct {
 func (c *Chain) Declare() {
 	d := &Declaration{Steps: slices.Clone(c.Steps)}
 	for _, t := range c.Tests {
-		dt := DeclaredTest{ID: t.ID, Subject: t.Subject}
+		dt := DeclaredTest{ChargePoints: t.ChargePoints, ID: t.ID, Subject: t.Subject}
 		if t.Against != nil {
 			id := *t.Against
 			dt.Against = &id
@@ -150,6 +151,7 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 				n := now
 				t.ResolvedAt = &n
 			}
+			t.ChargeBonus, t.ChargeShortfall, t.StrikeSpeed = 0, 0, 0
 			if broken {
 				t.State = StateSkipped
 				t.Outcome = nil
@@ -173,6 +175,14 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 				continue
 			}
 			m := out.Total - t.Difficulty.Value
+			if t.ChargePoints > 0 {
+				// A sobra não aumenta o golpe. Mesmo no patamar do 10 o ataque sai.
+				t.ChargeShortfall = max(0, -m)
+				t.ChargeBonus = max(0, t.ChargePoints-t.ChargeShortfall)
+				t.Breaks = false
+				carry = -t.ChargeShortfall
+				continue
+			}
 			if t.BreaksOverride != nil {
 				t.Breaks = *t.BreaksOverride
 			} else {

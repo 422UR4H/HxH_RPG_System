@@ -109,6 +109,8 @@ type Consequence struct {
 
 // Check é um teste de um personagem. O lote é só o primeiro contêiner dele (D1).
 type Check struct {
+	ChargePoints, ChargeBonus, ChargeShortfall, StrikeSpeed int
+
 	Hold            *HoldContest
 	ID, CharacterID uuid.UUID
 	Origin          Origin

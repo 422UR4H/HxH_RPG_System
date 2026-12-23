@@ -830,7 +830,10 @@ O ack para o dono (`action_enqueued`) e o da reação (`reaction_attached`) traz
 declaração **enquanto a corrente não aconteceu**; depois dela, a corrente vem em `chains` ([§16.8](#168-reconexão)).
 **A declaração é a do envio, fixada na chegada**: o que o mestre muda, acrescenta, tira ou reordena antes de a
 corrente acontecer **nunca aparece nela** (nem no ack, nem no `match_full_state`). Sem teste declarado pelo
-jogador (a corrente é só do mestre), `chain` some.
+jogador (a corrente é só do mestre), `chain` some. Se o mestre retirar o último
+teste de um ataque ainda na fila, a reconexão do dono preserva o teste original,
+inclusive `chargePoints`. Se o mestre substituir o último teste de uma reação ainda
+fechada, o dono também recebe a declaração original.
 
 ### 16.2 `action_chain_updated`
 
@@ -1365,3 +1368,67 @@ Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histó
   }
 }
 ```
+
+## Golpe carregado
+
+Em `enqueue_action`, o jogador pelo seu personagem ou o mestre pelo NPC declara
+`tests[].chargePoints` junto de `skill: "Charge"`. Exemplo de ataque com o punho.
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "targetId": ["22222222-2222-4222-8222-222222222222"],
+    "attack": {"hit": {}, "damage": {}},
+    "tests": [{"skill": "Charge", "chargePoints": 20}]
+  }
+}
+```
+
+É um inteiro de 1 até o valor de Carga da ficha, com as penalidades numéricas
+dos status, mais 10. O servidor fixa a CD em `chargePoints + 10`. Se a perícia
+sozinha alcançar a CD, o teste passa sem dados. A margem anterior entra no
+total, com piso na CD nesse caso. O ajuste explícito do mestre vem depois desse
+piso. Quando há rolagem, a margem negativa entra inteira. A Carga é o último teste antes do ataque. Movimento e interação sem teste
+podem ficar no meio. Sem pontos, `Charge` é uma perícia comum. O campo antigo
+`attack.charge` não ativa o golpe carregado.
+
+O mestre também pode usar `add_chain_test` com `subject: {"skill":"Charge"}`,
+`chargePoints`, `actionId` e `position`. Para trocar a quantidade, remova o
+teste e acrescente outro. O mestre pode ajustar o modificador, o viés e a
+visibilidade. A ordem deve continuar válida. Uma mudança após a abertura
+preserva a posição já usada e as barras pagas.
+
+### Leitura do resultado
+
+O dono recebe só a quantidade na declaração original, além dos dados usuais
+de identificação. Em `action_chain_updated`, `match_full_state` e no histórico
+o mestre recebe a quantidade e, no teste realizado, os três valores calculados.
+O jogador só recebe a quantidade se puder ver a CD, e o cálculo se puder ver
+a margem. Um teste secreto não aparece para o jogador.
+
+| Campo do teste | Exemplo | Significado |
+|---|---:|---|
+| `chargePoints` | 20 | Atraso na chave de ação da fila |
+| `chargeShortfall` | 4 | Falta para alcançar a CD 30 com total 26, descontada do acerto |
+| `chargeBonus` | 16 | Acréscimo ao dano bruto e à velocidade do golpe |
+| `strikeSpeed` | 38 | Velocidade de ação 22 mais o acréscimo |
+
+O bônus é a quantidade menos a falta, com piso zero. A sobra não aumenta o
+bônus nem o acerto. A partir de 10 de falta, a Guarda abre com `breaks: false`
+e o golpe sai. Uma quebra anterior pula a Carga e o ataque. Não há valores
+calculados nesse caso. O atraso declarado continua valendo.
+
+### Recusas do golpe carregado
+
+Todas usam `skill_test_invalid`. As validações gerais da corrente continuam valendo.
+
+| Mensagem | Motivo |
+|---|---|
+| `A carga exige um ataque corpo a corpo sem agarrão ou carga antiga.` | Sem ataque, reação, arma à distância, agarrão ou `attack.charge` |
+| `Só cabe uma carga por ataque.` | Duas quantidades na mesma corrente |
+| `A carga deve ser o último teste antes do ataque.` | Outro teste entre a Carga e o ataque ou Carga depois dele |
+| `Declare a carga em um teste de Carga sem efeito de status como alvo.` | Outra perícia ou combinação com `against` |
+| `Escolha uma carga de 1 até o valor de Carga mais 10.` | Pontos fora da faixa |
+| `A carga declarada fixa a perícia, a CD e a regra de queda.` | Alterar esses campos ou enviar `chargePoints` por `edit_chain_test` |

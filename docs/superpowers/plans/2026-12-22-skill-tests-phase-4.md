@@ -26,9 +26,9 @@ O #127 e o #134 foram integrados. A worktree passou de `89bd2a47` para `origin/m
 | 0. Leitura, base, plano e lacunas L1–L16 | respostas recebidas em 22/12 |
 | 1–2. PR 1 — Defesa e dano que volta | implementado |
 | 3–4. PR 2 — Agarrar e esmagamento | implementado |
-| 5. PR 3 — Sair e soltar | pendente |
-| 6–7. PR 4 — Golpe carregado e Guarda aberta | pendente |
-| 8. Contrato, integração, histórico, docs e entrega | PRs 1 e 2 implementados. Repetir em cada PR |
+| 5. PR 3 — Sair e soltar | implementado |
+| 6–7. PR 4 — Golpe carregado e Guarda aberta | implementado |
+| 8. Contrato, integração, histórico, docs e entrega | PRs 1 a 4 implementados |
 
 O PR 1 entrou no #138. O PR 2 usa `feat/skill-tests-phase4-grab` sobre `bc185f20` na mesma worktree. Registrar as regras aprovadas nas páginas vivas, distinguindo o que o mestre ainda resolve à mão. Preservar os specs aprovados. A remoção da opção de metade no sucesso pertence à fase 3 em paralelo.
 
@@ -110,7 +110,7 @@ A fila perde a carga inteira. No sucesso, dano e velocidade do golpe ganham a ca
 
 **L15. Quando Carga é especial e o que ocorre no patamar do 10?**
 
-**Decisão.** Uma Carga declarada por ataque corpo a corpo. Falta ≥10 abre a Guarda e mantém o golpe com os ajustes da L13. Sem Tenacidade e sem Lesionado pela falha de Carga.
+**Decisão.** Uma Carga declarada por ataque corpo a corpo. A PO confirmou que é o último teste antes do ataque. Pode haver movimento e interação sem teste entre os dois. Falta ≥10 abre a Guarda e mantém o golpe com os ajustes da L13. Sem Tenacidade e sem Lesionado pela falha de Carga.
 
 **L16. Retirada.** Lesionado automático pelo dano que volta é ideia futura, fora desta entrega.
 
@@ -206,24 +206,26 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 **Files:** `internal/domain/skilltest/{chain,check}.go`, `chain_test.go`, `entity/action/chain_effect.go`, `service/{round_scheduler,turn_resolver}.go`, `round_scheduler_test.go`, mapa de entrada e corrente.
 **Interfaces:** propor `tests[].chargePoints` junto de Charge e resumo `ChargePoints, ChargeMargin int` em `action.ChainEffect`. Manter `Walk(derive DeriveFunc, now time.Time) ChainResult` puro. Derivar `StrikeSpeed` à parte de `Speed.Result`.
 
-- [ ] `TestChargedStrikeChain` cobre margem anterior, Carga sem intenção especial, teste interposto, duas Cargas, legado, remoção, reordenação e quebra anterior. `TestChargedStrikeOrder` compara fila prevista e efetiva, média da segunda ação, movimento combinado, bônus de repelir, round livre e disputado. Reproduzir L13 com Carga 46 e escolhas 0, 1, 36, 37, 50, 56 e 57. Contar dados na passagem automática, cobrir penalidades numéricas e assegurar que a sobra não dá bônus adicional.
-- [ ] Rodar `go test ./internal/domain/skilltest ./internal/domain/match/... -run TestChargedStrike` e confirmar a falha.
-- [ ] Validar a combinação no envio e nas edições. Aplicar a CD e a dispensa de rolagem da L13. Somar ao dano e à velocidade do golpe a carga menos a falta com piso zero. Subtrair do acerto só a falta. Aplicar o atraso no cálculo compartilhado de `RoundScheduler.keyOnBar` segundo L14. Não divulgar a margem secreta pela declaração. Garantir que uma ação restaurada recupere os mesmos dados.
-- [ ] Repetir os testes e conferir a fila em `open_next_action` e `pull_action`.
-- [ ] Commit local com a corrente e a velocidade.
+- [x] `TestChargedStrikeChain` cobre margem anterior, Carga sem intenção especial, teste interposto, duas Cargas, legado, remoção, reordenação e quebra anterior. `TestChargedStrikeOrder` compara fila prevista e efetiva, média da segunda ação, movimento combinado, bônus de repelir, round livre e disputado. Reproduzir L13 com Carga 46 e escolhas 0, 1, 36, 37, 50, 56 e 57. Contar dados na passagem automática, cobrir penalidades numéricas e assegurar que a sobra não dá bônus adicional.
+- [x] Rodar `go test ./internal/domain/skilltest ./internal/domain/match/... -run TestChargedStrike` e confirmar a falha.
+- [x] Validar a combinação no envio e nas edições. Aplicar a CD e a dispensa de rolagem da L13. Somar ao dano e à velocidade do golpe a carga menos a falta com piso zero. Subtrair do acerto só a falta. Aplicar o atraso no cálculo compartilhado de `RoundScheduler.keyOnBar` segundo L14. Não divulgar a margem secreta pela declaração. Garantir que uma ação restaurada recupere os mesmos dados.
+- [x] Repetir os testes e conferir a fila em `open_next_action` e `pull_action`.
+- [x] Commit local com a corrente e a velocidade.
 
 ### Task 7 — PR 4 — Falha da Carga e Guarda aberta (L13–L15)
 
 **Files:** `internal/domain/skilltest/chain.go`, `internal/domain/match/matchsession/{chain,chain_happen}.go`, testes irmãos e `internal/app/game/chain_e2e_test.go`.
 **Interfaces:** distinguir no resultado de `Walk` a abertura da Guarda da interrupção da corrente. Reusar o vínculo `GuardEffectID`.
 
-- [ ] Escrever `TestChargedStrikeFailure` com carga 20 e totais 26, 21, 20 e 17 contra 30. Bônus de 16, 11, 10 e 7. Penalidades no acerto de 4, 9, 10 e 13. Apenas os dois últimos abrem Guarda. Verificar piso zero e golpe mantido, sem teste de lesão. Uma quebra anterior continua pulando o ataque.
-- [ ] Rodar `go test ./internal/domain/... ./internal/app/game -run TestChargedStrikeFailure` e confirmar a falha.
-- [ ] Aplicar a Guarda à abertura sem pular o golpe. Preservar a Guarda preexistente e os dados ao recalcular.
-- [ ] Repetir os testes. Verificar a interação entre soco carregado e dano que volta.
-- [ ] Commit local e T8 para o PR 4.
+- [x] Escrever `TestChargedStrikeFailure` com carga 20 e totais 26, 21, 20 e 17 contra 30. Bônus de 16, 11, 10 e 7. Penalidades no acerto de 4, 9, 10 e 13. Apenas os dois últimos abrem Guarda. Verificar piso zero e golpe mantido, sem teste de lesão. Uma quebra anterior continua pulando o ataque.
+- [x] Rodar `go test ./internal/domain/... ./internal/app/game -run TestChargedStrikeFailure` e confirmar a falha.
+- [x] Aplicar a Guarda à abertura sem pular o golpe. Preservar a Guarda preexistente e os dados ao recalcular.
+- [x] Repetir os testes. Verificar a interação entre soco carregado e dano que volta.
+- [x] Commit local e T8 para o PR 4.
 
 ### Task 8 — Em cada PR — Contrato, projeção, integração, histórico e entrega
+
+**Registro do PR 4.** Base `8cdbfe4c` após o merge do #141. A Carga declarada fica no teste com `chargePoints`, `chargeBonus`, `chargeShortfall` e `strikeSpeed`. A mesa do devseed confirmou falta 10, Guarda aberta e golpe mantido. A reconexão e o histórico dos dois leitores preservaram a velocidade do golpe 22, bônus 0 e falta 10. Sem migração.
 
 **Registro do PR 3.** A ação de soltar usa `releaseEffectId`. A saída por teste usa `against` e guarda a oposição em `hold`. As migrações `20261223000002` e `20261223000003` guardam o vínculo escolhido e os empates do turno. A revisão cobriu retomada do round e troca de cena. Os testes WS cobrem os três fechamentos. Na mesa do devseed, mestre e jogador confirmaram soltura, saída pelo preso e por aliado, edição, reconexão e corte do histórico para quem não via quem segurava.
 
@@ -234,13 +236,13 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 **Files:** saída, PostgreSQL e histórico do mapa. Testes em `internal/gateway/pg/{round/round_integration_test,skilltest/skilltest_integration_test}.go`, `internal/app/game/history_e2e_test.go` e `internal/application/match/get_match_history_test.go`.
 **Interfaces:** `resolution_updated`, `automatic_tests`, `status_effects_updated`, `character_hp_changed`, `match_full_state`, `turns[].automaticTests`, `TurnCloseData` e `PersistTurnClose`.
 
-- [ ] Antes do código da fatia, registrar campos, exemplos, autorização, mensagens de recusa, legado e visibilidade em `docs/dev/api/{match-combat-ws,match-skill-tests,match-status-effects,match-history}.md` conforme o impacto. No PR 1 fechar D7. No PR 2 documentar a escolha do alvo e o veto. No PR 3 substituir a recusa do Preso por personagem. No PR 4 distinguir Carga de `attack.charge` legado.
-- [ ] Escrever casos `TestPhase4TurnClose` e `TestPhase4History` por fatia. Em cada um dos três verbos (`close_turn`, `open_next_action`, `pull_action`), prévia sem mutação de HP, mesmo resultado ao liquidar, uma escrita por consequência, cancelamentos antes da próxima abertura e mensagens na ordem do contrato. Comparar mestre, dono, terceiro, NPC e ator Escondido, incluindo reconexão. Em `hitStunsFor`, identificar a Tenacidade de dano pela causa e pela ficha.
-- [ ] Observar falha em `go test ./internal/app/... ./internal/application/match -run TestPhase4` e `go test -tags=integration -p 1 ./internal/gateway/pg/... -run TestPhase4`. Usar banco exclusivo de teste com `pgtest.SetupTestDB`, truncar entre subtestes, tempo em microssegundos.
-- [ ] Estender codecs, `turnWrites` e leitura. Gravar depois das ações na transação do turno. Testar rollback e recuperação de fichas e efeitos pendentes, sem prometer recuperação de testes órfãos de um turno perdido. Reusar `ViewFor`, `ProjectChainFor`, `SeesInHistory`, `GrantedAt = ResolvedAt` e o corte por leitor dos automáticos. Não reemitir automáticos antigos na reconexão. Cobrir a limitação conhecida do histórico de `holderId` sem ampliar a exposição pelos campos novos.
-- [ ] Repetir os dois comandos até passar. Atualizar `docs/dev/match/{combat-engine,skill-tests,status-effects}.md`, `docs/game/testes.md`, `docs/game/combate/{acoes,reacoes,efeitos-de-status}.md` segundo o impacto. Conciliar o #125 na própria branch. Conferir o diff com `docs/documentation-map.yaml`, registrar os caminhos e revisar as pendências de `AGENTS.md`. Não alterar o checkout do PO.
-- [ ] Antes de cada commit em `internal/`, executar `go vet ./...` e `go vet -tags=integration ./internal/gateway/pg/...`. Ao tocar gateway rodar a integração completa em série. Usar `git add` pelo nome de cada arquivo, revisar `git diff --cached --check` e fazer commit.
-- [ ] Antes de cada PR exigir sucesso nos comandos abaixo, dentro da worktree.
+- [x] Antes do código da fatia, registrar campos, exemplos, autorização, mensagens de recusa, legado e visibilidade em `docs/dev/api/{match-combat-ws,match-skill-tests,match-status-effects,match-history}.md` conforme o impacto. No PR 1 fechar D7. No PR 2 documentar a escolha do alvo e o veto. No PR 3 substituir a recusa do Preso por personagem. No PR 4 distinguir Carga de `attack.charge` legado.
+- [x] Escrever casos `TestPhase4TurnClose` e `TestPhase4History` por fatia. Em cada um dos três verbos (`close_turn`, `open_next_action`, `pull_action`), prévia sem mutação de HP, mesmo resultado ao liquidar, uma escrita por consequência, cancelamentos antes da próxima abertura e mensagens na ordem do contrato. Comparar mestre, dono, terceiro, NPC e ator Escondido, incluindo reconexão. Em `hitStunsFor`, identificar a Tenacidade de dano pela causa e pela ficha.
+- [x] Observar falha em `go test ./internal/app/... ./internal/application/match -run TestPhase4` e `go test -tags=integration -p 1 ./internal/gateway/pg/... -run TestPhase4`. Usar banco exclusivo de teste com `pgtest.SetupTestDB`, truncar entre subtestes, tempo em microssegundos.
+- [x] Estender codecs, `turnWrites` e leitura. Gravar depois das ações na transação do turno. Testar rollback e recuperação de fichas e efeitos pendentes, sem prometer recuperação de testes órfãos de um turno perdido. Reusar `ViewFor`, `ProjectChainFor`, `SeesInHistory`, `GrantedAt = ResolvedAt` e o corte por leitor dos automáticos. Não reemitir automáticos antigos na reconexão. Cobrir a limitação conhecida do histórico de `holderId` sem ampliar a exposição pelos campos novos.
+- [x] Repetir os dois comandos até passar. Atualizar `docs/dev/match/{combat-engine,skill-tests,status-effects}.md`, `docs/game/testes.md`, `docs/game/combate/{acoes,reacoes,efeitos-de-status}.md` segundo o impacto. Conciliar o #125 na própria branch. Conferir o diff com `docs/documentation-map.yaml`, registrar os caminhos e revisar as pendências de `AGENTS.md`. Não alterar o checkout do PO.
+- [x] Antes de cada commit em `internal/`, executar `go vet ./...` e `go vet -tags=integration ./internal/gateway/pg/...`. Ao tocar gateway rodar a integração completa em série. Usar `git add` pelo nome de cada arquivo, revisar `git diff --cached --check` e fazer commit.
+- [x] Antes de cada PR exigir sucesso nos comandos abaixo, dentro da worktree.
 
 ```bash
 go vet ./...
@@ -251,6 +253,6 @@ go test -tags=integration -p 1 ./internal/gateway/pg/...
 golangci-lint run --max-same-issues 0 --max-issues-per-linter 0
 ```
 
-- [ ] Provar ao vivo com a mesa do `go run ./cmd/devseed`, API e game. Abrir conexões WS de mestre e jogador, editar, reconectar, fechar e consultar o histórico com curl. Cenários por PR, na ordem, são retorno de soco, empate no agarrão e esmagamento, libertação por aliado e soltura, Carga com falha grave. Se o cenário real exigir engenharia reversa desproporcional, usar a suíte completa e integração no handler real e registrar o motivo.
-- [ ] Publicar a branch e abrir com `gh pr create --base "$base" --head "$branch"`, indicando decisões, dependências, verificado e não verificado. Empilhar a próxima fatia na anterior se ainda estiver aberta. Após merge pelo responsável, atualizar o PR dependente com `gh pr edit "$pr" --base main` quando a base imediata tiver entrado, conferindo o diff. Nunca fazer merge.
-- [ ] Se faltar validação, seguir a Entrega da raiz com `./dev-checkout.sh <branch>` somente no handoff, conferindo antes que usa a worktree sem trocar o checkout principal. Se tudo foi verificado ponta a ponta, registrar no PR e dispensar o script.
+- [x] Provar ao vivo com a mesa do `go run ./cmd/devseed`, API e game. Abrir conexões WS de mestre e jogador, editar, reconectar, fechar e consultar o histórico com curl. Cenários por PR, na ordem, são retorno de soco, empate no agarrão e esmagamento, libertação por aliado e soltura, Carga com falha grave. Se o cenário real exigir engenharia reversa desproporcional, usar a suíte completa e integração no handler real e registrar o motivo.
+- [x] Publicar a branch e abrir com `gh pr create --base "$base" --head "$branch"`, indicando decisões, dependências, verificado e não verificado. Empilhar a próxima fatia na anterior se ainda estiver aberta. Após merge pelo responsável, atualizar o PR dependente com `gh pr edit "$pr" --base main` quando a base imediata tiver entrado, conferindo o diff. Nunca fazer merge.
+- [x] Se faltar validação, seguir a Entrega da raiz com `./dev-checkout.sh <branch>` somente no handoff, conferindo antes que usa a worktree sem trocar o checkout principal. Se tudo foi verificado ponta a ponta, registrar no PR e dispensar o script.

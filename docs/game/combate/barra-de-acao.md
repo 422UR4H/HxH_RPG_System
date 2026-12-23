@@ -66,6 +66,12 @@ livre segue a mesma regra: abre primeiro quem tem a maior velocidade.
 **Seu personagem só tem uma velocidade por round.** Se ele agir mais de uma vez, a velocidade
 do round é a **média** de todas as ações que ele fez.
 
+No [golpe carregado](../testes.md#golpe-carregado), a carga inteira sai da
+prioridade da ação depois da média, antes da comparação com o movimento.
+No round livre, ela sai da prioridade simples. O atraso não muda o preço,
+o saldo nem a possibilidade de agir. A velocidade do golpe fica registrada
+à parte.
+
 ## O preço de agir
 
 Todo mundo paga o mesmo por ação: **a menor velocidade do round**.
@@ -199,6 +205,9 @@ própria ação pendente — e isso é aceito.
 > Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
 
 No round **livre** não há preço nem média, então não há barra para acompanhar.
+Se a mesa passar de disputado para livre no meio do round, use a velocidade simples
+menos a carga declarada para ordenar os ataques e escolher qual ação o repelir consome.
+O saldo anterior não entra nessa conta.
 
 ---
 

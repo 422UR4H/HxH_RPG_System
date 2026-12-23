@@ -172,6 +172,11 @@ type checkBody struct {
 	BreaksOverride *bool  `json:"breaksOverride,omitempty"`
 	Breaks         bool   `json:"breaks,omitempty"`
 
+	ChargePoints    int `json:"chargePoints,omitempty"`
+	ChargeBonus     int `json:"chargeBonus,omitempty"`
+	ChargeShortfall int `json:"chargeShortfall,omitempty"`
+	StrikeSpeed     int `json:"strikeSpeed,omitempty"`
+
 	// Fase 3, PR 2: contra qual efeito (corrente ou automático), a leva e a sobra do automático.
 	Against  *uuid.UUID `json:"against,omitempty"`
 	Cause    string     `json:"cause,omitempty"`
@@ -247,6 +252,8 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		ResolvedAt:   utcPtr(c.ResolvedAt),
 		NoDifficulty: c.NoDifficulty, Display: string(c.Display), Public: c.Public, Bonus: c.Bonus,
 		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
+		ChargePoints: c.ChargePoints, ChargeBonus: c.ChargeBonus,
+		ChargeShortfall: c.ChargeShortfall, StrikeSpeed: c.StrikeSpeed,
 		Against: c.Against, Cause: string(c.Cause), Leftover: c.Leftover,
 	}
 	if h := c.Hold; h != nil {
@@ -298,6 +305,8 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	c.ResolvedAt = utcPtr(body.ResolvedAt)
 	c.NoDifficulty, c.Display, c.Public = body.NoDifficulty, skilltest.DisplayMode(body.Display), body.Public
 	c.Bonus, c.BreaksOverride, c.Breaks = body.Bonus, body.BreaksOverride, body.Breaks
+	c.ChargePoints, c.ChargeBonus = body.ChargePoints, body.ChargeBonus
+	c.ChargeShortfall, c.StrikeSpeed = body.ChargeShortfall, body.StrikeSpeed
 	c.Against, c.Cause, c.Leftover = body.Against, skilltest.Cause(body.Cause), body.Leftover
 	c.Hold = nil
 	if h := body.Hold; h != nil {

@@ -351,6 +351,10 @@ func (rs RoundScheduler) BestPendingWhere(in ScheduleInput, actorID uuid.UUID, b
 // keyOnBar scores one action against one of the bars it charges.
 func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action.Bar) (float64, bool) {
 	speed := a.SpeedOn(bar)
+	// A troca para livre preserva o estado das barras, mas ele não pesa na fila.
+	if in.Round != nil && in.Round.GetMode() == enum.Free {
+		return float64(speed - a.QueueDelay(bar)), true
+	}
 
 	var carry float64
 	var acted []int
@@ -367,9 +371,8 @@ func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action
 		// freeze at, and the bar is scored (key and gate) against it.
 		provisional, ok := in.Provisional[bar]
 		if !ok {
-			// No economy on this bar — a Free round, or a bar that has not priced yet. The
-			// rolled speed is the whole order and nothing gates.
-			return carry + float64(speed), true
+			// Sem preço a carga ainda atrasa, mas não há portão.
+			return carry + float64(speed-a.QueueDelay(bar)), true
 		}
 		price = provisional
 	}
@@ -382,7 +385,7 @@ func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action
 	// place of the real key let an ineligible action's sentinel outrank an eligible one's
 	// genuinely negative key. Returning the real key regardless of ok closes that without
 	// touching what ok means to either caller.
-	key := eco.Key(carry, acted, speed, price)
+	key := eco.Key(carry, acted, speed, price) - float64(a.QueueDelay(bar))
 	if !eco.IsEligible(carry, acted, speed, price) {
 		return key, false
 	}

@@ -1047,3 +1047,11 @@ as formas de saída, quando o Preso sai, o evento de status `removed` leva o
 O jogador só recebe `statusEffect.params.holderId` nessa remoção se viu
 quem segurava naquele instante. O evento conserva essa informação mesmo
 que o mestre apague o teste da corrente. O mestre sempre recebe o UUID.
+
+## Golpe carregado
+
+O histórico conserva em `turns[].action.chain.tests[]` os
+[campos do golpe carregado](match-skill-tests.md#golpe-carregado) com o
+mesmo corte de leitura da sala. A velocidade registrada é a do golpe no
+fechamento. Uma abertura da Guarda causada pela Carga usa o evento normal
+de status do turno. Registros sem pontos continuam sem esses campos.

@@ -609,6 +609,35 @@ mappings:
         confidence: directly_affected
         reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
     notes: 'ChainEffect: o resumo da corrente que o resolvedor lê (Tests, Bonus, Skipped, MoveSkipped, InteractSkipped)'
+  - code_path: internal/domain/match/matchsession/charged_strike.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: >-
+      Carga declarada no último teste antes do golpe, atraso na fila, dano,
+      acerto, velocidade própria, piso da CD no sucesso automático e Guarda aberta sem interrupção do ataque.
+
   - code_path: internal/domain/match/matchsession/chain.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -2328,7 +2357,8 @@ mappings:
       predicado de fechamento do round (sua negação); ProjectOrder é a barra geral
       publicada. keyOf/keyOnBar computam a chave na hora — nunca guardada — e
       agendam ação combinada pelo min das duas barras, gatilhando o porteiro das
-      duas. Fase 3.
+      duas. No modo livre, a projeção e a escolha para repelir usam a velocidade
+      simples menos a carga, mesmo após a troca de modo.
 
   - code_path: internal/application/match/change_round_mode.go
     dev_docs:

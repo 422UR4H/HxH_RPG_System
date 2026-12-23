@@ -230,9 +230,13 @@ O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura.
 
 ### Golpe carregado
 
-⏳ Por enquanto o mestre faz essa conta. Em um ataque corpo a corpo, você pode declarar **uma
+Em um ataque corpo a corpo, você pode declarar **uma
 carga**. Carregar atrasa sua vez na fila, mas pode aumentar o dano e a velocidade do golpe quando
 ele sai. Um teste avulso de Carga continua sendo um teste comum.
+
+A Carga declarada é o **último teste antes do ataque**. Você pode se mover ou
+interagir sem teste entre os dois. A margem do teste anterior entra na Carga.
+O mestre pode ajustar o resultado, mas a escolha da carga já determina a CD.
 
 1. **Escolha a carga.** O mínimo é 1 e o máximo é seu valor de Carga + 10. Use o nível da perícia
    mais o poder do atributo, já descontadas as penalidades numéricas dos status.
@@ -240,7 +244,10 @@ ele sai. Um teste avulso de Carga continua sendo um teste comum.
    da média e antes de comparar com o movimento. No round livre, sai da prioridade simples.
    O preço da ação, o saldo e a possibilidade de agir continuam iguais.
 3. **Compare com a CD**, que é a carga escolhida + 10. Se o valor de Carga sozinho alcança a CD,
-   passou sem rolar. Caso contrário, role 2 D10 e some a Carga.
+   passou sem rolar. Nesse caso, a margem negativa do teste anterior só pode reduzir
+   o total até a CD. Com Carga 46, carga escolhida 36 e margem anterior −3, o total fica em
+   46 e o golpe ganha os 36 pontos. Se a perícia sozinha não alcançar a CD, role 2 D10,
+   some a Carga e aplique a margem anterior inteira.
 4. **Aplique o resultado.** Se passou, some exatamente a carga ao dano e à velocidade do golpe.
    A sobra não aumenta o bônus. Se falhou, desconte a falta desse bônus, até o mínimo de zero,
    e tire a falta inteira do acerto.

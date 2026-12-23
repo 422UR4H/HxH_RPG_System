@@ -232,12 +232,22 @@ func TestRemoveChainTestKeepsAction(t *testing.T) {
 		t.Fatalf("err = %v, want ErrChainTestNotFound", err)
 	}
 
-	// Remover o último de uma ação com ataque deixa a ação sem corrente.
+	// Sem testes ativos, só a declaração original continua disponível ao dono.
 	if _, denied, _, err := f.s.RemoveChainTest(second.ID); err != nil || denied != nil {
 		t.Fatalf("err %v denied %v", err, denied)
 	}
-	if f.s.Chain(a.GetID()) != nil || !f.s.IsQueued(a.GetID()) || a.Chain.Tests != 0 {
-		t.Fatalf("chain %v, effect %+v", f.s.Chain(a.GetID()), a.Chain)
+	if len(f.s.Chains()) != 0 || !f.s.IsQueued(a.GetID()) || a.Chain.Tests != 0 {
+		t.Fatalf("chains %v, effect %+v", f.s.Chains(), a.Chain)
+	}
+	c = f.s.Chain(a.GetID())
+	if c == nil || c.Declared == nil || len(c.Declared.Tests) != 2 || len(c.Tests) != 0 {
+		t.Fatalf("missing original declaration or active tests left: %+v", c)
+	}
+	if _, err := f.s.CancelAction(f.players[0], a.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.Chain(a.GetID()) != nil {
+		t.Fatal("declaration outlived cancellation")
 	}
 }
 

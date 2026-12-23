@@ -351,3 +351,54 @@ func TestFreezingHistoryWire(t *testing.T) {
 		t.Fatalf("history = %s", body)
 	}
 }
+
+func TestPhase4HistoryChargedStrike(t *testing.T) {
+	actor := uuid.New()
+	act := action.NewAction(actor, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+	now := time.Now()
+	for _, tc := range []struct {
+		name    string
+		master  bool
+		display skilltest.DisplayMode
+		visible bool
+	}{
+		{"master", true, skilltest.DisplayHidden, true},
+		{"owner", false, skilltest.DisplayAfterRoll, true},
+		{"hidden", false, skilltest.DisplayHidden, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chk := &skilltest.Check{
+				ID: uuid.New(), CharacterID: actor, Subject: skilltest.Subject{Skill: enum.Charge}, State: skilltest.StateRolled, Display: tc.display,
+				Outcome: &service.RollOutcome{Total: 26}, Difficulty: skilltest.Difficulty{Value: 30},
+				ChargePoints: 20, ChargeBonus: 16, ChargeShortfall: 4, StrikeSpeed: 36,
+			}
+			view, _ := skilltest.ViewFor(chk, tc.display, true)
+			chain := match.HistoryChain{Master: tc.master, Chain: skilltest.Chain{Origin: skilltest.OriginAction, ActorID: actor, Tests: []*skilltest.Check{chk}}, Tests: []skilltest.ChainTest{{Check: chk, View: view}}}
+			turn := match.HistoryTurn{UUID: uuid.New(), Action: *act, CreatedAt: now, FinishedAt: now, Master: tc.master, ActionChain: &chain}
+			body := getHistory(t, []match.HistoryScene{{UUID: uuid.New(), CreatedAt: now, Rounds: []match.HistoryRound{{UUID: uuid.New(), CreatedAt: now, Turns: []match.HistoryTurn{turn}}}}})
+			var w struct {
+				Scenes []struct {
+					Rounds []struct {
+						Turns []struct {
+							Action struct {
+								Chain struct{ Tests []map[string]json.RawMessage }
+							}
+						}
+					}
+				}
+			}
+			if err := json.Unmarshal(body, &w); err != nil {
+				t.Fatal(err)
+			}
+			got := w.Scenes[0].Rounds[0].Turns[0].Action.Chain.Tests[0]
+			for k, want := range map[string]string{"chargePoints": "20", "chargeBonus": "16", "chargeShortfall": "4", "strikeSpeed": "36"} {
+				if !tc.visible {
+					want = ""
+				}
+				if string(got[k]) != want {
+					t.Errorf("%s = %s, want %q", k, got[k], want)
+				}
+			}
+		})
+	}
+}

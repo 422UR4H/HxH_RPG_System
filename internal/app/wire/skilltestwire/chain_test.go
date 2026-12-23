@@ -152,3 +152,50 @@ func TestHoldTieAtSettlementSurvivesEditedMargin(t *testing.T) {
 		t.Fatalf("expected original tie and edited success: %s", b)
 	}
 }
+
+func TestChargedStrikeVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		display                 skilltest.DisplayMode
+		points                  int
+		skipped, master, reader bool
+	}{
+		{"resolved", skilltest.DisplayAfterRoll, 5, false, true, true},
+		{"hidden", skilltest.DisplayHidden, 5, false, true, false},
+		{"skipped", skilltest.DisplayAfterRoll, 5, true, false, false},
+		{"ordinary", skilltest.DisplayAfterRoll, 0, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := rolledCheck(tc.display)
+			c.ChargePoints = tc.points
+			c.ChargeBonus = tc.points
+			if tc.skipped {
+				c.State = skilltest.StateSkipped
+			}
+			raw, err := json.Marshal(skilltestwire.MasterCheckOf(c))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var master map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &master); err != nil {
+				t.Fatal(err)
+			}
+			check := func(who string, m map[string]json.RawMessage, points, visible bool) {
+				t.Helper()
+				if (!points && m["chargePoints"] != nil) || (points && string(m["chargePoints"]) != "5") {
+					t.Errorf("%s chargePoints = %s", who, m["chargePoints"])
+				}
+				for k, want := range map[string]string{"chargeBonus": "5", "chargeShortfall": "0", "strikeSpeed": "0"} {
+					if !visible {
+						want = ""
+					}
+					if string(m[k]) != want {
+						t.Errorf("%s %s = %s, want %q", who, k, m[k], want)
+					}
+				}
+			}
+			check("master", master, tc.points > 0, tc.master)
+			check("reader", playerKeys(t, c, true), tc.reader, tc.reader)
+		})
+	}
+}
