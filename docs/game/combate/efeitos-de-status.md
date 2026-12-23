@@ -857,9 +857,16 @@ seção inteira é reescrita.
   finta não rola acerto. O mesmo vale para o **Repelir**: a velocidade dele é o próprio teste de
   Repelir, e ele continua sendo um teste só. Status, desvantagem e crítico pesam no dado inteiro
   [dono, 2026-12-23, proposta do Claude].
-  - 💬 O bônus do repelir e a penalidade do aparar pesam só como velocidade (um dado, duas
-    leituras) ou também na chance de repelir de novo? Hoje são "de velocidade, nunca de acerto"
-    (dono, 2026-08-14).
+  - **O bônus do repelir vale para a próxima ação, seja ela um ataque ou outro repelir**
+    [dono, 2026-12-23]: é gasto nela, e só o que passar desse segundo repelir segue para o
+    terceiro.
+  - 💬 **Proposta do dono (2026-12-23): o repelir sem o patamar do 10 no bônus.** Hoje, passar por
+    9 não dá nada e passar por 12 dá +12. Na proposta, o bônus (ou a penalidade) é a diferença do
+    repelir **menos o quanto quem repele perdeu na velocidade**: tudo o que sobra entra direto.
+    Exemplo: o Gon age com 24 e o Killua tinha 21 (perde por 3). O Gon acerta 20, e o Killua
+    repele com 25: passou por 5, menos 3, dá **+2**. Se aparar faltando 6, depois de perder por 3, a
+    penalidade é **−9**. O resto do repelir continua valendo. Em conversa: o que decide o dano, de
+    onde vem a velocidade de quem repele e o golpe que entra.
 - **O atraso** [dono, 2026-12-23]: a Finta é rolada contra a velocidade da ação seguinte. Se faltar,
   a ação seguinte espera a falta: quem finta mal atrasa o próprio golpe, como o Freio contra a
   própria Aceleração. A ação seguinte pode ser outra finta, e aí a velocidade dela é o total da
