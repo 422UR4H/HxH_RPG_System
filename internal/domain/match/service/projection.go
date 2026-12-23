@@ -113,6 +113,9 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
+			if g := cr.Grab; g != nil {
+				cr.Grab = &GrabOutcome{Contact: g.Contact, Held: g.Held, ResistanceSkill: g.ResistanceSkill, Grab: RollOutcome{Total: g.Grab.Total}, Resistance: RollOutcome{Total: g.Resistance.Total}, Defense: RollOutcome{Total: g.Defense.Total}}
+			}
 			if back := cr.Returned; back != nil {
 				cr.Returned = nil
 				if out.Return != nil {

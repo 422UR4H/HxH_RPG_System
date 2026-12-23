@@ -486,6 +486,7 @@ type CloseTurnPayload struct {
 // The presence of ReactToID determines routing: non-zero means it is a reaction.
 // The presence of sub-fields (Dodge, Attack, etc.) describes the action composition.
 type ActionPayload struct {
+	GrabResistance string `json:"grabResistance,omitempty"`
 	// ActorID is the acting character's sheet UUID — the same ID the board piece carries
 	// as CharacterID. It is NOT the player UUID: one person drives several characters (the
 	// master drives every NPC), so the actor has to be named explicitly. The server still
@@ -537,6 +538,8 @@ type DodgePayload struct {
 }
 
 type AttackPayload struct {
+	Grab   string            `json:"grab,omitempty"`
+	Spread string            `json:"spread,omitempty"`
 	Weapon *string           `json:"weapon,omitempty"`
 	Hit    RollCheckPayload  `json:"hit"`
 	Damage RollCheckPayload  `json:"damage"`
@@ -583,14 +586,14 @@ type ActionSkillPayload struct {
 // present REPLACES its list wholesale — partial list merging would need a per-entry identity
 // the wire does not have.
 type EditActionPayload struct {
+	HitSkill      *string `json:"hitSkill,omitempty"`
+	VetoRestraint *bool   `json:"vetoRestraint,omitempty"`
 	// ActionID names the target. Omitted or zero means the turn's own action.
 	ActionID   uuid.UUID              `json:"actionId,omitempty"`
 	Conditions []ConditionEditPayload `json:"conditions,omitempty"`
 	Skills     *[]ActionSkillPayload  `json:"skills,omitempty"`
 	TargetIDs  *[]uuid.UUID           `json:"targetIds,omitempty"`
-	// DamageSkill no longer edits anything: Force always measures the damage. The field stays
-	// only so an old client that still sends it is REFUSED (invalid_payload) instead of having
-	// the key silently dropped while the rest of the edit applies.
+	// Recusa a edição antiga da perícia do dano sem aplicar o restante do comando.
 	DamageSkill *string `json:"damageSkill,omitempty"`
 	// EscapeLanding is where the master puts the piece of the escape named by ActionID IF it
 	// fails (front-combat-phases.md §6A.5, B13) — the engine has no rule for where a failed
@@ -837,9 +840,7 @@ type ResolutionUpdatedPayload struct {
 	// It is NOT an error MESSAGE: a fault here does not mean the operation failed. The turn
 	// resolved, these numbers are real, and one part of the collision is missing from them.
 	Errors []ResolutionErrorPayload `json:"errors,omitempty"`
-	// DamageSkill names the skill that measured the attack's damage — always "Force" (turns
-	// closed before the swap went away may carry another in the history). Absent when the action has no attack. Public on a
-	// settled resolution, like rawDamage.
+	// DamageSkill identifica o dano comum (Force) ou o esmagamento (Grab).
 	DamageSkill string `json:"damageSkill,omitempty"`
 	// Conditions is every master condition in force on the open turn — what the master's
 	// editor shows after a reload. MASTER-ONLY and OPEN-TURN-ONLY: service.ProjectResolution
@@ -958,6 +959,7 @@ type ReactionResultPayload struct {
 
 // CharacterResultPayload is what one attack did to one target.
 type CharacterResultPayload struct {
+	Grab     *skilltestwire.Grab    `json:"grab,omitempty"`
 	Returned *ReturnedDamagePayload `json:"returned,omitempty"`
 	TargetID uuid.UUID              `json:"targetId"`
 	// Avoided is true when the blow did not land at all, by any means: a dodge, an escape,
@@ -1135,6 +1137,7 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 	}
 	for _, cr := range res.CharacterResults {
 		p.Targets = append(p.Targets, CharacterResultPayload{
+			Grab:            skilltestwire.GrabOf(cr.Grab, isMaster),
 			Returned:        returnedDamagePayloadOf(cr.Returned, isMaster),
 			TargetID:        cr.TargetID,
 			Avoided:         cr.Avoided || cr.AttackStopped,

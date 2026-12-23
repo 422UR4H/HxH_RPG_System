@@ -32,6 +32,9 @@ type OpenNextActionResult struct {
 	Stuns     []statuseffect.Write
 	StunTests []*skilltest.Check
 	StunDrops []matchsession.StatusDrop
+	// Restraints e RestraintDrops registram o Preso do agarrão e o que ele tirou da fila.
+	Restraints     []statuseffect.Write
+	RestraintDrops []matchsession.StatusDrop
 	// RoundCharge é a cobrança dos status do round disputado que ClosedRound fechou (nil sem nada
 	// cobrado): a sala a grava na transação do fim do round — a do turno fechado no mesmo
 	// comando, ou a do PersistRoundClose — e a anuncia.
@@ -94,6 +97,8 @@ func (uc *OpenNextActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
+		Restraints:       tr.Restraints,
+		RestraintDrops:   tr.RestraintDrops,
 		Stuns:            tr.Stuns,
 		StunTests:        tr.StunTests,
 		StunDrops:        tr.StunDrops,

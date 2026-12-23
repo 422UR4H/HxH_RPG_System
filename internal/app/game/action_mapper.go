@@ -72,21 +72,23 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 		if err != nil {
 			return nil, err
 		}
-		// The hit's skill is ALWAYS Accuracy, whatever the payload named — the same rule
-		// actionSpeed follows above, and for the same reason: the player picks a weapon and a
-		// target, never the skill the swing is read on. The payload is still VALIDATED by
-		// buildRollCheck (an unknown name is refused at the boundary, as it always was); it
-		// simply stops deciding.
-		//
-		// Accuracy is the single default because nothing maps a weapon to a skill yet: the
-		// combat catalogue publishes a proficiencyLevel per weapon, but no roll reads it. THIS
-		// is the line that changes the day weapon proficiency enters the hit.
+		// O jogador declara a intenção. O servidor escolhe a perícia do acerto.
 		hit.SkillName = enum.Accuracy.String()
 		attack = &action.Attack{
 			Weapon: weapon,
 			Hit:    *hit,
 			Damage: *damage,
 			Charge: charge,
+			Grab:   p.Attack.Grab,
+		}
+		if attack.Grab != "" {
+			attack.Spread = action.AttackSpread(p.Attack.Spread)
+			skill, err := attack.GrabHitSkill()
+			if err != nil {
+				return nil, err
+			}
+			attack.Hit.SkillName = skill
+			attack.Damage = action.RollCheck{}
 		}
 	}
 
@@ -213,6 +215,7 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	)
 	a.Repel = repel
 	a.ReactionKind = kind
+	a.GrabResistance = p.GrabResistance
 	// actionSpeed is Legerity, and only an action that charges the action bar has one: a pure
 	// move (and a move-only escape) is ordered by its moveSpeed alone. Whatever the payload
 	// carried is discarded: the player picks a move type or an attack, never the skill behind
@@ -336,6 +339,8 @@ func buildMasterAction(masterUUID uuid.UUID, p MasterActionPayload) *action.Mast
 func buildEditAction(p EditActionPayload) (*action.MasterAction, error) {
 	ma := action.NewMasterAction()
 	ma.ActionID = p.ActionID
+	ma.HitSkill = p.HitSkill
+	ma.VetoRestraint = p.VetoRestraint
 
 	for _, c := range p.Conditions {
 		edit := action.ConditionEdit{

@@ -36,6 +36,8 @@ type ConditionEdit struct {
 }
 
 type MasterAction struct {
+	VetoRestraint *bool
+	HitSkill      *string
 	// ActionID names which action of the OPEN turn this lands on — the turn's own action, or
 	// one of its reactions. Zero means the turn's own action.
 	ActionID uuid.UUID

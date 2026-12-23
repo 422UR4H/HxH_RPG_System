@@ -1323,21 +1323,22 @@ type closedDeaths struct {
 }
 
 // turnCloseStatus é o que um fechamento de turno aplicou de status: o Morto e o Atordoado pelo
-// dano (E10), com as ações da fila que cada um tirou, e os testes do atordoamento.
+// dano (E10), o Preso do agarrão, as ações que saíram da fila e os testes do atordoamento.
 type turnCloseStatus struct {
-	deaths, stuns         []statuseffect.Write
-	deathDrops, stunDrops []matchsession.StatusDrop
-	stunTests             []*skilltest.Check
+	deaths, stuns, restraints             []statuseffect.Write
+	deathDrops, stunDrops, restraintDrops []matchsession.StatusDrop
+	stunTests                             []*skilltest.Check
 }
 
-// recordTurnCloseLocked registra o que o fechamento de closed aplicou: o Morto e o Atordoado
+// recordTurnCloseLocked registra Morto, Atordoado e Preso aplicados no fechamento
 // pelo mesmo caminho (recordDeathsLocked: carimbados no turno que fechou, gravados na transação
 // dele, a fila do personagem registrada como cancelada) e os testes do atordoamento, com os
 // leitores fixados pelo Atordoado resultante (recordHitTestsLocked). O chamador segura r.mu
 // (escrita) e r.session não é nil.
 func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
 	out := r.recordDeathsLocked(closed, closedIn,
-		append(slices.Clone(st.deaths), st.stuns...), append(slices.Clone(st.deathDrops), st.stunDrops...))
+		slices.Concat(st.deaths, st.stuns, st.restraints),
+		slices.Concat(st.deathDrops, st.stunDrops, st.restraintDrops))
 	if closed != nil {
 		// Os mortos do golpe, antes de qualquer cobrança do mesmo comando (publishResolution).
 		dead := map[uuid.UUID]bool{}

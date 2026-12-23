@@ -1,6 +1,9 @@
 package action
 
-import "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+import (
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+)
 
 // AttackSpread is how an attack reaches several targets.
 //
@@ -20,11 +23,13 @@ const (
 )
 
 type Attack struct {
-	Weapon *enum.WeaponName
-	Hit    RollCheck
-	Damage RollCheck
-	// Force always measures this attack's damage (front-combat-phases.md §4.6): there is no
-	// field for it, and the master cannot swap it.
+	// Grab é o modo do agarrão. Vazio indica o ataque comum.
+	Grab          string
+	VetoRestraint bool
+	Weapon        *enum.WeaponName
+	Hit           RollCheck
+	Damage        RollCheck
+	// O ataque comum usa Forçar no dano. O agarrão resolve o esmagamento sem dados da arma.
 	Charge *RollCheck
 	// Spread is how this attack reaches several targets. See AttackSpread: reserved until
 	// abilities exist, and today's only reachable value is the zero value, SpreadSequential.
@@ -39,4 +44,19 @@ type Attack struct {
 	// --> decidi que esse cálculo será feito em outro local
 	// 		- algum objeto de battle, action.engine, ou até a própria move resolverá isso
 	// 		- ActorSpeed e TargetSpeed são da action move e serão resolvidas lá
+}
+
+// GrabHitSkill valida a declaração e determina a perícia antes de qualquer edição do mestre.
+func (a Attack) GrabHitSkill() (string, error) {
+	if a.Weapon != nil || a.Charge != nil || a.Spread != SpreadSequential {
+		return "", errtext.Sentence("O agarrão não aceita arma, carga ou ataque em área.")
+	}
+	switch a.Grab {
+	case "simple":
+		return enum.Quickness.String(), nil
+	case "targeted":
+		return enum.Accuracy.String(), nil
+	default:
+		return "", errtext.Sentence("Escolha um modo de agarrar válido.")
+	}
 }

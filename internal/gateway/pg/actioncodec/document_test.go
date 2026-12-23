@@ -148,3 +148,20 @@ func TestUnmarshalIgnoresLegacyDamageSkillKey(t *testing.T) {
 		t.Fatal("the attack was lost")
 	}
 }
+
+func TestPhase4GrabDocument(t *testing.T) {
+	r := action.NewAction(uuid.New(), nil, uuid.New(), nil, action.ActionSpeed{}, nil, nil, nil, nil, &action.Dodge{}, nil, nil)
+	r.ReactionKind = action.ReactDodge
+	r.GrabResistance = "Sneak"
+	raw, err := actioncodec.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := actioncodec.Unmarshal(r.GetID(), r.GetActorID(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GrabResistance != "Sneak" {
+		t.Fatalf("lost grab resistance in %s", raw)
+	}
+}

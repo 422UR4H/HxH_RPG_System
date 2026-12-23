@@ -29,6 +29,9 @@ type PullActionResult struct {
 	Stuns     []statuseffect.Write
 	StunTests []*skilltest.Check
 	StunDrops []matchsession.StatusDrop
+	// Restraints e RestraintDrops registram o Preso do agarrão e o que ele tirou da fila.
+	Restraints     []statuseffect.Write
+	RestraintDrops []matchsession.StatusDrop
 	// OpenedChain e ClosedChains são o que as correntes fizeram ao acontecer na abertura e no
 	// fechamento (matchsession.TurnTransition): a sala grava a Guarda aberta, dá os leitores e
 	// anuncia.
@@ -86,10 +89,14 @@ func (uc *PullActionUC) Execute(
 		Damaged:          tr.Damaged,
 		Deaths:           tr.Deaths,
 		DeathDrops:       tr.DeathDrops,
-		Stuns:            tr.Stuns, StunTests: tr.StunTests, StunDrops: tr.StunDrops,
-		OpenedChain:   tr.OpenedChain,
-		ClosedChains:  tr.ClosedChains,
-		LedgerChanged: tr.LedgerChanged,
+		Restraints:       tr.Restraints,
+		RestraintDrops:   tr.RestraintDrops,
+		Stuns:            tr.Stuns,
+		StunTests:        tr.StunTests,
+		StunDrops:        tr.StunDrops,
+		OpenedChain:      tr.OpenedChain,
+		ClosedChains:     tr.ClosedChains,
+		LedgerChanged:    tr.LedgerChanged,
 	}
 
 	if err != nil {

@@ -4017,3 +4017,63 @@ func TestPhase4HistoryReturnedDamage(t *testing.T) {
 		t.Fatalf("lost return defense: %+v", got.CharacterResults)
 	}
 }
+
+func TestPhase4GrabHistory(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+	act.Attack.Grab = "targeted"
+	tn := turnentity.NewTurn(*act)
+	reaction := action.NewAction(fx.victimSheet, nil, act.GetID(), nil, action.ActionSpeed{}, nil, nil, nil, nil, &action.Dodge{}, nil, nil)
+	reaction.ReactionKind = action.ReactDodge
+	reaction.GrabResistance = "Sneak"
+	tn.AddReaction(reaction)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	tn.Close(at)
+	grab := &service.GrabOutcome{
+		Contact: true, Held: true, ApplyRestraint: true, ResistanceSkill: "Sneak",
+		Grab:       service.RollOutcome{SkillName: "Grab", Dice: []int{8, 7}, Total: 30},
+		Resistance: service.RollOutcome{SkillName: "Sneak", Dice: []int{4, 6}, Total: 18},
+		Defense:    service.RollOutcome{SkillName: "Defense", Passive: true, Total: 7},
+	}
+	res := &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{TargetID: fx.victimSheet, Grab: grab, EffectiveDamage: 5}}}
+	effect := statuseffect.Effect{ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindRestrained, AppliedAt: at, UpdatedAt: at, Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &fx.attackerSheet}}
+	turnID, actionID := tn.GetID(), act.GetID()
+	ev := &statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.matchUUID, SceneID: fx.scene.GetID(), RoundID: fx.round.GetID(), TurnID: &turnID, ActionID: &actionID, Listing: statuseffect.Audience{Everyone: true}, Views: map[uuid.UUID]masteraction.View{}, HappenedAt: at}
+	data := appmatch.TurnCloseData{Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID, Resolution: res, StatusEffects: []statuseffect.Write{{Effect: effect, Event: ev}}}
+	// Um tipo acima de VARCHAR(32) força o rollback depois de gravar a disputa.
+	data.StatusEffects[0].Effect.Kind = statuseffect.Kind(strings.Repeat("x", 40))
+	if err := repo.PersistTurnClose(ctx, data); err == nil {
+		t.Fatal("accepted an invalid status kind")
+	}
+	data.StatusEffects[0].Effect = effect
+	if err := repo.PersistTurnClose(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := scenes[0].Rounds[0].Turns[0]
+	if turn.Action.Attack.Grab != "targeted" || len(turn.Reactions) != 1 || turn.Reactions[0].GrabResistance != "Sneak" || !reflect.DeepEqual(turn.Resolution.CharacterResults[0].Grab, grab) {
+		t.Fatalf("lost grab: %+v %+v", turn.Reactions, turn.Resolution)
+	}
+	statuses := pgstatuseffect.NewRepository(pool)
+	effects, err := statuses.ListBySheets(ctx, []uuid.UUID{fx.victimSheet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list := effects[fx.victimSheet]; len(list) != 1 || list[0].Params.HolderID == nil || *list[0].Params.HolderID != fx.attackerSheet {
+		t.Fatalf("lost holder: %+v", list)
+	}
+	events, err := statuses.ListEventsByMatch(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Event.ActionID == nil || *events[0].Event.ActionID != actionID {
+		t.Fatalf("lost grab event: %+v", events)
+	}
+}

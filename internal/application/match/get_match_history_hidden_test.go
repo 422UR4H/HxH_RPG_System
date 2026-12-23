@@ -146,6 +146,23 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 		return turn(ownersPC, pc, pc, match.HiddenFrom{ownersPC: {Effect: hid, PerceivedBy: []uuid.UUID{other}}}, nil)
 	}
 
+	t.Run("the hidden holder's contest and anchored restraint disappear together", func(t *testing.T) {
+		tu := hiddenActor()
+		tu.Action.Attack.Grab = "simple"
+		tu.Resolution.CharacterResults[0].Grab = &service.GrabOutcome{Contact: true, Held: true, ApplyRestraint: true, Grab: service.RollOutcome{Total: 30}}
+		event := statusRec(101, &actionID, reader)
+		event.Effect.Kind = statuseffect.KindRestrained
+		event.Effect.Params = statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &ownersPC}
+		d := deps{turn: tu, status: []statuseffect.EventRecord{event}, latest: latestOf(event)}
+		if ro, got := get(t, d, reader); got != nil || len(roundStatusIDs(ro)) != 0 {
+			t.Fatal("hidden grab or its restraint leaked")
+		}
+		_, got := get(t, d, masterUUID)
+		if got == nil || got.Resolution.CharacterResults[0].Grab == nil || len(got.StatusEffects) != 1 || got.StatusEffects[0].Effect.Params.HolderID == nil || *got.StatusEffects[0].Effect.Params.HolderID != ownersPC {
+			t.Fatal("master lost the contest or holder")
+		}
+	})
+
 	t.Run("turn hidden from the reader until revealed", func(t *testing.T) {
 		d := deps{turn: hiddenActor(), latest: map[uuid.UUID]statuseffect.Audience{hid: everyone}}
 		if _, tu := get(t, d, reader); tu != nil {

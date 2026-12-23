@@ -2,6 +2,7 @@ package service
 
 import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/google/uuid"
 )
 
@@ -10,6 +11,8 @@ import (
 // SkillName, nunca pelos dois. O teste de atordoamento depois do dano não mora numa ação: é
 // endereçado só por StunTarget (o alvo; os dados ficam no turno, Turn.StunAttemptsRef).
 type DiceRef struct {
+	GrabTarget   uuid.UUID
+	GrabRoll     turn.GrabCheck
 	ActionID     uuid.UUID
 	Field        action.ConditionField
 	SkillName    string

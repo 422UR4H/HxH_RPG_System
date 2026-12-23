@@ -25,6 +25,9 @@ type CloseTurnResult struct {
 	Stuns     []statuseffect.Write
 	StunTests []*skilltest.Check
 	StunDrops []matchsession.StatusDrop
+	// Restraints e RestraintDrops registram o Preso do agarrão e o que ele tirou da fila.
+	Restraints     []statuseffect.Write
+	RestraintDrops []matchsession.StatusDrop
 	// Refused is the unopened reactions that blocked the close. Non-empty means nothing was
 	// closed: the master has to send it again with Confirm.
 	Refused []action.Action
@@ -88,14 +91,18 @@ func (uc *CloseTurnUC) Execute(
 		return nil, err
 	}
 	return &CloseTurnResult{
-		ClosedTurn: tr.Closed,
-		Resolution: tr.ClosedResolution,
-		Damaged:    tr.Damaged,
-		Deaths:     tr.Deaths,
-		DeathDrops: tr.DeathDrops,
-		Stuns:      tr.Stuns, StunTests: tr.StunTests, StunDrops: tr.StunDrops,
-		ClosedChains:  tr.ClosedChains,
-		LedgerChanged: tr.LedgerChanged,
+		ClosedTurn:     tr.Closed,
+		Resolution:     tr.ClosedResolution,
+		Damaged:        tr.Damaged,
+		Deaths:         tr.Deaths,
+		DeathDrops:     tr.DeathDrops,
+		Restraints:     tr.Restraints,
+		RestraintDrops: tr.RestraintDrops,
+		Stuns:          tr.Stuns,
+		StunTests:      tr.StunTests,
+		StunDrops:      tr.StunDrops,
+		ClosedChains:   tr.ClosedChains,
+		LedgerChanged:  tr.LedgerChanged,
 	}, nil
 }
 

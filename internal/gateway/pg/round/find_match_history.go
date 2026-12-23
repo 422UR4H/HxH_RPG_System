@@ -51,7 +51,7 @@ func (r *Repository) FindMatchHistory(
 		        s.brief_final_description, s.story_started_at, s.story_finished_at,
 		        ro.uuid, ro.mode, ro.created_at, ro.finished_at, ro.counted, ro.drained,
 		        t.uuid, t.created_at, t.finished_at, t.resolution, t.story_at,
-		        a.uuid, a.actor_uuid, a.react_to_uuid, a.target_ids, a.type, a.reaction_kind,
+		        a.uuid, a.actor_uuid, a.react_to_uuid, a.target_ids, a.type, a.reaction_kind, COALESCE(a.grab_resistance, ''),
 		        a.speed, a.skills, a.move, a.attack, a.defense, a.dodge, a.repel, a.feint,
 		        a.trigger, a.interact, a.system_bias, a.move_views, a.consumed_action_ids,
 		        a.hidden_from, a.opened_at
@@ -117,8 +117,9 @@ func (r *Repository) FindMatchHistory(
 			// (persist_turn_close.go) and to keep this query's column list self-documenting
 			// against the table — Action.TypeName is a write-time classification with no
 			// field on the domain Action to land in, so it is read and discarded here.
-			actionType   *string
-			reactionKind *string
+			actionType     *string
+			reactionKind   *string
+			grabResistance string
 
 			speedRaw, skillsRaw, moveRaw, attackRaw []byte
 			defenseRaw, dodgeRaw, repelRaw          []byte
@@ -140,7 +141,7 @@ func (r *Repository) FindMatchHistory(
 			&briefFinal, &storyStartedAt, &storyFinishedAt,
 			&roundUUID, &mode, &roundCreatedAt, &roundFinishedAt, &counted, &drained,
 			&turnUUID, &turnCreatedAt, &turnFinishedAt, &resolutionRaw, &turnStoryAt,
-			&actionUUID, &actorUUID, &reactToUUID, &targetIDs, &actionType, &reactionKind,
+			&actionUUID, &actorUUID, &reactToUUID, &targetIDs, &actionType, &reactionKind, &grabResistance,
 			&speedRaw, &skillsRaw, &moveRaw, &attackRaw, &defenseRaw, &dodgeRaw, &repelRaw,
 			&feintRaw, &triggerRaw, &interactRaw, &systemBias, &moveViewsRaw, &consumed,
 			&hiddenFromRaw, &openedAt,
@@ -204,7 +205,7 @@ func (r *Repository) FindMatchHistory(
 
 		row := actionRow{
 			actionUUID: *actionUUID, actorUUID: derefUUID(actorUUID), reactToUUID: reactToUUID,
-			targetIDs: targetIDs, reactionKind: reactionKind,
+			targetIDs: targetIDs, reactionKind: reactionKind, grabResistance: grabResistance,
 			speedRaw: speedRaw, skillsRaw: skillsRaw, moveRaw: moveRaw, attackRaw: attackRaw,
 			defenseRaw: defenseRaw, dodgeRaw: dodgeRaw, repelRaw: repelRaw,
 			feintRaw: feintRaw, triggerRaw: triggerRaw, interactRaw: interactRaw,
@@ -311,6 +312,7 @@ type actionRow struct {
 	reactToUUID                             *uuid.UUID
 	targetIDs                               []uuid.UUID
 	reactionKind                            *string
+	grabResistance                          string
 	speedRaw, skillsRaw, moveRaw, attackRaw []byte
 	defenseRaw, dodgeRaw, repelRaw          []byte
 	feintRaw, triggerRaw, interactRaw       []byte
@@ -352,7 +354,7 @@ func decodeHiddenFrom(raw []byte, turnUUID, actionUUID, charUUID uuid.UUID) appm
 func (a actionRow) decode() (*action.Action, error) {
 	return actioncodec.DecodeRow(actioncodec.Row{
 		ID: a.actionUUID, ActorID: a.actorUUID, ReactToID: a.reactToUUID, TargetIDs: a.targetIDs,
-		ReactionKind: a.reactionKind, SystemBias: a.systemBias, ConsumedActionIDs: a.consumed,
+		ReactionKind: a.reactionKind, GrabResistance: a.grabResistance, SystemBias: a.systemBias, ConsumedActionIDs: a.consumed,
 		Columns: actioncodec.Columns{
 			Speed: a.speedRaw, Skills: a.skillsRaw, Move: a.moveRaw, Attack: a.attackRaw,
 			Defense: a.defenseRaw, Dodge: a.dodgeRaw, Repel: a.repelRaw, Feint: a.feintRaw,

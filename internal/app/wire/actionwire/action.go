@@ -41,6 +41,8 @@ type Action struct {
 	Dodge        *Dodge        `json:"dodge,omitempty"`
 	Repel        *Repel        `json:"repel,omitempty"`
 	Interact     *Interact     `json:"interact,omitempty"`
+
+	GrabResistance string `json:"grabResistance,omitempty"`
 	// SystemBias is the engine-imposed advantage/disadvantage this action was charged under:
 	// 0 for a plain action, -1 for a reaction that displaced a queued one. It is a third,
 	// engine-owned origin — neither the master's RollCondition nor the character's
@@ -165,6 +167,7 @@ type Move struct {
 // Attack is the strike half of an action. Weapon, Spread and RelativeVelocity are declaration
 // and always travel; Hit, Damage and Charge follow the numbers row — kept only at Full.
 type Attack struct {
+	Grab             string     `json:"grab,omitempty"`
 	Weapon           *string    `json:"weapon,omitempty"`
 	Hit              RollCheck  `json:"hit"`
 	Damage           RollCheck  `json:"damage"`
