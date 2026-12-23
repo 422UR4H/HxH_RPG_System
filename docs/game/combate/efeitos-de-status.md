@@ -205,12 +205,15 @@ pontos somam. Empate passa. O sistema rola sozinho [dono, 2026-12-19].
   ali. Se ele muda o golpe antes de fechar, o mesmo resultado é comparado com o dano novo: os dados
   não caem de novo. O Atordoado entra quando o turno fecha, depois do dano. Quem morreu com o golpe
   não fica Atordoado.
+- **Quando o dano volta a quem bateu**, some o que passou pela Defesa dele em cada devolução.
+  Se a soma for positiva e ele sobreviver, faça um único teste de Tenacidade contra a soma.
+  Veja [O dano que volta](acoes.md#o-dano-que-volta).
 - **No teste pedido:** logo depois do dano da falha.
 - Exemplo: dano final 20, Tenacidade 12: Atordoado com 8 pontos.
 
 ## Tratar e sair: um teste contra o status
 
-Para tratar um status ou sair do Preso, o jogador monta uma ação (ou uma reação) com um teste de
+Para tratar um status ou sair do Preso por algo, o jogador monta uma ação (ou uma reação) com um teste de
 perícia **contra aquele status** [dono, 2026-12-19]. A perícia é livre: o mestre lê se ela combina com
 a narração (primeiros socorros com Ligeireza, Precisão ou Forçar; rolar no chão com Acrobacia). O
 status pode ser de **outro personagem**: um aliado trata o outro. Só dá para escolher um status que o
@@ -222,10 +225,35 @@ jogador vê.
 - **Sair do Preso por algo:** o teste é contra a CD do Preso **no instante em que a ação acontece**,
   e quem vê a CD é quem vê a do status. Passou, o Preso sai. Se a CD ainda não foi definida, o teste
   fica sem CD e o Preso fica.
-- **Sair do Preso por alguém** ainda é com o mestre (vem com o agarrar).
+- **Sair do Preso por alguém** exige uma ação. Veja a disputa abaixo.
 - O teste pesa **uma vez**, quando a ação acontece. Mudar a ação depois não desfaz: o mestre edita o
   status.
 - **Rolar no chão** contra o Queimando não põe o Caído sozinho: o mestre põe, se quiser.
+
+### Sair do agarrão ou soltar
+
+⏳ O mestre ainda conduz a disputa. Se o [agarrão](../testes.md#agarrar) alcançar o alvo e
+quem agarra vencer ou empatar a disputa, o alvo fica **Preso por quem agarrou** no fechamento
+do turno, se sobreviver. O mestre pode tirar essa consequência antes de fechar. Se a pessoa
+já estava Presa, mantenha o vínculo anterior e avise o mestre. Nos dois casos o dano do
+esmagamento continua valendo.
+
+**Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
+que combine com a narração. Quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
+Se não puder agir, a resistência dele é zero. Essa disputa não causa novo esmagamento.
+
+- É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e
+  só permite nova tentativa no round seguinte. Tirar 17 mantém o Preso, mas permite tentar
+  de novo se houver barra de ação. Fora o empate, não há outro limite de tentativas por round.
+- A diferença real passa ao próximo teste da corrente. No empate, a margem é zero.
+  Se faltarem 10 ou mais, vale o patamar do 10 da corrente.
+- Se o vínculo sumir ou mudar antes da tentativa, a ação conta como usada e um novo vínculo
+  fica intacto.
+
+**Para soltar**, quem segura declara uma ação própria na fila, com o custo comum de ação.
+Quando ela abre, solta o vínculo escolhido sem teste. O mestre também pode tirar o status
+diretamente. O aviso “Soltar” por queda, afastamento ou incapacidade de quem segura continua
+sendo uma sugestão ao mestre.
 
 ## Os status, um a um
 
@@ -480,8 +508,10 @@ testes do escape também (provisório, até o movimento ser redesenhado).
 escape tem desvantagem e todo teste de percepção também.
 - **Quem vê:** todos.
 - **Entra:** o mestre; o sistema, quando alguém falha por 10 ou mais num teste da corrente.
-- **Sai:** sozinha, quando a batalha acaba (o mestre tira a mesa do turno disputado e a põe no turno
-  livre). O mestre também pode tirá-la antes.
+- ⏳ No [golpe carregado](../testes.md#golpe-carregado), faltar 10 ou mais na Carga abre a
+  Guarda, mas o golpe sai. A falha da Carga por si só não pede Tenacidade nem causa Lesionado.
+- **Sai:** sozinha, quando a batalha acaba (a mesa passa do round disputado para o livre).
+  O mestre também pode tirá-la antes.
 
 ### Mente (vontade)
 
@@ -593,7 +623,7 @@ Um status dentro de outro contém tudo o que o de fora faz. O que não se encaix
 Como ler o desenho:
 
 - **Atordoado = Paralisado (o corpo inteiro) + Atônito + todos os sentidos anulados.** O Atônito é a metade "mente travada"; o Paralisado, a metade "corpo travado". Diferem na origem.
-- **Preso** é a parte "não se desloca" que o Paralisado de movimento também tem; mas o Preso mantém todas as reações.
+- **Preso** impede o deslocamento, assim como o Paralisado de movimento. O Preso mantém as reações que não exigem deslocamento.
 - **Lento** fica fora dos encaixes: ele pesa em Agilidade e Celeridade e **soma** com o Corpo debilitado e com o Lesionado. Nenhum engole o outro.
 - **Congelando** e **Asfixiando** moram juntos na Sobrevivência: os dois têm uma barra que sobe com o tempo.
 - **Controlado contém Compelido:** quem controla tudo pode impor qualquer conduta.

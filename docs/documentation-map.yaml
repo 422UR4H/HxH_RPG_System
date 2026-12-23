@@ -2017,6 +2017,36 @@ mappings:
       nunca resolution_updated; o HP só muda no fechamento; o mesmo número vai para o
       gateway. Roda sob -race e é o que guarda a serialização de r.mu nas rotas de sessão.
 
+  - code_path: internal/domain/match/service/returned_damage.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: >-
+      Fase 4, PR 1. Defesa rolada por origem e Tenacidade contra o dano líquido
+      somado. A sessão aplica a perda ao fechar o turno. WS e histórico mostram
+      o retorno por alvo e o total do atacante conforme o leitor.
+
   - code_path: internal/domain/match/service/damage.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -2034,7 +2064,7 @@ mappings:
       do catálogo. A subtração de defesa é CONDICIONAL (só se o alvo defendeu) e é a
       forma INICIAL do aparar, não uma provisória — o que falta é o entorno: tipos de
       dano, armadura e Nen. A margem do acerto NÃO entra no dano, por decisão de
-      produto. Hoje toda arma do catálogo tem defense 0, então a subtração é inerte.
+      produto. Contra punho a Defesa bem-sucedida desconta o total do teste e devolve a sobra.
       backend-prep-front-combat: RawDamage ganhou o parâmetro `force` — soma o Forçar (Force) do
       atacante (actorDamageSkill em turn_resolver.go: sempre a Força), lido da ficha, nos dois call sites
       (parede e personagem). Consequência de contrato: attack.damage.skillName no WS

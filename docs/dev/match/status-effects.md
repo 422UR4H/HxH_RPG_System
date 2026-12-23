@@ -311,6 +311,11 @@ o ledger vive em memória, como a fila.
 
 ### Atordoamento depois do dano (`stun.go`)
 
+O dano que volta ao atacante usa o mesmo fluxo. O turno guarda uma Defesa por origem,
+mas a Tenacidade usa a soma das perdas líquidas do atacante. Zero dispensa o teste.
+Se a soma matar, o fechamento aplica Morto e dispensa o teste automático. Nenhum
+Lesionado é gerado pela devolução.
+
 O resolvedor, com `EffectiveDamage > 0`, deriva Tenacidade do alvo contra o dano final (`StunOutcome`;
 `Failed` = `AutoFailed` ou total < dano; empate passa; `Points` = dano − total, mín. 1) a partir de
 `Turn.StunAttempts(alvo)` (em memória, não gravados) e pede os dados que faltam em `DiceShort`

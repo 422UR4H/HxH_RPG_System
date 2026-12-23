@@ -46,6 +46,8 @@ type Turn struct {
 	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
 	// cada resolução seguinte os relê contra o dano final dela. nil até o primeiro.
 	stunDice map[uuid.UUID]*action.RollAttempts
+	// Cada alvo que devolve dano pede uma Defesa independente do atacante.
+	returnDefense map[uuid.UUID]*action.RollAttempts
 }
 
 func NewTurn(action action.Action) *Turn {
@@ -346,7 +348,15 @@ func (t *Turn) EscapeLandings() map[uuid.UUID][3]int {
 // StunAttempts são os dados do teste de atordoamento do alvo neste turno (cópia); vazio se
 // ainda não caíram.
 func (t *Turn) StunAttempts(targetID uuid.UUID) action.RollAttempts {
-	a := t.stunDice[targetID]
+	return copyAttempts(t.stunDice[targetID])
+}
+
+// ReturnDefense lê os dados sem criar estado na prévia.
+func (t *Turn) ReturnDefense(source uuid.UUID) action.RollAttempts {
+	return copyAttempts(t.returnDefense[source])
+}
+
+func copyAttempts(a *action.RollAttempts) action.RollAttempts {
 	if a == nil {
 		return action.RollAttempts{}
 	}
@@ -359,13 +369,20 @@ func (t *Turn) StunAttempts(targetID uuid.UUID) action.RollAttempts {
 // StunAttemptsRef é o conjunto vivo do alvo, criado vazio na primeira vez: quem rola (a sessão)
 // completa nele os dados que faltam.
 func (t *Turn) StunAttemptsRef(targetID uuid.UUID) *action.RollAttempts {
-	if t.stunDice == nil {
-		t.stunDice = make(map[uuid.UUID]*action.RollAttempts)
+	return attemptsRef(&t.stunDice, targetID)
+}
+
+// ReturnDefenseRef identifica a rolagem pelo alvo, mesmo quando o mestre muda a ordem.
+func (t *Turn) ReturnDefenseRef(source uuid.UUID) *action.RollAttempts {
+	return attemptsRef(&t.returnDefense, source)
+}
+
+func attemptsRef(rolls *map[uuid.UUID]*action.RollAttempts, id uuid.UUID) *action.RollAttempts {
+	if *rolls == nil {
+		*rolls = make(map[uuid.UUID]*action.RollAttempts)
 	}
-	a := t.stunDice[targetID]
-	if a == nil {
-		a = &action.RollAttempts{}
-		t.stunDice[targetID] = a
+	if (*rolls)[id] == nil {
+		(*rolls)[id] = &action.RollAttempts{}
 	}
-	return a
+	return (*rolls)[id]
 }

@@ -66,36 +66,42 @@ func (s *MatchSession) applyStuns(
 	var tests []*skilltest.Check
 	var drops []StatusDrop
 	actionID := t.ActionRef().GetID()
-	for _, cr := range res.CharacterResults {
-		if cr.Stun == nil || s.charSheets[cr.TargetID] == nil || s.IsDead(cr.TargetID) {
-			continue
+	settle := func(id uuid.UUID, stun *service.StunOutcome) {
+		if stun == nil || s.charSheets[id] == nil || s.IsDead(id) {
+			return
 		}
 		ck := &skilltest.Check{
-			ID: uuid.New(), CharacterID: cr.TargetID,
+			ID: uuid.New(), CharacterID: id,
 			Origin:   skilltest.Origin{Kind: skilltest.OriginAutomatic, ActionID: actionID},
 			Subject:  skilltest.Subject{Skill: enum.Tenacity},
 			Producer: skilltest.ProducerSystem,
 			State:    skilltest.StateRolled,
-			Attempts: t.StunAttempts(cr.TargetID),
+			Attempts: t.StunAttempts(id),
 		}
-		roll := cr.Stun.Roll
+		roll := stun.Roll
 		roll.Dice = append([]int(nil), roll.Dice...)
 		roll.Rolled = append([]int(nil), roll.Rolled...)
 		w, err := s.settleStun(ck, service.StunOutcome{
-			Roll: roll, FinalDamage: cr.Stun.FinalDamage, Failed: cr.Stun.Failed, Points: cr.Stun.Points,
+			Roll: roll, FinalDamage: stun.FinalDamage, Failed: stun.Failed, Points: stun.Points,
 		}, StunCauseHit, now)
 		if err != nil {
 			// O Atordoado com pontos >= 1 não tem como ser recusado: chegar aqui é um defeito. O
 			// teste e o efeito ficam de fora (vai ao log), e o resto do fechamento segue.
 			log.Printf("matchsession: atordoamento do golpe não aplicado: %v", err)
-			continue
+			return
 		}
 		tests = append(tests, ck)
 		if w != nil {
 			writes = append(writes, *w)
-			d, _ := s.DropRefusedByStatusWithReactions(cr.TargetID)
+			d, _ := s.DropRefusedByStatusWithReactions(id)
 			drops = append(drops, d...)
 		}
+	}
+	for _, cr := range res.CharacterResults {
+		settle(cr.TargetID, cr.Stun)
+	}
+	if ret := res.Return; ret != nil {
+		settle(ret.ActorID, ret.Stun)
 	}
 	return writes, tests, drops
 }

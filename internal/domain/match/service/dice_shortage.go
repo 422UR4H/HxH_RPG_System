@@ -10,10 +10,11 @@ import (
 // SkillName, nunca pelos dois. O teste de atordoamento depois do dano não mora numa ação: é
 // endereçado só por StunTarget (o alvo; os dados ficam no turno, Turn.StunAttemptsRef).
 type DiceRef struct {
-	ActionID   uuid.UUID
-	Field      action.ConditionField
-	SkillName  string
-	StunTarget uuid.UUID
+	ActionID     uuid.UUID
+	Field        action.ConditionField
+	SkillName    string
+	StunTarget   uuid.UUID
+	ReturnSource uuid.UUID // alvo que devolveu dano, chave da Defesa do atacante
 }
 
 // DiceShortage é um teste que o resolvedor leu com menos dados do que o viés pede: Need é o

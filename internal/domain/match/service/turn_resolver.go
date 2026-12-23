@@ -144,6 +144,7 @@ type ResolveInput struct {
 // second list keyed differently would be a parallel truth to keep in sync with those, for no
 // reader — so the stub was removed rather than implemented.
 type TurnResolution struct {
+	Return           *ReturnResult
 	ActionResult     RollResult
 	CharacterResults []CharacterResult
 	Blows            []*battle.Blow
@@ -238,6 +239,7 @@ type RollResult struct {
 
 // CharacterResult is the computed outcome of one attack against one character.
 type CharacterResult struct {
+	Returned *ReturnedDamage
 	TargetID uuid.UUID
 	Hit      RollOutcome
 	Dodge    RollOutcome
@@ -411,6 +413,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				res.CharacterResults = append(res.CharacterResults, cr)
 				res.Blows = append(res.Blows, cr.Blow)
 			}
+			tr.resolveReturns(in, res, a.GetActorID())
 			// ActionResult is the attacker's own Hit roll — one swing, shared by the whole
 			// chain: resolveCharacterStep derives cr.Hit with a nil Ledger (see its own
 			// comment), so the total, dice and critical flags are identical no matter which
@@ -703,7 +706,7 @@ func (tr TurnResolver) resolveCharacterStep(
 	}
 
 	// 3. What THIS target takes: the chain's current residual, reduced exactly the way a
-	//    single-target attack always was (ApplicableDefense/EffectiveDamage, Phase 2) —
+	//    single-target attack always was (ApplicableDefense/DefenseOutcome.Split) —
 	//    unless the chain never reached them at all, stopped earlier by someone else's
 	//    repel, or they avoided the blow themselves (a dodge, or a repel that stopped it
 	//    here). Either way that is zero, and nothing else here changes.
@@ -725,17 +728,21 @@ func (tr TurnResolver) resolveCharacterStep(
 			// not by this per-target damage math.
 			DefenseWeapon: nil,
 			Defended:      cr.Defended,
-			Catalogue:     in.Weapons,
+			Total:         cr.Defense.Total,
 		})
 		cr.DefenseApplied = def.Amount
 		// O crítico do acerto dobra o dano FINAL deste alvo, depois de toda redução; o resíduo
 		// que segue na cadeia (passo 4) não é dobrado — cada alvo dobra o que ele mesmo toma.
-		eff := EffectiveDamage(cr.RawDamage, def)
+		eff, excess := def.Split(cr.RawDamage)
+		if raw := ReturnDamage(excess, cr.Hit); raw > 0 && len(short) == 0 {
+			cr.Returned = returnedDamage(in, a.GetActorID(), step.targetID, raw)
+			short = noteShortage(short, DiceRef{ReturnSource: step.targetID}, cr.Returned.Defense.Short)
+		}
 		cr.EffectiveDamage = in.Rules.CriticalDamage(eff, cr.Hit.IsCritical)
 		cr.CriticalDamage = cr.Hit.IsCritical && eff > 0
 	}
 	cr.Dies = dies(targetSheet, cr.EffectiveDamage, in.Effects[step.targetID])
-	if cr.EffectiveDamage > 0 {
+	if cr.EffectiveDamage > 0 && len(short) == 0 {
 		// O atordoamento depois do dano (E10): Tenacidade contra o dano final, lida com os status
 		// do alvo, dos dados guardados no turno (que a sessão tira na primeira falta).
 		stun := tr.deriveStun(in, step.targetID, targetSheet, cr.EffectiveDamage)

@@ -415,3 +415,22 @@ func TestGetMatchHistoryDyingPauseReachesPlayersAsAwaitingMaster(t *testing.T) {
 		t.Fatalf("master reason after a player read = %v", got)
 	}
 }
+
+func TestPhase4HistoryOnlyHitTestsProduceStun(t *testing.T) {
+	f := newAutomaticFixture()
+	origin := skilltest.Origin{Kind: skilltest.OriginAutomatic, ActionID: f.turnAction}
+	tests := []skilltest.Check{
+		f.check(f.npc, origin, skilltest.CauseHit, 8, 6, 100, f.ownerA),
+		f.check(f.npc, origin, skilltest.CauseRound, 0, 20, 100, f.ownerA),
+	}
+	uc := f.uc(nil, tests)
+	for _, reader := range []uuid.UUID{f.master, f.ownerA} {
+		tu := f.get(t, uc, reader).Turns[0]
+		if tu.Master != (reader == f.master) {
+			t.Fatal("wrong return defense visibility")
+		}
+		if got := tu.Stuns[f.npc].Outcome; got.FinalDamage != 8 || got.Points != 2 {
+			t.Fatalf("return stun = %+v", got)
+		}
+	}
+}

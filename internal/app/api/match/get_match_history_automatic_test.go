@@ -192,3 +192,71 @@ func TestGetMatchHistoryAutomaticWire(t *testing.T) {
 		}
 	})
 }
+
+func TestPhase4HistoryReturnedDamage(t *testing.T) {
+	actor, target := uuid.New(), uuid.New()
+	act := action.NewAction(actor, []uuid.UUID{target}, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+	now := time.Now()
+	for _, tc := range []struct {
+		name          string
+		master, reads bool
+	}{
+		{"master", true, true}, {"reader", false, true}, {"bystander", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			turn := match.HistoryTurn{
+				UUID: uuid.New(), Action: *act, CreatedAt: now, FinishedAt: now, Master: tc.master,
+				Resolution: &service.TurnResolution{
+					IsSettled: true,
+					CharacterResults: []service.CharacterResult{{
+						TargetID: target, Returned: &service.ReturnedDamage{Raw: 30, Final: 8, Defense: service.RollOutcome{Dice: []int{5, 7}, Total: 22}},
+					}},
+					Return: &service.ReturnResult{ActorID: actor, Final: 8},
+				},
+			}
+			if tc.reads {
+				turn.Stuns = map[uuid.UUID]match.HistoryStun{actor: {Master: tc.master, Outcome: service.NewStunOutcome(service.RollOutcome{Total: 6}, 8)}}
+			}
+			body := getHistory(t, []match.HistoryScene{{UUID: uuid.New(), CreatedAt: now, Rounds: []match.HistoryRound{{UUID: uuid.New(), CreatedAt: now, Turns: []match.HistoryTurn{turn}}}}})
+			var w struct {
+				Scenes []struct {
+					Rounds []struct {
+						Turns []struct {
+							Resolution struct {
+								Targets []struct {
+									Returned map[string]any
+									Stun     any
+								}
+								Return map[string]any
+							}
+						}
+					}
+				}
+			}
+			if err := json.Unmarshal(body, &w); err != nil {
+				t.Fatal(err)
+			}
+			res := w.Scenes[0].Rounds[0].Turns[0].Resolution
+			got := res.Targets[0].Returned
+			if got["raw"] != float64(30) || got["final"] != float64(8) || res.Targets[0].Stun != nil {
+				t.Fatalf("target = %+v", res.Targets)
+			}
+			if tc.master {
+				def, _ := got["defense"].(map[string]any)
+				if def["total"] != float64(22) || def["dice"] == nil || got["defenseTotal"] != nil {
+					t.Fatalf("master defense = %v", got)
+				}
+			} else if got["defenseTotal"] != float64(22) || got["defense"] != nil {
+				t.Fatalf("player defense = %v", got)
+			}
+			ret := res.Return
+			stun, _ := ret["stun"].(map[string]any)
+			if ret["actorId"] != actor.String() || ret["final"] != float64(8) || (stun != nil) != tc.reads {
+				t.Fatalf("return = %v", ret)
+			}
+			if tc.reads && (stun["points"] != float64(2) || (stun["outcome"] != nil) != tc.master) {
+				t.Fatalf("stun = %v", stun)
+			}
+		})
+	}
+}

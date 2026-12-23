@@ -433,6 +433,8 @@ type HiddenFrom = statuseffect.HiddenFrom
 // — not the master's live edits, which are not master actions (they live in
 // overridden_action_values and the history shows the edited action).
 type HistoryTurn struct {
+	// Master indica se a Defesa do retorno inclui a rolagem completa.
+	Master     bool
 	UUID       uuid.UUID
 	CreatedAt  time.Time
 	FinishedAt time.Time
@@ -454,7 +456,7 @@ type HistoryTurn struct {
 	// AutomaticTests são os testes automáticos do golpe deste turno (cause hit), como este leitor
 	// os lê. Nunca nil depois do caso de uso.
 	AutomaticTests []HistoryAutomaticTest
-	// Stuns é o atordoamento do golpe por alvo (TargetID), para quem lê o teste dele; nil quando
+	// Stuns é o atordoamento por ficha (alvo ou atacante), para quem lê o teste dela. É nil quando
 	// nenhum. O registro da resolução não o guarda: vem do teste automático.
 	Stuns map[uuid.UUID]HistoryStun
 

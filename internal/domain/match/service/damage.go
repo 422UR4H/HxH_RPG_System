@@ -55,7 +55,7 @@ type DefenseInput struct {
 	AttackWeapon  *enum.WeaponName // nil = unarmed attack
 	DefenseWeapon *enum.WeaponName // nil = bare-handed defense
 	Defended      bool             // whether the target's defense actually succeeded
-	Catalogue     *item.WeaponsManager
+	Total         int              // total do teste de Defesa
 }
 
 // DefenseOutcome is what a defense does to the raw damage.
@@ -64,57 +64,24 @@ type DefenseOutcome struct {
 	BlocksEntirely bool // nothing passes through at all
 }
 
-// ApplicableDefense decides what a successful defense takes off the raw damage.
-//
-// The subtraction is CONDITIONAL: defense only counts when the target actually managed to
-// defend. It is not automatic damage reduction.
-//
-//	weapon against weapon    → nothing passes through
-//	unarmed attack           → the defending weapon's defense bonus subtracts
-//	armed attack, bare hands → the defense has no efficacy against piercing or cutting, and
-//	                           works only against concussive
-//
-// This is the INITIAL form of parrying, not a temporary one — the mechanic exists from the
-// start, and what comes after the MVP is its complexity and detail, not a replacement.
-// What is missing today is the surrounding entities: damage types (concussive, cutting,
-// piercing, ultra-piercing), armour (which subtracts too, with the master deciding whether
-// a blow lands on it at all), and Nen (which will reduce the final damage). Because damage
-// types do not exist, the armed-attack-versus-bare-hands row subtracts nothing rather than
-// guessing which type a weapon deals. No rungs are invented here.
-//
-// Worth knowing while reading the numbers: every weapon in the catalogue today carries
-// defense 0, so the subtraction is currently inert. The shape is what matters.
+// ApplicableDefense separa a redução deste alvo da defesa da arma que diminui o
+// golpe que segue na cadeia. Sem tipos de dano, mãos nuas não reduzem ataque armado.
 func ApplicableDefense(in DefenseInput) DefenseOutcome {
 	if !in.Defended {
 		return DefenseOutcome{}
 	}
-	attackArmed := in.AttackWeapon != nil
-	defenseArmed := in.DefenseWeapon != nil
-
-	if attackArmed && defenseArmed {
-		return DefenseOutcome{BlocksEntirely: true}
+	if in.AttackWeapon == nil || *in.AttackWeapon == unarmed {
+		return DefenseOutcome{Amount: max(0, in.Total)}
 	}
-	if attackArmed && !defenseArmed {
-		// No damage types yet: cannot tell concussive from cutting, so nothing is subtracted.
-		return DefenseOutcome{}
-	}
-	// Unarmed attack: the only row that passes reduced damage through.
-	w, err := lookupWeapon(in.DefenseWeapon, in.Catalogue)
-	if err != nil {
-		return DefenseOutcome{}
-	}
-	return DefenseOutcome{Amount: w.GetDefense()}
+	return DefenseOutcome{BlocksEntirely: in.DefenseWeapon != nil && *in.DefenseWeapon != unarmed}
 }
 
-// EffectiveDamage applies a defense outcome to raw damage. Never negative.
-func EffectiveDamage(raw int, d DefenseOutcome) int {
+// Split separa o dano recebido do que volta. O bloqueio com arma não gera excedente.
+func (d DefenseOutcome) Split(raw int) (taken, excess int) {
 	if d.BlocksEntirely {
-		return 0
+		return 0, 0
 	}
-	if v := raw - d.Amount; v > 0 {
-		return v
-	}
-	return 0
+	return SplitDamage(raw, d.Amount)
 }
 
 func lookupWeapon(name *enum.WeaponName, cat *item.WeaponsManager) (item.Weapon, error) {
@@ -123,4 +90,21 @@ func lookupWeapon(name *enum.WeaponName, cat *item.WeaponsManager) (item.Weapon,
 		n = *name
 	}
 	return cat.Get(n)
+}
+
+// SplitDamage preserva o excedente da redução para o golpe que volta.
+func SplitDamage(raw, reduction int) (taken, excess int) {
+	return max(0, raw-reduction), max(0, reduction-raw)
+}
+
+// ReturnDamage aplica o crítico do acerto antes da Defesa de quem bateu.
+func ReturnDamage(excess int, hit RollOutcome) int {
+	switch {
+	case hit.IsCritical:
+		return excess / 2
+	case hit.IsCriticalFailure:
+		return excess * 2
+	default:
+		return excess
+	}
 }

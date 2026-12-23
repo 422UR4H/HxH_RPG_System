@@ -90,12 +90,11 @@ func TestRawDamageAddsTheForce(t *testing.T) {
 }
 
 func TestApplicableDefense(t *testing.T) {
-	cat := catalogue()
 	sword, dagger := enum.Sword, enum.Dagger
 
 	t.Run("a failed defense subtracts nothing", func(t *testing.T) {
 		got := service.ApplicableDefense(service.DefenseInput{
-			AttackWeapon: &sword, DefenseWeapon: &dagger, Defended: false, Catalogue: cat,
+			AttackWeapon: &sword, DefenseWeapon: &dagger, Defended: false, Total: 15,
 		})
 		if got.Amount != 0 || got.BlocksEntirely {
 			t.Errorf("got %+v, want a no-op", got)
@@ -104,7 +103,7 @@ func TestApplicableDefense(t *testing.T) {
 
 	t.Run("weapon against weapon lets nothing through", func(t *testing.T) {
 		got := service.ApplicableDefense(service.DefenseInput{
-			AttackWeapon: &sword, DefenseWeapon: &dagger, Defended: true, Catalogue: cat,
+			AttackWeapon: &sword, DefenseWeapon: &dagger, Defended: true, Total: 15,
 		})
 		if !got.BlocksEntirely {
 			t.Error("expected an armed defense against an armed attack to block entirely")
@@ -113,21 +112,19 @@ func TestApplicableDefense(t *testing.T) {
 
 	t.Run("an unarmed attack passes damage through the defense", func(t *testing.T) {
 		got := service.ApplicableDefense(service.DefenseInput{
-			AttackWeapon: nil, DefenseWeapon: &dagger, Defended: true, Catalogue: cat,
+			AttackWeapon: nil, DefenseWeapon: &dagger, Defended: true, Total: 15,
 		})
 		if got.BlocksEntirely {
 			t.Error("an unarmed attack must not be blocked entirely")
 		}
-		// Every weapon in the catalogue currently carries defense 0, so this is 0 today.
-		// The assertion is on the shape, not on the number.
-		if got.Amount != 0 {
-			t.Errorf("Amount = %d, want the dagger's defense bonus (0 in today's catalogue)", got.Amount)
+		if got.Amount != 15 {
+			t.Errorf("Amount = %d, want defense total 15", got.Amount)
 		}
 	})
 
 	t.Run("an armed attack against a bare-handed defense is not reduced", func(t *testing.T) {
 		got := service.ApplicableDefense(service.DefenseInput{
-			AttackWeapon: &sword, DefenseWeapon: nil, Defended: true, Catalogue: cat,
+			AttackWeapon: &sword, DefenseWeapon: nil, Defended: true, Total: 15,
 		})
 		if got.BlocksEntirely || got.Amount != 0 {
 			t.Errorf("got %+v, want no reduction while damage types do not exist", got)
@@ -149,9 +146,31 @@ func TestEffectiveDamage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := service.EffectiveDamage(tt.raw, tt.def); got != tt.want {
-				t.Errorf("EffectiveDamage() = %d, want %d", got, tt.want)
+			if got, excess := tt.def.Split(tt.raw); got != tt.want || (tt.def.BlocksEntirely && excess != 0) {
+				t.Errorf("Split() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSplitDamage(t *testing.T) {
+	for _, tc := range []struct{ defense, taken, excess int }{{50, 0, 30}, {20, 0, 0}, {15, 5, 0}} {
+		taken, excess := service.SplitDamage(20, tc.defense)
+		if taken != tc.taken || excess != tc.excess {
+			t.Errorf("defense %d: got (%d,%d), want (%d,%d)", tc.defense, taken, excess, tc.taken, tc.excess)
+		}
+	}
+}
+
+func TestReturnDamage(t *testing.T) {
+	for _, tc := range []struct {
+		hit  service.RollOutcome
+		want int
+	}{
+		{service.RollOutcome{}, 31}, {service.RollOutcome{IsCritical: true}, 15}, {service.RollOutcome{IsCriticalFailure: true}, 62},
+	} {
+		if got := service.ReturnDamage(31, tc.hit); got != tc.want {
+			t.Errorf("got %d, want %d", got, tc.want)
+		}
 	}
 }

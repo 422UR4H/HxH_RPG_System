@@ -131,20 +131,13 @@ de testes independentes — é uma sequência em que você vai ganhando ou perde
 
 ### Quando a corrente morre
 
-**Errar por 10 ou mais faz você falhar na própria ação**, e os testes seguintes não acontecem.
-Se o mortal deu muito errado, não há golpe de espada para testar — você está no chão.
+Se **faltarem 10 ou mais** em um teste da corrente, o que veio antes vale e o que viria depois
+não acontece. A ação conta como usada e a Guarda fica aberta. O mestre pode mudar se o teste
+derruba a corrente e decidir outras consequências, como queda e dano.
 
-> É o mesmo degrau de 10 que aparece no repelir e no resto do sistema. Não é coincidência: é
-> a régua com que este sistema mede "errou" contra "errou feio".
-
-**E o mestre pode mexer nisso.** Ele pode mudar a margem que mata a corrente, ou simplesmente
-deixar a corrente seguir mesmo depois do erro grande, se a cena pedir.
-
-### O que acontece com quem falha
-
-Ainda não está fechado. As possibilidades desenhadas são ficar de guarda aberta, cair no chão,
-receber dano igual à diferença — e **quem decide é o mestre**. O que o sistema faz é propor um
-padrão razoável para ele aceitar ou substituir.
+O [golpe carregado](../testes.md#golpe-carregado) tem uma exceção nesse patamar.
+Se a própria Carga falhar por 10 ou mais, a Guarda abre e o golpe ainda sai. ⏳ O mestre
+aplica essa exceção por enquanto.
 
 ## Ataque
 
@@ -152,7 +145,7 @@ Um ataque contém:
 - **Arma** — opcional, determina dados de dano
 - **Acerto** — rolagem para determinar se acerta
 - **Dano** — rolagem de dano se acertou
-- **Carga** — rolagem opcional para ataques carregados
+- **Carga** — teste opcional para o golpe carregado corpo a corpo
 - **Velocidade Relativa** — diferença de velocidade entre ator e alvo (bônus/penalidade)
 
 ### Dano
@@ -168,6 +161,28 @@ Um ataque contém:
   turno fecha.**
 - **O dano é público; a vida, não.** Quando o turno fecha, todos veem o dano; os pontos de vida
   de um personagem só o mestre e o jogador dele veem.
+
+### O dano que volta
+
+Contra um **soco**, se a Defesa alcançar o acerto menos 10, desconte do dano o **total da
+Defesa**. Se a defesa falhar, o alvo recebe o dano inteiro. Se a defesa passar e empatar com
+o dano, ninguém se machuca. Se superar o dano, a diferença volta contra quem bateu.
+
+- O **crítico no acerto** reduz essa diferença à metade, arredondada para baixo. O **erro
+  crítico no acerto** dobra a diferença. Aplique isso antes da Defesa de quem bateu.
+- Quem bateu **rola Defesa** e desconta o resultado do que voltou. Se não puder defender,
+  recebe tudo. Não há nova esquiva, e o que sobrar dessa Defesa não volta outra vez.
+- Se vários alvos devolverem dano, use o dano que chegou a cada um. Quem bateu rola uma Defesa
+  para cada devolução e faz **um único teste de Tenacidade** contra a soma do que perdeu de Vida,
+  se perdeu Vida e sobreviveu. A devolução não diminui o golpe que segue para o próximo alvo.
+
+**Exemplo.** Um soco de 20 encontra uma Defesa bem-sucedida de 50. Voltam 30. Quem bateu rola
+22 de Defesa, perde 8 de Vida e testa [Tenacidade contra 8](efeitos-de-status.md#atordoado-depois-do-dano).
+Se a Tenacidade der 6, fica Atordoado com 2 pontos.
+
+A regra vale para o Punho, inclusive no soco carregado. Esquivar, aparar e repelir não devolvem
+dano. Também ficam de fora armas, golpes à distância, esmagamento, paredes e dano sem atacante.
+O mestre decide se houve lesão.
 
 ### Ataque em vários alvos
 

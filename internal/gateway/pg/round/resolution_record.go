@@ -44,7 +44,8 @@ import (
 //
 // Tags are camelCase, like every other wire shape in this repo.
 type resolutionRecord struct {
-	IsSettled bool `json:"isSettled"`
+	Return    *returnRecord `json:"return,omitempty"`
+	IsSettled bool          `json:"isSettled"`
 	// DamageSkill is what measured the damage (always "Force" now; rows from before the swap
 	// went away may say "Grab" or "None", read as stored). Absent on a turn with no attack.
 	DamageSkill  string                  `json:"damageSkill,omitempty"`
@@ -104,8 +105,24 @@ type rollOutcomeRecord struct {
 	Short int `json:"-"`
 }
 
+// A Defesa do atacante pertence ao alvo que devolveu o dano. A soma
+// pertence ao turno. A Tenacidade é remontada pelo teste automático
+// para que o histórico respeite os leitores gravados no fechamento.
+type returnedDamageRecord struct {
+	Raw     int               `json:"raw"`
+	Defense rollOutcomeRecord `json:"defense"`
+	Final   int               `json:"final"`
+}
+
+type returnRecord struct {
+	ActorID uuid.UUID `json:"actorId"`
+	Final   int       `json:"final"`
+	Dies    bool      `json:"dies,omitempty"`
+}
+
 type characterResultRecord struct {
-	TargetID uuid.UUID `json:"targetId"`
+	Returned *returnedDamageRecord `json:"returned,omitempty"`
+	TargetID uuid.UUID             `json:"targetId"`
 	// ReactionID is a real sentinel, not an omission: uuid.Nil already means "no reaction
 	// was opened" throughout this codebase (see action.Action.ReactToID), so it is written
 	// as-is rather than elided — omitempty is a no-op on a fixed-size [16]byte array anyway
@@ -210,6 +227,9 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 		ActionResult: rollResultRecord(res.ActionResult),
 		Characters:   make([]characterResultRecord, 0, len(res.CharacterResults)),
 	}
+	if r := res.Return; r != nil {
+		rec.Return = &returnRecord{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	}
 	for _, cr := range res.CharacterResults {
 		out := characterResultRecord{
 			TargetID: cr.TargetID, ReactionID: cr.ReactionID,
@@ -225,6 +245,9 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 			DamageDice: cr.DamageDice, RawDamage: cr.RawDamage,
 			DefenseApplied: cr.DefenseApplied, EffectiveDamage: cr.EffectiveDamage,
 			CriticalDamage: cr.CriticalDamage, Dies: cr.Dies,
+		}
+		if r := cr.Returned; r != nil {
+			out.Returned = &returnedDamageRecord{Raw: r.Raw, Defense: rollOutcomeRecord(r.Defense), Final: r.Final}
 		}
 		if cr.Escape != nil {
 			out.Escape = &escapeRecord{
@@ -280,6 +303,9 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 		ActionResult:     service.RollResult(rec.ActionResult),
 		CharacterResults: make([]service.CharacterResult, 0, len(rec.Characters)),
 	}
+	if r := rec.Return; r != nil {
+		out.Return = &service.ReturnResult{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	}
 	for _, c := range rec.Characters {
 		cr := service.CharacterResult{
 			TargetID: c.TargetID, ReactionID: c.ReactionID,
@@ -295,6 +321,9 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 			DamageDice: c.DamageDice, RawDamage: c.RawDamage,
 			DefenseApplied: c.DefenseApplied, EffectiveDamage: c.EffectiveDamage,
 			CriticalDamage: c.CriticalDamage, Dies: c.Dies,
+		}
+		if r := c.Returned; r != nil {
+			cr.Returned = &service.ReturnedDamage{Raw: r.Raw, Defense: service.RollOutcome(r.Defense), Final: r.Final}
 		}
 		if c.Escape != nil {
 			cr.Escape = &service.EscapeResult{

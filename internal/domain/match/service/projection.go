@@ -89,6 +89,12 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		return nil
 	}
 	out := *res
+	if ret := res.Return; ret != nil && !v.IsMaster {
+		out.Return = nil
+		if v.Perceives(ret.ActorID) {
+			out.Return = &ReturnResult{ActorID: ret.ActorID, Final: ret.Final}
+		}
+	}
 	out.HiddenTargetsHit = 0 // sempre recontado abaixo; nunca herdado da origem
 	out.CharacterResults = make([]CharacterResult, 0, len(res.CharacterResults))
 	cutTarget := false
@@ -107,6 +113,14 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
+			if back := cr.Returned; back != nil {
+				cr.Returned = nil
+				if out.Return != nil {
+					copyBack := *back
+					copyBack.Defense = RollOutcome{Total: back.Defense.Total}
+					cr.Returned = &copyBack
+				}
+			}
 			// O atordoamento depois do dano (E10) não passa por aqui: quem lê o teste é fixado
 			// pela sala (os leitores do teste automático), e a forma do jogador é cortada no fio.
 			cr.Stun = nil
