@@ -852,6 +852,9 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 5. Ações de quem só está na névoa.
 6. A nova rolagem depois de um reinício no meio do turno.
 7. As configurações da partida.
+8. As voltas: o recuo do relógio e o "desfazer". O dono quer **"voltou o relógio, voltou tudo"**
+   [dono, 2026-12-22]: a Vida, os status que entraram e saíram, a barra de frio e os testes do trecho.
+   Hoje o recuo só pergunta a Vida. Conversa e sessão próprias.
 
 ---
 
