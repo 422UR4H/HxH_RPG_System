@@ -102,11 +102,11 @@ func (p *chainPlan) testCount() int {
 
 // planChain valida a corrente contra a ação ou reação, sem mudar nem rolar nada. nil, nil = sem
 // corrente (spec nil, ou nenhum teste).
-func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan, error) {
+func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec, inherited int) (*chainPlan, error) {
 	if spec == nil {
 		return nil, nil
 	}
-	if len(spec.Tests) > maxChainTests {
+	if len(spec.Tests)+inherited > maxChainTests {
 		return nil, chainInvalid("Uma corrente aceita até 10 testes.")
 	}
 	for _, sub := range spec.Tests {

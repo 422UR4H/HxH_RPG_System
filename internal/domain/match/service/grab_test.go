@@ -109,9 +109,10 @@ func TestGrabDeadTargetAndBrokenReaction(t *testing.T) {
 	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{Domains: []statuseffect.Domain{statuseffect.DomainMovement}}}}}
 	tn.GrabAttemptsRef(target, turn.GrabRoll).Primary = []int{9, 9}
 	tn.GrabAttemptsRef(target, turn.ResistanceRoll).Primary = []int{2, 2}
+	tn.GrabAttemptsRef(target, turn.CrushDefenseRoll).Primary = []int{3, 3}
 	cr := service.TurnResolver{}.Resolve(in).CharacterResults[0]
-	if !cr.Grab.Held || cr.Grab.Defense.Total != 11 || cr.EffectiveDamage != 6 || !cr.CriticalDamage {
-		t.Fatalf("expected 2*(18-4-11), got %+v", cr)
+	if !cr.Grab.Held || cr.Grab.Defense.Total != 6 || cr.EffectiveDamage != 16 || !cr.CriticalDamage {
+		t.Fatalf("expected 2*(18-4-6), got %+v", cr)
 	}
 	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindDead}}}
 	if (service.TurnResolver{}).Resolve(in).CharacterResults[0].Grab.ApplyRestraint {
@@ -152,5 +153,19 @@ func TestGrabAutoFailedHitNeverTriggersContest(t *testing.T) {
 	cr := res.CharacterResults[0]
 	if !cr.Hit.AutoFailed || cr.Grab.Contact || cr.Grab.ApplyRestraint || cr.EffectiveDamage != 0 || len(res.DiceShort) != 0 {
 		t.Fatalf("auto-failed hit: contact %t, rolls %+v", cr.Grab.Contact, res.DiceShort)
+	}
+}
+
+func TestStupefiedTargetCannotDefendCrush(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	tn := attackTurn(a, b, []int{9, 9}, nil, nil)
+	tn.ActionRef().Attack.Grab = "simple"
+	withReaction(tn, reactionOf(b, action.ReactNothing))
+	in := resolveInput(t, a, b, tn)
+	in.Effects = map[uuid.UUID][]statuseffect.Effect{b: {{Kind: statuseffect.KindStupefied, Params: statuseffect.Params{Points: 4}}}}
+	tn.GrabAttemptsRef(b, turn.GrabRoll).Primary = []int{9, 9}
+	cr := onlyResult(t, service.TurnResolver{}.Resolve(in))
+	if cr.EffectiveDamage != 18 {
+		t.Errorf("grab %d resistance %d defense %d damage %d", cr.Grab.Grab.Total, cr.Grab.Resistance.Total, cr.DefenseApplied, cr.EffectiveDamage)
 	}
 }

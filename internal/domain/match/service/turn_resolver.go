@@ -386,8 +386,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 			chain := tr.seedChain(in, a)
 			landings := in.Turn.EscapeLandings()
 			for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {
-				// Uma reação aberta antes da troca de alvo não cria um segundo agarrão.
-				if a.Attack.Grab != "" && (len(a.TargetID) != 1 || step.targetID != a.TargetID[0]) {
+				if a.Attack.Grab != "" && len(a.TargetID) != 1 {
 					continue
 				}
 				if in.Targets.CategorizeTarget(step.targetID) != TargetKindCharacter {

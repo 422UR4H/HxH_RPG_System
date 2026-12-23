@@ -25,7 +25,7 @@ type ReturnResult struct {
 func returnedDamage(in ResolveInput, actorID, sourceID uuid.UUID, raw int) *ReturnedDamage {
 	effects := in.Effects[actorID]
 	sum := statuseffect.Summarize(effects)
-	blocked := sum.CannotReact || len(sum.LockedDomains[statuseffect.DomainDefense]) > 0 || len(sum.ForbiddenReactions[statuseffect.ReactionDefense]) > 0
+	blocked := defenseBlocked(sum)
 	status := StatusRollOf(effects, statuseffect.Test{Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense})
 	status.AutoFail = status.AutoFail || blocked
 	defense := RollCalculator{}.Derive(in.Rules, in.Turn.ReturnDefense(sourceID), RollInput{

@@ -193,19 +193,7 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 		// the player wants it, so the server adds the entry instead of refusing a payload that
 		// forgot it (item 10: the server derives the reactions' skill names). See
 		// ReactionKind.RequiresEvasionSkill.
-		if kind.RequiresEvasionSkill() {
-			hasEvasion := false
-			for _, s := range skills {
-				if s.SkillName == enum.Evasion.String() {
-					hasEvasion = true
-					break
-				}
-			}
-			if !hasEvasion {
-				ev := enum.Evasion.String()
-				skills = append(skills, action.Skill{SkillName: ev, RollCheck: action.RollCheck{SkillName: ev}})
-			}
-		}
+		skills = kind.WithRequiredSkills(skills)
 	}
 
 	a := action.NewAction(

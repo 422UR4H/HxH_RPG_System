@@ -701,14 +701,14 @@ func (s *MatchSession) ApplyMasterAction(
 	// shadow is a shallow copy carrying the post-Skills-edit skill NAME set (ma.Skills, when
 	// present) instead of target's pre-edit Skills, so a SkillName condition combined with a
 	// Skills edit in the same request validates against what Skills will actually be — not
-	// what it used to be. applySkillEdit never adds or drops a name beyond what ma.Skills
-	// lists (it only ever decides Attempts per name), so that name set is exactly ma.Skills's.
+	// what it used to be. A validação e a edição usam a mesma lista, já com
+	// a Evasão obrigatória nas reações fechadas.
 	// Attack/Dodge/Defense/etc. are shared pointers, untouched by the copy, read-only here.
 	// Validation may create shadow.DefaultDefense (resolveRollCheck); that lands on the copy
 	// only, never on target.
 	shadow := *target
 	if ma.Skills != nil {
-		shadow.Skills = ma.Skills
+		shadow.Skills = target.ReactionKind.WithRequiredSkills(ma.Skills)
 	}
 	for _, edit := range ma.Conditions {
 		if edit.Field == action.FieldDamage && edit.Condition.Bias != 0 {
@@ -738,7 +738,7 @@ func (s *MatchSession) ApplyMasterAction(
 		}
 	}
 	if ma.Skills != nil {
-		s.applySkillEdit(target, ma.Skills, masterUUID)
+		s.applySkillEdit(target, shadow.Skills, masterUUID)
 	}
 	for _, edit := range ma.Conditions {
 		rc, err := resolveRollCheck(target, edit)
@@ -1075,9 +1075,7 @@ func conditionFieldKey(e action.ConditionEdit) string {
 //
 // Cada entrada ganha o total derivado (deriveSkills: dados, valor, condição do mestre e
 // status) antes da captura, para que "tirar e pôr de volta exatamente" compare igual ao
-// original capturado. A lista muda e ainda não DECIDE nada: o total existe, mas nenhum
-// desfecho o lê (combat-engine.md § A corrente de testes — a corrente vai ler). Dito, não
-// escondido.
+// original capturado. A Evasão faz parte do resultado das reações fechadas.
 func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, masterUUID uuid.UUID) {
 	if s.removedSkillDice == nil {
 		s.removedSkillDice = map[uuid.UUID]map[string]action.RollAttempts{}
@@ -1954,11 +1952,15 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	}
 	s.applyStatusPassives(r)
 	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
-	plan, err := s.planChain(r, spec)
+	inherited := 0
+	if c := s.chains[seatedID]; c != nil {
+		inherited = len(c.Tests)
+	}
+	plan, err := s.planChain(r, spec, inherited)
 	if err != nil {
 		return nil, nil, err
 	}
-	r.Chain.Tests = plan.testCount()
+	r.Chain.Tests = plan.testCount() + inherited
 	chain := s.buildChain(r, plan)
 	// Answering exactly what was seated is the same reading: it keeps the dice that may already
 	// have fallen for it and the master's edits on it — nothing is rolled again.
@@ -2480,7 +2482,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	if err := s.StatusRefusal(a); err != nil {
 		return err
 	}
-	plan, err := s.planChain(a, spec)
+	plan, err := s.planChain(a, spec, 0)
 	if err != nil {
 		return err
 	}

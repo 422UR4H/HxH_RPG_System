@@ -21,6 +21,10 @@ func ResolveGrab(grab, resistance, defense int) (held bool, damage int) {
 	return grab >= resistance, max(0, grab-resistance-max(0, defense))
 }
 
+func defenseBlocked(sum statuseffect.Summary) bool {
+	return sum.CannotReact || len(sum.LockedDomains[statuseffect.DomainDefense]) > 0 || len(sum.ForbiddenReactions[statuseffect.ReactionDefense]) > 0
+}
+
 func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *CharacterResult, short []DiceShortage) []DiceShortage {
 	id := cr.TargetID
 	g := &GrabOutcome{Contact: !cr.Avoided}
@@ -71,12 +75,16 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 		return short
 	}
 	cr.RawDamage = max(0, g.Grab.Total-g.Resistance.Total)
-	if cr.RawDamage > 0 && len(sum.LockedDomains[statuseffect.DomainDefense]) == 0 && len(sum.ForbiddenReactions[statuseffect.ReactionDefense]) == 0 {
+	if cr.RawDamage > 0 && !defenseBlocked(sum) {
 		var condition *action.RollCondition
 		if r != nil && r.DefaultDefense != nil {
 			condition = r.DefaultDefense.Context.Condition
 		}
 		status := StatusRollOf(effects, statuseffect.Test{Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense})
+		// A prévia já considera a Guarda que a quebra vai abrir.
+		if r != nil && r.Chain.Skipped {
+			status.RolledOnly = true
+		}
 		g.Defense = roll(turn.CrushDefenseRoll, id, enum.Defense, status, true, condition)
 		if len(short) > 0 {
 			return short
