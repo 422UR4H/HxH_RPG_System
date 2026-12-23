@@ -1780,7 +1780,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			context.Background(), session, r.masterUUID, client.userUUID, ma, escapeLandingEditOf(payload))
 		resAge := r.stampResolutionLocked()
 		if err == nil && !result.Queued && ma.TargetID != nil {
-			r.recordActionSightLocked(result.TurnID, ma.TargetID...)
+			r.recordActionSightLocked(result.TurnID, r.now().UTC().Truncate(time.Microsecond), ma.TargetID...)
 		}
 		// Uma sentada que saiu (o mestre trocou os alvos) passa as âncoras para a action.
 		followed := r.followAnchorsLocked()
@@ -2630,7 +2630,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	// O registro do ator e de cada alvo Escondido agora (efeito e quem o percebe), na abertura —
 	// o mesmo instante do corte do turn_opened abaixo. Antes do retorno de "sem movimento": vale para toda action.
 	chars := append([]uuid.UUID{act.GetActorID()}, act.TargetID...)
-	r.recordActionSightLocked(turnID, chars...)
+	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
 	if act.Move == nil || act.Move.Unplaced || act.Chain.MoveSkipped {
@@ -2644,7 +2644,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 
 // recordActionSightLocked fixa quem percebia cada personagem quando ele
 // entrou na ação. Trocar de alvo não esconde retroativamente o que a mesa viu.
-func (r *Room) recordActionSightLocked(turnID uuid.UUID, chars ...uuid.UUID) {
+func (r *Room) recordActionSightLocked(turnID uuid.UUID, targetedAt time.Time, chars ...uuid.UUID) {
 	w := r.turnWritesLocked(turnID)
 	if w.actionSeen == nil {
 		w.actionSeen = make(map[uuid.UUID]bool)
@@ -2658,6 +2658,7 @@ func (r *Room) recordActionSightLocked(turnID uuid.UUID, chars ...uuid.UUID) {
 			if w.actionHiddenFrom == nil {
 				w.actionHiddenFrom = appmatch.HiddenFrom{}
 			}
+			hidden.TargetedAt = targetedAt
 			w.actionHiddenFrom[id] = hidden
 		}
 	}

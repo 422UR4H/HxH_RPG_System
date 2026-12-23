@@ -1015,4 +1015,5 @@ anterior de `holderId` nos eventos manuais. Turnos sem agarrão omitem os novos 
 
 Quando o mestre troca o alvo no turno aberto, o registro da ação inclui a
 visibilidade do novo alvo no instante em que ele entrou na mira. A primeira
-leitura do personagem é preservada se ele voltar à lista.
+leitura do personagem é preservada se ele voltar à lista. Uma revelação anterior
+à inclusão do novo alvo não libera seus dados.

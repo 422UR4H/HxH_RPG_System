@@ -139,3 +139,18 @@ func TestGrabEscapeRequiresBothChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestGrabAutoFailedHitNeverTriggersContest(t *testing.T) {
+	actor, target := uuid.New(), uuid.New()
+	tn := attackTurn(actor, target, []int{10, 10}, nil, nil)
+	tn.ActionRef().Attack.Grab = "targeted"
+	tn.ActionRef().Attack.Hit.SkillName = enum.Vision.String()
+	withReaction(tn, reactionOf(target, action.ReactNothing))
+	in := resolveInput(t, actor, target, tn)
+	in.Effects = map[uuid.UUID][]statuseffect.Effect{actor: {{Kind: statuseffect.KindSense, Sense: statuseffect.SenseVision, Params: statuseffect.Params{Level: statuseffect.SenseNullified}}}}
+	res := service.TurnResolver{}.Resolve(in)
+	cr := res.CharacterResults[0]
+	if !cr.Hit.AutoFailed || cr.Grab.Contact || cr.Grab.ApplyRestraint || cr.EffectiveDamage != 0 || len(res.DiceShort) != 0 {
+		t.Fatalf("auto-failed hit: contact %t, rolls %+v", cr.Grab.Contact, res.DiceShort)
+	}
+}

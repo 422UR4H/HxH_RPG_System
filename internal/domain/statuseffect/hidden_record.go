@@ -17,8 +17,19 @@ import (
 // O valor zero (Effect uuid.Nil, ninguém) é a sentinela de uma linha ilegível: esconde de
 // todos e nenhuma revelação o cobre.
 type HiddenRecord struct {
+	// TargetedAt só existe quando o mestre acrescentou o alvo após a abertura.
+	TargetedAt  time.Time   `json:"targetedAt,omitzero"`
 	Effect      uuid.UUID   `json:"effect"`
 	PerceivedBy []uuid.UUID `json:"perceivedBy"`
+}
+
+// CoveredBy compara a revelação com a inclusão do alvo ou, para os demais
+// registros e o histórico antigo, com o instante fornecido pelo chamador.
+func (h HiddenRecord) CoveredBy(reveals RevealLookup, at time.Time) bool {
+	if !h.TargetedAt.IsZero() {
+		at = h.TargetedAt
+	}
+	return h.Effect != uuid.Nil && reveals.Covers(h.Effect, at)
 }
 
 // Conceals diz se o registro esconde o personagem de reader no instante at: reader não o
@@ -28,7 +39,7 @@ func (h HiddenRecord) Conceals(reader uuid.UUID, at time.Time, reveals RevealLoo
 	if slices.Contains(h.PerceivedBy, reader) {
 		return false
 	}
-	return h.Effect == uuid.Nil || !reveals.Covers(h.Effect, at)
+	return !h.CoveredBy(reveals, at)
 }
 
 // HiddenFrom é, por personagem, o registro do Escondido dele no instante (HiddenRecord); só os

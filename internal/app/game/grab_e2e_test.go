@@ -127,7 +127,7 @@ func TestGrabEditedTargetVisibility(t *testing.T) {
 		t.Fatal("target edit failed")
 	}
 	closeTurnAndWait(t, h.master, h.mc)
-	if got := lastClose(t, h.f).ActionHiddenFrom[h.f.npcID]; got.Effect != hidden {
+	if got := lastClose(t, h.f).ActionHiddenFrom[h.f.npcID]; got.Effect != hidden || got.TargetedAt.IsZero() {
 		t.Fatalf("missing concealment after retargeting: %+v", got)
 	}
 }

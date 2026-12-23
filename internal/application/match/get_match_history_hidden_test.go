@@ -53,6 +53,7 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 	}
 
 	type deps struct {
+		reveals map[uuid.UUID]time.Time
 		turn    match.HistoryTurn
 		status  []statuseffect.EventRecord
 		latest  map[uuid.UUID]statuseffect.Audience
@@ -79,6 +80,9 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 			}},
 			&mockParticipationChecker{}, nil, &fakeMasterActionLister{recs: d.masters}, nil,
 		).WithStatusEffectEvents(&fakeStatusEventLister{recs: d.status, latest: d.latest})
+		if d.reveals != nil {
+			uc.WithStatusEffectReveals(&fakeRevealReader{at: d.reveals})
+		}
 		res, err := uc.Get(context.Background(), matchUUID, who)
 		if err != nil {
 			t.Fatalf("Get: %v", err)
@@ -240,6 +244,24 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 		_, tu = get(t, d, masterUUID)
 		if len(tu.Reactions) != 1 || !slices.Equal(tu.ConcealedBy, []uuid.UUID{hid}) {
 			t.Fatalf("master: reactions/concealedBy = %d/%v", len(tu.Reactions), tu.ConcealedBy)
+		}
+	})
+
+	t.Run("revealing before a target edit does not disclose the new target", func(t *testing.T) {
+		d := deps{turn: turn(ownersPC, npc, npc, match.HiddenFrom{npc: {Effect: hid, TargetedAt: at(102)}}, nil), reveals: map[uuid.UUID]time.Time{hid: at(101)}}
+		d.turn.FinishedAt = at(103)
+		_, tu := get(t, d, reader)
+		if len(tu.Action.TargetID) != 0 || len(tu.Resolution.CharacterResults) != 0 {
+			t.Fatal("earlier reveal disclosed the target")
+		}
+		_, tu = get(t, d, masterUUID)
+		if !slices.Equal(tu.ConcealedBy, []uuid.UUID{hid}) {
+			t.Fatal("missing concealment marker")
+		}
+		d.reveals[hid] = at(103)
+		_, tu = get(t, d, reader)
+		if !slices.Equal(tu.Action.TargetID, []uuid.UUID{npc}) {
+			t.Fatal("later reveal failed")
 		}
 	})
 

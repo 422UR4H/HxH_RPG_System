@@ -700,8 +700,8 @@ Repelir, com CD = resultado do ataque:
 |---|---|
 | `≥ CD + 10` | dano zero **e** bônus = a diferença, contra **aquele alvo**, até a próxima ação ou reação dele |
 | `CD … CD+9` | dano zero |
-| `CD−10 … CD−1` | aparou: **dano zero** + penalidade = a diferença, contra **qualquer um** |
-| `< CD − 10` | recebe o ataque |
+| `CD−9 … CD−1` | aparou: **dano zero** + penalidade = a diferença, contra **qualquer um** |
+| `≤ CD − 10` | recebe o ataque |
 
 **Assimetria intencional:** bônus é específico do alvo (você leu *aquele* oponente);
 penalidade é geral (você ficou desequilibrado).

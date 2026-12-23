@@ -1,8 +1,11 @@
 package service
 
 import (
+	"slices"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/battle"
 	"github.com/google/uuid"
@@ -113,6 +116,13 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
+			// O bônus de repelir e a reserva de esquiva podem nomear o
+			// oponente Escondido. O livro de modificadores fica intacto.
+			if len(v.Hidden) > 0 && len(cr.Payouts) > 0 {
+				cr.Payouts = slices.DeleteFunc(slices.Clone(cr.Payouts), func(m match.Modifier) bool {
+					return !v.Perceives(m.Against.ID())
+				})
+			}
 			if g := cr.Grab; g != nil {
 				// O bruto e a resistência juntos revelariam o total de quem agarrou.
 				cr.Grab = nil

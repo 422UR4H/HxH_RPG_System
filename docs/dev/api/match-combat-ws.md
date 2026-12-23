@@ -3486,13 +3486,14 @@ Os indicadores opcionais omitidos valem falso.
 | Jogador que vê o resultado | `grabTotal`, `resistanceTotal` e `defenseTotal`, sem dados nem decisões do mestre. |
 
 `rawDamage` é a diferença positiva da disputa. `defenseApplied` desconta a Defesa do
-corpo. `projectedDamage` já inclui o crítico do acerto. Um empate prende com dano
+corpo. `projectedDamage` já inclui o crítico do acerto. Uma falha automática do acerto impede a disputa. Um empate na disputa prende com dano
 zero. O dano positivo segue o fluxo de `stun` do golpe. O turno aberto e sua
 reconexão mostram a prévia só ao mestre. O fechamento emite a resolução por leitor
 e atualiza os [status](match-status-effects.md) pela via habitual.
 
 Quando o leitor não percebe quem agarrou, a resolução liquidada preserva o dano público
-e omite o bloco `grab` inteiro. Não se envia a resistência que permitiria recompor o
+e omite o bloco `grab` inteiro. A projeção também omite modificadores
+que identificariam um personagem Escondido pelo campo `againstId`. Não se envia a resistência que permitiria recompor o
 total do oponente. Se o alvo recusar a reação ou estiver incapaz, a resistência zero
 faz o dano bruto coincidir com o total do agarrão. O status oculta o `holderId`
 para quem não percebe o personagem.

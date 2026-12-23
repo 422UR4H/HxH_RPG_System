@@ -695,7 +695,7 @@ func (tr TurnResolver) resolveCharacterStep(
 	cr.ReactionKind = string(out.Kind)
 	cr.Dodge = out.Dodge
 	cr.Defense = out.Defense
-	cr.Avoided = out.Avoided
+	cr.Avoided = out.Avoided || (a.Attack.Grab != "" && cr.Hit.AutoFailed)
 	cr.Defended = out.Defended
 	cr.Escape = out.Escape
 	cr.Ladder = out.Ladder
