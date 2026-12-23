@@ -187,4 +187,7 @@ type HoldContest struct {
 	Tied        bool
 	Unavailable bool
 	Viewers     []uuid.UUID
+	// Restraint é o Preso como estava na disputa, com a lista de quem o vê: decide Viewers. Só em
+	// memória.
+	Restraint *statuseffect.Effect
 }

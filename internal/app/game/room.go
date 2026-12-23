@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/actionwire"
-	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
@@ -121,6 +120,8 @@ type Room struct {
 	masterUUID      uuid.UUID
 	state           RoomState
 	clients         map[uuid.UUID]*Client
+	// chainRevision numera as leituras das correntes (chainMessageLocked).
+	chainRevision atomic.Uint64
 	// pieces holds the authoritative in-memory board state. Updated on every
 	// piece_moved / piece_removed. Sent to every new client on register so
 	// late-joiners always see the current board.
@@ -1129,9 +1130,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var resAge uint64
 		var deaths closedDeaths
 		var charge chargeNews
-		var closedChains, openedChains chainNews
+		var pendingChains, closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			// O que sobrou de outro comando aconteceu no turno que vai fechar.
+			pendingChains = r.drainChainHappeningLocked()
 			// A fila como o mestre a tem: o fechamento e a abertura mexem nas mecânicas do fluxo
 			// disputado, e a ação que espera na fila muda de velocidade (requeuedByLedgerLocked).
 			queuedBefore := r.queuedSnapshotLocked(session)
@@ -1161,6 +1164,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 			return
@@ -1383,9 +1387,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
-		var closedChains, openedChains chainNews
+		var pendingChains, closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			// O que sobrou de outro comando aconteceu no turno que vai fechar.
+			pendingChains = r.drainChainHappeningLocked()
 			// Como no open_next_action: a fila de antes, para re-descrever o que o comando mudou.
 			queuedBefore := r.queuedSnapshotLocked(session)
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
@@ -1404,6 +1410,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 			return
@@ -1544,23 +1551,18 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// The master's action_queued payload is built in the SAME critical section: once
 		// Execute returns, `a` sits in the session's queue and belongs to the session, and
 		// newActionQueuedPayload walks its pointer fields — after the unlock that read would
-		// race whatever the master does to the queue next. Sent after the unlock, like
-		// everything that reaches a client.
+		// race whatever the master does to the queue next. It is also QUEUED to the sockets there
+		// (sendEnqueuedLocked): after the unlock the master could open this very action first and
+		// be told about it in the queue afterwards.
 		r.mu.Lock()
 		refusalCode, refusal := r.enqueueRefusalLocked(session, a)
 		var errEnqueue error
 		var errText string
-		var queued ActionQueuedPayload
-		var declared *skilltestwire.Chain
-		var masterChain *skillTestDelivery
-		actionID := a.GetID()
+		moves := a.Move != nil
 		if refusalCode == "" {
 			errEnqueue = r.deps.EnqueueActionUC.Execute(context.Background(), session, client.userUUID, a, chain)
 			if errEnqueue == nil {
-				queued = r.newActionQueuedPayloadLocked(session, a)
-				// A corrente: a declaração ao dono, a previsão ao mestre (spec §5.6).
-				declared = r.declaredChainLocked(actionID)
-				masterChain = r.masterChainDeliveryLocked(actionID)
+				r.sendEnqueuedLocked(client, session, a)
 			} else {
 				errText = r.actionErrorMessageLocked(errEnqueue, client.userUUID)
 			}
@@ -1574,17 +1576,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage(actionErrorCode(errEnqueue), errText))
 			return
 		}
-		client.SendMessage(NewServerMessage(MsgTypeActionEnqueued, ActionEnqueuedPayload{ActionID: actionID, Chain: declared}))
-		// The sender's own ack now names the action too — it says "we got it, and here is what
-		// you can refer to it by". This is different news, for a different recipient: the
-		// master is the one who has to decide when it opens, and they need the ID to be able
-		// to pull it.
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, queued))
-		if queued.Action.Move != nil {
+		if moves {
 			r.sendPendingMoves()
-		}
-		if masterChain != nil {
-			masterChain.client.SendMessage(masterChain.msg)
 		}
 		r.broadcastBars(session)
 
@@ -1839,9 +1832,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var turnID uuid.UUID
 		var resAge uint64
 		var deaths closedDeaths
-		var closedChains chainNews
+		var pendingChains, closedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			// O que sobrou de outro comando aconteceu no turno que vai fechar.
+			pendingChains = r.drainChainHappeningLocked()
 			turnID = session.CurrentTurnID()
 			// O fechamento faz nascer o bônus do repelir e a penalidade do aparar: a fila de antes,
 			// para re-descrever ao mestre a ação que mudou de velocidade.
@@ -1862,6 +1857,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 			return
@@ -2859,15 +2855,18 @@ func (r *Room) announceOpenedTurn(
 	// O movimento que a corrente derrubou antes dele não acontece: a peça fica (§17.3d), e
 	// nenhuma mudança depois a anda ou a devolve. origin é então a casa onde ela está.
 	var origin *[3]int
+	//
+	// act é a cópia da ação para a abertura inteira, tirada sob a trava: um teste que outro
+	// jogador rola agora pode reescrever a corrente dentro da ação viva.
 	r.mu.RLock()
-	opening := opened.GetAction()
-	moveSkipped := opening.Chain.MoveSkipped
+	act := opened.GetAction()
+	moveSkipped := act.Chain.MoveSkipped
 	if moveSkipped {
-		origin, _ = r.pieceSlotOf(opening.GetActorID().String())
+		origin, _ = r.pieceSlotOf(act.GetActorID().String())
 	}
 	r.mu.RUnlock()
 	if !moveSkipped {
-		origin = r.applyOpenedMove(opened)
+		origin = r.applyOpenedMove(act)
 	} else {
 		r.mu.Lock()
 		r.rebaseMovesLocked()
@@ -2880,9 +2879,6 @@ func (r *Room) announceOpenedTurn(
 	// the master, on the same read pump that is running this open.
 	r.recordOpenedMoveViews(opened, origin)
 
-	// GetAction returns a COPY, so it goes into a variable before any getter with a pointer
-	// receiver is called on it — the same shape persistClosedTurn already uses.
-	act := opened.GetAction()
 	turnID, actorID, actionID := opened.GetID(), act.GetActorID(), act.GetID()
 
 	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
@@ -3169,8 +3165,7 @@ func (r *Room) closedReactionsHiddenFromLocked(
 
 // aimChain dá à corrente do envio o corte de quem a mandou (E12): um teste contra um
 // status só vale contra um efeito que o remetente vê agora — a mesma lista do
-// status_effects_updated dele. O mestre vê todos (nil). A função é lida sob r.mu, dentro do Execute;
-// o papel é fixado aqui, fora da trava (IsMaster toma r.mu).
+// status_effects_updated dele. O mestre vê todos (nil). A função é lida sob r.mu, dentro do Execute.
 func (r *Room) aimChain(chain *matchsession.ChainSpec, sender uuid.UUID) {
 	if chain == nil || r.IsMaster(sender) {
 		return
@@ -3187,6 +3182,26 @@ func (r *Room) aimChain(chain *matchsession.ChainSpec, sender uuid.UUID) {
 			}
 		}
 		return false
+	}
+}
+
+// sendEnqueuedLocked enfileira o que o envio de uma ação diz: a confirmação a quem mandou, com a
+// corrente como ele a declarou, e ao mestre a ação e a previsão da corrente (spec §5.6). Sob
+// r.mu, como na reação: um open_next_action logo em seguida só pode falar depois. SendMessage
+// não bloqueia.
+func (r *Room) sendEnqueuedLocked(client *Client, session *matchsession.MatchSession, a *action.Action) {
+	id := a.GetID()
+	client.SendMessage(NewServerMessage(MsgTypeActionEnqueued,
+		ActionEnqueuedPayload{ActionID: id, Chain: r.declaredChainLocked(id)}))
+	// The sender's own ack now names the action too — it says "we got it, and here is what
+	// you can refer to it by". This is different news, for a different recipient: the
+	// master is the one who has to decide when it opens, and they need the ID to be able
+	// to pull it.
+	if master := r.clients[r.masterUUID]; master != nil {
+		master.SendMessage(NewServerMessage(MsgTypeActionQueued, r.newActionQueuedPayloadLocked(session, a)))
+	}
+	if d := r.masterChainDeliveryLocked(id); d != nil {
+		d.client.SendMessage(d.msg)
 	}
 }
 
@@ -4655,8 +4670,7 @@ func (r *Room) playerOwnsExistingPiece(
 // moved.
 //
 // The caller must NOT hold r.mu — applyMove takes it.
-func (r *Room) applyOpenedMove(opened *turnentity.Turn) *[3]int {
-	a := opened.GetAction()
+func (r *Room) applyOpenedMove(a action.Action) *[3]int {
 	return r.applyMove(a.GetActorID(), a.Move, true)
 }
 

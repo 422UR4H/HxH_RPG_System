@@ -49,6 +49,12 @@ type DeathSwap struct {
 	Reactions             []ReactionDrop
 }
 
+// Empty diz se nada aconteceu.
+func (h ChainHappening) Empty() bool {
+	return len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 && len(h.AgainstWrites) == 0 &&
+		len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0
+}
+
 // add junta o que outra passagem da corrente fez a este.
 func (h *ChainHappening) add(o ChainHappening) {
 	h.Writes = append(h.Writes, o.Writes...)

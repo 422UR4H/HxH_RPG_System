@@ -400,6 +400,8 @@ func (r *Room) runSkillTestChange(
 	if opts.afterLocked != nil {
 		opts.afterLocked(session)
 	}
+	// O status da falha pode quebrar a corrente do turno aberto: a Guarda é deste turno.
+	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
 
 	if flush {
@@ -411,6 +413,7 @@ func (r *Room) runSkillTestChange(
 	r.announceStatusChange(settled)
 	// Depois do skill_test_batch_updated e da lista nova de status: o teste do atordoamento.
 	r.sendAutomaticTests(stunTests, uuid.Nil)
+	r.announceChainNews(chains)
 	return true
 }
 

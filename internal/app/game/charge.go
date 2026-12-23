@@ -137,7 +137,8 @@ func (r *Room) recordChargeLocked(
 }
 
 // preserveTurnEventsLocked impede que o fechamento reponha um estado anterior à cobrança.
-// A cobrança vai ao banco antes do turno, mesmo quando fica pendente para a próxima gravação.
+// A cobrança vai ao banco antes do turno, mesmo quando fica pendente para a próxima gravação, e o
+// mesmo vale para toda mudança de fora de turno feita enquanto o turno que fechou espera o banco.
 // O upsert substitui qualquer efeito da mesma identidade na ficha. Uma remoção pelo UUID antigo
 // continua necessária se o mestre trocou de efeito. Só as escritas já enfileiradas ficam marcadas.
 // O chamador segura r.mu (escrita), inclusive entre o fechamento na sessão e o dreno do turno.

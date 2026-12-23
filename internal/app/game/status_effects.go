@@ -610,8 +610,21 @@ func (r *Room) requeuedByLedgerLocked(
 // announceRequeued manda ao mestre, e só a ele, cada ação da fila re-descrita (action_queued).
 // O jogador nunca vê a fila. As barras vão depois, por conta do chamador. Sem trava.
 func (r *Room) announceRequeued(requeued []ActionQueuedPayload) {
+	if len(requeued) == 0 {
+		return
+	}
+	// Conferida e enfileirada sob a trava: quem cancelou a ação nesse meio-tempo já a tirou da
+	// tela do mestre, e a descrição velha a traria de volta.
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	master := r.clients[r.masterUUID]
+	if master == nil || r.session == nil {
+		return
+	}
 	for _, q := range requeued {
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, q))
+		if r.session.IsQueued(q.ActionID) {
+			master.SendMessage(NewServerMessage(MsgTypeActionQueued, q))
+		}
 	}
 }
 
@@ -754,6 +767,9 @@ func (r *Room) holdStatusEffectWritesLocked(ops []statuseffect.Write) (flushNow 
 	if r.deps.StatusEffectRepo == nil {
 		return false
 	}
+	// Um turno que já fechou e ainda espera o banco é gravado depois destas: o que ele tem do
+	// mesmo efeito é mais velho e deixa só o evento.
+	r.preserveTurnEventsLocked(ops)
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, ops...)
 	return true
 }

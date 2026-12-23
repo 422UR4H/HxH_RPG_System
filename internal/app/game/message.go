@@ -224,6 +224,11 @@ type Message struct {
 	Payload     json.RawMessage `json:"payload"`
 	SenderID    uuid.UUID       `json:"senderId"`
 	Timestamp   time.Time       `json:"timestamp"`
+
+	// chainID e chainRevision, só no action_chain_updated, dizem qual leitura de qual corrente a
+	// mensagem é (chainLedger). Fora do fio.
+	chainID       uuid.UUID
+	chainRevision uint64
 }
 
 type ErrorPayload struct {

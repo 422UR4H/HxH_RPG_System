@@ -1,0 +1,249 @@
+package game_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/google/uuid"
+)
+
+// Comandos de goroutines diferentes (o mestre, um jogador, o tick do tempo real) que se cruzam
+// numa troca de turno: a última leitura de uma corrente fica por último na tela, e o que
+// aconteceu num turno é gravado nele.
+
+// slowRoundRepo segura o próximo PersistTurnClose até soltarem.
+type slowRoundRepo struct {
+	*mockRoundRepoHandler
+	mu      sync.Mutex
+	hold    chan struct{}
+	entered chan struct{}
+}
+
+func (s *slowRoundRepo) arm() (entered chan struct{}, release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := make(chan struct{})
+	s.hold, s.entered = h, make(chan struct{}, 1)
+	return s.entered, func() { close(h) }
+}
+
+func (s *slowRoundRepo) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseData) error {
+	s.mu.Lock()
+	h, e := s.hold, s.entered
+	s.hold = nil
+	s.mu.Unlock()
+	if h != nil {
+		e <- struct{}{}
+		<-h
+	}
+	return s.mockRoundRepoHandler.PersistTurnClose(ctx, d)
+}
+
+func slowCloseFixture(t *testing.T, extra ...combatOpt) (*combatFixture, *slowRoundRepo) {
+	slow := &slowRoundRepo{}
+	opts := append([]combatOpt{withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
+		slow.mockRoundRepoHandler = d.RoundRepo.(*mockRoundRepoHandler)
+		d.RoundRepo = slow
+	})}, extra...)
+	f := newCombatFixture(t, opts...)
+	f.setRollSource(faceSource(3))
+	return f, slow
+}
+
+// O mestre abre a ação 2 enquanto o banco grava o turno 1; nesse intervalo um jogador rola um
+// teste e a falha derruba a corrente recém-aberta.
+func TestChainUpdate_ALateOneNeverReplacesANewer(t *testing.T) {
+	f, slow := slowCloseFixture(t)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 1, 2*time.Second) {
+		t.Fatal("queue")
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	f.setMargin(t, m, -9)
+	req := skillRequest(999, f.attackerID)
+	req["failure"] = map[string]any{"statuses": []map[string]any{{"kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 3}}}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	entered, release := slow.arm()
+	before := pc.count(game.MsgTypeActionChainUpdated)
+	sendWS(t, master, "open_next_action", struct{}{})
+	<-entered
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitChainCount(t, "owner", pc, before+1)
+	chatBarrier(t, player, mc, pc, bc)
+	release()
+	awaitCount(mc, game.MsgTypeTurnOpened, 2, 2*time.Second)
+	chatBarrier(t, master, mc, pc, bc)
+
+	var truth bool
+	f.inRoomLock(t, func() {
+		c := f.session.Chain(uuid.MustParse(m.ActionID.String()))
+		truth = c.Tests[0].Breaks
+	})
+	for who, c := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+		var seq []bool
+		for _, u := range chainUpdates(t, c) {
+			if u.Chain.Happened {
+				seq = append(seq, isTrue(u.Chain.Tests[0].Breaks))
+			}
+		}
+		if len(seq) > 0 && seq[len(seq)-1] != truth {
+			t.Errorf("%s ended with the older reading", who)
+		}
+	}
+}
+
+// A falha de um teste que o jogador rola quebra a corrente do turno aberto. O mestre puxa a
+// próxima ação antes de o comando do jogador acabar: a Guarda é do turno em que ela entrou.
+func TestOpenGuard_FromARolledTestIsWrittenInItsTurn(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -9)
+	openNext(t, master, mc)
+	t1 := lastTurnOpened(t, mc).TurnID
+	chatBarrier(t, master, mc, pc, bc)
+	n := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
+		t.Fatalf("no queue %v", errorCodes(t, mc))
+	}
+	next := lastActionQueuedID(t, mc)
+	req := skillRequest(999, f.attackerID)
+	req["failure"] = map[string]any{"statuses": []map[string]any{{"kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 3}}}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+	r, _ := f.hub.GetRoom(f.matchUUID)
+	unlock := r.PauseResolutionForTest()
+	done := false
+	defer func() {
+		if !done {
+			unlock()
+		}
+	}()
+	b := mc.count(game.MsgTypeSkillTestBatchUpdated)
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitSkillTestCount(t, "master", mc, b+1)
+	time.Sleep(50 * time.Millisecond)
+	sendWS(t, master, "pull_action", game.PullActionPayload{ActionID: next})
+	for end := time.Now().Add(3 * time.Second); ; {
+		var cur uuid.UUID
+		f.inRoomLock(t, func() { cur = f.session.CurrentTurnID() })
+		if cur != t1 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("not pulled: %v", errorCodes(t, mc))
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	unlock()
+	done = true
+	f.awaitPersistedTurn(t, t1)
+	in1 := false
+	for _, w := range lastCloseStatusOps(t, f) {
+		in1 = in1 || w.Effect.Kind == "openGuard"
+	}
+	chatBarrier(t, player, mc, pc, bc)
+	chatBarrier(t, master, mc, pc, bc)
+	t2 := lastTurnOpened(t, mc).TurnID
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersistedTurn(t, t2)
+	for _, w := range lastCloseStatusOps(t, f) {
+		if w.Effect.Kind == "openGuard" {
+			t.Errorf("the Guard of the first turn was written in the second")
+		}
+	}
+	if !in1 {
+		t.Errorf("the Guard was not written in the first turn")
+	}
+}
+
+func chargedChainClockFixture(t *testing.T) *clockFixture {
+	cf := newClockFixture(t, false, time.Hour, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+		d.SkillTestsUC = appmatch.NewSkillTestsUC()
+		d.ChainTestsUC = appmatch.NewChainTestsUC()
+	}))
+	cf.setRollSource(faceSource(3))
+	return cf
+}
+
+// Golpe carregado com falta 10 por causa de um Debilitado que se recupera: o tempo real o tira, a
+// falta cai para 7 e a Guarda sai. A mesa fica sabendo no próprio tick, e a saída é do turno 1.
+func TestOpenGuard_RemovedByRealTimeIsToldAndWrittenInItsTurn(t *testing.T) {
+	cf := chargedChainClockFixture(t)
+	f := cf.combatFixture
+	mc, pc := cf.connectCollectors(t)
+	master, player := cf.masterConn, cf.playerConn
+	applyAndWait(t, master, mc, map[string]any{
+		"characterIds": []string{f.attackerID.String()}, "kind": "weakened", "aptitude": "physical",
+		"params": map[string]any{"penalty": 3, "disadvantage": 0, "exit": "recovery", "points": 1},
+	})
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 5}}})
+	ck := m.Chain.Tests[0]
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": ck.ID, "modifier": 5 - ck.Outcome.Total, "public": true})
+	awaitChainCount(t, "master", mc, 2)
+	openNext(t, master, mc)
+	t1 := lastTurnOpened(t, mc).TurnID
+	chatBarrier(t, master, mc, pc)
+	if !hasOpenGuard(t, mc, f.attackerID) {
+		t.Fatal("setup: no guard")
+	}
+	guardID := lastEffectID(t, mc, f.attackerID, "openGuard")
+	n := mc.count(game.MsgTypeActionQueued)
+	f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
+		t.Fatalf("not queued: %v", errorCodes(t, mc))
+	}
+	sendWS(t, master, "play_clock", map[string]any{})
+	awaitClockChanged(t, mc, 1)
+	chatBarrier(t, master, mc, pc)
+
+	chains := mc.count(game.MsgTypeActionChainUpdated)
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	cf.now.advance(time.Second)
+	room.ChargeRealTimeForTest()
+	// Nenhum outro comando: só o tick pode ter avisado.
+	awaitChainCount(t, "master", mc, chains+1)
+	if got := *lastChainUpdate(t, "master", mc).Chain.Tests[0].ChargeShortfall; got != 7 {
+		t.Errorf("shortfall on screen = %d, want 7", got)
+	}
+
+	sendWS(t, master, "open_next_action", struct{}{})
+	f.awaitPersistedTurn(t, t1)
+	if !awaitCount(mc, game.MsgTypeTurnOpened, 2, 2*time.Second) {
+		t.Fatalf("not opened: %v", errorCodes(t, mc))
+	}
+	if hasOpenGuard(t, mc, f.attackerID) {
+		t.Error("the master still sees the Guard the tick removed")
+	}
+	t2 := lastTurnOpened(t, mc).TurnID
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersistedTurn(t, t2)
+	for _, w := range lastCloseStatusOps(t, f) {
+		if w.Effect.ID == guardID {
+			t.Error("the Guard of the first turn was written in the second")
+		}
+	}
+}

@@ -257,6 +257,7 @@ func (r *Room) recordRefundLocked(
 		at: now, sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(), round: sess.GetActiveRound(),
 		noTurn: true,
 	})
+	r.preserveTurnEventsLocked(writes)
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
 	r.markSheetsUnwrittenLocked(rr.Healed)
 	r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, rr.Charges...)
@@ -336,6 +337,9 @@ func (r *Room) chargeRealTime() {
 		return
 	}
 	news := r.recordChargeLocked(res, sess.GetActiveRound(), nil, queuedBefore)
+	// Um status que saiu na cobrança muda a corrente do turno aberto: o tick não é um comando, e
+	// ninguém a recolheria depois dele.
+	chains := r.drainChainHappeningLocked()
 	var pause *clock.Pause
 	if plan != nil && plan.StoppedBeforeDeath != nil {
 		pause = sess.Clock().PauseAt(clock.PauseDying, *plan.StoppedBeforeDeath, real)
@@ -372,6 +376,7 @@ func (r *Room) chargeRealTime() {
 		return
 	}
 	r.announceCharge(news)
+	r.announceChainNews(chains)
 	if pause != nil {
 		r.announceDyingPause(sess, pause, warning)
 	}

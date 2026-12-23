@@ -45,6 +45,7 @@ func (s *MatchSession) opposeEscape(t *skilltest.Check) {
 		h.Unavailable = true
 		return
 	}
+	h.Restraint = &e
 	id := h.HolderID
 	sum := s.StatusSummaryOf(id)
 	if sheet := s.charSheets[id]; sheet != nil && !sum.CannotAct && len(sum.LockedDomains[statuseffect.DomainAttack]) == 0 {
