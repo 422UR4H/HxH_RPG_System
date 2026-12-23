@@ -3425,7 +3425,8 @@ Defesa 50, Defesa do atacante 22 e Tenacidade 6.
 - `return` agrega as perdas líquidas do atacante. Só existe quando houve devolução.
   `dies` só chega ao mestre quando verdadeiro. Uma Tenacidade contra a soma positiva
   usa a mesma projeção de `targets[].stun` e um teste em `automatic_tests` com
-  `cause: "hit"` para o atacante. Quem morreu no golpe não recebe o teste no fechamento.
+  `cause: "hit"` para o atacante. Se o retorno for letal,
+  `return.stun` já fica ausente na prévia e o fechamento não grava Tenacidade.
 - Prévia e reconexão durante o turno só mostram o cálculo ao mestre. No fechamento,
   o jogador não recebe o detalhe de um alvo Escondido nem os campos de retorno de
   um atacante que não percebe. Vida continua privada. Sem retorno, os campos novos

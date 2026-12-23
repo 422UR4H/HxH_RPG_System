@@ -426,7 +426,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: possibly_affected
-    notes: deriveCheck/drawShortDice — completar só os dados que faltam, uma vez (TopUp)
+    notes: deriveCheck/drawShortDice — completar só os dados que faltam (TopUp) e preservar a Defesa do alvo mesmo se a reação mudar
   - code_path: internal/domain/entity/character_sheet/status/health_points_bar.go
     dev_docs:
       - path: docs/dev/character-sheet/status.md
@@ -2198,7 +2198,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4, PR 1. Defesa rolada por origem e Tenacidade contra o dano líquido
-      somado. A sessão aplica a perda ao fechar o turno. WS e histórico mostram
+      somado se o atacante sobreviver. A sessão aplica a perda ao fechar o turno. WS e histórico mostram
       o retorno por alvo e o total do atacante conforme o leitor.
 
   - code_path: internal/domain/match/service/damage.go

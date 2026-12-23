@@ -1207,11 +1207,13 @@ para o mestre (`ProjectResolution` a zera para os demais, e o payload liquidado 
 de novo quando o mestre edita os alvos da ação do turno: todo personagem que o ataque nomeia e
 não tem reação ganha uma `default` (`newDefaultReaction`: um `Dodge` em `Reflex` e nada mais — ou, com efeitos de status, a variante que `seatedReactionFor` decide, ver a regra abaixo);
 uma **sentada** cujo personagem o ataque deixou de nomear sai, com as edições. O `Turn` sabe
-quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`). Ao retirar a padrão,
-`Unseat` guarda no turno só as tentativas de Defesa, por personagem. Se ele
-voltar a ser alvo, `Seat` as entrega à nova padrão. A resolução só pede os
-dados que ainda faltarem, por exemplo se o viés aumentar. As condições da
-reação retirada não voltam e outro turno começa sem essas tentativas.
+quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`).
+Os dados da Defesa padrão ficam no turno por alvo (`Turn.DefaultDefenseRef`).
+Se a reação muda, a Defesa pode voltar a valer depois de uma troca de alvo,
+da queda da corrente de fuga ou do fim de um bloqueio por status.
+`drawShortDice` desconta os dados já tirados antes de completar o que falta,
+por exemplo se o viés aumentar. As condições da reação retirada por troca
+de alvo ficam de fora. Outro turno começa sem essas tentativas.
 Nenhum dado cai ao sentar: a esquiva da `default` é passiva (`rollActionDice` a pula), e só rola se o mestre
 puser viés.
 
@@ -1427,7 +1429,7 @@ deixa passar tudo. O retorno termina aí. A redução do golpe que segue usa `Re
 `ResolveTurn` completa os dados enquanto surgem novos testes. Uma esquiva que falha ao
 receber dados pode liberar a Defesa do alvo na passagem seguinte. Para cada devolução positiva usa `DiceRef.ReturnSource` e os dados guardados no
 turno pelo ID do alvo, mesmo que a ordem das reações mude. Por fim deriva uma Tenacidade
-contra a soma líquida positiva. A prévia guarda `CharacterResult.Returned` por origem e
+contra a soma líquida positiva se o atacante sobreviver. A prévia guarda `CharacterResult.Returned` por origem e
 `TurnResolution.Return` para o atacante. O fechamento aplica essa soma uma vez e grava os
 dois campos opcionais no JSON da resolução. Turnos antigos continuam legíveis.
 

@@ -60,6 +60,9 @@ func (tr TurnResolver) resolveReturns(in ResolveInput, res *TurnResolution, acto
 	}
 	sheet := in.Sheets[actorID]
 	total.Dies = dies(sheet, damage, in.Effects[actorID])
+	if total.Dies {
+		return
+	}
 	stun := tr.deriveStun(in, actorID, sheet, damage)
 	total.Stun = &stun
 	res.DiceShort = noteShortage(res.DiceShort, DiceRef{StunTarget: actorID}, stun.Roll.Short)

@@ -40,8 +40,8 @@ func TestReturnedDamageClose(t *testing.T) {
 			if res.Return == nil || res.Return.Final != tc.final || res.Return.Dies != tc.dies || hp.GetCurrent() != before {
 				t.Fatalf("preview %+v, hp %d", res.Return, hp.GetCurrent())
 			}
-			if tc.final == 0 && src.rolls != 0 {
-				t.Fatal("rolled tenacity on zero damage")
+			if (tc.final == 0 || tc.dies) && (src.rolls != 0 || res.Return.Stun != nil) {
+				t.Fatalf("unexpected tenacity in preview, rolls=%d, stun=%+v", src.rolls, res.Return.Stun)
 			}
 			n := src.rolls
 			defense.Context.Condition.Modifier = 0
