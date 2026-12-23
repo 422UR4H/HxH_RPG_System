@@ -103,7 +103,8 @@ type WallResult struct {
 // list because the list has already grown twice and will grow again — the match rules and
 // the weapon catalogue arrived with the collision, and reactions arrive after it.
 type ResolveInput struct {
-	Turn *turn.Turn
+	FreeRound bool // no livre, o repelir não gera saldo de duelo
+	Turn      *turn.Turn
 	// Sheets is keyed by sheet UUID — the same ID the board pieces carry as CharacterID,
 	// and the same ID Action.actorID and Action.TargetID carry.
 	Sheets map[uuid.UUID]*csSheet.CharacterSheet
@@ -270,7 +271,7 @@ type CharacterResult struct {
 	// narrates — stopping is not cancelling — it simply could not be hit any more.
 	AttackStopped bool
 	// ReactionStopsAttack is true when THIS target's OWN reaction stopped the attack — a
-	// repel that cleared the ladder (great success or plain success). Do not confuse this
+	// repel that cleared the ladder. Do not confuse this
 	// with AttackStopped: that one reads the INCOMING chain state, whether someone earlier
 	// in the walk already stopped it before it reached this target. This one is the verdict
 	// on this target's own answer. A target can have AttackStopped false and
@@ -683,15 +684,17 @@ func (tr TurnResolver) resolveCharacterStep(
 		}
 	}
 	out := ResolveReaction(ReactionInput{
-		Kind:       kind,
-		Grab:       a.Attack.Grab != "",
-		Reaction:   step.reaction,
-		Target:     targetSheet,
-		Ledger:     ledger,
-		AttackerID: a.GetActorID(),
-		HitTotal:   cr.Hit.Total,
-		Rules:      in.Rules,
-		Effects:    in.Effects[step.targetID],
+		Kind:          kind,
+		Grab:          a.Attack.Grab != "",
+		Reaction:      step.reaction,
+		Target:        targetSheet,
+		Ledger:        ledger,
+		AttackerID:    a.GetActorID(),
+		AttackerSpeed: a.Speed.Result,
+		FreeRound:     in.FreeRound,
+		HitTotal:      cr.Hit.Total,
+		Rules:         in.Rules,
+		Effects:       in.Effects[step.targetID],
 	})
 	short = append(short, out.DiceShort...)
 	cr.ReactionKind = string(out.Kind)

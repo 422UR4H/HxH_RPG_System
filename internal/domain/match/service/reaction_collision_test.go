@@ -112,52 +112,6 @@ func TestResolveReaction(t *testing.T) {
 		}
 	})
 
-	t.Run("repel: the four rungs", func(t *testing.T) {
-		cases := []struct {
-			name    string
-			dice    []int
-			hit     int
-			rung    service.LadderRung
-			avoided bool
-			payout  int
-		}{
-			{"cleared by a full step", []int{10, 9}, 9, service.RungGreatSuccess, true, 10},
-			{"cleared", []int{8, 6}, 12, service.RungSuccess, true, 0},
-			{"parried", []int{5, 3}, 12, service.RungNearMiss, true, -4},
-			{"missed by a full step", []int{1, 1}, 20, service.RungFailure, false, 0},
-		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				r := reactionWith(action.ReactRepel, nil, nil, tc.dice)
-				out := service.ResolveReaction(reactionInput(t, action.ReactRepel, r, tc.hit))
-				if out.Ladder.Rung != tc.rung {
-					t.Fatalf("rung = %q, want %q", out.Ladder.Rung, tc.rung)
-				}
-				if out.Avoided != tc.avoided {
-					t.Fatalf("Avoided = %v, want %v — parrying is zero damage, not reduced", out.Avoided, tc.avoided)
-				}
-				if tc.rung == service.RungFailure && out.Defended {
-					t.Fatal("repelling abandons the passives too: you committed the weapon to the incoming blow")
-				}
-				if tc.payout == 0 {
-					if len(out.Payouts) != 0 {
-						t.Fatalf("payouts = %+v, want none", out.Payouts)
-					}
-					return
-				}
-				if len(out.Payouts) != 1 || out.Payouts[0].Amount != tc.payout {
-					t.Fatalf("payouts = %+v, want a single %d", out.Payouts, tc.payout)
-				}
-				if out.Payouts[0].Applies != match.DimActionSpeed {
-					t.Error("the duel reserve moves actionSpeed — that is what makes two fighters speed up against each other")
-				}
-				if out.Payouts[0].ExpiresAt != match.LifetimeNextOwnAct {
-					t.Error("o bônus e a penalidade duram até a próxima ação ou reação de quem os ganhou")
-				}
-			})
-		}
-	})
-
 	t.Run("the repel bonus is targeted and the parry penalty is general", func(t *testing.T) {
 		attacker := uuid.New()
 		in := reactionInput(t, action.ReactRepel, reactionWith(action.ReactRepel, nil, nil, []int{10, 10}), 10)
@@ -380,5 +334,68 @@ func TestResolveReaction_TheDefaultDefenseReadsItsCarrier(t *testing.T) {
 	after := service.ResolveReaction(reactionInput(t, action.ReactDodge, r, 30)).Defense.Total
 	if after != before+4 {
 		t.Fatalf("Defense.Total = %d, want %d (the passive %d + 4)", after, before+4, before)
+	}
+}
+
+func TestRepelBalance(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		repel, speed int
+		rung         service.LadderRung
+		balance      int
+	}{
+		{"success pays the delay first", 25, 21, service.RungSuccess, 2},
+		{"exactly covers delay", 23, 21, service.RungSuccess, 0},
+		{"success with penalty", 22, 21, service.RungSuccess, -1},
+		{"parry adds delay", 14, 21, service.RungNearMiss, -9},
+		{"last parry", 11, 21, service.RungNearMiss, -12},
+		{"full hit despite speed advantage", 10, 45, service.RungFailure, 0},
+		{"tied hit still stops attack", 20, 21, service.RungSuccess, -3},
+		{"full step has no special reward", 30, 21, service.RungSuccess, 7},
+		{"faster parry earns bonus", 17, 29, service.RungNearMiss, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sword := enum.Sword
+			r := reactionWith(action.ReactRepel, nil, nil, []int{6, 5})
+			r.Repel.Weapon = &sword
+			r.Repel.Context.Condition = &action.RollCondition{Modifier: tc.repel - 11}
+			r.Speed.Result = tc.speed
+			attacker, target := uuid.New(), r.GetActorID()
+			tn := attackTurn(attacker, target, []int{6, 5}, []int{7, 3}, &sword)
+			a := tn.ActionRef()
+			a.Speed.Result = 24
+			a.Attack.Hit.Context.Condition = &action.RollCondition{Modifier: 9}
+			r.ReactToID = a.GetID()
+			tn.AddReaction(r)
+			in := resolveInput(t, attacker, target, tn)
+			cr := service.TurnResolver{}.Resolve(in).CharacterResults[0]
+			if cr.Ladder.Rung != tc.rung || cr.Ladder.Margin != tc.repel-20 || cr.Avoided != (tc.rung != service.RungFailure) ||
+				cr.ReactionStopsAttack != (tc.rung == service.RungSuccess) || cr.Defended != (tc.rung == service.RungNearMiss) {
+				t.Fatalf("contato incorreto para %s: %+v", tc.rung, cr)
+			}
+			if (cr.EffectiveDamage == 0) != cr.Avoided {
+				t.Fatalf("dano = %d, evitou = %v", cr.EffectiveDamage, cr.Avoided)
+			}
+			if tc.balance == 0 {
+				if len(cr.Payouts) != 0 {
+					t.Fatalf("saldo zero gerou %+v", cr.Payouts)
+				}
+				return
+			}
+			if len(cr.Payouts) != 1 || cr.Payouts[0].Amount != tc.balance {
+				t.Fatalf("saldo esperado %+d, obtido %+v", tc.balance, cr.Payouts)
+			}
+			m := cr.Payouts[0]
+			if m.Applies != match.DimActionSpeed || m.ExpiresAt != match.LifetimeNextOwnAct || m.Source != match.SourceSystem {
+				t.Fatalf("modificador incorreto: %+v", m)
+			}
+			if tc.balance > 0 {
+				if m.Against != match.ScopeOnly(attacker) || m.MadeWith == nil || m.MadeWith.Weapon == nil || *m.MadeWith.Weapon != sword {
+					t.Fatalf("bônus sem oponente ou arma: %+v", m)
+				}
+			} else if m.Against != match.ScopeAnyone() || m.MadeWith != nil {
+				t.Fatalf("penalidade com restrição: %+v", m)
+			}
+		})
 	}
 }

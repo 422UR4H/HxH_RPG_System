@@ -2175,9 +2175,7 @@ func TestMatchSession_ReactionCost(t *testing.T) {
 
 	t.Run("a repel that actually rolls can clear the ladder", func(t *testing.T) {
 		s, chars, _, playerB, act := setup(t)
-		// Both dice sets land on 10: a fresh sheet's Repel is 0 + 10 + 10 = 20. Against a
-		// hit total of 10 the margin is 10, a full LadderStep, so this clears
-		// RungGreatSuccess — the very rung that was unreachable before this fix.
+		// O repelir rolado passa por pelo menos 10 e ainda é um sucesso comum.
 		s.SetRollSource(fixedSource{face: 10})
 		r := makeReactionTo(chars[1], act.GetID())
 		r.ReactionKind = action.ReactRepel
@@ -2198,8 +2196,8 @@ func TestMatchSession_ReactionCost(t *testing.T) {
 			HitTotal:   10,
 			Rules:      s.GetRules(),
 		})
-		if out.Ladder.Rung != service.RungGreatSuccess {
-			t.Fatalf("rung = %q, want great_success — a repel that never rolls can only ever fail",
+		if out.Ladder.Rung != service.RungSuccess || out.Ladder.Margin < 10 {
+			t.Fatalf("rung = %q, want success by at least 10",
 				out.Ladder.Rung)
 		}
 		if !out.Avoided || !out.StopsAttack {
@@ -2401,7 +2399,7 @@ func TestMatchSession_ReactionCost(t *testing.T) {
 }
 
 // TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent é o teste que liga a escrita à leitura
-// do bônus do repelir: resolveRepel guarda o bônus do sucesso grande ScopeOnly(atacante) no ledger
+// do bônus do repelir: resolveRepel guarda o saldo positivo ScopeOnly(atacante) no ledger
 // do alvo (escrita, reaction_collision.go), e deriveSpeeds é o único leitor de um ledger
 // DimActionSpeed em produção (leitura, match_session.go). Antes de os alvos chegarem ao
 // deriveSpeeds, o ledger era lido contra ninguém (hoje Scope.AppliesToAny com um conjunto vazio),
@@ -2424,19 +2422,21 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 	}
 	s := matchsession.NewMatchSession(matchUUID, sheets, []*match.Participant{pA, pX, pC})
 
+	if _, err := s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	s.SetRollSource(fixedSource{face: 6})
 	accA := skillValue(t, sheets[charA], enum.Accuracy)
 	repX := skillValue(t, sheets[charX], enum.Repel)
 	legX := skillValue(t, sheets[charX], enum.Legerity)
 
-	// Turn 1: A attacks X. The hit is pinned at dice 3+2=5 (plus accA), well below the
-	// repel's pinned 10+10=20 (plus repX), so the margin clears a full LadderStep for sure
-	// regardless of the sheets' exact skill values.
+	// Velocidades iguais a 12. Acerto 5 e repelir 19 deixam saldo de 14.
 	atk := &action.Attack{
 		Hit:    action.RollCheck{SkillName: enum.Accuracy.String(), Attempts: action.RollAttempts{Primary: []int{3, 2}}},
 		Damage: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{1, 1}}},
 	}
 	a := action.NewAction(charA, []uuid.UUID{charX}, uuid.Nil, nil,
-		action.ActionSpeed{RollCheck: action.RollCheck{Result: 10}},
+		action.ActionSpeed{},
 		nil, nil, atk, nil, nil, nil, nil)
 	if err := s.EnqueueAction(playerA, a); err != nil {
 		t.Fatalf("EnqueueAction (attack): %v", err)
@@ -2448,10 +2448,6 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 	hitTotal := 5 + accA
 	repelTotal := 19 + repX // 10+9: sem crítico, para o total ser só a soma
 	margin := repelTotal - hitTotal
-	if margin < s.GetRules().LadderStep {
-		t.Fatalf("test setup: margin = %d, want at least a LadderStep — the repel must clear great_success", margin)
-	}
-
 	r := action.NewAction(charX, nil, actionID, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
 	r.ReactionKind = action.ReactRepel
 	r.Repel = &action.Repel{RollCheck: action.RollCheck{
@@ -2461,16 +2457,14 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 	if _, err := s.AttachReaction(playerX, r); err != nil {
 		t.Fatalf("AttachReaction: %v", err)
 	}
-	// Attached is not opened: buildChainOrder deliberately skips an unopened reaction (the
-	// master has not given it the floor yet), so it earns no payout until this runs.
 	if _, _, err := s.OpenReaction(r.GetID()); err != nil {
 		t.Fatalf("OpenReaction: %v", err)
 	}
 
 	// Fecha o turno 1: applyResolution escreve o bônus no ledger de X, onde ele fica até o
 	// próximo ato do próprio X que usa velocidade de ação (LifetimeNextOwnAct).
-	if _, err := s.OpenNextAction(); err != nil && !errors.Is(err, service.ErrQueueEmpty) {
-		t.Fatalf("OpenNextAction (closing turn 1): %v", err)
+	if _, err := s.CloseOpenTurn(); err != nil {
+		t.Fatalf("CloseOpenTurn: %v", err)
 	}
 
 	against := func(targetID uuid.UUID) int {
@@ -2485,7 +2479,7 @@ func TestMatchSession_RepelBonusAppliesAgainstTheReadOpponent(t *testing.T) {
 		return act.Speed.Result
 	}
 
-	base := 11 + legX // passive 2D10 average + Legerity, no ledger bonus
+	base := 12 + legX // 6+6, sem bônus
 	speedAgainstThirdParty := against(charC)
 	speedAgainstOpponent := against(charA)
 

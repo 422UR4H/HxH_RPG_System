@@ -1784,9 +1784,10 @@ func (s *MatchSession) PeekTurnResolution(t *turn.Turn) *service.TurnResolution 
 // resolveOnce é uma passada pura do resolvedor sobre t.
 func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 	return s.turnResolver.Resolve(service.ResolveInput{
-		Turn:     t,
-		Sheets:   s.charSheets,
-		Statuses: s.statuses,
+		FreeRound: s.activeRound.GetMode() == enum.Free,
+		Turn:      t,
+		Sheets:    s.charSheets,
+		Statuses:  s.statuses,
 		// O que cada reação enviada gastou: ela continua lendo isso (a reserva da esquiva
 		// fechada que uma fuga gastou ainda pesa na esquiva dela). Lido, nunca escrito.
 		ActLedgers: s.spent,

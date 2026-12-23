@@ -193,7 +193,7 @@ func dodgeTotalOf(t *testing.T, res *service.TurnResolution, char uuid.UUID) int
 //
 // Números (fichas sem XP, Legerity 0): Y ataca X a 9+9 = 18; Z tem uma ação a 3+3 = 6 (o preço
 // congela em 6). X repele (velocidade 9+9 = 18, cobrada na hora) e depois manda um ataque em Y a
-// 2+2 = 4. Com o repelir 9+9 contra o acerto 3+2 a margem é 13: sucesso grande, +13 contra Y. A
+// 2+2 = 4. Com o repelir 9+9 contra o acerto 3+2 as velocidades empatam e a margem dá +13 contra Y. A
 // chave de X é média(18, 4+13) − 6 = 11,5 contra os 6 de Z; sem bônus seria média(18, 4) − 6 = 5.
 func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
 	cases := []struct {
@@ -203,8 +203,9 @@ func TestDuelModifiers_RepelBonusReordersTheQueueInTime(t *testing.T) {
 		wantSpeed  int
 		wantOpener func(r *duelRig) uuid.UUID
 	}{
-		{"a great success makes X open before Z", [2]int{9, 9}, 0, 4 + 13, func(r *duelRig) uuid.UUID { return r.x }},
-		{"a plain success leaves X after Z", [2]int{4, 4}, 0, 4, func(r *duelRig) uuid.UUID { return r.z }},
+		{"a bonus of 13 makes X open before Z", [2]int{9, 9}, 0, 4 + 13, func(r *duelRig) uuid.UUID { return r.x }},
+		{"a bonus of 3 makes X open before Z", [2]int{4, 4}, 0, 7, func(r *duelRig) uuid.UUID { return r.x }},
+		{"a tie leaves X after Z", [2]int{3, 2}, 0, 4, func(r *duelRig) uuid.UUID { return r.z }},
 		{"charge 5 leaves X ahead at 6.5", [2]int{9, 9}, 5, 17, func(r *duelRig) uuid.UUID { return r.x }},
 		{"charge 6 delays X to 5.5", [2]int{9, 9}, 6, 17, func(r *duelRig) uuid.UUID { return r.z }},
 	}
@@ -563,7 +564,7 @@ func TestDuelModifiers_ClosedDodgeReserve(t *testing.T) {
 
 // TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses: o mestre puxa a ação de X num round
 // disputado, e a puxada fecha o turno em que o bônus nasceu (pullAction fecha antes de medir o
-// preço e de abrir). A ação abre já com o bônus e o gasta. Números do caso do sucesso grande em
+// preço e de abrir). A ação abre já com o bônus e o gasta. Números do caso do bônus de 13 em
 // TestDuelModifiers_RepelBonusReordersTheQueueInTime.
 func TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses(t *testing.T) {
 	r := newDuelRig(t, enum.Race)
@@ -838,10 +839,12 @@ func TestDuelModifiers_EscapesLoseTheBonus(t *testing.T) {
 // status, a ação volta re-derivada (o ledger de X mudou) e carrega o bônus — como as que ficaram
 // na fila.
 func TestDuelModifiers_RestoredActionCarriesABonusEarnedMeanwhile(t *testing.T) {
-	r := newDuelRig(t, enum.Free)
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	const speed = 12
 	walking := r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
-	if walking.Speed.Result != freeSpeed {
-		t.Fatalf("setup: queued speed = %d, want %d", walking.Speed.Result, freeSpeed)
+	if walking.Speed.Result != speed {
+		t.Fatalf("setup: queued speed = %d, want %d", walking.Speed.Result, speed)
 	}
 	setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindRestrained))
 	drops := r.s.DropRefusedByStatus(r.x)
@@ -868,8 +871,8 @@ func TestDuelModifiers_RestoredActionCarriesABonusEarnedMeanwhile(t *testing.T) 
 	if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
 		t.Fatalf("restored = %v, refused = %+v", idsOf(restored), refused)
 	}
-	if got := walking.Speed.Result; got != freeSpeed+bonus {
-		t.Errorf("restored speed = %d, want %d — the bonus earned while it was out", got, freeSpeed+bonus)
+	if got := walking.Speed.Result; got != speed+bonus {
+		t.Errorf("restored speed = %d, want %d — the bonus earned while it was out", got, speed+bonus)
 	}
 }
 
@@ -937,11 +940,11 @@ func TestRepelSpeedUsesTheReactionsWeaponAndOpponent(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
 		bare, otherOpponent bool
-		want                int
+		want, balance       int
 	}{
-		{"same weapon reads the bonus once", false, false, 25},
-		{"switching weapons loses the queued bonus", true, false, 18},
-		{"a different attacker loses the queued bonus", false, true, 18},
+		{"same weapon reads the bonus once", false, false, 25, 4},
+		{"switching weapons loses the queued bonus", true, false, 18, -3},
+		{"a different attacker loses the queued bonus", false, true, 18, -3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDuelRig(t, enum.Race)
@@ -950,9 +953,13 @@ func TestRepelSpeedUsesTheReactionsWeaponAndOpponent(t *testing.T) {
 			if tc.otherOpponent {
 				player, attacker = d.pz, d.z
 			}
+			d.s.SetRollSource(fixedSource{face: 9})
 			atk := d.enqueue(t, player, presetAttack(attacker, [2]int{4, 5}, d.x))
 			mustOpen(t, d.s)
-			d.s.SetRollSource(fixedSource{face: 9})
+			// Velocidade 27 contra 25 (ou 18 sem o bônus), margem 15 − 9.
+			if _, err := d.s.ApplyMasterAction(conditionOn(atk.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 9}), uuid.New()); err != nil {
+				t.Fatal(err)
+			}
 			queued := d.enqueue(t, d.px, attackOn(d.x, d.y))
 			if queued.Speed.Result != 25 {
 				t.Fatalf("a ação na fila esperava com velocidade %d, queria 25", queued.Speed.Result)
@@ -965,15 +972,56 @@ func TestRepelSpeedUsesTheReactionsWeaponAndOpponent(t *testing.T) {
 				rep.TargetID = []uuid.UUID{d.y}
 			}
 			d.s.SetRollSource(&scriptedFaces{faces: []int{9, 2, 3}})
-			d.attach(t, d.px, rep)
+			preview := d.attach(t, d.px, rep)
+			if got := preview.CharacterResults[0].Payouts; len(got) != 1 || got[0].Amount != tc.balance {
+				t.Fatalf("saldo esperado %+d, obtido %+v", tc.balance, got)
+			}
 			if got := rep.Speed.Result; got != tc.want || d.holdsOwnAct(t, d.x) {
 				t.Fatalf("velocidade = %d, queria %d e o bônus gasto", got, tc.want)
 			}
-			if _, err := d.s.ApplyMasterAction(conditionOn(rep.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 1}), uuid.New()); err != nil {
+			edited, err := d.s.ApplyMasterAction(conditionOn(rep.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 1}), uuid.New())
+			if err != nil {
 				t.Fatal(err)
+			}
+			if got := edited.CharacterResults[0].Payouts; len(got) != 1 || got[0].Amount != tc.balance+1 {
+				t.Fatalf("saldo após edição esperado %+d, obtido %+v", tc.balance+1, got)
+			}
+			if _, speeds := d.s.BarState(d.x, action.BarAction); !slices.Equal(speeds, []int{tc.want}) {
+				t.Fatalf("velocidade já paga mudou após a edição: %v", speeds)
 			}
 			if got := d.liveReaction(t, rep.GetID()).Speed.Result; got != tc.want+1 {
 				t.Errorf("velocidade após edição = %d, queria %d", got, tc.want+1)
+			}
+		})
+	}
+}
+
+func TestRepelNoBalanceInFreeRound(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dice [2]int
+	}{
+		{"success", [2]int{9, 9}},
+		{"parry", [2]int{2, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Free)
+			attack := r.enqueue(t, r.py, presetAttack(r.y, [2]int{3, 2}, r.x))
+			mustOpenNext(t, r.s)
+			rep := repelTo(r.x, attack.GetID(), tc.dice)
+			res := r.attach(t, r.px, rep)
+			cr := res.CharacterResults[0]
+			if !cr.Avoided || len(cr.Payouts) != 0 || rep.Speed.Result != freeSpeed {
+				t.Fatalf("livre com velocidade %d e resultado %+v", rep.Speed.Result, cr)
+			}
+			if _, _, err := r.s.OpenReaction(rep.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatal(err)
+			}
+			if r.holdsOwnAct(t, r.x) {
+				t.Fatal("saldo de duelo no modo livre")
 			}
 		})
 	}

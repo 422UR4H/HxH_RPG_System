@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/google/uuid"
 )
 
@@ -188,5 +189,56 @@ func TestE2E_TheMasterReactsThroughAnNPCAndIsAnsweredOnce(t *testing.T) {
 	}
 	if pc.count(game.MsgTypeReactionAttached) != 0 {
 		t.Fatal("the player was told the master reacted")
+	}
+}
+
+func TestE2E_RepelBalanceOnlyChangesQueueAtSettlement(t *testing.T) {
+	f := newCombatFixture(t)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc := collectFrom(master)
+	switchMode(t, master, mc, enum.Race)
+	f.setRollSource(faceSource(6))
+	attackID := f.openAttackOn(t, player, master, mc)
+
+	// Acerto e velocidade 12. O alvo repele com 16, também a velocidade dele.
+	f.setRollSource(faceSource(8))
+	sword := "Sword"
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: attackID, ReactionKind: "repel", Repel: &game.RepelPayload{Weapon: &sword},
+	})
+	if !mc.await(game.MsgTypeReactionAttached, 2*time.Second) || !awaitCount(mc, game.MsgTypeResolutionUpdate, 2, 2*time.Second) {
+		t.Fatalf("faltou o repelir: %v", errorCodes(t, mc))
+	}
+	f.enqueueAttackAt(t, player, f.victimID, f.attackerID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal("faltou a ação seguinte")
+	}
+	id := lastActionQueuedID(t, mc)
+	// A edição leva o atacante a 18. A prévia de +8 vira +2 sem mudar a fila.
+	sendWS(t, master, "edit_action", map[string]any{
+		"actionId": attackID, "conditions": []map[string]any{{"field": "speed", "modifier": 6}},
+	})
+	if !awaitCount(mc, game.MsgTypeResolutionUpdate, 3, 2*time.Second) {
+		t.Fatalf("faltou a prévia editada: %v", errorCodes(t, mc))
+	}
+	preview := lastResolutionUpdated(t, mc)
+	if preview.IsSettled || len(preview.Targets) != 1 || len(preview.Targets[0].Payouts) != 1 || preview.Targets[0].Payouts[0].Amount != 2 {
+		t.Fatalf("prévia esperada +2: %+v", preview)
+	}
+	if got := queuedSpeed(t, mc, id); got != 16 {
+		t.Fatalf("velocidade antes do fechamento = %d, esperada 16", got)
+	}
+	closeTurnAndAwait(t, master, mc)
+	if !awaitQueuedFor(t, mc, id, 2, 2*time.Second) || !awaitCount(mc, game.MsgTypeResolutionUpdate, 4, 2*time.Second) {
+		t.Fatal("faltou a atualização no fechamento")
+	}
+	settled := findSettledResolution(t, mc)
+	if len(settled.Targets) != 1 || len(settled.Targets[0].Payouts) != 1 || settled.Targets[0].Payouts[0].Amount != 2 {
+		t.Fatalf("liquidação esperada +2: %+v", settled)
+	}
+	if got := queuedSpeed(t, mc, id); got != 18 {
+		t.Fatalf("velocidade liquidada = %d, esperada 18", got)
 	}
 }

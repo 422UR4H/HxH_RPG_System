@@ -59,14 +59,15 @@ func queuedCountFor(t *testing.T, c *collector, actionID uuid.UUID) int {
 	return n
 }
 
-// repelWithGreatSuccess abre o ataque do atacante na vítima com acerto baixo (dado 1) e responde
-// com um repelir alto (dado 10): a margem passa de 10, sucesso grande. Depois a vítima põe na fila
+// repelWithBonus abre o ataque do atacante na vítima com acerto baixo (dado 1) e responde
+// com um repelir alto (dado 10): a margem e a velocidade dão bônus. Depois a vítima põe na fila
 // n ataques no atacante (o oponente repelido), com dado 2, enquanto o turno segue aberto. Devolve
 // os ids das ações da vítima na fila, na ordem.
-func (f *combatFixture) repelWithGreatSuccess(
+func (f *combatFixture) repelWithBonus(
 	t *testing.T, master, player *websocket.Conn, mc *collector, n int,
 ) []uuid.UUID {
 	t.Helper()
+	switchMode(t, master, mc, enum.Race)
 	f.setRollSource(faceSource(1))
 	attackID := f.openAttackOn(t, player, master, mc)
 
@@ -114,7 +115,7 @@ func TestDuelRequeue_BonusBornAtTheCloseReachesTheMaster(t *testing.T) {
 	defer player.Close() //nolint:errcheck
 	mc, pc := collectFrom(master), collectFrom(player)
 
-	ids := f.repelWithGreatSuccess(t, master, player, mc, 1)
+	ids := f.repelWithBonus(t, master, player, mc, 1)
 	before := queuedSpeed(t, mc, ids[0])
 	nPlayerQueued := pc.count(game.MsgTypeActionQueued)
 
@@ -123,7 +124,7 @@ func TestDuelRequeue_BonusBornAtTheCloseReachesTheMaster(t *testing.T) {
 		t.Fatal("the master never got the action_queued that carries the repel bonus")
 	}
 	if after := queuedSpeed(t, mc, ids[0]); after <= before {
-		t.Fatalf("queued speed after the great success = %d, want more than %d", after, before)
+		t.Fatalf("queued speed after the repel = %d, want more than %d", after, before)
 	}
 	chatBarrier(t, master, mc, pc)
 	if n := pc.count(game.MsgTypeActionQueued); n != nPlayerQueued {
@@ -140,7 +141,7 @@ func TestDuelRequeue_SpendingTheBonusRedescribesTheOtherQueuedAction(t *testing.
 	defer player.Close() //nolint:errcheck
 	mc := collectFrom(master)
 
-	ids := f.repelWithGreatSuccess(t, master, player, mc, 2)
+	ids := f.repelWithBonus(t, master, player, mc, 2)
 	plain := map[uuid.UUID]int{ids[0]: queuedSpeed(t, mc, ids[0]), ids[1]: queuedSpeed(t, mc, ids[1])}
 
 	closeTurnAndAwait(t, master, mc)
@@ -182,8 +183,7 @@ func TestDuelRequeue_BattleEndDropsTheBonusOnTheQueue(t *testing.T) {
 	defer player.Close() //nolint:errcheck
 	mc := collectFrom(master)
 
-	switchMode(t, master, mc, enum.Race)
-	ids := f.repelWithGreatSuccess(t, master, player, mc, 1)
+	ids := f.repelWithBonus(t, master, player, mc, 1)
 	plain := queuedSpeed(t, mc, ids[0])
 
 	closeTurnAndAwait(t, master, mc)
@@ -234,7 +234,7 @@ func TestDuelRequeue_PullSpendsTheBonusAndRedescribesTheOther(t *testing.T) {
 	defer player.Close() //nolint:errcheck
 	mc := collectFrom(master)
 
-	ids := f.repelWithGreatSuccess(t, master, player, mc, 2)
+	ids := f.repelWithBonus(t, master, player, mc, 2)
 	plain := queuedSpeed(t, mc, ids[1])
 	closeTurnAndAwait(t, master, mc)
 	for _, id := range ids {
@@ -267,7 +267,7 @@ func TestDuelRequeue_AttachedReactionSpendsTheBonus(t *testing.T) {
 	defer player.Close() //nolint:errcheck
 	mc, pc := collectFrom(master), collectFrom(player)
 
-	ids := f.repelWithGreatSuccess(t, master, player, mc, 2)
+	ids := f.repelWithBonus(t, master, player, mc, 2)
 	plain := map[uuid.UUID]int{ids[0]: queuedSpeed(t, mc, ids[0]), ids[1]: queuedSpeed(t, mc, ids[1])}
 	closeTurnAndAwait(t, master, mc)
 	for _, id := range ids {
