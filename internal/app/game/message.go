@@ -400,6 +400,8 @@ type ReactionRestoredPayload struct {
 	ReactionKind       string      `json:"reactionKind"`
 	ConsumedActionIDs  []uuid.UUID `json:"consumedActionIds"`
 	ReplacedReactionID *uuid.UUID  `json:"replacedReactionId,omitempty"`
+	// Chain leva só ao dono a declaração original, quando houver.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ActionRestoredPayload é o action_restored: a ação que voltou à fila, com o mesmo actionId de
@@ -412,6 +414,8 @@ type ActionRestoredPayload struct {
 	ActionID       uuid.UUID         `json:"actionId"`
 	Action         actionwire.Action `json:"action"`
 	BeforeActionID *uuid.UUID        `json:"beforeActionId,omitempty"`
+	// Chain leva só ao dono a declaração original, quando houver.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ActionQueuedPayload tells the MASTER that something landed in the queue, and names it.

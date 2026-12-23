@@ -482,6 +482,11 @@ func (r *Room) settleStatusChangeLocked(
 	if turnTouched {
 		out.res = session.ResolveOpenTurn()
 		out.resAge = r.stampResolutionLocked()
+		// A resolução recalcula as correntes das reações com os status de agora.
+		for i := range out.back.reactions {
+			n := &out.back.reactions[i]
+			n.masterChain = r.masterChainDeliveryLocked(n.master.ReactionID)
+		}
 	}
 	out.change = change
 	return out
@@ -1274,11 +1279,15 @@ func (r *Room) announceStatusCancelled(notices []cancelledNotice) {
 // cliente, casado pela ordem dos envios, e um ack que ninguém pediu cairia no envio errado.
 // Cada reação de volta ao turno: reaction_restored ao mestre e, quando o efeito desfeito era
 // visível a ele, ao dono — não reaction_attached, que o cliente casa com o envio pendente do
-// mesmo personagem. Cada recusa vai só ao mestre, como error restore_refused. Fora do lock.
+// mesmo personagem. Se houver corrente, o mestre recebe a prévia depois de action_queued
+// ou reaction_restored. Cada recusa vai só ao mestre, como error restore_refused. Fora do lock.
 func (r *Room) announceRestored(back givenBack) {
 	for _, n := range back.actions {
 		r.sendToMaster(NewServerMessage(MsgTypeActionRestored, n.master))
 		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, n.queued))
+		if d := n.masterChain; d != nil {
+			d.client.SendMessage(d.msg)
+		}
 		if n.ownerMsg == nil {
 			continue
 		}
@@ -1291,6 +1300,9 @@ func (r *Room) announceRestored(back givenBack) {
 	}
 	for _, n := range back.reactions {
 		r.sendToMaster(NewServerMessage(MsgTypeReactionRestored, n.master))
+		if d := n.masterChain; d != nil {
+			d.client.SendMessage(d.msg)
+		}
 		if n.ownerMsg == nil {
 			continue
 		}
