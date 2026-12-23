@@ -205,6 +205,9 @@ própria ação pendente — e isso é aceito.
 > Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
 
 No round **livre** não há preço nem média, então não há barra para acompanhar.
+Se a mesa passar de disputado para livre no meio do round, use a velocidade simples
+menos a carga declarada para ordenar os ataques e escolher qual ação o repelir consome.
+O saldo anterior não entra nessa conta.
 
 ---
 

@@ -244,7 +244,10 @@ O mestre pode ajustar o resultado, mas a escolha da carga já determina a CD.
    da média e antes de comparar com o movimento. No round livre, sai da prioridade simples.
    O preço da ação, o saldo e a possibilidade de agir continuam iguais.
 3. **Compare com a CD**, que é a carga escolhida + 10. Se o valor de Carga sozinho alcança a CD,
-   passou sem rolar. Caso contrário, role 2 D10 e some a Carga.
+   passou sem rolar. Nesse caso, a margem negativa do teste anterior só pode reduzir
+   o total até a CD. Com Carga 46, carga escolhida 36 e margem anterior −3, o total fica em
+   46 e o golpe ganha os 36 pontos. Se a perícia sozinha não alcançar a CD, role 2 D10,
+   some a Carga e aplique a margem anterior inteira.
 4. **Aplique o resultado.** Se passou, some exatamente a carga ao dano e à velocidade do golpe.
    A sobra não aumenta o bônus. Se falhou, desconte a falta desse bônus, até o mínimo de zero,
    e tire a falta inteira do acerto.

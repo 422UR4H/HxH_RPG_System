@@ -331,15 +331,22 @@ func (s *MatchSession) dropChain(id uuid.UUID) {
 	s.chainOrder = slices.DeleteFunc(s.chainOrder, func(x uuid.UUID) bool { return x == id })
 }
 
-// Chain devolve a corrente viva da ação ou reação; nil = sem corrente. O ponteiro é o da sessão.
+// Enquanto a ação ou reação espera a abertura, o dono ainda recebe o que declarou,
+// mesmo se o mestre já tirou todos os testes. Essa declaração não entra no cálculo.
+func declarationOnly(c *skilltest.Chain) bool {
+	return c != nil && c.Declared != nil && c.HappenedAt == nil && len(c.Tests) == 0
+}
+
+// Chain devolve a corrente da ação ou reação, inclusive quando só resta a declaração do dono.
+// O ponteiro é o da sessão.
 func (s *MatchSession) Chain(actionID uuid.UUID) *skilltest.Chain { return s.chains[actionID] }
 
 // Chains devolve as correntes vivas (fila e turno aberto, mais as do turno fechado até a sala
-// gravá-las: ForgetClosedChains), em ordem de chegada.
+// gravá-las: ForgetClosedChains), em ordem de chegada. Omite as que só guardam a declaração.
 func (s *MatchSession) Chains() []*skilltest.Chain {
 	out := make([]*skilltest.Chain, 0, len(s.chainOrder))
 	for _, id := range s.chainOrder {
-		if c := s.chains[id]; c != nil {
+		if c := s.chains[id]; c != nil && !declarationOnly(c) {
 			out = append(out, c)
 		}
 	}

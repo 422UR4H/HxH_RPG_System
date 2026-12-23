@@ -179,7 +179,9 @@ func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) Ch
 	}
 	h = s.walkChainOn(c.ActionID, a)
 	if len(c.Tests) == 0 && len(c.FeintChecks) == 0 && c.GuardEffectID == nil {
-		s.dropChain(c.ActionID)
+		if !declarationOnly(c) {
+			s.dropChain(c.ActionID)
+		}
 		a.Chain = action.ChainEffect{Tests: a.Chain.Tests}
 	}
 	if queued {
@@ -381,7 +383,7 @@ func (s *MatchSession) ReorderChain(actionID uuid.UUID, order []skilltest.Step) 
 		return nil, ChainHappening{}, err
 	}
 	c := s.chains[actionID]
-	if c == nil {
+	if c == nil || declarationOnly(c) {
 		return nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
 	}
 	next := slices.Clone(order)

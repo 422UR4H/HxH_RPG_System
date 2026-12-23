@@ -123,9 +123,11 @@ func (s *MatchSession) prepareChainCheck(ck *skilltest.Check, points int) {
 func (s *MatchSession) deriveCharge(ck *skilltest.Check, bonus int) service.RollOutcome {
 	status := s.skillTestReading(ck)
 	value := skillValueOn(s.charSheets[ck.CharacterID], enum.Charge)
-	if !status.AutoFail && value+status.Penalty >= ck.Difficulty.Value {
-		mod := status.Penalty + bonus + ck.Condition.Modifier
-		return service.RollOutcome{SkillName: enum.Charge.String(), SkillValue: value, Modifier: mod, Total: value + mod}
+	base := value + status.Penalty
+	if !status.AutoFail && base >= ck.Difficulty.Value {
+		// A margem anterior pode gastar a sobra, mas só o mestre pode tirar o sucesso garantido.
+		total := max(ck.Difficulty.Value, base+bonus) + ck.Condition.Modifier
+		return service.RollOutcome{SkillName: enum.Charge.String(), SkillValue: value, Modifier: total - value, Total: total}
 	}
 	return s.deriveSkillTestReading(ck, false, bonus, status)
 }

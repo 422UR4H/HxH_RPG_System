@@ -351,6 +351,10 @@ func (rs RoundScheduler) BestPendingWhere(in ScheduleInput, actorID uuid.UUID, b
 // keyOnBar scores one action against one of the bars it charges.
 func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action.Bar) (float64, bool) {
 	speed := a.SpeedOn(bar)
+	// A troca para livre preserva o estado das barras, mas ele não pesa na fila.
+	if in.Round != nil && in.Round.GetMode() == enum.Free {
+		return float64(speed - a.QueueDelay(bar)), true
+	}
 
 	var carry float64
 	var acted []int

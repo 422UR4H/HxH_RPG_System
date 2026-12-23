@@ -830,7 +830,10 @@ O ack para o dono (`action_enqueued`) e o da reação (`reaction_attached`) traz
 declaração **enquanto a corrente não aconteceu**; depois dela, a corrente vem em `chains` ([§16.8](#168-reconexão)).
 **A declaração é a do envio, fixada na chegada**: o que o mestre muda, acrescenta, tira ou reordena antes de a
 corrente acontecer **nunca aparece nela** (nem no ack, nem no `match_full_state`). Sem teste declarado pelo
-jogador (a corrente é só do mestre), `chain` some.
+jogador (a corrente é só do mestre), `chain` some. Se o mestre retirar o último
+teste de um ataque ainda na fila, a reconexão do dono preserva o teste original,
+inclusive `chargePoints`. Se o mestre substituir o último teste de uma reação ainda
+fechada, o dono também recebe a declaração original.
 
 ### 16.2 `action_chain_updated`
 
@@ -1385,8 +1388,9 @@ Em `enqueue_action`, o jogador pelo seu personagem ou o mestre pelo NPC declara
 
 É um inteiro de 1 até o valor de Carga da ficha, com as penalidades numéricas
 dos status, mais 10. O servidor fixa a CD em `chargePoints + 10`. Se a perícia
-sozinha alcançar a CD, o resultado vem sem dados. A margem anterior entra no
-total. A Carga é o último teste antes do ataque. Movimento e interação sem teste
+sozinha alcançar a CD, o teste passa sem dados. A margem anterior entra no
+total, com piso na CD nesse caso. O ajuste explícito do mestre vem depois desse
+piso. Quando há rolagem, a margem negativa entra inteira. A Carga é o último teste antes do ataque. Movimento e interação sem teste
 podem ficar no meio. Sem pontos, `Charge` é uma perícia comum. O campo antigo
 `attack.charge` não ativa o golpe carregado.
 

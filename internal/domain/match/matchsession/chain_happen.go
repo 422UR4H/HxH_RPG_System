@@ -41,6 +41,10 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 	}
 	id := a.GetID()
 	c := s.chains[id]
+	if declarationOnly(c) {
+		s.dropChain(id)
+		c = nil
+	}
 	if c != nil && c.HappenedAt != nil {
 		return ChainHappening{}
 	}

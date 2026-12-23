@@ -636,7 +636,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       Carga declarada no último teste antes do golpe, atraso na fila, dano,
-      acerto, velocidade própria e Guarda aberta sem interrupção do ataque.
+      acerto, velocidade própria, piso da CD no sucesso automático e Guarda aberta sem interrupção do ataque.
 
   - code_path: internal/domain/match/matchsession/chain.go
     dev_docs:
@@ -2357,7 +2357,8 @@ mappings:
       predicado de fechamento do round (sua negação); ProjectOrder é a barra geral
       publicada. keyOf/keyOnBar computam a chave na hora — nunca guardada — e
       agendam ação combinada pelo min das duas barras, gatilhando o porteiro das
-      duas. Fase 3.
+      duas. No modo livre, a projeção e a escolha para repelir usam a velocidade
+      simples menos a carga, mesmo após a troca de modo.
 
   - code_path: internal/application/match/change_round_mode.go
     dev_docs:

@@ -741,6 +741,33 @@ func TestChargedStrikeOrder(t *testing.T) {
 	})
 }
 
+func TestChargedStrikeAfterSwitchToFreeRound(t *testing.T) {
+	sch := service.RoundScheduler{}
+	actor := uuid.New()
+	charged, normal := attackAt(actor, 20), attackAt(actor, 11)
+	charged.Chain = action.ChainEffect{Tests: 1, ChargePoints: 6}
+	bars := newFakeBars()
+	bars.act(attackAt(actor, 22))
+	bars.setCarry(actor, action.BarAction, 1)
+	q := newQueue(charged, normal)
+	r := round.NewRound(enum.Race)
+	r.FreezePrice(action.BarAction, 10)
+	r.SetMode(enum.Free)
+	in := service.ScheduleInput{Queue: &q, Round: r, Bars: bars}
+
+	order := sch.ProjectOrder(in)
+	if len(order) != 2 || order[0].Key != 14 || order[1].Key != 11 {
+		t.Errorf("free order = %+v, want 14 then 11", order)
+	}
+	if sch.BestPendingWhere(in, actor, action.BarAction, true, nil) != charged {
+		t.Error("repel would consume the slower attack")
+	}
+	opened, err := (service.RoundOrchestrator{}).NextAction(r, &q)
+	if err != nil || opened.ActionRef().GetID() != charged.GetID() {
+		t.Fatalf("free opening = %v, %v", opened, err)
+	}
+}
+
 func TestChargedStrikeNegativeOrder(t *testing.T) {
 	actor := uuid.New()
 	a := attackAt(actor, 4)

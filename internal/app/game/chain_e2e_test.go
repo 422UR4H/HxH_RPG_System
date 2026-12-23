@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -950,5 +951,59 @@ func TestChargedStrikeSpeedUpdate(t *testing.T) {
 	awaitChainCount(t, "owner", pc, 2)
 	if got := lastChainUpdate(t, "owner", pc).Chain.Tests[0].StrikeSpeed; got == nil || *got != speed+8 {
 		t.Fatal("owner did not receive new strike speed")
+	}
+}
+
+func TestOwnQueueKeepsRemovedChargeOnReconnect(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 8}}})
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	if len(lastChainUpdate(t, "master", mc).Chain.Tests) != 0 {
+		t.Fatal("master still sees the charge")
+	}
+	var ack game.ActionEnqueuedPayload
+	if err := json.Unmarshal([]byte(payloadOf(t, pc, game.MsgTypeActionEnqueued)), &ack); err != nil {
+		t.Fatal(err)
+	}
+	full := reconnectMatchFullState(t, f, player, f.playerUUID)
+	if full.OwnQueue == nil || len(*full.OwnQueue) != 1 || ack.Chain == nil ||
+		!reflect.DeepEqual((*full.OwnQueue)[0].Chain, ack.Chain) || len(full.Chains) != 0 {
+		t.Fatalf("owner did not receive the original charge: queue %+v, chains %+v", full.OwnQueue, full.Chains)
+	}
+}
+
+func TestOwnReactionKeepsDeclarationAfterTestReplacement(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	f.openAttackTurn(t, master, player, mc)
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: lastTurnOpened(t, mc).ActionID, ReactionKind: "dodge", Dodge: &game.DodgePayload{},
+		Tests: []game.ChainTestPayload{{Subject: skilltestwire.Subject{Skill: "Acrobatics"}}},
+	})
+	awaitChainCount(t, "master", mc, 1)
+	m := lastChainUpdate(t, "master", mc)
+	sendWS(t, master, "remove_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, 2)
+	sendWS(t, master, "add_chain_test", map[string]any{
+		"actionId": m.ActionID, "subject": map[string]any{"skill": "Vision"}, "position": 0,
+	})
+	awaitChainCount(t, "master", mc, 3)
+	chatBarrier(t, master, mc, pc, bc)
+	if got := lastChainUpdate(t, "master", mc).Chain.Tests; len(got) != 1 || got[0].Subject.Skill != "Vision" {
+		t.Fatalf("master sees %+v, want only Vision", got)
+	}
+	ack := lastReactionAttached(t, pc)
+	full := reconnectMatchFullState(t, f, player, f.playerUUID)
+	if len(full.OwnReactions) != 1 || ack.Chain == nil || !reflect.DeepEqual(full.OwnReactions[0].Chain, ack.Chain) || len(full.Chains) != 0 {
+		t.Fatalf("owner did not receive the original reaction: %+v, chains %+v", full.OwnReactions, full.Chains)
 	}
 }

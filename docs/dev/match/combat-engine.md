@@ -2125,7 +2125,9 @@ Exemplo de declaração no [contrato WS](../api/match-combat-ws.md#soltar).
 A [corrente de Carga](skill-tests.md#golpe-carregado) entrega `ChainEffect`.
 `QueueDelay` vale a carga inteira na barra de ação e zero na de movimento.
 `RoundScheduler.keyOnBar` desconta o atraso depois da média. `OrderSpeed` usa
-a mesma redução na fila livre. A menor chave das duas barras ordena a ação
+a mesma redução na fila livre. Mesmo após mudar o modo no meio do round,
+a projeção e a escolha de ação consumida pela reação ignoram o preço congelado,
+as velocidades anteriores e o saldo no modo livre. A menor chave das duas barras ordena a ação
 composta. A elegibilidade, a velocidade usada para pagar e o saldo não mudam.
 
 `TurnResolver.rawDamage` soma `ChargeBonus` uma vez, antes da Defesa e do

@@ -46,7 +46,8 @@ func TestChargedStrikeChain(t *testing.T) {
 	}
 }
 
-func TestChargedStrikeLimitsAndAutomaticSuccess(t *testing.T) {
+func newCharge46Fixture(t *testing.T) *chainFixture {
+	t.Helper()
 	f := newChainFixture(t)
 	id := f.chars[0]
 	sheet := f.sheets[id]
@@ -63,6 +64,54 @@ func TestChargedStrikeLimitsAndAutomaticSuccess(t *testing.T) {
 	weak := effectOf(id, statuseffect.KindWeakened, statuseffect.Params{Penalty: v - 46})
 	weak.Aptitude = statuseffect.AptitudePhysical
 	changeStatus(f.s, id, weak)
+	return f
+}
+
+func TestAutomaticChargeAfterOpposition(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		force, points, modifier int
+		total, shortfall        int
+	}{
+		{"negative margin cannot defeat automatic success", 15, 36, 0, 46, 0},
+		{"negative margin uses available surplus", 15, 30, 0, 43, 0},
+		{"positive margin still raises total", 21, 36, 0, 49, 0},
+		{"master can still impose a penalty", 15, 36, -2, 44, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCharge46Fixture(t)
+			link := heldLink(f)
+			a := attackOn(f.chars[0], f.chars[1])
+			spec := &matchsession.ChainSpec{
+				Tests:        f.subjects(enum.Force, enum.Charge),
+				Against:      []uuid.UUID{link.ID, uuid.Nil},
+				ChargePoints: []*int{nil, &tc.points},
+			}
+			if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+				t.Fatal(err)
+			}
+			c := f.s.Chain(a.GetID())
+			force, charge := c.Tests[0], c.Tests[1]
+			totalTo(t, f, force, tc.force)
+			if _, _, err := f.s.EditChainTest(charge.ID, matchsession.ChainTestEdit{Modifier: &tc.modifier}); err != nil {
+				t.Fatal(err)
+			}
+			f.src.face = 9
+			strike := mustOpen(t, f.s).ActionRef().Chain
+			if force.Hold.Grab.Total != 18 || charge.Bonus != tc.force-18 || len(charge.Attempts.Primary) != 0 {
+				t.Fatalf("opposition %+v, charge %+v", force.Hold, charge)
+			}
+			if charge.Outcome.Total != tc.total || charge.Passed() != (tc.shortfall == 0) ||
+				charge.ChargeShortfall != tc.shortfall || strike.Bonus != -tc.shortfall || strike.ChargeBonus != tc.points-tc.shortfall {
+				t.Fatalf("outcome %+v, strike %+v", charge.Outcome, strike)
+			}
+		})
+	}
+}
+
+func TestChargedStrikeLimitsAndAutomaticSuccess(t *testing.T) {
+	f := newCharge46Fixture(t)
+	id := f.chars[0]
 	for _, points := range []int{0, 1, 36, 37, 50, 56, 57} {
 		a := attackOn(id, f.chars[1])
 		spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Charge), ChargePoints: []*int{&points}}
@@ -219,5 +268,33 @@ func TestChargedStrikeAllowsMovementAndInteractionBeforeAttack(t *testing.T) {
 	}
 	if a.Chain.Bonus != -5 || a.Chain.Skipped || a.Chain.InteractSkipped || a.Chain.MoveSkipped {
 		t.Fatalf("unexpected charge: %+v", a.Chain)
+	}
+}
+
+func TestRemovedChargeKeepsOnlyDeclarationUntilOpening(t *testing.T) {
+	f := newChainFixture(t)
+	a := attackOn(f.chars[0], f.chars[1])
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Charge), ChargePoints: []*int{intp(8)}}
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+		t.Fatal(err)
+	}
+	id := f.s.Chain(a.GetID()).Tests[0].ID
+	if _, denied, _, err := f.s.RemoveChainTest(id); err != nil || denied != nil {
+		t.Fatalf("remove charge: %v, denied %v", err, denied)
+	}
+	c := f.s.Chain(a.GetID())
+	if c == nil || c.Declared == nil || len(c.Declared.Tests) != 1 || c.Declared.Tests[0].ChargePoints != 8 {
+		t.Fatalf("lost charge declaration: %+v", c)
+	}
+	if a.Chain != (action.ChainEffect{}) || len(f.s.Chains()) != 0 {
+		t.Fatalf("removed charge still active: %+v", a.Chain)
+	}
+	opened := mustOpen(t, f.s).ActionRef()
+	if f.s.Chain(opened.GetID()) != nil || opened.Chain != (action.ChainEffect{}) {
+		t.Fatal("the removed charge survived opening")
+	}
+	c, _, _, err := f.s.AddChainTest(opened.GetID(), skilltest.Subject{Skill: enum.Vision}, 0, matchsession.ChainTestEdit{})
+	if err != nil || c.Declared != nil || c.HappenedAt == nil {
+		t.Fatalf("new chain after opening: %+v, %v", c, err)
 	}
 }
