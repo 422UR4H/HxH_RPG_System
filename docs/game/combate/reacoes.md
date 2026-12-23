@@ -143,17 +143,45 @@ Problemas diferentes somam: visão anulada e um ferimento no ataque dão duas.
 É a reação mais difícil e a mais recompensadora. Você não desvia nem apara: **acerta o golpe
 do oponente** para que ele não te alcance.
 
-O resultado depende de **quanto** você passou ou faltou da dificuldade:
+O teste de Repelir decide o **dano**, comparado só com o acerto do atacante:
 
-| Resultado | O que acontece |
-|-----------|----------------|
-| Passou por **10 ou mais** | Não recebe dano **e** ganha bônus para agir contra **aquele oponente** na sua próxima ação ou reação |
+| Resultado do teste | O dano |
+|--------------------|--------|
 | **Passou** | Não recebe dano |
-| Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero, e você leva uma penalidade na sua próxima ação ou reação |
+| Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero |
 | Faltou **10 ou mais** | O ataque acerta |
 
 Repare que **aparar não é dano reduzido — é dano zero**. O preço é chegar mais lento à sua
 próxima ação.
+
+**O bônus e a penalidade** (dono, 2026-12-23). Depois de passar ou de aparar, vale a diferença do
+seu teste contra o acerto **menos o quanto você perdeu na velocidade** (a velocidade da ação do
+atacante menos a sua). O repelir primeiro paga o atraso que você tinha, e tudo o que sobra entra
+direto, sem patamar:
+
+- **sobrou:** bônus para agir contra **aquele oponente** na sua próxima ação ou reação;
+- **faltou:** penalidade na sua próxima ação ou reação.
+
+Quando o golpe entra, não há penalidade: o dano já é o preço.
+
+**Exemplo, o Gon contra o Killua.** Os dois tinham um ataque na fila, um contra o outro: o Gon com
+velocidade 24, o Killua com 21. O Gon age primeiro, e o Killua perde por 3.
+
+- O Gon acerta 20, e o Killua repele com 25: passou por 5, menos 3, ganha **+2**. Se tivesse
+  repelido com 23, passaria por 3, menos 3: dano zero e nada mais. Com 22, passaria por 2, menos 3:
+  dano zero e **−1** (repeliu, mas continuou atrás).
+- Se o Killua tivesse aparado faltando 6, a penalidade seria **−9** (6 mais os 3 que ele já
+  perdia).
+
+**A sua velocidade** é a da ação que o repelir tomou da fila: no exemplo, o ataque de 21 do Killua
+virou o repelir, e o repelir não rola outra velocidade. Se você não tinha nada na fila, o repelir
+rola a velocidade com a Ligeireza, como qualquer ação. Se você era o mais rápido dos dois, a
+diferença soma em vez de descontar.
+
+**O bônus vale para a próxima ação, seja ela um ataque ou outro repelir** (dono, 2026-12-23).
+Como ele é de velocidade, ele entra no repelir seguinte pela perda: o Killua leva +7 para um ataque
+de velocidade 18, que fica com 25; se o Gon ainda vier com 27, o Killua perde só por 2, e não por
+9. O bônus é gasto nesse repelir, e só o que sobrar dele segue para o próximo.
 
 **Repelir abandona a rede de segurança**, igual ao escape. Se você errar por 10 ou mais, a
 esquiva por reflexo e a defesa **não entram**: você comprometeu a arma com o golpe que vinha,
@@ -309,3 +337,10 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
+> - TODO (bônus do repelir sem patamar, regra de 2026-12-23): hoje o bônus só nasce com o repelir
+>   passando por 10 ou mais e vale a diferença inteira, e a penalidade do aparar vale a falta. Passa
+>   a ser: diferença do repelir contra o acerto **menos** (velocidade da ação do atacante − velocidade
+>   de quem repele), positiva = bônus contra o repelido, negativa = penalidade contra qualquer um,
+>   depois de passar ou de aparar; golpe que entra não dá penalidade. A velocidade de quem repele é a
+>   da ação que o repelir consumiu da fila (sem rolar outra); sem ação na fila, rola Ligeireza como
+>   hoje (`action_mapper.go`). O dano continua decidido só pelo teste contra o acerto.

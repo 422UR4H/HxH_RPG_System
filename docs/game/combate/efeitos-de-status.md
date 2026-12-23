@@ -854,19 +854,13 @@ seção inteira é reescrita.
   batalha. O alvo reage ao próximo golpe normalmente. "Na sequência" quer dizer: a ação seguinte foi
   enviada antes de o mestre abrir a próxima ação.
 - **A velocidade da finta é o próprio teste de Finta** [dono, 2026-12-23], e não a Ligeireza. A
-  finta não rola acerto. O mesmo vale para o **Repelir**: a velocidade dele é o próprio teste de
-  Repelir, e ele continua sendo um teste só. Status, desvantagem e crítico pesam no dado inteiro
-  [dono, 2026-12-23, proposta do Claude].
-  - **O bônus do repelir vale para a próxima ação, seja ela um ataque ou outro repelir**
-    [dono, 2026-12-23]: é gasto nela, e só o que passar desse segundo repelir segue para o
-    terceiro.
-  - 💬 **Proposta do dono (2026-12-23): o repelir sem o patamar do 10 no bônus.** Hoje, passar por
-    9 não dá nada e passar por 12 dá +12. Na proposta, o bônus (ou a penalidade) é a diferença do
-    repelir **menos o quanto quem repele perdeu na velocidade**: tudo o que sobra entra direto.
-    Exemplo: o Gon age com 24 e o Killua tinha 21 (perde por 3). O Gon acerta 20, e o Killua
-    repele com 25: passou por 5, menos 3, dá **+2**. Se aparar faltando 6, depois de perder por 3, a
-    penalidade é **−9**. O resto do repelir continua valendo. Em conversa: o que decide o dano, de
-    onde vem a velocidade de quem repele e o golpe que entra.
+  finta não rola acerto. Status, desvantagem e crítico pesam no dado inteiro [dono, 2026-12-23,
+  proposta do Claude]. O Repelir chegou a entrar nesta regra, mas saiu com a mudança do bônus
+  (abaixo).
+  - **O repelir sem o patamar do 10 no bônus** [dono, 2026-12-23]: fechado e escrito em
+    [Reações](reacoes.md#repelir). A velocidade de quem repele é a da ação que o repelir tomou da
+    fila (sem rolar outra), então **o Repelir não usa o próprio teste como velocidade**: o mesmo
+    dado contaria duas vezes. Só a finta usa.
 - **O atraso** [dono, 2026-12-23]: a Finta é rolada contra a velocidade da ação seguinte. Se faltar,
   a ação seguinte espera a falta: quem finta mal atrasa o próprio golpe, como o Freio contra a
   própria Aceleração. A ação seguinte pode ser outra finta, e aí a velocidade dela é o total da
@@ -881,7 +875,7 @@ seção inteira é reescrita.
 
 Falta conversar:
 
-1. O bônus do repelir na leitura do dado (acima).
+1. O acerto da finta que o alvo enganado vê, já que a finta não rola acerto.
 2. Reescrever a seção da finta com o modelo novo.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
