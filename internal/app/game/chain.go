@@ -684,11 +684,11 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 	return r.chainDeliveryLocked(&gone, readers, true)
 }
 
-// A remoção tem leitores próprios. Apagar o teste depois da disputa não pode
-// expor quem segurava no histórico. Na soltura voluntária nem há teste.
-func (r *Room) grantHoldRemovalViewersLocked(w statuseffect.Write) {
+// A aplicação e a remoção automáticas guardam quem viu o portador.
+// A ação pode faltar após uma falha de gravação, e o teste pode ser removido.
+func (r *Room) grantHolderViewersLocked(w statuseffect.Write) {
 	holder := w.Effect.Params.HolderID
-	if w.Event == nil || w.Event.Change != statuseffect.ChangeRemoved || holder == nil {
+	if w.Event == nil || holder == nil {
 		return
 	}
 	w.Event.HolderViewers = []uuid.UUID{}
@@ -721,7 +721,7 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 	}
 	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
 	for _, w := range writes {
-		r.grantHoldRemovalViewersLocked(w)
+		r.grantHolderViewersLocked(w)
 	}
 	chars := charactersOf(writes)
 	for _, d := range h.AgainstHP {

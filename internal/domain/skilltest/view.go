@@ -24,8 +24,7 @@ type CheckView struct {
 	AutoFailKinds   []statuseffect.Kind // a sala filtra pelo que o leitor vê (L8)
 	// Against é o efeito contra o qual o teste é (E9, E12): vai a todo leitor do teste, em
 	// qualquer estado e modo (o front mostra o efeito se o tem; senão, "contra um efeito").
-	Against   *uuid.UUID
-	HideBonus bool // a margem da disputa anterior não é pública para este leitor
+	Against *uuid.UUID
 }
 
 // ViewFor faz o corte por modo. false = o leitor não recebe este teste (modo secreto).

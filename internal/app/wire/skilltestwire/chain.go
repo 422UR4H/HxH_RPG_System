@@ -187,9 +187,7 @@ func PlayerCheckOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []str
 	if v.Margin != nil {
 		bonus, breaks := c.Bonus, c.Breaks
 		out.Breaks = &breaks
-		if !v.HideBonus {
-			out.Bonus = &bonus
-		}
+		out.Bonus = &bonus
 		if h := c.Hold; h != nil && v.Difficulty != nil {
 			out.Hold = &PlayerHold{HolderID: h.HolderID, GrabTotal: h.Grab.Total, Tied: h.Tied}
 		}

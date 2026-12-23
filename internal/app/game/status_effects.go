@@ -1337,6 +1337,9 @@ type turnCloseStatus struct {
 // leitores fixados pelo Atordoado resultante (recordHitTestsLocked). O chamador segura r.mu
 // (escrita) e r.session não é nil.
 func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
+	for _, w := range st.restraints {
+		r.grantHolderViewersLocked(w)
+	}
 	out := r.recordDeathsLocked(closed, closedIn,
 		slices.Concat(st.deaths, st.stuns, st.restraints),
 		slices.Concat(st.deathDrops, st.stunDrops, st.restraintDrops))

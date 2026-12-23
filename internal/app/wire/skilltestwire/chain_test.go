@@ -199,3 +199,71 @@ func TestChargedStrikeVisibility(t *testing.T) {
 		})
 	}
 }
+
+func TestHiddenHoldDoesNotExposeOppositionThroughTheChain(t *testing.T) {
+	reader, witness := uuid.New(), uuid.New()
+	for _, steps := range []string{"hit", "charge", "secret then charge", "ordinary then hit", "no difficulty", "standalone"} {
+		t.Run(steps, func(t *testing.T) {
+			first := rolledCheck(skilltest.DisplayAfterRoll)
+			first.Viewers = []skilltest.Viewer{{PlayerID: reader}, {PlayerID: witness}}
+			first.Breaks = false
+			first.Outcome = &service.RollOutcome{Total: 17, Dice: []int{8, 9}}
+			first.Hold = &skilltest.HoldContest{HolderID: uuid.New(), Grab: service.RollOutcome{Total: 20}, Viewers: []uuid.UUID{witness}}
+			first.Difficulty.Value = 20
+			ch := &skilltest.Chain{}
+			add := func(c *skilltest.Check) {
+				c.Viewers = first.Viewers
+				c.CharacterID = first.CharacterID
+				c.Breaks = false
+				ch.Tests = append(ch.Tests, c)
+				ch.Steps = append(ch.Steps, skilltest.Step{Kind: skilltest.StepTest, TestID: c.ID})
+			}
+			add(first)
+			if steps == "secret then charge" {
+				add(rolledCheck(skilltest.DisplaySecret))
+			}
+			if steps == "charge" || steps == "secret then charge" {
+				c := rolledCheck(skilltest.DisplayExplicit)
+				c.ChargePoints, c.ChargeBonus, c.ChargeShortfall, c.StrikeSpeed = 50, 47, 3, 69
+				c.Difficulty.Value = 60
+				c.Outcome = &service.RollOutcome{Total: 57, SkillValue: 46, Dice: []int{7, 7}}
+				c.Bonus = -3
+				add(c)
+			}
+			if steps == "ordinary then hit" || steps == "no difficulty" {
+				c := rolledCheck(skilltest.DisplayExplicit)
+				c.NoDifficulty = steps == "no difficulty"
+				add(c)
+			}
+			if steps != "standalone" {
+				ch.Steps = append(ch.Steps, skilltest.Step{Kind: skilltest.StepMove}, skilltest.Step{Kind: skilltest.StepAttack})
+			}
+			for _, history := range []bool{false, true} {
+				for _, player := range []uuid.UUID{reader, witness} {
+					proj, ok := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: player, Perceives: true, History: history})
+					if !ok || len(proj.Tests) == 0 {
+						t.Fatal("missing contest")
+					}
+					contest := skilltestwire.PlayerCheckOf(first, proj.Tests[0].View, nil)
+					if contest.Passed == nil || *contest.Passed {
+						t.Fatal("expected a failed contest")
+					}
+					protected := player == reader && steps != "standalone" && steps != "no difficulty"
+					if (contest.Total == nil) != protected || (len(contest.Dice) == 0) != protected || (contest.Hold == nil) != (player == reader) {
+						t.Fatalf("history %v: wrong contest visibility %+v", history, contest)
+					}
+					if len(proj.Tests) == 2 {
+						ct := proj.Tests[1]
+						next := skilltestwire.PlayerCheckOf(ct.Check, ct.View, nil)
+						if player == reader && (next.Total != nil || next.Margin != nil || next.Bonus != nil || next.ChargeShortfall != nil || next.ChargeBonus != nil || next.StrikeSpeed != nil) {
+							t.Fatalf("history %v: derived margin leaked %+v", history, next)
+						}
+						if player == witness && (next.Total == nil || ct.Check.ChargePoints > 0 && next.ChargeShortfall == nil) {
+							t.Fatal("visible result stripped")
+						}
+					}
+				}
+			}
+		})
+	}
+}

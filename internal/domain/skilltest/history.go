@@ -82,27 +82,48 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 	}
 	out.Steps = []Step{}
 	if withSteps {
-		// O bônus recebido é a margem anterior. Percorra até os passos que
-		// ficam de fora para não revelar a disputa por meio do próximo teste.
-		hideBonus := false
-		for _, st := range ch.Steps {
-			switch st.Kind {
-			case StepAttack:
-				hideBonus = false
-			case StepTest:
-				i := slices.IndexFunc(out.Tests, func(ct ChainTest) bool { return ct.Check.ID == st.TestID })
-				if i < 0 {
-					if t := ch.Test(st.TestID); t != nil {
-						hideBonus = t.Hold != nil
-					}
-					continue
-				}
-				ct := &out.Tests[i]
-				ct.View.HideBonus = hideBonus
-				hideBonus = ct.Check.Hold != nil && ct.View.Margin == nil
-			}
-			out.Steps = append(out.Steps, st)
-		}
+		out.projectSteps(ch)
 	}
 	return out, true
+}
+
+// projectSteps acompanha a margem mesmo pelos testes que o leitor não vê.
+// A disputa não tem CD pública se quem segura está oculto. Os totais
+// seguintes também denunciam a oposição até a corrente zerar a margem.
+func (out *ChainProjection) projectSteps(ch *Chain) {
+	var hidden bool
+	var contest *CheckView
+	for _, st := range ch.Steps {
+		switch st.Kind {
+		case StepAttack:
+			// O acerto é público. Se ele recebeu a margem da disputa, o total
+			// e os dados de quem tentou sair permitiriam refazer a subtração.
+			if contest != nil {
+				contest.Total, contest.Dice = nil, nil
+				contest.Critical, contest.CriticalFailure = false, false
+			}
+			hidden, contest = false, nil
+		case StepTest:
+			t := ch.Test(st.TestID)
+			if t == nil {
+				continue
+			}
+			var view *CheckView
+			if i := slices.IndexFunc(out.Tests, func(ct ChainTest) bool { return ct.Check.ID == t.ID }); i >= 0 {
+				view = &out.Tests[i].View
+			}
+			if hidden && view != nil {
+				view.Total, view.Margin = nil, nil
+			}
+			if t.NoDifficulty || t.Breaks || t.State != StateRolled {
+				hidden, contest = false, nil
+			} else if t.Hold != nil && (view == nil || view.Margin == nil) {
+				hidden, contest = true, view
+			}
+			if view == nil {
+				continue
+			}
+		}
+		out.Steps = append(out.Steps, st)
+	}
 }

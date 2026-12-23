@@ -701,7 +701,14 @@ func (uc *GetMatchHistoryUC) stitch(
 	for _, se := range statusEvents {
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
-		se.Event.ActionID = storedAnchor(se.Event, cut)
+		anchor := storedAnchor(se.Event, cut)
+		// Um fechamento antigo pode ter perdido o turno e conservado o Preso.
+		// Sem âncora nem leitores gravados, não há prova de quem viu o portador.
+		if anchor == nil && se.Event.ActionID != nil && se.Event.TurnID != nil &&
+			se.Effect.Params.HolderID != nil && se.Event.Change == statuseffect.ChangeApplied && se.Event.HolderViewers == nil {
+			se.Event.HolderViewers = []uuid.UUID{}
+		}
+		se.Event.ActionID = anchor
 		h := statuseffect.HistoryReading{
 			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,
 			AnchorVisible: se.Event.ActionID == nil || !cut.hidden[*se.Event.ActionID],
@@ -954,8 +961,8 @@ func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, isMaster bool
 	} else {
 		out.Effect.Audience = nil
 		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
-		// A saída e a soltura guardam a visão de quem segurava separadamente
-		// da visão do preso. Eventos manuais ainda não têm esse registro.
+		// O agarrão, a saída e a soltura separam quem viu o portador de quem
+		// viu o preso. Eventos manuais ainda não têm esse registro.
 		if readers := se.Event.HolderViewers; readers != nil && !slices.Contains(readers, reader) {
 			out.Effect.Params.HolderID = nil
 		}

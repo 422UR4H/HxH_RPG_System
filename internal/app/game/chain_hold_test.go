@@ -40,14 +40,14 @@ func TestHoldRemovalReadersAreIndependentOfChainReaders(t *testing.T) {
 		Delete: true, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
 		Effect: statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindRestrained, Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}},
 	}
-	r.grantHoldRemovalViewersLocked(removed)
+	r.grantHolderViewersLocked(removed)
 	if v := removed.Event.HolderViewers; v == nil || len(v) != 0 {
 		t.Fatalf("expected no witnesses, got %#v", v)
 	}
 	clear(r.pieces)
 	clear(r.walls)
 	removed.Event = &statuseffect.Event{Change: statuseffect.ChangeRemoved}
-	r.grantHoldRemovalViewersLocked(removed)
+	r.grantHolderViewersLocked(removed)
 	if !slices.Equal(removed.Event.HolderViewers, []uuid.UUID{owner}) {
 		t.Fatalf("expected player to see holder, got %v", removed.Event.HolderViewers)
 	}
