@@ -216,3 +216,131 @@ func TestHiddenOppositionCutsHitDiceWhenSettling(t *testing.T) {
 		}
 	}
 }
+
+func TestReplacingSeatedReactionEscapesBeforeGrab(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		open, masterTest bool
+	}{
+		{"open with inherited test", true, true},
+		{"open without inherited test", true, false},
+		{"closed until turn ends", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			f.setRollSource(faceSource(8))
+			master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			sendApplyStatus(t, master, map[string]any{
+				"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+				"params":     map[string]any{"difficulty": map[string]any{"value": 2}},
+				"visibility": map[string]any{"mode": "public"},
+			})
+			awaitStatusCount(t, "master", mc, 1)
+			effectID := lastEffectID(t, mc, f.victimID, "restrained")
+			sendWS(t, player, "enqueue_action", map[string]any{
+				"actorId": f.attackerID, "targetId": []string{f.victimID.String()},
+				"attack": map[string]any{"grab": "simple", "hit": map[string]any{}},
+			})
+			if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+				t.Fatalf("agarrão fora da fila: %v", errorCodes(t, pc))
+			}
+			id := lastActionQueuedID(t, mc)
+			openNext(t, master, mc)
+			rid := lastResolutionUpdated(t, mc).Targets[0].Reaction.ReactionID
+			sendWS(t, master, "edit_action", map[string]any{
+				"actionId": id, "conditions": []map[string]any{{"field": "hit", "modifier": 20}},
+			})
+			if tc.masterTest {
+				sendWS(t, master, "add_chain_test", map[string]any{
+					"actionId": rid, "subject": map[string]any{"skill": "Vision"}, "position": 0,
+				})
+				awaitChainCount(t, "master", mc, 1)
+			}
+			if tc.open {
+				sendWS(t, master, "open_reaction", map[string]any{"reactionId": rid})
+				if !mc.await(game.MsgTypeReactionOpened, 2*time.Second) {
+					t.Fatalf("reação padrão não abriu: %v", errorCodes(t, mc))
+				}
+			}
+			chatBarrier(t, master, mc)
+			sendWS(t, player, "attach_reaction", map[string]any{
+				"actorId": f.victimID, "reactToId": id, "reactionKind": "dodge",
+				"dodge":          map[string]any{"rollCheck": map[string]any{"skillName": "Reflex"}},
+				"grabResistance": "Force", "tests": []map[string]any{{"skill": "Acrobatics", "against": effectID}},
+			})
+			chatBarrier(t, player, mc, pc)
+			if !pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+				t.Fatalf("reação recusada: %v", errorCodes(t, pc))
+			}
+			preview := lastResolutionUpdated(t, mc).Targets[0].Grab
+			if preview == nil || !preview.Held || preview.AlreadyRestrained == tc.open || preview.ApplyRestraint != tc.open {
+				t.Errorf("prévia do agarrão com reação aberta=%t: %+v", tc.open, preview)
+			}
+			closeTurnAndWait(t, master, mc)
+			if !awaitSettled(mc, 2*time.Second) {
+				t.Fatal("faltou a resolução final")
+			}
+			got := findSettledResolution(t, mc).Targets[0].Grab
+			if got == nil || !got.Held || got.AlreadyRestrained || !got.ApplyRestraint {
+				t.Errorf("agarrão depois da saída: %+v", got)
+			}
+			f.awaitPersisted(t)
+			writes := lastCloseStatusOps(t, f)
+			if len(writes) != 2 || !writes[0].Delete || writes[0].Effect.ID != effectID ||
+				writes[1].Delete || writes[1].Effect.Params.HolderID == nil || *writes[1].Effect.Params.HolderID != f.attackerID {
+				t.Fatalf("esperava a saída do Preso por coisa e o novo vínculo com o atacante: %+v", writes)
+			}
+		})
+	}
+}
+
+func TestReplacingOpenReactionTreatsEachCheckOnce(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.setRollSource(faceSource(8))
+	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "bleeding",
+		"params": map[string]any{"intensity": 100}, "visibility": map[string]any{"mode": "public"},
+	})
+	awaitStatusCount(t, "master", mc, 1)
+	id := lastEffectID(t, mc, f.victimID, "bleeding")
+	f.openAttackTurn(t, master, player, mc)
+	rid := lastResolutionUpdated(t, mc).Targets[0].Reaction.ReactionID
+	sendWS(t, master, "add_chain_test", map[string]any{
+		"actionId": rid, "subject": map[string]any{"skill": "Vision"}, "position": 0, "against": id,
+	})
+	awaitChainCount(t, "master", mc, 1)
+	sendWS(t, master, "open_reaction", map[string]any{"reactionId": rid})
+	awaitStatusCount(t, "master", mc, 2)
+	checkIntensity := func(want int) {
+		t.Helper()
+		es := lastStatusUpdate(t, mc).StatusEffects
+		if len(es) != 1 || es[0].Params.Intensity == nil || *es[0].Params.Intensity != want {
+			t.Errorf("esperava intensidade %d após o tratamento, recebi %+v", want, es)
+		}
+	}
+	checkIntensity(84)
+	sendWS(t, player, string(game.MsgTypeAttachReaction), game.ActionPayload{
+		ActorID: f.victimID, ReactToID: lastTurnOpened(t, mc).ActionID, ReactionKind: "dodge", Dodge: &game.DodgePayload{},
+		Tests: []game.ChainTestPayload{{Subject: skilltestwire.Subject{Skill: "Acrobatics"}, Against: &id}},
+	})
+	chatBarrier(t, player, mc, pc)
+	checkIntensity(68)
+	sendWS(t, master, "open_reaction", map[string]any{"reactionId": lastReactionAttached(t, pc).ReactionID})
+	if !awaitCount(mc, game.MsgTypeReactionOpened, 2, 2*time.Second) {
+		t.Fatalf("reação não reabriu: %v", errorCodes(t, mc))
+	}
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersisted(t)
+	writes := lastCloseStatusOps(t, f)
+	if len(writes) != 2 || writes[0].Effect.Params.Intensity != 84 || writes[1].Effect.Params.Intensity != 68 {
+		t.Fatalf("esperava um desconto por teste, recebi %+v", writes)
+	}
+}

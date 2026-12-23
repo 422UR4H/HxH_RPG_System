@@ -150,20 +150,3 @@ func syncStrikeSpeed(a *action.Action, c *skilltest.Chain) {
 		return
 	}
 }
-
-// A releitura por status pode mudar a Carga mesmo sem alterar a Guarda.
-// A sala precisa anunciar o resultado novo também nesse caso.
-func strikeReading(c *skilltest.Chain) (reading struct {
-	total, bias, modifier int
-	rolled, failed        bool
-}) {
-	for _, t := range c.Tests {
-		if t.ChargePoints > 0 && t.Outcome != nil {
-			o := t.Outcome
-			reading.total, reading.bias, reading.modifier = o.Total, o.Bias, o.Modifier
-			reading.rolled, reading.failed = true, o.AutoFailed
-			break
-		}
-	}
-	return
-}

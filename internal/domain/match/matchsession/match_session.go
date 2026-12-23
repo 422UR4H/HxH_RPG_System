@@ -2027,6 +2027,17 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// Inherited edits were moved to r already; anything left under the seated ID was the
 		// master's edit on a reading the target just replaced with one of their own.
 		s.dropEdits(seatedID)
+		if chain != nil && t.IsOpened(r.GetID()) {
+			// A reação herdou a abertura. Sem corrente anterior, a nova acontece agora.
+			// Com ela, os testes do jogador entram como os que o mestre acrescenta
+			// depois da abertura. AgainstSettled preserva os efeitos já aplicados.
+			if chain.HappenedAt == nil {
+				s.addChainHappening(s.happenChain(t.ReactionRef(r.GetID())))
+			} else {
+				s.walkChain(r.GetID())
+				s.addChainHappening(s.settleAgainstTests(chain, s.now().Truncate(time.Microsecond)))
+			}
+		}
 	}
 	return s.ResolveTurn(s.activeRound.CurrentTurn()), cancelled, nil
 }
@@ -2859,9 +2870,11 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 			if a == nil {
 				continue
 			}
-			before := strikeReading(c)
+			// Um status pode alterar qualquer teste e a margem dos passos seguintes
+			// sem mudar a Guarda. A releitura não liquida os efeitos outra vez.
+			before := c.Clone()
 			s.addChainHappening(s.walkChainOn(id, a))
-			if before != strikeReading(c) {
+			if !reflect.DeepEqual(before.Tests, c.Tests) {
 				s.addChainHappening(ChainHappening{Chains: []uuid.UUID{id}})
 			}
 		}
