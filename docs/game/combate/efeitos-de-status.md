@@ -853,14 +853,20 @@ seção inteira é reescrita.
   golpe que não acertou. Quase sempre não serve para nada, mas pode servir, conforme o momento da
   batalha. O alvo reage ao próximo golpe normalmente. "Na sequência" quer dizer: a ação seguinte foi
   enviada antes de o mestre abrir a próxima ação.
-- **A velocidade da finta é o próprio teste de Finta** [dono, 2026-12-23], e não a Ligeireza. A
-  finta não rola acerto. Status, desvantagem e crítico pesam no dado inteiro [dono, 2026-12-23,
-  proposta do Claude]. O Repelir chegou a entrar nesta regra, mas saiu com a mudança do bônus
-  (abaixo).
+- **A velocidade da finta é o próprio teste de Finta** [dono, 2026-12-23], e não a Ligeireza.
+  Status, desvantagem e crítico pesam no dado inteiro [dono, 2026-12-23, proposta do Claude]. O
+  Repelir chegou a entrar nesta regra, mas saiu com a mudança do bônus (abaixo).
   - **O repelir sem o patamar do 10 no bônus** [dono, 2026-12-23]: fechado e escrito em
     [Reações](reacoes.md#repelir). A velocidade de quem repele é a da ação que o repelir tomou da
     fila (sem rolar outra), então **o Repelir não usa o próprio teste como velocidade**: o mesmo
     dado contaria duas vezes. Só a finta usa.
+- **A finta rola um acerto falso** [dono, 2026-12-23], como o do golpe que ela imita. Sem ele,
+  o acerto e a velocidade da finta seriam o mesmo número, e os jogadores logo perceberiam qual
+  golpe é finta. O acerto falso não dá dano: é só o golpe que o alvo enganado acha que vem.
+  - 💬 Ideia guardada, não segue por enquanto [dono, 2026-12-23]: com um crítico no acerto falso,
+    o alvo veria que vai ser acertado por um crítico e ficaria "desesperado", e para quem finta
+    seria um azar (o crítico teria sido melhor no golpe de verdade). Problema: hoje o alvo não vê
+    os números do golpe enquanto ele está no ar (ver [Reações](reacoes.md)), crítico incluído.
 - **O atraso** [dono, 2026-12-23]: a Finta é rolada contra a velocidade da ação seguinte. Se faltar,
   a ação seguinte espera a falta: quem finta mal atrasa o próprio golpe, como o Freio contra a
   própria Aceleração. A ação seguinte pode ser outra finta, e aí a velocidade dela é o total da
@@ -875,7 +881,7 @@ seção inteira é reescrita.
 
 Falta conversar:
 
-1. O acerto da finta que o alvo enganado vê, já que a finta não rola acerto.
+1. O que o acerto falso vale na reação do alvo enganado, e o crítico nele.
 2. Reescrever a seção da finta com o modelo novo.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
