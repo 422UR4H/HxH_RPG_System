@@ -405,6 +405,7 @@ func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
 	}
 	r.session.SyncMapState(wallSlice, r.grid)
 	r.session.SetPieceSource(r)
+	r.session.SetStrikeReach(r.strikeReachableLocked)
 	// fogMode fixo em explored: PENDENTE de configurações de partida.
 	// FogMode é real e usado (filter_map_state.go decide memória de parede por ele), mas
 	// o valor persistido em maps.fog_mode nunca chega aqui porque não existe ainda o
@@ -926,6 +927,7 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	}
 	r.session.SyncMapState(wallSlice, r.grid)
 	r.session.SetPieceSource(r)
+	r.session.SetStrikeReach(r.strikeReachableLocked)
 	r.session.SetMapUUID(mapUUID)
 	// fogMode fixo em explored: PENDENTE de configurações de partida.
 	// FogMode é real e usado (filter_map_state.go decide memória de parede por ele), mas
@@ -2229,6 +2231,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// the Interact branch: a piece action names a character, not a wall.
 		if ma.Move != nil || payload.Remove != nil {
 			r.applyMasterPieceAction(client, ma, payload.Remove != nil)
+			r.refreshStrikeReach()
 			return
 		}
 		// Reveal: master-only secret-door reveal. Marks the wall revealed in the session
@@ -2283,6 +2286,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				}
 				changed = append(changed, wallRecord{wallID: wallID, views: views})
 			}
+			r.refreshStrikeReach()
 			// Wall geometry may have changed (open/close) → recompute and push LOS.
 			r.pushVisibilityUpdates()
 			r.persistBoardOutsideTurn("wall_interact")

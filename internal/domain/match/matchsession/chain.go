@@ -475,11 +475,12 @@ func (s *MatchSession) effectsBefore(c *skilltest.Chain, charID uuid.UUID) []sta
 // walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo
 // (ResolveTurn, sob a trava de escrita; nunca a leitura).
 func (s *MatchSession) walkTurnChains(t *turn.Turn) {
-	if len(s.chains) == 0 {
+	if len(s.chains) == 0 && len(s.strikes) == 0 {
 		return
 	}
 	act := t.ActionRef()
 	s.addChainHappening(s.walkChainOn(act.GetID(), act))
+	s.reconcileStrikes(t)
 	for _, r := range t.GetReactions() {
 		s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
 	}

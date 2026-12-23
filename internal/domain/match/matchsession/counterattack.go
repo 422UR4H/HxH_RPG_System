@@ -1,0 +1,303 @@
+package matchsession
+
+import (
+	"slices"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
+)
+
+// StrikeReach consulta as peças e paredes vivas sob a mesma trava da sessão.
+type StrikeReach func(from, to uuid.UUID, weapon *enum.WeaponName) bool
+
+func (s *MatchSession) SetStrikeReach(reach StrikeReach) { s.strikeReach = reach }
+
+// StrikeConfig descreve a intenção do dono, sem dados, condições ou outros alvos.
+type StrikeConfig struct {
+	Weapon       *enum.WeaponName
+	HitSkill     string
+	DamageSkill  string
+	ChargePoints int
+}
+
+// PreparedStrike consulta a mesma pendente que o envio consumirá, para montar
+// as escolhas de repelir e contra-atacar do dono ou do mestre.
+func (s *MatchSession) PreparedStrike(actorID, parentID uuid.UUID) *StrikeConfig {
+	t := s.openTurn()
+	if t == nil || t.ActionRef().GetID() != parentID || !slices.Contains(t.ActionRef().TargetID, actorID) {
+		return nil
+	}
+	for _, r := range t.GetReactions() {
+		if r.GetActorID() != actorID || r.ReactToID != parentID || t.IsSeated(r.GetID()) {
+			continue
+		}
+		b := s.strikes[r.GetID()]
+		if b == nil {
+			return nil
+		}
+		points := 0
+		if b.charge != nil {
+			points = b.charge.ChargePoints
+		}
+		return strikeConfig(b.attack, points)
+	}
+	pending := s.pendingForBars(actorID, []action.Bar{action.BarAction})
+	if len(pending) == 0 || !queuedStrike(pending[0], t.ActionRef().GetActorID()) {
+		return nil
+	}
+	a := pending[0]
+	return strikeConfig(a.Attack, a.Chain.ChargePoints)
+}
+
+func strikeConfig(attack *action.Attack, points int) *StrikeConfig {
+	config := &StrikeConfig{HitSkill: attack.Hit.SkillName, DamageSkill: enum.Force.String(), ChargePoints: points}
+	if config.HitSkill == "" {
+		config.HitSkill = enum.Accuracy.String()
+	}
+	if attack.Weapon != nil {
+		weapon := *attack.Weapon
+		config.Weapon = &weapon
+	}
+	return config
+}
+
+func queuedStrike(a *action.Action, attacker uuid.UUID) bool {
+	return a.Attack != nil && a.Attack.Grab == "" && a.Feint == nil && slices.Contains(a.TargetID, attacker)
+}
+
+func matchesStrike(a *action.Action, attacker uuid.UUID, weapon *enum.WeaponName) bool {
+	return queuedStrike(a, attacker) && (match.MadeWith{Weapon: a.Attack.Weapon}).Same(match.MadeWith{Weapon: weapon})
+}
+
+func isStrikeReaction(r *action.Action) bool {
+	return r.ReactionKind == action.ReactRepel || r.ReactionKind == action.ReactCounterattack
+}
+
+func strikeWeapon(r *action.Action) *enum.WeaponName {
+	if r.Repel != nil {
+		return r.Repel.Weapon
+	}
+	if r.Attack != nil {
+		return r.Attack.Weapon
+	}
+	return nil
+}
+
+// CounterattackAvailable é a consulta sem efeitos para a oferta. O envio
+// confere o alcance de novo, para a arma efetivamente escolhida.
+func (s *MatchSession) CounterattackAvailable(actorID, parentID uuid.UUID, reachable bool) bool {
+	t := s.openTurn()
+	if !reachable || t == nil || t.ActionRef().GetID() != parentID || !s.canCounter(t.ActionRef(), actorID) {
+		return false
+	}
+	for _, r := range t.GetReactions() {
+		if r.ReactToID == parentID && r.GetActorID() == actorID && !t.IsSeated(r.GetID()) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *MatchSession) canCounter(parent *action.Action, actor uuid.UUID) bool {
+	return parent.GetActorID() != actor && s.charSheets[actor] != nil && slices.Contains(parent.TargetID, actor) &&
+		s.HasCounterattackOpening(parent) && s.strikeAllowed(actor, action.ReactCounterattack)
+}
+
+func (s *MatchSession) strikeAllowed(actor uuid.UUID, kind action.ReactionKind) bool {
+	return statusBlock(s.StatusSummaryOf(actor), &action.Action{ReactionKind: kind}) == nil
+}
+
+func (s *MatchSession) validateStrike(parent, r *action.Action) error {
+	switch r.ReactionKind {
+	case action.ReactRepel:
+		if parent.Chain.Skipped {
+			return errtext.Sentence("O golpe caiu e não pode ser repelido.")
+		}
+		if r.Attack != nil {
+			return errtext.Sentence("Só o contra-ataque leva um ataque.")
+		}
+	case action.ReactCounterattack:
+		if r.Attack == nil || r.Attack.Charge != nil || r.Attack.Spread != "" ||
+			r.Repel != nil || r.Move != nil || r.Interact != nil || r.Feint != nil ||
+			r.Defense != nil || r.Dodge != nil || r.Trigger != nil {
+			return errtext.Sentence("O contra-ataque exige só um ataque comum.")
+		}
+		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
+			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
+		}
+		if !s.canCounter(parent, r.GetActorID()) || s.strikeReach == nil || !s.strikeReach(r.GetActorID(), parent.GetActorID(), r.Attack.Weapon) {
+			return errtext.Sentence("Não é possível contra-atacar agora.")
+		}
+	}
+	return nil
+}
+
+// reactionStrike mantém os componentes alternativos do mesmo golpe até o
+// fechamento. Só o componente em uso aparece na reação viva.
+type reactionStrike struct {
+	attack *action.Attack
+	repel  *action.Repel
+	charge *skilltest.Check
+}
+
+func copyStrikeRoll(rc action.RollCheck) action.RollCheck {
+	rc.Attempts.Primary = slices.Clone(rc.Attempts.Primary)
+	rc.Attempts.Extra = slices.Clone(rc.Attempts.Extra)
+	if rc.Context.Condition != nil {
+		cond := *rc.Context.Condition
+		rc.Context.Condition = &cond
+	}
+	return rc
+}
+
+// A saída da fila desfaz as edições e descarta a corrente. Antes dela,
+// copie apenas o golpe e a Carga que o acompanhava contra este oponente.
+func (s *MatchSession) prepareStrike(parent, r *action.Action, pending []*action.Action) {
+	if !isStrikeReaction(r) {
+		return
+	}
+	actor := parent.GetActorID()
+	weapon := strikeWeapon(r)
+	b := &reactionStrike{attack: r.Attack, repel: r.Repel}
+	if b.attack == nil {
+		b.attack = &action.Attack{Weapon: weapon}
+	}
+	if b.repel == nil {
+		b.repel = &action.Repel{Weapon: weapon, RollCheck: action.RollCheck{SkillName: enum.Repel.String()}}
+	}
+	if len(pending) > 0 {
+		q := pending[0]
+		s.inheritStrikeSpeed(q, r)
+		if matchesStrike(q, actor, weapon) {
+			b.attack.Hit = copyStrikeRoll(q.Attack.Hit)
+			b.attack.Damage = copyStrikeRoll(q.Attack.Damage)
+			s.inheritConditionOverride(q, r, action.FieldHit)
+			s.inheritConditionOverride(q, r, action.FieldDamage)
+			b.charge = s.transferCharge(q.GetID(), r.GetID())
+		}
+	}
+	if b.attack.Hit.SkillName == "" {
+		b.attack.Hit.SkillName = enum.Accuracy.String()
+	}
+	if r.ReactionKind == action.ReactCounterattack {
+		r.TargetID = []uuid.UUID{actor}
+	} else {
+		r.Repel = b.repel
+	}
+	if s.strikes == nil {
+		s.strikes = make(map[uuid.UUID]*reactionStrike)
+	}
+	s.strikes[r.GetID()] = b
+}
+
+func (s *MatchSession) transferCharge(queuedID, reactionID uuid.UUID) *skilltest.Check {
+	c := s.chains[queuedID]
+	if c == nil {
+		return nil
+	}
+	for _, ck := range c.Tests {
+		if ck.ChargePoints > 0 {
+			ck.Origin = skilltest.Origin{Kind: skilltest.OriginReaction, ActionID: reactionID}
+			return ck
+		}
+	}
+	return nil
+}
+
+// A corrente do atacante já foi lida. Mudanças de CD, alvo, status ou
+// posição podem mudar a resposta. Nunca há nova cobrança nem nova ação.
+func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
+	if len(s.strikes) == 0 {
+		return
+	}
+	parent := t.ActionRef()
+	for _, v := range t.GetReactions() {
+		b := s.strikes[v.GetID()]
+		if b == nil || v.ReactToID != parent.GetID() {
+			continue
+		}
+		r := t.ReactionRef(v.GetID())
+		actor := r.GetActorID()
+		switch {
+		case s.canCounter(parent, actor) && s.strikeReach != nil && s.strikeReach(actor, parent.GetActorID(), b.attack.Weapon):
+			r.StrikeSuspended = false
+			if r.ReactionKind != action.ReactCounterattack {
+				r.ReactionKind = action.ReactCounterattack
+				r.Attack, r.Repel, r.TargetID = b.attack, nil, []uuid.UUID{parent.GetActorID()}
+				s.rollStrikeDice(r)
+			}
+		case !parent.Chain.Skipped && slices.Contains(parent.TargetID, actor) && s.mayRestoreRepel(r):
+			r.StrikeSuspended = false
+			if r.ReactionKind != action.ReactRepel {
+				r.ReactionKind = action.ReactRepel
+				r.Attack, r.Repel, r.TargetID = nil, b.repel, nil
+				s.rollStrikeDice(r)
+			}
+		default:
+			r.StrikeSuspended = true
+		}
+		if b.charge != nil {
+			s.syncRush(t, r, b.charge)
+		}
+		if t.IsOpened(v.GetID()) && !r.StrikeSuspended && (v.StrikeSuspended || v.ReactionKind != r.ReactionKind) {
+			s.addChainHappening(s.happenChain(r))
+		}
+	}
+}
+
+// A Carga entra por último, depois dos testes da reação. Ao voltar a repelir,
+// sai dos passos sem perder o dado ou o ajuste que o mestre já fez.
+func (s *MatchSession) syncRush(t *turn.Turn, r *action.Action, ck *skilltest.Check) {
+	id := r.GetID()
+	c := s.chains[id]
+	active := r.ReactionKind == action.ReactCounterattack && !r.StrikeSuspended
+	present := c != nil && c.Test(ck.ID) != nil
+	if active == present {
+		return
+	}
+	if c == nil {
+		c = &skilltest.Chain{ActionID: id, ActorID: r.GetActorID(), Origin: skilltest.OriginReaction, Steps: defaultChainSteps(r)}
+		s.storeChain(c)
+	}
+	if active {
+		c.Tests = append(c.Tests, ck)
+		c.Steps = slices.Insert(c.Steps, len(c.Steps)-1, skilltest.Step{Kind: skilltest.StepTest, TestID: ck.ID})
+	} else {
+		c.Tests = slices.DeleteFunc(c.Tests, func(test *skilltest.Check) bool { return test.ID == ck.ID })
+		c.Steps = slices.DeleteFunc(c.Steps, func(st skilltest.Step) bool { return st.TestID == ck.ID })
+	}
+	r.Chain.Tests = len(c.Tests)
+	if !t.IsOpened(id) || c.HappenedAt != nil {
+		s.addChainHappening(ChainHappening{Chains: []uuid.UUID{id}})
+	}
+}
+
+// HasReactionStrikes evita recalcular o turno a cada mudança do tabuleiro
+// quando nenhum golpe de reação depende das posições.
+func (s *MatchSession) HasReactionStrikes() bool { return len(s.strikes) > 0 }
+
+// A Guarda aberta causada pela própria Carga não pode impedir a troca
+// que vai retirá-la. Os impedimentos externos continuam valendo.
+func (s *MatchSession) mayRestoreRepel(r *action.Action) bool {
+	if c := s.chains[r.GetID()]; c != nil && c.GuardEffectID != nil {
+		effects := slices.Clone(s.statusEffects[r.GetActorID()])
+		effects = slices.DeleteFunc(effects, func(e statuseffect.Effect) bool { return e.ID == *c.GuardEffectID })
+		return statusBlock(statuseffect.Summarize(effects), &action.Action{ReactionKind: action.ReactRepel}) == nil
+	}
+	return s.strikeAllowed(r.GetActorID(), action.ReactRepel)
+}
+
+// ReadWithdrawnCharge permite avisar quem já via o teste que saiu,
+// mesmo se esse era o último teste que a pessoa podia ler.
+func (s *MatchSession) ReadWithdrawnCharge(actionID, playerID uuid.UUID) bool {
+	b := s.strikes[actionID]
+	c := s.chains[actionID]
+	return b != nil && b.charge != nil && c != nil && c.Test(b.charge.ID) == nil &&
+		slices.ContainsFunc(b.charge.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == playerID })
+}

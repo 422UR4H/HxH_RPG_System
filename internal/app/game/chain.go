@@ -549,7 +549,7 @@ func (r *Room) chainDeliveryLocked(ch *skilltest.Chain, readers []uuid.UUID, gon
 	}
 	sort.Slice(pids, func(i, j int) bool { return pids[i].String() < pids[j].String() })
 	for _, pid := range pids {
-		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid), gone); ok {
+		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid) || r.session.ReadWithdrawnCharge(ch.ActionID, pid), gone); ok {
 			out = append(out, skillTestDelivery{r.clients[pid], r.chainMessageLocked(p)})
 		}
 	}

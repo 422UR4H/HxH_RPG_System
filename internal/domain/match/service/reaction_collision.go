@@ -93,6 +93,10 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 	calc := RollCalculator{}
 	out := ReactionOutcome{Kind: in.Kind}
 
+	if in.Reaction != nil && in.Reaction.StrikeSuspended {
+		return out
+	}
+
 	if in.Kind == action.ReactNothing {
 		// Refusing the safety net is a choice, and the engine honours it exactly.
 		return out

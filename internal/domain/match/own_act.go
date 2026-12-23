@@ -54,7 +54,7 @@ func OwnActOf(a *action.Action, against []uuid.UUID) OwnAct {
 		if a.Repel != nil {
 			act.Strike = &Strike{With: MadeWith{Weapon: a.Repel.Weapon}, Against: against}
 		}
-	case "":
+	case "", action.ReactCounterattack:
 		if a.Attack != nil {
 			act.Strike = &Strike{With: MadeWith{Weapon: a.Attack.Weapon}, Against: against}
 		}

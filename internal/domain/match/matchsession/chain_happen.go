@@ -36,7 +36,7 @@ func (s *MatchSession) TakeChainHappening() ChainHappening {
 // teste de cada alvo personagem contra a finta e anda a corrente (a Guarda aberta de quem
 // caiu entra aqui). Uma corrente que já aconteceu não acontece de novo.
 func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
-	if a == nil {
+	if a == nil || a.StrikeSuspended {
 		return ChainHappening{}
 	}
 	id := a.GetID()
@@ -86,7 +86,7 @@ func (s *MatchSession) happenClosingChains(t *turn.Turn) ChainHappening {
 	}
 	for _, r := range t.GetReactions() {
 		if c := s.chains[r.GetID()]; c != nil {
-			if c.HappenedAt == nil && !slices.Contains(act.TargetID, r.GetActorID()) {
+			if c.HappenedAt == nil && (r.StrikeSuspended || !slices.Contains(act.TargetID, r.GetActorID())) {
 				s.dropChain(r.GetID())
 				continue
 			}

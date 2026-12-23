@@ -212,6 +212,10 @@ func (s *MatchSession) RemoveChainTest(testID uuid.UUID) (*skilltest.Chain, *act
 	if a != nil {
 		s.parkChainDice(a, ck)
 	}
+	// Remover de vez é diferente de guardar a Carga ao voltar a repelir.
+	if strike := s.strikes[c.ActionID]; strike != nil && strike.charge == ck {
+		strike.charge = nil
+	}
 	c.Tests = slices.DeleteFunc(c.Tests, func(t *skilltest.Check) bool { return t.ID == testID })
 	c.Steps = slices.DeleteFunc(c.Steps, func(st skilltest.Step) bool {
 		return st.Kind == skilltest.StepTest && st.TestID == testID

@@ -200,6 +200,8 @@ func reactionNeeds(k action.ReactionKind) []reactionNeed {
 		return []reactionNeed{needEscape, needEvasion}
 	case action.ReactRepel:
 		return []reactionNeed{needRepel}
+	case action.ReactCounterattack:
+		return []reactionNeed{{domains: []statuseffect.Domain{statuseffect.DomainAttack}}}
 	}
 	return nil
 }
@@ -687,7 +689,9 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 				continue
 			}
 		} else {
-			if statusBlock(sum, live) == nil {
+			// O golpe pago acompanha a brecha. Um impedimento posterior pode
+			// suspendê-lo e uma nova edição pode reativá-lo com o mesmo id.
+			if s.strikes[live.GetID()] != nil || statusBlock(sum, live) == nil {
 				s.applyStatusPassives(live)
 				continue
 			}

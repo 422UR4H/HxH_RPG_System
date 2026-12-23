@@ -178,7 +178,7 @@ func TestSwap_RepellingTheOneYourQueuedAttackWasAimedAt(t *testing.T) {
 		repel := action.NewAction(f.b, nil, act.GetID(), nil, action.ActionSpeed{},
 			nil, nil, nil, nil, nil, nil, nil)
 		repel.ReactionKind = action.ReactRepel
-		repel.Repel = &action.Repel{RollCheck: action.RollCheck{SkillName: enum.Repel.String()}}
+		repel.Repel = &action.Repel{Weapon: f.second.Attack.Weapon, RollCheck: action.RollCheck{SkillName: enum.Repel.String()}}
 		if _, err := f.session.AttachReaction(f.playerB, repel); err != nil {
 			t.Fatalf("AttachReaction(repel): %v", err)
 		}

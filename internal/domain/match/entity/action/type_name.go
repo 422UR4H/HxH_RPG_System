@@ -10,6 +10,7 @@ import "github.com/google/uuid"
 // it from the shape is exactly what ReactionKind exists to stop — the three escapes carry the
 // same fields. The row says "reaction" and reaction_kind says which one.
 func (a *Action) TypeName() string {
+	// O contra-ataque leva Attack e continua sendo uma reação no histórico.
 	if a.ReactToID != uuid.Nil {
 		return "reaction"
 	}
