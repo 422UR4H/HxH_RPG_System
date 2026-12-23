@@ -775,13 +775,28 @@ para depois:
   vai ser acertado por um crítico e ficaria "desesperado", e para quem finta seria um azar (o crítico
   teria sido melhor no golpe de verdade).
 
+### O redesenho do movimento (conversa de 2026-12-23)
+
+Hoje um movimento não tem limite de casas: o jogador leva a peça até onde quiser, e a velocidade do
+movimento só decide **quando** ele acontece. Várias perguntas da fila dependem dessa base.
+
+Ordem proposta pelo Claude:
+
+1. A base: quanto anda um movimento (shift, dash, salto), e se a distância sai da velocidade.
+2. Rolar e deslizar.
+3. Levantar do Caído e quanto custa.
+4. O No ar (o salto, a trajetória, quando entra e sai).
+5. Se o Lento também encurta a distância.
+6. A "finta do basquete".
+7. As desvantagens de escape do Caído e da Guarda aberta, hoje provisórias.
+
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
 O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 2026-12-23 e subiu para
 [Testes](../testes.md#a-finta). O contra-ataque fechou em 2026-12-23 e subiu para
 [Reações](reacoes.md#contra-atacar).
 
-1. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
+1. O redesenho do movimento (acima, em conversa): a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
    "finta do basquete", que usa a Agilidade inteira (Rapidez, Aceleração e Freio) e daria ao
    oponente uma penalidade na velocidade da ação quando ele se move; com um crítico, o oponente pode
    cair.
