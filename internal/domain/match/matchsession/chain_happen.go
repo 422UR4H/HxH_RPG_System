@@ -178,55 +178,83 @@ func (s *MatchSession) refreshFeintChecks(c *skilltest.Chain, a *action.Action) 
 	return passed
 }
 
-// syncChainGuard, depois de um Walk numa corrente que já aconteceu, põe ou tira a Guarda aberta
-// do ator (T9). A quebra da corrente ou a falta de 10 na Carga pede a Guarda (só se o ator ainda não a
-// tem: a que ele já tinha não é da corrente); sai se nenhum teste a pede mais, mas só a que
-// ela mesma pôs. A Guarda que outro caminho tirou (o mestre) solta o vínculo e não volta
-// sozinha. Devolve as escritas de status, com o evento que a sala carimba; vazio se nada mudou
-// — e então nada é relido, o que corta a recursão (rederiveForStatus anda a corrente de novo).
+// HasCounterattackOpening verifica a brecha do ataque original. A Guarda
+// sozinha não prova que uma queda corporal impediu o golpe.
+func (s *MatchSession) HasCounterattackOpening(a *action.Action) bool {
+	if a == nil || a.Attack == nil || a.ReactToID != uuid.Nil || !a.Chain.Skipped {
+		return false
+	}
+	c := s.chains[a.GetID()]
+	return c != nil && c.HappenedAt != nil && c.BodyBreak() &&
+		slices.ContainsFunc(s.statusEffects[a.GetActorID()], func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard })
+}
+
+// sharedGuard só associa correntes do turno aberto. A Guarda de um turno
+// anterior já vale por si, mesmo antes de a sala esquecer as correntes dele.
+func (s *MatchSession) sharedGuard(ch *skilltest.Chain, id uuid.UUID) bool {
+	for _, other := range s.chains {
+		if other != ch && other.ActorID == ch.ActorID && other.GuardEffectID != nil &&
+			*other.GuardEffectID == id && s.liveAction(other.ActionID) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// syncChainGuard vincula cada causa à mesma Guarda e só a remove quando
+// a última causa sai. A Guarda manual nunca recebe esse vínculo.
 func (s *MatchSession) syncChainGuard(ch *skilltest.Chain, now time.Time) []statuseffect.Write {
 	if ch == nil || ch.HappenedAt == nil {
 		return nil
 	}
-	broken := slices.ContainsFunc(ch.Tests, func(t *skilltest.Check) bool { return t.Breaks || t.ChargeShortfall >= 10 })
+	needsGuard := ch.OpensGuard()
+	newCause := needsGuard && !ch.WasBroken
+	ch.WasBroken = needsGuard
 	actor := ch.ActorID
 	effects := s.statusEffects[actor]
-	var writes []statuseffect.Write
+	i := slices.IndexFunc(effects, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard })
 	if ch.GuardEffectID != nil {
-		i := slices.IndexFunc(effects, func(e statuseffect.Effect) bool { return e.ID == *ch.GuardEffectID })
-		switch {
-		case i < 0:
-			// Tirada por outro caminho: o vínculo acaba, a corrente não a repõe.
+		id := *ch.GuardEffectID
+		if i < 0 || effects[i].ID != id {
+			// Uma retirada manual não se desfaz na próxima leitura.
 			ch.GuardEffectID = nil
-		case !broken:
-			gone := effects[i].Clone()
-			next := slices.Delete(slices.Clone(effects), i, i+1)
-			s.ReplaceStatusEffects(actor, next)
-			ch.GuardEffectID = nil
-			writes = append(writes, statuseffect.Write{
-				Delete: true, Effect: gone, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
-			})
+			return nil
 		}
+		if needsGuard {
+			return nil
+		}
+		ch.GuardEffectID = nil
+		if s.sharedGuard(ch, id) {
+			return nil
+		}
+		gone := effects[i].Clone()
+		s.ReplaceStatusEffects(actor, slices.Delete(slices.Clone(effects), i, i+1))
+		s.rederiveForStatus(actor)
+		return []statuseffect.Write{{
+			Delete: true, Effect: gone, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
+		}}
 	}
-	if broken && !ch.WasBroken && ch.GuardEffectID == nil &&
-		!slices.ContainsFunc(s.statusEffects[actor], func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
-		next, added, _, err := statuseffect.Apply(s.statusEffects[actor], actor,
-			statuseffect.Draft{Kind: statuseffect.KindOpenGuard}, uuid.New, now)
-		if err == nil && len(added) > 0 {
-			s.ReplaceStatusEffects(actor, next)
-			id := added[0].ID
+	if !newCause {
+		return nil
+	}
+	if i >= 0 {
+		if id := effects[i].ID; s.sharedGuard(ch, id) {
 			ch.GuardEffectID = &id
 			ch.OwnEffects = append(ch.OwnEffects, id)
-			writes = append(writes, statuseffect.Write{
-				Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
-			})
 		}
+		return nil
 	}
-	ch.WasBroken = broken
-	if len(writes) > 0 {
-		// A Guarda muda o que o ator lê (a fuga, a defesa padrão): refaz o que ele deriva. O
-		// estado da corrente já está em ordem, então a releitura dela não entra aqui de novo.
-		s.rederiveForStatus(actor)
+	next, added, _, err := statuseffect.Apply(effects, actor,
+		statuseffect.Draft{Kind: statuseffect.KindOpenGuard}, uuid.New, now)
+	if err != nil || len(added) == 0 {
+		return nil
 	}
-	return writes
+	id := added[0].ID
+	ch.GuardEffectID = &id
+	ch.OwnEffects = append(ch.OwnEffects, id)
+	s.ReplaceStatusEffects(actor, next)
+	s.rederiveForStatus(actor)
+	return []statuseffect.Write{{
+		Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
+	}}
 }

@@ -80,11 +80,7 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 		if r != nil && r.DefaultDefense != nil {
 			condition = r.DefaultDefense.Context.Condition
 		}
-		status := StatusRollOf(effects, statuseffect.Test{Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense})
-		// A prévia já considera a Guarda que a quebra vai abrir.
-		if r != nil && r.Chain.Skipped {
-			status.RolledOnly = true
-		}
+		status := defenseStatus(effects, r)
 		g.Defense = roll(turn.CrushDefenseRoll, id, enum.Defense, status, true, condition)
 		if len(short) > 0 {
 			return short

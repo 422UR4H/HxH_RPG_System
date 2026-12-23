@@ -134,6 +134,7 @@ func TestBrokenEscapeCannotReturnDamageWithDefenseBlocked(t *testing.T) {
 		r.Chain.Skipped = true
 		r.DefaultDefense = &action.RollCheck{Attempts: action.RollAttempts{Primary: []int{9, 9}}}
 		withReaction(tn, r)
+		in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindOpenGuard}}}
 		if normal := (service.TurnResolver{}).Resolve(in); normal.Return == nil || normal.CharacterResults[0].Returned.Raw != 8 {
 			t.Fatalf("%s: expected a rolled defense before paralysis", kind)
 		}

@@ -451,6 +451,7 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	a.Chain = action.ChainEffect{
 		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
 		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
+		PreviewOpenGuard: c.Origin == skilltest.OriginReaction && c.HappenedAt == nil && res.FinalSkipped && c.BodyBreak(),
 	}
 	syncStrikeSpeed(a, c)
 	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}

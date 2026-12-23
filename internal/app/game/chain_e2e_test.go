@@ -15,6 +15,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
@@ -1008,4 +1009,58 @@ func TestOwnReactionKeepsDeclarationAfterTestReplacement(t *testing.T) {
 	if len(full.OwnReactions) != 1 || ack.Chain == nil || !reflect.DeepEqual(full.OwnReactions[0].Chain, ack.Chain) || len(full.Chains) != 0 {
 		t.Fatalf("owner did not receive the original reaction: %+v, chains %+v", full.OwnReactions, full.Chains)
 	}
+}
+
+func TestChainGuardEditAfterMoveKeepsPiece(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	f.seedStatusBoard(t, statusNPCBehindWall)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+
+	m := openChainSetup(t, f, player, mc, map[string]any{
+		"tests": chainTests("Acrobatics"),
+		"move":  map[string]any{"category": string(enum.Dash), "position": [3]int{15, 4, 0}},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, m, -10)
+	moves := mc.count(game.MsgTypePieceMoved)
+	openNext(t, master, mc)
+	awaitChainCount(t, "master", mc, 2)
+	chatBarrier(t, master, mc, pc, bc)
+	if !hasOpenGuard(t, mc, f.attackerID) || mc.count(game.MsgTypePieceMoved) != moves+1 {
+		t.Fatal("expected a move followed by a body break")
+	}
+
+	// O mestre traz a queda para antes do movimento e troca a perícia sem mudar a CD.
+	id := m.Chain.Tests[0].ID
+	sendWS(t, master, "reorder_chain", map[string]any{"actionId": m.ActionID, "order": []map[string]any{
+		{"kind": "test", "testId": id}, {"kind": "move"}, {"kind": "attack"},
+	}})
+	awaitChainCount(t, "master", mc, 3)
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": id, "subject": map[string]any{"skill": "Vision"}})
+	awaitChainCount(t, "master", mc, 4)
+	chatBarrier(t, master, mc, pc, bc)
+	got := lastChainUpdate(t, "master", mc)
+	if got.Chain.Effect == nil || !got.Chain.Effect.MoveSkipped || !got.Chain.Effect.Skipped || hasOpenGuard(t, mc, f.attackerID) || mc.count(game.MsgTypePieceMoved) != moves+1 {
+		t.Fatalf("expected a perception break with no guard or further movement, got %+v", got.Chain.Effect)
+	}
+
+	sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
+	f.awaitPersistedTurn(t, *got.TurnID)
+	for _, d := range f.roundRepo.closeData() {
+		if d.Turn.GetID() != *got.TurnID || d.Board == nil {
+			continue
+		}
+		for _, p := range d.Board.Pieces {
+			if p.ID == attackerPieceID {
+				if p.Coord.Slot != (mapentity.SquareCoord{Kind: "square", Col: 15, Row: 4}) {
+					t.Fatalf("saved attacker at %+v, want (15, 4)", p.Coord)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("attacker missing from the saved board")
 }

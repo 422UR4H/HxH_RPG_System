@@ -34,10 +34,9 @@ type Chain struct {
 	Tests             []*Check // os testes dos passos, em qualquer ordem; Test(id) acha
 	FeintChecks       []*Check // um por alvo personagem, nascem na abertura
 	HappenedAt        *time.Time
-	GuardEffectID     *uuid.UUID // a Guarda aberta que a corrente pôs
-	// WasBroken: a corrente já estava quebrada na última leitura depois de acontecer. A Guarda
-	// aberta entra na passagem de "não quebrada" para "quebrada", não a cada leitura: a que o
-	// mestre tirou não volta sozinha.
+	GuardEffectID     *uuid.UUID // a Guarda que esta corrente sustenta, possivelmente com outras
+	// WasBroken marca se a corrente já pedia Guarda na leitura anterior.
+	// Só uma nova causa a abre depois de uma retirada manual.
 	WasBroken bool
 	// Declared é a declaração como o jogador a mandou, fixada na chegada: o que o dono recebe
 	// antes de a corrente acontecer. As mudanças do mestre (acrescentar, mudar, tirar, reordenar)
@@ -135,6 +134,17 @@ type DeriveFunc func(c *Check, bonus int) service.RollOutcome
 
 // breakThreshold: faltar 10 ou mais derruba a corrente (§5.3).
 const breakThreshold = -10
+
+// BodyBreak considera só o teste que derrubou a corrente na última leitura.
+// A queda pode ter vindo depois do ataque. A Carga com pontos não o derruba.
+func (c *Chain) BodyBreak() bool {
+	return slices.ContainsFunc(c.Tests, func(t *Check) bool { return t.Breaks && t.Subject.CommitsBody() })
+}
+
+// OpensGuard inclui a exceção da Carga, que deixa o ataque sair.
+func (c *Chain) OpensGuard() bool {
+	return c.BodyBreak() || slices.ContainsFunc(c.Tests, func(t *Check) bool { return t.ChargeShortfall >= -breakThreshold })
+}
 
 // Walk percorre os passos na ordem e escreve o resultado nos testes. É puro (não rola nada):
 // roda a cada mudança. Antes de a corrente acontecer o resultado é a previsão do mestre.
