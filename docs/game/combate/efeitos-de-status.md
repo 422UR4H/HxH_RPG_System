@@ -845,9 +845,37 @@ Já combinado [dono]:
 - TODO [dono]: a regra da ação composta (a diferença nas duas velocidades) precisa ser enriquecida
   quando existirem a ordem das partes de uma ação e as ações compostas.
 
+**O tempo da finta (conversa de 2026-12-22/23).** Este modelo revê os itens acima em que a
+diferença da finta entra no acerto e passa pela corrente de fintas; quando a conversa fechar, a
+seção inteira é reescrita.
+
+- **Se o golpe de verdade não vem na sequência** [dono, 2026-12-23]: a finta aconteceu, foi um
+  golpe que não acertou. Quase sempre não serve para nada, mas pode servir, conforme o momento da
+  batalha. O alvo reage ao próximo golpe normalmente. "Na sequência" quer dizer: a ação seguinte foi
+  enviada antes de o mestre abrir a próxima ação.
+- **A velocidade da finta é o próprio teste de Finta** [dono, 2026-12-23], e não a Ligeireza. A
+  finta não rola acerto. O mesmo vale para o **Repelir**: a velocidade dele é o próprio teste de
+  Repelir, e ele continua sendo um teste só. Status, desvantagem e crítico pesam no dado inteiro
+  [dono, 2026-12-23, proposta do Claude].
+  - 💬 O bônus do repelir e a penalidade do aparar pesam só como velocidade (um dado, duas
+    leituras) ou também na chance de repelir de novo? Hoje são "de velocidade, nunca de acerto"
+    (dono, 2026-08-14).
+- **O atraso** [dono, 2026-12-23]: a Finta é rolada contra a velocidade da ação seguinte. Se faltar,
+  a ação seguinte espera a falta: quem finta mal atrasa o próprio golpe, como o Freio contra a
+  própria Aceleração. A ação seguinte pode ser outra finta, e aí a velocidade dela é o total da
+  Finta dela. Os atrasos se somam: a sequência anda no ritmo do elo mais lento, e pode atravessar
+  para o round seguinte.
+- **A barra** [dono, 2026-12-23, proposta do Claude]: vale a regra de sempre. Cada finta é uma ação e
+  paga o preço do round como qualquer ação, e a média do round entra com a velocidade de cada finta.
+  Quem finta bem paga pouco; muitas fintas deixam dívida para o round seguinte. **A única exceção é o
+  lugar da ação seguinte:** ela entra logo depois da finta, mais o atraso, e não espera a vez dela
+  pela barra. Quem tem a vez dentro do atraso age antes e pode quebrar a sequência, e o alvo também
+  pode reagir à própria finta.
+
 Falta conversar:
 
-1. As fintas seguidas e o gasto das barras.
+1. O bônus do repelir na leitura do dado (acima).
+2. Reescrever a seção da finta com o modelo novo.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
