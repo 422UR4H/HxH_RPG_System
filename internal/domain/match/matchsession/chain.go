@@ -27,7 +27,7 @@ type ChainHappening struct {
 	Feints []uuid.UUID
 	// AgainstWrites são as escritas dos testes contra um status (E12), uma vez, quando a
 	// corrente aconteceu: o tratar (edited com a intensidade nova, ou removed quando zerou), o
-	// Preso por coisa que saiu (removed) e o Morto que o último desconto causou (applied). O
+	// Preso que saiu (removed) e o Morto que o último desconto causou (applied). O
 	// Event leva o ActionID da ação ou reação dona do teste; a sala carimba o resto. Ficam fora
 	// de Writes porque são de qualquer personagem, não da Guarda do ator.
 	AgainstWrites []statuseffect.Write
@@ -60,7 +60,7 @@ func (h *ChainHappening) add(o ChainHappening) {
 	h.DeathSwaps = append(h.DeathSwaps, o.DeathSwaps...)
 }
 
-// maxChainTests é o limite de testes de uma corrente (T15).
+// maxChainTests limita os testes declarados ou inseridos pelo mestre, sem as rolagens automáticas.
 const maxChainTests = 10
 
 // ChainSpec é a corrente como o jogador a manda (o mapper da sala a monta).
@@ -116,12 +116,20 @@ func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan,
 		return nil, chainInvalid("A ordem da corrente não bate com a ação.")
 	}
 	against := make([]uuid.UUID, len(spec.Tests))
+	escape := false
 	for i, id := range spec.Against {
 		if id == uuid.Nil {
 			continue
 		}
-		if _, err := s.againstEffect(id, spec.CanSee); err != nil {
+		effect, err := s.againstEffect(id, a.GetActorID(), a.ReactToID != uuid.Nil, spec.CanSee)
+		if err != nil {
 			return nil, err
+		}
+		if held(effect) {
+			if escape {
+				return nil, chainInvalid(escapeCost)
+			}
+			escape = true
 		}
 		against[i] = id
 	}
@@ -390,7 +398,17 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	now := s.now().Truncate(time.Microsecond)
 	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
 	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
+		contest := c.HappenedAt != nil && t.Hold != nil && !t.AgainstSettled && t.NoDifficulty
+		if contest {
+			s.opposeEscape(t)
+		}
+		if t.Hold != nil && t.Hold.Unavailable {
+			return service.RollOutcome{}
+		}
 		out := s.deriveSkillTestWithBonus(t, false, bonus)
+		if contest {
+			s.recordEscape(t, out)
+		}
 		t.AutoFailKinds = nil
 		if out.AutoFailed {
 			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds

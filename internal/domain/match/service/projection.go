@@ -230,6 +230,8 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 		return a
 	}
 	out := a
+	// A soltura identifica um efeito que pode estar oculto para terceiros.
+	out.ReleaseEffectID = nil
 	if !isSettled && !v.PerceivedFeints[a.GetID()] {
 		// A revealed feint is not a feint — while the swing is still in the air. Só o alvo que
 		// passou no teste contra ela a percebe (PerceivedFeints); o terceiro, não.

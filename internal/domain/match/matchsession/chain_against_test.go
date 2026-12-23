@@ -209,7 +209,6 @@ func TestChainAgainstRefusals(t *testing.T) {
 		canSee func(uuid.UUID) bool
 		want   string
 	}{
-		{"restrained by a character", byChar.ID, nil, "Sair do Preso por personagem chega com o agarrar."},
 		{"freezing is out of this PR", freezing.ID, nil, "Esse teste não age sobre esse efeito."},
 		{"another kind", stunned.ID, nil, "Esse teste não age sobre esse efeito."},
 		{"no such effect", uuid.New(), nil, "Esse efeito não existe."},
@@ -304,15 +303,14 @@ func TestChainAgainstMasterAddInOpenTurnAppliesOnce(t *testing.T) {
 		t.Fatalf("intensity = %d, want %d; writes = %+v", e.Params.Intensity, want, h.AgainstWrites)
 	}
 
-	t.Run("refusals use the same phrases", func(t *testing.T) {
+	t.Run("master adds a contest", func(t *testing.T) {
 		byChar := effectOf(f.chars[2], statuseffect.KindRestrained, statuseffect.Params{
 			RestrainedBy: statuseffect.RestraintCharacter, HolderID: &f.chars[1]})
 		setEffects(f.s, f.chars[2], byChar)
-		_, _, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Accuracy}, 0,
+		_, check, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Accuracy}, 0,
 			matchsession.ChainTestEdit{Against: byChar.ID})
-		if got, _ := errtext.Of(err); !errors.Is(err, matchsession.ErrChainInvalid) ||
-			got != "Sair do Preso por personagem chega com o agarrar." {
-			t.Fatalf("err = %v", err)
+		if err != nil || check.Hold == nil || check.NoDifficulty {
+			t.Fatalf("contest %v, error %v", check, err)
 		}
 	})
 }

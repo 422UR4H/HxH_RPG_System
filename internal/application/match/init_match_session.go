@@ -172,6 +172,7 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 		session := matchsession.NewMatchSessionWithState(matchUUID, charSheets, participants, sc, r)
 		adoptClock(session, storyClock)
 		adoptStatusEffects(session, effects)
+		session.LoadTiedHolds(data.TiedHolds)
 		uc.adoptSkillTests(ctx, matchUUID, session)
 		uc.adoptCharges(ctx, matchUUID, session)
 		return session, nil

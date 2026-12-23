@@ -157,6 +157,13 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 				continue
 			}
 			out := derive(t, carry)
+			if t.Hold != nil && t.Hold.Unavailable {
+				t.State = StateSkipped
+				t.Outcome = nil
+				t.Breaks = false
+				carry = 0
+				continue
+			}
 			t.Bonus = carry
 			t.Outcome = &out
 			t.State = StateRolled

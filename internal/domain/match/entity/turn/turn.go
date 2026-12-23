@@ -49,12 +49,29 @@ type Turn struct {
 	stunDice map[uuid.UUID]*action.RollAttempts
 	// Cada alvo que devolve dano pede uma Defesa independente do atacante.
 	returnDefense map[uuid.UUID]*action.RollAttempts
+	// A exclusão do teste pelo mestre não desfaz o empate ocorrido neste turno.
+	tiedHolds []HoldTie
+	// A barra cobrada na abertura não muda com as edições do mestre.
+	canAttemptEscape bool
 }
+
+func (t *Turn) CanAttemptEscape() bool { return t.canAttemptEscape }
+func (t *Turn) MarkEscapeAttempt()     { t.canAttemptEscape = false }
+
+type HoldTie struct {
+	EffectID uuid.UUID
+	HolderID uuid.UUID
+}
+
+func (t *Turn) AddHoldTie(tie HoldTie) { t.tiedHolds = append(t.tiedHolds, tie) }
+
+func (t *Turn) TiedHolds() []HoldTie { return slices.Clone(t.tiedHolds) }
 
 func NewTurn(action action.Action) *Turn {
 	return &Turn{
-		id:     uuid.New(),
-		action: action,
+		id:               uuid.New(),
+		action:           action,
+		canAttemptEscape: action.ChargesActionBar(),
 	}
 }
 

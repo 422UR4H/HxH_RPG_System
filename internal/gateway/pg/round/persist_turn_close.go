@@ -95,10 +95,15 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 	if err != nil {
 		return fmt.Errorf("PersistTurnClose marshal resolution: %w", err)
 	}
+	// Só o empate deste turno é durável. O próximo já pode estar aberto na sessão.
+	var tiedHolds any
+	if ties := t.TiedHolds(); len(ties) > 0 {
+		tiedHolds = ties
+	}
 	_, err = tx.Exec(ctx,
-		`INSERT INTO turns (uuid, round_uuid, created_at, finished_at, resolution, story_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
-		t.GetID(), rnd.GetID(), createdAt, finishedAt, resolutionJSON, t.GetStoryAt(),
+		`INSERT INTO turns (uuid, round_uuid, created_at, finished_at, resolution, story_at, tied_holds)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		t.GetID(), rnd.GetID(), createdAt, finishedAt, resolutionJSON, t.GetStoryAt(), tiedHolds,
 	)
 	if err != nil {
 		return fmt.Errorf("PersistTurnClose insert turn: %w", err)
@@ -309,15 +314,15 @@ func insertAction(
 		 (uuid, turn_uuid, actor_uuid, react_to_uuid, target_ids, type,
 		  speed, skills, move, attack, defense, dodge, repel, feint, trigger,
 		  interact, system_bias, reaction_kind, created_at, move_views, consumed_action_ids,
-		  default_defense, hidden_from, opened_at, grab_resistance)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,NULLIF($25,''))`,
+		  default_defense, hidden_from, opened_at, grab_resistance, release_effect_id)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,NULLIF($25,''),$26)`,
 		act.GetID(), turnID, act.GetActorID(), reactToUUID,
 		targetIDs, act.TypeName(),
 		cols.Speed, cols.Skills, cols.Move, cols.Attack,
 		cols.Defense, cols.Dodge, cols.Repel, cols.Feint, cols.Trigger,
 		cols.Interact, act.SystemBias,
 		reactionKind, createdAt, moveViewsJSON, consumedOrNil(act.ConsumedActionIDs),
-		cols.DefaultDefense, hiddenFromJSON, openedAt, act.GrabResistance,
+		cols.DefaultDefense, hiddenFromJSON, openedAt, act.GrabResistance, act.ReleaseEffectID,
 	)
 	return err
 }

@@ -1524,6 +1524,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage(actionErrorCode(err), gameErrorText(err)))
 			return
 		}
+		if a.ReleaseEffectID != nil && chain == nil {
+			chain = &matchsession.ChainSpec{}
+		}
 		r.aimChain(chain, client.userUUID)
 		// A character's hand on a wall: only the kinds a character declares (lock, unlock and
 		// reveal are the master's, through enqueue_master_action). The reach is checked below,
@@ -3169,7 +3172,7 @@ func (r *Room) closedReactionsHiddenFromLocked(
 // status_effects_updated dele. O mestre vê todos (nil). A função é lida sob r.mu, dentro do Execute;
 // o papel é fixado aqui, fora da trava (IsMaster toma r.mu).
 func (r *Room) aimChain(chain *matchsession.ChainSpec, sender uuid.UUID) {
-	if chain == nil || len(chain.Against) == 0 || r.IsMaster(sender) {
+	if chain == nil || r.IsMaster(sender) {
 		return
 	}
 	chain.CanSee = func(id uuid.UUID) bool {

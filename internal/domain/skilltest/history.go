@@ -64,7 +64,8 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 		if !reads {
 			continue
 		}
-		v, ok := ViewFor(t, t.Display, r.Owns != nil && r.Owns(t.CharacterID))
+		seesHolder := t.Hold != nil && slices.Contains(t.Hold.Viewers, r.Player)
+		v, ok := viewForReader(t, t.Display, r.Owns != nil && r.Owns(t.CharacterID), seesHolder)
 		if !ok {
 			continue
 		}
@@ -81,9 +82,24 @@ func ProjectChainFor(ch *Chain, r ChainReader) (ChainProjection, bool) {
 	}
 	out.Steps = []Step{}
 	if withSteps {
+		// O bônus recebido é a margem anterior. Percorra até os passos que
+		// ficam de fora para não revelar a disputa por meio do próximo teste.
+		hideBonus := false
 		for _, st := range ch.Steps {
-			if st.Kind == StepTest && !slices.ContainsFunc(out.Tests, func(ct ChainTest) bool { return ct.Check.ID == st.TestID }) {
-				continue
+			switch st.Kind {
+			case StepAttack:
+				hideBonus = false
+			case StepTest:
+				i := slices.IndexFunc(out.Tests, func(ct ChainTest) bool { return ct.Check.ID == st.TestID })
+				if i < 0 {
+					if t := ch.Test(st.TestID); t != nil {
+						hideBonus = t.Hold != nil
+					}
+					continue
+				}
+				ct := &out.Tests[i]
+				ct.View.HideBonus = hideBonus
+				hideBonus = ct.Check.Hold != nil && ct.View.Margin == nil
 			}
 			out.Steps = append(out.Steps, st)
 		}

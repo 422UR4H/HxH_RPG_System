@@ -42,7 +42,8 @@ type Action struct {
 	Repel        *Repel        `json:"repel,omitempty"`
 	Interact     *Interact     `json:"interact,omitempty"`
 
-	GrabResistance string `json:"grabResistance,omitempty"`
+	GrabResistance  string     `json:"grabResistance,omitempty"`
+	ReleaseEffectID *uuid.UUID `json:"releaseEffectId,omitempty"`
 	// SystemBias is the engine-imposed advantage/disadvantage this action was charged under:
 	// 0 for a plain action, -1 for a reaction that displaced a queued one. It is a third,
 	// engine-owned origin — neither the master's RollCondition nor the character's

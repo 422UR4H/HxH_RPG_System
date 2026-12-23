@@ -92,7 +92,7 @@ Aceitas as recomendações L1–L6, L8–L10, L12, L14 e F6. As respostas abaixo
 **Decisão.** Preservar o vínculo existente e avisar o mestre. Manter o esmagamento da disputa vencida, inclusive se o mestre vetar só o novo Preso. Aplicar o vínculo no fechamento apenas se o alvo sobreviveu. Se quem segura ficar incapacitado, manter o aviso “Soltar” da fase 3.
 
 **L11. Como repetir a disputa?** A regra viva permite outra perícia narrada e ajuda de aliado. O §3 manda tentar de novo no round seguinte em empate. Cabem tentativa na reação, várias no mesmo round ou novo esmagamento?
-**Decisão.** Ação do preso ou de aliado. Repetir enquanto a barra permitir. No empate, esperar o próximo round. Novo Agarrar rolado de quem segura, sem gastar barra dele e sem novo dano. Se ele não puder agir, resistência zero e aviso até tentativa ou soltura. Se o vínculo sumiu ou mudou antes de agir, gastar a ação sem remover o novo vínculo.
+**Decisão.** Ação do preso ou de aliado. Cada tentativa custa uma ação. Repetir enquanto a barra permitir. A PO confirmou que o limite de dez é dos testes manuais. As rolagens automáticas não ocupam vagas. No empate, esperar o próximo round. Novo Agarrar rolado de quem segura, sem gastar barra dele e sem novo dano. Se ele não puder agir, resistência zero e aviso até tentativa ou soltura. Se o vínculo sumiu ou mudou antes de agir, gastar a ação sem remover o novo vínculo.
 
 **L12. Como soltar de propósito?** O §10.2 exige ação sem teste. Pode vir junto com outra ação? E se quem segura tiver vários presos?
 **Decisão.** Ação própria na fila, custo de ação comum, solta um vínculo escolhido quando abre. Só quem segura pode declará-la, inclusive NPC pelo mestre. O mestre continua podendo remover o efeito diretamente.
@@ -195,11 +195,11 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 **Files:** `matchsession/{chain_against,chain_happen,chain_master}.go`, `chain_against_test.go`, `internal/domain/skilltest/check.go`, arquivos de ação e entrada, `internal/app/game/chain_against_e2e_test.go`.
 **Interfaces:** ampliar `against` por UUID do efeito. Propor `EscapesHold(total, grab int) bool` e `releaseEffectId` na ação sem teste. Usar `ChainHappening.AgainstWrites` e evento `removed`.
 
-- [ ] `TestEscapeHold` compara 17/18/19 contra 18. Só 19 solta. Preso por coisa CD 18 sai com 18. Exercitar aliado, nova tentativa, teste pulado, edição tardia, troca de vínculo e efeito invisível. `TestReleaseHold` recusa terceiro e confirma que só o vínculo escolhido sai, sem dado de disputa.
-- [ ] Rodar `go test ./internal/domain/match/... ./internal/app/game -run 'Test(EscapeHold|ReleaseHold|ChainAgainst)'` e confirmar a falha.
-- [ ] Substituir a recusa `againstHeld` mantendo a precedência de “Esse efeito não existe.”. Distinguir disputa de CD fixa na leitura de sucesso, inclusive no histórico. Não falsear a margem somando 1 à CD. Revalidar vínculo ao acontecer e liquidar uma vez com `AgainstSettled`. Permitir nova tentativa se houver barra. No empate, esperar o round seguinte, inclusive se duas ações aguardam na fila. Validar a posse na soltura e não remover uma segunda vez após edição.
-- [ ] Repetir os testes. Conferir que o efeito ausente e o invisível dão a mesma resposta antes de rolar e que o aviso ao mestre continua funcionando.
-- [ ] Commit local e T8 para o PR 3.
+- [x] `TestEscapeHold` compara 17/18/19 contra 18. Só 19 solta. Preso por coisa CD 18 sai com 18. Exercitar aliado, nova tentativa, teste pulado, edição tardia, troca de vínculo e efeito invisível. `TestReleaseHold` recusa terceiro e confirma que só o vínculo escolhido sai, sem dado de disputa.
+- [x] Rodar `go test ./internal/domain/match/... ./internal/app/game -run 'Test(EscapeHold|ReleaseHold|ChainAgainst)'` e confirmar a falha.
+- [x] Substituir a recusa `againstHeld` mantendo a precedência de “Esse efeito não existe.”. Distinguir disputa de CD fixa na leitura de sucesso, inclusive no histórico. Não falsear a margem somando 1 à CD. Revalidar vínculo ao acontecer e liquidar uma vez com `AgainstSettled`. Permitir nova tentativa se houver barra. No empate, esperar o round seguinte, inclusive se duas ações aguardam na fila. Validar a posse na soltura e não remover uma segunda vez após edição.
+- [x] Repetir os testes. Conferir que o efeito ausente e o invisível dão a mesma resposta antes de rolar e que o aviso ao mestre continua funcionando.
+- [x] Commit local e T8 para o PR 3.
 
 ### Task 6 — PR 4 — Carga na corrente e na fila (L13–L15)
 
@@ -224,6 +224,8 @@ Para cada tarefa, conferir escopos da worktree com `python3 codex-scope.py` na r
 - [ ] Commit local e T8 para o PR 4.
 
 ### Task 8 — Em cada PR — Contrato, projeção, integração, histórico e entrega
+
+**Registro do PR 3.** A ação de soltar usa `releaseEffectId`. A saída por teste usa `against` e guarda a oposição em `hold`. As migrações `20261223000002` e `20261223000003` guardam o vínculo escolhido e os empates do turno. A revisão cobriu retomada do round e troca de cena. Os testes WS cobrem os três fechamentos. Na mesa do devseed, mestre e jogador confirmaram soltura, saída pelo preso e por aliado, edição, reconexão e corte do histórico para quem não via quem segurava.
 
 **Registro do PR 2.** Modos `simple` e `targeted`, escolha de resistência na reação ativa e migração `20261223000001`. A revisão cobriu troca para alvo Escondido, Defesa reeditada, paralisia parcial e visibilidade da disputa. O teste WS com empate cobre os três fechamentos. O de esmagamento confere Vida, Tenacidade, cancelamento, Preso, ordem e reconexão. A mesa do devseed confirmou o veto, a resistência zero, a reconexão e o histórico para dois leitores.
 

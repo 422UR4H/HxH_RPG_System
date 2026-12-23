@@ -362,6 +362,14 @@ func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 				t.Viewers = append(t.Viewers, v)
 			}
 		}
+		// A visão de quem segura também fica fixada para a recarga e o histórico.
+		if h := t.Hold; h != nil && !h.Unavailable {
+			for _, v := range t.Viewers {
+				if r.seesCharacterLocked(v.PlayerID, h.HolderID) {
+					h.Viewers = append(h.Viewers, v.PlayerID)
+				}
+			}
+		}
 	}
 }
 
@@ -676,6 +684,21 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 	return r.chainDeliveryLocked(&gone, readers, true)
 }
 
+// A remoção tem leitores próprios. Apagar o teste depois da disputa não pode
+// expor quem segurava no histórico. Na soltura voluntária nem há teste.
+func (r *Room) grantHoldRemovalViewersLocked(w statuseffect.Write) {
+	holder := w.Effect.Params.HolderID
+	if w.Event == nil || w.Event.Change != statuseffect.ChangeRemoved || holder == nil {
+		return
+	}
+	w.Event.HolderViewers = []uuid.UUID{}
+	for _, pid := range r.sortedPlayersLocked() {
+		if r.seesCharacterLocked(pid, *holder) {
+			w.Event.HolderViewers = append(w.Event.HolderViewers, pid)
+		}
+	}
+}
+
 // applyAgainstLocked aplica o que os testes contra um status fizeram (E12): as escritas (tratar,
 // sair do Preso, o Morto do último desconto), a Vida que o último desconto tirou e as ações da
 // fila que o Morto tirou — o mesmo caminho de toda morte. Cada evento fica com a âncora que traz
@@ -697,6 +720,9 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 		}
 	}
 	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
+	for _, w := range writes {
+		r.grantHoldRemovalViewersLocked(w)
+	}
 	chars := charactersOf(writes)
 	for _, d := range h.AgainstHP {
 		chars = append(chars, d.CharacterID)

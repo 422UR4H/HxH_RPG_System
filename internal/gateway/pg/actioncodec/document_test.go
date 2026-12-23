@@ -165,3 +165,20 @@ func TestPhase4GrabDocument(t *testing.T) {
 		t.Fatalf("lost grab resistance in %s", raw)
 	}
 }
+
+func TestReleaseHoldDocument(t *testing.T) {
+	act := action.NewAction(uuid.New(), nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	effectID := uuid.New()
+	act.ReleaseEffectID = &effectID
+	raw, err := actioncodec.Marshal(act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := actioncodec.Unmarshal(act.GetID(), act.GetActorID(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ReleaseEffectID == nil || *got.ReleaseEffectID != effectID {
+		t.Fatalf("lost release in %s", raw)
+	}
+}

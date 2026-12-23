@@ -109,6 +109,7 @@ type Consequence struct {
 
 // Check é um teste de um personagem. O lote é só o primeiro contêiner dele (D1).
 type Check struct {
+	Hold            *HoldContest
 	ID, CharacterID uuid.UUID
 	Origin          Origin
 	Subject         Subject
@@ -157,10 +158,13 @@ func (c *Check) Resolved() bool {
 	return c.State == StateRolled || c.State == StateNotRolled
 }
 
-// Passed diz se o teste passou: rolou, não falhou sozinho e o total atingiu a CD (igual passa).
+// Passed diz se o teste passou: rolou, não falhou sozinho e o total atingiu a CD (igual passa, salvo na disputa para sair).
 func (c *Check) Passed() bool {
 	if c.NoDifficulty || c.State != StateRolled || c.Outcome == nil || c.Outcome.AutoFailed {
 		return false
+	}
+	if c.Hold != nil {
+		return !c.Hold.Unavailable && c.Outcome.Total > c.Difficulty.Value
 	}
 	return c.Outcome.Total >= c.Difficulty.Value
 }
@@ -171,4 +175,14 @@ func (c *Check) Margin() (int, bool) {
 		return 0, false
 	}
 	return c.Outcome.Total - c.Difficulty.Value, true
+}
+
+// HoldContest fixa a oposição de quem segura no instante da tentativa de sair.
+// Unavailable indica vínculo alterado ou nova tentativa impedida pelo empate.
+type HoldContest struct {
+	HolderID    uuid.UUID
+	Grab        service.RollOutcome
+	Tied        bool
+	Unavailable bool
+	Viewers     []uuid.UUID
 }

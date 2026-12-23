@@ -2100,3 +2100,22 @@ A migração reversível `20261223000001_grab_resistance.sql` guarda em
 `actions.grab_resistance` a escolha da reação. O ataque guarda o modo e o veto em
 seu JSON. A resolução guarda a disputa e o histórico lê registros antigos sem
 agarrão. O WS e o histórico usam `skilltestwire.GrabOf` depois do corte por leitor.
+
+## Soltar um personagem
+
+`Action.ReleaseEffectID` identifica o Preso escolhido. `TypeName()` devolve
+`release` e o banco conserva o ID em `actions.release_effect_id`.
+`validateRelease` verifica a visibilidade do efeito e exige que o ator seja
+quem o segura. O comando ocupa uma ação comum da fila, sem alvo separado,
+reação de soltura, teste ou outra parte da ação. A edição não pode acrescentar
+alvo ou perícia e `AddChainTest` recusa testes nessa ação.
+
+Na abertura, `happenOpenedAction` consulta `heldByActor` novamente. Se o
+vínculo se perdeu, a ação continua cobrada. Se ainda existe, a sessão remove
+o efeito, recalcula o personagem vivo e entrega a mudança à sala pelo
+[fluxo das saídas de status](status-effects.md#remoção-do-vínculo).
+`ProjectAction` retira o UUID do efeito para terceiros, inclusive no histórico.
+
+A tentativa do preso ou de um aliado usa a [corrente contra o Preso](skill-tests.md#disputa-para-sair-do-preso).
+Ela não volta a resolver o ataque do agarrão nem produz esmagamento.
+Exemplo de declaração no [contrato WS](../api/match-combat-ws.md#soltar).

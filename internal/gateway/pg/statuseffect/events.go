@@ -16,19 +16,22 @@ import (
 // snapshotRow é o efeito como o evento o guarda (status_effect_events.snapshot): o mesmo
 // formato de params e audience de character_status_effects, mais a identidade do efeito.
 type snapshotRow struct {
-	ID          uuid.UUID       `json:"id"`
-	CharacterID uuid.UUID       `json:"characterId"`
-	Kind        string          `json:"kind"`
-	Sense       string          `json:"sense,omitempty"`
-	Aptitude    string          `json:"aptitude,omitempty"`
-	Params      json.RawMessage `json:"params"`
-	Alias       string          `json:"alias,omitempty"`
-	Audience    json.RawMessage `json:"audience,omitempty"`
-	AppliedAt   time.Time       `json:"appliedAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
+	// omitzero preserva [] quando ninguém viu quem segurava. O campo ausente
+	// é reservado aos demais eventos, inclusive os manuais.
+	HolderViewers []uuid.UUID     `json:"holderViewers,omitzero"`
+	ID            uuid.UUID       `json:"id"`
+	CharacterID   uuid.UUID       `json:"characterId"`
+	Kind          string          `json:"kind"`
+	Sense         string          `json:"sense,omitempty"`
+	Aptitude      string          `json:"aptitude,omitempty"`
+	Params        json.RawMessage `json:"params"`
+	Alias         string          `json:"alias,omitempty"`
+	Audience      json.RawMessage `json:"audience,omitempty"`
+	AppliedAt     time.Time       `json:"appliedAt"`
+	UpdatedAt     time.Time       `json:"updatedAt"`
 }
 
-func encodeSnapshot(e statuseffect.Effect) ([]byte, error) {
+func encodeSnapshot(e statuseffect.Effect, holderViewers []uuid.UUID) ([]byte, error) {
 	params, err := encodeParams(e.Params)
 	if err != nil {
 		return nil, err
@@ -38,17 +41,19 @@ func encodeSnapshot(e statuseffect.Effect) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(snapshotRow{
-		ID: e.ID, CharacterID: e.CharacterID, Kind: string(e.Kind), Sense: string(e.Sense),
+		HolderViewers: holderViewers,
+		ID:            e.ID, CharacterID: e.CharacterID, Kind: string(e.Kind), Sense: string(e.Sense),
 		Aptitude: string(e.Aptitude), Params: params, Alias: e.Alias, Audience: audience,
 		AppliedAt: e.AppliedAt, UpdatedAt: e.UpdatedAt,
 	})
 }
 
-func decodeSnapshot(raw []byte) (statuseffect.Effect, error) {
+func decodeSnapshot(raw []byte, event *statuseffect.Event) (statuseffect.Effect, error) {
 	var row snapshotRow
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return statuseffect.Effect{}, err
 	}
+	event.HolderViewers = row.HolderViewers
 	e := statuseffect.Effect{
 		ID: row.ID, CharacterID: row.CharacterID, Kind: statuseffect.Kind(row.Kind),
 		Sense: statuseffect.Sense(row.Sense), Aptitude: statuseffect.Aptitude(row.Aptitude),
@@ -87,7 +92,7 @@ func decodeListing(raw []byte) (statuseffect.Audience, error) {
 // tentada de novo depois de uma falha — é ignorado.
 func insertEvent(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 	ev := op.Event
-	snapshot, err := encodeSnapshot(op.Effect)
+	snapshot, err := encodeSnapshot(op.Effect, ev.HolderViewers)
 	if err != nil {
 		return fmt.Errorf("marshal status effect event snapshot: %w", err)
 	}
@@ -173,7 +178,7 @@ func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID)
 func decodeEvent(
 	ev statuseffect.Event, effectID, sheetID uuid.UUID, snapshot, listing, views, hiddenFrom []byte,
 ) (statuseffect.EventRecord, error) {
-	effect, err := decodeSnapshot(snapshot)
+	effect, err := decodeSnapshot(snapshot, &ev)
 	if err != nil {
 		return statuseffect.EventRecord{}, fmt.Errorf("snapshot: %w", err)
 	}

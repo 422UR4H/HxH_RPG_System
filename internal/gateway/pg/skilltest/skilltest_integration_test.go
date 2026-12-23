@@ -791,3 +791,27 @@ func TestWriteRaisesChargedThrough(t *testing.T) {
 		t.Errorf("charged_through = %v, want %v (never lowered)", got, want)
 	}
 }
+
+func TestEscapeHoldHistory(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	at := now()
+	hold := &skilltest.HoldContest{HolderID: fx.sheetB, Grab: service.RollOutcome{SkillName: "Grab", Total: 18, Dice: []int{7, 8}, Rolled: []int{7, 8}}, Tied: true, Viewers: []uuid.UUID{fx.player}}
+	actionID := persistTurn(t, roundrepo.NewRepository(pool), fx, func(id uuid.UUID) []skilltest.Chain {
+		c := chainFixture(fx, id, at)
+		ck := c.Tests[0]
+		ck.Hold = hold
+		ck.NoDifficulty = false
+		ck.Difficulty.Value = 18
+		ck.Outcome.Total = 18
+		return []skilltest.Chain{c}
+	})
+	got, err := pgskilltest.NewRepository(pool).ListChainsForMatch(context.Background(), fx.match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck := got[actionID].Tests[0]
+	if !reflect.DeepEqual(ck.Hold, hold) {
+		t.Fatalf("tied hold lost: %+v", ck.Hold)
+	}
+}

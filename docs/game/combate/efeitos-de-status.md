@@ -238,12 +238,14 @@ do turno, se sobreviver. O mestre pode tirar essa consequência antes de fechar.
 já estava Presa, mantenha o vínculo anterior e avise o mestre. Nos dois casos o dano do
 esmagamento continua valendo.
 
-⏳ O mestre ainda conduz a saída e a soltura. **Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
-que combine com a narração. Quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
+**Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
+que combine com a narração. Quando a corrente chega a esse teste, quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
 Se não puder agir, a resistência dele é zero. Essa disputa não causa novo esmagamento.
+Cada tentativa custa uma ação. Mesmo com vários testes na corrente, só cabe uma tentativa.
+A rolagem automática de Agarrar fica fora do limite de testes declarados.
 
 - É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e
-  só permite nova tentativa no round seguinte. Tirar 17 mantém o Preso, mas permite tentar
+  só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar
   de novo se houver barra de ação. Fora o empate, não há outro limite de tentativas por round.
 - A diferença real passa ao próximo teste da corrente. No empate, a margem é zero.
   Se faltarem 10 ou mais, vale o patamar do 10 da corrente.
@@ -838,7 +840,6 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 >
 > - TODO (Inconsciente): Vitalidade contra o valor negativo da Vida a cada vez que ela desce mais; ao passar de 0, Cura contra (último dano + |Vida negativa|), falhou, Sangrando 1 por round; quem já sangra faz um teste mais fácil (spec §7).
 >
-> - TODO (sair do Preso por alguém): disputa contra o Agarrar de quem segura, com o agarrar (fase 4). O Preso por algo já sai pelo teste da corrente contra ele (fase 3, PR 2).
 >
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >

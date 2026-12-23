@@ -259,14 +259,21 @@ func (s *MatchSession) AddChainTest(
 	if err != nil {
 		return nil, nil, ChainHappening{}, err
 	}
+	if a.ReleaseEffectID != nil {
+		return nil, nil, ChainHappening{}, chainInvalid(releaseOnly)
+	}
 	e.Subject = &subject
 	if err := validChainTestEdit(e, false); err != nil {
 		return nil, nil, ChainHappening{}, err
 	}
 	if e.Against != uuid.Nil {
-		// O mestre vê todos os efeitos: só a existência e o tipo contam.
-		if _, err := s.againstEffect(e.Against, nil); err != nil {
+		// O mestre vê todos os efeitos. A disputa ainda exige uma ação válida.
+		effect, err := s.againstEffect(e.Against, a.GetActorID(), a.ReactToID != uuid.Nil, nil)
+		if err != nil {
 			return nil, nil, ChainHappening{}, err
+		}
+		if held(effect) && !s.openTurn().CanAttemptEscape() {
+			return nil, nil, ChainHappening{}, chainInvalid(escapeCost)
 		}
 		probe := &skilltest.Check{}
 		s.aimCheckAt(probe, e.Against)

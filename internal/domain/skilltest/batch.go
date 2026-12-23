@@ -76,6 +76,12 @@ func (c *Check) clone() *Check {
 	out.Attempts.Extra = slices.Clone(c.Attempts.Extra)
 	out.SwapTo = clonePtr(c.SwapTo)
 	out.Outcome = cloneOutcome(c.Outcome)
+	if c.Hold != nil {
+		h := *c.Hold
+		h.Grab = *cloneOutcome(&c.Hold.Grab)
+		h.Viewers = slices.Clone(h.Viewers)
+		out.Hold = &h
+	}
 	out.AutoFailKinds = slices.Clone(c.AutoFailKinds)
 	if c.Consequence != nil {
 		q := *c.Consequence

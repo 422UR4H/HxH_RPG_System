@@ -223,7 +223,9 @@ mestre de fechar o turno.
 
 Um teste da ação ou da reação pode ser **contra um status** que você vê, seu ou de outro personagem:
 tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade, sem CD) ou sair do
-Preso por algo (contra a CD do Preso). As regras estão em
+Preso por algo (contra a CD do Preso). Para sair de um agarrão, só vale uma ação.
+Cada tentativa custa uma ação. A rolagem automática de quem segura não ocupa uma das dez vagas de testes manuais.
+O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura. As regras estão em
 [Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
 
 ### Golpe carregado
@@ -285,7 +287,11 @@ dobra o dano final. Um crítico no Agarrar dobra só o total daquele teste. Não
 adicional nem [dano que volta](combate/acoes.md#o-dano-que-volta).
 
 **Exemplo.** Agarrar 30 contra Forçar 18 deixa 12. Com Defesa 7, o alvo perde 5 de Vida e testa
-Tenacidade contra 5. Com 18 contra 18, fica Preso sem dano. Veja como
+Tenacidade contra 5. Com 18 contra 18, fica Preso sem dano.
+
+**Na saída**, empatar também mantém o Preso. A margem é zero e ninguém pode repetir a
+disputa desse vínculo até o próximo round, mesmo com outra tentativa já na fila.
+Quem segura pode soltar com uma ação própria, sem teste. Veja como
 [sair do agarrão ou soltar](combate/efeitos-de-status.md#sair-do-agarrão-ou-soltar).
 
 ### A finta

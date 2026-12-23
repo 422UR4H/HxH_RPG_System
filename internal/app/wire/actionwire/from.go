@@ -60,6 +60,7 @@ func From(a action.Action, lvl Level) Action {
 			RollCheck: rollCheck(a.Speed.RollCheck, speedKeep),
 		},
 		GrabResistance:    a.GrabResistance,
+		ReleaseEffectID:   a.ReleaseEffectID,
 		SystemBias:        a.SystemBias,
 		ConsumedActionIDs: a.ConsumedActionIDs,
 	}

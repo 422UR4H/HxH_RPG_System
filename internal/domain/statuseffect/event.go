@@ -39,7 +39,10 @@ type Event struct {
 	// HiddenFrom são os jogadores (nunca o mestre nem o dono) para quem o personagem estava
 	// Escondido no instante, com o id do efeito Escondido; quem está em Views não entra.
 	HiddenFrom map[uuid.UUID]uuid.UUID
-	HappenedAt time.Time
+	// HolderViewers fixa quem viu quem segurava no instante da saída ou soltura.
+	// Vazio = ninguém. Nil = evento sem esse corte, como a remoção manual.
+	HolderViewers []uuid.UUID
+	HappenedAt    time.Time
 }
 
 // EventRecord é um evento lido do histórico: Effect é o efeito como ficou (removido: como

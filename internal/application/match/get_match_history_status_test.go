@@ -106,6 +106,38 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 		}
 		return res.Scenes[0].Rounds[0]
 	}
+	t.Run("hold removal keeps its own readers after the escape test was deleted", func(t *testing.T) {
+		holder := uuid.New()
+		for _, tc := range []struct {
+			name    string
+			viewers []uuid.UUID
+			reader  uuid.UUID
+			want    bool
+		}{
+			{"unseen", []uuid.UUID{outOfSight}, inSight, false},
+			{"no witnesses", []uuid.UUID{}, inSight, false},
+			{"seen", []uuid.UUID{inSight}, inSight, true},
+			{"master", []uuid.UUID{}, masterUUID, true},
+			{"manual removal", nil, inSight, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := rec(uuid.New(), statuseffect.ChangeRemoved, 1, everyone, []uuid.UUID{inSight}, &turnUUID)
+				r.Effect.Kind = statuseffect.KindRestrained
+				r.Effect.Params = statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}
+				r.Event.ActionID = &turnActionID
+				r.Event.HolderViewers = tc.viewers
+				uc := newUC(&fakeStatusEventLister{recs: []statuseffect.EventRecord{r}, latest: map[uuid.UUID]statuseffect.Audience{r.Effect.ID: everyone}})
+				events := get(t, uc, tc.reader).Turns[0].StatusEffects
+				if len(events) != 1 {
+					t.Fatalf("expected one removal, got %v", events)
+				}
+				got := events[0].Effect.Params.HolderID
+				if (got != nil) != tc.want || (got != nil && *got != holder) {
+					t.Fatalf("holder visibility: got %v, want visible=%v", got, tc.want)
+				}
+			})
+		}
+	})
 	roundStatus := func(ro match.HistoryRound) []match.HistoryStatusEffect {
 		var out []match.HistoryStatusEffect
 		for _, ev := range ro.Events {
