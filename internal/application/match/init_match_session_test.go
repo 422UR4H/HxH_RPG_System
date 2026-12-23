@@ -211,7 +211,7 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 					BriefInitDesc:  "Forest",
 					SceneCreatedAt: now,
 					RoundID:        roundID,
-					Mode:           string(enum.Free),
+					Mode:           string(enum.Race),
 					RoundCreatedAt: now,
 					TiedHolds:      []turn.HoldTie{tie},
 				}, nil

@@ -889,14 +889,39 @@ fechada, o dono também recebe a declaração original.
   (`chains`) e no histórico.
 - `PlayerCheck` = o teste do jogador da [§5](#visão-do-jogador) mais `display` e `noDifficulty`; um teste
   `skipped` chega só como esqueleto (`state: "skipped"`, sem total nem dados).
-- **`bonus` e `breaks` só chegam ao jogador que vê a margem daquele teste** (modo `afterRoll` ou `explicit`; na
-  corrente, o `explicit` só existe no teste contra um Preso por coisa com a CD em modo `explicit` —
-  [fase 3, PR 2](#a-corrente-contra-um-status-against)). Em `hidden`, `secret`, troca pedida, teste que não aconteceu ou não rolou, os dois
-  **ficam ausentes**: eles denunciariam a margem. Ausente = não sei; um `0` ou `false` explícito é verdade.
-  Em geral o bônus de um teste visível depois de um oculto aparece como o dele. A
-  [disputa para sair de um agarrão](#sair-de-um-agarrão) é exceção. Se a margem dela
-  não está disponível ao leitor, o próximo teste omite o campo `bonus` mesmo quando é visível.
+- **`bonus`, `breaks`, `difficulty` e `margin` seguem a [regra da CD oculta](#a-cd-oculta-na-corrente)** (dono,
+  2026-12-23). Ficam ausentes também em `secret` (o teste nem chega), na troca pedida e no teste que não rolou.
+  Ausente = não sei; um `0` ou `false` explícito é verdade.
 - **Teste secreto** (`display: "secret"`): nenhum jogador o recebe (como na fase 1).
+
+#### A CD oculta na corrente
+
+Vale para toda CD que o leitor não vê: teste em modo `hidden`, teste `secret`, teste que não é dele e
+oposição do agarrão que ele não pode ler. Vale para **todo jogador**, não só para o dono do personagem,
+no `action_chain_updated`, no `match_full_state` e no histórico. O mestre recebe tudo.
+
+| Como foi o teste de CD oculta | O que o leitor recebe |
+|---|---|
+| **Passou** | Tudo: `difficulty`, `margin`, `breaks` e o `bonus` do teste seguinte. Deduzir a CD depois de superá-la é legítimo |
+| **Falhou por menos de 10** | `total`, `dice` e `passed` do próprio teste, sem `difficulty`, `margin` nem `breaks`. A falta que segue adiante também some (abaixo) |
+| **Falhou por 10 ou mais** | O mesmo, com `breaks: true`. A corrente quebrou e não há conta a esconder |
+
+Enquanto a falta oculta segue adiante, **cada teste que a leva** vem sem `total`, `margin`, `bonus`, `breaks` e
+sem o cálculo da Carga (`chargeShortfall`, `chargeBonus`, `strikeSpeed`). Se ela chega ao golpe ou à reação,
+somem os totais deles em [`resolution_updated`](match-combat-ws.md#total-que-levou-uma-penalidade-oculta) e no
+histórico. **Os dados, os sinais de crítico, `passed` e o dano final sempre ficam.** Sem o total, não dá para
+refazer a conta. O front não mostra penalidade nenhuma nesse caso.
+
+A margem de um teste que recebeu a falta já a carrega, então a cadeia continua escondida mesmo se esse teste
+passar ou se o leitor vir a CD dele. Ela só termina quando:
+
+- um teste sem CD a recebe (o próprio teste ainda vem sem `total`);
+- a corrente quebra (o teste que quebrou recebeu a falta, então vem sem `total`, só com `breaks: true`);
+- a Carga passa (ela não manda falta ao golpe).
+
+Ela **passa por cima** de uma tentativa de sair que ficou sem disputa (`hold.unavailable` do mestre).
+O modo `hidden` de um [pedido do mestre](#visão-do-jogador) não muda: ali não há corrente, nada
+permite deduzir a CD, e ela segue escondida mesmo para quem passou.
 
 **`effect` e o movimento pulado.** Só o mestre recebe `effect`. Quando a corrente pulou o movimento **na
 abertura**, o `turn_opened` e o `openTurn` do `match_full_state` **do jogador** (o dono incluído) **vêm sem
@@ -1169,7 +1194,7 @@ dependa do tipo do efeito; uma resposta pelo tipo revelaria um efeito invisível
 | `skill_test_invalid` | `Soltar exige uma ação própria, sem teste.` | quem segura tentou disputar contra si mesmo |
 | `skill_test_invalid` | `Cada tentativa de sair do agarrão custa uma ação.` | segunda tentativa na mesma ação ou inclusão em movimento aberto que só pagou barra de movimento |
 | `skill_test_invalid` | `Sair do agarrão exige uma ação.` | tentativa de sair de um Preso por personagem em reação |
-| `skill_test_invalid` | `O empate só permite outra tentativa no próximo round.` | nova tentativa contra o mesmo vínculo no round em que houve empate |
+| `skill_test_invalid` | `O empate só permite outra tentativa no próximo round.` | nova tentativa contra o mesmo vínculo no round **disputado** em que houve empate |
 | `skill_test_invalid` | `Esse teste não age sobre esse efeito.` | contra qualquer outro tipo (o Congelando inclusive) |
 | `skill_test_invalid` | `Esse teste não tem CD: ele trata o efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` num teste de **tratar** (contra Sangrando, Queimando, Envenenado): a CD não existe |
 | `skill_test_invalid` | `A CD de sair do Preso vem do efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` ou `displayMode` num teste de **sair** do Preso. A coisa fornece a CD e o modo. No agarrão, a disputa determina a CD |
@@ -1350,10 +1375,12 @@ mesmo com `margin: 0`. Contra uma coisa de CD 18, obter 18 já solta.
 
 Cada tentativa custa uma ação. Só cabe uma por ação, mesmo que o mestre
 remova o teste após a disputa. Agarrar é uma rolagem automática e não ocupa
-uma das dez vagas de testes manuais. Após empate, todos precisam esperar o
-próximo round para disputar o mesmo vínculo. Uma ação já na fila continua
+uma das dez vagas de testes manuais. Após empate **no fluxo disputado**, todos precisam
+esperar o próximo round para disputar o mesmo vínculo. No round livre o empate não
+trava ninguém, e a trava acaba junto com a batalha. Uma ação já na fila continua
 cobrada se o vínculo sumiu, mudou de mãos ou ficou bloqueado pelo empate.
-Nesse caso não há nova oposição nem remoção. Um teste pulado também não disputa.
+Nesse caso não há nova oposição nem remoção, e a margem do teste anterior
+passa por cima da tentativa até o teste seguinte. Um teste pulado também não disputa.
 Se uma edição ou mudança de status alterar o resultado, `action_chain_updated`
 leva a nova leitura a cada destinatário no seu corte, mesmo sem mudança de Guarda.
 A releitura não refaz a oposição nem desfaz a remoção.
@@ -1362,23 +1389,17 @@ A releitura não refaz a oposição nem desfaz a remoção.
 
 - O mestre recebe `holderId` e, resolvida a disputa, `grab` com o resultado
   completo de Agarrar. `unavailable: true` indica que a oposição não ocorreu.
-- Um jogador precisa ler o teste, ter visto quem segurava e estar na lista de quem vê
-  o Preso quando os leitores foram fixados, e poder ver a CD. Recebe `holderId` e `grabTotal`, sem dados.
+- Um jogador recebe `holderId` e `grabTotal`, sem dados, se lê o teste, está na lista de
+  quem vê o Preso, quem segurava não estava **Escondido** para ele quando os leitores
+  foram fixados e ele vê a CD. A névoa não conta, como no `holderId` do próprio status.
   Nos dois formatos, `tiedAtSettlement: true` registra o empate quando a disputa
   aconteceu. Se o mestre editar depois, `passed` e `margin` refletem o cálculo
   editado. O bloqueio da nova tentativa continua. Indicadores ausentes valem falso.
-- Sem acesso à oposição, o leitor do teste não recebe `hold`, `difficulty`,
-  `margin`, `breaks` ou `bonus`. Também falta o `bonus` do teste seguinte.
-  Enquanto a margem oculta influenciar outros testes, esses testes omitem
-  os dados, os indicadores de crítico, `total`, `margin`, `bonus`, `breaks` e o cálculo da Carga. Isso inclui passos
-  separados por testes secretos. Um teste sem CD recebe a margem e encerra
-  a transmissão. Uma quebra também a interrompe.
-- Se a margem chegar ao ataque, o acerto público permitiria refazer a conta.
-  Nesse caso, a tentativa de saída preserva `passed` e omite também `total`,
-  `dice` e os indicadores de crítico. O acerto mantém o total público e
-  oculta os dados e sinais de crítico na resolução e nas tentativas do histórico. O dano final
-  continua público, então um dano dobrado ainda deixa deduzir o crítico. A declaração ao dono só identifica o
-  efeito por `against`. Quem vê a oposição continua com a leitura usual.
+- Sem acesso à oposição, a CD da disputa é uma CD oculta e segue a
+  [regra geral](#a-cd-oculta-na-corrente). Se a saída passou, o leitor recebe `difficulty`,
+  `margin` e tudo o que vem depois, só sem `hold`: quem segurava continua em segredo. Se
+  falhou por menos de 10, some a falta e os totais que a levam, inclusive o do
+  golpe. Empatar conta como falhar. A declaração ao dono só identifica o efeito por `against`.
 
 Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histórico.
 
@@ -1429,8 +1450,8 @@ preserva a posição já usada e as barras pagas.
 O dono recebe só a quantidade na declaração original, além dos dados usuais
 de identificação. Em `action_chain_updated`, `match_full_state` e no histórico
 o mestre recebe a quantidade e, no teste realizado, os três valores calculados.
-O jogador só recebe a quantidade se puder ver a CD, e o cálculo se puder ver
-a margem. Um teste secreto não aparece para o jogador.
+O jogador só recebe a quantidade se vir a CD do teste, e o cálculo se vir
+a margem ([regra da CD oculta](#a-cd-oculta-na-corrente)). Um teste secreto não aparece para o jogador.
 
 | Campo do teste | Exemplo | Significado |
 |---|---:|---|

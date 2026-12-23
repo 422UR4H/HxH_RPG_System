@@ -349,11 +349,10 @@ type HistoryStun struct {
 // jogador, os testes e os passos que skilltest.ProjectChainFor deixou passar (Steps, só do
 // jogador; o mestre lê os de Chain).
 type HistoryChain struct {
-	HideHitDice bool
-	Chain       skilltest.Chain
-	Master      bool
-	Steps       []skilltest.Step
-	Tests       []skilltest.ChainTest
+	Chain  skilltest.Chain
+	Master bool
+	Steps  []skilltest.Step
+	Tests  []skilltest.ChainTest
 }
 
 // HistorySkillTestBatch é um lote de testes de perícia já decidido para este leitor: o mestre

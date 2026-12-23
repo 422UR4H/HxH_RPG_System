@@ -361,13 +361,7 @@ func (uc *GetMatchHistoryUC) projectTurn(
 		pt.Reactions[l] = service.ProjectAction(react, ta, settled)
 	}
 	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
-	tv.HideHitDice = pt.ActionChain != nil && pt.ActionChain.HideHitDice
-	if tv.HideHitDice && pt.Action.Attack != nil {
-		// A própria ação também registra as tentativas do acerto.
-		attack := *pt.Action.Attack
-		attack.Hit.Attempts = action.RollAttempts{}
-		pt.Action.Attack = &attack
-	}
+	tv.HideHitTotal, tv.HideReactionTotals = hiddenTotalsFor(cut.chains, tu.Action.GetID(), reactions, viewer.IsMaster, userUUID)
 	pt.Resolution = service.ProjectResolution(tu.Resolution, tv)
 	pt.MoveSight = moveSightFor(tu, viewer, userUUID)
 	pt.ShownLandings = shownLandingsFor(tu, viewer, userUUID)
@@ -417,7 +411,30 @@ func chainFor(chains map[uuid.UUID]skilltest.Chain, id, actorID uuid.UUID, v ser
 	if !ok {
 		return nil
 	}
-	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests, HideHitDice: proj.HideHitDice}
+	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests}
+}
+
+// hiddenTotalsFor são os totais da resolução que este leitor não pode ver, o do golpe e o de cada
+// reação (skilltest.HidesFinalTotal, a mesma regra da sala). O mestre vê todos.
+func hiddenTotalsFor(
+	chains map[uuid.UUID]skilltest.Chain, actionID uuid.UUID, reactions []action.Action, master bool, userUUID uuid.UUID,
+) (hit bool, byReaction map[uuid.UUID]bool) {
+	if master {
+		return false, nil
+	}
+	hides := func(id uuid.UUID) bool {
+		ch, ok := chains[id]
+		return ok && skilltest.HidesFinalTotal(&ch, skilltest.ChainReader{Player: userUUID, History: true})
+	}
+	for _, re := range reactions {
+		if hides(re.GetID()) {
+			if byReaction == nil {
+				byReaction = map[uuid.UUID]bool{}
+			}
+			byReaction[re.GetID()] = true
+		}
+	}
+	return hides(actionID), byReaction
 }
 
 // concealedEffects são os Escondidos que ainda escondem algo do turno de alguém (não revelados

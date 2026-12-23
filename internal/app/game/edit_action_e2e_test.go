@@ -29,7 +29,7 @@ func TestE2E_EditAction(t *testing.T) {
 	if !masterMsgs.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
 		t.Fatal("the master never received a resolution_updated for the opened turn")
 	}
-	baseline := lastResolutionUpdated(t, masterMsgs).Action.Total
+	baseline := *lastResolutionUpdated(t, masterMsgs).Action.Total
 
 	t.Run("a non-master is refused", func(t *testing.T) {
 		sendWS(t, player, "edit_action", map[string]any{
@@ -55,7 +55,7 @@ func TestE2E_EditAction(t *testing.T) {
 
 		// A fixture tira toda face no topo: o acerto é crítico, e o crítico dobra todo número
 		// somado ao teste — o +5 vale 10 no total.
-		got := lastResolutionUpdated(t, masterMsgs).Action.Total
+		got := *lastResolutionUpdated(t, masterMsgs).Action.Total
 		if want := baseline + 2*5; got != want {
 			t.Errorf("Total = %d, want %d (critical baseline %d + the +5 modifier, doubled)", got, want, baseline)
 		}

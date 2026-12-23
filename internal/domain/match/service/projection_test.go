@@ -396,3 +396,67 @@ func TestProjectResolution_DiesOnlyForTheMaster(t *testing.T) {
 		}
 	}
 }
+
+// Um total que levou uma penalidade de CD oculta sai com todo número que o entregaria por conta;
+// os dados, os críticos, o degrau e o dano ficam (dono, 2026-12-23).
+func TestProjectResolutionHidesTotalsThatCarryAHiddenShortfall(t *testing.T) {
+	target, reaction := uuid.New(), uuid.New()
+	base := func(kind action.ReactionKind) *service.TurnResolution {
+		margin := 6
+		cr := service.CharacterResult{
+			TargetID: target, ReactionID: reaction, ReactionKind: string(kind),
+			Hit: service.RollOutcome{Total: 24, Dice: []int{10, 10}, IsCritical: true}, CriticalDamage: true,
+			Dodge: service.RollOutcome{Total: 18}, ReactionTotal: 18, Defense: service.RollOutcome{Total: 9},
+			RawDamage: 12, DefenseApplied: 2, EffectiveDamage: 20,
+		}
+		if kind == action.ReactRepel {
+			cr.Dodge, cr.ReactionTotal = service.RollOutcome{}, 18
+			cr.Ladder = service.LadderOutcome{Rung: service.RungNearMiss, Margin: -6, Difference: 6}
+			cr.Payouts = []match.Modifier{{Amount: -6, Against: match.ScopeAnyone()}}
+		}
+		return &service.TurnResolution{
+			IsSettled:        true,
+			ActionResult:     service.RollResult{SkillValue: 4, Total: 24, DiceRolled: []int{10, 10}, IsCritical: true, Margin: &margin},
+			CharacterResults: []service.CharacterResult{cr},
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		viewer        service.Viewer
+		hit, reaction bool
+	}{
+		{"nothing hidden", service.Viewer{}, false, false},
+		{"hit", service.Viewer{HideHitTotal: true}, true, false},
+		{"reaction", service.Viewer{HideReactionTotals: map[uuid.UUID]bool{reaction: true}}, false, true},
+		{"another reaction", service.Viewer{HideReactionTotals: map[uuid.UUID]bool{uuid.New(): true}}, false, false},
+		{"the owner of the target", service.Viewer{HideHitTotal: true, Owns: map[uuid.UUID]bool{target: true}}, true, false},
+		{"the master", service.Viewer{IsMaster: true, HideHitTotal: true}, false, false},
+	} {
+		for _, kind := range []action.ReactionKind{action.ReactDodge, action.ReactRepel} {
+			t.Run(tc.name+" "+string(kind), func(t *testing.T) {
+				res := base(kind)
+				got := service.ProjectResolution(res, tc.viewer)
+				cr, any := got.CharacterResults[0], tc.hit || tc.reaction
+				if got.HitTotalHidden != tc.hit || (got.ActionResult.Total == 0) != tc.hit || (cr.Hit.Total == 0) != tc.hit {
+					t.Errorf("hit total: %+v, hidden %v, target %+v", got.ActionResult, got.HitTotalHidden, cr.Hit)
+				}
+				if cr.ReactionTotalHidden != tc.reaction || (cr.ReactionTotal == 0) != tc.reaction || (cr.Dodge.Total == 0) != (tc.reaction || kind == action.ReactRepel) {
+					t.Errorf("reaction total: %+v", cr)
+				}
+				if (got.ActionResult.Margin == nil) != any {
+					t.Errorf("margin = %v, want hidden %v", got.ActionResult.Margin, any)
+				}
+				if kind == action.ReactRepel && ((cr.Ladder.Difference == 0) != any || (cr.Ladder.Margin == 0) != any || (len(cr.Payouts) == 0) != any || cr.Ladder.Rung != service.RungNearMiss) {
+					t.Errorf("repel: ladder %+v, payouts %+v", cr.Ladder, cr.Payouts)
+				}
+				if len(got.ActionResult.DiceRolled) != 2 || !got.ActionResult.IsCritical || got.ActionResult.SkillValue != 4 ||
+					!cr.CriticalDamage || cr.EffectiveDamage != 20 || cr.RawDamage != 12 || cr.Defense.Total != 9 {
+					t.Errorf("the dice, the critical and the damage must stay: %+v %+v", got.ActionResult, cr)
+				}
+				if res.ActionResult.Total != 24 || res.ActionResult.Margin == nil || res.CharacterResults[0].ReactionTotal != 18 {
+					t.Error("the projection edited the master's resolution")
+				}
+			})
+		}
+	}
+}

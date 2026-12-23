@@ -3036,6 +3036,22 @@ possui:
 `dodgeTotal`, `defenseTotal`, `rung`, `margin`, `difference` viajam para todo mundo — público
 por omissão. "O oponente tem que deduzir pelos números" é impossível sem eles.
 
+#### Total que levou uma penalidade oculta
+
+A exceção (dono, 2026-12-23): quando a falta de um teste de
+[CD oculta](match-skill-tests.md#a-cd-oculta-na-corrente) chegou ao golpe ou à reação, o jogador que não vê
+aquela CD recebe a resolução sem os números que a entregariam por conta. **O campo vem ausente, nunca `0`**:
+
+| A falta chegou | Somem |
+|---|---|
+| ao golpe | `action.total`, `action.margin` |
+| a uma reação | `reaction.total` e `dodgeTotal` daquele alvo, `action.margin` |
+| a qualquer um dos dois, num **repelir** | também `margin` e `difference` do degrau e os `payouts`; o `rung` fica |
+
+`diceRolled`, `isCritical`, `isCriticalFailure`, `criticalDamage`, `rawDamage`, `defenseTotal`,
+`projectedDamage` e o desfecho continuam. O front precisa tratar `action.total`, `reaction.total` e
+`dodgeTotal` como opcionais, e não mostra penalidade nenhuma. O mestre sempre recebe tudo.
+
 4. **`payouts` é retido — mas só junto com o rótulo.** Esta é a mesma condição do item 1, não
    uma segunda regra: a reserva da esquiva fechada é a outra metade daquele segredo, porque o
    tamanho da esquiva não gasta diz quanta Evasão foi embutida, então ela sai junto com o
@@ -3551,10 +3567,8 @@ permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 | `Soltar exige uma ação própria, sem teste.` | Reação ou combinação com teste, alvo, movimento, ataque ou outra parte da ação. |
 
 Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
-Se a margem dessa disputa chegar ao acerto, quem não vê a oposição recebe
-`resolution_updated.action.diceRolled` nulo. Nesse caso, `isCritical` e
-`isCriticalFailure` vêm como `false` e `targets[].criticalDamage` fica ausente
-para não identificar as faces. O total do acerto e o dano final continuam públicos.
+Se a falta dessa disputa chegar ao acerto, quem não vê a oposição recebe a resolução
+[sem o total](#total-que-levou-uma-penalidade-oculta), com os dados, o crítico e o dano final.
 O mestre também pode [remover o efeito diretamente](match-status-effects.md).
 
 ## Golpe carregado

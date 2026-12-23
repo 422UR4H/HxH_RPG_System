@@ -2447,6 +2447,25 @@ func (s *MatchSession) settleBars() {
 	}
 }
 
+// carryBars mantém as barras quando a cena troca no meio de um round (dono, 2026-12-23: elas nunca
+// zeram ali). A sobra ou a dívida de quem agiu vira o saldo dele, com o teto de sempre, e a
+// velocidade gasta não passa ao round novo, onde leria o personagem como quem já agiu. Quem não
+// agiu segue com o saldo que tinha: o round foi interrompido, e o piso de quem fica parado é só do
+// round que termina (settleBars).
+func (s *MatchSession) carryBars() {
+	eco := service.BarEconomy{}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		price, frozen := s.activeRound.Price(bar)
+		for _, status := range s.statuses {
+			b := status.BarFor(bar)
+			if frozen && len(b.Speeds) > 0 {
+				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+			}
+			b.ResetRound()
+		}
+	}
+}
+
 func (s *MatchSession) validateGrabTarget(actor uuid.UUID, targets []uuid.UUID) error {
 	if len(targets) != 1 || targets[0] == actor || s.CategorizeTarget(targets[0]) != service.TargetKindCharacter {
 		return errtext.Sentence("Escolha um único outro personagem para agarrar.")

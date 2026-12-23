@@ -1039,13 +1039,12 @@ leitura do personagem é preservada se ele voltar à lista. Uma revelação ante
 A tentativa de sair aparece em `turns[].action.chain.tests[]`, com `against`
 e o [campo `hold` da disputa](match-skill-tests.md#sair-de-um-agarrão).
 O histórico usa os leitores da oposição fixados na hora. Ver quem segurava
-mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão
-o jogador também não recebe CD, margem, `breaks`, `bonus` ou o `bonus` do
-teste seguinte. O histórico aplica o [mesmo corte da sala](match-skill-tests.md#campo-hold-no-teste)
-aos totais e dados derivados, inclusive no tratamento e na Carga.
-Quando a margem oculta chega ao acerto, `resolution.action.diceRolled` vem
-nulo, `isCritical` e `isCriticalFailure` vêm como `false` e
-`action.attack.hit.attempts` não contém os dados das tentativas.
+mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão,
+a CD da disputa é oculta, e vale a mesma [regra da CD oculta](match-skill-tests.md#a-cd-oculta-na-corrente)
+da sala, para qualquer teste da corrente. Quando a falta oculta chega ao golpe ou à
+reação, `resolution` vem [sem os totais](match-combat-ws.md#total-que-levou-uma-penalidade-oculta)
+que a levaram (campos ausentes). Os dados, os sinais de crítico,
+`action.attack.hit.attempts` e o dano final ficam.
 O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
 Sem edição posterior, o teste mostra `passed: false` e `margin: 0`. Uma edição
 pode mudar os dois valores calculados, preservando o empate original e seu

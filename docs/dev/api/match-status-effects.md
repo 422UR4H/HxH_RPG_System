@@ -1344,7 +1344,7 @@ o personagem não recebe seu identificador. O mestre pode vetar a previsão em
 
 - O preso ou um aliado declara [um teste contra o efeito](match-skill-tests.md#sair-de-um-agarrão).
   A oposição de quem segura pertence ao teste. O status continua sem CD.
-  Um empate mantém o vínculo e impede novas tentativas contra ele até o próximo round.
+  Um empate mantém o vínculo e, no fluxo disputado, impede novas tentativas contra ele até o próximo round.
 - Quem segura pode escolher [Soltar](match-combat-ws.md#soltar) mesmo sem
   `releaseSuggested`. O mestre continua podendo remover o efeito diretamente.
 

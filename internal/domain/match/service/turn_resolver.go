@@ -144,6 +144,9 @@ type ResolveInput struct {
 // second list keyed differently would be a parallel truth to keep in sync with those, for no
 // reader — so the stub was removed rather than implemented.
 type TurnResolution struct {
+	// HitTotalHidden: o total do acerto saiu desta cópia (Viewer.HideHitTotal). Só a projeção de um
+	// jogador o liga; não é gravado.
+	HitTotalHidden   bool
 	Return           *ReturnResult
 	ActionResult     RollResult
 	CharacterResults []CharacterResult
@@ -284,6 +287,9 @@ type CharacterResult struct {
 	// roll a given kind reads, so a consumer (the WS payload) does not have to know the
 	// kind-to-roll mapping — or worse, reconstruct the number by algebra off Ladder.Margin.
 	ReactionTotal int
+	// ReactionTotalHidden: ReactionTotal e Dodge.Total saíram desta cópia (Viewer.HideReactionTotals).
+	// Só a projeção de um jogador o liga; não é gravado.
+	ReactionTotalHidden bool
 	// ReactionID is the attached reaction's own Action ID — the zero value only when the turn
 	// holds no reaction for this target. It is the identifier
 	// MatchSession.OpenReaction expects on a later open_reaction; without projecting it here,

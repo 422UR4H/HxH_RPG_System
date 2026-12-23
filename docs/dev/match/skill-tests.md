@@ -304,8 +304,16 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   no teste rolado, no tick do tempo real e nos três fechamentos antes do `Execute`: a escrita é do
   turno em que aconteceu. O `drainChainsAfterCommand` é só a rede de segurança.
 - **Negar não põe `swapMark`**: a barra não volta, mas negar não pune o jogador como o cancelar.
-- **`bonus`/`breaks` só chegam a quem vê a margem** do teste (`ViewFor`); o que o `ViewFor` esconde, fica fora.
-- **Teste visível depois de um oculto** ainda mostra o bônus dele: o bônus já está no modificador visível.
+- **CD oculta na corrente** (dono, 2026-12-23): um corte só, em `ProjectChainFor`. `viewInChain` lê como
+  `afterRoll` o teste oculto que **passou**. O que falhou segue escondido, e `Check.passesHiddenShortfall` diz se
+  a falta dele segue adiante para aquele leitor: `chainNumbers` tira total, margem e bônus de cada teste que a
+  leva, e `HidesFinalTotal` avisa que ela chegou ao golpe ou à reação (`Viewer.HideHitTotal` e
+  `HideReactionTotals`, em `ProjectResolution`). A conta é feita por leitor e sobre os passos todos, inclusive
+  os que ele não recebe. `TestFailedHiddenDifficultyCannotBeWorkedOut` compara mesas iguais com CDs
+  diferentes: campo novo no `PlayerCheck` tem de passar por ele. `ViewFor` (os lotes do mestre) não mudou.
+- **O que ainda dá para deduzir**, aceito porque o dono mantém dados e dano final à vista: a ausência do total diz
+  que existia uma penalidade; o dono de uma Carga oculta que falhou pode chegar à falta pelo dano; o
+  bônus de um repelir cujo valor não veio ainda pesa na próxima velocidade de quem o ganhou.
 - **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
   mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
 - **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
@@ -470,32 +478,30 @@ revalidar o vínculo e continua gasta se o mestre retirar o teste. A oposição 
 consome uma das dez vagas da corrente manual.
 
 `recordEscape` guarda os empates
-em `tiedHolds` por efeito e personagem que segura. Até a troca de round,
-ninguém repete a disputa empatada, mesmo com outra ação já enfileirada.
+em `tiedHolds` por efeito e personagem que segura, só no round **disputado**
+(dono, 2026-12-23). Até a troca de round ninguém repete a disputa empatada, mesmo com outra
+ação já enfileirada. `HoldTied` também confere o regime: a trava acaba com a batalha.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de
 identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
 Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa
 sem esses bloqueios, inclusive numa mudança de cena.
 
 Uma tentativa pendente sem vínculo válido ou bloqueada pelo empate recebe
-`Unavailable`. O passo pulado tampouco rola oposição. `AgainstSettled`
+`Unavailable`, e o `Walk` deixa a margem anterior passar por cima dela.
+O passo pulado tampouco rola oposição. `AgainstSettled`
 impede repetir a disputa ou reaplicar a [remoção](status-effects.md#remoção-do-vínculo)
 quando o mestre edita a corrente.
 
 ### Visibilidade da disputa
 
 `grantChainViewersLocked` fixa em `Hold.Viewers` apenas os leitores do teste
-que também veem quem segura. O codec de `pg/skilltest` conserva a oposição
-e os leitores no corpo do teste. `ProjectChainFor` usa essa lista no WS,
-na recarga e no histórico. Sem prova de leitura da oposição, oculta a CD
-e a margem. `projectSteps` acompanha a margem mesmo nos passos que o leitor
-não recebe. Cada teste influenciado perde total, margem, dados e sinais
-de crítico na cópia projetada, inclusive no tratamento sem CD.
-Assim `PlayerCheckOf` também omite a conta da Carga. Se a margem chegar ao
-acerto público, a disputa original perde total, dados e sinais de crítico.
-O sinal `HideHitDice` corta os dados e críticos do acerto na resolução e os dados das tentativas
-do histórico. A sala guarda uma cópia da corrente no fechamento para aplicar
-o mesmo corte no WS depois de descartar a corrente da sessão.
+que estão na lista do Preso e para quem quem segura não está Escondido
+(`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O codec de
+`pg/skilltest` conserva a oposição e os leitores no corpo do teste, e
+`ProjectChainFor` usa essa lista no WS, na recarga e no histórico. Fora dela, a CD da
+disputa é uma CD oculta como as outras. A sala guarda uma cópia das correntes no
+fechamento (`settledChains`) para cortar os totais da resolução depois de
+descartar a corrente da sessão.
 O mestre continua recebendo os resultados completos. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
 
 ## Congelando na fase 3, PR 3

@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,40 +181,96 @@ func TestEscapeHoldOverTheWire(t *testing.T) {
 	}
 }
 
-func TestHiddenOppositionCutsHitDiceWhenSettling(t *testing.T) {
-	f := newSkillTestFixture(t, nil, nil)
-	f.seedHiddenNPC()
-	f.setRollSource(faceSource(10))
-	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
-	defer master.Close() //nolint:errcheck
-	defer player.Close() //nolint:errcheck
-	defer blind.Close()  //nolint:errcheck
-	sendApplyStatus(t, master, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "restrained", "params": map[string]any{"by": "character", "holderId": f.npcID.String()}, "visibility": map[string]any{"mode": "public"}})
-	awaitStatusCount(t, "master", mc, 1)
-	id := lastEffectID(t, mc, f.victimID, "restrained")
-	sendWS(t, player, "enqueue_action", map[string]any{
-		"actorId": f.attackerID, "targetId": []string{f.victimID.String()}, "attack": map[string]any{"hit": map[string]any{}, "damage": map[string]any{}},
-		"tests": []map[string]any{{"skill": "Force", "against": id}},
-	})
-	awaitChainCount(t, "master", mc, 1)
-	first := lastChainUpdate(t, "master", mc).Chain.Tests[0]
-	sendWS(t, master, "edit_chain_test", map[string]any{"testId": first.ID, "modifier": 100})
-	awaitChainCount(t, "master", mc, 2)
-	sendWS(t, master, "open_next_action", struct{}{})
-	awaitChainCount(t, "player", pc, 1)
-	closeTurnAndWait(t, master, mc)
-	for _, c := range []*collector{mc, pc} {
-		if !awaitSettled(c, 2*time.Second) {
-			t.Fatal("missing settled resolution")
-		}
-		res := findSettledResolution(t, c)
-		hit := res.Action
-		if c == pc && len(res.Targets) > 0 && res.Targets[0].CriticalDamage {
-			t.Error("critical damage disclosed the hit dice")
-		}
-		if hit.Total == 0 || hit.IsCritical != (c == mc) || (len(hit.DiceRolled) > 0) != (c == mc) {
-			t.Errorf("master %t hit %+v", c == mc, hit)
-		}
+// Ao vivo, a falta de uma CD que o jogador não vê esconde o total do golpe ou da reação, e só ele.
+// Quem segura está Escondido: na disputa que passou o jogador lê a CD, mas não quem segurava.
+func TestHiddenShortfallHidesTheSettledTotal(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		hold, reaction bool
+		margin         int
+		hides          bool
+	}{
+		{"hold failed", true, false, -4, true},
+		{"hold passed", true, false, 3, false},
+		{"hidden difficulty failed", false, false, -4, true},
+		{"hidden difficulty passed", false, false, 0, false},
+		{"reaction failed", false, true, -4, true},
+		{"reaction passed", false, true, 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			f.seedHiddenNPC()
+			f.setRollSource(faceSource(10))
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			attack := map[string]any{"actorId": f.attackerID, "targetId": []string{f.victimID.String()}, "attack": map[string]any{"hit": map[string]any{}, "damage": map[string]any{}}}
+			tests := chainTests("Acrobatics")
+			if tc.hold {
+				sendApplyStatus(t, master, map[string]any{"characterIds": []string{f.victimID.String()}, "kind": "restrained", "params": map[string]any{"by": "character", "holderId": f.npcID.String()}, "visibility": map[string]any{"mode": "public"}})
+				awaitStatusCount(t, "master", mc, 1)
+				tests = []map[string]any{{"skill": "Force", "against": lastEffectID(t, mc, f.victimID, "restrained")}}
+			}
+			if !tc.reaction {
+				attack["tests"] = tests
+			}
+			sendWS(t, player, "enqueue_action", attack)
+			if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+				t.Fatalf("attack refused: %v", errorCodes(t, pc))
+			}
+			id := lastActionQueuedID(t, mc)
+			openNext(t, master, mc)
+			if tc.reaction {
+				sendWS(t, player, "attach_reaction", map[string]any{
+					"actorId": f.victimID, "reactToId": id, "reactionKind": "dodge", "tests": tests,
+					"dodge": map[string]any{"rollCheck": map[string]any{"skillName": "Reflex"}},
+				})
+				if !pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+					t.Fatalf("reaction refused: %v", errorCodes(t, pc))
+				}
+				chatBarrier(t, master, mc, pc, bc)
+				sendWS(t, master, "open_reaction", map[string]any{"reactionId": lastChainUpdate(t, "master", mc).ActionID})
+			}
+			chatBarrier(t, master, mc, pc, bc)
+			ck := lastChainUpdate(t, "master", mc).Chain.Tests[0]
+			// Com o turno aberto, o mestre leva o teste à margem do caso (na disputa, pelo total: a CD é
+			// a oposição que já caiu).
+			edit := map[string]any{"testId": ck.ID, "displayMode": "hidden", "difficulty": map[string]any{"value": ck.Outcome.Total - tc.margin}}
+			if tc.hold {
+				edit = map[string]any{"testId": ck.ID, "modifier": ck.Hold.Grab.Total + tc.margin - ck.Outcome.Total}
+			}
+			sendWS(t, master, "edit_chain_test", edit)
+			chatBarrier(t, master, mc, pc, bc)
+			full := reconnectMatchFullState(t, f, blind, f.bystanderUUID)
+			live := lastChainUpdate(t, "owner", pc).Chain.Tests[0]
+			if live.Total == nil || (live.Breaks != nil) == tc.hides || live.Hold != nil {
+				t.Errorf("owner's test = %+v, want the margin side hidden = %v and never the holder", live, tc.hides)
+			}
+			raw, err := json.Marshal(full.Chains)
+			if err != nil || len(full.Chains) != 1 {
+				t.Fatalf("chains on reconnect = %s, %v", raw, err)
+			}
+			if strings.Contains(string(raw), `"difficulty"`) == tc.hides || strings.Contains(string(raw), f.npcID.String()) {
+				t.Errorf("on reconnect the difficulty must hide = %v, and the holder always: %s", tc.hides, raw)
+			}
+			closeTurnAndWait(t, master, mc)
+			for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+				if !awaitSettled(c, 2*time.Second) {
+					t.Fatalf("%s: missing settled resolution", who)
+				}
+				res := findSettledResolution(t, c)
+				cr := res.Targets[0]
+				hides := tc.hides && who == "owner"
+				if (res.Action.Total == nil) != (hides && !tc.reaction) || (cr.DodgeTotal == nil) != (hides && tc.reaction) ||
+					(cr.Reaction.Total == nil) != (hides && tc.reaction) || (hides && res.Action.Margin != nil) {
+					t.Errorf("%s: action %+v, target %+v, reaction %+v, want hidden = %v", who, res.Action, cr, cr.Reaction, hides)
+				}
+				if !res.Action.IsCritical || len(res.Action.DiceRolled) != 2 {
+					t.Errorf("%s: the dice and the critical must stay: %+v", who, res.Action)
+				}
+			}
+		})
 	}
 }
 

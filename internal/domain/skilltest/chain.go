@@ -165,10 +165,11 @@ func (c *Chain) Walk(derive DeriveFunc, now time.Time) ChainResult {
 			}
 			out := derive(t, carry)
 			if t.Hold != nil && t.Hold.Unavailable {
+				// A tentativa não aconteceu: a margem passa por cima dela, como pelo movimento.
 				t.State = StateSkipped
 				t.Outcome = nil
 				t.Breaks = false
-				carry = 0
+				t.Bonus = 0
 				continue
 			}
 			t.Bonus = carry

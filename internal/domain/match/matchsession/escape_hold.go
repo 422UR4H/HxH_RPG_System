@@ -12,8 +12,10 @@ import (
 
 const escapeCost = "Cada tentativa de sair do agarrão custa uma ação."
 
+// HoldTied diz se o empate neste vínculo trava uma nova tentativa. Só no round disputado
+// (dono, 2026-12-23): o livre não termina sozinho, e a trava ficaria sem prazo.
 func (s *MatchSession) HoldTied(effectID, holderID uuid.UUID) bool {
-	return s.tiedHolds[turn.HoldTie{EffectID: effectID, HolderID: holderID}]
+	return s.activeRound.GetMode() == enum.Race && s.tiedHolds[turn.HoldTie{EffectID: effectID, HolderID: holderID}]
 }
 
 // LoadTiedHolds recupera os empates dos turnos já fechados no round ativo.
@@ -64,6 +66,9 @@ func (s *MatchSession) recordEscape(t *skilltest.Check, out service.RollOutcome)
 	}
 	if out.Total == t.Difficulty.Value {
 		t.Hold.Tied = true
+		if s.activeRound.GetMode() != enum.Race {
+			return
+		}
 		tie := turn.HoldTie{EffectID: *t.Against, HolderID: t.Hold.HolderID}
 		s.rememberHoldTie(tie)
 		s.openTurn().AddHoldTie(tie)

@@ -245,13 +245,13 @@ Se não puder agir, a resistência dele é zero. Essa disputa não causa novo es
 Cada tentativa custa uma ação. Mesmo com vários testes na corrente, só cabe uma tentativa.
 A rolagem automática de Agarrar fica fora do limite de testes declarados.
 
-- É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e
-  só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar
+- É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e,
+  no fluxo disputado, só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar
   de novo se houver barra de ação. Fora o empate, não há outro limite de tentativas por round.
 - A diferença real passa ao próximo teste da corrente. No empate, a margem é zero.
   Se faltarem 10 ou mais, vale o patamar do 10 da corrente.
 - Se o vínculo sumir ou mudar antes da tentativa, a ação conta como usada e um novo vínculo
-  fica intacto.
+  fica intacto. A margem do teste anterior passa por cima dessa tentativa.
 
 **Para soltar**, quem segura declara uma ação própria na fila, com o custo comum de ação.
 Quando ela abre, solta o vínculo escolhido sem teste. O mestre também pode tirar o status

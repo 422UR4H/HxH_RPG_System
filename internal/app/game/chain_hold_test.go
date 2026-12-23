@@ -10,9 +10,19 @@ import (
 	"github.com/google/uuid"
 )
 
+// conceal põe charID Escondido para todo jogador.
+func conceal(r *Room, charID uuid.UUID) {
+	r.session.ReplaceStatusEffects(charID, []statuseffect.Effect{{ID: uuid.New(), CharacterID: charID, Kind: statuseffect.KindHidden}})
+}
+
+// Só o Escondido esconde quem segura, como no status: a névoa não conta (a sala tem tabuleiro, e
+// quem segura não tem peça nele).
 func TestHoldReadersAreFixedWhenTheContestHappens(t *testing.T) {
 	r, _, owner, actor := liveMatchRoom(t)
 	holder := uuid.New()
+	if r.seesCharacterLocked(owner, holder) {
+		t.Fatal("setup: the player must not see the holder on the board")
+	}
 	newContest := func() *skilltest.Check {
 		return &skilltest.Check{ID: uuid.New(), CharacterID: actor, Display: skilltest.DisplayAfterRoll, Hold: &skilltest.HoldContest{
 			HolderID: holder, Restraint: &statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindRestrained},
@@ -21,17 +31,15 @@ func TestHoldReadersAreFixedWhenTheContestHappens(t *testing.T) {
 	first := newContest()
 	ch := &skilltest.Chain{Tests: []*skilltest.Check{first}}
 	r.grantChainViewersLocked(ch, time.Now())
-	if len(first.Viewers) != 1 || len(first.Hold.Viewers) != 0 {
-		t.Fatalf("holder without a piece on the board should be unseen: %+v", first)
+	if len(first.Viewers) != 1 || !slices.Equal(first.Hold.Viewers, []uuid.UUID{owner}) {
+		t.Fatalf("a holder in the fog is still known: %+v", first.Hold)
 	}
-	// Sem tabuleiro, o jogador passa a perceber quem segura.
-	clear(r.pieces)
-	clear(r.walls)
+	conceal(r, holder)
 	second := newContest()
 	ch.Tests = append(ch.Tests, second)
 	r.grantChainViewersLocked(ch, time.Now())
-	if len(first.Hold.Viewers) != 0 || !slices.Equal(second.Hold.Viewers, []uuid.UUID{owner}) {
-		t.Fatalf("expected only new opposition to be visible, got %v and %v", first.Hold.Viewers, second.Hold.Viewers)
+	if len(second.Viewers) != 1 || len(second.Hold.Viewers) != 0 || !slices.Equal(first.Hold.Viewers, []uuid.UUID{owner}) {
+		t.Fatalf("only the new contest loses the concealed holder, got %v and %v", first.Hold.Viewers, second.Hold.Viewers)
 	}
 }
 
@@ -70,14 +78,13 @@ func TestHoldRemovalReadersAreIndependentOfChainReaders(t *testing.T) {
 		Effect: statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindRestrained, Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}},
 	}
 	r.grantHolderViewersLocked(removed)
-	if v := removed.Event.HolderViewers; v == nil || len(v) != 0 {
-		t.Fatalf("expected no witnesses, got %#v", v)
+	if !slices.Equal(removed.Event.HolderViewers, []uuid.UUID{owner}) {
+		t.Fatalf("a holder in the fog is still known, got %v", removed.Event.HolderViewers)
 	}
-	clear(r.pieces)
-	clear(r.walls)
+	conceal(r, holder)
 	removed.Event = &statuseffect.Event{Change: statuseffect.ChangeRemoved}
 	r.grantHolderViewersLocked(removed)
-	if !slices.Equal(removed.Event.HolderViewers, []uuid.UUID{owner}) {
-		t.Fatalf("expected player to see holder, got %v", removed.Event.HolderViewers)
+	if v := removed.Event.HolderViewers; v == nil || len(v) != 0 {
+		t.Fatalf("expected no reader for a concealed holder, got %#v", v)
 	}
 }

@@ -1517,7 +1517,9 @@ negando a **primeira** ação dele no round disputado. O porteiro fica dentro do
 `recordActed`, fechando para os dois chamadores de uma vez. No fim do round, `settleBars` acerta o saldo só da barra que
 precificou, mas zera as velocidades **das duas**: a fuga fechada cobra a barra de movimento sem dar
 preço a ela, e a velocidade que sobrasse leria o personagem como quem "já agiu" no round seguinte.
-`ApplyMapChange` também as zera, porque a cena nova começa outro round.
+A cena nova começa outro round sem fechar o anterior, e **as barras se mantêm** (dono, 2026-12-23):
+`carryBars` leva para o saldo a sobra ou a dívida de quem já agiu, limpa só as velocidades gastas e não
+mexe no saldo de quem não agiu.
 `deriveSpeeds`, chamado por `EnqueueAction`, só calcula o número da velocidade; não o
 registra em `ResourceBar.Speeds`. Essa separação é o que compra a regra "action atrasada ainda
 age inteira": uma ação que nunca alcançou o preço nunca entrou em `acted`, então não há nada

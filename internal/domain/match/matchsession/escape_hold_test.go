@@ -44,6 +44,7 @@ func TestEscapeHold(t *testing.T) {
 
 func TestEscapeHoldTieLimitsRound(t *testing.T) {
 	f := newChainFixture(t)
+	raceWithCredit(t, f)
 	e := heldLink(f)
 	_, first := f.enqueueAgainst(t, e.ID)
 	_, second := f.enqueueAgainst(t, e.ID)
@@ -73,6 +74,90 @@ func TestEscapeHoldTieLimitsRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.enqueueAgainst(t, e.ID)
+}
+
+// raceWithCredit começa a disputa com barra para chars[0] agir mais de uma vez no round.
+func raceWithCredit(t *testing.T, f *chainFixture) {
+	t.Helper()
+	setMode(t, f.s, enum.Race)
+	st, err := f.s.GetCharacterStatus(f.chars[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.ActionBar.Balance = 100
+}
+
+func setMode(t *testing.T, s *matchsession.MatchSession, mode enum.RoundMode) {
+	t.Helper()
+	if _, err := s.SetRoundMode(mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// O round livre não termina sozinho: travar ali prenderia o personagem sem prazo.
+func TestEscapeHoldTieDoesNotLockInAFreeRound(t *testing.T) {
+	f := newChainFixture(t)
+	e := heldLink(f)
+	_, first := f.enqueueAgainst(t, e.ID)
+	totalTo(t, f, first, 10)
+	mustOpenNext(t, f.s)
+	if !first.Hold.Tied || first.Passed() {
+		t.Fatalf("expected a tie that keeps the hold, got %+v", first.Hold)
+	}
+	if ties := f.s.GetActiveRound().CurrentTurn().TiedHolds(); len(ties) != 0 {
+		t.Fatalf("a free tie would be persisted as a lock: %v", ties)
+	}
+	_, second := f.enqueueAgainst(t, e.ID)
+	totalTo(t, f, second, 25)
+	mustOpenNext(t, f.s)
+	if second.Hold.Unavailable || !second.Passed() {
+		t.Fatalf("the second attempt must contest and escape: %+v", second.Hold)
+	}
+	// Um empate do livre não passa a travar quando a disputa começa no mesmo round.
+	setMode(t, f.s, enum.Race)
+	if f.s.HoldTied(e.ID, *e.Params.HolderID) {
+		t.Fatal("the free tie became a lock")
+	}
+}
+
+func TestDisputedTieStopsLockingWhenTheBattleEnds(t *testing.T) {
+	f := newChainFixture(t)
+	setMode(t, f.s, enum.Race)
+	e := heldLink(f)
+	_, ck := f.enqueueAgainst(t, e.ID)
+	totalTo(t, f, ck, 10)
+	mustOpenNext(t, f.s)
+	if !f.s.HoldTied(e.ID, *e.Params.HolderID) {
+		t.Fatal("setup: the disputed tie must lock")
+	}
+	setMode(t, f.s, enum.Free)
+	f.enqueueAgainst(t, e.ID)
+}
+
+// A margem do teste anterior passa por cima da tentativa que não aconteceu, como pelo movimento.
+func TestMarginPassesOverAnUnavailableEscape(t *testing.T) {
+	f := newChainFixture(t)
+	e := heldLink(f)
+	a := attackOn(f.chars[0], f.chars[2])
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Force, enum.Acrobatics, enum.Stealth), Against: []uuid.UUID{uuid.Nil, e.ID, uuid.Nil}}
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+		t.Fatal(err)
+	}
+	tests := f.s.Chain(a.GetID()).Tests
+	for i, margin := range map[int]int{0: -4, 2: 1} {
+		cd := skilltest.Difficulty{Value: tests[i].Outcome.Total - margin}
+		if _, _, err := f.s.EditChainTest(tests[i].ID, matchsession.ChainTestEdit{Difficulty: &cd}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setEffects(f.s, f.chars[1])
+	mustOpenNext(t, f.s)
+	if !tests[1].Hold.Unavailable || tests[1].Bonus != 0 {
+		t.Fatalf("the escape must not happen: %+v", tests[1])
+	}
+	if tests[2].Bonus != -4 {
+		t.Errorf("bonus after the unavailable escape = %d, want -4", tests[2].Bonus)
+	}
 }
 
 func TestEscapeHoldRevalidatesAtOpening(t *testing.T) {

@@ -324,7 +324,7 @@ type RollResultResponse struct {
 	SkillName         string `json:"skillName"`
 	SkillValue        int    `json:"skillValue"`
 	DiceRolled        []int  `json:"diceRolled"`
-	Total             int    `json:"total"`
+	Total             *int   `json:"total,omitempty"` // falta como no RollResultPayload do WS
 	IsCritical        bool   `json:"isCritical"`
 	IsCriticalFailure bool   `json:"isCriticalFailure"`
 	Margin            *int   `json:"margin,omitempty"`
@@ -353,7 +353,7 @@ type CharacterResultResponse struct {
 	Avoided         bool                    `json:"avoided"`
 	AttackStopped   bool                    `json:"attackStopped,omitempty"`
 	Defended        bool                    `json:"defended"`
-	DodgeTotal      int                     `json:"dodgeTotal"`
+	DodgeTotal      *int                    `json:"dodgeTotal,omitempty"` // falta com reaction.total
 	DefenseTotal    int                     `json:"defenseTotal"`
 	RawDamage       int                     `json:"rawDamage"`
 	DefenseApplied  int                     `json:"defenseApplied"`
@@ -445,7 +445,7 @@ type ModifierResponse struct {
 // still reads "dodge" here for anyone but the master or the owner.
 type ReactionResultResponse struct {
 	Kind        string    `json:"kind"`
-	Total       int       `json:"total"`
+	Total       *int      `json:"total,omitempty"` // falta como no ReactionResultPayload do WS
 	ReactionID  uuid.UUID `json:"reactionId"`
 	Rung        string    `json:"rung,omitempty"`
 	Margin      int       `json:"margin,omitempty"`
@@ -791,7 +791,7 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 		IsSettled: res.IsSettled,
 		Action: RollResultResponse{
 			SkillName: res.ActionResult.SkillName, SkillValue: res.ActionResult.SkillValue,
-			DiceRolled: res.ActionResult.DiceRolled, Total: res.ActionResult.Total,
+			DiceRolled: res.ActionResult.DiceRolled, Total: visibleTotal(res.ActionResult.Total, res.HitTotalHidden),
 			IsCritical: res.ActionResult.IsCritical, IsCriticalFailure: res.ActionResult.IsCriticalFailure,
 			Margin: res.ActionResult.Margin,
 		},
@@ -810,7 +810,7 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 	for _, cr := range res.CharacterResults {
 		out.Targets = append(out.Targets, CharacterResultResponse{
 			TargetID: cr.TargetID, Avoided: cr.Avoided || cr.AttackStopped, AttackStopped: cr.AttackStopped, Defended: cr.Defended,
-			DodgeTotal: cr.Dodge.Total, DefenseTotal: cr.Defense.Total,
+			DodgeTotal: visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden), DefenseTotal: cr.Defense.Total,
 			RawDamage: cr.RawDamage, DefenseApplied: cr.DefenseApplied,
 			ProjectedDamage: cr.EffectiveDamage,
 			Returned:        toReturnedDamageResponse(cr.Returned, master),
@@ -831,6 +831,14 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 		})
 	}
 	return out
+}
+
+// visibleTotal é um total no fio; nil = a projeção o tirou deste leitor.
+func visibleTotal(total int, hidden bool) *int {
+	if hidden {
+		return nil
+	}
+	return &total
 }
 
 func toReturnedDamageResponse(r *service.ReturnedDamage, master bool) *ReturnedDamageResponse {
@@ -867,7 +875,7 @@ func toReactionResultResponse(cr service.CharacterResult) *ReactionResultRespons
 		return nil
 	}
 	return &ReactionResultResponse{
-		Kind: cr.ReactionKind, Total: cr.ReactionTotal, ReactionID: cr.ReactionID,
+		Kind: cr.ReactionKind, Total: visibleTotal(cr.ReactionTotal, cr.ReactionTotalHidden), ReactionID: cr.ReactionID,
 		Rung: string(cr.Ladder.Rung), Margin: cr.Ladder.Margin, Difference: cr.Ladder.Difference,
 		StopsAttack: cr.ReactionStopsAttack,
 	}

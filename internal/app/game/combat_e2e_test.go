@@ -751,8 +751,8 @@ func TestE2E_AttackAgainstACharacterProducesDamage(t *testing.T) {
 			t.Error("every die landed on its top face, so this must read as a critical")
 		}
 		// O crítico dobra o total do teste (MatchRules.CriticalTotal): (10 + 10 + 0) × 2.
-		if opened.Action.Total != 40 {
-			t.Errorf("Total = %d, want 40 ((10 + 10, skills at 0) doubled by the critical)", opened.Action.Total)
+		if *opened.Action.Total != 40 {
+			t.Errorf("Total = %d, want 40 ((10 + 10, skills at 0) doubled by the critical)", *opened.Action.Total)
 		}
 		if opened.Action.Margin == nil {
 			t.Fatal("the margin must be derived once the dodge gives the attack a CD")

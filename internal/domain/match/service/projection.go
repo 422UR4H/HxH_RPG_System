@@ -18,8 +18,10 @@ import (
 // feint — privileging the target would delete the feint from the game.
 type Viewer struct {
 	IsMaster bool
-	// HideHitDice vale para o acerto que recebeu a margem de uma disputa oculta.
-	HideHitDice bool
+	// HideHitTotal: o acerto levou uma penalidade cuja CD este leitor não vê
+	// (skilltest.HidesFinalTotal). HideReactionTotals é o mesmo para cada reação, pelo id dela.
+	HideHitTotal       bool
+	HideReactionTotals map[uuid.UUID]bool
 	// Owns is the set of character sheet UUIDs this viewer controls.
 	Owns map[uuid.UUID]bool
 	// Hidden são os personagens Escondidos para este leitor: na sala, os que estão agora; no
@@ -82,6 +84,27 @@ func publicKind(k string) string {
 	}
 }
 
+// hideTotals tira do resultado de um alvo (uma cópia) os totais que este leitor não pode ver e
+// todo número que os entregaria por conta: a margem e a diferença do repelir e o que ele rendeu são
+// repelir − acerto. Os dados, os críticos, o degrau e o dano final ficam. true = tirou algo.
+func (v Viewer) hideTotals(cr *CharacterResult) bool {
+	reaction := cr.ReactionID != uuid.Nil && v.HideReactionTotals[cr.ReactionID]
+	if !reaction && !v.HideHitTotal {
+		return false
+	}
+	if v.HideHitTotal {
+		cr.Hit.Total = 0
+	}
+	if reaction {
+		cr.ReactionTotal, cr.Dodge.Total, cr.ReactionTotalHidden = 0, 0, true
+	}
+	cr.Ladder = LadderOutcome{Rung: cr.Ladder.Rung}
+	if cr.ReactionKind == string(action.ReactRepel) {
+		cr.Payouts = nil
+	}
+	return true
+}
+
 // ProjectResolution returns the copy of res this viewer is entitled to.
 //
 // Public by omission: the numbers travel, because "the opponent has to deduce from the
@@ -94,10 +117,9 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		return nil
 	}
 	out := *res
-	if v.HideHitDice && !v.IsMaster {
-		// O crítico e a falha crítica também identificam todas as faces do conjunto.
-		out.ActionResult.DiceRolled = nil
-		out.ActionResult.IsCritical, out.ActionResult.IsCriticalFailure = false, false
+	if v.HideHitTotal && !v.IsMaster {
+		out.ActionResult.Total, out.ActionResult.Margin = 0, nil
+		out.HitTotalHidden = true
 	}
 	if ret := res.Return; ret != nil && !v.IsMaster {
 		out.Return = nil
@@ -123,9 +145,9 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
 		if !v.IsMaster {
 			cr.Dies = false
-			if v.HideHitDice {
-				cr.Hit = RollOutcome{Total: cr.Hit.Total}
-				cr.CriticalDamage = false
+			if v.hideTotals(&cr) {
+				// Acerto − margem = o total da reação, e o contrário também.
+				out.ActionResult.Margin = nil
 			}
 			// O bônus de repelir e a reserva de esquiva podem nomear o
 			// oponente Escondido. O livro de modificadores fica intacto.

@@ -1228,7 +1228,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// The settled resolution of the turn that just ended — this is the one whose
 				// damage was actually applied.
 				if result.ClosedResolution != nil {
-					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.hitChain)
+					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.settled)
 				}
 			}
 		}
@@ -1467,7 +1467,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// The settled resolution of the turn that just ended — this is the one whose
 				// damage was actually applied.
 				if result.ClosedResolution != nil {
-					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.hitChain)
+					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.settled)
 				}
 			}
 		}
@@ -1897,7 +1897,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.announceChainNews(closedChains)
 		r.announceTurnCloseTests(deaths)
 		r.broadcastTurnClosed(closedTurn.GetID())
-		r.publishResolutionWithChain(closedTurn.GetID(), result.Resolution, resAge, closedChains.hitChain)
+		r.publishResolutionWithChain(closedTurn.GetID(), result.Resolution, resAge, closedChains.settled)
 		// A fila re-descrita vai antes das barras, como na mudança de status.
 		r.announceRequeued(requeued)
 		r.broadcastBars(session)
@@ -3500,7 +3500,8 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 	r.publishResolutionWithChain(turnID, res, age, nil)
 }
 
-func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64, ch *skilltest.Chain) {
+// publishResolutionWithChain é publishResolution com as correntes do turno que fechou.
+func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64, chains settledChains) {
 	if res == nil {
 		return
 	}
@@ -3524,17 +3525,13 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 	dead := r.hitDeaths[turnID]
 	r.mu.RUnlock()
 	r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
-		var hideHitDice bool
-		if ch != nil && !isMaster {
-			// Aqui importa só o corte do acerto, mesmo para quem não lê nenhum teste.
-			proj, _ := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: playerID, Perceives: true})
-			hideHitDice = proj.HideHitDice
-		}
 		// The landing gate reads the board and the visibility cache, so the payload is built
 		// under the same RLock as the Viewer; it is sent, as always, after the unlock.
 		r.mu.RLock()
 		v := r.viewerFor(playerID, isMaster)
-		v.HideHitDice = hideHitDice
+		if !isMaster {
+			chains.hiddenTotals(&v, playerID)
+		}
 		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
