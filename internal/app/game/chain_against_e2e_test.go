@@ -125,3 +125,57 @@ func TestChainAgainstOverTheWire(t *testing.T) {
 		}
 	})
 }
+
+func TestEscapeHoldOverTheWire(t *testing.T) {
+	for _, verb := range []string{"close_turn", "open_next_action", "pull_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			sendApplyStatus(t, master, map[string]any{
+				"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+				"params":     map[string]any{"by": "character", "holderId": f.npcID.String()},
+				"visibility": map[string]any{"mode": "public"},
+			})
+			awaitStatusCount(t, "master", mc, 1)
+			id := lastEffectID(t, mc, f.victimID, "restrained")
+			sendWS(t, player, "enqueue_action", map[string]any{"actorId": f.attackerID, "tests": []map[string]any{{"skill": "Force", "against": id}}})
+			awaitChainCount(t, "master", mc, 1)
+			first := lastChainUpdate(t, "master", mc).Chain.Tests[0]
+			if first.Hold == nil || first.Hold.Grab != nil {
+				t.Fatalf("unexpected preview: %+v", first.Hold)
+			}
+			sendWS(t, master, "edit_chain_test", map[string]any{"testId": first.ID, "modifier": 100})
+			awaitChainCount(t, "master", mc, 2)
+			sendWS(t, master, "open_next_action", struct{}{})
+			awaitChainCount(t, "player", pc, 1)
+			awaitChainCount(t, "master", mc, 3)
+			if got := lastChainUpdate(t, "master", mc).Chain.Tests[0].Hold; got == nil || got.Grab == nil {
+				t.Fatal("missing opposition")
+			}
+			awaitStatusCount(t, "master", mc, 2)
+			var payload any = game.CloseTurnPayload{Confirm: true}
+			switch verb {
+			case "pull_action":
+				f.enqueueAttackAt(t, player, f.victimID, f.npcID)
+				if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+					t.Fatal("second action not queued")
+				}
+				payload = game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)}
+			case "open_next_action":
+				payload = struct{}{}
+			}
+			sendWS(t, master, verb, payload)
+			if !pc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+				t.Fatal("missing close")
+			}
+			f.awaitPersisted(t)
+			writes := lastCloseStatusOps(t, f)
+			if len(writes) != 1 || !writes[0].Delete || writes[0].Effect.ID != id {
+				t.Fatal("expected a single release")
+			}
+		})
+	}
+}

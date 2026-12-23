@@ -216,6 +216,7 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	a.Repel = repel
 	a.ReactionKind = kind
 	a.GrabResistance = p.GrabResistance
+	a.ReleaseEffectID = p.ReleaseEffectID
 	// actionSpeed is Legerity, and only an action that charges the action bar has one: a pure
 	// move (and a move-only escape) is ordered by its moveSpeed alone. Whatever the payload
 	// carried is discarded: the player picks a move type or an attack, never the skill behind

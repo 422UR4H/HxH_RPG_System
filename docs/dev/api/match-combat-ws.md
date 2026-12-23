@@ -3497,3 +3497,32 @@ que identificariam um personagem Escondido pelo campo `againstId`. Não se envia
 total do oponente. Se o alvo recusar a reação ou estiver incapaz, a resistência zero
 faz o dano bruto coincidir com o total do agarrão. O status oculta o `holderId`
 para quem não percebe o personagem.
+
+## Soltar
+
+Quem segura pode largar um dos personagens presos com uma ação própria.
+O mestre pode declará-la por um NPC. Em `releaseEffectId`, envie o UUID do
+efeito `restrained` de quem vai ser solto. Não envie `targetId`.
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "22222222-2222-4222-8222-222222222222",
+    "releaseEffectId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+  }
+}
+```
+
+A ação consome a barra comum e não rola dados. A abertura remove apenas esse
+Preso se o ator ainda o segura. Se o efeito sumiu ou mudou de mãos, o custo
+permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
+`releaseEffectId` na ação. Terceiros não recebem esse UUID pela ação.
+
+| Recusa (`skill_test_invalid`) | Motivo |
+|---|---|
+| `Esse efeito não existe.` | Efeito ausente, invisível ou que o ator não segura. |
+| `Soltar exige uma ação própria, sem teste.` | Reação ou combinação com teste, alvo, movimento, ataque ou outra parte da ação. |
+
+Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
+O mestre também pode [remover o efeito diretamente](match-status-effects.md).

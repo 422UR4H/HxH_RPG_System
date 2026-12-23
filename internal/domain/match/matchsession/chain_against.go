@@ -18,7 +18,7 @@ import (
 
 const (
 	againstMissing   = "Esse efeito não existe."
-	againstHeld      = "Sair do Preso por personagem chega com o agarrar."
+	againstTie       = "O empate só permite outra tentativa no próximo round."
 	againstWrongKind = "Esse teste não age sobre esse efeito."
 	// Escolhidas nesta tarefa (o contrato não as tem): a CD de um teste contra um status vem do
 	// efeito, e o mestre não a muda pelo teste.
@@ -29,7 +29,7 @@ const (
 // againstEffect valida o efeito de um teste contra um status. A existência e a visão vêm
 // antes de qualquer frase que dependa do tipo: uma resposta pelo tipo revelaria um efeito
 // invisível. canSee nil = vê todos (o mestre).
-func (s *MatchSession) againstEffect(id uuid.UUID, canSee func(uuid.UUID) bool) (statuseffect.Effect, error) {
+func (s *MatchSession) againstEffect(id, actor uuid.UUID, reaction bool, canSee func(uuid.UUID) bool) (statuseffect.Effect, error) {
 	e, ok := s.FindStatusEffect(id)
 	if !ok || (canSee != nil && !canSee(id)) {
 		return statuseffect.Effect{}, chainInvalid(againstMissing)
@@ -37,8 +37,16 @@ func (s *MatchSession) againstEffect(id uuid.UUID, canSee func(uuid.UUID) bool) 
 	switch {
 	case treatable(e):
 	case e.Kind == statuseffect.KindRestrained && e.Params.RestrainedBy == statuseffect.RestraintThing:
-	case e.Kind == statuseffect.KindRestrained:
-		return statuseffect.Effect{}, chainInvalid(againstHeld)
+	case held(e):
+		if actor == *e.Params.HolderID {
+			return statuseffect.Effect{}, chainInvalid(releaseOnly)
+		}
+		if reaction {
+			return statuseffect.Effect{}, chainInvalid("Sair do agarrão exige uma ação.")
+		}
+		if s.HoldTied(id, *e.Params.HolderID) {
+			return statuseffect.Effect{}, chainInvalid(againstTie)
+		}
 	default:
 		// O Congelando inclusive: fora deste PR.
 		return statuseffect.Effect{}, chainInvalid(againstWrongKind)
@@ -49,8 +57,7 @@ func (s *MatchSession) againstEffect(id uuid.UUID, canSee func(uuid.UUID) bool) 
 // treatable diz se o teste contra este efeito é um tratar (o total sai da intensidade).
 func treatable(e statuseffect.Effect) bool { return statuseffect.LosesHP(e.Kind) }
 
-// escapable diz se o teste contra este efeito é um sair: um Preso por coisa (o Preso por
-// personagem sai com o agarrar, fase 4).
+// escapable identifica a saída por CD fixa, própria do Preso por coisa.
 func escapable(e statuseffect.Effect) bool {
 	return e.Kind == statuseffect.KindRestrained && e.Params.RestrainedBy == statuseffect.RestraintThing
 }
@@ -61,6 +68,11 @@ func (s *MatchSession) aimCheckAt(ck *skilltest.Check, effectID uuid.UUID) {
 	id := effectID
 	ck.Against = &id
 	if e, ok := s.FindStatusEffect(effectID); ok {
+		if held(e) {
+			ck.Hold = &skilltest.HoldContest{HolderID: *e.Params.HolderID}
+			ck.NoDifficulty = true
+			return
+		}
 		escapeDifficultyFrom(ck, e)
 	}
 }
@@ -94,7 +106,7 @@ func escapeDifficultyFrom(ck *skilltest.Check, e statuseffect.Effect) {
 // depois do envio). Efeito que já saiu: o teste fica como estava.
 func (s *MatchSession) syncEscapeDifficulties(c *skilltest.Chain) {
 	for _, ck := range c.Tests {
-		if ck.Against == nil || ck.AgainstSettled {
+		if ck.Hold != nil || ck.Against == nil || ck.AgainstSettled {
 			continue
 		}
 		if e, ok := s.FindStatusEffect(*ck.Against); ok {
@@ -108,6 +120,9 @@ func (s *MatchSession) syncEscapeDifficulties(c *skilltest.Chain) {
 func (s *MatchSession) validAgainstEdit(ck *skilltest.Check, e ChainTestEdit) error {
 	if ck.Against == nil || (e.Difficulty == nil && e.Display == nil) {
 		return nil
+	}
+	if ck.Hold != nil {
+		return skillTestInvalid(againstEscapeDifficulty)
 	}
 	ef, ok := s.FindStatusEffect(*ck.Against)
 	switch {
@@ -139,11 +154,14 @@ func (s *MatchSession) settleAgainstTests(c *skilltest.Chain, now time.Time) Cha
 			continue
 		}
 		ck.AgainstSettled = true
+		if ck.Hold != nil && ck.State == skilltest.StateSkipped {
+			ck.Hold.Unavailable = true
+		}
 		if ck.State != skilltest.StateRolled || ck.Outcome == nil {
 			continue
 		}
 		owner, e, ok := s.locateStatusEffect(*ck.Against)
-		if !ok {
+		if !ok || (ck.Hold != nil && (!held(e) || *e.Params.HolderID != ck.Hold.HolderID)) {
 			continue
 		}
 		event := func(ch statuseffect.Change) *statuseffect.Event {
@@ -178,7 +196,7 @@ func (s *MatchSession) settleAgainstTests(c *skilltest.Chain, now time.Time) Cha
 					}
 				}
 			}
-		case escapable(e) && ck.Passed():
+		case (escapable(e) || ck.Hold != nil) && ck.Passed():
 			// Um Preso que o mestre trocou para "por personagem" no meio não sai: pulado em silêncio.
 			s.replaceOneEffect(owner, e.ID, nil)
 			e.UpdatedAt = now

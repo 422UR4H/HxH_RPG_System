@@ -120,7 +120,7 @@ func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan,
 		if id == uuid.Nil {
 			continue
 		}
-		if _, err := s.againstEffect(id, spec.CanSee); err != nil {
+		if _, err := s.againstEffect(id, a.GetActorID(), a.ReactToID != uuid.Nil, spec.CanSee); err != nil {
 			return nil, err
 		}
 		against[i] = id
@@ -389,8 +389,19 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	}
 	now := s.now().Truncate(time.Microsecond)
 	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
+	freed := make(map[uuid.UUID]bool)
 	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
+		contest := c.HappenedAt != nil && t.Hold != nil && !t.AgainstSettled && t.NoDifficulty
+		if contest {
+			s.opposeEscape(t, freed)
+		}
+		if t.Hold != nil && t.Hold.Unavailable {
+			return service.RollOutcome{}
+		}
 		out := s.deriveSkillTestWithBonus(t, false, bonus)
+		if contest {
+			s.recordEscape(t, out, freed)
+		}
 		t.AutoFailKinds = nil
 		if out.AutoFailed {
 			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds

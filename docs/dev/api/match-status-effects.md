@@ -205,9 +205,10 @@ sair, depois da rolagem — o teste da corrente contra o Preso, `against`, desde
 O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
-(Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. O histórico
-(`GET /history`) ainda não faz esse corte, como no `controllerId` (pendência conhecida, ver
-`match-history.md`).
+(Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. No [histórico](match-history.md#saída-do-agarrão-e-soltura),
+a saída e a soltura também omitem `holderId` para quem não viu quem segurava
+no instante da remoção. Os eventos manuais continuam com a pendência de
+visibilidade que afeta o `controllerId`.
 
 **O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver
 [§8](#8-status_effects_updated).
@@ -904,8 +905,8 @@ que sugere soltar o preso, na ordem abaixo (pode ter mais de um):
 
 Quando muda (quem segura caiu, levantou, se afastou, voltou), o mestre recebe um
 `status_effects_updated` **do preso** com a lista nova (o campo some quando esvazia). A tela trata a
-passagem de vazio para cheio como o aviso, com **"Soltar"** como opção padrão — soltar é
-`remove_status_effect` do Preso; o sistema **nunca solta sozinho**. Vem no `match_full_state` do
+passagem de vazio para cheio como o aviso. A opção padrão **"Soltar"** do mestre envia
+`remove_status_effect` do Preso. O aviso por si só mantém o vínculo. Vem no `match_full_state` do
 mestre, então o aviso sobrevive à reconexão. Os jogadores nunca recebem o campo.
 
 ## 9. Reconexão
@@ -1038,8 +1039,6 @@ Para o front não procurar. **Nada disto está no fio**:
   exibidos.
 - **Dano e Recuperação por round**: chegam na fase 3, PR 2 ([Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)).
   O **Congelando** continua sem cobrar nada (a barra de frio é um PR seguinte).
-- **Sair do Preso por personagem por teste**: fica para o PR 3 da fase 4. O Preso **por coisa** sai
-  por um teste da corrente contra ele desde a fase 3, PR 2.
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
 - **Escapes e movimento**: a desvantagem do Caído e da Guarda aberta nos dois testes dos três
   escapes é **provisória** (TODO até o redesenho do movimento).
@@ -1054,10 +1053,10 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Push no WebSocket depois de uma revelação**: não existe; o front relê o histórico.
 - **Endpoint de catálogo** de efeitos: não existe; nomes e sugestões são do front.
 - **Configuração de mesa** `PlayerStatusEffectsPublic`: sem comando para ligar.
-- O servidor remove um efeito sozinho **por regra** só em um caso: **a Guarda aberta no fim da
-  batalha** (ver [Fim da batalha](#fim-da-batalha-guarda-aberta-sai) abaixo). Desde a fase 3, PR 2, um
-  efeito também sai quando a **cobrança** zera a intensidade ou os pontos dele, e quando um teste da
-  corrente contra ele o trata ou sai do Preso. Nenhum sai por troca de cena nem por fim de round.
+- A [Guarda aberta sai no fim da batalha](#fim-da-batalha-guarda-aberta-sai).
+  Um efeito também sai quando a cobrança ou o tratamento o zera. O Preso pode
+  sair por teste da corrente ou por [Soltar](match-combat-ws.md#soltar).
+  Nenhum efeito sai só pela troca de cena ou pelo fim de round.
 
 ### Fim da batalha: Guarda aberta sai
 
@@ -1332,3 +1331,15 @@ O fechamento pode aplicar `restrained` com `params.by: "character"` e
 pertence ao turno e segue a visibilidade de quem segura. No WS, quem não percebe
 o personagem não recebe seu identificador. O mestre pode vetar a previsão em
 [`edit_action`](match-combat-ws.md#agarrar). O veto não remove um Preso anterior.
+
+### Como o vínculo termina
+
+- O preso ou um aliado declara [um teste contra o efeito](match-skill-tests.md#sair-de-um-agarrão).
+  A oposição de quem segura pertence ao teste. O status continua sem CD.
+  Um empate mantém o vínculo e impede novas tentativas contra ele até o próximo round.
+- Quem segura pode escolher [Soltar](match-combat-ws.md#soltar) mesmo sem
+  `releaseSuggested`. O mestre continua podendo remover o efeito diretamente.
+
+Ao sair por ação, o Preso some de `status_effects_updated` e o evento
+`removed` identifica a ação. A abertura revalida o vínculo. Uma ação que
+perdeu seu vínculo enquanto aguardava na fila não remove outro.

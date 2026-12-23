@@ -14,6 +14,8 @@ func (a *Action) TypeName() string {
 		return "reaction"
 	}
 	switch {
+	case a.ReleaseEffectID != nil:
+		return "release"
 	case a.Attack != nil:
 		return "attack"
 	case a.Move != nil:

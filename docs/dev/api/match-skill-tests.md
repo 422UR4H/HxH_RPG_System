@@ -677,8 +677,6 @@ Para o front não procurar. **Nada disto está no fio** (a corrente, a reação 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
   percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
-- **Sair do Preso por personagem** por teste fica para o PR 3 da fase 4. Tratar e sair do Preso por coisa
-  chegam na fase 3, PR 2 (`against`).
 - **O efeito da finta no golpe**: a finta só decide quem a vê ([§16](#a-finta)); o que ela faz no golpe
   ou na reação do alvo **ainda não foi decidido** (spec §17.7).
 - **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
@@ -885,7 +883,9 @@ jogador (a corrente é só do mestre), `chain` some.
   corrente, o `explicit` só existe no teste contra um Preso por coisa com a CD em modo `explicit` —
   [fase 3, PR 2](#a-corrente-contra-um-status-against)). Em `hidden`, `secret`, troca pedida, teste que não aconteceu ou não rolou, os dois
   **ficam ausentes**: eles denunciariam a margem. Ausente = não sei; um `0` ou `false` explícito é verdade.
-  O bônus de um teste visível **depois** de um oculto aparece como o dele (já está dentro do total visível).
+  Em geral o bônus de um teste visível depois de um oculto aparece como o dele. A
+  [disputa para sair de um agarrão](#sair-de-um-agarrão) é exceção. Se a margem dela
+  não está disponível ao leitor, o próximo teste omite o campo `bonus` mesmo quando é visível.
 - **Teste secreto** (`display: "secret"`): nenhum jogador o recebe (como na fase 1).
 
 **`effect` e o movimento pulado.** Só o mestre recebe `effect`. Quando a corrente pulou o movimento **na
@@ -1127,6 +1127,7 @@ rolar no chão com Acrobacia…).
 | Contra | O que o teste faz | CD |
 |---|---|---|
 | Sangrando, Queimando, Envenenado (**tratar**) | o total **sai da `intensity`**; zerou, o efeito sai (com o último desconto: `reserve` 5–9 → −1 de Vida) | **sem CD** (`noDifficulty: true`): não passa margem e não derruba |
+| Preso **por personagem** ([sair de um agarrão](#sair-de-um-agarrão)) | só sai com `total > CD` | novo total de Agarrar de quem segura, apenas em ação |
 | Preso **por coisa** (**sair**) | passou (`total >= CD`) → o Preso sai | a CD **guardada no efeito no instante em que a corrente acontece**; o modo de mostrar é o `difficultyDisplayMode` do efeito (o `explicit` também, porque o jogador já vê a CD no status). CD não definida nesse instante = teste **sem CD**, e o Preso fica. Passa margem e derruba como todo teste com CD |
 
 - **Quando pesa:** **uma vez**, quando a corrente acontece (o mestre abre a ação ou a reação, ou o turno
@@ -1148,10 +1149,12 @@ dependa do tipo do efeito; uma resposta pelo tipo revelaria um efeito invisível
 | `code` | `message` | Quando |
 |---|---|---|
 | `skill_test_invalid` | `Esse efeito não existe.` | o efeito não está na sessão; ou o jogador que envia **não o vê** agora (lista e visão, como no `status_effects_updated`) — a mesma frase, para não dizer que ele existe |
-| `skill_test_invalid` | `Sair do Preso por personagem chega com o agarrar.` | contra um Preso com `by: "character"` |
+| `skill_test_invalid` | `Soltar exige uma ação própria, sem teste.` | quem segura tentou disputar contra si mesmo |
+| `skill_test_invalid` | `Sair do agarrão exige uma ação.` | tentativa de sair de um Preso por personagem em reação |
+| `skill_test_invalid` | `O empate só permite outra tentativa no próximo round.` | nova tentativa contra o mesmo vínculo no round em que houve empate |
 | `skill_test_invalid` | `Esse teste não age sobre esse efeito.` | contra qualquer outro tipo (o Congelando inclusive) |
 | `skill_test_invalid` | `Esse teste não tem CD: ele trata o efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` num teste de **tratar** (contra Sangrando, Queimando, Envenenado): a CD não existe |
-| `skill_test_invalid` | `A CD de sair do Preso vem do efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` ou `displayMode` num teste de **sair** do Preso por coisa: a CD e o modo são os do efeito |
+| `skill_test_invalid` | `A CD de sair do Preso vem do efeito.` | `edit_chain_test` / `add_chain_test` com `difficulty` ou `displayMode` num teste de **sair** do Preso. A coisa fornece a CD e o modo. No agarrão, a disputa determina a CD |
 | `invalid_payload` | a frase do envio de sempre | `against` que não é uuid |
 
 ### O status da falha de um teste soma
@@ -1311,4 +1314,48 @@ Resumo para o front (2026-12-22). Regra do dono: **quem passa no teste não leva
 O contato de [um agarrão](match-combat-ws.md#agarrar) abre uma disputa dentro
 da resolução. Não cria lote, etapa da corrente nem margem transferível. Um teste
 avulso de `Grab` continua sendo só um teste. A Tenacidade do esmagamento usa
-`cause: "hit"` e o ID do ataque. A saída do Preso por pessoa continua manual.
+`cause: "hit"` e o ID do ataque.
+
+## Sair de um agarrão
+
+O preso ou um aliado usa `enqueue_action` com um teste `against` apontando
+para o UUID do Preso, como no [exemplo de Forçar](#a-corrente-contra-um-status-against).
+O mestre avalia a perícia narrada. Na abertura, quem segura rola Agarrar de novo
+sem custo de barra. Se não puder agir ou usar o ataque, sua resistência vale zero.
+A disputa não causa dano. Quem prefere largar alguém usa [Soltar](match-combat-ws.md#soltar).
+
+A CD do teste é o total da oposição. A margem segue a regra da corrente, inclusive
+na queda. Contra Agarrar 18, obter 17 mantém o Preso e passa −1, obter 18 mantém
+o Preso e passa zero, obter 19 solta e passa +1. No empate, `passed` vale `false`
+mesmo com `margin: 0`. Contra uma coisa de CD 18, obter 18 já solta.
+
+A barra de ação limita as tentativas. Após empate, todos precisam esperar o
+próximo round para disputar o mesmo vínculo. Uma ação já na fila continua
+cobrada se o vínculo sumiu, mudou de mãos ou ficou bloqueado pelo empate.
+Nesse caso não há nova oposição nem remoção. Um teste pulado também não disputa.
+Editar a corrente depois não refaz a oposição nem desfaz a remoção.
+
+### Campo `hold` no teste
+
+- O mestre recebe `holderId` e, resolvida a disputa, `grab` com o resultado
+  completo de Agarrar. `unavailable: true` indica que a oposição não ocorreu.
+- Um jogador precisa ler o teste, ter visto quem segurava quando os leitores
+  foram fixados e poder ver a CD. Recebe `holderId` e `grabTotal`, sem dados.
+  Nos dois formatos, `tied: true` indica empate. Os indicadores ausentes valem falso.
+- Sem acesso à oposição, o leitor do teste não recebe `hold`, `difficulty`,
+  `margin`, `breaks` ou `bonus`. Também falta o `bonus` do teste seguinte.
+  O teste resolvido ainda pode mostrar o próprio total e se passou.
+  A declaração ao dono só identifica o efeito por `against`.
+
+Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histórico.
+
+```json
+{
+  "against": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "total": 18, "difficulty": 18, "passed": false, "margin": 0,
+  "hold": {
+    "holderId": "22222222-2222-4222-8222-222222222222",
+    "grabTotal": 18, "tied": true
+  }
+}
+```

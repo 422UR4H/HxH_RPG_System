@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -4075,5 +4076,99 @@ func TestPhase4GrabHistory(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Event.ActionID == nil || *events[0].Event.ActionID != actionID {
 		t.Fatalf("lost grab event: %+v", events)
+	}
+}
+
+func TestReleaseHoldHistory(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	statuses := pgstatuseffect.NewRepository(pool)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	effect := statuseffect.Effect{ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindRestrained, AppliedAt: at, UpdatedAt: at, Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &fx.attackerSheet}}
+	if err := statuses.Write(ctx, []statuseffect.Write{{Effect: effect}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	act := action.NewAction(fx.attackerSheet, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	act.ReleaseEffectID = &effect.ID
+	tn := turnentity.NewTurn(*act)
+	tn.Close(at)
+	turnID, actionID := tn.GetID(), act.GetID()
+	ev := &statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeRemoved, MatchID: fx.matchUUID, SceneID: fx.scene.GetID(), RoundID: fx.round.GetID(), TurnID: &turnID, ActionID: &actionID, Listing: statuseffect.Audience{Everyone: true}, Views: map[uuid.UUID]masteraction.View{}, HappenedAt: at}
+	data := appmatch.TurnCloseData{Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID, StatusEffects: []statuseffect.Write{{Delete: true, Effect: effect, Event: ev}}}
+	// Um tipo acima de VARCHAR(32) força o rollback depois da remoção.
+	bad := effect
+	bad.ID = uuid.New()
+	bad.Kind = statuseffect.Kind(strings.Repeat("x", 40))
+	data.StatusEffects = append(data.StatusEffects, statuseffect.Write{Effect: bad})
+	if err := repo.PersistTurnClose(ctx, data); err == nil {
+		t.Fatal("accepted an invalid status kind")
+	}
+	checkCount := func(want int) {
+		t.Helper()
+		m, err := statuses.ListBySheets(ctx, []uuid.UUID{fx.victimSheet})
+		if err != nil || len(m[fx.victimSheet]) != want {
+			t.Fatalf("remaining restraints: %v, %v", m, err)
+		}
+	}
+	checkCount(1)
+	data.StatusEffects = data.StatusEffects[:1]
+	if err := repo.PersistTurnClose(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	checkCount(0)
+	scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := scenes[0].Rounds[0].Turns[0].Action
+	if got.ReleaseEffectID == nil || *got.ReleaseEffectID != effect.ID || got.TypeName() != "release" {
+		t.Fatalf("lost release: %+v", got)
+	}
+	events, err := statuses.ListEventsByMatch(ctx, fx.matchUUID)
+	if err != nil || len(events) != 1 || events[0].Event.Change != statuseffect.ChangeRemoved || events[0].Event.ActionID == nil || *events[0].Event.ActionID != actionID {
+		t.Fatalf("release events: %+v, %v", events, err)
+	}
+}
+
+func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	write := func(next *roundentity.Round, ties ...turnentity.HoldTie) {
+		t.Helper()
+		at := time.Now().UTC().Truncate(time.Microsecond)
+		act := action.NewAction(fx.attackerSheet, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+		tn := turnentity.NewTurn(*act)
+		for _, tie := range ties {
+			tn.AddHoldTie(tie)
+		}
+		tn.Close(at)
+		if next != nil {
+			fx.round.Close(at)
+		}
+		if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID, NextRound: next}); err != nil {
+			t.Fatal(err)
+		}
+		if next != nil {
+			fx.round = next
+		}
+	}
+	tie := func() turnentity.HoldTie { return turnentity.HoldTie{EffectID: uuid.New(), HolderID: fx.victimSheet} }
+	write(roundentity.NewRound(enum.Free), tie())
+	a, b, c := tie(), tie(), tie()
+	write(nil, a, b)
+	write(nil)
+	write(nil, c)
+	data, err := repo.FindActiveSession(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data == nil || len(data.TiedHolds) != 3 || !slices.Contains(data.TiedHolds, a) || !slices.Contains(data.TiedHolds, b) || !slices.Contains(data.TiedHolds, c) {
+		t.Fatalf("restored wrong ties: %+v", data)
 	}
 }

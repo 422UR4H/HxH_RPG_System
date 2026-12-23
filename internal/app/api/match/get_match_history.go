@@ -666,9 +666,8 @@ func toHistoryStatusEffectResponse(h matchUC.HistoryStatusEffect) HistoryStatusE
 		public := *h.Public
 		w.Visibility, w.Public = &vis, &public
 	} else {
-		// O corte do jogador é o da sala. Sem saber quem o leitor percebia no instante, nenhum
-		// personagem conta como Escondido: o controllerId e o holderId ainda saem (pendência,
-		// TODO(status-history) em statusEventFor).
+		// O caso de uso já cortou o holderId na saída do agarrão e na soltura.
+		// Eventos manuais ainda não guardam a visão de quem segura ou controla.
 		statuswire.ForPlayer(&w, nil)
 	}
 	return HistoryStatusEffectResponse{

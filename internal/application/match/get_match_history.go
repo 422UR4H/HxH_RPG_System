@@ -724,7 +724,7 @@ func (uc *GetMatchHistoryUC) stitch(
 		if !statuseffect.VisibleInHistory(se, h) {
 			continue
 		}
-		hs := statusEventFor(se, viewer.IsMaster, sd.reveals)
+		hs := statusEventFor(se, userUUID, viewer.IsMaster, sd.reveals)
 		// O que uma cobrança causou vai sempre nos eventos do round, como a cobrança (contrato,
 		// "tickId"): mesmo carimbado com um turno aberto, não é do turno.
 		if se.Event.TurnID != nil && se.Event.TickID == nil {
@@ -916,7 +916,7 @@ func storedAnchor(ev statuseffect.Event, cut concealment) *uuid.UUID {
 
 // statusEventFor é o evento como este leitor o recebe: a lista de quem vê (Audience e Public)
 // e se uma revelação o cobre (Revealed) só vão ao mestre.
-func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statuseffect.RevealLookup) HistoryStatusEffect {
+func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, isMaster bool, reveals statuseffect.RevealLookup) HistoryStatusEffect {
 	e := se.Effect.Clone()
 	out := HistoryStatusEffect{
 		UUID: se.Event.ID, Change: se.Event.Change, Effect: e,
@@ -943,8 +943,11 @@ func statusEventFor(se statuseffect.EventRecord, isMaster bool, reveals statusef
 	} else {
 		out.Effect.Audience = nil
 		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
-		// O holderId do Preso tem a mesma pendência (o corte é statuswire.ForPlayer, que o
-		// histórico chama sem saber quem o leitor percebia).
+		// A saída e a soltura guardam a visão de quem segurava separadamente
+		// da visão do preso. Eventos manuais ainda não têm esse registro.
+		if readers := se.Event.HolderViewers; readers != nil && !slices.Contains(readers, reader) {
+			out.Effect.Params.HolderID = nil
+		}
 	}
 	return out
 }

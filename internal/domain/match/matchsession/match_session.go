@@ -122,6 +122,7 @@ type MatchSession struct {
 	// chainOrder guarda a ordem de chegada. O Walk escreve nos testes e na ação: só roda sob a
 	// trava de escrita (ResolveTurn e os comandos que mudam o que a corrente lê), nunca na
 	// leitura (PeekTurnResolution).
+	tiedHolds  map[turn.HoldTie]bool
 	chains     map[uuid.UUID]*skilltest.Chain
 	chainOrder []uuid.UUID
 	// chainPending é o que as correntes fizeram num caminho que não devolve ChainHappening (uma
@@ -681,6 +682,9 @@ func (s *MatchSession) ApplyMasterAction(
 				return nil, err
 			}
 		}
+	}
+	if target.ReleaseEffectID != nil && (ma.TargetID != nil || ma.Skills != nil) {
+		return nil, chainInvalid(releaseOnly)
 	}
 	if grab && ma.TargetID != nil {
 		if err := s.validateGrabTarget(target.GetActorID(), ma.TargetID); err != nil {
@@ -1476,7 +1480,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 		s.spendOwnAct(opened.ActionRef())
 		s.seatDefaultReactions(opened)
 		tr.Opened = opened
-		tr.OpenedChain = s.happenChain(opened.ActionRef())
+		tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
 		tr.OpenedResolution = s.ResolveTurn(opened)
 		return tr, nil
 	}
@@ -1515,7 +1519,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 	s.spendOwnAct(opened.ActionRef())
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
-	tr.OpenedChain = s.happenChain(opened.ActionRef())
+	tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
 	tr.OpenedResolution = s.ResolveTurn(opened)
 	return tr, nil
 }
@@ -1583,7 +1587,7 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	s.spendOwnAct(opened.ActionRef())
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
-	tr.OpenedChain = s.happenChain(opened.ActionRef())
+	tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
 	tr.OpenedResolution = s.ResolveTurn(opened)
 	return tr, nil
 }
@@ -1912,6 +1916,9 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	// attach), but here it runs first, before any of that.
 	if act.GetID() != r.ReactToID {
 		return nil, nil, service.ErrReactionNotCompatible
+	}
+	if r.ReleaseEffectID != nil {
+		return nil, nil, chainInvalid(releaseOnly)
 	}
 	if r.Attack != nil && r.Attack.Grab != "" {
 		return nil, nil, errtext.Sentence("Agarrar exige uma ação.")
@@ -2371,6 +2378,7 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	}
 	closed := s.roundOrch.CloseRound(s.activeRound, time.Now())
 	s.activeRound = round.NewRound(mode)
+	clear(s.tiedHolds)
 	s.roundPersisted = false
 	// Com o round novo de pé: as ações que esperam na fila perdem o que caiu e ganham a sobra
 	// das recuperações que a cobrança deu (a sala recolhe o conjunto por TakeLedgerChanged).
@@ -2448,6 +2456,11 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 			return ErrParticipantNotFound
 		}
 		return ErrActionActorMismatch
+	}
+	if a.ReleaseEffectID != nil {
+		if err := s.validateRelease(a, spec); err != nil {
+			return err
+		}
 	}
 	if a.GrabResistance != "" {
 		return errtext.Sentence("A resistência ao agarrão pertence à reação.")

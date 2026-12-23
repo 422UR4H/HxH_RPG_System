@@ -338,8 +338,8 @@ marcado `AgainstSettled` (em memória) na hora, pesando ou não: mudar a corrent
 nem desfaz. Um teste acrescentado pelo mestre a uma corrente que já aconteceu pesa na hora, uma vez. O
 efeito pode ser de qualquer personagem, então as gravações vão em `ChainHappening.AgainstWrites` (com
 `Change` e `ActionID`), a Vida do último desconto em `AgainstHP`, e a morte por ele tira a fila do morto
-(`DeathDrops`, `DeathSwaps`). Efeito que já saiu, ou Preso trocado para "por personagem": pulado em
-silêncio. A sala (`applyAgainstLocked`) carimba e grava pela regra da casa (fora de turno na hora; no
+(`DeathDrops`, `DeathSwaps`). Se o efeito saiu, mudou de coisa para personagem ou trocou quem segura,
+a tentativa anterior não remove o vínculo atual. A sala (`applyAgainstLocked`) carimba e grava pela regra da casa (fora de turno na hora; no
 fechamento, com o turno que fechou).
 
 ### Sala: anúncio e gravação
@@ -526,8 +526,9 @@ ambos apoiados no dedupe de `statusViews` (o jogador, cuja lista não muda, não
   movimento aberto, fuga fechada, peça removida) já reprojeta todo personagem com efeitos, o preso
   incluído.
 
-O `match_full_state` do mestre usa a mesma projeção, então o aviso sobrevive à reconexão. O
-sistema nunca solta sozinho: soltar é o `remove_status_effect` do mestre.
+O `match_full_state` do mestre usa a mesma projeção, então o aviso sobrevive à reconexão.
+O aviso oferece `remove_status_effect` ao mestre. A ação de quem segura segue
+[o fluxo de Soltar](combat-engine.md#soltar-um-personagem).
 
 ## Quando se grava, e como se cura
 
@@ -753,12 +754,10 @@ merge. Não é tratado nesta fase.
 ## O que não está aqui
 
 Testes automáticos de resistência ao entrar e de equilíbrio do Tato, o Inconsciente automático
-(Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), sair do Preso por
-personagem (fase 4, PR 3), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
+(Vitalidade e Cura do §7 do spec), a barra de frio do Congelando (o PR 3), asfixia e Fadiga, "não usa habilidades" (Nen), a regra de escape por tipo (provisória, aguarda o redesenho do movimento),
 revelar a um jogador só (a revelação é para todos), push de WS depois de revelar e desfazer depois do
-fechamento do turno. O sistema tira um efeito sozinho em três casos: a Guarda aberta no fim da batalha
-(acima), o efeito que zera numa cobrança ou num tratamento, e o Preso por coisa vencido pelo teste da
-corrente (PR 2, acima). Lista no contrato, §10.
+fechamento do turno. A Guarda aberta sai no fim da batalha. Um efeito que zera numa cobrança
+ou num tratamento também sai. O Preso pode sair por teste ou por soltura. Lista no contrato, §10.
 
 ## Preso pelo agarrão
 
@@ -768,3 +767,22 @@ verdadeiro. A sessão retira da fila o que o status impede antes de selecionar
 a próxima ação. `Restraints` e `RestraintDrops` chegam a `recordTurnCloseLocked`
 nos três fechamentos. Efeitos e cancelamentos usam a transação do turno. A
 incapacidade de quem segura preserva o aviso de soltura da fase 3.
+
+### Remoção do vínculo
+
+`settleAgainstTests` só remove o Preso por personagem se o efeito ainda tiver
+o mesmo `HolderID` e o [teste de saída](skill-tests.md#disputa-para-sair-do-preso)
+tiver passado. Para uma soltura, `happenOpenedAction` confere que o ator ainda
+segura aquele Preso e dispensa a disputa. As duas rotas devolvem uma exclusão
+em `ChainHappening.AgainstWrites`, com evento `removed` e o ID da ação.
+O mestre pode remover o efeito pelo comando habitual, inclusive quando o
+aviso aparece. A incapacidade de quem segura zera sua oposição e preserva
+o efeito até a saída ou a soltura.
+
+Em `applyAgainstLocked`, a sala fixa em `Event.HolderViewers` quem via o
+personagem que segurava quando o vínculo saiu. O histórico do evento precisa
+dessa lista própria porque o mestre pode apagar o teste e a soltura não tem
+teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
+quando ninguém o viu. O campo fica ausente nos demais eventos, inclusive
+nas remoções manuais. Para um jogador fora da lista, `statusEventFor`
+retira `HolderID` da cópia do efeito antes da resposta.

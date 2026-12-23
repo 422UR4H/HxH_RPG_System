@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -35,7 +36,8 @@ type chainMsg struct {
 			TestID *uuid.UUID `json:"testId"`
 		} `json:"steps"`
 		Tests []struct {
-			ID      uuid.UUID `json:"id"`
+			Hold    *skilltestwire.MasterHold `json:"hold"`
+			ID      uuid.UUID                 `json:"id"`
 			Subject struct {
 				Skill string `json:"skill"`
 			} `json:"subject"`

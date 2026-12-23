@@ -422,3 +422,40 @@ os da perícia. Quem não respondeu usa Forçar passivo sem dados. Quem escolheu
 não reagir ou perdeu as reações resiste com zero. Paralisia parcial respeita
 os domínios marcados. O esmagamento usa a Defesa do corpo de D7, inclusive
 Guarda aberta. A disputa inicial não participa da quebra nem da margem da corrente.
+
+## Disputa para sair do Preso
+
+`againstEffect` verifica a existência e a visibilidade antes de recusar uma
+reação ou uma tentativa após empate. Em `aimCheckAt`, o UUID do efeito fica
+em `Check.Against` e o de quem segura em `Check.Hold.HolderID`. O teste
+aguarda a disputa com `NoDifficulty`. O mestre não edita a CD nem seu modo.
+
+Quando `walkChainOn` alcança o passo na corrente que acontece, `opposeEscape`
+confere os dois UUIDs e rola Agarrar com os efeitos do domínio de ataque.
+Quem não pode agir ou tem o ataque bloqueado opõe zero. Essa rolagem não
+consome barra de quem segura. O total da oposição vira a CD do teste.
+`Check.Passed()` exige total **maior** na disputa e aceita igualdade contra
+uma coisa. Assim, 18 contra 18 mantém o agarrão e passa margem zero.
+
+`recordEscape` marca os vínculos vencidos nessa passagem e guarda os empates
+em `tiedHolds` por efeito e personagem que segura. Até a troca de round,
+ninguém repete a disputa empatada, mesmo com outra ação já enfileirada.
+A migração `20261223000003` guarda em `turns.tied_holds` os pares de
+identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
+Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa
+sem esses bloqueios, inclusive numa mudança de cena.
+
+Uma tentativa pendente sem vínculo válido ou bloqueada pelo empate recebe
+`Unavailable`. O passo pulado tampouco rola oposição. `AgainstSettled`
+impede repetir a disputa ou reaplicar a [remoção](status-effects.md#remoção-do-vínculo)
+quando o mestre edita a corrente.
+
+### Visibilidade da disputa
+
+`grantChainViewersLocked` fixa em `Hold.Viewers` apenas os leitores do teste
+que também veem quem segura. O codec de `pg/skilltest` conserva a oposição
+e os leitores no corpo do teste. `ProjectChainFor` usa essa lista no WS,
+na recarga e no histórico. Sem prova de leitura da oposição, oculta a CD
+e a margem. Percorre também os passos que o leitor não recebe para marcar
+`HideBonus` no teste seguinte. Assim `PlayerCheckOf` não publica a margem
+da disputa como bônus recebido. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).

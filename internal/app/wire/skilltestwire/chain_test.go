@@ -76,3 +76,66 @@ func TestPlayerCheckOfKeepsAZeroBonusWhenTheReaderSeesTheMargin(t *testing.T) {
 		t.Fatalf("bonus=%s breaks=%s, want an explicit 0 and false", m["bonus"], m["breaks"])
 	}
 }
+
+func TestHoldContestRequiresVisibilityOfBothCharacters(t *testing.T) {
+	seen, unseen, holder := uuid.New(), uuid.New(), uuid.New()
+	c, next := rolledCheck(skilltest.DisplayAfterRoll), rolledCheck(skilltest.DisplayExplicit)
+	c.Viewers = []skilltest.Viewer{{PlayerID: seen}, {PlayerID: unseen}}
+	next.Viewers = c.Viewers
+	c.Breaks = false
+	c.Hold = &skilltest.HoldContest{
+		HolderID: holder, Grab: service.RollOutcome{Total: 10, Dice: []int{5, 5}},
+		Viewers: []uuid.UUID{seen},
+	}
+	next.Bonus = 5
+	ch := &skilltest.Chain{
+		Tests: []*skilltest.Check{c, next},
+		Steps: []skilltest.Step{
+			{Kind: skilltest.StepTest, TestID: c.ID},
+			{Kind: skilltest.StepMove},
+			{Kind: skilltest.StepTest, TestID: next.ID},
+		},
+	}
+	m := skilltestwire.MasterCheckOf(c)
+	if m.Hold == nil || m.Hold.HolderID != holder || m.Hold.Grab == nil || len(m.Hold.Grab.Dice) != 2 {
+		t.Fatalf("incomplete master contest: %+v", m)
+	}
+	for _, history := range []bool{false, true} {
+		for _, tc := range []struct {
+			reader  uuid.UUID
+			mode    skilltest.DisplayMode
+			visible bool
+		}{
+			{seen, skilltest.DisplayAfterRoll, true},
+			{unseen, skilltest.DisplayExplicit, false},
+			{seen, skilltest.DisplayHidden, false},
+			{seen, skilltest.DisplaySecret, false},
+		} {
+			c.Display = tc.mode
+			p, ok := skilltest.ProjectChainFor(ch, skilltest.ChainReader{Player: tc.reader, History: history, Perceives: true})
+			if !ok || len(p.Tests) == 0 {
+				t.Fatal("missing next test")
+			}
+			last := p.Tests[len(p.Tests)-1]
+			n := skilltestwire.PlayerCheckOf(last.Check, last.View, nil)
+			if (n.Bonus != nil) != tc.visible {
+				t.Fatalf("incorrect bonus visibility: %+v %+v", tc, n)
+			}
+			if tc.mode == skilltest.DisplaySecret {
+				if len(p.Tests) != 1 {
+					t.Fatal("secret test leaked")
+				}
+				continue
+			}
+			got := skilltestwire.PlayerCheckOf(c, p.Tests[0].View, nil)
+			if got.Total == nil || got.Passed == nil ||
+				(got.Difficulty != nil) != tc.visible || (got.Margin != nil) != tc.visible ||
+				(got.Breaks != nil) != tc.visible || (got.Hold != nil) != tc.visible {
+				t.Fatalf("incorrect contest visibility: %+v %+v", tc, got)
+			}
+			if tc.visible && (got.Hold.HolderID != holder || got.Hold.GrabTotal != 10) {
+				t.Fatal("missing opposition")
+			}
+		}
+	}
+}

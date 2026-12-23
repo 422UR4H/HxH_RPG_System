@@ -141,6 +141,7 @@ func (s *MatchSession) ApplyMapChange(p *MapChangePlan) {
 		s.dropDuelModifiers(true)
 		*s.activeScene, *s.activeRound = *p.OldScene, *p.OldRound
 		s.activeScene, s.activeRound = p.Scene, p.Round
+		clear(s.tiedHolds)
 		s.scenePersisted, s.roundPersisted = false, false
 	}
 	*s.clock = *clock.Reconstruct(p.Clock)

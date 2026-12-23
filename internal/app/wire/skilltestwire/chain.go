@@ -38,16 +38,32 @@ type Chain struct {
 	Effect      *ChainEffect  `json:"effect,omitempty"`
 }
 
+// MasterHold traz a oposição completa, sem a lista de leitores.
+type MasterHold struct {
+	HolderID    uuid.UUID `json:"holderId"`
+	Grab        *Outcome  `json:"grab,omitempty"`
+	Tied        bool      `json:"tied,omitempty"`
+	Unavailable bool      `json:"unavailable,omitempty"`
+}
+
+// PlayerHold só aparece para quem viu quem segurava e conhece a CD.
+type PlayerHold struct {
+	HolderID  uuid.UUID `json:"holderId"`
+	GrabTotal int       `json:"grabTotal"`
+	Tied      bool      `json:"tied,omitempty"`
+}
+
 // MasterCheck é um teste da corrente como o mestre o vê: o MasterTest da fase 1 e os campos
 // próprios de um teste fora de lote.
 type MasterCheck struct {
 	MasterTest
-	Display        string `json:"display"`
-	Public         bool   `json:"public"`
-	Bonus          int    `json:"bonus"`
-	Breaks         bool   `json:"breaks"`
-	BreaksOverride *bool  `json:"breaksOverride,omitempty"`
-	NoDifficulty   bool   `json:"noDifficulty,omitempty"`
+	Hold           *MasterHold `json:"hold,omitempty"`
+	Display        string      `json:"display"`
+	Public         bool        `json:"public"`
+	Bonus          int         `json:"bonus"`
+	Breaks         bool        `json:"breaks"`
+	BreaksOverride *bool       `json:"breaksOverride,omitempty"`
+	NoDifficulty   bool        `json:"noDifficulty,omitempty"`
 }
 
 // PlayerCheck é um teste da corrente como um leitor o vê: o PlayerTest da fase 1 (o corte do
@@ -56,10 +72,11 @@ type MasterCheck struct {
 // assim denunciariam a margem de um teste oculto, secreto ou fora do alcance do leitor).
 type PlayerCheck struct {
 	PlayerTest
-	Display      string `json:"display"`
-	Bonus        *int   `json:"bonus,omitempty"`
-	Breaks       *bool  `json:"breaks,omitempty"`
-	NoDifficulty bool   `json:"noDifficulty,omitempty"`
+	Hold         *PlayerHold `json:"hold,omitempty"`
+	Display      string      `json:"display"`
+	Bonus        *int        `json:"bonus,omitempty"`
+	Breaks       *bool       `json:"breaks,omitempty"`
+	NoDifficulty bool        `json:"noDifficulty,omitempty"`
 }
 
 // DeclaredTest é um teste como o dono o declarou: só o id e o assunto.
@@ -90,10 +107,17 @@ func chainHeaderWith(c *skilltest.Chain, steps []skilltest.Step) Chain {
 
 // MasterCheckOf é um teste da corrente inteiro, como o mestre o vê.
 func MasterCheckOf(c *skilltest.Check) MasterCheck {
-	return MasterCheck{
+	out := MasterCheck{
 		MasterTest: MasterTestOf(c), Display: string(c.Display), Public: c.Public,
 		Bonus: c.Bonus, Breaks: c.Breaks, BreaksOverride: c.BreaksOverride, NoDifficulty: c.NoDifficulty,
 	}
+	if h := c.Hold; h != nil {
+		out.Hold = &MasterHold{HolderID: h.HolderID, Tied: h.Tied, Unavailable: h.Unavailable}
+		if !h.Unavailable && !c.NoDifficulty && c.State == skilltest.StateRolled {
+			out.Hold.Grab = OutcomeOf(&h.Grab)
+		}
+	}
+	return out
 }
 
 // MasterChainOf é a corrente inteira, como o mestre a vê, com o efeito que ela deu à ação.
@@ -135,7 +159,13 @@ func PlayerCheckOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []str
 	out := PlayerCheck{PlayerTest: PlayerTestOf(v, autoFailedBy), Display: string(c.Display), NoDifficulty: c.NoDifficulty}
 	if v.Margin != nil {
 		bonus, breaks := c.Bonus, c.Breaks
-		out.Bonus, out.Breaks = &bonus, &breaks
+		out.Breaks = &breaks
+		if !v.HideBonus {
+			out.Bonus = &bonus
+		}
+		if h := c.Hold; h != nil && v.Difficulty != nil {
+			out.Hold = &PlayerHold{HolderID: h.HolderID, GrabTotal: h.Grab.Total, Tied: h.Tied}
+		}
 	}
 	return out
 }

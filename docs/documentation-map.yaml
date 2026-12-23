@@ -803,7 +803,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Um teste contra um status'
-    notes: 'Corrente contra um status: tratar (sai da intensidade), sair do Preso por coisa (CD relida ao acontecer), AgainstSettled'
+    notes: 'Corrente contra um status: tratar (sai da intensidade), sair do Preso por coisa (CD relida ao acontecer) ou por personagem (disputa), AgainstSettled'
   - code_path: internal/app/game/charge.go
     dev_docs:
       - path: docs/dev/match/status-effects.md
@@ -2046,6 +2046,54 @@ mappings:
       Fase 4, PR 2. O contato abre a disputa. Só o esmagamento pede Defesa e
       Tenacidade. O fechamento aplica Preso por personagem com holderId.
       A escolha da reação é guardada na coluna actions.grab_resistance.
+
+  - code_path: migrations/20261223000003_turn_hold_ties.sql
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: >-
+      A retomada preserva o empate até o fim do round.
+
+  - code_path: migrations/20261223000002_release_effect_id.sql
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+      - path: docs/game/testes.md
+        confidence: directly_affected
+
+  - code_path: internal/domain/match/matchsession/release.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+      - path: docs/game/testes.md
+        confidence: directly_affected
+
+  - code_path: internal/domain/match/matchsession/escape_hold.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+      - path: docs/game/testes.md
+        confidence: directly_affected
 
   - code_path: migrations/20261223000001_grab_resistance.sql
     dev_docs:

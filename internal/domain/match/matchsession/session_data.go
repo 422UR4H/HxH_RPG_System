@@ -3,6 +3,7 @@ package matchsession
 import (
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/google/uuid"
 )
 
@@ -22,4 +23,5 @@ type ActiveSessionData struct {
 	RoundDrained bool
 	// SceneStoryStartedAt é o horário da história em que a cena começou (nil: não registrado).
 	SceneStoryStartedAt *time.Time
+	TiedHolds           []turn.HoldTie
 }

@@ -667,6 +667,26 @@ func TestListEventsByMatch(t *testing.T) {
 		}
 	})
 
+	t.Run("hold removal keeps empty and populated viewer lists distinct from manual events", func(t *testing.T) {
+		f := newEventFixture(t, pool, "hold")
+		holder := uuid.New()
+		for _, readers := range [][]uuid.UUID{nil, {}, {uuid.New()}} {
+			e := statuseffect.Effect{ID: uuid.New(), CharacterID: f.sheet, Kind: statuseffect.KindRestrained,
+				Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}, AppliedAt: now(), UpdatedAt: now()}
+			ev := f.event(statuseffect.ChangeRemoved, now())
+			ev.HolderViewers = readers
+			if err := repo.Write(ctx, []statuseffect.Write{
+				{Effect: e}, {Delete: true, Effect: e, Event: ev},
+			}, nil); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.ListEventsByMatch(ctx, f.match)
+			if err != nil || len(got) == 0 || !reflect.DeepEqual(got[len(got)-1].Event.HolderViewers, readers) {
+				t.Fatalf("expected readers %#v, got %+v, %v", readers, got, err)
+			}
+		}
+	})
+
 	t.Run("removed keeps its snapshot", func(t *testing.T) {
 		f := newEventFixture(t, pool, "le3")
 		e := statuseffect.Effect{ID: uuid.New(), CharacterID: f.sheet, Kind: statuseffect.KindBleeding,

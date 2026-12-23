@@ -128,7 +128,16 @@ type consequenceBody struct {
 	Died    bool              `json:"died,omitempty"`
 }
 
+type holdBody struct {
+	HolderID    uuid.UUID   `json:"holderId"`
+	Grab        outcomeBody `json:"grab"`
+	Tied        bool        `json:"tied,omitempty"`
+	Unavailable bool        `json:"unavailable,omitempty"`
+	Viewers     []uuid.UUID `json:"viewers,omitempty"`
+}
+
 type checkBody struct {
+	Hold          *holdBody        `json:"hold,omitempty"`
 	OriginKind    string           `json:"originKind"`
 	OriginBatchID uuid.UUID        `json:"originBatchId"`
 	Subject       subjectBody      `json:"subject"`
@@ -232,6 +241,12 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
 		Against: c.Against, Cause: string(c.Cause), Leftover: c.Leftover,
 	}
+	if h := c.Hold; h != nil {
+		body.Hold = &holdBody{
+			HolderID: h.HolderID, Grab: *encodeOutcome(&h.Grab),
+			Tied: h.Tied, Unavailable: h.Unavailable, Viewers: h.Viewers,
+		}
+	}
 	for _, d := range c.Failure.Statuses {
 		body.Failure.Statuses = append(body.Failure.Statuses, encodeDraft(d))
 	}
@@ -276,6 +291,13 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	c.NoDifficulty, c.Display, c.Public = body.NoDifficulty, skilltest.DisplayMode(body.Display), body.Public
 	c.Bonus, c.BreaksOverride, c.Breaks = body.Bonus, body.BreaksOverride, body.Breaks
 	c.Against, c.Cause, c.Leftover = body.Against, skilltest.Cause(body.Cause), body.Leftover
+	c.Hold = nil
+	if h := body.Hold; h != nil {
+		c.Hold = &skilltest.HoldContest{
+			HolderID: h.HolderID, Grab: *decodeOutcome(&h.Grab),
+			Tied: h.Tied, Unavailable: h.Unavailable, Viewers: h.Viewers,
+		}
+	}
 	return nil
 }
 

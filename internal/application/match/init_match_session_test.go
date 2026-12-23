@@ -19,6 +19,7 @@ import (
 	matchDomain "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -199,6 +200,7 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 	t.Run("uses NewMatchSessionWithState when active session found", func(t *testing.T) {
 		sceneID := uuid.New()
 		roundID := uuid.New()
+		tie := turn.HoldTie{EffectID: uuid.New(), HolderID: uuid.New()}
 		now := time.Now()
 
 		rr := &mockRoundRepo{
@@ -211,6 +213,7 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 					RoundID:        roundID,
 					Mode:           string(enum.Free),
 					RoundCreatedAt: now,
+					TiedHolds:      []turn.HoldTie{tie},
 				}, nil
 			},
 		}
@@ -219,6 +222,9 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 		session, err := uc.Init(context.Background(), uuid.New())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
+		}
+		if !session.HoldTied(tie.EffectID, tie.HolderID) || session.HoldTied(tie.EffectID, uuid.New()) {
+			t.Fatal("restored wrong hold restriction")
 		}
 		if !session.IsRoundPersisted() {
 			t.Error("expected IsRoundPersisted true when recovering")

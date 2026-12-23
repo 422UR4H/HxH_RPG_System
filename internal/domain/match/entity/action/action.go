@@ -14,6 +14,8 @@ type Action struct {
 
 	// GrabResistance é a escolha da reação ativa a um agarrão.
 	GrabResistance string
+	// ReleaseEffectID identifica o Preso que o próprio autor do agarrão vai soltar.
+	ReleaseEffectID *uuid.UUID
 
 	Speed  ActionSpeed
 	Skills []Skill
