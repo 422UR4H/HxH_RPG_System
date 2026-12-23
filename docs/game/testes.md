@@ -196,6 +196,8 @@ rola; se havia um movimento antes do salto, ele aconteceu.
   mental (percepção, conhecimento), de perícia espiritual (Nen) ou numa finta de movimento, o corpo
   continua firme e a guarda não abre. Exemplo: o Killua erra por 12 uma cambalhota no meio do ataque
   e se desequilibra; o Gon erra por 12 ao olhar o terreno antes de atacar e só não viu uma coisa.
+- Com a Guarda aberta, os alvos de um ataque que caiu podem
+  **[contra-atacar](combate/reacoes.md#contra-atacar)**.
 - O sistema só põe a Guarda aberta. Outras consequências (um Caído, o dano de uma queda) ficam com o
   mestre, que as aplica à mão.
 - O mestre pode **desligar** ou **ligar** essa queda em cada teste: tirar as consequências que o
@@ -422,7 +424,8 @@ O alvo leu a finta com folga.
 
 - Assim que o mestre abre a ação, o alvo **vê com clareza que é uma finta** e já vê o atacante de
   **Guarda aberta**. Essa Guarda aberta **só o alvo vê**: só ele enxergou através da finta.
-- Vendo isso, ele pode **contra-atacar** nesse meio-tempo, ou ao menos agir de forma menos defensiva.
+- Vendo isso, ele pode **[contra-atacar](combate/reacoes.md#contra-atacar)**, ou ao menos agir de forma menos
+  defensiva.
 - **A corrente de fintas não quebra:** se o alvo não fizer nada, o −12 passa para o próximo teste da
   corrente. É uma aposta do alvo: deixar quem finta afundar mais, esperando uma brecha maior.
 - **A guarda fecha** quando uma finta seguinte da corrente **passa** (a diferença volta a zero ou

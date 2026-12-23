@@ -54,6 +54,7 @@ Escolher **Não fazer nada** deixa a resistência em zero. Quem reage ativamente
 | **Esquiva fechada** | Esquiva sem abrir brecha nenhuma, com **Evasão** embutida. | nenhum |
 | **Escape fechado** | Escapa sem abrir brecha. | só a de **movimento** |
 | **Repelir** | "Ataca o ataque" — desvia o golpe com sua arma. | só a de **ação** |
+| **Contra-atacar** | Ataca quem errou feio e ficou de Guarda aberta. Só quando a corrente do atacante cai. | só a de **ação** |
 
 > É aqui que as esquivas fechadas se pagam: o **escape padrão custa as duas barras**, o
 > **fechado custa só a de movimento**. Fazer no instante exato, sem abrir guarda, devolve a
@@ -234,6 +235,37 @@ enquanto o fluxo da batalha não para para ele.
 - **Somem também quando a batalha acaba** (o round volta a ser livre), quando a cena troca e quando
   a partida acaba.
 
+## Contra-atacar
+
+Quando a corrente do atacante **cai** (ele falhou por 10 ou mais num teste da ação) e a queda o deixa
+de **Guarda aberta**, o golpe dele não acontece, e os alvos podem **contra-atacar** (dono, 2026-12-23).
+O contra-ataque é o castigo por ter se exposto: se o teste que caiu não comprometia o corpo (olhar o
+terreno, por exemplo), não há brecha, e não há contra-ataque.
+
+**Exemplo.** O Killua tenta uma cambalhota antes de golpear o Gon, erra por 12 e se desequilibra. O
+Gon, que era o alvo, vê isso quando o mestre abre a ação, e responde com um soco no mesmo turno.
+
+- **É uma reação.** Quando o alvo pode reagir, ele já vê que o golpe caiu, então não há o que repelir:
+  **a opção de repelir vira a de contra-atacar.** O turno continua sendo de quem falhou.
+- **Só os alvos** da ação podem contra-atacar.
+- **Só quem alcança o atacante sem se mover:** corpo a corpo ao lado, ou à distância. Ir até ele para
+  bater é um ataque comum, na vez da sua barra.
+- **De onde ele sai** é a regra de transformar um ataque em repelir, ao contrário:
+  - sem ação na fila, você está livre para contra-atacar, e a reação vira a sua ação;
+  - se a sua ação na fila era um **ataque contra quem falhou**, ela vira o contra-ataque, com a mesma
+    configuração e sem desvantagem;
+  - outra ação na fila é troca, com a regra de sempre ([Se você já tinha declarado uma
+    ação](#se-você-já-tinha-declarado-uma-ação)).
+- **Se a queda só aparece depois de você ter reagido** (o mestre acrescentou um teste que caiu, ou
+  mudou uma CD), um repelir que você já tinha enviado vira o contra-ataque, com a mesma configuração.
+- **O atacante reage ao contra-ataque** como a qualquer golpe, com o que a Guarda aberta deixa: sem
+  esquiva por reflexo, sem repelir, a defesa só vale rolada e o escape tem desvantagem.
+- **A finta:** numa finta de ataque que falha por 10 ou mais, só o alvo vê a Guarda aberta, e só ele
+  pode contra-atacar ([A finta](../testes.md#a-finta)).
+- Reagir de outro jeito a um golpe que caiu continua sendo escolha sua.
+
+O repelir **nunca** se chama contra-ataque: são duas reações diferentes.
+
 ## As esquivas fechadas
 
 **Esquiva fechada** e **escape fechado** são para quem quer esquivar no instante exato. Montar
@@ -337,7 +369,8 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
-> - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque, em conversa), o painel já abre com a configuração do golpe pronta: o jogador só envia.
+> - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque), o painel já abre com a configuração do golpe pronta: o jogador só envia.
+> - TODO (contra-ataque, regra de 2026-12-23): não existe no código. Reação nova, oferecida só aos alvos de uma ação cuja corrente caiu com Guarda aberta (na finta de ataque com falha ≥10, só ao alvo que a viu), no lugar do repelir; exige alcance sem movimento; paga a barra de ação; consome a ação da fila pela regra do repelir ao contrário (`keepsQueuedIntent`: ataque na fila contra quem falhou vira o contra-ataque sem desvantagem); um repelir já enviado antes de a queda existir (teste acrescentado, CD editada) vira contra-ataque com a mesma configuração. O contra-ataque é um ataque contra quem falhou: ele reage com as limitações da Guarda aberta (uma reação a uma reação, que hoje não existe).
 > - TODO (bônus do repelir sem patamar, regra de 2026-12-23): hoje o bônus só nasce com o repelir
 >   passando por 10 ou mais e vale a diferença inteira, e a penalidade do aparar vale a falta. Passa
 >   a ser: diferença do repelir contra o acerto **menos** (velocidade da ação do atacante − velocidade

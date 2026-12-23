@@ -775,66 +775,21 @@ para depois:
   vai ser acertado por um crítico e ficaria "desesperado", e para quem finta seria um azar (o crítico
   teria sido melhor no golpe de verdade).
 
-### O contra-ataque (conversa de 2026-12-23)
-
-Hoje, quando a corrente do atacante cai (falha por 10 ou mais) e o ataque não acontece, os alvos
-ainda podem reagir, pagando barra, contra um golpe que não houve. Ideias do dono, de 2026-12-12,
-ainda brutas:
-
-- O alvo pode **transformar a reação num ataque** contra quem falhou, que abriu a guarda.
-- Esse ataque continua sendo **uma reação**, presa à ação que falhou. O turno continua sendo de
-  quem disparou a ação.
-- Só se o alvo quiser e se for possível.
-- Casos: a reação padrão não gasta barra, então daqui o alvo poderia desferir qualquer ataque; no
-  repelir, o golpe já montado viraria o ataque; trocar por outra coisa poderia custar desvantagem;
-  o mestre pode acrescentar um teste para o alvo mudar a configuração do ataque.
-- O nome ainda não está decidido ("contra-ataque", "ataque de oportunidade").
-
-Liga com a falha por 10 ou mais numa finta de ataque, em que só o alvo vê a Guarda aberta e pode
-contra-atacar ([A finta](../testes.md#a-finta)).
-
-- **Quando existe** [dono, 2026-12-23, proposta do Claude]: só quando a queda deixa o atacante de
-  **Guarda aberta** (o teste que caiu comprometia o corpo), e só para os **alvos** da ação. O
-  contra-ataque é o castigo por ter se exposto: se o corpo continuou firme, não há brecha.
-- **O contra-ataque é uma reação** [dono, 2026-12-23]: quando o alvo pode reagir, ele já vê que o
-  golpe caiu, então não há o que repelir. **A opção de repelir vira a de contra-atacar.** De onde ele
-  sai segue a regra de transformar um ataque em repelir, ao contrário [dono, 2026-12-23]:
-  - sem ação na fila (ou só com a reação padrão, que não gasta barra), o alvo está livre para
-    contra-atacar, e a reação vira a ação dele;
-  - se a ação na fila dele era um **ataque contra quem falhou**, ela vira o contra-ataque, com a
-    mesma configuração e sem desvantagem;
-  - outra ação na fila é troca, com a regra de sempre.
-  - Caso raro [Claude]: se a queda só aparece depois de o alvo ter reagido (o mestre acrescentou um
-    teste que caiu, ou mudou uma CD), um repelir já enviado vira o contra-ataque com a mesma
-    configuração.
-- **Reagir a um golpe que caiu** [dono, 2026-12-23]: não é erro do fluxo. Numa luta, o alvo nem
-  sempre percebe no meio que o golpe vai dar errado, e reagir continua sendo escolha dele.
-- **Como o atacante se defende** [dono, 2026-12-23]: o contra-ataque é tratado como uma ação contra
-  alguém de Guarda aberta, e vale a regra de sempre: o atacante reage a ele como a qualquer golpe,
-  com o que a Guarda aberta deixa (sem esquiva por reflexo, sem repelir, a defesa só vale rolada, o
-  escape com desvantagem).
-- **O alcance** [dono, 2026-12-23, proposta do Claude]: o contra-ataque só vale para quem **alcança o
-  atacante sem se mover**: corpo a corpo ao lado, ou à distância (inclusive arremessando a própria
-  arma, quando existirem os ataques à distância). Ir até ele para bater é um ataque comum, na vez da
-  barra: pode ser um contra-ataque no sentido da palavra, mas não nesta regra.
-- 💬 O nome. Proposta do Claude: **Contra-ataque** ("ataque de oportunidade" é de D&D). O repelir
-  nunca se chama contra-ataque.
-
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
 O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 2026-12-23 e subiu para
-[Testes](../testes.md#a-finta).
+[Testes](../testes.md#a-finta). O contra-ataque fechou em 2026-12-23 e subiu para
+[Reações](reacoes.md#contra-atacar).
 
-1. O contra-ataque, quando a corrente do atacante cai (acima, em conversa).
-2. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
+1. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
    "finta do basquete", que usa a Agilidade inteira (Rapidez, Aceleração e Freio) e daria ao
    oponente uma penalidade na velocidade da ação quando ele se move; com um crítico, o oponente pode
    cair.
-3. Testes secretos, ocultos e semi-ocultos.
-4. Ações de quem só está na névoa.
-5. A nova rolagem depois de um reinício no meio do turno.
-6. As configurações da partida.
-7. As voltas: o recuo do relógio e o "desfazer". O dono quer **"voltou o relógio, voltou tudo"**
+2. Testes secretos, ocultos e semi-ocultos.
+3. Ações de quem só está na névoa.
+4. A nova rolagem depois de um reinício no meio do turno.
+5. As configurações da partida.
+6. As voltas: o recuo do relógio e o "desfazer". O dono quer **"voltou o relógio, voltou tudo"**
    [dono, 2026-12-22]: a Vida, os status que entraram e saíram, a barra de frio e os testes do trecho.
    Hoje o recuo só pergunta a Vida. Conversa e sessão próprias.
 
