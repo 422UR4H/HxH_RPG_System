@@ -525,7 +525,10 @@ testes do escape também (provisório, até o movimento ser redesenhado).
 - **Entra e sai:** ⏳ o sistema põe durante o salto e tira ao pousar. Não vale para o dash.
 
 **Guarda aberta** — descuidado: sem esquiva por reflexo, sem repelir, a defesa só vale rolada, o
-escape tem desvantagem e todo teste de percepção também.
+escape tem desvantagem e os testes de percepção também.
+- **Que percepção** (dono, 2026-12-23): Visão, Audição, Olfato e o Tato na preempção (sentir o
+  perigo antes) e no equilíbrio. O Tato no toque e o Paladar não: estar desprevenido é não ler o
+  que acontece em volta, e isso não deixa o toque menos sensível.
 - **Quem vê:** todos.
 - **Entra:** o mestre; o sistema, quando alguém falha por 10 ou mais num teste da corrente.
 - No [golpe carregado](../testes.md#golpe-carregado), faltar 10 ou mais na Carga abre a
@@ -820,6 +823,8 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 > - TODO (Caído): só rolar ou deslizar; levantar-se com o movimento; a desvantagem no escape é provisória até o redesenho (spec §5.3, §16.4 itens 33 e 37).
 >
 > - TODO (No ar): aplicado pelo sistema durante o salto, até pousar; não se aplica ao dash (spec §5.3).
+>
+> - TODO (Guarda aberta na percepção, regra de 2026-12-23): a desvantagem nos testes de percepção não existe no código. Vale para Visão, Audição, Olfato e Tato nas faces preempção e equilíbrio; não para Tato toque nem Paladar. Entra junto da fase 5 (percepção).
 >
 > - TODO (manter a guarda): o jogador mantém a guarda por um botão (`Stance`); aí a Guarda aberta deixa de sair no fim da batalha (spec §5.3).
 >
