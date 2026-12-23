@@ -99,13 +99,13 @@ func automaticTestsFor(checks []skilltest.Check, viewer service.Viewer, userUUID
 	return out
 }
 
-// hitStunsFor remonta o atordoamento do golpe de cada alvo a partir dos testes que o leitor lê
-// (contrato, targets[].stun): o mesmo desfecho que a sala leu (service.NewStunOutcome, CD = o dano
+// hitStunsFor remonta o atordoamento de quem recebeu o golpe ou o retorno pelos testes que o leitor lê
+// (contrato, targets[].stun e return.stun): o mesmo desfecho que a sala leu (service.NewStunOutcome, CD = o dano
 // final). Quem morreu no golpe não tem teste, então não tem stun. nil quando nenhum.
 func hitStunsFor(tests []HistoryAutomaticTest) map[uuid.UUID]HistoryStun {
 	var out map[uuid.UUID]HistoryStun
 	for _, t := range tests {
-		if t.Check.Outcome == nil {
+		if t.Check.Cause != skilltest.CauseHit || t.Check.Outcome == nil {
 			continue
 		}
 		if out == nil {

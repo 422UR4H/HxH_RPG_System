@@ -53,3 +53,25 @@ func TestResolutionRecord_KeepsCriticalDamageAndDies(t *testing.T) {
 		t.Fatalf("lost on the round trip: %+v", got)
 	}
 }
+
+func TestPhase4HistoryReturnedDamageRecord(t *testing.T) {
+	raw, err := encodeResolution(&service.TurnResolution{
+		IsSettled:        true,
+		CharacterResults: []service.CharacterResult{{Returned: &service.ReturnedDamage{Raw: 30, Defense: service.RollOutcome{Total: 22, Dice: []int{8, 4}}, Final: 8}}},
+		Return:           &service.ReturnResult{Final: 8, Dies: true},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := DecodeResolution(raw)
+	if got.Return == nil || !got.Return.Dies || got.Return.Final != 8 {
+		t.Fatalf("lost return: %s", raw)
+	}
+	if r := got.CharacterResults[0].Returned; r == nil || r.Raw != 30 || r.Defense.Total != 22 || !slices.Equal(r.Defense.Dice, []int{8, 4}) || r.Final != 8 {
+		t.Fatalf("lost return defense: %s", raw)
+	}
+	legacy := DecodeResolution([]byte(`{"isSettled":true,"characters":[{"rawDamage":20}]}`))
+	if legacy.Return != nil || legacy.CharacterResults[0].Returned != nil {
+		t.Fatalf("unexpected return for legacy turn: %+v", legacy)
+	}
+}

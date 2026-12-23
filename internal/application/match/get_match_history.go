@@ -349,6 +349,7 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	ta.Hidden = onOpening
 
 	pt := tu
+	pt.Master = viewer.IsMaster
 	// Read the fact instead of assuming it: HistoryTurn.FinishedAt is a plain time.Time (not a
 	// pointer), and PersistTurnClose is the only write path today so it is never the zero value
 	// in practice — but reading it costs the same as hardcoding true, and it does not break the

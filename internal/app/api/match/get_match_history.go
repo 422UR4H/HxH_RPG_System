@@ -269,6 +269,7 @@ func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
 // the SAME projected service.TurnResolution; only the wire shape is duplicated, never the
 // deny-list itself.
 type TurnResolutionResponse struct {
+	Return    *ReturnResponse           `json:"return,omitempty"`
 	IsSettled bool                      `json:"isSettled"`
 	Action    RollResultResponse        `json:"action"`
 	Targets   []CharacterResultResponse `json:"targets"`
@@ -326,7 +327,24 @@ type RollResultResponse struct {
 	Margin            *int   `json:"margin,omitempty"`
 }
 
+// ReturnedDamageResponse é o retorno deste alvo, com a Defesa rolada do
+// atacante para o mestre ou só o total para o jogador.
+type ReturnedDamageResponse struct {
+	Raw          int                    `json:"raw"`
+	Defense      *skilltestwire.Outcome `json:"defense,omitempty"`
+	DefenseTotal *int                   `json:"defenseTotal,omitempty"`
+	Final        int                    `json:"final"`
+}
+
+type ReturnResponse struct {
+	ActorID uuid.UUID     `json:"actorId"`
+	Final   int           `json:"final"`
+	Dies    bool          `json:"dies,omitempty"`
+	Stun    *StunResponse `json:"stun,omitempty"`
+}
+
 type CharacterResultResponse struct {
+	Returned        *ReturnedDamageResponse `json:"returned,omitempty"`
 	TargetID        uuid.UUID               `json:"targetId"`
 	Avoided         bool                    `json:"avoided"`
 	AttackStopped   bool                    `json:"attackStopped,omitempty"`
@@ -715,8 +733,13 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 			act.Move.From, act.Move.Position = nil, nil
 		}
 	}
-	res := toTurnResolutionResponse(t.Resolution)
+	res := toTurnResolutionResponse(t.Resolution, t.Master)
 	if res != nil {
+		if r := res.Return; r != nil {
+			if st, ok := t.Stuns[r.ActorID]; ok {
+				r.Stun = toStunResponse(st)
+			}
+		}
 		for i := range res.Targets {
 			if st, ok := t.Stuns[res.Targets[i].TargetID]; ok {
 				res.Targets[i].Stun = toStunResponse(st)
@@ -754,7 +777,7 @@ type WallResultResponse struct {
 	Failure         string `json:"failure,omitempty"`
 }
 
-func toTurnResolutionResponse(res *service.TurnResolution) *TurnResolutionResponse {
+func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnResolutionResponse {
 	if res == nil {
 		return nil
 	}
@@ -770,6 +793,9 @@ func toTurnResolutionResponse(res *service.TurnResolution) *TurnResolutionRespon
 		DamageSkill:      res.DamageSkill,
 		HiddenTargetsHit: res.HiddenTargetsHit,
 	}
+	if r := res.Return; r != nil {
+		out.Return = &ReturnResponse{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	}
 	for _, wr := range res.WallResults {
 		out.Walls = append(out.Walls, WallResultResponse{
 			WallID: wr.UpdatedWall.ID, Kind: string(wr.Kind), EffectiveDamage: wr.EffectiveDamage, Failure: wr.Failure,
@@ -781,6 +807,7 @@ func toTurnResolutionResponse(res *service.TurnResolution) *TurnResolutionRespon
 			DodgeTotal: cr.Dodge.Total, DefenseTotal: cr.Defense.Total,
 			RawDamage: cr.RawDamage, DefenseApplied: cr.DefenseApplied,
 			ProjectedDamage: cr.EffectiveDamage,
+			Returned:        toReturnedDamageResponse(cr.Returned, master),
 			Reaction:        toReactionResultResponse(cr),
 			Payouts:         toModifierResponses(cr.Payouts),
 			Escape:          toEscapeResultResponse(cr.Escape),
@@ -795,6 +822,20 @@ func toTurnResolutionResponse(res *service.TurnResolution) *TurnResolutionRespon
 		out.Errors = append(out.Errors, ResolutionErrorResponse{
 			Subject: e.Subject, Kind: string(e.Kind), Detail: e.Detail,
 		})
+	}
+	return out
+}
+
+func toReturnedDamageResponse(r *service.ReturnedDamage, master bool) *ReturnedDamageResponse {
+	if r == nil {
+		return nil
+	}
+	out := &ReturnedDamageResponse{Raw: r.Raw, Final: r.Final}
+	if master {
+		out.Defense = skilltestwire.OutcomeOf(&r.Defense)
+	} else {
+		total := r.Defense.Total
+		out.DefenseTotal = &total
 	}
 	return out
 }

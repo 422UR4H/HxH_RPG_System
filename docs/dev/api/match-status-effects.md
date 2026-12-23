@@ -1316,3 +1316,11 @@ Os efeitos que ela mexe também ganham eventos `statusEffect`, **sem `actionId`*
 | `status_effect_invalid` | `Só as partes marcadas têm níveis.` | chave de `injuryLevels` que não está em `injuries` (ou que não é parte) |
 | `status_effect_invalid` | `Os níveis da lesão vão de 1 a 10.` | valor de `injuryLevels` fora da faixa |
 | `status_effect_invalid` | `A intensidade precisa ser 0 ou mais.` | `edit_status_effect` com `intensity` negativa no Sangrando, Queimando ou Envenenado |
+
+## Atordoado pelo dano que volta
+
+Ao fechar um turno com devolução de dano, o atacante vivo testa Tenacidade uma vez
+contra a soma positiva recebida. O teste usa `cause: "hit"` e o ID da ação original.
+O resultado aparece em `return.stun` para os leitores do teste. O Atordoado acumula
+os pontos da falha e retira ações incompatíveis da fila pelas mesmas regras do golpe.
+Ver [a resolução do combate](match-combat-ws.md).

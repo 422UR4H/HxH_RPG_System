@@ -3478,7 +3478,7 @@ func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolu
 		// under the same RLock as the Viewer; it is sent, as always, after the unlock.
 		r.mu.RLock()
 		v := r.viewerFor(playerID, isMaster)
-		p := newResolutionUpdatedPayload(turnID, domainservice.ProjectResolution(res, v))
+		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
 		r.mu.RUnlock()
 		gateSettledStun(&p, res, playerID, isMaster, stunReaders, dead)

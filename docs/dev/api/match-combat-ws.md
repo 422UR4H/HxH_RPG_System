@@ -3385,3 +3385,40 @@ ação gravado à parte. Por que foi decidido:
 ### Comandos espaciais após uma troca
 
 O cliente conserva a revisão recebida em [map_full_state](match-maps-live.md) e informa `mapRevision` no envelope de `enqueue_action`, `attach_reaction`, `enqueue_master_action`, `edit_action`, `piece_moved`, `piece_removed` e `watch_piece_view`. A ausência equivale à revisão zero. Revisão divergente gera `stale_map` antes de executar o comando. As projeções espaciais seguem pela fila direta, ordenadas em relação ao novo tabuleiro. A projeção de movimentos vem depois do retrato na troca e depois de `match_full_state` na reconexão.
+
+## O dano que volta
+
+Fase 4, PR 1. Sem alteração no envio. Em `resolution_updated`, quando o soco
+(`attack.weapon` ausente ou `Fist`) chega ao alvo e a Defesa alcança o acerto menos 10,
+`defenseApplied` é o total da Defesa. O excedente volta ao atacante. Acerto crítico
+divide o excedente por dois, arredondando para baixo. Erro crítico dobra o excedente.
+A Defesa do atacante rola uma vez por alvo que devolveu dano. Bloqueada por status,
+vale zero. O dano que sobra não volta de novo.
+
+Trecho da resolução liquidada para o jogador que lê o teste, com um soco de 20 contra
+Defesa 50, Defesa do atacante 22 e Tenacidade 6.
+
+```json
+{
+  "targets": [{
+    "rawDamage": 20, "defenseApplied": 50, "projectedDamage": 0,
+    "returned": {"raw": 30, "defenseTotal": 22, "final": 8}
+  }],
+  "return": {
+    "actorId": "11111111-1111-4111-8111-111111111111", "final": 8,
+    "stun": {"total": 6, "finalDamage": 8, "failed": true, "points": 2}
+  }
+}
+```
+
+- `targets[].returned` só existe com retorno bruto positivo após o crítico, mesmo se
+  `final` for zero. O mestre recebe `defense` com o resultado completo no lugar de
+  `defenseTotal`. O retorno não muda o residual que chega ao próximo alvo.
+- `return` agrega as perdas líquidas do atacante. Só existe quando houve devolução.
+  `dies` só chega ao mestre quando verdadeiro. Uma Tenacidade contra a soma positiva
+  usa a mesma projeção de `targets[].stun` e um teste em `automatic_tests` com
+  `cause: "hit"` para o atacante. Quem morreu no golpe não recebe o teste no fechamento.
+- Prévia e reconexão durante o turno só mostram o cálculo ao mestre. No fechamento,
+  o jogador não recebe o detalhe de um alvo Escondido nem os campos de retorno de
+  um atacante que não percebe. Vida continua privada. Sem retorno, os campos novos
+  ficam ausentes. Armas, paredes, esquiva, aparo, repelir e golpe já parado não devolvem dano.

@@ -11,10 +11,12 @@ Seu personagem nunca fica completamente indefeso. Mesmo que você não clique em
 coisas acontecem automaticamente, nesta ordem:
 
 1. **Esquiva por reflexo** — seu corpo reage sozinho. Não sai do lugar, não custa nada.
-2. **Defesa** — só entra **se a esquiva falhar**. Defender é um degrau mais fácil que
-   esquivar: a dificuldade da defesa é 10 pontos menor que a do ataque.
+2. **Defesa** — só entra **se a esquiva falhar**. A dificuldade é o acerto menos 10.
+   Contra Punho, se conseguir defender, você desconta o total da Defesa do dano. O que exceder
+   [volta contra quem bateu](acoes.md#o-dano-que-volta).
 
-Essas são passivas. Elas usam o **valor médio do dado** em vez de rolar — seu Reflexo + 11.
+Na reação padrão, use o **valor base** de cada teste. Com 2 D10, isso dá Reflexo + 11
+na esquiva e Defesa + 11 na defesa. Com a Guarda aberta, a Defesa é rolada.
 
 Juntas, elas são a sua **reação padrão**: é a resposta que vale enquanto você não escolhe outra,
 e ela conta como uma reação de verdade — o mestre pode pedir que você a narre, pode ajustá-la, e
@@ -32,6 +34,10 @@ Você decide sem saber se precisava. É aposta — e é por isso que arriscar ex
 
 > Arriscar não melhora sua média — o valor passivo já **é** a média. Você rola quando precisa
 > de sorte, não para ganhar de graça.
+
+⏳ Contra um [agarrão](../testes.md#agarrar), a Defesa só reduz o esmagamento. Quem não enviou
+reação ainda tem a esquiva por reflexo e resiste com Forçar passivo se houver contato.
+Escolher **Não fazer nada** deixa a resistência em zero. O mestre ainda resolve essa disputa.
 
 ## O catálogo
 

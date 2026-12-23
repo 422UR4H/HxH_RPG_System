@@ -140,9 +140,9 @@ segura não pode estar entre os que testam); o pulo é a defesa em profundidade.
 `final = max(0, bruto − total da defesa passiva)` (spec §8, §9.1, L4), a defesa passiva lida como a
 **defesa padrão** (Defesa + valor base do conjunto; **Guarda aberta obriga a rolar**; um status que tira a
 defesa padrão leva o bruto inteiro). Só quando `defendable`. **Por quê:** é a regra que o dono decidiu
-(L4) e que a defesa padrão da reação já lê. **Para as fases seguintes:** o golpe de combate de hoje usa
-**outra forma** (`ApplicableDefense`); **reconciliar as duas é da fase 4** (o dano que volta), onde a
-defesa que supera o dano devolve o excedente.
+(L4) e que a defesa padrão da reação já lê. Na fase 4, PR 1, o soco também desconta o total
+da Defesa quando ela vence. Só o soco pode devolver o excedente. A falha de lote permanece
+sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-atacante).
 
 ### D8 — Morte pelo dano da falha
 
@@ -215,7 +215,7 @@ vivo e manda `[]` (falha fechada).
 |---|---|---|
 | 2 — corrente, reação, finta | `Check` com `Origin` (`OriginAction`/`OriginReaction`); a margem como parcela do modificador no `Derive`; `Producer = system` para o teste que o mestre acrescenta na ação; `skill_test_viewers` com `granted_at` para a **finta** | a lista ordenada de `Check`s por ação; `Margin() <= -10`; **ler `granted_at` no histórico** (pendência acima); a ordem da corrente (§5.4) — **feito**, ver Fase 2 |
 | 3 — testes automáticos, saídas dos status | `Check` com `Producer = system`, `OriginAutomatic`; a consequência (status + dano) do `SkillTestsUC.settle`; o atordoamento depois do dano (L3) | o gatilho dos testes (resistência, equilíbrio, Recuperação); a soma de intensidade na reaplicação (D6) |
-| 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | reconciliar com `ApplicableDefense` |
+| 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | PR 1 aplica o total da Defesa contra punho (D7) |
 | 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | a escala de percepção (§4.4), o botão do mestre, as barras para outros jogadores |
 | armazenamento do teste fora de lote | o domínio já cumpria D1 (`Origin`, `Producer`) | **feito** na fase 2: migração `20261212000000` (`batch_uuid` nulo, `origin_kind`, `action_uuid`, `actions.chain`); `findSkillTest` procura também na corrente |
 | futuro — dado físico/digitado, tempo-limite | `Producer`; `Attempts` independente do `RollSource` | a configuração da partida |

@@ -77,8 +77,8 @@ salvo numa cena de Roleplay. Pedir iniciativa **força** `Race`.
   os dados que faltam (`RollOutcome.Short` → `RollCalculator.TopUp`, que completa primeiro o
   conjunto e põe o resto em `Extra`); um que **diminui** só deixa de ler os últimos extras (o que
   caiu fica: tirar e repor o viés lê os mesmos dados). `Derive` e `TurnResolver.Resolve` **nunca
-  rolam**: informam a falta (`Short`, `TurnResolution.DiceShort`) e quem pode rolar a tira, uma
-  vez, e deriva de novo — as velocidades e `skills[]` por `MatchSession.deriveCheck`, os testes que
+  rolam**: informam a falta (`Short`, `TurnResolution.DiceShort`) e a sessão completa apenas o que falta em cada
+  etapa e deriva de novo — as velocidades e `skills[]` por `MatchSession.deriveCheck`, os testes que
   a resolução lê por `MatchSession.ResolveTurn` (`drawShortDice`, no endereço do `edit_action`).
   **Todo comando que muda um viés resolve sob a trava de escrita** (`PeekTurnResolution`, a leitura
   de leitura, loga em vez de rolar). A edição do mestre sozinha não tira dado: um teste que
@@ -691,7 +691,7 @@ posturas não existir, o desconto **vale sem essa condição**.
 
 ### A escada de resultados
 
-O degrau de **10** é o padrão do sistema, mas **não é universal**. A razão é de design:
+O patamar de **10** é o padrão do sistema, mas **não é universal**. A razão é de design:
 *"deve ser mais fácil aparar do que acertar o alvo — este sistema já é muito punitivo."*
 
 Repelir, com CD = resultado do ataque:
@@ -1344,7 +1344,7 @@ Requisito explícito: a estrutura precisa comportar regras configuráveis **desd
 padrões embutidos. Motivação: *"a comunidade não gosta de alguma coisa, então eu
 flexibilizo."* Contrapeso: *"não gostaria de um código super complexo para isso."*
 
-**Recomendação:** os **números** viram configuração (degrau de 10, conjunto de dados, valor
+**Recomendação:** os **números** viram configuração (patamar de 10, conjunto de dados, valor
 médio derivado, timer de reação). A **forma da escada** — quantos degraus
 existem e o que cada um faz — fica em código, porque mudá-la muda o jogo.
 
@@ -1398,7 +1398,7 @@ sorte.
 1. **Acerto** — teste ativo do atacante, derivado dos dados que já caíram. O `ModifierLedger`
    entra como `nil` aqui: a diferença acumulada do duelo modifica `actionSpeed`, não o acerto.
 2. **Esquiva por reflexo** — passiva (`Reflexo + valor médio`), grátis, automática.
-3. **Defesa** — só se a esquiva falhar, com CD um degrau menor que o ataque.
+3. **Defesa** — só se a esquiva falhar, com CD igual ao acerto menos 10.
 4. **Dano** — `RawDamage` (dados da arma + dano fixo + a perícia Forçar do atacante; sem
    arma, `enum.Fist`; a margem do acerto **não** entra), menos o que `ApplicableDefense`
    tira — só se o alvo defendeu. Com vários alvos, o que passa adiante é o de
@@ -1408,12 +1408,24 @@ sorte.
 **Empate favorece o defensor** nos dois testes, como na tabela do repelir, onde cair
 exatamente na CD já é linha de defensor.
 
-**A defesa aplicável** (`ApplicableDefense`, forma inicial do aparar, não provisória — dono,
-2026-08-16): só conta se o alvo defendeu. Ataque armado × defesa com arma → nada passa;
-ataque desarmado → subtrai o `Weapon.defense` da arma que defendeu; ataque armado × mãos nuas →
-só valeria contra dano concussivo, e como os tipos de dano não existem, não subtrai nada.
-Armadura e Nen ainda não existem (ver [Armadura reduz zero](#armadura-reduz-zero)); hoje toda
-arma do catálogo tem `defense` 0, então a subtração é inerte — a forma é o que importa.
+### O dano que volta ao atacante
+
+`ApplicableDefense` só reduz o dano depois de uma Defesa bem-sucedida. Contra punho
+(arma ausente ou `Fist`), desconta o total da Defesa. Arma contra arma continua com
+bloqueio completo e mãos nuas contra arma continuam sem redução enquanto faltar o tipo de dano.
+
+`DefenseOutcome.Split` separa o que entra no alvo do excedente. Só há devolução com contato
+do punho. Esquiva, aparo, repelir e golpe já parado ficam de fora. `ReturnDamage` divide o
+excedente por dois no acerto crítico, arredondando para baixo, ou dobra no erro crítico.
+A Defesa rolada de quem bateu reduz esse valor até zero. Um status que bloqueia a Defesa
+deixa passar tudo. O retorno termina aí. A redução do golpe que segue usa `ReduceSpread`.
+
+`ResolveTurn` completa os dados em até três etapas, conforme a necessidade. Primeiro resolve
+a colisão. Para cada devolução positiva usa `DiceRef.ReturnSource` e os dados guardados no
+turno pelo ID do alvo, mesmo que a ordem das reações mude. Por fim deriva uma Tenacidade
+contra a soma líquida positiva. A prévia guarda `CharacterResult.Returned` por origem e
+`TurnResolution.Return` para o atacante. O fechamento aplica essa soma uma vez e grava os
+dois campos opcionais no JSON da resolução. Turnos antigos continuam legíveis.
 
 ### Dry-run: calcula sempre, aplica uma vez
 

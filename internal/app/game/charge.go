@@ -257,9 +257,9 @@ func (r *Room) recordHitTestsLocked(closed *turnentity.Turn, tests []*skilltest.
 	r.hitStunViewers = map[uuid.UUID]map[uuid.UUID][]uuid.UUID{closed.GetID(): readers}
 }
 
-// gateSettledStun corta o stun da resolução liquidada por leitor (contrato, "targets[].stun"): o
-// mestre fica com a forma dele, o jogador que lê o teste do alvo recebe a forma cortada, os
-// outros nada; ausente para todos num alvo que morreu no golpe. A resolução aberta sai só ao
+// gateSettledStun corta o atordoamento de cada alvo e o de quem recebeu o retorno. O
+// mestre fica com a forma dele, o jogador que lê o teste recebe a forma cortada, os
+// demais nada. Quem morreu no golpe fica sem teste. A resolução aberta sai só ao
 // mestre, com a forma dele (ProjectResolution já tirou o stun dos jogadores). dead são os alvos
 // que o fechamento matou de fato (a sessão, não a previsão cr.Dies).
 //
@@ -273,22 +273,29 @@ func gateSettledStun(
 	if !res.IsSettled {
 		return
 	}
-	stuns := map[uuid.UUID]*domainservice.CharacterResult{}
+	visible := func(id uuid.UUID, st *domainservice.StunOutcome) *StunPayload {
+		switch {
+		case st == nil || dead[id]:
+			return nil
+		case isMaster:
+			return stunPayloadOf(st)
+		case slices.Contains(readers[id], pid):
+			return playerStunPayloadOf(st)
+		default:
+			return nil
+		}
+	}
+	if p.Return != nil && res.Return != nil {
+		p.Return.Stun = visible(p.Return.ActorID, res.Return.Stun)
+	}
+	stuns := make(map[uuid.UUID]*domainservice.StunOutcome, len(res.CharacterResults))
 	for i := range res.CharacterResults {
-		stuns[res.CharacterResults[i].TargetID] = &res.CharacterResults[i]
+		cr := &res.CharacterResults[i]
+		stuns[cr.TargetID] = cr.Stun
 	}
 	for i := range p.Targets {
 		t := &p.Targets[i]
-		cr := stuns[t.TargetID]
-		switch {
-		case cr == nil || cr.Stun == nil || dead[t.TargetID]:
-			t.Stun = nil
-		case isMaster:
-		case slices.Contains(readers[t.TargetID], pid):
-			t.Stun = playerStunPayloadOf(cr.Stun)
-		default:
-			t.Stun = nil
-		}
+		t.Stun = visible(t.TargetID, stuns[t.TargetID])
 	}
 }
 

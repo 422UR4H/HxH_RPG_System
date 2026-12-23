@@ -226,6 +226,68 @@ tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade,
 Preso por algo (contra a CD do Preso). As regras estão em
 [Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
 
+### Golpe carregado
+
+⏳ Por enquanto o mestre faz essa conta. Em um ataque corpo a corpo, você pode declarar **uma
+carga**. Carregar atrasa sua vez na fila, mas pode aumentar o dano e a velocidade do golpe quando
+ele sai. Um teste avulso de Carga continua sendo um teste comum.
+
+1. **Escolha a carga.** O mínimo é 1 e o máximo é seu valor de Carga + 10. Use o nível da perícia
+   mais o poder do atributo, já descontadas as penalidades numéricas dos status.
+2. **Pague o atraso inteiro**, mesmo se falhar. A carga sai da prioridade da ação na fila, depois
+   da média e antes de comparar com o movimento. No round livre, sai da prioridade simples.
+   O preço da ação, o saldo e a possibilidade de agir continuam iguais.
+3. **Compare com a CD**, que é a carga escolhida + 10. Se o valor de Carga sozinho alcança a CD,
+   passou sem rolar. Caso contrário, role 2 D10 e some a Carga.
+4. **Aplique o resultado.** Se passou, some exatamente a carga ao dano e à velocidade do golpe.
+   A sobra não aumenta o bônus. Se falhou, desconte a falta desse bônus, até o mínimo de zero,
+   e tire a falta inteira do acerto.
+
+A velocidade do golpe é própria da ação. Ela fica registrada separadamente da posição na fila e
+por enquanto não muda o desfecho por si só.
+
+**Exemplos.** Com Carga 46, você escolhe até 56. Até 36, passa sem dado. Para carregar 50,
+a CD é 60 e você precisa de 14 nos dados. Se escolher 20 de carga com outro personagem e tirar
+26 contra CD 30, perde 20 na fila, ganha 16 no dano e na velocidade do golpe e perde 4 no acerto.
+
+**Exceção ao patamar do 10.** Se faltarem 10 ou mais na Carga, você fica de **Guarda aberta**,
+mas o golpe sai com os ajustes acima. Essa falha não pede Tenacidade nem causa Lesionado.
+Se um teste anterior já derrubou a corrente, a Carga e o golpe que viriam depois não acontecem.
+
+### Agarrar
+
+⏳ O mestre ainda resolve o agarrão. Escolha um personagem. **Só Agarrar** usa Rapidez no acerto.
+**Ataque junto de Agarrar** usa Precisão para pegar uma parte, como o braço, a roupa ou a arma.
+O mestre pode trocar a perícia conforme a narração. É um único acerto, sem proficiência de arma.
+A margem anterior da corrente entra nesse acerto. Não se combina o agarrão com Carga.
+
+**Primeiro, o contato.** A esquiva, inclusive a fechada, o escape bem-sucedido, o repelir e o
+aparar evitam o contato. Empate no acerto favorece o alvo. Se faltarem 10 ou mais no repelir,
+se a reação cair ou se o alvo escolher **Não fazer nada**, o agarrão alcança o alvo. A Defesa
+sozinha não impede o contato.
+
+**Depois, a disputa.** Quem agarrou rola Agarrar como teste de ataque. O alvo resiste só com
+a perícia, sem custo adicional.
+
+- Se enviou uma reação, escolhe **Forçar** ou **Deslizar** e rola. Sem escolha de perícia, usa Forçar.
+- Se não enviou reação, vale a reação padrão. Se o agarrão chegar, usa **Forçar passivo**,
+  com o valor base, sem dado.
+- **Não fazer nada** é uma escolha explícita. A resistência é **zero**, como a de quem não pode
+  reagir por estar Inconsciente, Atordoado ou Paralisado.
+
+Quem agarra vence **inclusive no empate**. A disputa inicial não passa margem nem derruba a
+corrente. Quem está escondido não se denuncia pela margem da disputa.
+
+**Esmagamento.** Só a diferença positiva a favor de quem agarra vira dano. A Defesa do corpo
+reduz esse dano mesmo que a reação tenha aberto mão da defesa padrão. Use o valor passivo,
+role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Um crítico no acerto
+dobra o dano final. Um crítico no Agarrar dobra só o total daquele teste. Não há golpe de arma
+adicional nem [dano que volta](combate/acoes.md#o-dano-que-volta).
+
+**Exemplo.** Agarrar 30 contra Forçar 18 deixa 12. Com Defesa 7, o alvo perde 5 de Vida e testa
+Tenacidade contra 5. Com 18 contra 18, fica Preso sem dano. Veja como
+[sair do agarrão ou soltar](combate/efeitos-de-status.md#sair-do-agarrão-ou-soltar).
+
 ### A finta
 
 Um ataque pode levar uma **finta**. Ao abrir a ação, o sistema rola a Finta. Cada alvo que é um

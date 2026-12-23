@@ -609,8 +609,8 @@ status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a 
 **Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
 aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
 tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
-caminho do dano de turno. Esta defesa **não** é a mesma conta do golpe de combate (`ApplicableDefense`);
-a reconciliação é da fase 4.
+caminho do dano de turno. Contra um soco, o mesmo total reduz o dano quando a defesa teve
+sucesso. Dano de teste não tem atacante e nunca gera [dano que volta](match-combat-ws.md#o-dano-que-volta).
 
 **Morte.** HP abaixo do mínimo da barra aplica o **Morto** (`dead`) **na hora** (`consequence.died`),
 pelo mesmo caminho de um status; a fila do morto cai como no fechamento de turno.

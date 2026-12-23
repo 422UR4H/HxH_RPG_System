@@ -816,6 +816,7 @@ type BarSlotPayload struct {
 //
 // The turn applies its projected damage on close. A manual HP adjustment updates this preview.
 type ResolutionUpdatedPayload struct {
+	Return    *ReturnResultPayload     `json:"return,omitempty"`
 	TurnID    uuid.UUID                `json:"turnId"`
 	IsSettled bool                     `json:"isSettled"`
 	Action    RollResultPayload        `json:"action"`
@@ -957,7 +958,8 @@ type ReactionResultPayload struct {
 
 // CharacterResultPayload is what one attack did to one target.
 type CharacterResultPayload struct {
-	TargetID uuid.UUID `json:"targetId"`
+	Returned *ReturnedDamagePayload `json:"returned,omitempty"`
+	TargetID uuid.UUID              `json:"targetId"`
 	// Avoided is true when the blow did not land at all, by any means: a dodge, an escape,
 	// a parry, or a repel that stopped it. It replaces the old "dodged" wire name, which
 	// told the same lie at the wire that Task 10 removed from the domain — a client reading
@@ -1005,6 +1007,36 @@ type CharacterResultPayload struct {
 	// aberto, só o mestre; liquidado, o mestre com o outcome e o jogador que lê o teste com a
 	// forma cortada (total no lugar do outcome); ausente no liquidado de um alvo que morreu.
 	Stun *StunPayload `json:"stun,omitempty"`
+}
+
+// ReturnedDamagePayload detalha o dano que este alvo devolveu ao atacante.
+type ReturnedDamagePayload struct {
+	Raw          int                    `json:"raw"`
+	Defense      *skilltestwire.Outcome `json:"defense,omitempty"`
+	DefenseTotal *int                   `json:"defenseTotal,omitempty"`
+	Final        int                    `json:"final"`
+}
+
+// ReturnResultPayload reúne o dano líquido de todas as devoluções do turno.
+type ReturnResultPayload struct {
+	ActorID uuid.UUID    `json:"actorId"`
+	Final   int          `json:"final"`
+	Dies    bool         `json:"dies,omitempty"`
+	Stun    *StunPayload `json:"stun,omitempty"`
+}
+
+func returnedDamagePayloadOf(d *service.ReturnedDamage, isMaster bool) *ReturnedDamagePayload {
+	if d == nil {
+		return nil
+	}
+	p := &ReturnedDamagePayload{Raw: d.Raw, Final: d.Final}
+	if isMaster {
+		p.Defense = skilltestwire.OutcomeOf(&d.Defense)
+	} else {
+		total := d.Defense.Total
+		p.DefenseTotal = &total
+	}
+	return p
 }
 
 // StunPayload é service.StunOutcome no fio: Outcome só ao mestre, Total só ao jogador.
@@ -1076,12 +1108,21 @@ type ModifierPayload struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+// A prévia e a reconexão do mestre levam a Defesa completa. Ao liquidar, a
+// sala usa resolutionPayloadFor para dar a cada jogador só o total dela.
 func newResolutionUpdatedPayload(turnID uuid.UUID, res *service.TurnResolution) ResolutionUpdatedPayload {
+	return resolutionPayloadFor(turnID, res, true)
+}
+
+func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaster bool) ResolutionUpdatedPayload {
 	p := ResolutionUpdatedPayload{TurnID: turnID, Targets: []CharacterResultPayload{}}
 	if res == nil {
 		return p
 	}
 	p.IsSettled = res.IsSettled
+	if ret := res.Return; ret != nil {
+		p.Return = &ReturnResultPayload{ActorID: ret.ActorID, Final: ret.Final, Dies: ret.Dies, Stun: stunPayloadOf(ret.Stun)}
+	}
 	p.Action = RollResultPayload{
 		SkillName:         res.ActionResult.SkillName,
 		SkillValue:        res.ActionResult.SkillValue,
@@ -1094,6 +1135,7 @@ func newResolutionUpdatedPayload(turnID uuid.UUID, res *service.TurnResolution) 
 	}
 	for _, cr := range res.CharacterResults {
 		p.Targets = append(p.Targets, CharacterResultPayload{
+			Returned:        returnedDamagePayloadOf(cr.Returned, isMaster),
 			TargetID:        cr.TargetID,
 			Avoided:         cr.Avoided || cr.AttackStopped,
 			AttackStopped:   cr.AttackStopped,

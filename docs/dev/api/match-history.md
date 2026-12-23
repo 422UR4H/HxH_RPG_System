@@ -991,3 +991,11 @@ efeito) a todo leitor do teste, como ao vivo.
 `dying`; o jogador lê `awaitingMaster` no lugar dele (só o `announce_dying` conta à mesa que alguém está
 morrendo). O formato de `events[]` ganha o `kind`
 `"statusTick"` e o campo `statusTick` (só nele).
+
+### Dano que volta ao atacante
+
+A resolução do turno inclui os campos opcionais `targets[].returned` e `return`
+[com o mesmo corte do WS](match-combat-ws.md#o-dano-que-volta). A Defesa de cada
+retorno fica no resultado do respectivo alvo. A Tenacidade do atacante fica em
+`turns[].automaticTests` com causa `hit`, vinculada à ação. Só quem lê esse teste
+recebe `return.stun`. Turnos antigos continuam sem os campos novos.

@@ -3954,3 +3954,66 @@ func TestHistoryReadsTheChargeBack(t *testing.T) {
 		t.Fatalf("stranger's statusTick = %+v, want none", st)
 	}
 }
+
+func TestPhase4HistoryReturnedDamage(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	fx := seedMatchAndSheets(t, pool)
+	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+	tn := turnentity.NewTurn(*act)
+	tn.Close(time.Now())
+	defense := service.RollOutcome{SkillName: "Defense", SkillValue: 10, Dice: []int{5, 7}, Rolled: []int{5, 7}, DiceTotal: 12, Total: 22}
+	res := &service.TurnResolution{
+		IsSettled: true,
+		CharacterResults: []service.CharacterResult{{
+			TargetID: fx.victimSheet, RawDamage: 20, Defended: true, DefenseApplied: 50,
+			Returned: &service.ReturnedDamage{Raw: 30, Defense: defense, Final: 8},
+		}},
+		Return: &service.ReturnResult{ActorID: fx.attackerSheet, Final: 8, Stun: &service.StunOutcome{FinalDamage: 8, Points: 2, Failed: true}},
+	}
+	at := time.Now().Truncate(time.Microsecond)
+	check := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.attackerSheet,
+		Origin:  skilltest.Origin{Kind: skilltest.OriginAutomatic, ActionID: uuid.New()},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll,
+		Cause: skilltest.CauseHit, ResolvedAt: &at, Difficulty: skilltest.Difficulty{Value: 8},
+		Outcome: &service.RollOutcome{Total: 6},
+	}
+	data := appmatch.TurnCloseData{
+		MatchUUID: fx.matchUUID, Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, Resolution: res,
+		Automatic: appmatch.AutomaticWrites{Tests: []skilltest.Check{check}},
+	}
+	// A referência à ação inexistente força o rollback depois de gravar a resolução.
+	if err := repo.PersistTurnClose(ctx, data); err == nil {
+		t.Fatal("accepted a return test for a missing action")
+	}
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM turns WHERE uuid = $1)`, tn.GetID()).Scan(&exists); err != nil || exists {
+		t.Fatalf("turn persisted after rollback: %t (%v)", exists, err)
+	}
+	data.Automatic.Tests[0].Origin.ActionID = act.GetID()
+	if err := repo.PersistTurnClose(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	checks, err := pgskilltest.NewRepository(pool).ListAutomaticForMatch(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checks) != 1 || checks[0].Origin.ActionID != act.GetID() || checks[0].CharacterID != fx.attackerSheet || checks[0].Cause != skilltest.CauseHit || checks[0].Difficulty.Value != 8 {
+		t.Fatalf("lost return test: %+v", checks)
+	}
+	scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := scenes[0].Rounds[0].Turns[0].Resolution
+	if got == nil || got.Return == nil || got.Return.ActorID != fx.attackerSheet || got.Return.Final != 8 || got.Return.Stun != nil {
+		t.Fatalf("expected return without duplicate stun, got %+v", got)
+	}
+	if len(got.CharacterResults) != 1 || !reflect.DeepEqual(got.CharacterResults[0].Returned, res.CharacterResults[0].Returned) {
+		t.Fatalf("lost return defense: %+v", got.CharacterResults)
+	}
+}
