@@ -35,6 +35,10 @@ func (s *MatchSession) deriveCheck(rc *action.RollCheck, in service.RollInput) s
 func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage) {
 	calc := service.RollCalculator{}
 	for _, ds := range short {
+		if ds.Ref.ReturnSource != uuid.Nil {
+			calc.TopUp(s.rules, t.ReturnDefenseRef(ds.Ref.ReturnSource), ds.Need, s.rollSource)
+			continue
+		}
 		if ds.Ref.StunTarget != uuid.Nil {
 			// O teste de atordoamento depois do dano guarda os dados no turno, por alvo.
 			calc.TopUp(s.rules, t.StunAttemptsRef(ds.Ref.StunTarget), ds.Need, s.rollSource)

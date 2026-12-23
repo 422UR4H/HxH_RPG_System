@@ -1700,17 +1700,16 @@ func (s *MatchSession) ResolveTurn(t *turn.Turn) *service.TurnResolution {
 	// As correntes andam antes de o turno ser lido: o efeito delas na ação é o que o resolvedor lê.
 	s.walkTurnChains(t)
 	res := s.resolveOnce(t)
-	if len(res.DiceShort) == 0 {
-		return res
+	// Até três etapas dependentes: colisão, Defesa de cada retorno e
+	// Tenacidade contra a soma. Cada uma pede somente o que ainda falta.
+	for pass := 0; pass < 3 && len(res.DiceShort) > 0; pass++ {
+		s.drawShortDice(t, res.DiceShort)
+		res = s.resolveOnce(t)
 	}
-	s.drawShortDice(t, res.DiceShort)
-	again := s.resolveOnce(t)
-	if len(again.DiceShort) > 0 {
-		// Uma segunda falta depois de completar é um defeito: o resolvedor pediu um teste que
-		// a sessão não encontra, ou pediu de novo o que acabou de receber.
-		log.Printf("matchsession: turno %s ainda sem dados depois de completar: %+v", t.GetID(), again.DiceShort)
+	if len(res.DiceShort) > 0 {
+		log.Printf("matchsession: turno %s ainda sem dados depois de completar: %+v", t.GetID(), res.DiceShort)
 	}
-	return again
+	return res
 }
 
 // PeekTurnResolution é a resolução de t para quem só lê (sob r.mu.RLock): uma passada pura,
@@ -1782,6 +1781,11 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		if len(cr.Payouts) > 0 && !slices.Contains(earned, cr.TargetID) {
 			earned = append(earned, cr.TargetID)
+		}
+	}
+	if ret := res.Return; ret != nil {
+		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: ret.ActorID, EffectiveDamage: ret.Final}); ok {
+			out = append(out, dc)
 		}
 	}
 	return out, earned

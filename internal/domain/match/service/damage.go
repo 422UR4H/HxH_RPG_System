@@ -76,13 +76,12 @@ func ApplicableDefense(in DefenseInput) DefenseOutcome {
 	return DefenseOutcome{BlocksEntirely: in.DefenseWeapon != nil && *in.DefenseWeapon != unarmed}
 }
 
-// EffectiveDamage devolve apenas a perda de quem recebeu o golpe.
-func EffectiveDamage(raw int, d DefenseOutcome) int {
+// Split separa o dano recebido do que volta. O bloqueio com arma não gera excedente.
+func (d DefenseOutcome) Split(raw int) (taken, excess int) {
 	if d.BlocksEntirely {
-		return 0
+		return 0, 0
 	}
-	taken, _ := SplitDamage(raw, d.Amount)
-	return taken
+	return SplitDamage(raw, d.Amount)
 }
 
 func lookupWeapon(name *enum.WeaponName, cat *item.WeaponsManager) (item.Weapon, error) {

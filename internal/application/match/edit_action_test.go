@@ -139,6 +139,7 @@ func newOpenAttackFixture(t *testing.T) *editFixture {
 		3, 4, // Hit Primary: sum 7
 		5, 2, // Sword damage: D10, D4
 		9, 8, // a edição: o extra de uma vantagem no acerto (9), ou a perícia acrescentada (9, 8)
+		5, // com vantagem o golpe acerta e pede Tenacidade (8, 5)
 	}}
 	session.SetRollSource(f.rollSource)
 	f.session = session
@@ -411,7 +412,7 @@ func TestEditActionRollCondition(t *testing.T) {
 		}
 	})
 
-	t.Run("advantage draws exactly one extra die and keeps the best pair", func(t *testing.T) {
+	t.Run("advantage adds one hit die and the new hit triggers tenacity", func(t *testing.T) {
 		f := newOpenAttackFixture(t)
 		uc := match.NewEditActionUC()
 		ma := action.NewMasterAction()
@@ -429,9 +430,8 @@ func TestEditActionRollCondition(t *testing.T) {
 		if got, want := res.Resolution.ActionResult.Total, f.primaryTotal+6; got != want {
 			t.Fatalf("advantage total = %d, want %d (the kept pair 4+9 instead of 3+4)", got, want)
 		}
-		if f.rollSource.consumed() != f.facesAtOpen+1 {
-			t.Fatalf("the edit consumed %d faces, want 1 — only the extra its level asks for",
-				f.rollSource.consumed()-f.facesAtOpen)
+		if got := f.openTurn().StunAttempts(f.victimID).Primary; !slices.Equal(got, []int{8, 5}) || f.rollSource.overran || f.rollSource.consumed() != f.facesAtOpen+3 {
+			t.Fatalf("tenacity = %v, consumed %d faces", got, f.rollSource.consumed()-f.facesAtOpen)
 		}
 		hit := f.openTurn().GetAction().Attack.Hit.Attempts
 		if !slices.Equal(hit.Primary, []int{3, 4}) || !slices.Equal(hit.Extra, []int{9}) {

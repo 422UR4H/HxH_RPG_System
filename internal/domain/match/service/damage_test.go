@@ -146,8 +146,8 @@ func TestEffectiveDamage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := service.EffectiveDamage(tt.raw, tt.def); got != tt.want {
-				t.Errorf("EffectiveDamage() = %d, want %d", got, tt.want)
+			if got, excess := tt.def.Split(tt.raw); got != tt.want || (tt.def.BlocksEntirely && excess != 0) {
+				t.Errorf("Split() = %d, want %d", got, tt.want)
 			}
 		})
 	}
