@@ -863,10 +863,17 @@ seção inteira é reescrita.
 - **A finta rola um acerto falso** [dono, 2026-12-23], como o do golpe que ela imita. Sem ele,
   o acerto e a velocidade da finta seriam o mesmo número, e os jogadores logo perceberiam qual
   golpe é finta. O acerto falso não dá dano: é só o golpe que o alvo enganado acha que vem.
+  - **Ele vale como a dificuldade da reação do alvo enganado** [dono, 2026-12-23, proposta do
+    Claude]: o alvo reage a ele como a um golpe de verdade, com tudo o que a reação traz (o bônus
+    e a penalidade do repelir, a ação da fila gasta). Um crítico no acerto falso **não dobra
+    nada**.
   - 💬 Ideia guardada, não segue por enquanto [dono, 2026-12-23]: com um crítico no acerto falso,
     o alvo veria que vai ser acertado por um crítico e ficaria "desesperado", e para quem finta
     seria um azar (o crítico teria sido melhor no golpe de verdade). Problema: hoje o alvo não vê
     os números do golpe enquanto ele está no ar (ver [Reações](reacoes.md)), crítico incluído.
+  - 💬 Refinamento futuro [dono, 2026-12-23]: o alvo deve ter um jeito de perceber que um golpe
+    (de verdade) é crítico, porque poderá usar a **Evasão contra golpes críticos**: o golpe acerta,
+    mas o crítico não, e ele não perde um olho por bobeira. Junto com isso volta a ideia acima.
 - **O atraso** [dono, 2026-12-23]: a Finta é rolada contra a velocidade da ação seguinte. Se faltar,
   a ação seguinte espera a falta: quem finta mal atrasa o próprio golpe, como o Freio contra a
   própria Aceleração. A ação seguinte pode ser outra finta, e aí a velocidade dela é o total da
@@ -881,7 +888,7 @@ seção inteira é reescrita.
 
 Falta conversar:
 
-1. O que o acerto falso vale na reação do alvo enganado, e o crítico nele.
+1. A diferença contra a Visão do alvo no modelo novo.
 2. Reescrever a seção da finta com o modelo novo.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
