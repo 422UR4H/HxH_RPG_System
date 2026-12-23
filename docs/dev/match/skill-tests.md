@@ -285,7 +285,13 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
 
 ### Rulings da implementação (deliberados)
 
-- **A ação restaurada por status volta com a corrente** (mesmos dados, mesma ordem de chegada).
+- **A ação ou reação restaurada por status volta com a corrente** (mesmos dados, mesma ordem de chegada).
+  A sala entrega ao dono a declaração original e ao mestre a prévia atual,
+  como em [desfazer um status](../api/match-status-effects.md#action_restored).
+- **Mudança de status no turno**. `rederiveForStatus` compara os testes antes
+  e depois de percorrer a corrente. Uma diferença anuncia a releitura para
+  os leitores, mesmo se a Guarda não mudar. Uma disputa já resolvida conserva
+  os dados de quem segurava e a decisão sobre o vínculo.
 - **Negar não põe `swapMark`**: a barra não volta, mas negar não pune o jogador como o cancelar.
 - **`bonus`/`breaks` só chegam a quem vê a margem** do teste (`ViewFor`); o que o `ViewFor` esconde, fica fora.
 - **Teste visível depois de um oculto** ainda mostra o bônus dele: o bônus já está no modificador visível.
@@ -309,7 +315,9 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   a sala lê o relógio depois da sessão, e "agora" deixaria o leitor fora do histórico.
 - **Os testes do mestre na reação sentada seguem para a reação declarada** (`carrySeatedChain`, ao lado do
   `inheritSeated`): mesmos dados, depois dos testes do jogador; a sentada sai e o mestre recebe a forma
-  vazia dela.
+  vazia dela. Se a reação herdou a abertura, `AttachReactionWithChain` faz
+  acontecer a corrente nova ou percorre a existente e aplica os testes
+  pendentes. `AgainstSettled` impede repetir efeitos já resolvidos.
 - **A finta percebida fica** (`perceivedFeintsLocked` lê só a linha de leitor): uma edição do mestre que faz
   o teste falhar depois não a tira (T10).
 - **O histórico do mestre não tem `effect`**: ele não é gravado.

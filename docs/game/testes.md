@@ -207,6 +207,11 @@ como negada pelo mestre.
 
 ### A reação também leva teste
 
+Se o mestre já abriu a reação padrão e você responde com a sua, os testes
+que você incluiu acontecem na hora. Os testes que o mestre já pôs na reação
+continuam nela, com os mesmos dados. Um efeito já aplicado, como soltar
+alguém ou tratar um Sangrando, não acontece duas vezes.
+
 No painel da reação você pode marcar perícias (Acrobacia, por exemplo) junto da esquiva ou do repelir.
 Os testes vêm **sempre antes** da esquiva ou do repelir; a margem passa para a **esquiva** (nas esquivas
 e nas fugas) ou para o **repelir**, e não para a defesa padrão nem para o movimento da fuga. O teste

@@ -747,6 +747,11 @@ efeito, §9); nunca `reaction_attached`, que o front casa com o envio pendente d
 (`status === "sending" && actorId`). A mesa não recebe nada (o `resolution_updated` do turno
 aberto é do mestre).
 
+Se a ação ou reação tinha corrente, `ownDeclaredChainLocked` recompõe a
+declaração que o dono recebe na restauração, como na reconexão. O mestre
+recebe a prévia atual depois de `action_queued` ou `reaction_restored`.
+Para a reação, a sala monta essa prévia depois de `ResolveOpenTurn`.
+
 **A regra do ctrl+Z.** O inverso de aplicar um status no turno aberto é o desfazer com
 `restoreCancelledActions` (`undoInTurnAppliesLocked` + `giveBackLocked`, que chama
 `RestoreCancelledByStatus` para as ações da fila e `RestoreSwappedReactions` para as reações

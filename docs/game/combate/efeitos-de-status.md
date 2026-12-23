@@ -315,8 +315,9 @@ fios, escombros, gelo.
   compara com a dificuldade e, se passou, tira o Preso (ver
   [Tratar e sair](#tratar-e-sair-um-teste-contra-o-status)).
 - **Sai:** por uma ação que o jogador declara (Forçar, Deslizar, ou outra que ele montar). A
-  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar. ⏳ Do Preso por
-  alguém, a tentativa ainda é lida pelo mestre.
+  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar.
+  Contra quem segura, o sistema compara o teste com Agarrar, como em
+  [Sair do agarrão ou soltar](#sair-do-agarrão-ou-soltar).
 
 ### Parte do corpo
 

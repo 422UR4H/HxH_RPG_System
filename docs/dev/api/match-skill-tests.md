@@ -873,7 +873,10 @@ fechada, o dono também recebe a declaração original.
   `breaks` (derruba a corrente), `breaksOverride` (a marca do mestre, ausente = automática) e
   `noDifficulty` (sem CD; **omitido quando `false`**, nos dois cortes — `MasterCheck` e `PlayerCheck`). Antes
   de acontecer é a **previsão**.
-- **Dono, antes de a corrente acontecer**: só a declaração no ack, nunca `action_chain_updated`.
+- **Dono, antes de a corrente acontecer**: só a declaração no ack ou, se a ação ou
+  reação voltar por desfazer um status, em [`action_restored.chain` ou
+  `reaction_restored.chain`](match-status-effects.md#action_restored). O mestre recebe
+  a prévia em `action_chain_updated` também na restauração.
 - **Jogador, depois de acontecer**: recebe se **lê algum teste** da corrente **ou percebe o ator**. Os
   `steps` vão a quem percebe o ator ou lê algum teste; `tests[]` só tem os testes de que ele é leitor
   ([§7](#7-quem-vê-o-teste-e-a-marca-público): a regra do "Público" e da visão do personagem), cada um cortado por
@@ -934,6 +937,8 @@ margem de teste em teste, e **para** onde a corrente cai.
   reação dele, os testes do mestre **seguem para a reação declarada** (mesmos dados, depois dos testes do
   jogador e antes do passo `reaction`). O mestre recebe o `action_chain_updated` da reação nova e o da sentada
   **vazio** (quem lia algum teste dela recebe a forma "sumida"). A declaração do dono não muda.
+  Se a reação já estava aberta, os testes novos acontecem na substituição,
+  inclusive se a padrão ainda não tinha corrente. Os efeitos já aplicados ficam como estão.
 
 Os testes da corrente **não gastam barra por si**: a barra de ação é a da ação (um teste sozinho gasta a de
 ação). **Acrescentar um teste no turno aberto não muda a barra já cobrada na abertura**; na fila, tirar ou
@@ -1343,7 +1348,9 @@ uma das dez vagas de testes manuais. Após empate, todos precisam esperar o
 próximo round para disputar o mesmo vínculo. Uma ação já na fila continua
 cobrada se o vínculo sumiu, mudou de mãos ou ficou bloqueado pelo empate.
 Nesse caso não há nova oposição nem remoção. Um teste pulado também não disputa.
-Editar a corrente depois não refaz a oposição nem desfaz a remoção.
+Se uma edição ou mudança de status alterar o resultado, `action_chain_updated`
+leva a nova leitura a cada destinatário no seu corte, mesmo sem mudança de Guarda.
+A releitura não refaz a oposição nem desfaz a remoção.
 
 ### Campo `hold` no teste
 

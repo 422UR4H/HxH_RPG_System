@@ -241,12 +241,18 @@ mappings:
   # ─── Match: Turns ───
   - code_path: internal/domain/match/entity/turn/
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
         confidence: directly_affected
     game_docs:
       - path: docs/game/cenas-e-turnos.md
         confidence: directly_affected
-    notes: Free turns, race turns, turn ordering
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+    notes: Ordem dos turnos e dados de Defesa por alvo preservados ao editar o golpe no mesmo turno
 
   # ─── Match: Rounds ───
   - code_path: internal/domain/match/entity/round/
@@ -292,7 +298,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint
+    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
   - code_path: internal/app/game/end_match.go
     dev_docs:
       - path: docs/dev/api/match-clock.md
@@ -466,13 +472,19 @@ mappings:
     notes: Forma do efeito no fio, compartilhada pela sala (WS) e pelo histórico REST
   - code_path: internal/app/game/status_anchor.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: possibly_affected
-    notes: Âncora (actionId) que segue, relink_status_effect, turnActionId do mestre, desfazer no turno, devolução das ações canceladas e das reações trocadas (giveBackLocked, cancelledActionIds, swappedReactionIds, reaction_restored)
+    notes: Âncora (actionId) que segue, relink_status_effect, turnActionId do mestre, desfazer no turno, devolução das ações canceladas e das reações trocadas (giveBackLocked, cancelledActionIds, swappedReactionIds, reaction_restored) e declaração da corrente por destinatário
   - code_path: internal/application/match/reveal_status_effect.go
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -1959,6 +1971,10 @@ mappings:
   # ─── Match: Fluxos (diagramas Mermaid do bounded context) ───
   - code_path: internal/domain/match/matchsession/
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/01-mapa-de-modulos.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -1967,7 +1983,12 @@ mappings:
         confidence: possibly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
     notes: >-
+      match_session.go resolve testes na reação que herdou a abertura e
+      anuncia releituras da corrente quando um status muda o resultado.
       bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
       match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain

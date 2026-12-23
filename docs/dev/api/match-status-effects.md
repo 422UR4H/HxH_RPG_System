@@ -397,10 +397,12 @@ Recusada (ou sem a flag), a reação fica fora do turno e a cobrança fica.
 
 **Dispara (devolvidas)**, por ação, na ordem da fila: [`action_restored`](#action_restored) ao
 **mestre** e ao **dono** (ação de NPC: só ao mestre), e, ao mestre, logo depois, o `action_queued`
-de sempre (a entrada na fila, com `statusNotes`). Depois, `bars_updated` e, se o personagem tem
+de sempre (a entrada na fila, com `statusNotes`). Se houver corrente, o mestre
+recebe a prévia em `action_chain_updated` após `action_queued`. Depois, `bars_updated` e, se o personagem tem
 reação no turno aberto, `resolution_updated` ao mestre. **Não** vem `action_enqueued`: ele é o
 ack de um envio do cliente, casado pela ordem dos envios, e um ack sem pedido cairia no envio
-errado. Por reação devolvida: [`reaction_restored`](#reaction_restored) e o `resolution_updated`
+errado. Por reação devolvida: [`reaction_restored`](#reaction_restored), a prévia em
+`action_chain_updated` para o mestre se houver corrente e o `resolution_updated`
 do mestre (a reação pendente volta a ser ela, `seated: false` se era do jogador).
 
 #### Desfazer a morte (`remove_status_effect` com `hp`)
@@ -449,6 +451,7 @@ uma ficha real sempre tem).
 |---|---|
 | `actionId` | o **mesmo** id de antes do cancelamento (o do `action_cancelled`) |
 | `action` | a ação como o destinatário a vê: o mestre em `Full` (como `action_queued.action`), o dono no corte do `ownQueue` (`Declaration`: sem dados nem velocidades) |
+| `chain` | só ao dono, se declarou corrente. Igual a `ownQueue[].chain`, sem resultados nem edições do mestre |
 | `beforeActionId` | omitido = ela vai para o fim; senão, a ação **que o destinatário já conhece na fila** (o mestre: qualquer uma; o dono: as dele) diante da qual ela voltou — o lugar dela, que desempata a fila. As outras devolvidas do mesmo comando não contam (ainda não chegaram) |
 
 As devolvidas de um comando chegam **na ordem da fila**; o cliente põe cada uma de volta na
@@ -482,12 +485,13 @@ mestre. A mesa nunca recebe.
 | `actorId` | o reator (ficha) |
 | `reactionKind` | o tipo verdadeiro (como em `ownReactions[]`) |
 | `consumedActionIds` | sempre lista: o que ela consumiu na chegada (nada é consumido de novo) |
+| `chain` | só ao dono que recebe a restauração, se declarou corrente. Igual a `ownReactions[].chain`, sem resultados nem edições do mestre |
 | `replacedReactionId` | **só o mestre**: a sentada que saiu do lugar dela |
 
 **Não é `reaction_attached`.** O front casa o `reaction_attached` com o envio pendente
 (`status === "sending"`) do mesmo personagem; um sem pedido cairia num envio em andamento. Ao
 receber `reaction_restored`, o cliente do dono põe (ou mantém) a entrada em `ownReactions` com
-esse `reactionId`, como `attached`; o do mestre só registra (a fonte do que está pendente é o
+esse `reactionId` e a declaração `chain`, quando presente, como `attached`; o do mestre só registra (a fonte do que está pendente é o
 `resolution_updated` que vem logo depois). Mesma forma de `ownReactions[]` (sem `opened`: uma
 devolvida nunca foi aberta).
 

@@ -1207,8 +1207,12 @@ para o mestre (`ProjectResolution` a zera para os demais, e o payload liquidado 
 de novo quando o mestre edita os alvos da ação do turno: todo personagem que o ataque nomeia e
 não tem reação ganha uma `default` (`newDefaultReaction`: um `Dodge` em `Reflex` e nada mais — ou, com efeitos de status, a variante que `seatedReactionFor` decide, ver a regra abaixo);
 uma **sentada** cujo personagem o ataque deixou de nomear sai, com as edições. O `Turn` sabe
-quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`). Nenhum dado cai
-ao sentar: a esquiva da `default` é passiva (`rollActionDice` a pula), e só rola se o mestre
+quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`). Ao retirar a padrão,
+`Unseat` guarda no turno só as tentativas de Defesa, por personagem. Se ele
+voltar a ser alvo, `Seat` as entrega à nova padrão. A resolução só pede os
+dados que ainda faltarem, por exemplo se o viés aumentar. As condições da
+reação retirada não voltam e outro turno começa sem essas tentativas.
+Nenhum dado cai ao sentar: a esquiva da `default` é passiva (`rollActionDice` a pula), e só rola se o mestre
 puser viés.
 
 - **A resposta substitui.** `AttachReaction` não recusa por causa da sentada: a reação que chegou

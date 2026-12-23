@@ -123,8 +123,8 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | Mensagem | Destino |
 |---|---|
 | [`action_enqueued`](#action_enqueued) | só quem enviou |
-| [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId? }`, cada um no seu corte) |
-| [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId? }`); não é `reaction_attached` |
+| [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId?, chain? }`, cada um no seu corte) |
+| [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId?, chain? }`); não é `reaction_attached` |
 | [`action_queued`](#action_queued) | **só o mestre** (com `statusNotes`) |
 | [`action_cancelled`](#action_cancelled) | **o mestre + quem pediu**; também o dono da ação que um status derrubou |
 | [`bars_updated`](#bars_updated) | **por destinatário** — o mestre recebe tudo; o jogador, só os personagens que é dono ou enxerga, e só o que o mestre já abriu |
@@ -776,8 +776,10 @@ independente — mande só o que muda.
 - **A ação editada é a ação** (PO, 2026-12-14): alvos editados no turno aberto mudam a ação viva,
   e o jogador que recarrega já os recebe no `openTurn.action` do `match_full_state`, antes do
   fechamento. Uma reação aberta de um alvo removido fica no registro, mas não
-  participa do golpe, da transmissão do dano nem do retorno. (Na fila é diferente: `targetIds` numa ação ainda não aberta é
-  recusado.)
+  participa do golpe, da transmissão do dano nem do retorno. Se a reação padrão
+  sair e o alvo voltar no mesmo turno, a nova padrão reaproveita os dados de
+  Defesa do alvo e descarta as condições da reação retirada. Na fila, o
+  servidor recusa `targetIds` numa ação ainda não aberta.
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
   como estão.
@@ -3522,7 +3524,8 @@ efeito `restrained` de quem vai ser solto. Não envie `targetId`.
 }
 ```
 
-A ação consome a barra comum e não rola dados. A abertura remove apenas esse
+Soltar consome a barra comum e dispensa a disputa. No round disputado, a
+velocidade da ação rola normalmente. A abertura remove apenas esse
 Preso se o ator ainda o segura. Se o efeito sumiu ou mudou de mãos, o custo
 permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 `releaseEffectId` na ação. Terceiros não recebem esse UUID pela ação.
