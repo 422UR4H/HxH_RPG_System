@@ -272,7 +272,7 @@ func (s *MatchSession) AddChainTest(
 		if err != nil {
 			return nil, nil, ChainHappening{}, err
 		}
-		if held(effect) && (!a.ChargesActionBar() || s.openTurn().AttemptedEscape()) {
+		if held(effect) && !s.openTurn().CanAttemptEscape() {
 			return nil, nil, ChainHappening{}, chainInvalid(escapeCost)
 		}
 		probe := &skilltest.Check{}

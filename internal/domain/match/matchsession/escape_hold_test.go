@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -191,5 +192,34 @@ func TestEscapeHoldRequiresPaidActionBar(t *testing.T) {
 	before := f.src.rolls
 	if _, _, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: e.ID}); err == nil || f.src.rolls != before {
 		t.Fatal("free attempt on move-only turn")
+	}
+}
+
+func TestEscapeHoldCannotRepurposeSpentAction(t *testing.T) {
+	for _, scenario := range []string{"movement edited to add a skill", "holder changed before opening"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newChainFixture(t)
+			e := heldLink(f)
+			a := moveOnly(f.chars[0])
+			if scenario == "movement edited to add a skill" {
+				if err := f.s.EnqueueActionWithChain(f.players[0], a, nil); err != nil {
+					t.Fatal(err)
+				}
+				mustOpenNext(t, f.s)
+				if _, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: a.GetID(), Skills: []action.Skill{{SkillName: enum.Force.String()}}}, uuid.New()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				a, _ = f.enqueueAgainst(t, e.ID)
+				other := uuid.New()
+				e.Params.HolderID = &other
+				setEffects(f.s, f.chars[1], e)
+				mustOpenNext(t, f.s)
+			}
+			before := f.src.rolls
+			if _, _, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: e.ID}); err == nil || f.src.rolls != before {
+				t.Fatal("free retry after edit")
+			}
+		})
 	}
 }

@@ -438,8 +438,9 @@ consome barra de quem segura. O total da oposição vira a CD do teste.
 uma coisa. Assim, 18 contra 18 mantém o agarrão e passa margem zero.
 
 `planChain` aceita só uma tentativa por ação. `AddChainTest` exige que o turno
-tenha cobrado a barra de ação. `Turn.AttemptedEscape` impede uma segunda
-tentativa mesmo após a exclusão do teste. A oposição fica em `Hold` e não
+tenha cobrado a barra de ação. `Turn.CanAttemptEscape` considera o custo na abertura,
+mesmo que o mestre edite as perícias depois. A tentativa é gasta antes de
+revalidar o vínculo e continua gasta se o mestre retirar o teste. A oposição fica em `Hold` e não
 consome uma das dez vagas da corrente manual.
 
 `recordEscape` guarda os empates

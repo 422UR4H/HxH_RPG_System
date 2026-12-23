@@ -51,12 +51,12 @@ type Turn struct {
 	returnDefense map[uuid.UUID]*action.RollAttempts
 	// A exclusão do teste pelo mestre não desfaz o empate ocorrido neste turno.
 	tiedHolds []HoldTie
-	// A tentativa gasta a ação mesmo se o mestre retirar o teste da corrente.
-	attemptedEscape bool
+	// A barra cobrada na abertura não muda com as edições do mestre.
+	canAttemptEscape bool
 }
 
-func (t *Turn) AttemptedEscape() bool { return t.attemptedEscape }
-func (t *Turn) MarkEscapeAttempt()    { t.attemptedEscape = true }
+func (t *Turn) CanAttemptEscape() bool { return t.canAttemptEscape }
+func (t *Turn) MarkEscapeAttempt()     { t.canAttemptEscape = false }
 
 type HoldTie struct {
 	EffectID uuid.UUID
@@ -69,8 +69,9 @@ func (t *Turn) TiedHolds() []HoldTie { return slices.Clone(t.tiedHolds) }
 
 func NewTurn(action action.Action) *Turn {
 	return &Turn{
-		id:     uuid.New(),
-		action: action,
+		id:               uuid.New(),
+		action:           action,
+		canAttemptEscape: action.ChargesActionBar(),
 	}
 }
 

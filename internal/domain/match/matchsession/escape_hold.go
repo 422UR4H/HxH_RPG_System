@@ -38,12 +38,13 @@ func held(e statuseffect.Effect) bool {
 // A CD fixa a rolagem de quem segura para as próximas leituras da corrente.
 func (s *MatchSession) opposeEscape(t *skilltest.Check) {
 	h := t.Hold
+	// A tentativa foi paga mesmo que o vínculo tenha mudado na fila.
+	s.openTurn().MarkEscapeAttempt()
 	e, ok := s.FindStatusEffect(*t.Against)
-	if !ok || !held(e) || *e.Params.HolderID != h.HolderID || s.openTurn().AttemptedEscape() || s.HoldTied(e.ID, h.HolderID) {
+	if !ok || !held(e) || *e.Params.HolderID != h.HolderID || s.HoldTied(e.ID, h.HolderID) {
 		h.Unavailable = true
 		return
 	}
-	s.openTurn().MarkEscapeAttempt()
 	id := h.HolderID
 	sum := s.StatusSummaryOf(id)
 	if sheet := s.charSheets[id]; sheet != nil && !sum.CannotAct && len(sum.LockedDomains[statuseffect.DomainAttack]) == 0 {
