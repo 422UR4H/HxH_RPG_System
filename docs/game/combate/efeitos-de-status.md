@@ -241,6 +241,8 @@ esmagamento continua valendo.
 **Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
 que combine com a narração. Quando a corrente chega a esse teste, quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
 Se não puder agir, a resistência dele é zero. Essa disputa não causa novo esmagamento.
+Cada tentativa custa uma ação. Mesmo com vários testes na corrente, só cabe uma tentativa.
+A rolagem automática de Agarrar fica fora do limite de testes declarados.
 
 - É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e
   só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar

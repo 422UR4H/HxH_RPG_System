@@ -224,6 +224,7 @@ mestre de fechar o turno.
 Um teste da ação ou da reação pode ser **contra um status** que você vê, seu ou de outro personagem:
 tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade, sem CD) ou sair do
 Preso por algo (contra a CD do Preso). Para sair de um agarrão, só vale uma ação.
+Cada tentativa custa uma ação. A rolagem automática de quem segura não ocupa uma das dez vagas de testes manuais.
 O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura. As regras estão em
 [Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
 

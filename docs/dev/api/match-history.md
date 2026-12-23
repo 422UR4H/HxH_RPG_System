@@ -1025,8 +1025,10 @@ e o [campo `hold` da disputa](match-skill-tests.md#sair-de-um-agarrão).
 O histórico usa os leitores da oposição fixados na hora. Ver quem segurava
 mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão
 o jogador também não recebe CD, margem, `breaks`, `bonus` ou o `bonus` do
-teste seguinte. Um empate visível traz `hold.tied: true`, `passed: false` e
-`margin: 0`. Não há dano nem remoção nesse caso.
+teste seguinte. O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
+Sem edição posterior, o teste mostra `passed: false` e `margin: 0`. Uma edição
+pode mudar os dois valores calculados, preservando o empate original e seu
+bloqueio. Não há dano nem remoção nesse caso.
 
 Na [soltura voluntária](match-combat-ws.md#soltar), apenas o mestre e o dono
 do ator recebem `action.releaseEffectId`. Não há teste da disputa. Em ambas

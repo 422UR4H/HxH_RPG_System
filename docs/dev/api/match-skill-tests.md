@@ -781,7 +781,7 @@ Pontos que o front não pode errar:
 Regras (todas recusam com `skill_test_invalid`, **antes de rolar ou mudar qualquer coisa**: dados e fila
 intactos):
 
-- até **10 testes** (`Uma corrente aceita até 10 testes.`);
+- até **10 testes manuais** entre a declaração e os acréscimos do mestre, sem contar rolagens automáticas (`Uma corrente aceita até 10 testes.`);
 - a `chain` traz **cada componente da ação uma vez** (só os que a ação tem) e **cada teste uma vez**, sem nada
   a mais (`A ordem da corrente não bate com a ação.`); um passo `test` sem índice, ou fora do alcance, é a
   mesma recusa;
@@ -1150,6 +1150,7 @@ dependa do tipo do efeito; uma resposta pelo tipo revelaria um efeito invisível
 |---|---|---|
 | `skill_test_invalid` | `Esse efeito não existe.` | o efeito não está na sessão; ou o jogador que envia **não o vê** agora (lista e visão, como no `status_effects_updated`) — a mesma frase, para não dizer que ele existe |
 | `skill_test_invalid` | `Soltar exige uma ação própria, sem teste.` | quem segura tentou disputar contra si mesmo |
+| `skill_test_invalid` | `Cada tentativa de sair do agarrão custa uma ação.` | segunda tentativa na mesma ação ou inclusão em movimento aberto que só pagou barra de movimento |
 | `skill_test_invalid` | `Sair do agarrão exige uma ação.` | tentativa de sair de um Preso por personagem em reação |
 | `skill_test_invalid` | `O empate só permite outra tentativa no próximo round.` | nova tentativa contra o mesmo vínculo no round em que houve empate |
 | `skill_test_invalid` | `Esse teste não age sobre esse efeito.` | contra qualquer outro tipo (o Congelando inclusive) |
@@ -1329,7 +1330,9 @@ na queda. Contra Agarrar 18, obter 17 mantém o Preso e passa −1, obter 18 man
 o Preso e passa zero, obter 19 solta e passa +1. No empate, `passed` vale `false`
 mesmo com `margin: 0`. Contra uma coisa de CD 18, obter 18 já solta.
 
-A barra de ação limita as tentativas. Após empate, todos precisam esperar o
+Cada tentativa custa uma ação. Só cabe uma por ação, mesmo que o mestre
+remova o teste após a disputa. Agarrar é uma rolagem automática e não ocupa
+uma das dez vagas de testes manuais. Após empate, todos precisam esperar o
 próximo round para disputar o mesmo vínculo. Uma ação já na fila continua
 cobrada se o vínculo sumiu, mudou de mãos ou ficou bloqueado pelo empate.
 Nesse caso não há nova oposição nem remoção. Um teste pulado também não disputa.
@@ -1341,7 +1344,9 @@ Editar a corrente depois não refaz a oposição nem desfaz a remoção.
   completo de Agarrar. `unavailable: true` indica que a oposição não ocorreu.
 - Um jogador precisa ler o teste, ter visto quem segurava quando os leitores
   foram fixados e poder ver a CD. Recebe `holderId` e `grabTotal`, sem dados.
-  Nos dois formatos, `tied: true` indica empate. Os indicadores ausentes valem falso.
+  Nos dois formatos, `tiedAtSettlement: true` registra o empate quando a disputa
+  aconteceu. Se o mestre editar depois, `passed` e `margin` refletem o cálculo
+  editado. O bloqueio da nova tentativa continua. Indicadores ausentes valem falso.
 - Sem acesso à oposição, o leitor do teste não recebe `hold`, `difficulty`,
   `margin`, `breaks` ou `bonus`. Também falta o `bonus` do teste seguinte.
   O teste resolvido ainda pode mostrar o próprio total e se passou.
@@ -1355,7 +1360,7 @@ Trecho de um teste visto por quem pode ler a disputa empatada no WS ou no histó
   "total": 18, "difficulty": 18, "passed": false, "margin": 0,
   "hold": {
     "holderId": "22222222-2222-4222-8222-222222222222",
-    "grabTotal": 18, "tied": true
+    "grabTotal": 18, "tiedAtSettlement": true
   }
 }
 ```

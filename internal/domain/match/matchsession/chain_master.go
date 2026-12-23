@@ -268,8 +268,12 @@ func (s *MatchSession) AddChainTest(
 	}
 	if e.Against != uuid.Nil {
 		// O mestre vê todos os efeitos. A disputa ainda exige uma ação válida.
-		if _, err := s.againstEffect(e.Against, a.GetActorID(), a.ReactToID != uuid.Nil, nil); err != nil {
+		effect, err := s.againstEffect(e.Against, a.GetActorID(), a.ReactToID != uuid.Nil, nil)
+		if err != nil {
 			return nil, nil, ChainHappening{}, err
+		}
+		if held(effect) && (!a.ChargesActionBar() || s.openTurn().AttemptedEscape()) {
+			return nil, nil, ChainHappening{}, chainInvalid(escapeCost)
 		}
 		probe := &skilltest.Check{}
 		s.aimCheckAt(probe, e.Against)

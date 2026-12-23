@@ -437,7 +437,12 @@ consome barra de quem segura. O total da oposição vira a CD do teste.
 `Check.Passed()` exige total **maior** na disputa e aceita igualdade contra
 uma coisa. Assim, 18 contra 18 mantém o agarrão e passa margem zero.
 
-`recordEscape` marca os vínculos vencidos nessa passagem e guarda os empates
+`planChain` aceita só uma tentativa por ação. `AddChainTest` exige que o turno
+tenha cobrado a barra de ação. `Turn.AttemptedEscape` impede uma segunda
+tentativa mesmo após a exclusão do teste. A oposição fica em `Hold` e não
+consome uma das dez vagas da corrente manual.
+
+`recordEscape` guarda os empates
 em `tiedHolds` por efeito e personagem que segura. Até a troca de round,
 ninguém repete a disputa empatada, mesmo com outra ação já enfileirada.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de

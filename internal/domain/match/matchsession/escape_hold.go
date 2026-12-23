@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const escapeCost = "Cada tentativa de sair do agarrão custa uma ação."
+
 func (s *MatchSession) HoldTied(effectID, holderID uuid.UUID) bool {
 	return s.tiedHolds[turn.HoldTie{EffectID: effectID, HolderID: holderID}]
 }
@@ -34,13 +36,14 @@ func held(e statuseffect.Effect) bool {
 
 // Só o passo alcançado na abertura ou acrescentado pelo mestre disputa.
 // A CD fixa a rolagem de quem segura para as próximas leituras da corrente.
-func (s *MatchSession) opposeEscape(t *skilltest.Check, freed map[uuid.UUID]bool) {
+func (s *MatchSession) opposeEscape(t *skilltest.Check) {
 	h := t.Hold
 	e, ok := s.FindStatusEffect(*t.Against)
-	if !ok || !held(e) || *e.Params.HolderID != h.HolderID || freed[e.ID] || s.HoldTied(e.ID, h.HolderID) {
+	if !ok || !held(e) || *e.Params.HolderID != h.HolderID || s.openTurn().AttemptedEscape() || s.HoldTied(e.ID, h.HolderID) {
 		h.Unavailable = true
 		return
 	}
+	s.openTurn().MarkEscapeAttempt()
 	id := h.HolderID
 	sum := s.StatusSummaryOf(id)
 	if sheet := s.charSheets[id]; sheet != nil && !sum.CannotAct && len(sum.LockedDomains[statuseffect.DomainAttack]) == 0 {
@@ -53,12 +56,9 @@ func (s *MatchSession) opposeEscape(t *skilltest.Check, freed map[uuid.UUID]bool
 	t.NoDifficulty = false
 }
 
-func (s *MatchSession) recordEscape(t *skilltest.Check, out service.RollOutcome, freed map[uuid.UUID]bool) {
+func (s *MatchSession) recordEscape(t *skilltest.Check, out service.RollOutcome) {
 	if out.AutoFailed || t.Hold.Unavailable {
 		return
-	}
-	if out.Total > t.Difficulty.Value {
-		freed[*t.Against] = true
 	}
 	if out.Total == t.Difficulty.Value {
 		t.Hold.Tied = true

@@ -136,3 +136,60 @@ func TestHolderCannotContestTheirOwnGrab(t *testing.T) {
 		t.Fatal("holder contested their own grab")
 	}
 }
+
+func TestEscapeHoldCostsOneActionPerAttempt(t *testing.T) {
+	f := newChainFixture(t)
+	e := heldLink(f)
+	a := bareAction(f.chars[0])
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Force, enum.Acrobatics), Against: []uuid.UUID{e.ID, e.ID}}
+	before := f.src.rolls
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err == nil || f.src.rolls != before {
+		t.Fatal("two attempts in one action")
+	}
+	a, ck := f.enqueueAgainst(t, e.ID)
+	totalTo(t, f, ck, 9)
+	mustOpenNext(t, f.s)
+	for _, remove := range []bool{false, true} {
+		if remove {
+			if _, _, _, err := f.s.RemoveChainTest(ck.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before = f.src.rolls
+		if _, _, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: e.ID}); err == nil || f.src.rolls != before {
+			t.Fatalf("free retry after removal=%v", remove)
+		}
+	}
+}
+
+func TestEscapeHoldOppositionDoesNotConsumeManualSlot(t *testing.T) {
+	f := newChainFixture(t)
+	e := heldLink(f)
+	a := bareAction(f.chars[0])
+	spec := &matchsession.ChainSpec{Against: []uuid.UUID{e.ID}}
+	for range 10 {
+		spec.Tests = append(spec.Tests, skilltest.Subject{Skill: enum.Acrobatics})
+	}
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+		t.Fatal(err)
+	}
+	before := f.src.rolls
+	mustOpenNext(t, f.s)
+	if len(f.s.Chain(a.GetID()).Tests) != 10 || f.src.rolls != before+2 {
+		t.Fatal("missing automatic opposition at ten manual checks")
+	}
+}
+
+func TestEscapeHoldRequiresPaidActionBar(t *testing.T) {
+	f := newChainFixture(t)
+	e := heldLink(f)
+	a := moveOnly(f.chars[0])
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, nil); err != nil {
+		t.Fatal(err)
+	}
+	mustOpenNext(t, f.s)
+	before := f.src.rolls
+	if _, _, _, err := f.s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: e.ID}); err == nil || f.src.rolls != before {
+		t.Fatal("free attempt on move-only turn")
+	}
+}

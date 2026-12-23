@@ -42,7 +42,7 @@ type Chain struct {
 type MasterHold struct {
 	HolderID    uuid.UUID `json:"holderId"`
 	Grab        *Outcome  `json:"grab,omitempty"`
-	Tied        bool      `json:"tied,omitempty"`
+	Tied        bool      `json:"tiedAtSettlement,omitempty"`
 	Unavailable bool      `json:"unavailable,omitempty"`
 }
 
@@ -50,7 +50,7 @@ type MasterHold struct {
 type PlayerHold struct {
 	HolderID  uuid.UUID `json:"holderId"`
 	GrabTotal int       `json:"grabTotal"`
-	Tied      bool      `json:"tied,omitempty"`
+	Tied      bool      `json:"tiedAtSettlement,omitempty"`
 }
 
 // MasterCheck é um teste da corrente como o mestre o vê: o MasterTest da fase 1 e os campos

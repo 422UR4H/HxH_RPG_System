@@ -139,3 +139,16 @@ func TestHoldContestRequiresVisibilityOfBothCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldTieAtSettlementSurvivesEditedMargin(t *testing.T) {
+	c := rolledCheck(skilltest.DisplayAfterRoll)
+	c.Hold = &skilltest.HoldContest{HolderID: uuid.New(), Tied: true, Grab: service.RollOutcome{Total: 10}}
+	b, err := json.Marshal(skilltestwire.MasterCheckOf(c).Hold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h map[string]json.RawMessage
+	if err := json.Unmarshal(b, &h); err != nil || string(h["tiedAtSettlement"]) != "true" || h["tied"] != nil || !c.Passed() {
+		t.Fatalf("expected original tie and edited success: %s", b)
+	}
+}

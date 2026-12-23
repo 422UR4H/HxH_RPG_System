@@ -92,7 +92,7 @@ Aceitas as recomendações L1–L6, L8–L10, L12, L14 e F6. As respostas abaixo
 **Decisão.** Preservar o vínculo existente e avisar o mestre. Manter o esmagamento da disputa vencida, inclusive se o mestre vetar só o novo Preso. Aplicar o vínculo no fechamento apenas se o alvo sobreviveu. Se quem segura ficar incapacitado, manter o aviso “Soltar” da fase 3.
 
 **L11. Como repetir a disputa?** A regra viva permite outra perícia narrada e ajuda de aliado. O §3 manda tentar de novo no round seguinte em empate. Cabem tentativa na reação, várias no mesmo round ou novo esmagamento?
-**Decisão.** Ação do preso ou de aliado. Repetir enquanto a barra permitir. No empate, esperar o próximo round. Novo Agarrar rolado de quem segura, sem gastar barra dele e sem novo dano. Se ele não puder agir, resistência zero e aviso até tentativa ou soltura. Se o vínculo sumiu ou mudou antes de agir, gastar a ação sem remover o novo vínculo.
+**Decisão.** Ação do preso ou de aliado. Cada tentativa custa uma ação. Repetir enquanto a barra permitir. A PO confirmou que o limite de dez é dos testes manuais. As rolagens automáticas não ocupam vagas. No empate, esperar o próximo round. Novo Agarrar rolado de quem segura, sem gastar barra dele e sem novo dano. Se ele não puder agir, resistência zero e aviso até tentativa ou soltura. Se o vínculo sumiu ou mudou antes de agir, gastar a ação sem remover o novo vínculo.
 
 **L12. Como soltar de propósito?** O §10.2 exige ação sem teste. Pode vir junto com outra ação? E se quem segura tiver vários presos?
 **Decisão.** Ação própria na fila, custo de ação comum, solta um vínculo escolhido quando abre. Só quem segura pode declará-la, inclusive NPC pelo mestre. O mestre continua podendo remover o efeito diretamente.
