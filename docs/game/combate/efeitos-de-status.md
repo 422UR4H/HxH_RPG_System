@@ -796,19 +796,29 @@ contra-atacar ([A finta](../testes.md#a-finta)).
 - **Quando existe** [dono, 2026-12-23, proposta do Claude]: só quando a queda deixa o atacante de
   **Guarda aberta** (o teste que caiu comprometia o corpo), e só para os **alvos** da ação. O
   contra-ataque é o castigo por ter se exposto: se o corpo continuou firme, não há brecha.
-- **De onde ele sai** [dono, 2026-12-23]: vale a mesma regra de transformar um ataque em repelir,
-  ao contrário.
-  - Da **reação padrão** (esquiva por reflexo e defesa, que não gastam barra), o alvo está livre
-    para contra-atacar.
-  - Um **repelir** vira o contra-ataque com a mesma configuração do golpe.
-  - Um **escape** dificilmente vira contra-ataque. Trocar por outra coisa segue a regra de troca de
-    sempre.
+- **O contra-ataque é uma reação** [dono, 2026-12-23]: quando o alvo pode reagir, ele já vê que o
+  golpe caiu, então não há o que repelir. **A opção de repelir vira a de contra-atacar.** De onde ele
+  sai segue a regra de transformar um ataque em repelir, ao contrário [dono, 2026-12-23]:
+  - sem ação na fila (ou só com a reação padrão, que não gasta barra), o alvo está livre para
+    contra-atacar, e a reação vira a ação dele;
+  - se a ação na fila dele era um **ataque contra quem falhou**, ela vira o contra-ataque, com a
+    mesma configuração e sem desvantagem;
+  - outra ação na fila é troca, com a regra de sempre.
+  - Caso raro [Claude]: se a queda só aparece depois de o alvo ter reagido (o mestre acrescentou um
+    teste que caiu, ou mudou uma CD), um repelir já enviado vira o contra-ataque com a mesma
+    configuração.
 - **Reagir a um golpe que caiu** [dono, 2026-12-23]: não é erro do fluxo. Numa luta, o alvo nem
   sempre percebe no meio que o golpe vai dar errado, e reagir continua sendo escolha dele.
-- **Como o atacante se defende** [dono, 2026-12-23]: com as regras que já existem para quem está
-  de Guarda aberta (sem esquiva por reflexo, sem repelir, a defesa só vale rolada). Nada novo.
-  Leitura do Claude: como uma reação a uma reação não existe, ele fica com a defesa rolada.
-- 💬 O alcance: o contra-ataque só vale para quem já alcança o atacante sem se mover?
+- **Como o atacante se defende** [dono, 2026-12-23]: o contra-ataque é tratado como uma ação contra
+  alguém de Guarda aberta, e vale a regra de sempre: o atacante reage a ele como a qualquer golpe,
+  com o que a Guarda aberta deixa (sem esquiva por reflexo, sem repelir, a defesa só vale rolada, o
+  escape com desvantagem).
+- **O alcance** [dono, 2026-12-23, proposta do Claude]: o contra-ataque só vale para quem **alcança o
+  atacante sem se mover**: corpo a corpo ao lado, ou à distância (inclusive arremessando a própria
+  arma, quando existirem os ataques à distância). Ir até ele para bater é um ataque comum, na vez da
+  barra: pode ser um contra-ataque no sentido da palavra, mas não nesta regra.
+- 💬 O nome. Proposta do Claude: **Contra-ataque** ("ataque de oportunidade" é de D&D). O repelir
+  nunca se chama contra-ataque.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
