@@ -209,6 +209,7 @@ func (s *MatchSession) syncChainGuard(ch *skilltest.Chain, now time.Time) []stat
 			s.ReplaceStatusEffects(actor, next)
 			id := added[0].ID
 			ch.GuardEffectID = &id
+			ch.OwnEffects = append(ch.OwnEffects, id)
 			writes = append(writes, statuseffect.Write{
 				Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
 			})

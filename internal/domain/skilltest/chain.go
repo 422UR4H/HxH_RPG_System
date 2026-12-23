@@ -47,6 +47,10 @@ type Chain struct {
 	// que decide se a peça andou, e o que o jogador recebe da ação aberta. Uma marca ou ordem do
 	// mestre depois pode virar o MoveSkipped da ação, mas a peça nunca volta nem anda (§17.3d).
 	MoveSkippedAtHappen bool
+	// OwnEffects são os efeitos que a própria corrente causou (a Guarda aberta da queda, o Morto
+	// do último desconto de um tratar). Os testes dela não os leem: o que veio antes vale. Só em
+	// memória, como GuardEffectID.
+	OwnEffects []uuid.UUID
 }
 
 // Declaration é a corrente como o dono a declarou: os passos e, de cada teste, só o id e o
@@ -98,6 +102,7 @@ func (c *Chain) Clone() Chain {
 	out.FeintChecks = cloneChecks(c.FeintChecks)
 	out.HappenedAt = clonePtr(c.HappenedAt)
 	out.GuardEffectID = clonePtr(c.GuardEffectID)
+	out.OwnEffects = slices.Clone(c.OwnEffects)
 	if c.Declared != nil {
 		d := Declaration{Steps: slices.Clone(c.Declared.Steps), Tests: slices.Clone(c.Declared.Tests)}
 		out.Declared = &d

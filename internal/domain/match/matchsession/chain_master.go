@@ -206,6 +206,9 @@ func (s *MatchSession) RemoveChainTest(testID uuid.UUID) (*skilltest.Chain, *act
 		len(c.Steps) == 1 && c.Steps[0].Kind == skilltest.StepTest {
 		denied = a
 	}
+	if a != nil {
+		s.parkChainDice(a, ck)
+	}
 	c.Tests = slices.DeleteFunc(c.Tests, func(t *skilltest.Check) bool { return t.ID == testID })
 	c.Steps = slices.DeleteFunc(c.Steps, func(st skilltest.Step) bool {
 		return st.Kind == skilltest.StepTest && st.TestID == testID
@@ -347,6 +350,9 @@ func (s *MatchSession) AddChainTest(
 		Public:       skilltest.PublicByDefault(subject, nil),
 		Producer:     skilltest.ProducerSystem,
 		State:        skilltest.StateAwaiting,
+	}
+	if dice, ok := s.takeChainDice(a, subject); ok {
+		ck.Attempts = dice // o mesmo teste de volta: os mesmos dados
 	}
 	s.prepareChainCheck(ck, points)
 	e.Subject = nil

@@ -186,6 +186,7 @@ func (s *MatchSession) settleAgainstTests(c *skilltest.Chain, now time.Time) Cha
 				if w, died := s.DeathBySystem(owner, now); died {
 					id := actionID
 					w.Event.ActionID = &id
+					c.OwnEffects = append(c.OwnEffects, w.Effect.ID)
 					h.AgainstWrites = append(h.AgainstWrites, w)
 					// Toda morte tira a fila do morto (death.go): as ações e, com turno aberto, as
 					// reações não abertas dele (refeitas pela sentada).

@@ -294,6 +294,7 @@ func (s *MatchSession) carrySeatedChain(seatedID uuid.UUID, r *action.Action, c 
 	if sc.HappenedAt != nil && c.HappenedAt == nil {
 		c.HappenedAt = sc.HappenedAt
 		c.GuardEffectID, sc.GuardEffectID = sc.GuardEffectID, nil
+		c.OwnEffects = sc.OwnEffects
 		c.WasBroken = sc.WasBroken
 		c.MoveSkippedAtHappen = sc.MoveSkippedAtHappen
 		s.addChainHappening(ChainHappening{Chains: []uuid.UUID{r.GetID()}})
@@ -425,17 +426,19 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 			return service.RollOutcome{}
 		}
 		var out service.RollOutcome
+		effects := s.effectsBefore(c, t.CharacterID)
+		status := service.StatusRollOf(effects, t.Subject.StatusTest())
 		if t.ChargePoints > 0 {
-			out = s.deriveCharge(t, bonus)
+			out = s.deriveCharge(t, bonus, status)
 		} else {
-			out = s.deriveSkillTestWithBonus(t, false, bonus)
+			out = s.deriveSkillTestReading(t, false, bonus, status)
 		}
 		if contest {
 			s.recordEscape(t, out)
 		}
 		t.AutoFailKinds = nil
 		if out.AutoFailed {
-			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds
+			t.AutoFailKinds = statuseffect.RollEffectOf(effects, t.Subject.StatusTest()).AutoFailKinds
 		}
 		return out
 	}, now)
@@ -448,6 +451,18 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
 	h.Writes = s.syncChainGuard(c, now)
 	return h
+}
+
+// effectsBefore são os status do personagem sem os que a própria corrente causou. Uma
+// consequência não volta para mudar o teste que a causou; o que o mestre ou outra ação puser
+// continua entrando.
+func (s *MatchSession) effectsBefore(c *skilltest.Chain, charID uuid.UUID) []statuseffect.Effect {
+	es := s.statusEffects[charID]
+	own := func(e statuseffect.Effect) bool { return slices.Contains(c.OwnEffects, e.ID) }
+	if !slices.ContainsFunc(es, own) {
+		return es
+	}
+	return slices.DeleteFunc(slices.Clone(es), own)
 }
 
 // walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo

@@ -44,6 +44,8 @@ type Turn struct {
 	// Os dados da Defesa padrão pertencem ao alvo no turno, mesmo se a
 	// reação sair ou mudar. As condições continuam na reação.
 	defaultDefense map[uuid.UUID]*action.RollAttempts
+	// A esquiva por reflexo da reação padrão segue a mesma regra.
+	defaultDodge map[uuid.UUID]*action.RollAttempts
 	// stunDice são os dados do teste de Tenacidade contra o dano final (o atordoamento depois do
 	// dano, E10), um conjunto por alvo: caem uma vez, na primeira resolução em que o alvo tem dano
 	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
@@ -390,6 +392,11 @@ func copyAttempts(a *action.RollAttempts) action.RollAttempts {
 // DefaultDefenseRef guarda o conjunto e os extras já tirados para o alvo.
 func (t *Turn) DefaultDefenseRef(targetID uuid.UUID) *action.RollAttempts {
 	return attemptsRef(&t.defaultDefense, targetID)
+}
+
+// DefaultDodgeRef é o DefaultDefenseRef da esquiva por reflexo da reação padrão.
+func (t *Turn) DefaultDodgeRef(targetID uuid.UUID) *action.RollAttempts {
+	return attemptsRef(&t.defaultDodge, targetID)
 }
 
 // StunAttemptsRef é o conjunto vivo do alvo, criado vazio na primeira vez: quem rola (a sessão)

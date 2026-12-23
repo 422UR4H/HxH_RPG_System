@@ -5,6 +5,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
@@ -142,6 +143,11 @@ func (s *MatchSession) ApplyMapChange(p *MapChangePlan) {
 		*s.activeScene, *s.activeRound = *p.OldScene, *p.OldRound
 		s.activeScene, s.activeRound = p.Scene, p.Round
 		clear(s.tiedHolds)
+		// O round interrompido não liquida o saldo, mas as velocidades dele não passam ao novo.
+		for _, status := range s.statuses {
+			status.BarFor(action.BarAction).ResetRound()
+			status.BarFor(action.BarMove).ResetRound()
+		}
 		s.scenePersisted, s.roundPersisted = false, false
 	}
 	*s.clock = *clock.Reconstruct(p.Clock)

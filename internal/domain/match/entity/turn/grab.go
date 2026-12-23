@@ -20,15 +20,25 @@ type grabKey struct {
 	check  GrabCheck
 }
 
+// grabKeyOf guarda por alvo o que é do alvo (a resistência e a Defesa contra o esmagamento). O
+// Agarrar é do atacante: os dados dele caem uma vez no turno e seguem para o alvo novo, como os
+// do acerto.
+func grabKeyOf(target uuid.UUID, check GrabCheck) grabKey {
+	if check == GrabRoll {
+		target = uuid.Nil
+	}
+	return grabKey{target, check}
+}
+
 func (t *Turn) GrabAttempts(id uuid.UUID, check GrabCheck) action.RollAttempts {
-	return copyAttempts(t.grabDice[grabKey{id, check}])
+	return copyAttempts(t.grabDice[grabKeyOf(id, check)])
 }
 
 func (t *Turn) GrabAttemptsRef(id uuid.UUID, check GrabCheck) *action.RollAttempts {
 	if t.grabDice == nil {
 		t.grabDice = make(map[grabKey]*action.RollAttempts)
 	}
-	k := grabKey{id, check}
+	k := grabKeyOf(id, check)
 	if t.grabDice[k] == nil {
 		t.grabDice[k] = &action.RollAttempts{}
 	}

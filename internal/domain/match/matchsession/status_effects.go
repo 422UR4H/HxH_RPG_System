@@ -456,6 +456,7 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 			edits:       s.snapshotEdits(a),
 			derived:     snapshotDerived(a),
 			ledgerEpoch: s.ledgerEpoch[a.GetActorID()],
+			reading:     s.speedReading(a, kinds[a.GetID()]),
 			chain:       s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
 	}
@@ -484,8 +485,10 @@ type StatusDrop struct {
 	derived    derivedSnapshot
 	// ledgerEpoch é o ledgerEpoch do ator na saída: as mecânicas do fluxo disputado que a
 	// velocidade de derived carrega. Diferente no desfazer = o ator ganhou, gastou ou perdeu
-	// alguma desde então, e a ação volta re-derivada (rederiveIfLedgerMoved).
+	// alguma desde então, e a ação volta re-derivada (rederiveIfReadingMoved).
 	ledgerEpoch uint64
+	// reading é o peso dos status nas velocidades da ação, na saída, sem os que a recusaram.
+	reading [2]service.StatusRoll
 	// chain é a corrente de testes que a saída esqueceu (com os mesmos dados) e o lugar dela na
 	// ordem de chegada; o desfazer a devolve. nil = a ação não tinha corrente.
 	chain      *skilltest.Chain
@@ -498,9 +501,10 @@ type StatusDrop struct {
 // dados e resultado), a do movimento, o FinalSpeed e o viés do sistema. O desfazer os escreve
 // de volta em vez de derivar de novo: o ledger do personagem pode ter mudado desde o enqueue ou
 // a última edição (um turno que fechou paga ou expira modificadores de actionSpeed), e uma
-// velocidade derivada de novo poria a ação noutro lugar da ordem do Race. A exceção são as
-// mecânicas do fluxo disputado (rederiveIfLedgerMoved): se mudaram entre a saída e o desfazer, a
-// velocidade guardada carregaria um bônus já gasto.
+// velocidade derivada de novo poria a ação noutro lugar da ordem do Race. As exceções
+// (rederiveIfReadingMoved) são as mecânicas do fluxo disputado e os outros status do ator: se
+// mudaram entre a saída e o desfazer, a velocidade guardada carregaria um bônus já gasto ou
+// deixaria de fora um status que pesa nas ações que ficaram na fila.
 type derivedSnapshot struct {
 	speed      action.ActionSpeed
 	moveSpeed  *action.RollCheck
@@ -535,18 +539,33 @@ func restoreDerived(a *action.Action, d derivedSnapshot) {
 	a.Move.Speed = &ms
 }
 
-// rederiveIfLedgerMoved re-deriva as velocidades de uma ação que volta à fila quando as
-// mecânicas do fluxo disputado do ator mudaram desde a saída: a velocidade de antes da saída
+// rederiveIfReadingMoved re-deriva as velocidades de uma ação que volta à fila quando as
+// mecânicas do fluxo disputado do ator, ou o peso dos outros status dele nestas velocidades,
+// mudaram desde a saída: a velocidade de antes da saída
 // carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que nasceu, ao
 // contrário das ações que ficaram na fila, que rederiveQueuedSpeeds acertou na hora. É o mesmo
 // caminho delas (deriveSpeeds, com o viés do sistema com que a ação chegou): os dados que já
 // caíram ficam, e as edições do mestre já voltaram (reapplyEdits). Sem mudança, a ação volta
 // exatamente como saiu (restoreDerived).
-func (s *MatchSession) rederiveIfLedgerMoved(a *action.Action, d StatusDrop) {
-	if s.ledgerEpoch[a.GetActorID()] == d.ledgerEpoch {
+func (s *MatchSession) rederiveIfReadingMoved(a *action.Action, d StatusDrop) {
+	if s.ledgerEpoch[a.GetActorID()] == d.ledgerEpoch && s.speedReading(a, d.Kinds) == d.reading {
 		return
 	}
 	s.deriveSpeeds(a, a.SystemBias)
+}
+
+// speedReading é o peso dos status do ator nas duas velocidades de uma ação da fila (a da ação e
+// a do movimento), sem contar os tipos dados.
+func (s *MatchSession) speedReading(a *action.Action, except []statuseffect.Kind) [2]service.StatusRoll {
+	effects := slices.DeleteFunc(slices.Clone(s.statusEffects[a.GetActorID()]), func(e statuseffect.Effect) bool {
+		return slices.Contains(except, e.Kind)
+	})
+	out := [2]service.StatusRoll{service.StatusRollOf(effects, actionSpeedTest)}
+	if a.Move != nil {
+		skill, _ := moveSkill(a.Move.Category)
+		out[1] = service.StatusRollOf(effects, moveSpeedTest(skill))
+	}
+	return out
 }
 
 // DroppedActions são as ações de uma lista de StatusDrop, na mesma ordem.
@@ -565,16 +584,23 @@ func DroppedActions(ds []StatusDrop) []*action.Action {
 type editSnapshot struct {
 	overrides   map[string]match.OverriddenValue
 	removedDice map[string]action.RollAttempts
-	edited      []match.OverriddenValue
+	// chainDice são os dados dos testes que o mestre tirou da corrente da ação.
+	chainDice map[string][]action.RollAttempts
+	edited    []match.OverriddenValue
 }
 
 func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 	id := a.GetID()
 	ovs, dice := s.overrides[id], s.removedSkillDice[id]
-	if len(ovs) == 0 && len(dice) == 0 {
+	var chainDice map[string][]action.RollAttempts
+	if a.ReactToID == uuid.Nil {
+		// Os da reação ficam com o turno (chainDiceKey): a saída dela não os esquece.
+		chainDice = s.removedChainDice[chainDiceKeyOf(a)]
+	}
+	if len(ovs) == 0 && len(dice) == 0 && len(chainDice) == 0 {
 		return editSnapshot{}
 	}
-	snap := editSnapshot{overrides: maps.Clone(ovs), removedDice: maps.Clone(dice)}
+	snap := editSnapshot{overrides: maps.Clone(ovs), removedDice: maps.Clone(dice), chainDice: maps.Clone(chainDice)}
 	for field := range ovs {
 		snap.edited = append(snap.edited, match.OverriddenValue{Field: field, Original: currentValue(a, field)})
 	}
@@ -585,10 +611,16 @@ func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 // capturas e os dados retirados voltam. As velocidades não são derivadas aqui: restoreDerived
 // as escreve como estavam antes da saída.
 func (s *MatchSession) reapplyEdits(a *action.Action, snap editSnapshot) {
-	if len(snap.overrides) == 0 && len(snap.removedDice) == 0 {
+	if len(snap.overrides) == 0 && len(snap.removedDice) == 0 && len(snap.chainDice) == 0 {
 		return
 	}
 	id := a.GetID()
+	if len(snap.chainDice) > 0 {
+		if s.removedChainDice == nil {
+			s.removedChainDice = map[chainDiceKey]map[string][]action.RollAttempts{}
+		}
+		s.removedChainDice[chainDiceKeyOf(a)] = maps.Clone(snap.chainDice)
+	}
 	for _, ov := range snap.edited {
 		restoreOriginal(a, ov)
 	}
@@ -841,9 +873,9 @@ type RestoreRefusal struct {
 // A aceita volta ao MESMO lugar da fila (a ordem de chegada dela, empates incluídos), com o id,
 // os dados, as edições do mestre que a saída tinha descartado (reapplyEdits) e os valores
 // derivados — velocidades, viés do sistema — exatamente como estavam antes da saída
-// (restoreDerived, sem derivar de novo), salvo quando as mecânicas do fluxo disputado do ator
-// mudaram desde a saída: aí as velocidades são re-derivadas, com os mesmos dados
-// (rederiveIfLedgerMoved); depois, as reações não abertas de cada ator são refeitas
+// (restoreDerived, sem derivar de novo), salvo quando as mecânicas do fluxo disputado do ator ou
+// o peso dos outros status dele mudaram desde a saída: aí as velocidades são re-derivadas, com os
+// mesmos dados (rederiveIfReadingMoved); depois, as reações não abertas de cada ator são refeitas
 // para o conjunto de agora. A recusada volta com o motivo.
 //
 // O inverso de aplicar um status no turno aberto é o desfazer com restoreCancelledActions
@@ -876,14 +908,15 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 			continue
 		}
 		s.reapplyEdits(a, d.edits)
-		restoreDerived(a, d.derived)
-		s.rederiveIfLedgerMoved(a, d)
 		// A corrente volta com a ação, com os mesmos dados (nada rola de novo), e a ação volta a
-		// cobrar a barra por ela (Chain.Tests antes de qualquer leitura das barras).
+		// cobrar a barra por ela. Vem antes das velocidades: uma ação só de testes, ou um movimento
+		// com testes, só tem velocidade de ação por causa dela (ChargesActionBar).
 		if d.chain != nil {
 			a.Chain.Tests = d.chainTests
 			s.storeChainAt(d.chain, d.chainIndex)
 		}
+		restoreDerived(a, d.derived)
+		s.rederiveIfReadingMoved(a, d)
 		s.insertByArrival(a, d.arrival)
 		if d.chain != nil {
 			s.walkChain(a.GetID())
