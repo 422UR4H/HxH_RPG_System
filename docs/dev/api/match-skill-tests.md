@@ -876,7 +876,9 @@ fechada, o dono também recebe a declaração original.
 - **Dono, antes de a corrente acontecer**: só a declaração no ack ou, se a ação ou
   reação voltar por desfazer um status, em [`action_restored.chain` ou
   `reaction_restored.chain`](match-status-effects.md#action_restored). O mestre recebe
-  a prévia em `action_chain_updated` também na restauração.
+  a prévia em `action_chain_updated` também na restauração. Se só sobrou a
+  declaração do dono porque o mestre removeu todos os testes, essa prévia
+  fica ausente, como em `match_full_state.chains`.
 - **Jogador, depois de acontecer**: recebe se **lê algum teste** da corrente **ou percebe o ator**. Os
   `steps` vão a quem percebe o ator ou lê algum teste; `tests[]` só tem os testes de que ele é leitor
   ([§7](#7-quem-vê-o-teste-e-a-marca-público): a regra do "Público" e da visão do personagem), cada um cortado por

@@ -526,7 +526,7 @@ func (r *Room) masterChainDeliveryLocked(id uuid.UUID) *skillTestDelivery {
 	if r.session == nil {
 		return nil
 	}
-	ch := r.session.Chain(id)
+	ch := r.session.LiveChain(id)
 	c, ok := r.clients[r.masterUUID]
 	if ch == nil || !ok {
 		return nil

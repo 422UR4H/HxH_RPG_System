@@ -45,7 +45,7 @@ func TestStatusChangeRefreshesEscapeChain(t *testing.T) {
 	}
 
 	applyAndWait(t, master, mc, map[string]any{
-		"characterIds": []string{f.attackerID.String()}, "kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 3},
+		"characterIds": []string{f.attackerID.String()}, "kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 3, "disadvantage": 0},
 	})
 	chatBarrier(t, master, mc, pc, bc)
 	if mc.count(game.MsgTypeActionChainUpdated) != before+1 || pc.count(game.MsgTypeActionChainUpdated) != 2 {

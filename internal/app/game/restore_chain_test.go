@@ -14,7 +14,7 @@ func TestRestoreChargedActionAfterReconnect(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck
-	defer blind.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	f.openAttackTurn(t, master, player, mc)
 	enqueueChainAttack(t, player, f.victimID, f.attackerID, map[string]any{
 		"tests": []map[string]any{{"skill": "Charge", "chargePoints": 8}},
@@ -55,7 +55,7 @@ func TestRestoreReactionAgainstStatus(t *testing.T) {
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck
 	defer player.Close() //nolint:errcheck
-	defer blind.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	rt := &reactionTable{hiddenTable: &hiddenTable{f: f, master: master, player: player, mc: mc, pc: pc, bc: bc}}
 	effect := rt.applyOnVictim(t, "restrained", map[string]any{
 		"params":     map[string]any{"difficulty": map[string]any{"value": 2}},
@@ -78,7 +78,7 @@ func TestRestoreReactionAgainstStatus(t *testing.T) {
 	stun := rt.applyOnVictim(t, "stunned", nil)
 	// A prévia do mestre deve levar em conta a penalidade aplicada durante a troca.
 	rt.applyOnVictim(t, "weakened", map[string]any{
-		"aptitude": "physical", "params": map[string]any{"penalty": 3},
+		"aptitude": "physical", "params": map[string]any{"penalty": 3, "disadvantage": 0},
 	})
 	preview.Chain.Tests[0].Outcome.Total -= 3
 	before := len(mc.snapshotMessages())
@@ -123,5 +123,33 @@ func assertRestoredChain(t *testing.T, mc, owner, bystander *collector, before i
 	if got.ActionID != master.ActionID || !reflect.DeepEqual(got.TurnID, master.TurnID) || len(got.Chain.Tests) != 1 ||
 		got.Chain.Tests[0].ID != master.Chain.Tests[0].ID || !reflect.DeepEqual(got.Chain.Tests[0].Outcome, master.Chain.Tests[0].Outcome) {
 		t.Errorf("master preview for %s = %+v, want %s with %+v", got.ActionID, got.Chain.Tests, master.ActionID, master.Chain.Tests[0].Outcome)
+	}
+}
+
+func TestRestoreRemovedChargeKeepsOnlyOwnerDeclaration(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	m, p, b, mc, pc, bc := f.connectNoBoard(t)
+	defer m.Close() //nolint:errcheck
+	defer p.Close() //nolint:errcheck
+	defer b.Close() //nolint:errcheck
+	f.openAttackTurn(t, m, p, mc)
+	enqueueChainAttack(t, p, f.victimID, f.attackerID, map[string]any{"tests": []map[string]any{{"skill": "Charge", "chargePoints": 8}}})
+	awaitChainCount(t, "master", mc, 1)
+	msg := lastChainUpdate(t, "master", mc)
+	sendWS(t, m, "remove_chain_test", map[string]any{"testId": msg.Chain.Tests[0].ID})
+	awaitChainCount(t, "master", mc, 2)
+	h := &restoreTable{f: f, master: m, mc: mc, pc: pc, queued: []uuid.UUID{msg.ActionID}}
+	effect := h.paralyze(t)
+	before := mc.count(game.MsgTypeActionChainUpdated)
+	h.remove(t, effect, true)
+	chatBarrier(t, m, mc, pc, bc)
+	received := mc.count(game.MsgTypeActionChainUpdated) - before
+	full := reconnectMatchFullState(t, f, m, f.masterUUID)
+	if received != 0 || len(full.Chains) != 0 {
+		t.Fatalf("removed test returned, live updates=%d reconnect=%d", received, len(full.Chains))
+	}
+	restored := restoredOf(t, pc)
+	if len(restored) != 1 || restored[0].Chain == nil || len(restored[0].Chain.Tests) != 1 {
+		t.Fatalf("owner lost original declaration: %+v", restored)
 	}
 }

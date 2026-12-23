@@ -341,12 +341,21 @@ func declarationOnly(c *skilltest.Chain) bool {
 // O ponteiro é o da sessão.
 func (s *MatchSession) Chain(actionID uuid.UUID) *skilltest.Chain { return s.chains[actionID] }
 
+// LiveChain omite a corrente que só preserva a declaração original do dono.
+func (s *MatchSession) LiveChain(id uuid.UUID) *skilltest.Chain {
+	c := s.chains[id]
+	if declarationOnly(c) {
+		return nil
+	}
+	return c
+}
+
 // Chains devolve as correntes vivas (fila e turno aberto, mais as do turno fechado até a sala
 // gravá-las: ForgetClosedChains), em ordem de chegada. Omite as que só guardam a declaração.
 func (s *MatchSession) Chains() []*skilltest.Chain {
 	out := make([]*skilltest.Chain, 0, len(s.chainOrder))
 	for _, id := range s.chainOrder {
-		if c := s.chains[id]; c != nil && !declarationOnly(c) {
+		if c := s.LiveChain(id); c != nil {
 			out = append(out, c)
 		}
 	}
