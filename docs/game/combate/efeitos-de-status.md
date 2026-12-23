@@ -886,9 +886,15 @@ seção inteira é reescrita.
   pela barra. Quem tem a vez dentro do atraso age antes e pode quebrar a sequência, e o alvo também
   pode reagir à própria finta.
 
+- **A diferença contra a Visão continua indo para o acerto do golpe de verdade** [dono,
+  2026-12-23]: ela mede o quanto o alvo foi enganado. Numa corrente de fintas, só a da última passa.
+  - 💬 O dono pergunta (2026-12-23) se a reação bem-feita do alvo enganado contra a finta deveria
+    ajudá-lo a reagir ao golpe de verdade. Leitura do Claude: as reações já fazem isso (o bônus do
+    repelir vale no repelir seguinte; a reserva da esquiva fechada também), sem regra nova.
+
 Falta conversar:
 
-1. A diferença contra a Visão do alvo no modelo novo.
+1. A reação do alvo enganado ajuda contra o golpe de verdade? (acima)
 2. Reescrever a seção da finta com o modelo novo.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
