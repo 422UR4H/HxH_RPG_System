@@ -775,12 +775,33 @@ para depois:
   vai ser acertado por um crítico e ficaria "desesperado", e para quem finta seria um azar (o crítico
   teria sido melhor no golpe de verdade).
 
+### O contra-ataque (conversa de 2026-12-23)
+
+Hoje, quando a corrente do atacante cai (falha por 10 ou mais) e o ataque não acontece, os alvos
+ainda podem reagir, pagando barra, contra um golpe que não houve. Ideias do dono, de 2026-12-12,
+ainda brutas:
+
+- O alvo pode **transformar a reação num ataque** contra quem falhou, que abriu a guarda.
+- Esse ataque continua sendo **uma reação**, presa à ação que falhou. O turno continua sendo de
+  quem disparou a ação.
+- Só se o alvo quiser e se for possível.
+- Casos: a reação padrão não gasta barra, então daqui o alvo poderia desferir qualquer ataque; no
+  repelir, o golpe já montado viraria o ataque; trocar por outra coisa poderia custar desvantagem;
+  o mestre pode acrescentar um teste para o alvo mudar a configuração do ataque.
+- O nome ainda não está decidido ("contra-ataque", "ataque de oportunidade").
+
+Liga com a falha por 10 ou mais numa finta de ataque, em que só o alvo vê a Guarda aberta e pode
+contra-atacar ([A finta](../testes.md#a-finta)).
+
+- 💬 Quando o contra-ataque existe. Proposta do Claude: só quando a queda deixa o atacante de
+  **Guarda aberta** (o teste que caiu comprometia o corpo), e só para os alvos da ação.
+
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
 O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 2026-12-23 e subiu para
 [Testes](../testes.md#a-finta).
 
-1. O contra-ataque, quando a corrente do atacante cai.
+1. O contra-ataque, quando a corrente do atacante cai (acima, em conversa).
 2. O redesenho do movimento: a distância do Lento, rolar e deslizar, levantar do Caído, o No ar, a
    "finta do basquete", que usa a Agilidade inteira (Rapidez, Aceleração e Freio) e daria ao
    oponente uma penalidade na velocidade da ação quando ele se move; com um crítico, o oponente pode
