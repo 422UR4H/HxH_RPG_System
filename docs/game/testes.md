@@ -190,7 +190,12 @@ Se faltar **10 ou mais** num teste da ação, **o resto dela falha sozinho**: o 
 que viria depois **não acontece** (nem rola). No salto mortal, se Acrobacia falhou por 12, o ataque nem
 rola; se havia um movimento antes do salto, ele aconteceu.
 
-- O personagem **fica com Guarda aberta** e a **ação conta como usada**.
+- A **ação conta como usada**.
+- O personagem **fica com Guarda aberta** quando o teste que caiu **compromete o corpo**: um ataque,
+  uma reação ou um teste de perícia física, como Acrobacia (dono, 2026-12-22). Num teste de perícia
+  mental (percepção, conhecimento), de perícia espiritual (Nen) ou numa finta de movimento, o corpo
+  continua firme e a guarda não abre. Exemplo: o Killua erra por 12 uma cambalhota no meio do ataque
+  e se desequilibra; o Gon erra por 12 ao olhar o terreno antes de atacar e só não viu uma coisa.
 - O sistema só põe a Guarda aberta. Outras consequências (um Caído, o dano de uma queda) ficam com o
   mestre, que as aplica à mão.
 - O mestre pode **desligar** ou **ligar** essa queda em cada teste: tirar as consequências que o
@@ -231,10 +236,10 @@ Os testes vêm **sempre antes** da esquiva ou do repelir; a margem passa para a 
 e nas fugas) ou para o **repelir**, e não para a defesa padrão nem para o movimento da fuga. O teste
 **não muda o custo** da reação: esquivar com Acrobacia custa o mesmo que esquivar sem. O patamar do 10
 vale: se a corrente cai, **a reação falha**. Nesse caso o personagem **leva o golpe**, sem esquiva e sem
-repelir, **mas a defesa do corpo ainda reduz o dano**, como em todo golpe que pega. Como a falha deixa a
-guarda aberta, essa defesa é **rolada**. Se a Defesa estiver bloqueada, nem a queda
-de uma fuga permite usá-la. Um status causado pelo golpe, como o Atordoado pelo dano
-que volta, não muda os testes que já decidiram aquele golpe.
+repelir, **mas a defesa do corpo ainda reduz o dano**, como em todo golpe que pega. Se o teste que caiu
+compromete o corpo, a guarda abre e essa defesa é **rolada**. Se a Defesa estiver bloqueada, nem a
+queda de uma fuga permite usá-la. Um status causado pelo golpe, como o Atordoado pelo dano que volta,
+não muda os testes que já decidiram aquele golpe.
 
 Quando um jogador abre o painel para configurar a reação, o mestre vê um aviso **"fulano está
 configurando a reação"**. Se o jogador fecha o painel sem enviar, o aviso some. O aviso **não impede** o
@@ -329,17 +334,105 @@ Quem segura pode soltar com uma ação própria, sem teste. Veja como
 
 ### A finta
 
-Um ataque pode levar uma **finta**. Ao abrir a ação, o sistema rola a Finta. Cada alvo que é um
-personagem resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta como dificuldade; o
-mestre pode trocar a perícia desse teste.
+A finta é **uma ação própria** (dono, 2026-12-22): a ação **é** a finta, e tudo o que vai nela é
+falso. O golpe de verdade, se houver, é **a ação seguinte**, com a configuração dele. Exemplo: o
+Kuroro finta um soco, o Hisoka defende, e o golpe de verdade é um chute por trás na nuca. Contra um
+Transformador, que defende quase todo o dano, fintar é o que garante golpes que machucam.
 
-- Se o alvo **passa**, ele **vê que o ataque tem uma finta**.
-- Se **não passa**, não vê nada da finta, só o ataque.
+**Montar.** O jogador marca a Finta nos testes e envia a ação com o que ela imita: um ataque, um ataque
+com movimento ou só movimento (como o crossover do basquete). Quando a Stamina entrar no jogo, fintar
+vai custar Stamina, e ninguém vai fintar à toa.
+
+**Os dados da finta** (dono, 2026-12-23):
+
+- **O teste de Finta é também a velocidade da ação**, no lugar da Ligeireza. Status, desvantagem e
+  crítico pesam nele por inteiro, e o crítico segue a regra geral.
+- **Um acerto falso**, rolado como o do golpe que ela imita. Ele não dá dano. Sem ele, o acerto e a
+  velocidade seriam o mesmo número, e a mesa logo perceberia qual golpe é finta.
+
+#### Quem vê através da finta
+
+Cada alvo que é um personagem resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta
+como dificuldade; o mestre pode trocar a perícia desse teste.
+
+- Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não precisa reagir a ela como
+  se fosse de verdade.
+- Se **não passa**, ele vê só o golpe e reage ao **acerto falso** como a um golpe de verdade, com tudo
+  o que a reação traz: o bônus e a penalidade do repelir, a ação da fila gasta. Um crítico no acerto
+  falso **não dobra nada**.
 - Quando o turno fecha, **todos** que veem a ação ficam sabendo que houve uma finta.
 
-**Por enquanto isso é provisório:** a finta **só decide quem a vê**. O que ela faz no golpe (o efeito de
-enganar o alvo) **ainda não foi decidido**, e por isso hoje não muda o golpe nem a reação do alvo. Ela
-fica fora da ordem das partes e não passa margem ao ataque.
+#### O golpe de verdade vem logo depois
+
+- **A ação seguinte entra logo depois da finta**, sem esperar a vez dela na barra, desde que tenha
+  sido enviada **antes de o mestre abrir a próxima ação**.
+- **O atraso:** a Finta é rolada contra a velocidade da ação seguinte. Se faltar, a ação seguinte
+  espera a falta. Quem finta mal atrasa o próprio golpe, como o Freio contra a própria Aceleração.
+  Quem tem a vez dentro do atraso age antes e pode quebrar a sequência, e o alvo também pode reagir à
+  própria finta.
+- **A barra:** vale a regra de sempre. Cada finta é uma ação e paga o preço do round, e a média do
+  round entra com a velocidade de cada finta. Quem finta bem paga pouco; muitas fintas deixam dívida
+  para o round seguinte ([Barra de Ação](combate/barra-de-acao.md)).
+- **Se nada vem na sequência**, a finta foi um golpe que não acertou. Quase sempre não serve para nada,
+  mas pode servir, conforme o momento da batalha. O próximo golpe é uma ação comum, e o alvo reage a
+  ele normalmente.
+- **Depois da finta, o ator faz o que quiser:** um ataque de verdade, só movimento, ou nada. Exemplo:
+  contra o Hisoka, o Gon finta um soco, faz vários movimentos sem atacar, pula para trás, levanta um
+  bloco do piso com um soco e se esconde nos escombros para acertar o Hisoka depois.
+
+#### A diferença vai para o golpe de verdade
+
+A diferença da Finta contra a Visão (de sucesso, ou de falha por menos de 10) mede o quanto o alvo foi
+enganado, e vai para a próxima ação de verdade:
+
+- **ataque:** entra no acerto contra o alvo enganado;
+- **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do movimento
+  e a da ação;
+- **só movimento:** não gasta a diferença, que espera o próximo golpe;
+- **a falha** (diferença negativa) também espera e tira do acerto, mesmo que ele tenha se movido no
+  meio. Se ele não atacar, ela não faz nada.
+
+Exemplo: o Kuroro tira 30 na Finta contra a Visão 24 do Hisoka, e o acerto falso é 26. O Hisoka repele
+o soco falso com 34 e gasta a ação que tinha na fila. O chute na nuca vem com **+6 no acerto**. O
+Hisoka também leva o bônus do repelir para o chute, porque reagiu bem ao que viu: as reações já cuidam
+disso, sem regra à parte.
+
+#### Várias fintas seguidas
+
+"Quantas fintas ele usou agora? Oito?" (o Kalluto vendo o Feitan contra a formiga-rainha) cabe na
+mesma mecânica:
+
+- **Cada finta é uma ação**, e a ação seguinte a ela pode ser outra finta. A velocidade dessa outra
+  finta é o total da Finta dela, então **os atrasos se somam**: a sequência anda no ritmo do elo mais
+  lento, e pode atravessar para o round seguinte.
+- **A corrente de fintas** funciona como toda corrente de testes: a diferença de uma finta entra como
+  bônus (ou penalidade) **no teste da finta seguinte**, e a diferença dessa, que já carrega a anterior,
+  é a que passa adiante. **Não se soma:** o soco falso vence por 4; a finta de movimento seguinte rola
+  com +4 e vence por 3; a próxima ação de verdade recebe **+3**, não +7.
+
+Exemplo: o Gon finta um soco e depois faz uma série de fintas de movimento, como se fosse atacar de
+outra direção. A diferença do soco entra na primeira finta de movimento, a dela entra na seguinte, e
+assim por diante. Se nenhuma finta venceu a Visão do Hisoka, ele só ficou parado, olhando. A diferença
+da última vai para a ação de pular para trás e levantar o bloco do piso, nas duas velocidades, porque é
+uma ação composta.
+
+#### A falha por 10 ou mais numa finta de ataque
+
+O alvo leu a finta com folga.
+
+- Assim que o mestre abre a ação, o alvo **vê com clareza que é uma finta** e já vê o atacante de
+  **Guarda aberta**. Essa Guarda aberta **só o alvo vê**: só ele enxergou através da finta.
+- Vendo isso, ele pode **contra-atacar** nesse meio-tempo, ou ao menos agir de forma menos defensiva.
+- **A corrente de fintas não quebra:** se o alvo não fizer nada, o −12 passa para o próximo teste da
+  corrente. É uma aposta do alvo: deixar quem finta afundar mais, esperando uma brecha maior.
+- **A guarda fecha** quando uma finta seguinte da corrente **passa** (a diferença volta a zero ou
+  mais). Uma melhora pequena, de −12 para −9, não basta.
+- **A finta de movimento nunca deixa a Guarda aberta:** a guarda se abre no momento do ataque, e nela
+  não há ataque. Ela também não pune o oponente: só passa a diferença adiante.
+
+**Quanto dura:** a finta é uma mecânica do fluxo disputado, como o bônus do repelir. Qualquer
+interrupção do fluxo a faz se perder; continuando a corrente de fintas, ela vale até a próxima ação de
+verdade.
 
 ## O que ainda vem
 
@@ -359,3 +452,18 @@ físico**.
 > [`docs/dev/api/match-history.md`](../dev/api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
 > Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §5, §16, §17).
 > Código-fonte: `internal/domain/skilltest/`.
+>
+> - TODO (finta, regras de 2026-12-22/23): hoje a finta vai num ataque, só decide quem a vê
+>   (`feint_perceived`) e não pesa no golpe (`TODO(finta)` em `turn_resolver.go`). Passa a ser: a ação
+>   marcada com Finta é toda falsa; a velocidade dela é o teste de Finta (não a Ligeireza); ela rola um
+>   acerto falso (sem dano) que é a dificuldade da reação do alvo enganado (crítico nele não dobra); a
+>   ação seguinte do mesmo ator, enviada antes de o mestre abrir a próxima, entra logo depois da finta,
+>   atrasada pela falta da Finta contra a velocidade dela (atrasos somam; pode cair no round seguinte);
+>   cada finta paga a barra como ação; a diferença Finta × Visão vai para a próxima ação de verdade
+>   (acerto; ação composta: as duas velocidades; só movimento: espera), passando pela corrente de
+>   fintas (vale a última); falha ≥10 numa finta de ataque: Guarda aberta vista só pelo alvo, corrente
+>   segue, fecha quando uma finta seguinte passa; tudo se perde quando o fluxo disputado para.
+> - TODO (Guarda aberta da corrente, regra de 2026-12-22): hoje toda queda da corrente (falha ≥10) põe
+>   a Guarda aberta; passa a pôr só quando o teste que caiu é ataque, reação ou perícia física.
+> - TODO [dono] (ação composta): a diferença da finta nas duas velocidades precisa ser enriquecida
+>   quando existirem a ordem das partes de uma ação e as ações compostas.

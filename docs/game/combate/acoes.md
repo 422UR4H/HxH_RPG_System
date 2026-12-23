@@ -18,7 +18,7 @@ Uma ação é composta por:
 | Velocidade | Determina prioridade de resolução |
 | Perícias | Perícias utilizadas na ação |
 | Gatilho | Condição que pode ativar a ação automaticamente |
-| Finta | Tentativa de enganar o oponente |
+| Finta | Marca a ação inteira como finta: tudo nela é falso (ver [A finta](../testes.md#a-finta)) |
 | Movimento | Deslocamento do personagem |
 | Ataque | Componente ofensivo |
 | Defesa | Componente defensivo |
