@@ -315,8 +315,9 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   que existia uma penalidade; o dono de uma Carga oculta que falhou pode chegar à falta pelo dano; o
   bônus de um repelir cujo valor não veio ainda pesa na próxima velocidade de quem o ganhou; tratar um
   Sangrando, Queimando ou Envenenado logo depois da falha entrega a falta, porque o total desconta a
-  intensidade, que é pública, e os dados aparecem (**pergunta aberta ao dono, 2026-12-23**); a recusa de uma
-  nova tentativa de sair avisa que a anterior empatou.
+  intensidade, que é pública, e os dados aparecem (dono, 2026-12-23: "uma ação de
+  tratamento deve ser só de tratamento, mas o código não bloqueia porque o jogador precisa ter liberdade
+  para ações mirabolantes"); a recusa de uma nova tentativa de sair avisa que a anterior empatou.
 - **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
   mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
 - **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
