@@ -932,3 +932,49 @@ func TestChargedStrikeRestoredAfterRepel(t *testing.T) {
 		t.Fatalf("rolls=%d (was %d), dice=%v order=%d strike=%d check=%d", src.rolls, before, ck.Attempts.Primary, a.OrderSpeed(), a.Chain.StrikeSpeed, ck.StrikeSpeed)
 	}
 }
+
+func TestRepelSpeedUsesTheReactionsWeaponAndOpponent(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		bare, otherOpponent bool
+		want                int
+	}{
+		{"same weapon reads the bonus once", false, false, 25},
+		{"switching weapons loses the queued bonus", true, false, 18},
+		{"a different attacker loses the queued bonus", false, true, 18},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDuelRig(t, enum.Race)
+			d.grant(t, d.x, repelBonus(d.y, 7))
+			player, attacker := d.py, d.y
+			if tc.otherOpponent {
+				player, attacker = d.pz, d.z
+			}
+			atk := d.enqueue(t, player, presetAttack(attacker, [2]int{4, 5}, d.x))
+			mustOpen(t, d.s)
+			d.s.SetRollSource(fixedSource{face: 9})
+			queued := d.enqueue(t, d.px, attackOn(d.x, d.y))
+			if queued.Speed.Result != 25 {
+				t.Fatalf("a ação na fila esperava com velocidade %d, queria 25", queued.Speed.Result)
+			}
+			rep := repelTo(d.x, atk.GetID(), [2]int{7, 8})
+			if tc.bare {
+				rep.Repel.Weapon = nil
+			}
+			if tc.otherOpponent {
+				rep.TargetID = []uuid.UUID{d.y}
+			}
+			d.s.SetRollSource(&scriptedFaces{faces: []int{9, 2, 3}})
+			d.attach(t, d.px, rep)
+			if got := rep.Speed.Result; got != tc.want || d.holdsOwnAct(t, d.x) {
+				t.Fatalf("velocidade = %d, queria %d e o bônus gasto", got, tc.want)
+			}
+			if _, err := d.s.ApplyMasterAction(conditionOn(rep.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 1}), uuid.New()); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.liveReaction(t, rep.GetID()).Speed.Result; got != tc.want+1 {
+				t.Errorf("velocidade após edição = %d, queria %d", got, tc.want+1)
+			}
+		})
+	}
+}
