@@ -1052,7 +1052,7 @@ mudar; o mestre sempre antes dos jogadores. A posição relativa ao resto:
 | Comando | Ordem |
 |---|---|
 | `enqueue_action` | `action_enqueued` (ao dono, com a declaração) · `action_queued` (mestre) · `action_chain_updated` (mestre) |
-| `attach_reaction` | `reaction_attached` (ao dono, com a declaração) · `action_chain_updated` (mestre) |
+| `attach_reaction` | `reaction_attached` (dono e mestre) · `action_chain_updated` (prévia ao mestre ou, se a reação já estava aberta, resultado ao mestre e aos leitores antes de uma edição posterior) |
 | `open_next_action` / `pull_action` | `piece_moved` (se a corrente não pulou o movimento) · `turn_opened` · `action_chain_updated` · `status_effects_updated` (a Guarda aberta) · `resolution_updated` |
 | `open_reaction` | `reaction_opened` · `action_chain_updated` · (status) · `resolution_updated` |
 | `edit_action` | `action_edited` · `action_chain_updated` · (status) · resolução |

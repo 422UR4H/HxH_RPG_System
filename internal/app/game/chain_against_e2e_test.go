@@ -370,7 +370,7 @@ func TestReactionReleaseStaysOnOriginalTurnDuringConcurrentPull(t *testing.T) {
 	next := lastActionQueuedID(t, mc)
 	chatBarrier(t, m, mc, pc, bc)
 	r, _ := f.hub.GetRoom(f.matchUUID)
-	unlock := r.PauseDeliveryForTest(f.playerUUID)
+	unlock := r.PauseResolutionForTest()
 	defer func() {
 		if unlock != nil {
 			unlock()
@@ -389,7 +389,16 @@ func TestReactionReleaseStaysOnOriginalTurnDuringConcurrentPull(t *testing.T) {
 		}
 		t.Fatalf("timeout %v", errorCodes(t, mc))
 	}
-	wait(func() bool { _, ok := f.session.FindStatusEffect(eff); return !ok })
+	// A confirmação e a corrente precisam entrar na fila de saída antes que
+	// o mestre possa anunciar uma edição ou a abertura do turno seguinte.
+	if !mc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+		t.Fatal("missing reaction acknowledgement")
+	}
+	awaitChainCount(t, "master", mc, 1)
+	messages := mc.snapshotMessages()
+	if indexOfMessage(messages, game.MsgTypeActionChainUpdated) < indexOfMessage(messages, game.MsgTypeReactionAttached) {
+		t.Fatal("reaction chain published before its acknowledgement")
+	}
 	sendWS(t, m, "pull_action", game.PullActionPayload{ActionID: next})
 	wait(func() bool { return f.session.CurrentTurnID() != turn })
 	unlock()

@@ -318,9 +318,10 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   vazia dela. Se a reação herdou a abertura, `AttachReactionWithChain` faz
   acontecer a corrente nova ou percorre a existente e aplica os testes
   pendentes. `AgainstSettled` impede repetir efeitos já resolvidos.
-  A sala recolhe as escritas em `handleReaction` antes de liberar `r.mu`.
-  Mesmo que o mestre abra outro turno antes da entrega do aviso, o efeito
-  pertence ao turno da reação.
+  Em `handleReaction`, antes de liberar `r.mu`, a sala recolhe as escritas
+  do turno e enfileira a confirmação e as correntes nessa ordem. Assim a
+  leitura inicial não chega depois de uma edição ou da abertura de outro
+  turno. O cliente escreve no socket fora da trava da sessão.
 - **A finta percebida fica** (`perceivedFeintsLocked` lê só a linha de leitor): uma edição do mestre que faz
   o teste falhar depois não a tira (T10).
 - **O histórico do mestre não tem `effect`**: ele não é gravado.

@@ -3258,27 +3258,32 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	news := r.drainChainHappeningLocked()
 	// A reação do personagem substituiu a sentada: as âncoras presas a ela a seguem.
 	followed := r.followAnchorsLocked()
+	// Enfileire a confirmação e as correntes na ordem da mudança, antes que
+	// uma edição do mestre ou outro turno possa publicar uma leitura mais nova.
+	// SendMessage só enfileira. A escrita no socket fica com o cliente.
+	if err == nil {
+		ack := NewServerMessage(MsgTypeReactionAttached, attached)
+		client.SendMessage(ack)
+		if master := r.clients[r.masterUUID]; master != nil && !r.IsMaster(client.userUUID) {
+			master.SendMessage(ack)
+		}
+		if masterChain != nil {
+			masterChain.client.SendMessage(masterChain.msg)
+		}
+		for _, d := range goneSeated {
+			d.client.SendMessage(d.msg)
+		}
+		for _, d := range news.deliveries {
+			d.client.SendMessage(d.msg)
+		}
+		news.deliveries = nil
+	}
 	r.mu.Unlock()
 	r.syncStatusViews(followed)
 	defer r.announceChainNews(news)
 	if err != nil {
 		client.SendMessage(NewErrorMessage(actionErrorCode(err), errText))
 		return
-	}
-	// Before the master's resolution_updated, on the same lane and goroutine: the reactor and
-	// the master learn the reaction's ID before anything else names it.
-	ack := NewServerMessage(MsgTypeReactionAttached, attached)
-	client.SendMessage(ack)
-	if !r.IsMaster(client.userUUID) {
-		// The master reacting through an NPC is reactor AND master: one copy, not two.
-		r.sendToMaster(ack)
-	}
-	// A corrente da reação, com a previsão, só ao mestre (o dono tem a declaração no ack).
-	if masterChain != nil {
-		masterChain.client.SendMessage(masterChain.msg)
-	}
-	for _, d := range goneSeated {
-		d.client.SendMessage(d.msg)
 	}
 	// Depois do reaction_attached (que nomeia o consumido): um action_cancelled por movimento
 	// empilhado que caiu com ele, ao mestre e ao dono do reator. Com o turno aberto (sempre, numa

@@ -1,7 +1,5 @@
 package game
 
-import "github.com/google/uuid"
-
 // WithSessionLockForTest roda fn sob a trava de escrita da sala (r.mu), como um comando: um
 // teste que mexe direto na sessão (MatchSession não tem trava própria) não corre junto com o
 // recolhimento das correntes que todo comando faz depois de responder (drainChainsAfterCommand).
@@ -27,12 +25,9 @@ func (r *Room) SetAfterTickPersistForTest(fn func()) {
 	r.afterTickPersist = fn
 }
 
-// PauseDeliveryForTest segura o envio ao cliente sem travar a sessão.
-// Assim outro comando pode avançar o turno antes da confirmação da reação.
-func (r *Room) PauseDeliveryForTest(id uuid.UUID) func() {
-	r.mu.RLock()
-	cards := r.clients[id].npcCards
-	r.mu.RUnlock()
-	cards.mu.Lock()
-	return cards.mu.Unlock
+// PauseResolutionForTest segura a prévia sem travar a sessão. Outro comando
+// pode editar ou avançar o turno antes que a confirmação termine.
+func (r *Room) PauseResolutionForTest() func() {
+	r.resolutionSendMu.Lock()
+	return r.resolutionSendMu.Unlock
 }
