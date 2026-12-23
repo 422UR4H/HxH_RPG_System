@@ -793,8 +793,22 @@ ainda brutas:
 Liga com a falha por 10 ou mais numa finta de ataque, em que só o alvo vê a Guarda aberta e pode
 contra-atacar ([A finta](../testes.md#a-finta)).
 
-- 💬 Quando o contra-ataque existe. Proposta do Claude: só quando a queda deixa o atacante de
-  **Guarda aberta** (o teste que caiu comprometia o corpo), e só para os alvos da ação.
+- **Quando existe** [dono, 2026-12-23, proposta do Claude]: só quando a queda deixa o atacante de
+  **Guarda aberta** (o teste que caiu comprometia o corpo), e só para os **alvos** da ação. O
+  contra-ataque é o castigo por ter se exposto: se o corpo continuou firme, não há brecha.
+- **De onde ele sai** [dono, 2026-12-23]: vale a mesma regra de transformar um ataque em repelir,
+  ao contrário.
+  - Da **reação padrão** (esquiva por reflexo e defesa, que não gastam barra), o alvo está livre
+    para contra-atacar.
+  - Um **repelir** vira o contra-ataque com a mesma configuração do golpe.
+  - Um **escape** dificilmente vira contra-ataque. Trocar por outra coisa segue a regra de troca de
+    sempre.
+- **Reagir a um golpe que caiu** [dono, 2026-12-23]: não é erro do fluxo. Numa luta, o alvo nem
+  sempre percebe no meio que o golpe vai dar errado, e reagir continua sendo escolha dele.
+- **Como o atacante se defende** [dono, 2026-12-23]: com as regras que já existem para quem está
+  de Guarda aberta (sem esquiva por reflexo, sem repelir, a defesa só vale rolada). Nada novo.
+  Leitura do Claude: como uma reação a uma reação não existe, ele fica com a defesa rolada.
+- 💬 O alcance: o contra-ataque só vale para quem já alcança o atacante sem se mover?
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 

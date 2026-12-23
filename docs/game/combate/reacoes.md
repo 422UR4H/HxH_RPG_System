@@ -337,6 +337,7 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
+> - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque, em conversa), o painel já abre com a configuração do golpe pronta: o jogador só envia.
 > - TODO (bônus do repelir sem patamar, regra de 2026-12-23): hoje o bônus só nasce com o repelir
 >   passando por 10 ou mais e vale a diferença inteira, e a penalidade do aparar vale a falta. Passa
 >   a ser: diferença do repelir contra o acerto **menos** (velocidade da ação do atacante − velocidade
