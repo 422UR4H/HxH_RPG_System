@@ -774,8 +774,7 @@ Já combinado [dono]:
 - **Depois da finta, o ator faz o que quiser:** um ataque de verdade, só movimento, ou nada. Exemplo:
   contra o Hisoka, o Gon finta um soco, faz vários movimentos sem atacar, pula para trás, levanta um
   bloco do piso com um soco e se esconde nos escombros para acertar o Hisoka depois.
-- **Só movimento também é finta:** como o crossover do basquete, que derruba o marcador quando é bem
-  feito. Com um crítico, o oponente pode cair.
+- **Só movimento também é finta:** como o crossover do basquete.
 - **Várias fintas seguidas** são permitidas. Elas ficam mais difíceis ou, melhor, gastam tempo (as
   barras de ação). Fecha no fim desta conversa.
 - **A corrente de fintas** [dono, 2026-12-19]: funciona como toda corrente de testes. A diferença de
@@ -821,19 +820,25 @@ Já combinado [dono]:
     existe.
 - **A finta de movimento nunca deixa a Guarda aberta** [dono, 2026-12-20]: a guarda se abre no
   momento do ataque, e na finta de movimento não há ataque.
+- **A Guarda aberta de qualquer corrente** [dono, 2026-12-22, proposta do Claude]: a falha por 10
+  ou mais só deixa a Guarda aberta quando o teste que falhou **compromete o corpo**: um ataque, uma
+  reação ou um teste de perícia física (como Acrobacia). Num teste de perícia mental (percepção,
+  conhecimento), de perícia espiritual (Nen) ou na finta de movimento, o corpo continua firme: a
+  falha passa adiante na corrente como sempre, mas a guarda não abre. Exemplo: o Killua erra por 12
+  uma cambalhota no meio do ataque e se desequilibra (Guarda aberta); o Gon erra por 12 ao olhar o
+  terreno antes de atacar e só não viu uma coisa (sem Guarda aberta).
+- **O crítico e o erro crítico** [dono, 2026-12-22, proposta do Claude]: a finta não tem regra de
+  crítico própria; vale a regra geral. O crítico dobra o total, e a diferença grande passa adiante.
+  O erro crítico divide por dois, e numa finta de ataque a falha quase sempre passa de 10 (o alvo vê
+  a finta e a Guarda aberta). "Com um crítico, o oponente pode cair" é da finta do basquete, no
+  redesenho do movimento.
 - **Gasto de Stamina** [dono]: quando existir, fintar vai custar Stamina, e ninguém vai fintar à toa.
 - TODO [dono]: a regra da ação composta (a diferença nas duas velocidades) precisa ser enriquecida
   quando existirem a ordem das partes de uma ação e as ações compostas.
 
 Falta conversar:
 
-1. A Guarda aberta da corrente comum. Hoje qualquer corrente que falha por 10 ou mais a põe. O dono
-   foi "mais na direção" de a guarda só abrir quando o corpo se compromete, e disse que Acrobacia
-   abre. Leitura do Claude, a confirmar: abre quando o teste que caiu é um ataque, uma reação ou uma
-   perícia de corpo (Acrobacia); não abre num teste de percepção nem na finta de movimento, que é
-   fingida e não compromete o corpo. Muda o código de hoje: vira card.
-2. O crítico (o oponente cair) e o erro crítico.
-3. As fintas seguidas e o gasto das barras.
+1. As fintas seguidas e o gasto das barras.
 
 ### Fila de conversas (ordem do dono, 2026-12-12)
 
@@ -878,6 +883,8 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 > - TODO (Caído): só rolar ou deslizar; levantar-se com o movimento; a desvantagem no escape é provisória até o redesenho (spec §5.3, §16.4 itens 33 e 37).
 >
 > - TODO (No ar): aplicado pelo sistema durante o salto, até pousar; não se aplica ao dash (spec §5.3).
+>
+> - TODO (Guarda aberta da corrente, regra de 2026-12-22): hoje toda queda da corrente (falha ≥10) põe a Guarda aberta; passa a pôr só quando o teste que caiu é ataque, reação ou perícia física. Perícia mental, espiritual e a finta de movimento não abrem (ver a Finta em Em construção).
 >
 > - TODO (manter a guarda): o jogador mantém a guarda por um botão (`Stance`); aí a Guarda aberta deixa de sair no fim da batalha (spec §5.3).
 >
