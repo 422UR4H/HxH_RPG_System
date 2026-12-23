@@ -769,7 +769,10 @@ func (s *MatchSession) ApplyMasterAction(
 			// A zeroed default defense is "the master did not edit": drop the carrier
 			// resolveRollCheck created, or the close would store JSON where NULL belongs —
 			// unless a bias already rolled dice into it, which have to survive a re-bias.
-			if rc == target.DefaultDefense && rc.Attempts.IsEmpty() {
+			// No agarrão os dados ficam no turno e a Defesa precisa continuar
+			// editável até nas reações que abrem mão da defesa padrão.
+			crush := t != nil && t.ActionRef().Attack != nil && t.ActionRef().Attack.Grab != ""
+			if rc == target.DefaultDefense && rc.Attempts.IsEmpty() && !crush {
 				target.DefaultDefense = nil
 			}
 		} else {

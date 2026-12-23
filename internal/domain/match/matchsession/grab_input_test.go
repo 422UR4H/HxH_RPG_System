@@ -126,3 +126,22 @@ func TestGrabCrushDefenseSurvivesRefusal(t *testing.T) {
 		t.Fatal("could not edit crush defense")
 	}
 }
+
+func TestGrabDefenseEditsAfterReset(t *testing.T) {
+	s, tn, target, player := openGrabForSettlement(t)
+	r := reactionBy(target, tn.ActionRef().GetID(), action.ReactNothing)
+	if _, err := s.AttachReaction(player, r); err != nil {
+		t.Fatal(err)
+	}
+	ma := action.NewMasterAction()
+	ma.ActionID = r.GetID()
+	for _, modifier := range []int{3, 0, 7} {
+		ma.Conditions = []action.ConditionEdit{{Field: action.FieldDefense, Condition: action.RollCondition{Modifier: modifier}}}
+		if _, err := s.ApplyMasterAction(ma, player); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.ResolveTurn(tn).CharacterResults[0].DefenseApplied; got != 11+modifier {
+			t.Fatalf("defense %d", got)
+		}
+	}
+}

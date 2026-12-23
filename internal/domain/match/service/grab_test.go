@@ -106,6 +106,7 @@ func TestGrabDeadTargetAndBrokenReaction(t *testing.T) {
 	r.Chain.Skipped = true
 	withReaction(tn, r)
 	in := resolveInput(t, actor, target, tn)
+	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{Domains: []statuseffect.Domain{statuseffect.DomainMovement}}}}}
 	tn.GrabAttemptsRef(target, turn.GrabRoll).Primary = []int{9, 9}
 	tn.GrabAttemptsRef(target, turn.ResistanceRoll).Primary = []int{2, 2}
 	cr := service.TurnResolver{}.Resolve(in).CharacterResults[0]
@@ -115,5 +116,26 @@ func TestGrabDeadTargetAndBrokenReaction(t *testing.T) {
 	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindDead}}}
 	if (service.TurnResolver{}).Resolve(in).CharacterResults[0].Grab.ApplyRestraint {
 		t.Fatal("dead target marked for restraint")
+	}
+}
+
+func TestGrabEscapeRequiresBothChecks(t *testing.T) {
+	for _, tc := range []struct {
+		speed, face int
+		contact     bool
+	}{{20, 9, false}, {8, 9, true}, {20, 3, true}} {
+		actor, target := uuid.New(), uuid.New()
+		tn := attackTurn(actor, target, []int{7, 8}, nil, nil)
+		tn.ActionRef().Attack.Grab = "simple"
+		r := reactionOf(target, action.ReactEscape)
+		r.Move = &action.Move{FinalSpeed: tc.speed}
+		r.Dodge = &action.Dodge{}
+		r.Dodge.Attempts.Primary = []int{tc.face, tc.face}
+		r.GrabResistance = "Force"
+		withReaction(tn, r)
+		res := service.TurnResolver{}.Resolve(resolveInput(t, actor, target, tn))
+		if cr := res.CharacterResults[0]; cr.Grab.Contact != tc.contact || (len(res.DiceShort) > 0) != tc.contact {
+			t.Fatalf("escape %+v with rolls %+v", cr.Escape, res.DiceShort)
+		}
 	}
 }

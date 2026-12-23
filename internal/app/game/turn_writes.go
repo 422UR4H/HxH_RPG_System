@@ -65,6 +65,8 @@ type turnWrites struct {
 	// (recordOpenedMoveViews), o efeito e quem o percebia (hiddenRecordLocked) — gravado com a
 	// action (actions.hidden_from). nil = nenhum.
 	actionHiddenFrom appmatch.HiddenFrom
+	// Inclui quem estava visível na primeira vez, mesmo após troca de alvo.
+	actionSeen map[uuid.UUID]bool
 	// reactionHiddenFrom é, por reação aberta, o registro do reator Escondido na abertura
 	// dela (recordOpenedReactionMoveViews). A entrada existe (mesmo nil) para toda reação aberta:
 	// é o que diz ao fechamento que ela já foi registrada; a que nunca abriu é registrada lá.

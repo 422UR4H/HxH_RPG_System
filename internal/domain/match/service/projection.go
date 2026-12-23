@@ -114,7 +114,16 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		if !v.IsMaster {
 			cr.Dies = false
 			if g := cr.Grab; g != nil {
-				cr.Grab = &GrabOutcome{Contact: g.Contact, Held: g.Held, ResistanceSkill: g.ResistanceSkill, Grab: RollOutcome{Total: g.Grab.Total}, Resistance: RollOutcome{Total: g.Resistance.Total}, Defense: RollOutcome{Total: g.Defense.Total}}
+				// O bruto e a resistência juntos revelariam o total de quem agarrou.
+				cr.Grab = nil
+				if cr.Blow == nil || v.Perceives(cr.Blow.GetActorID()) {
+					cr.Grab = &GrabOutcome{
+						Contact: g.Contact, Held: g.Held, ResistanceSkill: g.ResistanceSkill,
+						Grab:       RollOutcome{Total: g.Grab.Total},
+						Resistance: RollOutcome{Total: g.Resistance.Total},
+						Defense:    RollOutcome{Total: g.Defense.Total},
+					}
+				}
 			}
 			if back := cr.Returned; back != nil {
 				cr.Returned = nil

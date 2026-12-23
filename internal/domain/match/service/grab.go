@@ -40,6 +40,8 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 	effects := in.Effects[id]
 	sum := statuseffect.Summarize(effects)
 	dead := false
+	// A paralisia parcial deixa as reações das partes livres. Sem esquiva
+	// nem Defesa, a sessão já senta a reação "Não fazer nada".
 	blocked := sum.CannotReact || cr.ReactionKind == string(action.ReactNothing)
 	for _, e := range effects {
 		if e.Kind == statuseffect.KindDead {
@@ -48,9 +50,7 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 		if e.Kind == statuseffect.KindRestrained {
 			g.AlreadyRestrained = true
 		}
-		if e.Kind == statuseffect.KindParalyzed {
-			blocked = true
-		}
+
 	}
 	if !blocked {
 		skill := enum.Force
