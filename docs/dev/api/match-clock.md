@@ -536,7 +536,7 @@ Detalhes de formato em [`match-history.md`](match-history.md) e [`match.md`](mat
 
 Resumo para o front (2026-12-19; contrato escrito antes do código). **O relógio passa a cobrar os
 status**: 1 segundo da história = 1 round de status. O que é cobrado (Vida pela intensidade, a Cura de
-quem sangra desacordado, as recuperações) está em
+quem sangra desacordado, as recuperações e, desde o PR 3, a barra de frio) está em
 [`match-status-effects.md`](match-status-effects.md#o-round-de-status); aqui, o que muda no relógio.
 
 O servidor guarda uma marca por partida, **"cobrado até"** (não vai no fio). Cada segundo depois dela é
@@ -549,16 +549,16 @@ cobrado **uma vez**; o mesmo tempo **nunca** é cobrado duas vezes.
 | Campo | Tipo | Notas |
 |---|---|---|
 | `confirmPreview` | uuid | confirma a **prévia** de um avanço: o `previewId` do último [`clock_jump_preview`](#avançar-a-prévia-clock_jump_preview). Mande **o mesmo comando** (mesmo `deltaSeconds`/`storyAt`, mesmo `confirmLongSkip`) com ele |
-| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. **Ignorado** quando o comando não pergunta nada (recuo sem cobrança no trecho, avanço; o `change_scene` e o `change_map` nunca recuam, então neles o campo nunca pesa). Com cobrança no trecho, um `refundHp` já presente é a resposta: aplicado, sem a pergunta |
+| `refundHp` | bool | responde à [pergunta do recuo](#recuar-a-pergunta-clock_rewind_question): `true` devolve a Vida, `false` não. Ausente = ainda não respondeu. **Ignorado** quando o comando não pergunta nada (recuo sem Vida a devolver, avanço; o `change_scene` e o `change_map` nunca recuam, então neles o campo nunca pesa). Com Vida a devolver, um `refundHp` já presente é a resposta: aplicado, sem a pergunta |
 
 As recusas de antes vêm primeiro (`invalid_payload`, `clock_not_set`, `clock_below_limit`,
 `clock_long_skip_unconfirmed`); depois, a prévia ou a pergunta.
 
 ### Avançar: a prévia (`clock_jump_preview`)
 
-Um avanço (`adjust_clock`/`set_clock` para a frente, `change_scene`, `change_map` com `storyAt` à frente ou com cena nova) em que **alguém
-perderia Vida** **não move o relógio**: o servidor simula o salto segundo a segundo **com dados de
-verdade** e responde **só ao mestre**:
+Em `adjust_clock`, `set_clock`, `change_scene` ou `change_map` que avança o relógio, o servidor simula
+o salto segundo a segundo **com dados de verdade**. Se alguém **perderia Vida ou morreria de frio**,
+o relógio aguarda confirmação e **só o mestre** recebe a prévia.
 
 ```json
 {
@@ -585,8 +585,8 @@ verdade** e responde **só ao mestre**:
 |---|---|
 | `previewId` | o que o mestre devolve em `confirmPreview` |
 | `from`, `to` | naïve: o trecho que seria cobrado (no `change_scene` e no `change_map` com cena nova, inclui o segundo do round contado) |
-| `characters[]` | só quem perde Vida ou tem efeito saindo; sempre lista |
-| `.hpLost` | Vida perdida no trecho (≥ 0) |
+| `characters[]` | quem perde Vida, morre de frio ou tem efeito saindo. Sempre lista |
+| `.hpLost` | Vida perdida no trecho (≥ 0). A morte só por frio leva `hpLost: 0` e `dies: true` |
 | `.hp`, `.maxHp` | a Vida no fim do trecho (ou no segundo da morte) e o máximo da barra |
 | `.dies` | morre no trecho (para ali: não perde mais nem rola nada) |
 | `.endingEffects[]` | `{ id, kind }` dos efeitos que saem no trecho (zeraram); sempre lista |
@@ -601,10 +601,10 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 - **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
   → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
 - **Comando diferente** da prévia (outro destino) com o `previewId` dela → `clock_preview_stale`.
-- **`confirmPreview` num comando que não pede prévia** (o avanço não tira Vida de ninguém): ignorado, como o
+- **`confirmPreview` num comando que não pede prévia** (ninguém perde Vida nem morre de frio): ignorado, como o
   `refundHp` sem pergunta — o avanço é aplicado direto. Mas um id que não é a prévia de agora (inclusive
   quando não há prévia nenhuma) continua `invalid_payload`, antes de tudo.
-- **Sem perda de Vida** (só recuperações, Cura, efeitos saindo): o avanço é aplicado **direto**, sem prévia.
+- **Sem perda de Vida nem morte por frio** (inclusive quando a barra de frio muda ou alguém fica Inconsciente): o avanço é aplicado **direto**, sem prévia.
 - **Com o tempo real ligado**, a prévia **pausa o relógio** (`clock_changed` `kind: "pause"`,
   `reason: "awaitingMaster"`): o tempo real cobraria segundos e tornaria a prévia velha. O mestre dá ▶ de
   novo depois.
@@ -612,7 +612,7 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 
 ### Recuar: a pergunta (`clock_rewind_question`)
 
-Um recuo (`adjust_clock` negativo, `set_clock` para trás) até `to` quando há **cobranças não devolvidas**
+Um recuo (`adjust_clock` negativo, `set_clock` para trás) até `to` quando há **perdas de Vida não devolvidas**
 entre `to` e a marca **não move o relógio**: o servidor responde **só ao mestre**:
 
 ```json
@@ -633,11 +633,11 @@ entre `to` e a marca **não move o relógio**: o servidor responde **só ao mest
 | `characters[]` | quem perdeu Vida nas cobranças do trecho; sempre lista |
 | `.hpRefund` | a Vida que volta se o mestre devolver |
 | `.hp`, `.maxHp` | a Vida depois de devolver |
-| `.revives` | uma cobrança do trecho pôs o Morto, e devolver o tira |
+| `.revives` | uma perda de Vida do trecho causou a morte e devolvê-la tira o Morto |
 
 O mestre manda **o mesmo comando** com `refundHp`:
 
-- **`true`** — devolve a Vida das cobranças do trecho, tira o Morto que uma delas pôs, e a marca volta para
+- **`true`** — devolve a Vida das cobranças do trecho, tira o Morto causado por essa perda de Vida, e a marca volta para
   `to`: **avançar de novo cobra de novo** (dados novos). A intensidade, os pontos, os efeitos que saíram e os
   testes já rolados **ficam como estão**. Mensagens: `clock_changed`, `character_hp_changed` (positivo, mestre e
   dono), `status_effects_updated` (o Morto que saiu; evento `removed`). O que a morte cancelou **não volta**
@@ -647,13 +647,14 @@ O mestre manda **o mesmo comando** com `refundHp`:
 - **`false`** — só o relógio volta; a marca fica. Avançar de novo **só cobra além** do ponto mais adiantado já
   cobrado.
 
-Um recuo **sem cobrança** no trecho não pergunta. Com o tempo real ligado, a pergunta pausa o relógio como a
-prévia (`reason: "awaitingMaster"`).
+O recuo **preserva a barra de frio, o intervalo parcial, os degraus e a morte por frio**, mesmo que
+a mesma cobrança também tenha tirado Vida. Um recuo sem Vida a devolver não pergunta.
+Com o tempo real ligado, a pergunta pausa o relógio como a prévia (`reason: "awaitingMaster"`).
 
 ### Tempo real: a pausa antes da morte
 
 Com o relógio rodando e alguém a cobrar, o servidor cobra **segundo a segundo** (as mensagens da cobrança,
-com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo que mataria alguém**, o relógio
+com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo que mataria alguém, inclusive por frio**, o relógio
 **pausa no segundo anterior**:
 
 - `clock_changed` `kind: "pause"` à mesa inteira, como toda pausa, com o **`reason` projetado por
@@ -670,8 +671,9 @@ com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo 
 (`dyingWarning`, mesma forma) enquanto o relógio está parado por esse motivo; some no próximo `play_clock`,
 ajuste ou troca de cena.
 
-**Dar ▶ de novo** (`play_clock`) cobra aquele segundo e a morte entra (como no fechamento do turno: `character_hp_changed`
-→ `action_cancelled` → `status_effects_updated` com o Morto).
+**Dar ▶ de novo** (`play_clock`) cobra aquele segundo e a morte entra. A sala envia
+`character_hp_changed` só se a Vida mudou, `action_cancelled` para as ações canceladas e
+`status_effects_updated` com o Morto.
 
 #### `announce_dying` (mestre → servidor) e `character_dying`
 
@@ -706,19 +708,20 @@ Os dois também vão ao histórico (`clockRealTime.reason`), com o mesmo corte: 
 ### `change_scene`
 
 A troca de cena cobra o trecho todo — o segundo do round contado (+1 s) e o salto até `storyAt` — como **uma
-cobrança `clock`** (uma linha do livro, `cause: "clock"`, ligada ao round que fecha). Se alguém perde Vida no
-trecho, ele entra **numa prévia só** (`clock_jump_preview`, a cena não troca); confirmado com `confirmPreview`,
-a cena troca e a cobrança é gravada na transação do fechamento do par antigo. Sem perda de Vida, troca direto.
+cobrança `clock`** (uma linha do livro, `cause: "clock"`, ligada ao round que fecha). Se alguém perde Vida
+ou morre de frio, o mestre recebe **uma prévia só** (`clock_jump_preview`). A cena troca quando o mestre
+confirma com `confirmPreview`. O fechamento da cena e do round antigos grava a cobrança na mesma transação.
+Sem perda de Vida nem morte por frio, a cena troca direto.
 A sobra de uma recuperação se perde (a cena troca).
 
 ### `change_map`
 
 A troca de mapa que move o relógio (com `storyAt` à frente, ou com cena nova: o segundo do round contado)
 cobra como o `change_scene`: **uma cobrança `clock`** do trecho, no round ativo antes da troca (o que fecha,
-com cena nova). Com perda de Vida, a prévia (`clock_jump_preview`; nem o mapa nem a cena trocam, nada é
-gravado); confirmada com `confirmPreview` (o mesmo `change_map`, mesmo `mapUuid`), a troca acontece e a
-cobrança vai na transação dela, antes do relógio. Sem perda de Vida, troca direto. Nunca recua (`refundHp` é
-ignorado). Detalhes em [`match-maps-live.md`](match-maps-live.md#mudanças-da-fase-3-pr-2).
+com cena nova). Com perda de Vida ou morte por frio, a troca aguarda a confirmação da prévia
+(`clock_jump_preview`). O mestre reenvia o mesmo `change_map`, com o mesmo `mapUuid` e `confirmPreview`.
+A transação da troca grava a cobrança antes do relógio. Sem perda de Vida nem morte por frio, a troca é
+direta. O relógio nunca recua na troca de mapa (`refundHp` é ignorado). Detalhes em [`match-maps-live.md`](match-maps-live.md#mudanças-da-fase-3-pr-2).
 
 ### Erros novos
 

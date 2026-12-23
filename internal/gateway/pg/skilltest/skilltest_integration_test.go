@@ -4,6 +4,7 @@ package pgskilltest_test
 
 import (
 	"context"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgse "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 )
 
@@ -69,6 +71,8 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 		Condition: action.RollCondition{Bias: -1, Modifier: 3, Description: "chuva"},
 		Failure: skilltest.Failure{
 			Statuses: []statuseffect.Draft{{
+				Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Cold: &statuseffect.ColdState{Mode: "warmed", Bar: 30, Step: 5}},
+			}, {
 				Kind: statuseffect.KindBleeding, Alias: "corte",
 				Params:   statuseffect.ParamsInput{Intensity: intPtr(2), Disadvantage: intPtr(1)},
 				Audience: &statuseffect.Audience{Players: []uuid.UUID{viewer}},
@@ -813,5 +817,52 @@ func TestEscapeHoldHistory(t *testing.T) {
 	ck := got[actionID].Tests[0]
 	if !reflect.DeepEqual(ck.Hold, hold) {
 		t.Fatalf("tied hold lost: %+v", ck.Hold)
+	}
+}
+
+func TestFreezingMigration(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	pgtest.MigrateTo(t, 20261223000003)
+	ctx := context.Background()
+	fx := seed(t, pool)
+	at := now()
+	repo := pgskilltest.NewRepository(pool)
+	effects := pgse.NewRepository(pool)
+	b := newBatch(fx, 1, at, fx.sheetA, fx.sheetB)
+	for _, c := range b.Checks {
+		c.Failure.Statuses = []statuseffect.Draft{{Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Intensity: intPtr(10)}}}
+	}
+	b.Checks[1].State = skilltest.StateRolled
+	b.Checks[1].ResolvedAt = &at
+	if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
+		t.Fatal(err)
+	}
+	op := statuseffect.Write{Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: fx.sheetA, Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 10}, AppliedAt: at, UpdatedAt: at}, Event: &statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.match, SceneID: b.SceneID, RoundID: b.RoundID, HappenedAt: at}}
+	if err := effects.Write(ctx, []statuseffect.Write{op}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MigrateTo(t, 20261223000004)
+	live, err := effects.ListBySheets(ctx, []uuid.UUID{fx.sheetA})
+	if err != nil || len(live[fx.sheetA]) != 1 || live[fx.sheetA][0].Params.Cold != (statuseffect.ColdState{Mode: "cold"}) || live[fx.sheetA][0].Params.Intensity != 1 {
+		t.Fatalf("migration = %+v, %v", live, err)
+	}
+	history, err := effects.ListEventsByMatch(ctx, fx.match)
+	if err != nil || len(history) != 1 || history[0].Effect.Params.Intensity != 10 || history[0].Effect.Params.Cold.Mode != "" {
+		t.Fatalf("history = %+v, %v", history, err)
+	}
+	batches, err := repo.LoadOpen(ctx, fx.match)
+	if err != nil || len(batches) != 1 {
+		t.Fatalf("batch: %v, %v", batches, err)
+	}
+	for _, c := range batches[0].Checks {
+		p := c.Failure.Statuses[0].Params
+		if c.State == skilltest.StateAwaiting {
+			if p.Cold == nil || p.Cold.Mode != "cold" || *p.Intensity != 1 {
+				t.Fatalf("pending = %+v", p)
+			}
+		} else if p.Cold != nil || *p.Intensity != 10 {
+			t.Fatalf("resolved = %+v", p)
+		}
 	}
 }

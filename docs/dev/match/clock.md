@@ -141,9 +141,9 @@ depois dela é um round de status; o trecho cobrado é `(From, To]`.
 | Caminho | Onde | Cobra |
 |---|---|---|
 | round disputado contado que fecha | `MatchSession.CloseRoundWithCharge` (via `CloseRoundUC`) | o segundo do round, `cause: round`; sem prévia |
-| `adjust_clock` / `set_clock` para a frente | `handleClockMove` (`clock_charge.go`) | o salto, `cause: clock`; prévia se alguém perde Vida |
+| `adjust_clock` / `set_clock` para a frente | `handleClockMove` (`clock_charge.go`) | o salto, `cause: clock`; prévia se alguém perde Vida ou morre de frio |
 | `change_scene` | `sceneChargeLocked` + `IChangeScene.Simulate`/`Execute` (`SimulateSceneChange`/`ChangeSceneWithCharge`) | **uma** cobrança `clock` com o segundo do round contado **e** o salto até `storyAt`, ligada ao round que fecha |
-| `change_map` | `mapChargeLocked` (`change_map.go`) + `SimulateMapChange`/`PlanMapChangeWithCharge` | **uma** cobrança `clock` até a hora em que a troca deixa o relógio (com cena nova, o segundo do round contado e o `storyAt`; sem, o `storyAt`), ligada ao round ativo antes da troca; prévia se alguém perde Vida; nunca recua |
+| `change_map` | `mapChargeLocked` (`change_map.go`) + `SimulateMapChange`/`PlanMapChangeWithCharge` | **uma** cobrança `clock` até a hora em que a troca deixa o relógio (com cena nova, o segundo do round contado e o `storyAt`; sem, o `storyAt`), ligada ao round ativo antes da troca; prévia se alguém perde Vida ou morre de frio; nunca recua |
 | tempo real | `chargeRealTime` (ticker `RealTimeChargeEvery`, 1 s, no `Run`) | até o agora, `cause: realTime`, parando antes da morte |
 | `end_match` | — | **nada**: o salto final não cobra |
 
@@ -177,10 +177,10 @@ vêm antes da prévia ou da pergunta. Um `confirmPreview` que não é a prévia 
 
 ### A prévia do salto
 
-Sem `confirmPreview`, o avanço chama `SimulateCharge(to, clock, false)`. Com `ChargePlan.LosesHP()`
-(perder Vida; a morte implica perda), a sala guarda o plano (`clockPreview`, um por vez: o novo troca
+Sem `confirmPreview`, o avanço chama `SimulateCharge(to, clock, false)`. Com `ChargePlan.NeedsPreview()`
+(perda de Vida ou morte pelo frio), a sala guarda o plano (`clockPreview`, um por vez: o novo troca
 o anterior; o `previewId` é um uuid próprio, não o da cobrança), manda `clock_jump_preview` só ao
-mestre e **não move** o relógio. Sem perda de Vida, aplica na hora. Com `confirmPreview`, outro tipo
+mestre e **não move** o relógio. Sem esses dois gatilhos, aplica na hora. Com `confirmPreview`, outro tipo
 ou outro destino → `clock_preview_stale`; senão `ApplyCharge` do plano guardado (os **mesmos** dados:
 nada re-rola) e `ErrChargePlanStale` (versão dos status ou marca mudaram) → `clock_preview_stale`. Uma
 confirmação velha não apaga a prévia. Os dados de uma prévia descartada se perdem; pedir de novo rola

@@ -940,7 +940,7 @@ que fechou, no caso dele), na ordem do tempo entre os outros `kind`:
 | `refundedAt` | instante real em que o mestre **devolveu** a Vida dessa cobrança ao recuar o relógio; ausente = não devolvida. Vai a quem recebe o evento |
 
 **Quem recebe o evento:** o mestre, sempre. O jogador, só quando sobra algo para ele (um personagem dele em
-`characters` ou um teste que ele lê); senão, a cobrança não existe para ele.
+`characters`, um teste que ele lê ou uma mudança visível do Congelando); senão, a cobrança não existe para ele.
 
 **Devolução parcial.** Um recuo do relógio que corta uma cobrança no meio (o `to` do recuo cai dentro do
 trecho dela) devolve a cobrança **inteira**: ela continua no histórico, com `refundedAt`, o `hpLost` completo
@@ -949,6 +949,16 @@ ficam como estão). A parte que fica (o trecho até o `to` do recuo) vira uma **
 `uuid`, sem testes, carimbada no mesmo instante da original (`createdAt` igual), então aparece no mesmo lugar
 da ordem; uma parte que não tirou Vida de ninguém não vira cobrança. A Vida perdida de fato é a soma de
 `hpLost` das cobranças **sem** `refundedAt`.
+
+### Congelando e a cobrança
+
+Cada mudança automática do frio leva o `tickId` da cobrança original. Um salto pode produzir
+vários eventos `edited` do mesmo `freezing`, um por ponto e outro pelo tempo parcial restante.
+O retrato em [`params.cold`](match-status-effects.md#barra-de-frio) guarda o degrau correspondente.
+As entradas, alterações e saídas dos efeitos dos degraus seguem a visibilidade de cada efeito.
+Os testes ficam em `statusTick.tests`, na ordem em que ocorreram. Um aquecimento pode ter
+`characters: []` e `tests: []`. Uma morte pelo frio pode ter `hpLost: 0` e `died: true`.
+Devolver Vida mantém o vínculo original e os efeitos do frio.
 
 ### Eventos de status causados por uma cobrança — `tickId`
 

@@ -77,6 +77,7 @@ func paramsInputOf(p StatusEffectParamsPayload) (statuseffect.ParamsInput, error
 	// by e difficultyDisplayMode passam crus: o domínio os confere (status_effect_invalid).
 	in := statuseffect.ParamsInput{
 		Points: p.Points, Intensity: p.Intensity, Penalty: p.Penalty,
+		Cold:         statuswire.ColdIn(p.Cold),
 		Disadvantage: p.Disadvantage, Conduct: p.Conduct, Irresistible: p.Irresistible,
 		ControllerID: p.ControllerID, RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(p.DifficultyDisplayMode),
@@ -432,7 +433,7 @@ type settledStatus struct {
 func (r *Room) settleStatusChangeLocked(
 	session *matchsession.MatchSession, before statusBefore, change appmatch.StatusEffectChange, undo statusUndo,
 ) settledStatus {
-	// Remover um efeito aplicado neste mesmo turno desfaz a aplicação: nada dele é gravado.
+	// Remover desfaz a aplicação do mesmo turno enquanto nenhuma cobrança tiver gravado o efeito.
 	var removed []statuseffect.Effect
 	var undone map[uuid.UUID]bool
 	if undo.allowed {

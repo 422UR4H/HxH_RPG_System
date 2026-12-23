@@ -694,10 +694,32 @@ func (uc *GetMatchHistoryUC) stitch(
 		})
 	}
 
+	// Um intervalo de aquecimento pode não ter teste nem dano. Só quem lê o
+	// Congelando recebe também a cobrança que explica a mudança da barra.
+	coldTicks := make(map[uuid.UUID]bool)
+	visibleEvents := make([]statuseffect.EventRecord, 0, len(statusEvents))
+	for _, se := range statusEvents {
+		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
+		// substituída depois) não é âncora: o evento é do turno.
+		se.Event.ActionID = storedAnchor(se.Event, cut)
+		h := statuseffect.HistoryReading{
+			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,
+			AnchorVisible: se.Event.ActionID == nil || !cut.hidden[*se.Event.ActionID],
+		}
+		h.Latest, h.HasLatest = latest[se.Effect.ID]
+		if !statuseffect.VisibleInHistory(se, h) {
+			continue
+		}
+		visibleEvents = append(visibleEvents, se)
+		if se.Effect.Kind == statuseffect.KindFreezing && se.Event.TickID != nil {
+			coldTicks[*se.Event.TickID] = true
+		}
+	}
+
 	// As cobranças entram antes dos eventos de status: num empate de instante, a cobrança vem
 	// antes do que ela causou.
 	for _, c := range ticks {
-		ht, ok := statusTickFor(c, auto.byTick[c.ID], viewer, userUUID)
+		ht, ok := statusTickFor(c, auto.byTick[c.ID], viewer, userUUID, coldTicks[c.ID])
 		if !ok {
 			continue
 		}
@@ -712,18 +734,7 @@ func (uc *GetMatchHistoryUC) stitch(
 		})
 	}
 
-	for _, se := range statusEvents {
-		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
-		// substituída depois) não é âncora: o evento é do turno.
-		se.Event.ActionID = storedAnchor(se.Event, cut)
-		h := statuseffect.HistoryReading{
-			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,
-			AnchorVisible: se.Event.ActionID == nil || !cut.hidden[*se.Event.ActionID],
-		}
-		h.Latest, h.HasLatest = latest[se.Effect.ID]
-		if !statuseffect.VisibleInHistory(se, h) {
-			continue
-		}
+	for _, se := range visibleEvents {
 		hs := statusEventFor(se, userUUID, viewer.IsMaster, sd.reveals)
 		// O que uma cobrança causou vai sempre nos eventos do round, como a cobrança (contrato,
 		// "tickId"): mesmo carimbado com um turno aberto, não é do turno.

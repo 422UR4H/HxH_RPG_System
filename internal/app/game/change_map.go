@@ -91,7 +91,7 @@ func mapEvents(match, id uuid.UUID, name string, now time.Time, p *matchsession.
 // No database call holds r.mu. The clock checkpoint follows the same lock order as end_match.
 //
 // A cobrança dos status (fase 3 dos testes, PR 2): a troca que move o relógio cobra o trecho como
-// o change_scene — com perda de Vida, a prévia (clock_jump_preview) e nada muda; o mesmo comando
+// o change_scene. Perda de Vida ou morte por frio pede prévia (clock_jump_preview). Reenviar
 // com confirmPreview aplica a mesma simulação. A prévia sai depois das travas de gravação, que o
 // deliverClockOutcome toma de novo para gravar a pausa do tempo real.
 func (r *Room) handleChangeMap(c *Client, raw json.RawMessage) {
@@ -282,8 +282,8 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 func mapPreviewKind(id uuid.UUID) string { return "map:" + id.String() }
 
 // mapChargeLocked decide a cobrança da troca de mapa (uma cobrança clock até a hora em que a troca
-// deixa o relógio): a confirmação usa a prévia guardada; senão simula e, com perda de Vida, pede a
-// prévia (hold) sem trocar nada. plan nil sem hold e sem erro = nada a cobrar. O chamador segura
+// deixa o relógio). A confirmação usa a prévia guardada. Se a simulação prevê perda de Vida ou
+// morte por frio, pede a prévia (hold). plan nil sem hold e sem erro = nada a cobrar. O chamador segura
 // r.mu (escrita) e já conferiu que confirm é a prévia de agora.
 func (r *Room) mapChargeLocked(
 	s *matchsession.MatchSession, change matchsession.MapChange, kind string, confirm *uuid.UUID, now time.Time,
@@ -298,7 +298,7 @@ func (r *Room) mapChargeLocked(
 	if err != nil {
 		return nil, nil, err
 	}
-	if plan.LosesHP() {
+	if plan.NeedsPreview() {
 		return nil, r.previewLocked(s, kind, plan.To, plan, now), nil
 	}
 	return plan, nil, nil

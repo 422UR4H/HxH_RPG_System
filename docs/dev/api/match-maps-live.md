@@ -40,12 +40,12 @@ cena nova).
 | `confirmPreview` | uuid | confirma a [prévia](match-clock.md#avançar-a-prévia-clock_jump_preview): o `previewId` do último `clock_jump_preview`. Mande **o mesmo comando** (mesmo `mapUuid`, `expectedRevision`, `category`, `storyAt`, `confirmLongSkip`) com ele |
 | `refundHp` | bool | aceito e **ignorado**: a troca de mapa nunca recua o relógio (o mínimo é o agora; um `storyAt` atrás dele é `clock_below_limit`), então nunca há a [pergunta do recuo](match-clock.md#recuar-a-pergunta-clock_rewind_question) |
 
-**Avançar com perda de Vida.** O mestre recebe `clock_jump_preview` (só ele) e **nada muda**: nem o mapa,
-nem a cena, nem o relógio; nada é gravado. Com o tempo real ligado, ele pausa com `awaitingMaster`
+**Ao prever perda de Vida ou morte por frio**, o servidor manda `clock_jump_preview` só ao mestre.
+A troca aguarda confirmação, mesmo com `hpLost: 0` se `dies` for `true`. Com o tempo real ligado, ele pausa com `awaitingMaster`
 (`clock_changed` à mesa), como no `adjust_clock`. O mestre reenvia o mesmo `change_map` com
 `confirmPreview`; a troca acontece e aplica **a mesma** simulação.
 
-**Avançar só com recuperações** (ninguém perde Vida): a troca acontece direto, com a cobrança.
+**Sem perda de Vida nem morte por frio**, a troca acontece direto, com a cobrança.
 
 **Ordem das mensagens no sucesso:** `map_full_state` → a cobrança (`character_hp_changed` →
 `action_cancelled` → `status_effects_updated` → `automatic_tests`, como em

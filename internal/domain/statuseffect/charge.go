@@ -8,7 +8,7 @@ package statuseffect
 const hpBar = 10
 
 // LosesHP diz se o tipo perde Vida pela intensidade a cada round: Sangrando, Queimando e
-// Envenenado. O Congelando fica de fora até a barra de frio (PR 3).
+// Envenenado. O Congelando tem barra própria.
 func LosesHP(k Kind) bool {
 	switch k {
 	case KindBleeding, KindBurning, KindPoisoned:

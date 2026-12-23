@@ -84,7 +84,7 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
   rola (rolada, vale até ele editar) e escolhe quem a vê: todos, só depois da tentativa, ou ninguém.
   ⏳ Regras automáticas podem vir depois.
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
-- **Barra de frio** (Congelando): ⏳ **sobe** no frio, pela intensidade, e **desce** enquanto o
+- **Barra de frio** (Congelando): **sobe** no frio, pela intensidade, e **desce** enquanto o
   personagem se aquece. O valor da barra é a dificuldade dos testes da escada do frio.
 - **Penalidade** (sentido prejudicado, Debilitado): um número tirado do resultado do teste. **Fica
   igual** até o mestre mudar.
@@ -132,8 +132,7 @@ Preso por alguém, e quem segura fica Atordoado, cai, morre ou se afasta ──�
 ```
 
 ⏳ Quase nenhuma dessas setas é automática hoje: o mestre aplica. As exceções são a morte pela
-Vida, a perda de Vida do Sangrando, do Queimando e do Envenenado, a Guarda aberta da corrente e o
-aviso do Preso.
+Vida, a perda de Vida do Sangrando, do Queimando e do Envenenado, a escada do Congelando, a Guarda aberta da corrente e o aviso do Preso.
 
 **Fontes que não são status.** Elas põem status, mas não aparecem na lista:
 - **Veneno** pode pôr Envenenado, Paralisado, Debilitado, Visão anulada ou Inconsciente, conforme
@@ -144,7 +143,7 @@ aviso do Preso.
 
 **Um round de status é um segundo da história.** É a mesma conta do
 [relógio da história](../tempo.md): cada rodada disputada vale 1 segundo. A cada round de status, o
-sistema cobra os status de cada personagem: a Vida que eles tiram e os testes para sair deles. O
+sistema cobra os efeitos de cada personagem, incluindo a perda de Vida, as recuperações e o frio. O
 **mesmo tempo nunca é cobrado duas vezes**.
 
 O tempo dos status passa de três jeitos:
@@ -152,9 +151,9 @@ O tempo dos status passa de três jeitos:
 - **Na batalha:** cada rodada disputada que conta (em que alguma ação foi aberta) cobra 1 round
   quando termina. A morte entra direto, sem aviso.
 - **Quando o mestre avança o relógio** (um salto de tempo, ou a troca de cena): cobra todos os
-  segundos do salto de uma vez. Se alguém perderia Vida, o mestre vê antes quanto cada um perde e
+  segundos do salto de uma vez. Se alguém perderia Vida ou morreria de frio, o mestre vê antes quanto cada um perde e
   confirma. Ver [Avançar e recuar o relógio](../tempo.md#os-status-e-o-relógio).
-- **Com o tempo real ligado:** cobra segundo a segundo. O relógio **para 1 segundo antes** da perda
+- **Com o tempo real ligado:** cobra segundo a segundo. O relógio **para 1 segundo antes** da perda de Vida ou da subida da barra de frio
   que mataria alguém [dono, 2026-12-19], e o mestre decide o que fazer.
 
 **Quem é cobrado:** quem tem algum status que cobra e **não está Morto**. Encerrar a partida não
@@ -171,8 +170,9 @@ cobra o tempo até o horário final.
    resultado sai dos pontos. Atordoado e Paralisado rolam **Tenacidade**; o Atônito, **Resiliência**;
    o sentido e o Debilitado que saem quando o corpo se recupera, o teste que o mestre escolheu ao
    aplicar (o padrão é Tenacidade).
+4. **O Congelando** avança ou recua a barra e resolve os degraus depois das recuperações.
 
-Esses testes o **sistema rola sozinho**, na hora, uma vez: ninguém aperta nada, e o mestre não os
+O **sistema rola sozinho** os testes de Cura e recuperação, na hora, uma vez. Ninguém aperta nada, e o mestre não os
 edita. Eles não passam nem falham: o resultado só desconta. Quem vê o status vê o teste dele (o
 dono também, se ele vê o status).
 
@@ -295,7 +295,7 @@ sozinho).
 
 **Inconsciente** — além de estar Atordoado, está sem consciência.
 - **Quem vê:** todos.
-- **Entra:** ⏳ Vida abaixo de 0 (Vitalidade contra o valor negativo); afogamento.
+- **Entra:** no quinto degrau do Congelando. ⏳ Também pela Vida abaixo de 0 (Vitalidade contra o valor negativo) e pelo afogamento.
 - **Sai:** quando a causa passa: a Vida volta a 0 ou mais, alguém reanima, ou o mestre.
 - **Contém:** o Atordoado. **Traz junto:** o Caído.
 
@@ -344,7 +344,7 @@ e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
 - **Sai:** pela causa.
 - **Não é do Lento:** proibir dash ou salto. Isso é do Lesionado com o movimento inutilizado.
 - ⏳ **Em aberto até o redesenho do movimento:** se ele também encurta a distância percorrida.
-- **Vem de:** ⏳ o primeiro degrau do Congelando.
+- **Vem de:** o primeiro degrau do Congelando.
 
 ### Sentidos
 
@@ -377,7 +377,7 @@ desvantagem e/ou um número nos testes daquele sentido; **anulado:** o teste do 
   desvantagem pelo número (zero níveis), ou soma os dois.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** pela causa, com as três saídas dos sentidos.
-- **Vem de:** veneno; ⏳ os degraus do Congelando.
+- **Vem de:** veneno; os degraus do Congelando.
 
 ### Vida
 
@@ -423,11 +423,15 @@ provisório [dono, 2026-12-19].)
 - **Sai:** volta a respirar.
 
 **Congelando** — o frio entra no corpo: uma barra de frio sobe, e a cada teste perdido para ela o
-personagem desce um degrau, do Lento até a morte. ⏳ Nada disto é automático ainda: hoje o mestre
-aplica os status dos degraus na mão.
+personagem desce um degrau, do Lento até a morte.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Número:** a **barra de frio** (ver [Os números de um status](#os-números-de-um-status)). **Não
   tira Vida direto** [dono, 2026-12-12]: morrer de frio é descer a escada, não perder Vida.
+- **Entrada** [PO, 22/12/2026]. O mestre pede Tenacidade e escolhe a dificuldade. Na falha,
+  começa a barra em zero, antes do primeiro degrau. Aplicar diretamente indica que a entrada já
+  foi resolvida. A primeira subida pede outra Tenacidade, agora contra 1.
+- **Para começar no meio da exposição**, o mestre pode informar a barra e o degrau (0 a 5)
+  separadamente. Para começar se aquecendo, a barra precisa estar acima de zero.
 - **A situação**, que o mestre escolhe ao aplicar e troca ao editar: **no frio**, com a intensidade
   de 1 a 5, e a barra sobe; ou **se aquecendo** (Abrigado, Aquecido ou Tratado), e a barra desce. Um
   "?" ao lado mostra as duas tabelas abaixo [dono, 2026-12-19].
@@ -483,13 +487,25 @@ aplica os status dos degraus na mão.
 
   - **Os status saem na ordem inversa, um a cada 5 pontos que a barra desce, sem teste:** primeiro o
     Inconsciente, depois o Espírito debilitado, e assim até o Lento e o Tato.
-  - **O Congelando só sai quando a barra chega a zero.**
-  - **Voltou ao frio:** a barra volta a subir de onde está.
+  - **O Congelando sai sozinho quando a barra chega a zero.**
+  - Se a barra zerar antes de completar cinco descidas, saem todos os efeitos restantes do frio.
+    Tirar o Congelando à mão faz o mesmo. Lento e Tato saem juntos. Caído fica independente.
+  - Mudar o ritmo ou a direção reinicia o intervalo em andamento. A barra e o degrau ficam.
+    Voltar ao frio zera a contagem parcial das cinco descidas.
   - **Por quê:** na vida real, quem foi tirado do frio demora bem mais para se recuperar do que
     demorou para esfriar, e se aquecer de verdade é mais rápido que só se abrigar.
   - **Exemplo:** o Gon é tirado de um lago gelado já inconsciente, com a barra em 30, e o mestre o
     põe perto de uma fogueira (Aquecido). Ele acorda em 20 minutos (a barra desce 5); os outros
     status saem a cada 5 pontos; fica livre do frio em umas 2 horas, quando a barra zera.
+- **Causas diferentes** [PO, 22/12/2026]. Cada degrau acrescenta apenas o que falta, com um nível
+  de desvantagem e sem penalidade. Aquecer preserva o que veio de outra causa, inclusive as outras
+  faces do Tato. Se o mestre retirar um efeito do degrau, ele só volta numa nova entrada nele.
+- **Morte** [PO, 22/12/2026]. As 30 subidas começam a contar na subida seguinte à chegada ao
+  degrau 5, mesmo para quem já estava inconsciente. Aquecer pausa a contagem. Sair do degrau ou
+  desfazer a morte zera a contagem. Quem estava inconsciente por outra causa continua assim.
+  A rodada cobra a morte na hora. Um salto letal pede confirmação mesmo sem perder Vida. Em
+  tempo real, o relógio pausa um segundo antes. Recuar devolve apenas a Vida que o mestre
+  escolher devolver e mantém a morte pelo frio.
 - **O frio mexe nos sentidos só pelo tato:** deixa o toque dormente. Visão e audição ficam.
 - **Não é do Congelando:** ficar "congelado" no meio do caminho (Paralisado pelo gelo). Isso é de
   cada habilidade de gelo.
@@ -558,7 +574,7 @@ não são status:** são combinações do que já existe.
 
 **Morto** — o personagem morreu.
 - **Quem vê:** todos, seguindo a névoa do mapa.
-- **Entra:** só pela regra. Não se aplica à mão. Ver [Vida negativa e morte](#vida-negativa-e-morte).
+- **Entra:** pela Vida abaixo do limite ou pela morte no sexto degrau do Congelando. Não se aplica à mão. Ver [Vida negativa e morte](#vida-negativa-e-morte).
 - **Sai:** só o mestre desfaz.
 - **Contém:** o Inconsciente. Não traz o Caído.
 
@@ -847,7 +863,7 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha.
 >
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >
-> - TODO (Congelando, regra de 2026-12-19): o `freezing` deixa de tirar Vida e passa a ter a barra de frio (sobe 1 por intervalo da intensidade 1–5: 10 min, 4, 2, 1, 30 s de história; desce aquecendo: 10, 4, 2 min), a situação editável (no frio × se aquecendo), a escada de degraus com teste contra a barra a cada subida (Tenacidade, Tenacidade, Energia, Resiliência, Força de Vontade, Vitalidade), a saída na ordem inversa a cada 5 pontos e a morte em 30 subidas inconsciente. Muda para a família Sobrevivência, com o Asfixiando.
+> - **Congelando (fase 3, PR 3)** — A cobrança vincula a barra, os degraus, os eventos dos efeitos e os testes ao mesmo `tickId`. O recuo só devolve Vida. A volta integral fica para o futuro Desfazer. A migração dos efeitos ativos e das consequências pendentes começa no nível 1 com barra e degrau zero, sem cobrança retroativa. Os eventos anteriores ficam intactos. Ver [contrato](../../dev/api/match-status-effects.md).
 >
 > - TODO (equilíbrio): teste de equilíbrio (Tato) ao levar um golpe e em qualquer movimento; falhou, Caído; anulado, falha sozinho. Deslizar e rolar não derrubam; a regra por tipo de movimento fecha com o movimento (spec §5.3).
 >

@@ -26,7 +26,8 @@ import (
 // perde Vida (ChargeHP); Vida abaixo do mínimo da barra = morte naquele segundo (o caminho do
 // DeathBySystem), e o personagem para de ser cobrado; (b) o Inconsciente que sangra rola Cura e o
 // total sai do Sangrando (Discount; o último desconto tira Vida na hora e também pode matar);
-// (c) cada recuperação com pontos rola o seu teste e o total sai dos pontos (Recover).
+// (c) cada recuperação com pontos rola o seu teste e o total sai dos pontos (Recover),
+// e (d) por último a barra de frio e os efeitos dos degraus.
 //
 // O trecho de uma cobrança é (From, To]: From é a marca antes dela (exclusiva), To a marca
 // depois (inclusiva) — a mesma forma do livro (statustick) e do clock_jump_preview.
@@ -55,13 +56,13 @@ type ChargeResult struct {
 	// Damaged é a Vida aplicada, uma por personagem, com o total perdido na cobrança.
 	Damaged []DamagedCharacter
 	// Deaths são as aplicações do Morto (evento ChangeApplied); DeathDrops, as ações da fila
-	// que o Morto tirou (como no fechamento do turno).
+	// que o Morto ou o Inconsciente do frio tirou.
 	Deaths     []statuseffect.Write
 	DeathDrops []StatusDrop
-	// DeathSwaps são as reações não abertas de cada morto que o Morto trocou pela sentada no turno
+	// DeathSwaps são as reações não abertas que o Morto ou o Inconsciente trocou pela sentada no turno
 	// aberto (só uma cobrança do relógio ou do tempo real pode correr com turno aberto).
 	DeathSwaps []DeathSwap
-	// Tests são os testes automáticos da cobrança (Cura e recuperações), já rolados. Os leitores
+	// Tests são os testes automáticos da cobrança (Cura, recuperações e frio), já rolados. Os leitores
 	// ficam para a sala (Viewers vazio, ViewersFixed false).
 	Tests []*skilltest.Check
 	// StoppedBeforeDeath: a cobrança parou no segundo anterior a uma morte (tempo real).
@@ -122,10 +123,11 @@ type simChar struct {
 	startHP, hp    int
 	minHP, maxHP   int
 	start, effects []statuseffect.Effect
-	ending         []statuseffect.Effect // os que saíram, no último estado
 	losses         []statustick.Loss
 	diedAt         *time.Time
 	leftover       int
+	coldDeath      bool
+	transitions    []statuseffect.Write // mudanças intermediárias e saídas na ordem da simulação
 	// stalled são os efeitos cujo teste (Cura ou recuperação) falhou automaticamente nesta
 	// cobrança (Outcome.AutoFailed: o total é 0 por estrutura e nunca anda), então rola uma vez e
 	// é pulado no resto dela, e a conta do fim pode entrar. Um total <= 0 por azar (falha crítica,
@@ -136,7 +138,6 @@ type simChar struct {
 func (c *simChar) clone() *simChar {
 	out := *c
 	out.effects = cloneEffects(c.effects)
-	out.ending = cloneEffects(c.ending)
 	out.losses = slices.Clone(c.losses)
 	if c.stalled != nil {
 		out.stalled = make(map[uuid.UUID]bool, len(c.stalled))
@@ -165,14 +166,13 @@ func (c *simChar) has(k statuseffect.Kind) bool {
 	return slices.ContainsFunc(c.effects, func(e statuseffect.Effect) bool { return e.Kind == k })
 }
 
-// rollPending diz se o personagem ainda rola algo: a Cura do Inconsciente que sangra ou uma
-// recuperação com pontos, fora as travadas (stalled). A cobrança só tira (nunca põe Inconsciente
-// nem pontos) e uma travada fica travada, então quem deixou de rolar não volta a rolar.
+// rollPending diz se o personagem ainda rola algo: a Cura do Inconsciente que sangra, o frio
+// ou uma recuperação com pontos, fora as travadas (stalled).
 func (c *simChar) rollPending() bool {
 	if c.diedAt != nil {
 		return false
 	}
-	if c.healTarget() >= 0 {
+	if c.has(statuseffect.KindFreezing) || c.healTarget() >= 0 {
 		return true
 	}
 	for _, e := range c.effects {
@@ -207,7 +207,9 @@ func (c *simChar) stall(id uuid.UUID, out *service.RollOutcome) {
 }
 
 func (c *simChar) remove(i int, last statuseffect.Effect) {
-	c.ending = append(c.ending, last)
+	c.transitions = append(c.transitions, statuseffect.Write{
+		Delete: true, Effect: last.Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
+	})
 	c.effects = slices.Delete(c.effects, i, i+1)
 }
 
@@ -270,6 +272,12 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 			s.chargeTail(p, t, stop)
 			return
 		}
+		// O intervalo de Nen pode durar mais do que o salto. Quando só o frio
+		// anda, avançamos até a véspera do primeiro ponto em uma conta.
+		if skipped := p.skipColdSeconds(int(p.To.Sub(t)/time.Second) + 1); skipped > 0 {
+			t = t.Add(time.Duration(skipped-1) * time.Second)
+			continue
+		}
 		var snap []*simChar
 		if stop {
 			snap = make([]*simChar, len(p.chars))
@@ -279,7 +287,8 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 		}
 		died := false
 		for _, c := range p.chars {
-			if c.diedAt == nil && chargeLoss(c, t) {
+			if c.diedAt == nil && (chargeLoss(c, t) || stop && c.freezesNext()) {
+				c.diedAt = &t
 				died = true
 			}
 		}
@@ -298,6 +307,9 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 		for _, c := range p.chars {
 			if c.diedAt == nil {
 				s.chargeRolls(p, c, t)
+				if c.diedAt == nil {
+					s.chargeCold(p, c, t)
+				}
 			}
 		}
 	}
@@ -358,17 +370,29 @@ func (s *MatchSession) chargeRolls(p *ChargePlan, c *simChar, t time.Time) {
 		ck := s.automaticCheck(p, c, e, ref)
 		c.stall(e.ID, ck.Outcome)
 		next, gone, left := statuseffect.Recover(e, max(ck.Outcome.Total, 0))
-		if !gone {
-			c.effects[i] = next
-			i++
-			continue
-		}
 		if p.Cause == ChargeRound && left > 0 {
 			// A sobra só vale no round disputado (L10, E4).
 			ck.Leftover = left
 			c.leftover += left
 		}
-		c.remove(i, next)
+		// A recuperação do Tato de outra causa não cura o toque emprestado pelo frio.
+		if gone && !e.Params.ColdTouch {
+			c.remove(i, next)
+			continue
+		}
+		if gone {
+			next.Params = statuseffect.Params{
+				Level: statuseffect.SenseImpaired, Faces: []statuseffect.TouchFace{statuseffect.FaceTouch},
+				ColdSource: e.Params.ColdSource, Disadvantage: 1, Exit: statuseffect.ExitCause,
+			}
+		}
+		// O frio pode editar ou tirar o mesmo Tato ainda neste segundo.
+		// Guarde o resultado da recuperação antes que esse estado se perca.
+		if e.Sense == statuseffect.SenseTact && changed(e, next) && c.has(statuseffect.KindFreezing) {
+			c.transitions = append(c.transitions, statuseffect.ApplyWrites(nil, &next)...)
+		}
+		c.effects[i] = next
+		i++
 	}
 }
 
@@ -496,7 +520,7 @@ func (p *ChargePlan) Empty() bool {
 		return false
 	}
 	for _, c := range p.chars {
-		if c.hpLost() != 0 || c.diedAt != nil || len(c.ending) > 0 {
+		if c.hpLost() != 0 || c.diedAt != nil || len(c.transitions) > 0 {
 			return false
 		}
 		if _, writes := c.writes(time.Time{}); len(writes) > 0 {
@@ -514,22 +538,29 @@ func (p *ChargePlan) LosesHP() bool {
 	return slices.ContainsFunc(p.chars, func(c *simChar) bool { return c.hpLost() > 0 })
 }
 
-// Preview é o resumo por personagem: só quem perde Vida ou tem efeito saindo, em ordem estável.
+// NeedsPreview inclui a morte sem perda de Vida.
+func (p *ChargePlan) NeedsPreview() bool {
+	return p.LosesHP() || p != nil && slices.ContainsFunc(p.chars, func(c *simChar) bool { return c.coldDeath })
+}
+
+// Preview inclui perdas de Vida, mortes e efeitos que saem.
 func (p *ChargePlan) Preview() []ChargePreview {
 	if p == nil {
 		return nil
 	}
 	var out []ChargePreview
 	for _, c := range p.chars {
-		if c.hpLost() == 0 && len(c.ending) == 0 {
+		if c.hpLost() == 0 && !c.coldDeath && !slices.ContainsFunc(c.transitions, func(w statuseffect.Write) bool { return w.Delete }) {
 			continue
 		}
 		pv := ChargePreview{
 			CharacterID: c.id, HPLost: c.hpLost(), HP: c.hp, MaxHP: c.maxHP,
 			Dies: c.diedAt != nil, DiesAt: c.diedAt, Ending: []EndingEffect{},
 		}
-		for _, e := range c.ending {
-			pv.Ending = append(pv.Ending, EndingEffect{ID: e.ID, Kind: e.Kind})
+		for _, w := range c.transitions {
+			if w.Delete {
+				pv.Ending = append(pv.Ending, EndingEffect{ID: w.Effect.ID, Kind: w.Effect.Kind})
+			}
 		}
 		out = append(out, pv)
 	}
@@ -551,9 +582,31 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 	for _, e := range c.start {
 		startByID[e.ID] = e
 	}
+	// Os pontos e as transições intermediárias do salto pertencem à mesma cobrança.
+	last := map[uuid.UUID]statuseffect.Effect{}
+	for _, w := range c.transitions {
+		w.Effect.UpdatedAt = now
+		if w.Event.Change == statuseffect.ChangeApplied {
+			w.Effect.AppliedAt = now
+		}
+		last[w.Effect.ID] = w.Effect
+		writes = append(writes, w)
+	}
 	for _, e := range c.effects {
 		e = e.Clone()
-		if before, ok := startByID[e.ID]; ok && changed(before, e) {
+		before, existed := startByID[e.ID]
+		if previous, ok := last[e.ID]; ok {
+			before = previous
+			e.UpdatedAt = now
+			if !existed {
+				e.AppliedAt = now
+			}
+		}
+		if e.Kind == statuseffect.KindFreezing && e.Params.Cold.Elapsed > 0 && before.Params.Cold != e.Params.Cold {
+			e.UpdatedAt = now
+			writes = append(writes, statuseffect.ApplyWrites(nil, &e)...)
+		}
+		if existed && changed(before, e) {
 			e.UpdatedAt = now
 			w := statuseffect.Write{Effect: e.Clone()}
 			// Só a reserva mudou: o efeito é gravado, mas sem evento (a reserva muda a cada segundo;
@@ -564,11 +617,6 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 			writes = append(writes, w)
 		}
 		final = append(final, e)
-	}
-	for _, e := range c.ending {
-		e = e.Clone()
-		e.UpdatedAt = now
-		writes = append(writes, statuseffect.Write{Delete: true, Effect: e, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved}})
 	}
 	return final, writes
 }
@@ -607,6 +655,31 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 		}
 	}
 	res.Deaths, res.DeathDrops, res.DeathSwaps = s.applyDeaths(res.Damaged, now)
+	for _, c := range p.chars {
+		if s.IsDead(c.id) {
+			continue
+		}
+		var blocker uuid.UUID
+		if c.coldDeath {
+			if w, ok := s.markDead(c.id, now); ok {
+				res.Deaths = append(res.Deaths, w)
+				blocker = w.Effect.ID
+			}
+		} else {
+			for _, w := range c.transitions {
+				if w.Effect.Kind == statuseffect.KindUnconscious && !w.Delete {
+					blocker = w.Effect.ID
+				}
+			}
+		}
+		if blocker != uuid.Nil {
+			drops, swaps := s.DropRefusedByStatusWithReactions(c.id)
+			res.DeathDrops = append(res.DeathDrops, drops...)
+			if len(swaps) > 0 {
+				res.DeathSwaps = append(res.DeathSwaps, DeathSwap{CharacterID: c.id, EffectID: blocker, Reactions: swaps})
+			}
+		}
+	}
 	deathEffect := map[uuid.UUID]uuid.UUID{}
 	for _, w := range res.Deaths {
 		deathEffect[w.Effect.CharacterID] = w.Effect.ID
@@ -633,7 +706,7 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 		cc := statustick.CharacterCharge{CharacterID: c.id, Losses: slices.Clone(c.losses)}
 		if c.diedAt != nil {
 			at := *c.diedAt
-			cc.Died, cc.DiedAt = true, &at
+			cc.Died, cc.DiedAt, cc.ColdDeath = true, &at, c.coldDeath
 			if id, ok := deathEffect[c.id]; ok {
 				cc.DeathEffectID = &id
 			} else {
@@ -792,7 +865,7 @@ func (s *MatchSession) refundParts(to time.Time) []refundPart {
 					}
 				}
 				if cc.Died && (cc.DiedAt == nil || !cc.DiedAt.After(to)) {
-					k.Died, k.DiedAt, k.DeathEffectID = true, cc.DiedAt, cc.DeathEffectID
+					k.Died, k.DiedAt, k.DeathEffectID, k.ColdDeath = true, cc.DiedAt, cc.DeathEffectID, cc.ColdDeath
 				}
 				if len(k.Losses) > 0 || k.Died {
 					k.DiedAt = cloneTime(k.DiedAt)
@@ -836,7 +909,7 @@ func (s *MatchSession) refundTotals(parts []refundPart, to time.Time) (order []u
 					add += l.HP
 				}
 			}
-			revive := cc.Died && cc.DiedAt != nil && cc.DiedAt.After(to) && cc.DeathEffectID != nil &&
+			revive := cc.Died && !cc.ColdDeath && cc.DiedAt != nil && cc.DiedAt.After(to) && cc.DeathEffectID != nil &&
 				s.hasEffect(cc.CharacterID, *cc.DeathEffectID)
 			if add == 0 && !revive {
 				continue

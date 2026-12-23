@@ -19,10 +19,9 @@ Complementa [`match-combat-ws.md`](match-combat-ws.md) (envelope, `error`, `matc
 
 Um **efeito** é uma condição que o mestre põe num personagem da partida (PJ ou NPC): Paralisado,
 Preso, Escondido… Cada efeito tem um `id`, um `kind` (tipo), parâmetros próprios do tipo, um
-apelido opcional e uma **lista de quem o vê**. **Só o mestre** aplica, edita e remove — com uma
-exceção: o **Morto** (`dead`) entra só pela regra, no fechamento do turno, e o mestre só o
-**desfaz** ([§6](#morto-dead)). Não há teste automático nem origem automática — ver
-[§10](#10-o-que-ainda-não-existe).
+apelido opcional e uma **lista de quem o vê**. O mestre aplica, edita e remove efeitos. O sistema também resolve
+as consequências dos testes e as cobranças do relógio, incluindo a [barra de frio](#barra-de-frio).
+Só a regra aplica **Morto** (`dead`). O mestre pode desfazer a morte ([§6](#morto-dead)).
 
 O que o servidor **faz** com um efeito já nesta fase:
 
@@ -154,7 +153,8 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 | `slowed` | `disadvantage` (int, níveis) | não | padrão **1**; de 1 a 10. **Não aceita mais `penalty`** |
 | `sense` | `level`, `disadvantage`, `penalty`, `faces`, `exit`, `points`, `recoveryTest` | `level` sim; `faces` só no Tato | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
 | `weakened` | `disadvantage`, `penalty`, `exit`, `points`, `recoveryTest` | — | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
-| `bleeding` `burning` `freezing` `poisoned` | `intensity` (int); `reserve` (só leitura, sem o `freezing`) | não | padrão **10**; ≥ 1 (na edição, ≥ 0 sem o `freezing`: [fase 3, PR 2](#editar-para-intensidade-0-e-tirar)). Substitui o `hpPerRound` (que valia 1 por padrão): 10 de intensidade = 1 de Vida por round |
+| `freezing` | `intensity`, `cold` | sim | Escolher frio de 1 a 5, Nen ou aquecimento. Ver [barra de frio](#barra-de-frio). |
+| `bleeding` `burning` `poisoned` | `intensity` (int), `reserve` (só leitura) | não | padrão **10**; ≥ 1 (na edição, ≥ 0, ver [fase 3, PR 2](#editar-para-intensidade-0-e-tirar)). Substitui o `hpPerRound` (que valia 1 por padrão): 10 de intensidade = 1 de Vida por round |
 | `restrained` | `by`, `holderId`, `difficulty`, `difficultyDisplayMode` | `holderId` só com `by: "character"` | veja [Preso](#preso-restrained) abaixo |
 | `compelled` | `conduct` (texto), `irresistible` (bool) | `conduct` sim | `conduct` 1–255 caracteres depois de aparado; `irresistible` padrão `false` |
 | `controlled` | `controllerId` (uuid) | não | se vier: personagem **da sessão**; pode ser o próprio alvo — controlar a si mesmo |
@@ -344,10 +344,12 @@ nunca recusa nada novo; reações sentadas como `nothing` por causa do efeito **
 inteira**.
 
 **Desfazer no turno.** Remover, com o turno aberto, um efeito **aplicado nesse mesmo turno**
-desfaz a aplicação: nada desse efeito é gravado no fechamento (nem a aplicação, nem edições, nem
+desfaz a aplicação enquanto ela estiver pendente. Nesse caso nada desse efeito é gravado no fechamento (nem a aplicação, nem edições, nem
 evento `removed` no histórico). Ao vivo é uma remoção como as outras. As ações da fila que o
 efeito já derrubou **continuam canceladas** (e as reações que ele trocou continuam trocadas), a
 não ser que o mestre peça a volta delas.
+Se o relógio já cobrou esse efeito durante o turno, o evento original fica no histórico e a
+remoção é gravada no fechamento. Isso vale inclusive para a fração de um intervalo de frio.
 Qualquer outra remoção (efeito de antes do turno, ou sem turno aberto) é uma remoção normal,
 gravada (com o turno aberto, no fechamento dele). Depois do fechamento não há volta.
 
@@ -602,7 +604,9 @@ O mínimo é negativo e por ficha: `−⌊10 + nível de Vitality + valor de Res
 Físicos⌋` (ver `status.health.min` em [`character-sheet.md`](character-sheet.md)). Um golpe grande
 deixa o HP no valor exato (−40 continua −40; o HP não é cortado no mínimo).
 
-- **Quem aplica:** só o sistema, no fechamento do turno (`close_turn`, `open_next_action`,
+- **Quem aplica** — O sistema pode aplicar o Morto numa cobrança, inclusive na 30ª subida após
+  atingir o quinto degrau do Congelando. Nesse caso não há perda de Vida pelo frio. O evento
+  aponta para a cobrança por `tickId`. Para o dano do golpe, a aplicação ocorre no fechamento do turno (`close_turn`, `open_next_action`,
   `pull_action`). Com o turno **aberto**, o mestre só vê no cálculo (`targets[].dies`, só dele —
   [`match-combat-ws.md`](match-combat-ws.md#resolution_updated)); **nada é aplicado antes do
   fechamento**. `apply_status_effect` com `kind: "dead"` é recusado (`status_effect_invalid`,
@@ -1034,16 +1038,13 @@ Nos demais casos a chave é omitida. A lista e o campo `public` continuam exclus
 
 Para o front não procurar. **Nada disto está no fio**:
 
-- **Testes automáticos** de resistência ao entrar, o teste de equilíbrio do Tato e o Inconsciente
-  automático. (A Recuperação, a Cura de quem sangra e o atordoamento pelo dano chegam na fase 3, PR 2.) Quem aplica é só o mestre, à mão; ele digita os `points` (opcionais: ausente = não definida), que só são
-  exibidos.
-- **Dano e Recuperação por round**: chegam na fase 3, PR 2 ([Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2)).
-  O **Congelando** continua sem cobrar nada (a barra de frio é um PR seguinte).
+- **Testes automáticos de entrada e de equilíbrio do Tato.** O mestre pede a Tenacidade de
+  entrada do Congelando. O sistema assume os testes das subidas da barra.
 - **Asfixia** e Fadiga: `asphyxiating` existe como rótulo, sem mecânica.
 - **Escapes e movimento**: a desvantagem do Caído e da Guarda aberta nos dois testes dos três
   escapes é **provisória** (TODO até o redesenho do movimento).
-- **Aplicar o `dead` à mão**: recusado de propósito; o Morto entra só pela regra, no fechamento do
-  turno, e só sai pelo desfazer do mestre ([§6](#morto-dead)).
+- **Aplicar o `dead` à mão**: recusado de propósito; o Morto entra só pela regra e o mestre pode
+  desfazer a morte ([§6](#morto-dead)).
 - **Os testes de `skills[]` ainda não decidem desfecho**: ganham o total derivado
   (`rollCheck.result`, com condição e status), mas nada o lê até a corrente de testes.
 - **Morte e névoa**: o `dead` é público e segue a névoa como todo status público; a mesa não recebe
@@ -1168,7 +1169,7 @@ forma nova: o front nunca recebe a forma antiga, nem no histórico.
 Resumo para o front (2026-12-19): **o que roda sozinho**. Regras na página viva
 [`../../game/combate/efeitos-de-status.md`](../../game/combate/efeitos-de-status.md); o porquê, no plano
 `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (decisões E1–E15). O **Congelando**
-(`freezing`) **não perde Vida** neste PR: os parâmetros dele não mudam e ele não cobra nada.
+(`freezing`) usa a [barra de frio](#barra-de-frio) e nunca desconta Vida.
 
 | Antes | Agora |
 |---|---|
@@ -1205,8 +1206,9 @@ o round disputado aberto não cobra no fechamento do turno, só no fechamento do
 3. **Recuperações** — com `points` ≥ 1: Atordoado e Paralisado rolam **Tenacidade**, Atônito rola
    **Resiliência**, sentido e Debilitado com `exit: "recovery"` rolam o `recoveryTest`. O total sai dos
    `points`.
+4. **Congelando** — a [barra de frio](#barra-de-frio) anda depois das recuperações.
 
-`intensity` ou `points` ≤ 0 = **o efeito sai**. A intensidade zerada faz o **último desconto**: `reserve`
+Nos três primeiros passos, `intensity` ou `points` ≤ 0 = **o efeito sai**. A intensidade zerada faz o **último desconto**: `reserve`
 de 5 a 9 tira mais 1 de Vida (de 0 a 4, nada). `points` ausente (não definidos) = não se recupera sozinho.
 Quem morre num segundo para ali: não rola nada depois. Os testes desses passos são **testes automáticos**
 ([`automatic_tests`](match-skill-tests.md#automatic_tests)); os dados caem uma vez, no instante da cobrança.
@@ -1343,3 +1345,58 @@ o personagem não recebe seu identificador. O mestre pode vetar a previsão em
 Ao sair por ação, o Preso some de `status_effects_updated` e o evento
 `removed` identifica a ação. A abertura revalida o vínculo. Uma ação que
 perdeu seu vínculo enquanto aguardava na fila não remove outro.
+
+## Barra de frio
+
+Na fase 3, PR 3, `freezing` usa o tempo da história. A entrada por Tenacidade é um pedido do
+mestre com CD à escolha dele e Congelando como consequência da falha. Aplicar diretamente
+pressupõe que a entrada já foi resolvida. Em ambos os casos, escolha um ritmo em `params`.
+
+| Situação | Exemplo de `params` na aplicação | Segundos por ponto |
+|---|---|---|
+| No frio | `{"intensity":5}` | 600, 240, 120, 60 ou 30 nos níveis 1 a 5 |
+| Nen | `{"cold":{"mode":"cold","intervalSeconds":17}}` | intervalo inteiro positivo escolhido pelo mestre |
+| Abrigado | `{"cold":{"mode":"sheltered","bar":3}}` | 600 |
+| Aquecido | `{"cold":{"mode":"warmed","bar":30,"step":5}}` | 240 |
+| Tratado | `{"cold":{"mode":"treated","bar":8,"step":2}}` | 120 |
+
+- `cold.mode` assume `cold` quando omitido. No frio, envie exatamente um de `intensity` e
+  `cold.intervalSeconds`. Ao aquecer, omita ambos. Combinações inválidas dão `status_effect_invalid`.
+- Na aplicação, `cold.bar` é um inteiro ≥ 0 e `cold.step` um inteiro de 0 a 5. O padrão de ambos é
+  zero. O mestre pode informar um sem o outro. Começar aquecendo exige barra positiva.
+- Em `edit_status_effect`, envie o ritmo completo quando trocar `params`. A edição mantém a barra
+  e o degrau atuais, mesmo se o pedido trouxer outros valores. Mudar a duração ou a direção
+  reinicia o intervalo. Voltar ao frio zera as descidas parciais.
+- O servidor ignora os três contadores na entrada. Na saída, `cold.elapsed` são segundos já
+  corridos no intervalo, `cold.descents` são as descidas acumuladas para retirar um degrau e
+  `cold.unconsciousRises` são as subidas após a chegada ao degrau 5.
+
+Exemplo de `params` do efeito ativo a um segundo da primeira subida no frio extremo.
+
+```json
+{
+  "intensity": 5,
+  "cold": {
+    "mode": "cold",
+    "bar": 0,
+    "step": 0,
+    "elapsed": 29,
+    "descents": 0,
+    "unconsciousRises": 0
+  }
+}
+```
+
+Cada subida testa a perícia do próximo degrau contra a nova barra. A primeira é Tenacidade
+contra 1. No degrau 5, a 30ª subida posterior causa morte sem teste e sem descontar Vida.
+Aquecer pausa essa contagem. Sair do degrau ou desfazer a morte a zera.
+
+A cada cinco descidas sai um degrau, em ordem inversa. Zerar a barra ou remover Congelando
+retira de uma vez o que ainda veio do frio. Outras causas e Caído ficam. O toque dormente
+acrescentado ao Tato de outra causa pesa apenas um nível de desvantagem, independentemente
+da penalidade ou anulação das outras faces. Ver a [escada completa](../../game/combate/efeitos-de-status.md#sobrevivência).
+
+O efeito é visível por padrão ao mestre e ao dono. Ver Inconsciente ou Morto por si só não revela
+a barra. Os vínculos internos de causa ficam fora do fio. Efeitos ativos e consequências pendentes
+anteriores à mudança retomam no nível 1, barra e degrau zero. Eventos antigos preservam a
+intensidade histórica e podem não ter `cold`.

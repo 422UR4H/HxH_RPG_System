@@ -51,7 +51,15 @@ type damageBody struct {
 	Defendable bool  `json:"defendable,omitempty"`
 }
 
+type coldDraft struct {
+	Mode            string `json:"mode"`
+	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
+	Bar             int    `json:"bar"`
+	Step            int    `json:"step"`
+}
+
 type paramsBody struct {
+	Cold         *coldDraft        `json:"cold,omitempty"`
 	Domains      []string          `json:"domains,omitempty"`
 	Injuries     map[string]string `json:"injuries,omitempty"`
 	Level        string            `json:"level,omitempty"`
@@ -357,6 +365,9 @@ func encodeDraft(d statuseffect.Draft) draftBody {
 		Difficulty: encodeDraftDifficulty(p), DisplayMode: string(p.DisplayMode),
 		Exit: string(p.Exit),
 	}
+	if c := p.Cold; c != nil {
+		pb.Cold = &coldDraft{Mode: c.Mode, IntervalSeconds: c.IntervalSeconds, Bar: c.Bar, Step: c.Step}
+	}
 	if rt := p.RecoveryTest; rt != nil {
 		b := subjectBody{Skill: string(rt.Skill), Attribute: string(rt.Attribute), Face: string(rt.Face)}
 		pb.RecoveryTest = &b
@@ -409,6 +420,9 @@ func decodeDraft(b draftBody) statuseffect.Draft {
 		RestrainedBy: statuseffect.Restraint(p.By), HolderID: p.HolderID,
 		DisplayMode: statuseffect.DifficultyDisplay(p.DisplayMode),
 		Exit:        statuseffect.Exit(p.Exit),
+	}
+	if c := p.Cold; c != nil {
+		pi.Cold = &statuseffect.ColdState{Mode: c.Mode, IntervalSeconds: c.IntervalSeconds, Bar: c.Bar, Step: c.Step}
 	}
 	if rt := p.RecoveryTest; rt != nil {
 		pi.RecoveryTest = &statuseffect.TestRef{

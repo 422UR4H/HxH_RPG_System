@@ -47,7 +47,7 @@ func TestNormalize(t *testing.T) {
 		{name: "hidden has no params", kind: statuseffect.KindHidden, want: statuseffect.Params{}},
 		{name: "bleeding intensity defaults to ten", kind: statuseffect.KindBleeding, want: statuseffect.Params{Intensity: 10}},
 		{name: "burning intensity defaults to ten", kind: statuseffect.KindBurning, want: statuseffect.Params{Intensity: 10}},
-		{name: "freezing intensity defaults to ten", kind: statuseffect.KindFreezing, want: statuseffect.Params{Intensity: 10}},
+		{name: "freezing requires an explicit choice", kind: statuseffect.KindFreezing, wantErr: true},
 		{name: "poisoned intensity defaults to ten", kind: statuseffect.KindPoisoned, want: statuseffect.Params{Intensity: 10}},
 		{name: "intensity keeps the given value", kind: statuseffect.KindPoisoned,
 			in: statuseffect.ParamsInput{Intensity: ip(4)}, want: statuseffect.Params{Intensity: 4}},

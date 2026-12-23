@@ -600,3 +600,13 @@ func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 		}
 	})
 }
+
+func TestFreezingEntryFromFailure(t *testing.T) {
+	f := newSTFixture(t)
+	level := 5
+	req := f.request(t, 999, &skilltest.Failure{Statuses: []statuseffect.Draft{{Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Intensity: &level}}}}, f.pc1)
+	ch := f.roll(t, req, f.p1, f.pc1)
+	if len(ch.Status.Writes) != 1 || ch.Status.Writes[0].Effect.Params.Cold != (statuseffect.ColdState{Mode: "cold"}) || len(ch.Status.HP) > 0 {
+		t.Fatalf("entry = %+v", ch.Status)
+	}
+}

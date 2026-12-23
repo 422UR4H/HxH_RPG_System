@@ -56,7 +56,7 @@ Em round livre, se a hora já estiver definida, o mestre também pode começar u
 avançar o horário ou fazer as duas coisas na mesma troca. Nesse momento só é possível manter
 o horário ou avançar. Se a cena terminar, o mínimo inclui o segundo do round contado. O tempo
 que a troca avança cobra os status como qualquer salto do relógio (ver
-[Os status e o relógio](#os-status-e-o-relógio)): se alguém perderia Vida, o mestre vê antes e a
+[Os status e o relógio](#os-status-e-o-relógio)): se alguém perderia Vida ou morreria de frio, o mestre vê antes e a
 troca só acontece quando ele confirma. Enquanto ele olha essa conta, o tempo real fica parado.
 
 ## Um round, um segundo
@@ -106,11 +106,11 @@ cobrou os status, e **o mesmo tempo nunca é cobrado duas vezes**. O que cada st
 - **Rodada disputada:** cada rodada que conta cobra 1 segundo dos status quando termina. A morte
   entra direto, como a do golpe.
 - **Avançar o relógio** (um ajuste, ir a um horário, a troca de cena, a troca de mapa que avança o
-  horário ou começa uma cena): cobra todos os segundos do salto de uma vez. Se alguém **perderia Vida** no salto, o relógio **não anda ainda**: o mestre vê
+  horário ou começa uma cena): cobra todos os segundos do salto de uma vez. Se alguém **perderia Vida ou morreria de frio** no salto, o relógio **não anda ainda**: o mestre vê
   antes, só ele, quanto cada personagem perde, com quanta Vida fica, se morre e quais status saem. Os
   dados já caíram nessa conta: confirmando, vale exatamente o que ele viu. Se algo muda antes da
   confirmação (um status, a Vida, o relógio, o mapa), a conta fica velha e o mestre pede o salto de novo, com
-  dados novos. Um salto em que ninguém perde Vida (só recuperações) anda direto.
+  dados novos. Os demais saltos seguem direto.
 - **Recuar o relógio** sobre um trecho que já cobrou Vida: o relógio **não volta ainda**. O sistema
   pergunta ao mestre se devolve a Vida perdida nesse trecho, mostrando quanto volta a cada um e quem
   deixaria de estar morto [dono, 2026-12-19].
@@ -121,8 +121,8 @@ cobrou os status, e **o mesmo tempo nunca é cobrado duas vezes**. O que cada st
     que ainda não existe.
   - **Não devolveu:** só o relógio volta. Avançar de novo só cobra **além** do ponto mais adiantado
     que já foi cobrado.
-  - Recuar sobre um trecho sem Vida perdida não pergunta nada.
-- **Tempo real:** o relógio cobra segundo a segundo. **1 segundo antes** da perda que mataria alguém,
+  - Recuar sobre um trecho sem Vida perdida não pergunta nada. O recuo preserva a barra, os degraus e a morte pelo frio, mesmo quando o mestre devolve Vida perdida por outra causa.
+- **Tempo real:** o relógio cobra segundo a segundo. **1 segundo antes** da perda de Vida ou da subida da barra de frio que mataria alguém,
   ele **para sozinho** [dono, 2026-12-19]. Só o mestre fica sabendo quem está morrendo; a mesa vê que
   o relógio parou esperando o mestre. O mestre pode **tornar pública** a mensagem: quem enxerga o
   personagem fica sabendo que ele está morrendo. Se o mestre der play de novo, aquele segundo é

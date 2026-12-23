@@ -125,6 +125,7 @@ func cloneDraft(d statuseffect.Draft) statuseffect.Draft {
 	}
 	p.Points = clonePtr(d.Params.Points)
 	p.Intensity = clonePtr(d.Params.Intensity)
+	p.Cold = clonePtr(d.Params.Cold)
 	p.Penalty = clonePtr(d.Params.Penalty)
 	p.Disadvantage = clonePtr(d.Params.Disadvantage)
 	p.Irresistible = clonePtr(d.Params.Irresistible)

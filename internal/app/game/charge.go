@@ -47,8 +47,8 @@ type chargeNews struct {
 
 // recordChargeLocked registra uma cobrança na sala: carimba os eventos (TickID = a linha do livro,
 // round = closedIn), guarda efeitos, fichas, livro e testes para a gravação, fixa os leitores dos
-// testes e registra as ações da fila que a morte tirou — no turno que fechou no mesmo comando
-// (closed), ou fora de turno. nil = nada. queuedBefore é a fila que o mestre tinha antes da
+// testes e registra as ações da fila que o Morto ou o Inconsciente tirou, no turno que fechou
+// no mesmo comando (closed) ou fora de turno. nil = nada. queuedBefore é a fila que o mestre tinha antes da
 // cobrança (queuedForChargeLocked; nil = quem chama re-descreve a fila por conta própria): uma
 // cobrança do relógio ou do tempo real passa pelo mesmo acerto de toda mudança de status
 // (settleChargeLocked).
@@ -95,6 +95,7 @@ func (r *Room) recordChargeLocked(
 		tw.chargeAuto.Charges = append(tw.chargeAuto.Charges, auto.Charges...)
 		tw.chargeAuto.Tests = append(tw.chargeAuto.Tests, auto.Tests...)
 	} else {
+		r.preserveTurnEventsLocked(writes)
 		r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, writes...)
 		r.markSheetsUnwrittenLocked(res.Damaged)
 		r.unwrittenAutomatic.Charges = append(r.unwrittenAutomatic.Charges, auto.Charges...)
@@ -135,6 +136,34 @@ func (r *Room) recordChargeLocked(
 	return out
 }
 
+// preserveTurnEventsLocked impede que o fechamento reponha um estado anterior à cobrança.
+// A cobrança vai ao banco antes do turno, mesmo quando fica pendente para a próxima gravação.
+// O upsert substitui qualquer efeito da mesma identidade na ficha. Uma remoção pelo UUID antigo
+// continua necessária se o mestre trocou de efeito. Só as escritas já enfileiradas ficam marcadas.
+// O chamador segura r.mu (escrita), inclusive entre o fechamento na sessão e o dreno do turno.
+func (r *Room) preserveTurnEventsLocked(writes []statuseffect.Write) {
+	if len(r.pendingTurns) == 0 || len(writes) == 0 {
+		return
+	}
+	type key struct {
+		character uuid.UUID
+		identity  statuseffect.Identity
+	}
+	charged := make(map[key]bool)
+	for _, w := range writes {
+		charged[key{w.Effect.CharacterID, w.Effect.Identity()}] = true
+	}
+	for _, turn := range r.pendingTurns {
+		for _, ops := range [][]statuseffect.Write{turn.statusEffects, turn.deaths, turn.chargeStatus} {
+			for i, op := range ops {
+				if !op.Delete && charged[key{op.Effect.CharacterID, op.Effect.Identity()}] {
+					ops[i].EventOnly = true
+				}
+			}
+		}
+	}
+}
+
 // queuedForChargeLocked é a fila do mestre antes de uma cobrança, para re-descrever o que ela
 // mudar; nil quando o plano não cobra nada (o tempo real tira um a cada segundo: o retrato só é
 // pago quando há o que comparar). O chamador segura r.mu.
@@ -151,10 +180,10 @@ func (r *Room) queuedForChargeLocked(sess *matchsession.MatchSession, plan *matc
 //     action_queued (requeuedLocked contra queuedBefore);
 //   - com turno aberto, a reação sentada dos tocados segue o status novo (dropRefusedByStatusLocked:
 //     um Atordoado que saiu volta a reagir); as âncoras seguem a reação refeita; e o turno tocado
-//     (uma reação trocada pelo Morto, um participante com Vida ou status novos) é resolvido de
-//     novo, com a idade carimbada, para o mestre receber o resolution_updated novo — é por ele que
-//     o mestre vê a troca. As trocas do Morto não vão ao registro do desfazer (noteReactionSwap):
-//     o Morto da cobrança é gravado na hora, fora do turno, e não é desfeito no turno.
+//     (uma reação trocada pelo Morto ou pelo Inconsciente, um participante com Vida ou status novos)
+//     é resolvido de novo, com a idade carimbada, para o mestre ver a troca em resolution_updated.
+//     Essas trocas ficam fora do registro do desfazer (noteReactionSwap), pois os efeitos da
+//     cobrança do relógio são gravados na hora, fora do turno.
 //
 // writes são as escritas da cobrança (efeitos e Morto). O chamador segura r.mu (escrita).
 func (r *Room) settleChargeLocked(

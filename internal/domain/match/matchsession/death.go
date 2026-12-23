@@ -39,6 +39,11 @@ func (s *MatchSession) DeathBySystem(charID uuid.UUID, now time.Time) (statuseff
 	if !ok || bar == nil || bar.GetCurrent() >= bar.GetMin() {
 		return statuseffect.Write{}, false
 	}
+	return s.markDead(charID, now)
+}
+
+// markDead é o caminho comum da morte por dano e por frio.
+func (s *MatchSession) markDead(charID uuid.UUID, now time.Time) (statuseffect.Write, bool) {
 	next, added, _, err := statuseffect.Apply(s.statusEffects[charID], charID,
 		statuseffect.Draft{Kind: statuseffect.KindDead}, uuid.New, now)
 	if err != nil {

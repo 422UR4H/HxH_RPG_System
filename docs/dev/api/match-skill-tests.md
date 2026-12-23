@@ -1190,6 +1190,7 @@ Um teste automático é rolado **pelo sistema** (`producer: "system"`, `state: "
 
 | Teste | Assunto | Contra (`against`) | CD |
 |---|---|---|---|
+| Subida da [barra de frio](match-status-effects.md#barra-de-frio) antes do degrau 5 | Na ordem, `skill` Tenacity, Energy, `attribute` Resilience, `skill` WillPower e Vitality | o `freezing` | valor atualizado da barra. A falha avança um degrau. |
 | Cura de quem sangra desacordado | `{ "skill": "Heal" }` | o Sangrando | sem CD: o total sai da `intensity` |
 | recuperação do Atordoado, do Paralisado | `{ "skill": "Tenacity" }` | o efeito | sem CD: o total sai dos `points` |
 | recuperação do Atônito | `{ "attribute": "Resilience" }` | o efeito | sem CD |

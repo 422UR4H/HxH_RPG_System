@@ -317,3 +317,37 @@ func TestPhase4HistoryGrab(t *testing.T) {
 		})
 	}
 }
+
+func TestFreezingHistoryWire(t *testing.T) {
+	now := time.Now().UTC()
+	id := uuid.New()
+	e := match.HistoryStatusEffect{UUID: uuid.New(), Change: statuseffect.ChangeEdited, TickID: &id, HappenedAt: now, Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: uuid.New(), Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Cold: statuseffect.ColdState{Mode: "warmed", Bar: 25, Step: 4}}}}
+	body := getHistory(t, []match.HistoryScene{{UUID: uuid.New(), Category: "battle", CreatedAt: now, Rounds: []match.HistoryRound{{UUID: uuid.New(), Mode: "Free", CreatedAt: now, Events: []match.HistoryEvent{{Kind: match.HistoryEventStatusEffect, At: now, StatusEffect: &e}}}}}})
+	var wire struct {
+		Scenes []struct {
+			Rounds []struct {
+				Events []struct {
+					StatusEffect struct {
+						TickID       uuid.UUID
+						StatusEffect struct {
+							Params struct {
+								Cold struct {
+									Mode      string
+									Bar, Step int
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatal(err)
+	}
+	got := wire.Scenes[0].Rounds[0].Events[0].StatusEffect
+	cold := got.StatusEffect.Params.Cold
+	if got.TickID != id || cold.Mode != "warmed" || cold.Bar != 25 || cold.Step != 4 {
+		t.Fatalf("history = %s", body)
+	}
+}

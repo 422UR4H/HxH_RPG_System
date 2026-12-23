@@ -16,7 +16,7 @@ import (
 // Âncoras das mudanças de status do turno aberto (Task 15b, dono do produto 2026-11-19). A
 // sala guarda as mudanças do turno (turnWrites.statusEffects) até o fechamento; até lá o mestre
 // pode trocar a âncora (relink_status_effect), a âncora segue a reação que substitui a sentada,
-// e remover um efeito aplicado no próprio turno desfaz a aplicação. Depois do fechamento o
+// e remover um efeito do próprio turno desfaz a aplicação ainda não cobrada. Depois do fechamento o
 // histórico é definitivo.
 
 // errStatusNoOpenTurn recusa um relink sem turno aberto.
@@ -95,7 +95,7 @@ func anchoredChars(ops []statuseffect.Write) []uuid.UUID {
 }
 
 // undoInTurnAppliesLocked desfaz, no turno aberto, a aplicação de todo efeito removido por
-// writes que foi APLICADO neste mesmo turno (a gravação "applied" dele ainda está pendente):
+// writes que foi APLICADO neste mesmo turno e ainda não foi gravado por uma cobrança:
 // tira do turno toda mudança pendente desse efeito e devolve writes sem a remoção dele — nada
 // desse efeito é gravado, nem evento "removed" (dono do produto, 2026-11-19) — e os efeitos
 // desfeitos. Qualquer outra remoção segue normal. As ações da fila que o status cancelou e as
@@ -416,11 +416,11 @@ func purgeHiddenFrom(m statuseffect.HiddenFrom, effectID uuid.UUID) statuseffect
 	return m
 }
 
-// appliedIn diz se o efeito foi aplicado nas mudanças pendentes do turno. O desfazer depende de
-// a gravação "applied" pendente levar o seu evento (sempre, com turno aberto).
+// appliedIn indica uma aplicação que o turno ainda pode desfazer. Depois que uma cobrança
+// assume a gravação do efeito, o turno só guarda o evento e remover precisa gravar o DELETE.
 func appliedIn(ops []statuseffect.Write, effectID uuid.UUID) bool {
 	for _, p := range ops {
-		if p.Effect.ID == effectID && !p.Delete && p.Event != nil && p.Event.Change == statuseffect.ChangeApplied {
+		if p.Effect.ID == effectID && !p.EventOnly && !p.Delete && p.Event != nil && p.Event.Change == statuseffect.ChangeApplied {
 			return true
 		}
 	}

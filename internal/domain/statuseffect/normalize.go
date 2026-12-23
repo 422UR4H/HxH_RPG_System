@@ -22,6 +22,7 @@ var fieldLabel = map[string]string{
 
 // foreignLabel completa "Esse efeito não …" para o campo que o tipo não aceita.
 var foreignLabel = map[string]string{
+	"cold":  "tem barra de frio",
 	"sense": "tem sentido", "aptitude": "tem aptidão", "domains": "tem ações bloqueadas",
 	"injuries": "tem lesões", "level": "tem gravidade", "faces": "tem faces do Tato",
 	"points": "tem pontos", "intensity": "tem intensidade", "penalty": "tem penalidade",
@@ -65,9 +66,8 @@ func Normalize(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 	return normalize(k, s, a, in, false)
 }
 
-// NormalizeEdit é o Normalize da edição: a única diferença é que aceita intensidade 0 no
-// Sangrando, Queimando e Envenenado (o efeito sai, com o último desconto — ver Edit). O
-// Congelando continua pedindo 1 ou mais.
+// NormalizeEdit valida o novo ritmo sem exigir a barra inicial. Nos tipos que perdem
+// Vida, aceita intensidade zero para retirar o efeito.
 func NormalizeEdit(k Kind, s Sense, a Aptitude, in ParamsInput) (Params, error) {
 	return normalize(k, s, a, in, true)
 }
@@ -91,6 +91,9 @@ func normalize(k Kind, s Sense, a Aptitude, in ParamsInput, edit bool) (Params, 
 		return Params{}, invalid("aptitude")
 	}
 
+	if in.Cold != nil && k != KindFreezing {
+		return Params{}, invalid("cold")
+	}
 	var al allowed
 	switch k {
 	case KindParalyzed:
@@ -196,7 +199,9 @@ func normalize(k Kind, s Sense, a Aptitude, in ParamsInput, edit bool) (Params, 
 		if err := normExit(&p, in); err != nil {
 			return Params{}, err
 		}
-	case KindBleeding, KindBurning, KindFreezing, KindPoisoned:
+	case KindFreezing:
+		return normalizeCold(in, edit)
+	case KindBleeding, KindBurning, KindPoisoned:
 		p.Intensity = defaultIntensity
 		if in.Intensity != nil {
 			if edit && LosesHP(k) {

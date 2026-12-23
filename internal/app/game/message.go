@@ -141,7 +141,7 @@ const (
 	MsgTypeClockChanged MessageType = "clock_changed"
 
 	// Fase 3, PR 2 (o relógio cobra os status). Servidor → mestre: a prévia de um avanço com
-	// perda de Vida, a pergunta de um recuo com cobranças no trecho e o aviso de que o tempo real
+	// perda de Vida ou morte por frio, a pergunta de devolução da Vida e o aviso de que o tempo real
 	// parou antes de uma morte. Mestre → servidor: announce_dying; servidor → jogador que vê o
 	// personagem: character_dying.
 	MsgTypeClockJumpPreview    MessageType = "clock_jump_preview"
@@ -1806,7 +1806,7 @@ type ClockJumpPreviewPayload struct {
 	Characters []JumpPreviewCharacterPayload `json:"characters"`
 }
 
-// JumpPreviewCharacterPayload é um personagem da prévia: quem perde Vida ou tem efeito saindo.
+// JumpPreviewCharacterPayload é um personagem da prévia: quem perde Vida, morre de frio ou tem efeito saindo.
 type JumpPreviewCharacterPayload struct {
 	CharacterID   uuid.UUID             `json:"characterId"`
 	HPLost        int                   `json:"hpLost"`

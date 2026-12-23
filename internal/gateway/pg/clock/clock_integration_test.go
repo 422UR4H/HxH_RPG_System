@@ -8,6 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
+	pgst "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgse "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
@@ -238,4 +244,90 @@ func TestClockChargedThroughRoundTrip(t *testing.T) {
 			t.Errorf("Load = %+v, %v; want mark %v", got, err, later)
 		}
 	})
+}
+
+func TestFreezingRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	master := pgtest.InsertTestUser(t, pool, "gm-cold", "gm-cold@test.com", "pass")
+	camp := pgtest.InsertTestCampaign(t, pool, master, "Cold")
+	mid := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Cold"))
+	sheet := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, pool, nil, &master, &camp, "Cold"))
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	tick := statustick.Charge{ID: uuid.New(), MatchID: mid, SceneID: uuid.New(), RoundID: uuid.New(), Cause: statustick.CauseClock, From: at, To: at.Add(29 * time.Second), CreatedAt: at}
+	e := statuseffect.Effect{ID: uuid.New(), CharacterID: sheet, Kind: statuseffect.KindFreezing, AppliedAt: at, UpdatedAt: at, Params: statuseffect.Params{Intensity: 5, Cold: statuseffect.ColdState{Mode: "cold", Elapsed: 29}}}
+	op := func(e statuseffect.Effect) statuseffect.Write {
+		return statuseffect.Write{Effect: e, Event: &statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeEdited, MatchID: mid, SceneID: tick.SceneID, RoundID: tick.RoundID, TickID: &tick.ID, HappenedAt: tick.To}}
+	}
+	writes := appmatch.RoundCloseWrites{StatusEffects: []statuseffect.Write{op(e)}, Automatic: appmatch.AutomaticWrites{MatchID: mid, Charges: []statustick.Charge{tick}}}
+	clockRepo := pgclock.NewRepository(pool)
+	repo := pgse.NewRepository(pool)
+	snap := clock.Snapshot{StoryAt: &tick.To, LimitAt: &at, LimitReason: clock.LimitStart, ChargedThrough: &tick.To}
+	writes.Automatic.Tests = []skilltest.Check{{ID: uuid.New(), Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, TickID: uuid.New()}, CharacterID: sheet, State: skilltest.StateRolled, Producer: skilltest.ProducerSystem, Against: &e.ID, ResolvedAt: &at}}
+	if err := clockRepo.Save(ctx, mid, snap, nil, writes); err == nil {
+		t.Fatal("missing tick accepted")
+	}
+	if rows, err := repo.ListEventsByMatch(ctx, mid); err != nil || len(rows) != 0 {
+		t.Fatalf("rollback: %v %v", rows, err)
+	}
+	// Persistir 29 segundos sem teste e recarregar antes do ponto seguinte.
+	testsAtBoundary := writes.Automatic.Tests
+	writes.Automatic.Tests = nil
+	writes.Automatic.Charges[0] = tick
+	if err := clockRepo.Save(ctx, mid, snap, nil, writes); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repo.ListBySheets(ctx, []uuid.UUID{sheet})
+	mark, clockErr := clockRepo.Load(ctx, mid)
+	if err != nil || clockErr != nil || mark == nil || mark.ChargedThrough == nil || !mark.ChargedThrough.Equal(tick.To) || len(loaded[sheet]) != 1 || loaded[sheet][0].Params.Cold.Elapsed != 29 {
+		t.Fatalf("reload: %+v, %+v, %v, %v", loaded, mark, err, clockErr)
+	}
+	e = loaded[sheet][0]
+	firstTick := tick.ID
+	tick.ID = uuid.New()
+	tick.From = tick.To
+	tick.To = tick.To.Add(time.Second)
+	writes.Automatic.Charges[0] = tick
+	writes.Automatic.Tests = testsAtBoundary
+	writes.Automatic.Tests[0].Origin.TickID = tick.ID
+	if n := statuseffect.AdvanceCold(&e.Params, 1); n != 1 {
+		t.Fatalf("points = %d", n)
+	}
+	e.Params.Cold.Bar++
+	writes.StatusEffects = []statuseffect.Write{op(e)}
+	for range 2 {
+		if err := clockRepo.Save(ctx, mid, snap, nil, writes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := repo.ListEventsByMatch(ctx, mid)
+	if err != nil || len(rows) != 2 || rows[0].Effect.Params.Cold.Elapsed != 29 || rows[1].Effect.Params.Cold != e.Params.Cold {
+		t.Fatalf("events = %+v %v", rows, err)
+	}
+	for i, r := range rows {
+		if r.Event.TickID == nil || *r.Event.TickID != []uuid.UUID{firstTick, tick.ID}[i] {
+			t.Fatal("missing event tick")
+		}
+	}
+	tests, err := pgst.NewRepository(pool).ListAutomaticForMatch(ctx, mid)
+	if err != nil || len(tests) != 1 || tests[0].Origin.TickID != tick.ID {
+		t.Fatalf("tests = %+v %v", tests, err)
+	}
+	// O fechamento tardio do turno só acrescenta o evento anterior ao salto.
+	older := op(e)
+	older.Event.TickID = nil
+	older.Event.HappenedAt = at.Add(-time.Second)
+	older.Effect.Params.Cold.Bar = 0
+	older.EventOnly = true
+	if err := repo.Write(ctx, []statuseffect.Write{older}, nil); err != nil {
+		t.Fatal(err)
+	}
+	events, err := repo.ListEventsByMatch(ctx, mid)
+	if err != nil || len(events) != 3 || events[0].Event.ID != older.Event.ID {
+		t.Fatalf("late event: %+v %v", events, err)
+	}
+	live, err := repo.ListBySheets(ctx, []uuid.UUID{sheet})
+	if err != nil || len(live[sheet]) != 1 || live[sheet][0].Params.Cold != e.Params.Cold {
+		t.Fatalf("live = %+v %v", live, err)
+	}
 }
