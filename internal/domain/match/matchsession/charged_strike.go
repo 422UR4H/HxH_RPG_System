@@ -111,7 +111,9 @@ func (p *chainPlan) validateChargeOrder() error {
 
 func (s *MatchSession) prepareChainCheck(ck *skilltest.Check, points int) {
 	if points == 0 {
-		ck.Attempts = service.RollCalculator{}.Roll(s.rules, s.rollSource)
+		if ck.Attempts.IsEmpty() {
+			ck.Attempts = service.RollCalculator{}.Roll(s.rules, s.rollSource)
+		}
 		return
 	}
 	// Só pede os dados se a perícia sozinha não alcançar a CD.
@@ -120,8 +122,7 @@ func (s *MatchSession) prepareChainCheck(ck *skilltest.Check, points int) {
 	ck.Difficulty = skilltest.Difficulty{Value: points + 10}
 }
 
-func (s *MatchSession) deriveCharge(ck *skilltest.Check, bonus int) service.RollOutcome {
-	status := s.skillTestReading(ck)
+func (s *MatchSession) deriveCharge(ck *skilltest.Check, bonus int, status service.StatusRoll) service.RollOutcome {
 	value := skillValueOn(s.charSheets[ck.CharacterID], enum.Charge)
 	base := value + status.Penalty
 	if !status.AutoFail && base >= ck.Difficulty.Value {
@@ -149,21 +150,4 @@ func syncStrikeSpeed(a *action.Action, c *skilltest.Chain) {
 		a.Chain.StrikeSpeed = t.StrikeSpeed
 		return
 	}
-}
-
-// A releitura por status pode mudar a Carga mesmo sem alterar a Guarda.
-// A sala precisa anunciar o resultado novo também nesse caso.
-func strikeReading(c *skilltest.Chain) (reading struct {
-	total, bias, modifier int
-	rolled, failed        bool
-}) {
-	for _, t := range c.Tests {
-		if t.ChargePoints > 0 && t.Outcome != nil {
-			o := t.Outcome
-			reading.total, reading.bias, reading.modifier = o.Total, o.Bias, o.Modifier
-			reading.rolled, reading.failed = true, o.AutoFailed
-			break
-		}
-	}
-	return
 }

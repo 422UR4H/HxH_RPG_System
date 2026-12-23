@@ -10,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -427,5 +428,50 @@ func TestRestoreCancelledByStatus_AFollowerOfARefusedBaseFollowsItsBlocker(t *te
 	again := []matchsession.StatusDrop{refused[0].Drop, refused[1].Drop}
 	if restored, refused := f.session.RestoreCancelledByStatus(again); len(restored) != 2 || len(refused) != 0 {
 		t.Fatalf("second restore = %v / %+v, want both back", idsOf(restored), refused)
+	}
+}
+
+// Um movimento com testes só cobra a barra de ação por causa da corrente. Ela volta antes das
+// velocidades: a penalidade gasta enquanto a ação estava fora não pode sobrar na actionSpeed.
+func TestRestoreCancelledByStatus_ReadsTheActionSpeedAMoveOwesToItsChain(t *testing.T) {
+	r := newDuelRig(t, enum.Free)
+	r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.x))
+	mustOpen(t, r.s)
+	r.grant(t, r.x, parryPenalty(4))
+	a := dashBy(r.x)
+	if err := r.s.EnqueueActionWithChain(r.px, a, &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Acrobatics}}}); err != nil {
+		t.Fatal(err)
+	}
+	with := a.Speed.Result
+	setEffects(r.s, r.x, effectOf(r.x, statuseffect.KindRestrained, statuseffect.Params{RestrainedBy: statuseffect.RestraintThing}))
+	drops := r.s.DropRefusedByStatus(r.x)
+	r.attach(t, r.px, repelTo(r.x, r.s.GetActiveRound().CurrentTurn().ActionRef().GetID(), [2]int{1, 1})) // gasta a penalidade
+	setEffects(r.s, r.x)
+	if back, refused := r.s.RestoreCancelledByStatus(drops); len(back) != 1 {
+		t.Fatalf("not restored: %+v", refused)
+	}
+	if got, want := a.Speed.Result, with+4; got != want {
+		t.Errorf("action speed = %d, want %d without the spent penalty", got, want)
+	}
+}
+
+// Outro status que chegou enquanto a ação estava fora pesa nela como nas que ficaram na fila.
+func TestRestoreCancelledByStatus_ReadsAStatusAppliedMeanwhile(t *testing.T) {
+	r := newDuelRig(t, enum.Free)
+	r.enqueue(t, r.py, presetAttack(r.y, [2]int{1, 1}, r.z))
+	mustOpen(t, r.s)
+	a := r.enqueue(t, r.px, attackBy(r.x, r.y))
+	before := a.Speed.Result
+	block := paralyzedIn(r.x, statuseffect.DomainAttack)
+	setEffects(r.s, r.x, block)
+	drops := r.s.DropRefusedByStatus(r.x)
+	weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 3})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	setEffects(r.s, r.x, weak)
+	if back, refused := r.s.RestoreCancelledByStatus(drops); len(back) != 1 {
+		t.Fatalf("not restored: %+v", refused)
+	}
+	if got := a.Speed.Result; got != before-3 {
+		t.Errorf("action speed = %d, want %d with the penalty of the new status", got, before-3)
 	}
 }

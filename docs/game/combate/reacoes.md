@@ -35,6 +35,9 @@ Você decide sem saber se precisava. É aposta — e é por isso que arriscar ex
 > Arriscar não melhora sua média — o valor passivo já **é** a média. Você rola quando precisa
 > de sorte, não para ganhar de graça.
 
+A Evasão faz parte da esquiva fechada e do escape fechado mesmo que o mestre retire
+todos os testes opcionais da reação.
+
 Contra um [agarrão](../testes.md#agarrar), a Defesa só reduz o esmagamento. Quem não enviou
 reação ainda tem a esquiva por reflexo e resiste com Forçar passivo se houver contato.
 Escolher **Não fazer nada** deixa a resistência em zero. Quem reage ativamente escolhe Forçar ou Deslizar.

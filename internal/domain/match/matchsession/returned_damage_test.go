@@ -6,6 +6,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -39,8 +40,8 @@ func TestReturnedDamageClose(t *testing.T) {
 			if res.Return == nil || res.Return.Final != tc.final || res.Return.Dies != tc.dies || hp.GetCurrent() != before {
 				t.Fatalf("preview %+v, hp %d", res.Return, hp.GetCurrent())
 			}
-			if tc.final == 0 && src.rolls != 0 {
-				t.Fatal("rolled tenacity on zero damage")
+			if (tc.final == 0 || tc.dies) && (src.rolls != 0 || res.Return.Stun != nil) {
+				t.Fatalf("unexpected tenacity in preview, rolls=%d, stun=%+v", src.rolls, res.Return.Stun)
 			}
 			n := src.rolls
 			defense.Context.Condition.Modifier = 0
@@ -93,5 +94,33 @@ func TestReturnedDamageCompletesDependentRolls(t *testing.T) {
 	}
 	if _, err := s.CloseOpenTurn(); err != nil || src.rolls != 10 {
 		t.Fatalf("close %v, rolls %d", err, src.rolls)
+	}
+}
+
+func TestReturnStunPreservesSettledStrike(t *testing.T) {
+	s, tn, target := openAttackOn(t, 9, func(uuid.UUID) []statuseffect.Effect { return nil })
+	a := tn.ActionRef()
+	a.Attack.Weapon = nil
+	a.Attack.Damage.Attempts.Primary = []int{6, 6, 4}
+	c, _, _, err := s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Vision}, 0, matchsession.ChainTestEdit{Difficulty: &skilltest.Difficulty{Value: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err = s.AddChainTest(a.GetID(), skilltest.Subject{Skill: enum.Charge}, 1, matchsession.ChainTestEdit{ChargePoints: intp(4)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := tn.ReactionRef(tn.GetReactions()[0].GetID())
+	r.DefaultDefense = &action.RollCheck{}
+	r.DefaultDefense.Context.Condition = &action.RollCondition{Modifier: 35}
+	tn.ReturnDefenseRef(target).Primary = []int{9, 9}
+	s.SetRollSource(&countingSource{face: 3})
+	before := c.Tests[0].Outcome.Total
+	tr, err := s.CloseOpenTurn()
+	if err != nil || len(tr.Stuns) != 1 || tr.ClosedResolution.Return == nil || tr.ClosedResolution.Return.Final != 8 {
+		t.Fatalf("close %v, stun %+v, return %+v", err, tr.Stuns, tr.ClosedResolution.Return)
+	}
+	if c.Tests[0].Outcome.Total != before || c.Tests[1].State != skilltest.StateRolled || a.Chain.Skipped {
+		t.Fatalf("stun rewrote the strike: Vision %d -> %d, Charge %v, attack skipped %v", before, c.Tests[0].Outcome.Total, c.Tests[1].State, a.Chain.Skipped)
 	}
 }

@@ -24,8 +24,13 @@ type CheckView struct {
 	AutoFailKinds   []statuseffect.Kind // a sala filtra pelo que o leitor vê (L8)
 	// Against é o efeito contra o qual o teste é (E9, E12): vai a todo leitor do teste, em
 	// qualquer estado e modo (o front mostra o efeito se o tem; senão, "contra um efeito").
-	Against   *uuid.UUID
-	HideBonus bool // a margem da disputa anterior não é pública para este leitor
+	Against *uuid.UUID
+	// Bonus e Breaks só existem num teste de corrente (ProjectChainFor). Bonus é a margem que
+	// chegou a este teste; Breaks, se ele derrubou a corrente.
+	Bonus  *int
+	Breaks *bool
+	// SeesHolder: o leitor pode saber quem segurava na disputa deste teste.
+	SeesHolder bool
 }
 
 // ViewFor faz o corte por modo. false = o leitor não recebe este teste (modo secreto).
@@ -41,8 +46,8 @@ func ViewFor(c *Check, mode DisplayMode, isOwner bool) (CheckView, bool) {
 }
 
 func viewForReader(c *Check, mode DisplayMode, isOwner, seesHolder bool) (CheckView, bool) {
-	// A CD da disputa é o total de Agarrar. Sem prova de que o leitor viu quem
-	// segurava na hora do teste, nem a CD nem a margem podem aparecer.
+	// A CD da disputa é o total de Agarrar. Quem não pode saber quem segurava lê o teste como o
+	// de CD escondida.
 	if c.Hold != nil && mode != DisplaySecret && (!seesHolder || c.Hold.Unavailable) {
 		mode = DisplayHidden
 	}
@@ -51,6 +56,23 @@ func viewForReader(c *Check, mode DisplayMode, isOwner, seesHolder bool) (CheckV
 		id := *c.Against
 		v.Against = &id
 	}
+	v.SeesHolder = c.Hold != nil && seesHolder
+	return v, ok
+}
+
+// viewInChain é viewForReader na corrente, onde a margem segue adiante: superada, a CD escondida
+// se deduz dos totais seguintes, e isso é legítimo (dono, 2026-12-23). O teste que passou é lido
+// como o de CD depois da rolagem. O secreto continua fora: o leitor nem sabe dele.
+func viewInChain(c *Check, isOwner, seesHolder bool) (CheckView, bool) {
+	mode := c.Display
+	if mode == DisplaySecret || c.State != StateRolled || !c.Passed() {
+		return viewForReader(c, mode, isOwner, seesHolder)
+	}
+	if mode == DisplayHidden {
+		mode = DisplayAfterRoll
+	}
+	v, ok := viewForReader(c, mode, isOwner, true)
+	v.SeesHolder = c.Hold != nil && seesHolder
 	return v, ok
 }
 

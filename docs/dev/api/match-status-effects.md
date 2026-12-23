@@ -206,8 +206,8 @@ O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
 (Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. No [histórico](match-history.md#saída-do-agarrão-e-soltura),
-a saída e a soltura também omitem `holderId` para quem não viu quem segurava
-no instante da remoção. Os eventos manuais continuam com a pendência de
+a aplicação automática, a saída e a soltura omitem `holderId` para quem não viu
+quem segurava no instante de cada evento. Os eventos manuais continuam com a pendência de
 visibilidade que afeta o `controllerId`.
 
 **O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver
@@ -360,7 +360,9 @@ incluídos, contra as que chegaram antes e depois — também depois do cancelam
 id**, os mesmos dados já rolados, as **edições do mestre** que o cancelamento tinha descartado
 (condições; `damageSkill` só existe em linhas antigas, de quando o mestre podia trocar a perícia do dano (Fase 8 até 2026-11-27); hoje é ignorada) e as **velocidades exatamente como estavam no instante antes do
 cancelamento** — a editada pelo mestre inclusive. Não são derivadas de novo: um turno que fechou
-desde o enqueue pode ter mudado os modificadores do personagem, e a ação voltaria noutro lugar. O servidor **revalida** cada uma contra o estado
+desde o enqueue pode ter mudado os modificadores do personagem, e a ação voltaria noutro lugar.
+A exceção é o que mudou **entre o cancelamento e o desfazer**: se outro status do personagem entrou,
+saiu ou foi editado, ou se um modificador do duelo dele mudou, a velocidade é refeita com os mesmos dados. O servidor **revalida** cada uma contra o estado
 de agora e recusa, com motivo, a que não cabe mais: outro status ainda a recusa; uma ação com
 esse id já está na fila; o personagem saiu da partida; a cadeia de movimentos não está como
 estava no cancelamento — um movimento que se apoiava numa base ainda na fila volta só se essa
@@ -397,10 +399,12 @@ Recusada (ou sem a flag), a reação fica fora do turno e a cobrança fica.
 
 **Dispara (devolvidas)**, por ação, na ordem da fila: [`action_restored`](#action_restored) ao
 **mestre** e ao **dono** (ação de NPC: só ao mestre), e, ao mestre, logo depois, o `action_queued`
-de sempre (a entrada na fila, com `statusNotes`). Depois, `bars_updated` e, se o personagem tem
+de sempre (a entrada na fila, com `statusNotes`). Se houver corrente, o mestre
+recebe a prévia em `action_chain_updated` após `action_queued`. Depois, `bars_updated` e, se o personagem tem
 reação no turno aberto, `resolution_updated` ao mestre. **Não** vem `action_enqueued`: ele é o
 ack de um envio do cliente, casado pela ordem dos envios, e um ack sem pedido cairia no envio
-errado. Por reação devolvida: [`reaction_restored`](#reaction_restored) e o `resolution_updated`
+errado. Por reação devolvida: [`reaction_restored`](#reaction_restored), a prévia em
+`action_chain_updated` para o mestre se houver corrente e o `resolution_updated`
 do mestre (a reação pendente volta a ser ela, `seated: false` se era do jogador).
 
 #### Desfazer a morte (`remove_status_effect` com `hp`)
@@ -449,6 +453,7 @@ uma ficha real sempre tem).
 |---|---|
 | `actionId` | o **mesmo** id de antes do cancelamento (o do `action_cancelled`) |
 | `action` | a ação como o destinatário a vê: o mestre em `Full` (como `action_queued.action`), o dono no corte do `ownQueue` (`Declaration`: sem dados nem velocidades) |
+| `chain` | só ao dono, se declarou corrente. Igual a `ownQueue[].chain`, sem resultados nem edições do mestre |
 | `beforeActionId` | omitido = ela vai para o fim; senão, a ação **que o destinatário já conhece na fila** (o mestre: qualquer uma; o dono: as dele) diante da qual ela voltou — o lugar dela, que desempata a fila. As outras devolvidas do mesmo comando não contam (ainda não chegaram) |
 
 As devolvidas de um comando chegam **na ordem da fila**; o cliente põe cada uma de volta na
@@ -482,12 +487,13 @@ mestre. A mesa nunca recebe.
 | `actorId` | o reator (ficha) |
 | `reactionKind` | o tipo verdadeiro (como em `ownReactions[]`) |
 | `consumedActionIds` | sempre lista: o que ela consumiu na chegada (nada é consumido de novo) |
+| `chain` | só ao dono que recebe a restauração, se declarou corrente. Igual a `ownReactions[].chain`, sem resultados nem edições do mestre |
 | `replacedReactionId` | **só o mestre**: a sentada que saiu do lugar dela |
 
 **Não é `reaction_attached`.** O front casa o `reaction_attached` com o envio pendente
 (`status === "sending"`) do mesmo personagem; um sem pedido cairia num envio em andamento. Ao
 receber `reaction_restored`, o cliente do dono põe (ou mantém) a entrada em `ownReactions` com
-esse `reactionId`, como `attached`; o do mestre só registra (a fonte do que está pendente é o
+esse `reactionId` e a declaração `chain`, quando presente, como `attached`; o do mestre só registra (a fonte do que está pendente é o
 `resolution_updated` que vem logo depois). Mesma forma de `ownReactions[]` (sem `opened`: uma
 devolvida nunca foi aberta).
 
@@ -1338,7 +1344,7 @@ o personagem não recebe seu identificador. O mestre pode vetar a previsão em
 
 - O preso ou um aliado declara [um teste contra o efeito](match-skill-tests.md#sair-de-um-agarrão).
   A oposição de quem segura pertence ao teste. O status continua sem CD.
-  Um empate mantém o vínculo e impede novas tentativas contra ele até o próximo round.
+  Um empate mantém o vínculo e, no fluxo disputado, impede novas tentativas contra ele até o próximo round.
 - Quem segura pode escolher [Soltar](match-combat-ws.md#soltar) mesmo sem
   `releaseSuggested`. O mestre continua podendo remover o efeito diretamente.
 

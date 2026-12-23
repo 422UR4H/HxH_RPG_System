@@ -768,7 +768,7 @@ agir.
 `AddEarned(m, turnos do round)`), e a sessão re-deriva **na hora** a velocidade das ações dele que
 estão na fila; gastar e sumir também re-derivam. A ação que um status tirou da fila e o desfazer
 devolve segue a mesma regra: se os modificadores do duelo do personagem mudaram entre a saída e o
-desfazer, ela volta re-derivada — nunca com um bônus que ele já gastou (`rederiveIfLedgerMoved`; ver
+desfazer, ou outro status dele mudou, ela volta re-derivada — nunca com um bônus que ele já gastou (`rederiveIfReadingMoved`; ver
 `status-effects.md`). O agendador lê a velocidade na escolha, então a
 ordem e o porteiro mudam com ela: é isso que deixa o personagem agir num turno em que não agiria.
 Por isso `OpenNextAction` e `PullAction` **fecham o turno antes de escolher** (e de medir o preço
@@ -1080,6 +1080,12 @@ recolocar seria re-rolagem grátis. Quando o turno fecha, eles vão para a **tab
 sobrepostos**, junto com todo o resto que o mestre atropelou. Uma perícia removida é um valor
 descartado como qualquer outro.
 
+Vale o mesmo para um teste da **corrente** (`matchsession/chain_dice.go`): `remove_chain_test` guarda
+os dados dele e `add_chain_test` com o mesmo assunto, na mesma ação ou reação, os devolve.
+Vale também quando é a reação padrão que sai do turno, por troca de alvo ou por um status, e quando
+o mestre tinha trocado a perícia antes de tirar o teste: qualquer assunto que ele teve o traz de volta.
+O turno que fecha e a ação que sai os descartam.
+
 ⚠️ **O que eles não podem fazer é entrar no histórico da action.** Um teste que não aconteceu
 apareceria como se tivesse acontecido, e o histórico é superfície de jogo, não log. Guardado
 sim, exibido não — e são coisas diferentes que moram em tabelas diferentes.
@@ -1207,8 +1213,14 @@ para o mestre (`ProjectResolution` a zera para os demais, e o payload liquidado 
 de novo quando o mestre edita os alvos da ação do turno: todo personagem que o ataque nomeia e
 não tem reação ganha uma `default` (`newDefaultReaction`: um `Dodge` em `Reflex` e nada mais — ou, com efeitos de status, a variante que `seatedReactionFor` decide, ver a regra abaixo);
 uma **sentada** cujo personagem o ataque deixou de nomear sai, com as edições. O `Turn` sabe
-quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`). Nenhum dado cai
-ao sentar: a esquiva da `default` é passiva (`rollActionDice` a pula), e só rola se o mestre
+quais são sentadas (`Seat`, `IsSeated`, `SeatedFor`, `ReplaceSeated`, `Unseat`).
+Os dados da Defesa padrão ficam no turno por alvo (`Turn.DefaultDefenseRef`).
+Se a reação muda, a Defesa pode voltar a valer depois de uma troca de alvo,
+da queda da corrente de fuga ou do fim de um bloqueio por status.
+`drawShortDice` desconta os dados já tirados antes de completar o que falta,
+por exemplo se o viés aumentar. As condições da reação retirada por troca
+de alvo ficam de fora. Outro turno começa sem essas tentativas.
+Nenhum dado cai ao sentar: a esquiva da `default` é passiva (`rollActionDice` a pula), e só rola se o mestre
 puser viés.
 
 - **A resposta substitui.** `AttachReaction` não recusa por causa da sentada: a reação que chegou
@@ -1423,7 +1435,7 @@ deixa passar tudo. O retorno termina aí. A redução do golpe que segue usa `Re
 `ResolveTurn` completa os dados enquanto surgem novos testes. Uma esquiva que falha ao
 receber dados pode liberar a Defesa do alvo na passagem seguinte. Para cada devolução positiva usa `DiceRef.ReturnSource` e os dados guardados no
 turno pelo ID do alvo, mesmo que a ordem das reações mude. Por fim deriva uma Tenacidade
-contra a soma líquida positiva. A prévia guarda `CharacterResult.Returned` por origem e
+contra a soma líquida positiva se o atacante sobreviver. A prévia guarda `CharacterResult.Returned` por origem e
 `TurnResolution.Return` para o atacante. O fechamento aplica essa soma uma vez e grava os
 dois campos opcionais no JSON da resolução. Turnos antigos continuam legíveis.
 
@@ -1499,11 +1511,16 @@ round `Free`, que não tem preço nenhum.
 
 `MatchSession.recordActed` grava a velocidade de uma ação em cada barra que ela cobrou, mas só
 quando a ação **abre** (dentro de `OpenNextAction`/`PullAction`) — nunca quando ela chega à
-fila — e **só em `Race`**. `Free` não congela preço nenhum e `settleBars` pula toda barra que
-não precificou, então uma velocidade gravada em `Free` seria cobrada por nada e zerada por nada:
+fila — e **só em `Race`**. `Free` não congela preço nenhum, então uma velocidade gravada em `Free`
 sobreviveria à troca de regime e faria `IsEligible` ler o personagem como quem "já agiu",
 negando a **primeira** ação dele no round disputado. O porteiro fica dentro do próprio
-`recordActed`, fechando para os dois chamadores de uma vez. `deriveSpeeds`, chamado por `EnqueueAction`, só calcula o número da velocidade; não o
+`recordActed`, fechando para os dois chamadores de uma vez. No fim do round, `settleBars` acerta o saldo só da barra que
+precificou, mas zera as velocidades **das duas**: a fuga fechada cobra a barra de movimento sem dar
+preço a ela, e a velocidade que sobrasse leria o personagem como quem "já agiu" no round seguinte.
+A cena nova começa outro round sem fechar o anterior, e **as barras se mantêm** (dono, 2026-12-23):
+`carryBars` leva para o saldo a sobra ou a dívida de quem já agiu, limpa só as velocidades gastas e não
+mexe no saldo de quem não agiu.
+`deriveSpeeds`, chamado por `EnqueueAction`, só calcula o número da velocidade; não o
 registra em `ResourceBar.Speeds`. Essa separação é o que compra a regra "action atrasada ainda
 age inteira": uma ação que nunca alcançou o preço nunca entrou em `acted`, então não há nada
 para desfazer quando ela rola para o round seguinte — ela simplesmente carrega o valor que já
@@ -2082,16 +2099,25 @@ código, então adicionar e remover skills muda uma lista que não decide nada.
 `Attack.GrabHitSkill` valida o modo e fixa o acerto sem proficiência. A sessão
 valida o alvo antes de gastar a barra e repete a validação na edição. No agarrão
 a corrente só modifica o acerto. Uma reação de alvo anterior que já estava aberta
-não acrescenta outro alvo. O ataque não consome os dados de dano do Punho.
+não acrescenta outro alvo. `buildChainOrder` restringe o percurso aos alvos
+atuais de qualquer ataque antes de calcular dano, devolução ou transmissão.
+O agarrão não consome os dados de dano do Punho.
 
 `ResolveReaction` decide o contato, sem derivar a Defesa comum. Em Repelir, margem
 de −1 a −9 apara. Em −10 o ataque já alcança o alvo, inclusive no golpe comum.
 `resolveGrabStep` pede os dados de Agarrar, da resistência ativa e, se necessário,
-da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade. A sessão
+da Defesa do corpo. Cada conjunto mora em `Turn` por alvo e finalidade, menos o de
+Agarrar, que é um só por turno: é a rolagem de quem ataca, e trocar o alvo não a refaz. A sessão
 só completa os dados pedidos, inclusive após veto, troca de reação e reconexão.
+Os dados que a defesa e o reflexo da reação padrão rolam por viés também moram em `Turn`
+por alvo (`DefaultDefenseRef`, `DefaultDodgeRef`): trocar a reação e voltar não os rola de novo.
 
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
-positiva pede Defesa, inclusive se o alvo escolheu não reagir. O crítico do acerto
+positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
+confere também `CannotReact`. Com uma reação derrubada, a prévia já força
+a Defesa rolada antes de a sessão aplicar Guarda aberta. Em golpes comuns,
+`deriveDefaultDefense` também confere o bloqueio por status se a reação caiu.
+Isso inclui a fuga, que normalmente dispensa essa Defesa. O crítico do acerto
 dobra o resultado depois da Defesa. O esmagamento segue o fluxo de Vida, morte e
 Tenacidade e nunca gera devolução. `GrabOutcome.Held` registra a disputa e
 `ApplyRestraint` prevê o vínculo. O fechamento aplica a previsão vigente.

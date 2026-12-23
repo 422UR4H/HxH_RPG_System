@@ -482,6 +482,11 @@ func (r *Room) settleStatusChangeLocked(
 	if turnTouched {
 		out.res = session.ResolveOpenTurn()
 		out.resAge = r.stampResolutionLocked()
+		// A resolução recalcula as correntes das reações com os status de agora.
+		for i := range out.back.reactions {
+			n := &out.back.reactions[i]
+			n.masterChain = r.masterChainDeliveryLocked(n.master.ReactionID)
+		}
 	}
 	out.change = change
 	return out
@@ -605,8 +610,38 @@ func (r *Room) requeuedByLedgerLocked(
 // announceRequeued manda ao mestre, e só a ele, cada ação da fila re-descrita (action_queued).
 // O jogador nunca vê a fila. As barras vão depois, por conta do chamador. Sem trava.
 func (r *Room) announceRequeued(requeued []ActionQueuedPayload) {
-	for _, q := range requeued {
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, q))
+	ids := make([]uuid.UUID, len(requeued))
+	for i, q := range requeued {
+		ids[i] = q.ActionID
+	}
+	r.announceQueued(ids...)
+}
+
+// announceQueued manda ao mestre o action_queued de cada ação que ainda está na fila, como ela
+// está agora. Descrita e enfileirada sob a mesma trava: quem cancelou ou editou a ação nesse
+// meio-tempo já avisou o mestre, e a descrição de antes a traria de volta ou desfaria a edição.
+func (r *Room) announceQueued(ids ...uuid.UUID) {
+	if len(ids) == 0 {
+		return
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, id := range ids {
+		r.sendQueuedLocked(id)
+	}
+}
+
+// sendQueuedLocked é o announceQueued de uma ação, com r.mu já segura (leitura basta).
+func (r *Room) sendQueuedLocked(id uuid.UUID) {
+	master := r.clients[r.masterUUID]
+	if master == nil || r.session == nil {
+		return
+	}
+	for _, a := range r.session.PendingActions() {
+		if a.GetID() == id {
+			master.SendMessage(NewServerMessage(MsgTypeActionQueued, r.newActionQueuedPayloadLocked(r.session, a)))
+			return
+		}
 	}
 }
 
@@ -749,6 +784,9 @@ func (r *Room) holdStatusEffectWritesLocked(ops []statuseffect.Write) (flushNow 
 	if r.deps.StatusEffectRepo == nil {
 		return false
 	}
+	// Um turno que já fechou e ainda espera o banco é gravado depois destas: o que ele tem do
+	// mesmo efeito é mais velho e deixa só o evento.
+	r.preserveTurnEventsLocked(ops)
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, ops...)
 	return true
 }
@@ -1274,23 +1312,17 @@ func (r *Room) announceStatusCancelled(notices []cancelledNotice) {
 // cliente, casado pela ordem dos envios, e um ack que ninguém pediu cairia no envio errado.
 // Cada reação de volta ao turno: reaction_restored ao mestre e, quando o efeito desfeito era
 // visível a ele, ao dono — não reaction_attached, que o cliente casa com o envio pendente do
-// mesmo personagem. Cada recusa vai só ao mestre, como error restore_refused. Fora do lock.
+// mesmo personagem. Se houver corrente, o mestre recebe a prévia depois de action_queued
+// ou reaction_restored. Cada recusa vai só ao mestre, como error restore_refused. Fora do lock.
 func (r *Room) announceRestored(back givenBack) {
 	for _, n := range back.actions {
-		r.sendToMaster(NewServerMessage(MsgTypeActionRestored, n.master))
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, n.queued))
-		if n.ownerMsg == nil {
-			continue
-		}
-		r.mu.RLock()
-		c, ok := r.clients[n.owner]
-		r.mu.RUnlock()
-		if ok {
-			c.SendMessage(NewServerMessage(MsgTypeActionRestored, *n.ownerMsg))
-		}
+		r.announceRestoredAction(n)
 	}
 	for _, n := range back.reactions {
 		r.sendToMaster(NewServerMessage(MsgTypeReactionRestored, n.master))
+		if d := n.masterChain; d != nil {
+			d.client.SendMessage(d.msg)
+		}
 		if n.ownerMsg == nil {
 			continue
 		}
@@ -1306,6 +1338,26 @@ func (r *Room) announceRestored(back givenBack) {
 	}
 	for _, f := range back.reactionRefusals {
 		r.sendToMaster(NewErrorMessage("restore_refused", "A reação não voltou: "+f.Reason+"."))
+	}
+}
+
+// announceRestoredAction é a parte de announceRestored de uma ação, enfileirada sob a trava: a que
+// outro comando já tirou da fila de novo não volta à tela de ninguém.
+func (r *Room) announceRestoredAction(n restoredNotice) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.session == nil || !r.session.IsQueued(n.queued.ActionID) {
+		return
+	}
+	if master := r.clients[r.masterUUID]; master != nil {
+		master.SendMessage(NewServerMessage(MsgTypeActionRestored, n.master))
+		r.sendQueuedLocked(n.queued.ActionID)
+	}
+	if d := n.masterChain; d != nil {
+		d.client.SendMessage(d.msg)
+	}
+	if owner := r.clients[n.owner]; owner != nil && n.ownerMsg != nil {
+		owner.SendMessage(NewServerMessage(MsgTypeActionRestored, *n.ownerMsg))
 	}
 }
 
@@ -1337,6 +1389,9 @@ type turnCloseStatus struct {
 // leitores fixados pelo Atordoado resultante (recordHitTestsLocked). O chamador segura r.mu
 // (escrita) e r.session não é nil.
 func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
+	for _, w := range st.restraints {
+		r.grantHolderViewersLocked(w)
+	}
 	out := r.recordDeathsLocked(closed, closedIn,
 		slices.Concat(st.deaths, st.stuns, st.restraints),
 		slices.Concat(st.deathDrops, st.stunDrops, st.restraintDrops))

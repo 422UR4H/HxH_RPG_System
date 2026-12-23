@@ -11,6 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -29,8 +30,32 @@ import (
 // por um caminho só: applyChainHappeningLocked (escritas de status pela regra da casa, leitores,
 // action_chain_updated) e announceChainNews, sem a trava.
 
+// settledChains são cópias das correntes da ação e das reações de um turno fechado.
+type settledChains []skilltest.Chain
+
+// hiddenTotals escreve em v os totais da resolução final que este jogador não pode ver
+// (skilltest.HidesFinalTotal): o do golpe e o de cada reação.
+func (cs settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
+	for i := range cs {
+		if !skilltest.HidesFinalTotal(&cs[i], skilltest.ChainReader{Player: pid}) {
+			continue
+		}
+		if cs[i].Origin == skilltest.OriginReaction {
+			if v.HideReactionTotals == nil {
+				v.HideReactionTotals = map[uuid.UUID]bool{}
+			}
+			v.HideReactionTotals[cs[i].ActionID] = true
+		} else {
+			v.HideHitTotal = true
+		}
+	}
+}
+
 // chainNews é o que applyChainHappeningLocked deixou para anunciar sem a trava.
 type chainNews struct {
+	// settled são as correntes do turno que fechou. Elas podem sair da sessão antes de a resolução
+	// final ser publicada, e é por elas que cada jogador perde o total que não pode ver.
+	settled settledChains
 	// deliveries são os action_chain_updated montados sob a trava (o mestre primeiro).
 	deliveries []skillTestDelivery
 	// statuses são a Guarda aberta posta ou tirada no turno aberto (ou fora dele), assentada pelo
@@ -93,7 +118,9 @@ const maxChainDrains = 4
 // drainChainHappeningLocked recolhe o que as correntes fizeram nos caminhos que não o devolvem
 // (TakeChainHappening: uma mudança de status, a releitura do turno, o desfazer, a abertura de
 // reação) e o aplica como o turno aberto (ou fora de turno). Toda seção crítica que pode andar
-// uma corrente o chama antes de soltar a trava; o handleClientMessage o chama ainda uma vez no
+// uma corrente o chama antes de soltar a trava, senão outro comando pode trocar o turno no meio e
+// a mudança seria gravada no turno errado. Por isso os três fechamentos também o chamam antes do
+// Execute; o handleClientMessage o chama ainda uma vez no
 // fim de todo comando, para o que um caminho sem chamada própria deixou. O chamador segura r.mu
 // (escrita).
 func (r *Room) drainChainHappeningLocked() chainNews {
@@ -103,8 +130,7 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 	}
 	for range maxChainDrains {
 		h := r.session.TakeChainHappening()
-		if len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 &&
-			len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
+		if h.Empty() {
 			break
 		}
 		out = out.merge(r.applyChainHappeningLocked(h, nil))
@@ -239,7 +265,7 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 			if a == nil || !open || a.Feint == nil || !connected {
 				continue
 			}
-			v, ok := skilltest.ViewFor(ck, skilltest.DisplayAfterRoll, true)
+			v, ok := skilltest.FeintView(ck)
 			if !ok {
 				continue
 			}
@@ -362,10 +388,15 @@ func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 				t.Viewers = append(t.Viewers, v)
 			}
 		}
-		// A visão de quem segura também fica fixada para a recarga e o histórico.
-		if h := t.Hold; h != nil && !h.Unavailable {
+		// Quem pode saber quem segura também fica fixado para a recarga e o histórico: a mesma
+		// regra do status (dono, 2026-12-23). A névoa não esconde quem segura, só o Escondido. E só
+		// para quem o mestre deixa ver o Preso (o efeito como estava na disputa: a saída já o
+		// tirou): a disputa diz quem segura e que ele existe.
+		if h := t.Hold; h != nil && !h.Unavailable && h.Restraint != nil {
+			subject, pcPublic := r.statusSubjectLocked(h.Restraint.CharacterID)
 			for _, v := range t.Viewers {
-				if r.seesCharacterLocked(v.PlayerID, h.HolderID) {
+				listed := statuseffect.Listed(*h.Restraint, statuseffect.Viewer{UserID: v.PlayerID}, subject, pcPublic)
+				if listed && !r.hiddenFromLocked(v.PlayerID, h.HolderID) {
 					h.Viewers = append(h.Viewers, v.PlayerID)
 				}
 			}
@@ -478,6 +509,14 @@ func (r *Room) playerChainFormLocked(
 	return ActionChainUpdatedPayload{ActionID: ch.ActionID, TurnID: r.chainTurnIDLocked(ch.ActionID), Chain: out}, true
 }
 
+// chainMessageLocked é o action_chain_updated com o número da leitura: quem monta segura r.mu,
+// então um número maior é sempre uma leitura mais nova (chainLedger).
+func (r *Room) chainMessageLocked(p ActionChainUpdatedPayload) Message {
+	msg := NewServerMessage(MsgTypeActionChainUpdated, p)
+	msg.chainID, msg.chainRevision = p.ActionID, r.chainRevision.Add(1)
+	return msg
+}
+
 // chainDeliveriesLocked monta o action_chain_updated de cada conectado para cada corrente de ids
 // (as que existem): o mestre primeiro, depois os jogadores. prev traz quem lia a corrente antes
 // da mudança (pode ser nil). O chamador segura r.mu.
@@ -500,7 +539,7 @@ func (r *Room) chainDeliveriesLocked(ids []uuid.UUID, prev chainReaders) []skill
 func (r *Room) chainDeliveryLocked(ch *skilltest.Chain, readers []uuid.UUID, gone bool) []skillTestDelivery {
 	var out []skillTestDelivery
 	if c, ok := r.clients[r.masterUUID]; ok {
-		out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(ch))})
+		out = append(out, skillTestDelivery{c, r.chainMessageLocked(r.masterChainLocked(ch))})
 	}
 	pids := make([]uuid.UUID, 0, len(r.clients))
 	for pid := range r.clients {
@@ -511,7 +550,7 @@ func (r *Room) chainDeliveryLocked(ch *skilltest.Chain, readers []uuid.UUID, gon
 	sort.Slice(pids, func(i, j int) bool { return pids[i].String() < pids[j].String() })
 	for _, pid := range pids {
 		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid), gone); ok {
-			out = append(out, skillTestDelivery{r.clients[pid], NewServerMessage(MsgTypeActionChainUpdated, p)})
+			out = append(out, skillTestDelivery{r.clients[pid], r.chainMessageLocked(p)})
 		}
 	}
 	return out
@@ -524,12 +563,12 @@ func (r *Room) masterChainDeliveryLocked(id uuid.UUID) *skillTestDelivery {
 	if r.session == nil {
 		return nil
 	}
-	ch := r.session.Chain(id)
+	ch := r.session.LiveChain(id)
 	c, ok := r.clients[r.masterUUID]
 	if ch == nil || !ok {
 		return nil
 	}
-	return &skillTestDelivery{c, NewServerMessage(MsgTypeActionChainUpdated, r.masterChainLocked(ch))}
+	return &skillTestDelivery{c, r.chainMessageLocked(r.masterChainLocked(ch))}
 }
 
 // declaredChainLocked é a corrente da ação como o dono a declarou, fixada na chegada
@@ -613,6 +652,7 @@ func (r *Room) transitionChainsLocked(
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
 		closedNews = r.applyChainHappeningLocked(closedH, closed)
+		closedNews.settled = r.closedTurnChainsLocked(closed)
 	}
 	if opened != nil {
 		openedNews = r.applyChainHappeningLocked(openedH, nil)
@@ -622,7 +662,7 @@ func (r *Room) transitionChainsLocked(
 	if closed != nil {
 		for range maxChainDrains {
 			h := r.session.TakeChainHappening()
-			if len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 {
+			if h.Empty() {
 				break
 			}
 			closedNews = closedNews.merge(r.applyChainHappeningLocked(h, closed))
@@ -684,16 +724,17 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 	return r.chainDeliveryLocked(&gone, readers, true)
 }
 
-// A remoção tem leitores próprios. Apagar o teste depois da disputa não pode
-// expor quem segurava no histórico. Na soltura voluntária nem há teste.
-func (r *Room) grantHoldRemovalViewersLocked(w statuseffect.Write) {
+// A aplicação e a remoção automáticas guardam quem pode saber quem segura: todos, menos aqueles
+// para quem ele está Escondido (a mesma regra do status; a névoa não conta).
+// A ação pode faltar após uma falha de gravação, e o teste pode ser removido.
+func (r *Room) grantHolderViewersLocked(w statuseffect.Write) {
 	holder := w.Effect.Params.HolderID
-	if w.Event == nil || w.Event.Change != statuseffect.ChangeRemoved || holder == nil {
+	if w.Event == nil || holder == nil {
 		return
 	}
 	w.Event.HolderViewers = []uuid.UUID{}
 	for _, pid := range r.sortedPlayersLocked() {
-		if r.seesCharacterLocked(pid, *holder) {
+		if !r.hiddenFromLocked(pid, *holder) {
 			w.Event.HolderViewers = append(w.Event.HolderViewers, pid)
 		}
 	}
@@ -721,7 +762,7 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 	}
 	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
 	for _, w := range writes {
-		r.grantHoldRemovalViewersLocked(w)
+		r.grantHolderViewersLocked(w)
 	}
 	chars := charactersOf(writes)
 	for _, d := range h.AgainstHP {

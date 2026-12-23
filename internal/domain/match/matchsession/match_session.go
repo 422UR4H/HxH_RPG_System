@@ -85,6 +85,8 @@ type MatchSession struct {
 	// then skill name, so putting one back is not a free re-roll. It lives for as long as the
 	// session does; a turn's entries are drained into the audit when it closes.
 	removedSkillDice map[uuid.UUID]map[string]action.RollAttempts
+	// removedChainDice é o removedSkillDice dos testes da corrente (chain_dice.go).
+	removedChainDice map[chainDiceKey][]parkedDice
 	// overrides is what the master's edits displaced, keyed by action then field. In memory
 	// while the turn is open — the master edits and unedits freely — and drained into the
 	// close transaction by TakeOverridesFor. A revert deletes its entry rather than adding
@@ -599,6 +601,11 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 		// mora no mesmo ledger, se perde com ele. Antes de trocar o regime, para a
 		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
 		s.dropDuelModifiers(true)
+		// A trava do empate também acaba, e não volta se outra batalha começar no mesmo round.
+		clear(s.tiedHolds)
+		if t := s.openTurn(); t != nil {
+			t.ForgetHoldTies()
+		}
 	}
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)
@@ -701,14 +708,14 @@ func (s *MatchSession) ApplyMasterAction(
 	// shadow is a shallow copy carrying the post-Skills-edit skill NAME set (ma.Skills, when
 	// present) instead of target's pre-edit Skills, so a SkillName condition combined with a
 	// Skills edit in the same request validates against what Skills will actually be — not
-	// what it used to be. applySkillEdit never adds or drops a name beyond what ma.Skills
-	// lists (it only ever decides Attempts per name), so that name set is exactly ma.Skills's.
+	// what it used to be. A validação e a edição usam a mesma lista, já com
+	// a Evasão obrigatória nas reações fechadas.
 	// Attack/Dodge/Defense/etc. are shared pointers, untouched by the copy, read-only here.
 	// Validation may create shadow.DefaultDefense (resolveRollCheck); that lands on the copy
 	// only, never on target.
 	shadow := *target
 	if ma.Skills != nil {
-		shadow.Skills = ma.Skills
+		shadow.Skills = target.ReactionKind.WithRequiredSkills(ma.Skills)
 	}
 	for _, edit := range ma.Conditions {
 		if edit.Field == action.FieldDamage && edit.Condition.Bias != 0 {
@@ -738,7 +745,7 @@ func (s *MatchSession) ApplyMasterAction(
 		}
 	}
 	if ma.Skills != nil {
-		s.applySkillEdit(target, ma.Skills, masterUUID)
+		s.applySkillEdit(target, shadow.Skills, masterUUID)
 	}
 	for _, edit := range ma.Conditions {
 		rc, err := resolveRollCheck(target, edit)
@@ -1075,9 +1082,7 @@ func conditionFieldKey(e action.ConditionEdit) string {
 //
 // Cada entrada ganha o total derivado (deriveSkills: dados, valor, condição do mestre e
 // status) antes da captura, para que "tirar e pôr de volta exatamente" compare igual ao
-// original capturado. A lista muda e ainda não DECIDE nada: o total existe, mas nenhum
-// desfecho o lê (combat-engine.md § A corrente de testes — a corrente vai ler). Dito, não
-// escondido.
+// original capturado. A Evasão faz parte do resultado das reações fechadas.
 func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, masterUUID uuid.UUID) {
 	if s.removedSkillDice == nil {
 		s.removedSkillDice = map[uuid.UUID]map[string]action.RollAttempts{}
@@ -1088,17 +1093,21 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 		s.removedSkillDice[a.GetID()] = memory
 	}
 
-	held := make(map[string]action.RollAttempts, len(a.Skills))
+	held := make(map[string]action.RollCheck, len(a.Skills))
 	for _, prev := range a.Skills {
-		held[prev.SkillName] = prev.Attempts
+		// A resolução e a edição de condições leem a primeira ocorrência.
+		if _, exists := held[prev.SkillName]; !exists {
+			held[prev.SkillName] = prev.RollCheck
+		}
 	}
 
 	next := make([]action.Skill, 0, len(want))
 	for _, sk := range want {
-		switch {
-		case !held[sk.SkillName].IsEmpty():
-			sk.Attempts = held[sk.SkillName] // untouched: it was already there
-		case !memory[sk.SkillName].IsEmpty():
+		// A lista muda as perícias. Só uma edição da condição muda o ajuste
+		// de uma perícia que continua na reação, inclusive a Evasão.
+		if prev, ok := held[sk.SkillName]; ok {
+			sk.Attempts, sk.Context.Condition = prev.Attempts, prev.Context.Condition
+		} else if !memory[sk.SkillName].IsEmpty() {
 			sk.Attempts = memory[sk.SkillName] // put back: same dice as before
 			delete(memory, sk.SkillName)
 		}
@@ -1108,7 +1117,7 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 		next = append(next, sk)
 	}
 	// Whatever left the list parks its dice, so a re-add is not a re-roll.
-	for name, attempts := range held {
+	for name, prev := range held {
 		stillThere := false
 		for _, sk := range next {
 			if sk.SkillName == name {
@@ -1116,8 +1125,8 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 				break
 			}
 		}
-		if !stillThere && !attempts.IsEmpty() {
-			memory[name] = attempts
+		if !stillThere && !prev.Attempts.IsEmpty() {
+			memory[name] = prev.Attempts
 		}
 	}
 	// As entradas genuinamente novas tiram os dados agora (a PRIMEIRA rolagem de um teste que
@@ -1248,6 +1257,7 @@ func (s *MatchSession) TakeOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		delete(s.overrides, id)
 		delete(s.removedSkillDice, id)
 	}
+	s.forgetChainDice(t.ActionRef().GetID())
 	// Stable order, so a failing integration test names the same row twice in a row.
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ActionID != out[j].ActionID {
@@ -1624,6 +1634,8 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 	}
 	for _, r := range t.GetReactions() {
 		if t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
+			// O alvo pode voltar: os testes que o mestre pôs na reação saem com os dados guardados.
+			s.parkChainTests(&r)
 			t.Unseat(r.GetID())
 			s.dropEdits(r.GetID())
 			s.noteAnchorMove(t.GetID(), r.GetID(), a.GetID())
@@ -1668,6 +1680,7 @@ func newDefaultReaction(actorID, reactToID uuid.UUID) *action.Action {
 func (s *MatchSession) dropEdits(id uuid.UUID) {
 	delete(s.overrides, id)
 	delete(s.removedSkillDice, id)
+	s.forgetChainDice(id)
 	s.dropChain(id)
 }
 
@@ -1954,11 +1967,15 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	}
 	s.applyStatusPassives(r)
 	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
-	plan, err := s.planChain(r, spec)
+	inherited := 0
+	if c := s.chains[seatedID]; c != nil {
+		inherited = len(c.Tests)
+	}
+	plan, err := s.planChain(r, spec, inherited)
 	if err != nil {
 		return nil, nil, err
 	}
-	r.Chain.Tests = plan.testCount()
+	r.Chain.Tests = plan.testCount() + inherited
 	chain := s.buildChain(r, plan)
 	// Answering exactly what was seated is the same reading: it keeps the dice that may already
 	// have fallen for it and the master's edits on it — nothing is rolled again.
@@ -2021,6 +2038,17 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// Inherited edits were moved to r already; anything left under the seated ID was the
 		// master's edit on a reading the target just replaced with one of their own.
 		s.dropEdits(seatedID)
+		if chain != nil && t.IsOpened(r.GetID()) {
+			// A reação herdou a abertura. Sem corrente anterior, a nova acontece agora.
+			// Com ela, os testes do jogador entram como os que o mestre acrescenta
+			// depois da abertura. AgainstSettled preserva os efeitos já aplicados.
+			if chain.HappenedAt == nil {
+				s.addChainHappening(s.happenChain(t.ReactionRef(r.GetID())))
+			} else {
+				s.walkChain(r.GetID())
+				s.addChainHappening(s.settleAgainstTests(chain, s.now().Truncate(time.Microsecond)))
+			}
+		}
 	}
 	return s.ResolveTurn(s.activeRound.CurrentTurn()), cancelled, nil
 }
@@ -2403,8 +2431,10 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 // The ceiling is the price on both branches, which is why standing still stops paying after a
 // single round instead of compounding: whoever acts also reaches the ceiling in a few rounds.
 //
-// A bar that never priced is left untouched — nobody acted on that clock, so no round happened
-// on it, and inventing a floor there would hand out free time.
+// A bar that never priced keeps its balance — nobody acted on that clock, so no round happened
+// on it, and inventing a floor there would hand out free time. Its speeds still go: a closed
+// escape charges the move bar without pricing it, and a leftover speed would read as "already
+// acted" in the next round.
 //
 // Nothing is done to the queue. An action that never reached the price was never recorded as
 // having acted, so it simply belongs to the next round, carrying the roll it already made.
@@ -2412,12 +2442,30 @@ func (s *MatchSession) settleBars() {
 	eco := service.BarEconomy{}
 	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
 		price, frozen := s.activeRound.Price(bar)
-		if !frozen {
-			continue
-		}
 		for _, status := range s.statuses {
 			b := status.BarFor(bar)
-			b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+			if frozen {
+				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+			}
+			b.ResetRound()
+		}
+	}
+}
+
+// carryBars mantém as barras quando a cena troca no meio de um round (dono, 2026-12-23: elas nunca
+// zeram ali). A sobra ou a dívida de quem agiu vira o saldo dele, com o teto de sempre, e a
+// velocidade gasta não passa ao round novo, onde leria o personagem como quem já agiu. Quem não
+// agiu segue com o saldo que tinha: o round foi interrompido, e o piso de quem fica parado é só do
+// round que termina (settleBars).
+func (s *MatchSession) carryBars() {
+	eco := service.BarEconomy{}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		price, frozen := s.activeRound.Price(bar)
+		for _, status := range s.statuses {
+			b := status.BarFor(bar)
+			if frozen && len(b.Speeds) > 0 {
+				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+			}
 			b.ResetRound()
 		}
 	}
@@ -2480,7 +2528,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	if err := s.StatusRefusal(a); err != nil {
 		return err
 	}
-	plan, err := s.planChain(a, spec)
+	plan, err := s.planChain(a, spec, 0)
 	if err != nil {
 		return err
 	}
@@ -2733,7 +2781,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			Dimension:  match.DimActionSpeed,
 			SystemBias: systemBias,
 			AgainstIDs: against,
-			Status:     s.statusRoll(a.GetActorID(), statuseffect.Test{Skill: enum.Legerity}),
+			Status:     s.statusRoll(a.GetActorID(), actionSpeedTest),
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action,
 		}).Total
@@ -2752,16 +2800,13 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// moveSpeed: the skill comes from the category, and so does whether it rolls at all.
 	// Dash is an acceleration and is tested; Shift is controlled and takes the passive value.
 	// Anything else never reaches here — the mapper refuses it at the WS boundary.
-	skill, passive := enum.Accelerate, false
-	if a.Move.Category == enum.Shift {
-		skill, passive = enum.Brake, true
-	}
+	skill, passive := moveSkill(a.Move.Category)
 	if a.Move.Speed == nil {
 		a.Move.Speed = &action.RollCheck{}
 	}
 	a.Move.Speed.SkillName = skill.String()
 	a.Move.Speed.SkillValue = skillValueOn(sheet, skill)
-	moveTest := statuseffect.Test{Skill: skill, Domains: []statuseffect.Domain{statuseffect.DomainMovement}}
+	moveTest := moveSpeedTest(skill)
 	if a.ReactionKind.Displaces() {
 		// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
 		moveTest.Reaction = statuseffect.ReactionEscape
@@ -2780,6 +2825,21 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).
 	a.Move.FinalSpeed = a.Move.Speed.Result
+}
+
+// actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.
+var actionSpeedTest = statuseffect.Test{Skill: enum.Legerity}
+
+func moveSpeedTest(skill enum.SkillName) statuseffect.Test {
+	return statuseffect.Test{Skill: skill, Domains: []statuseffect.Domain{statuseffect.DomainMovement}}
+}
+
+// moveSkill é a perícia do moveSpeed de cada categoria, e se ele é passivo.
+func moveSkill(category enum.MoveCategory) (skill enum.SkillName, passive bool) {
+	if category == enum.Shift {
+		return enum.Brake, true
+	}
+	return enum.Accelerate, false
 }
 
 // skillValueOn reads a skill off the sheet, contributing 0 for a name the sheet does not
@@ -2848,9 +2908,16 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
 	for _, id := range slices.Clone(s.chainOrder) {
 		if c := s.chains[id]; c != nil && c.ActorID == charID {
-			before := strikeReading(c)
-			s.walkChain(id)
-			if before != strikeReading(c) {
+			// O efeito do próprio golpe não reescreve a corrente já liquidada.
+			a := s.liveAction(id)
+			if a == nil {
+				continue
+			}
+			// Um status pode alterar qualquer teste e a margem dos passos seguintes
+			// sem mudar a Guarda. A releitura não liquida os efeitos outra vez.
+			before := c.Clone()
+			s.addChainHappening(s.walkChainOn(id, a))
+			if !reflect.DeepEqual(before.Tests, c.Tests) {
 				s.addChainHappening(ChainHappening{Chains: []uuid.UUID{id}})
 			}
 		}

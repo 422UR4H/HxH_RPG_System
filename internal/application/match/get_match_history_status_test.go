@@ -153,6 +153,31 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 		}
 		return out
 	}
+	t.Run("an orphaned grab preserves holder visibility after a failed turn write", func(t *testing.T) {
+		holder, missingAction, missingTurn := uuid.New(), uuid.New(), uuid.New()
+		for _, tc := range []struct {
+			name    string
+			viewers []uuid.UUID
+			reader  uuid.UUID
+			visible bool
+		}{
+			{"legacy orphan", nil, inSight, false},
+			{"hidden", []uuid.UUID{}, inSight, false},
+			{"visible", []uuid.UUID{inSight}, inSight, true},
+			{"master", nil, masterUUID, true},
+		} {
+			r := rec(uuid.New(), statuseffect.ChangeApplied, 105, everyone, []uuid.UUID{inSight}, &missingTurn)
+			r.Effect.Kind = statuseffect.KindRestrained
+			r.Effect.Params = statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}
+			r.Event.ActionID = &missingAction
+			r.Event.HolderViewers = tc.viewers
+			uc := newUC(&fakeStatusEventLister{recs: []statuseffect.EventRecord{r}, latest: map[uuid.UUID]statuseffect.Audience{r.Effect.ID: everyone}})
+			events := roundStatus(get(t, uc, tc.reader))
+			if len(events) != 1 || (events[0].Effect.Params.HolderID != nil) != tc.visible {
+				t.Errorf("%s: unexpected round events %+v", tc.name, events)
+			}
+		}
+	})
 	idsOf := func(list []match.HistoryStatusEffect) []uuid.UUID {
 		out := []uuid.UUID{}
 		for _, s := range list {

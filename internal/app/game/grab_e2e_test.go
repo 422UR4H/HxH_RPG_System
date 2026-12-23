@@ -101,6 +101,11 @@ func TestGrabHolderVisibility(t *testing.T) {
 	sendWS(t, master, "enqueue_action", map[string]any{"actorId": f.npcID, "targetId": []string{f.victimID.String()}, "attack": map[string]any{"grab": "simple", "hit": map[string]any{}}})
 	h.openNext(t)
 	closeTurnAndWait(t, master, mc)
+	f.awaitPersisted(t)
+	writes := lastClose(t, f).StatusEffects
+	if len(writes) != 1 || writes[0].Event == nil || writes[0].Event.HolderViewers == nil || len(writes[0].Event.HolderViewers) != 0 {
+		t.Fatalf("expected an explicit empty holder audience in turn writes: %+v", writes)
+	}
 	for who, c := range map[string]*collector{"master": mc, "owner": pc, "observer": bc} {
 		if !awaitSettled(c, 2*time.Second) {
 			t.Fatalf("%s: no settlement", who)

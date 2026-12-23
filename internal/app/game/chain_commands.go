@@ -206,7 +206,7 @@ func (r *Room) runChainCommand(
 
 	// A ação que continua na fila pode ter mudado a conta (tirar um teste): o mestre a recebe
 	// re-descrita. Com turno aberto a resolução é refeita (o resolvedor lê o ChainEffect).
-	var requeued *ActionQueuedPayload
+	var requeued uuid.UUID
 	var res *domainservice.TurnResolution
 	var resAge uint64
 	var turnID uuid.UUID
@@ -216,8 +216,7 @@ func (r *Room) runChainCommand(
 			resAge = r.stampResolutionLocked()
 			turnID = session.CurrentTurnID()
 		} else if a != nil {
-			q := r.newActionQueuedPayloadLocked(session, a)
-			requeued = &q
+			requeued = a.GetID()
 		}
 	}
 	// Notificar o dono da ação negada: o ator, se tem jogador que não é o mestre.
@@ -240,8 +239,8 @@ func (r *Room) runChainCommand(
 		r.broadcastBars(session)
 	}
 	r.announceChainNews(news)
-	if requeued != nil {
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, *requeued))
+	if requeued != uuid.Nil {
+		r.announceQueued(requeued)
 		r.broadcastBars(session)
 	}
 	r.publishResolution(turnID, res, resAge)

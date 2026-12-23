@@ -32,7 +32,7 @@ O mestre escolhe **um jeito para o pedido inteiro**:
 |---|---|
 | **Dificuldade à vista** | a CD, **antes** de rolar. Você decide se vale o risco já sabendo o número |
 | **Dificuldade depois da rolagem** (o padrão) | o resultado, e **só depois** a CD e a margem (quanto sobrou ou faltou) |
-| **Dificuldade escondida** | o **seu** resultado e se **passou ou falhou** — nunca a CD, nem a margem |
+| **Dificuldade escondida** | o **seu** resultado e se **passou ou falhou**, sem a CD nem a margem. Dentro de uma ação, vale [esta regra](#quando-a-dificuldade-está-escondida) |
 | **Teste secreto** | **nada**: você nem fica sabendo que houve um teste. Só o mestre vê, e **o sistema rola por você, sem você saber** (você não aperta nada, e o que a falha causar acontece na hora). Serve, por exemplo, para quem procura algo escondido: quem não acha não fica sabendo de nada |
 
 Nos três primeiros jeitos você vê o resultado dos dados e o total. A CD é sempre do mestre: ele só mostra
@@ -170,6 +170,20 @@ exatamente a CD passa e não dá nem tira nada (margem zero).
 - Um teste **sem CD** (o mestre ainda não deu a CD) mostra só o total, não passa margem e não derruba o
   resto. O mestre dá a CD antes ou depois de abrir a ação.
 
+### Quando a dificuldade está escondida
+
+Numa ação com vários testes, a margem poderia entregar uma CD que você não vê. Os dados só se escondem
+quando é realmente necessário (dono, 2026-12-23):
+
+- **Passou:** nada é escondido. Descobrir a CD depois de superá-la é justo.
+- **Falhou por menos de 10:** a penalidade continua valendo, mas você não vê o valor dela nem o **total** dos
+  testes seguintes e do golpe ou da reação que a recebem. Os dados, os críticos e o dano final continuam à
+  vista. A tela não mostra penalidade nenhuma nesse caso.
+- **Falhou por 10 ou mais:** o resto falha sozinho, e não há conta a esconder.
+
+Vale para **todo jogador** que não vê a CD, não só para o dono do personagem, e também para o
+Agarrar de quem segura você quando ele está **Escondido**. O mestre sempre vê tudo.
+
 ### O patamar do 10: quando o resto falha sozinho
 
 Se faltar **10 ou mais** num teste da ação, **o resto dela falha sozinho**: o que veio antes vale, e o
@@ -207,13 +221,20 @@ como negada pelo mestre.
 
 ### A reação também leva teste
 
+Se o mestre já abriu a reação padrão e você responde com a sua, os testes
+que você incluiu acontecem na hora. Os testes que o mestre já pôs na reação
+continuam nela, com os mesmos dados. Um efeito já aplicado, como soltar
+alguém ou tratar um Sangrando, não acontece duas vezes.
+
 No painel da reação você pode marcar perícias (Acrobacia, por exemplo) junto da esquiva ou do repelir.
 Os testes vêm **sempre antes** da esquiva ou do repelir; a margem passa para a **esquiva** (nas esquivas
 e nas fugas) ou para o **repelir**, e não para a defesa padrão nem para o movimento da fuga. O teste
 **não muda o custo** da reação: esquivar com Acrobacia custa o mesmo que esquivar sem. O patamar do 10
 vale: se a corrente cai, **a reação falha**. Nesse caso o personagem **leva o golpe**, sem esquiva e sem
 repelir, **mas a defesa do corpo ainda reduz o dano**, como em todo golpe que pega. Como a falha deixa a
-guarda aberta, essa defesa é **rolada**.
+guarda aberta, essa defesa é **rolada**. Se a Defesa estiver bloqueada, nem a queda
+de uma fuga permite usá-la. Um status causado pelo golpe, como o Atordoado pelo dano
+que volta, não muda os testes que já decidiram aquele golpe.
 
 Quando um jogador abre o painel para configurar a reação, o mestre vê um aviso **"fulano está
 configurando a reação"**. Se o jogador fecha o painel sem enviar, o aviso some. O aviso **não impede** o
@@ -225,6 +246,9 @@ Um teste da ação ou da reação pode ser **contra um status** que você vê, s
 tratar o Sangrando, o Queimando ou o Envenenado (o resultado sai da intensidade, sem CD) ou sair do
 Preso por algo (contra a CD do Preso). Para sair de um agarrão, só vale uma ação.
 Cada tentativa custa uma ação. A rolagem automática de quem segura não ocupa uma das dez vagas de testes manuais.
+O limite de dez reúne os testes que o jogador escolheu e os que o mestre acrescentou.
+Isso também vale quando o jogador envia uma reação depois que o mestre já incluiu testes
+na reação padrão. As rolagens que a regra pede automaticamente ficam fora dessa conta.
 O preso ou um aliado precisa superar uma nova rolagem de Agarrar de quem segura. As regras estão em
 [Tratar e sair](combate/efeitos-de-status.md#tratar-e-sair-um-teste-contra-o-status).
 
@@ -282,22 +306,24 @@ a perícia, sem custo adicional.
 - Se não enviou reação, vale a reação padrão. Se o agarrão chegar, usa **Forçar passivo**,
   com o valor base, sem dado.
 - **Não fazer nada** é uma escolha explícita. A resistência é **zero**, como a de quem não pode
-  reagir por estar Inconsciente, Atordoado ou Paralisado.
+  reagir por estar Atônito, Inconsciente, Atordoado ou com a reação bloqueada por Paralisado.
 
 Quem agarra vence **inclusive no empate**. A disputa inicial não passa margem nem derruba a
 corrente. Quem está escondido não se denuncia pela margem da disputa.
 
 **Esmagamento.** Só a diferença positiva a favor de quem agarra vira dano. A Defesa do corpo
 reduz esse dano mesmo que a reação tenha aberto mão da defesa padrão. Use o valor passivo,
-role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Um crítico no acerto
+role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Quando a corrente
+da reação cai, a Guarda abre e a Defesa contra o esmagamento já é rolada. Um crítico no acerto
 dobra o dano final. Um crítico no Agarrar dobra só o total daquele teste. Não há golpe de arma
 adicional nem [dano que volta](combate/acoes.md#o-dano-que-volta).
 
 **Exemplo.** Agarrar 30 contra Forçar 18 deixa 12. Com Defesa 7, o alvo perde 5 de Vida e testa
 Tenacidade contra 5. Com 18 contra 18, fica Preso sem dano.
 
-**Na saída**, empatar também mantém o Preso. A margem é zero e ninguém pode repetir a
-disputa desse vínculo até o próximo round, mesmo com outra tentativa já na fila.
+**Na saída**, empatar também mantém o Preso. A margem é zero e, no fluxo disputado, ninguém
+pode repetir a disputa desse vínculo até o próximo round, mesmo com outra tentativa já na fila.
+No round livre, pode tentar de novo.
 Quem segura pode soltar com uma ação própria, sem teste. Veja como
 [sair do agarrão ou soltar](combate/efeitos-de-status.md#sair-do-agarrão-ou-soltar).
 

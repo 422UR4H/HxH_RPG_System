@@ -44,7 +44,7 @@ func TestNewResolutionUpdatedPayload(t *testing.T) {
 		if p.TurnID != turnID {
 			t.Errorf("TurnID = %v, want %v", p.TurnID, turnID)
 		}
-		if p.Action.Total != 22 || len(p.Action.DiceRolled) != 2 {
+		if *p.Action.Total != 22 || len(p.Action.DiceRolled) != 2 {
 			t.Errorf("Action = %+v, want total 22 and the two dice", p.Action)
 		}
 		if p.Action.Margin == nil || *p.Action.Margin != 7 {

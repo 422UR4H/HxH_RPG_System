@@ -49,6 +49,12 @@ type DeathSwap struct {
 	Reactions             []ReactionDrop
 }
 
+// Empty diz se nada aconteceu.
+func (h ChainHappening) Empty() bool {
+	return len(h.Writes) == 0 && len(h.Chains) == 0 && len(h.Feints) == 0 && len(h.AgainstWrites) == 0 &&
+		len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0
+}
+
 // add junta o que outra passagem da corrente fez a este.
 func (h *ChainHappening) add(o ChainHappening) {
 	h.Writes = append(h.Writes, o.Writes...)
@@ -102,11 +108,11 @@ func (p *chainPlan) testCount() int {
 
 // planChain valida a corrente contra a ação ou reação, sem mudar nem rolar nada. nil, nil = sem
 // corrente (spec nil, ou nenhum teste).
-func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec) (*chainPlan, error) {
+func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec, inherited int) (*chainPlan, error) {
 	if spec == nil {
 		return nil, nil
 	}
-	if len(spec.Tests) > maxChainTests {
+	if len(spec.Tests)+inherited > maxChainTests {
 		return nil, chainInvalid("Uma corrente aceita até 10 testes.")
 	}
 	for _, sub := range spec.Tests {
@@ -294,6 +300,7 @@ func (s *MatchSession) carrySeatedChain(seatedID uuid.UUID, r *action.Action, c 
 	if sc.HappenedAt != nil && c.HappenedAt == nil {
 		c.HappenedAt = sc.HappenedAt
 		c.GuardEffectID, sc.GuardEffectID = sc.GuardEffectID, nil
+		c.OwnEffects = sc.OwnEffects
 		c.WasBroken = sc.WasBroken
 		c.MoveSkippedAtHappen = sc.MoveSkippedAtHappen
 		s.addChainHappening(ChainHappening{Chains: []uuid.UUID{r.GetID()}})
@@ -341,12 +348,21 @@ func declarationOnly(c *skilltest.Chain) bool {
 // O ponteiro é o da sessão.
 func (s *MatchSession) Chain(actionID uuid.UUID) *skilltest.Chain { return s.chains[actionID] }
 
+// LiveChain omite a corrente que só preserva a declaração original do dono.
+func (s *MatchSession) LiveChain(id uuid.UUID) *skilltest.Chain {
+	c := s.chains[id]
+	if declarationOnly(c) {
+		return nil
+	}
+	return c
+}
+
 // Chains devolve as correntes vivas (fila e turno aberto, mais as do turno fechado até a sala
 // gravá-las: ForgetClosedChains), em ordem de chegada. Omite as que só guardam a declaração.
 func (s *MatchSession) Chains() []*skilltest.Chain {
 	out := make([]*skilltest.Chain, 0, len(s.chainOrder))
 	for _, id := range s.chainOrder {
-		if c := s.chains[id]; c != nil && !declarationOnly(c) {
+		if c := s.LiveChain(id); c != nil {
 			out = append(out, c)
 		}
 	}
@@ -355,30 +371,21 @@ func (s *MatchSession) Chains() []*skilltest.Chain {
 
 // ForgetClosedChains apaga as correntes de um turno fechado (a ação e as reações dele), depois
 // de a sala montar a gravação. O fechamento em si não apaga: a sala as lê para gravar.
-func (s *MatchSession) ForgetClosedChains(turnID uuid.UUID) {
-	if s.activeRound == nil {
-		return
-	}
-	for _, t := range s.activeRound.Turns() {
-		if t.GetID() != turnID {
-			continue
-		}
-		s.dropChain(t.ActionRef().GetID())
-		for _, r := range t.GetReactions() {
-			s.dropChain(r.GetID())
-		}
+// Usa o próprio turno porque o round ativo já pode ser o seguinte.
+func (s *MatchSession) ForgetClosedChains(t *turn.Turn) {
+	s.dropChain(t.ActionRef().GetID())
+	for _, r := range t.GetReactions() {
+		s.dropChain(r.GetID())
 	}
 }
 
-// liveAction acha a ação viva de um id: na fila, ou no turno corrente (aberto ou recém-fechado).
+// liveAction acha uma ação na fila ou no turno aberto. A resolução final
+// recebe o turno diretamente, mesmo quando ele já tem hora de fechamento.
 func (s *MatchSession) liveAction(id uuid.UUID) *action.Action {
 	if a := s.queuedAction(id); a != nil {
 		return a
 	}
-	if s.activeRound == nil {
-		return nil
-	}
-	t := s.activeRound.CurrentTurn()
+	t := s.openTurn()
 	if t == nil {
 		return nil
 	}
@@ -425,17 +432,19 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 			return service.RollOutcome{}
 		}
 		var out service.RollOutcome
+		effects := s.effectsBefore(c, t.CharacterID)
+		status := service.StatusRollOf(effects, t.Subject.StatusTest())
 		if t.ChargePoints > 0 {
-			out = s.deriveCharge(t, bonus)
+			out = s.deriveCharge(t, bonus, status)
 		} else {
-			out = s.deriveSkillTestWithBonus(t, false, bonus)
+			out = s.deriveSkillTestReading(t, false, bonus, status)
 		}
 		if contest {
 			s.recordEscape(t, out)
 		}
 		t.AutoFailKinds = nil
 		if out.AutoFailed {
-			t.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[t.CharacterID], t.Subject.StatusTest()).AutoFailKinds
+			t.AutoFailKinds = statuseffect.RollEffectOf(effects, t.Subject.StatusTest()).AutoFailKinds
 		}
 		return out
 	}, now)
@@ -448,6 +457,18 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
 	h.Writes = s.syncChainGuard(c, now)
 	return h
+}
+
+// effectsBefore são os status do personagem sem os que a própria corrente causou. Uma
+// consequência não volta para mudar o teste que a causou; o que o mestre ou outra ação puser
+// continua entrando.
+func (s *MatchSession) effectsBefore(c *skilltest.Chain, charID uuid.UUID) []statuseffect.Effect {
+	es := s.statusEffects[charID]
+	own := func(e statuseffect.Effect) bool { return slices.Contains(c.OwnEffects, e.ID) }
+	if !slices.ContainsFunc(es, own) {
+		return es
+	}
+	return slices.DeleteFunc(slices.Clone(es), own)
 }
 
 // walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo

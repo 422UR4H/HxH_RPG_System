@@ -24,3 +24,10 @@ func (r *Room) SetAfterTickPersistForTest(fn func()) {
 	defer r.mu.Unlock()
 	r.afterTickPersist = fn
 }
+
+// PauseResolutionForTest segura a prévia sem travar a sessão. Outro comando
+// pode editar ou avançar o turno antes que a confirmação termine.
+func (r *Room) PauseResolutionForTest() func() {
+	r.resolutionSendMu.Lock()
+	return r.resolutionSendMu.Unlock
+}

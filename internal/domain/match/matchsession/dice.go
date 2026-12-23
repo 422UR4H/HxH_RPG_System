@@ -58,6 +58,31 @@ func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage)
 			log.Printf("matchsession: falta de dados num teste que a ação não tem: %+v: %v", ds, err)
 			continue
 		}
+		if dice := passiveDiceRef(t, a, rc); dice != nil {
+			// A falta foi calculada sobre a reação atual. Outra reação do mesmo
+			// alvo pode já ter tirado o conjunto e parte ou todos os extras.
+			if dice.IsEmpty() {
+				*dice = rc.Attempts
+			}
+			need := ds.Need + len(rc.Attempts.Primary) + len(rc.Attempts.Extra)
+			calc.TopUp(s.rules, dice, need-len(dice.Primary)-len(dice.Extra), s.rollSource)
+			rc.Attempts = *dice
+			continue
+		}
 		calc.TopUp(s.rules, &rc.Attempts, ds.Need, s.rollSource)
 	}
+}
+
+// passiveDiceRef é onde o turno guarda, por alvo, os dados de uma passiva da reação padrão: a
+// Defesa padrão (em toda reação que a mantém) e a esquiva por reflexo (só na padrão; as outras
+// reações declaram a própria esquiva). A reação que sai — o mestre trocou o alvo, um status a
+// impediu — e volta lê os mesmos dados. nil = os dados são da própria reação.
+func passiveDiceRef(t *turn.Turn, a *action.Action, rc *action.RollCheck) *action.RollAttempts {
+	switch {
+	case rc == a.DefaultDefense:
+		return t.DefaultDefenseRef(a.GetActorID())
+	case a.ReactionKind == action.ReactDefault && a.Dodge != nil && rc == &a.Dodge.RollCheck:
+		return t.DefaultDodgeRef(a.GetActorID())
+	}
+	return nil
 }

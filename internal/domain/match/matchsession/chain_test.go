@@ -3,6 +3,7 @@ package matchsession_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -397,7 +398,10 @@ func TestForgetClosedChains(t *testing.T) {
 	if f.s.Chain(a.GetID()) == nil {
 		t.Fatal("closing the turn must not erase the chain")
 	}
-	f.s.ForgetClosedChains(tn.GetID())
+	if _, err := f.s.CloseRound(); err != nil {
+		t.Fatal(err)
+	}
+	f.s.ForgetClosedChains(tn)
 	if f.s.Chain(a.GetID()) != nil || len(f.s.Chains()) != 0 {
 		t.Fatal("ForgetClosedChains left the chain")
 	}
@@ -535,5 +539,55 @@ func TestDeclaredReactionWithoutTestsCarriesTheSeatedChain(t *testing.T) {
 	}
 	if c.Declared != nil {
 		t.Fatalf("declaration = %+v, want none (the player declared no test)", c.Declared)
+	}
+}
+
+// O mestre tirou dos alvos quem já tinha reagido: a reação que ninguém abriu não acontece no
+// fechamento, nem abre a Guarda dele, nem deixa testes para o histórico.
+func TestUnopenedReactionOfARemovedTargetDoesNotHappenAtClose(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		opened, back, happens bool
+	}{
+		{"removed", false, false, false},
+		{"opened before the removal", true, false, true},
+		{"named again before the close", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			atk, react := f.reactionRig(t)
+			r, err := react(&matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ck := f.s.Chain(r.GetID()).Tests[0]
+			cd := skilltest.Difficulty{Value: ck.Outcome.Total + 10}
+			if _, _, err := f.s.EditChainTest(ck.ID, matchsession.ChainTestEdit{Difficulty: &cd}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.opened {
+				if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			targets := []uuid.UUID{f.chars[2]}
+			if tc.back {
+				targets = []uuid.UUID{f.chars[2], f.chars[1]}
+			}
+			for _, ids := range [][]uuid.UUID{{f.chars[2]}, targets} {
+				if _, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: atk, TargetID: ids}, f.master); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tr, err := f.s.CloseOpenTurn()
+			if err != nil {
+				t.Fatal(err)
+			}
+			guard := slices.ContainsFunc(f.s.StatusEffectsOf(f.chars[1]), func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard })
+			c := f.s.Chain(r.GetID())
+			if guard != tc.happens || (c != nil) != tc.happens {
+				t.Errorf("guard %t, chain %+v, want happened = %t (closed %+v)", guard, c, tc.happens, tr.ClosedChains)
+			}
+		})
 	}
 }

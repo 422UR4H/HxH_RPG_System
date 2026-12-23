@@ -16,7 +16,7 @@ import (
 // snapshotRow é o efeito como o evento o guarda (status_effect_events.snapshot): o mesmo
 // formato de params e audience de character_status_effects, mais a identidade do efeito.
 type snapshotRow struct {
-	// omitzero preserva [] quando ninguém viu quem segurava. O campo ausente
+	// omitzero preserva [] quando quem segurava estava Escondido para todos. O campo ausente
 	// é reservado aos demais eventos, inclusive os manuais.
 	HolderViewers []uuid.UUID     `json:"holderViewers,omitzero"`
 	ID            uuid.UUID       `json:"id"`

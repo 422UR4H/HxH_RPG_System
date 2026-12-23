@@ -111,7 +111,7 @@ possível — só não é grátis.
 
 ## O que sobra atravessa o round
 
-O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida.
+O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida. Trocar de cena ou de mapa no meio do round também não zera a barra.
 
 **Existe um teto: você nunca carrega mais que o preço daquele round.** Isso impede
 acumular tempo indefinidamente — ficar parado dois rounds seguidos não rende mais do que

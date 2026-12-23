@@ -570,11 +570,11 @@ que copiou: a ordem real) **ou o `end_match`** (`MatchEndData.StatusEffects`, na
 `PersistMatchEnd`). Cada gravador descarta **exatamente o prefixo que copiou**. Uma sala que
 fecha com gravações pendentes (ou com um turno aberto) registra no log (`logDroppedTurn`).
 
-Limite conhecido de ordem: entre o caso de uso fechar o turno em memória e o `persistClosedTurn`
-tirar o retrato, um **segundo socket do mestre** pode fazer uma mudança fora de turno que entra
-em `unwrittenStatusEffects` na frente das do turno que fecha; se ela edita o mesmo efeito, a
-ordem de gravação seria edit → apply. Com um socket só não acontece (o fechamento e o próximo
-comando dividem a bomba de leitura).
+**A ordem das gravações.** Entre o fechamento em memória e o retrato do `persistClosedTurn`, outro
+comando (um segundo socket do mestre, um teste rolado, o tick do tempo real) pode mudar o mesmo
+efeito fora de turno. A mudança dele vai antes no banco, então o valor que o turno fechado carrega já
+é velho: `holdStatusEffectWritesLocked` e a cobrança chamam `preserveTurnEventsLocked`, que o deixa
+só com o evento (`Write.EventOnly`). O último estado é sempre o que fica na ficha.
 
 ### Cadeia de trava
 
@@ -701,10 +701,12 @@ próprio personagem gasta os modificadores do duelo num ato e quando eles somem 
 guarda um contador do ator (`StatusDrop.ledgerEpoch`, que `noteLedgerChanged` avança a cada vez que
 eles nascem, são usados, gastos, perdidos ou somem), e, se ele mudou até o desfazer, a velocidade
 de antes da saída carregaria um bônus já gasto (contaria duas vezes) ou deixaria de fora um que
-nasceu — a ação volta então re-derivada pelo mesmo caminho das que ficaram na fila
-(`rederiveIfLedgerMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
+nasceu. O mesmo vale se **outro** status do ator mudou nesse intervalo (`StatusDrop.reading` guarda
+a leitura da saída). Nos dois casos a ação volta re-derivada pelo mesmo caminho das que ficaram na fila
+(`rederiveIfReadingMoved` → `deriveSpeeds`, com os mesmos dados, as edições do mestre já de volta e
 o viés do sistema com que ela chegou, `SystemBias`). **O desfazer só re-deriva quando o ledger do
-duelo do dono mudou (o contador `ledgerEpoch`); senão, mantém os valores de antes da saída.** Sem
+duelo do dono (o contador `ledgerEpoch`) ou a leitura dos status dele mudou; senão, mantém os valores
+de antes da saída.** Sem
 mudança, volta exatamente como saiu; `reseatForStatus` refaz as reações; a recusada volta com motivo em português (`restore_refused`, só ao mestre). Cada
 devolvida apaga o seu registro em `turnWrites.cancelledActions` e sai do registro de todo efeito
 (`forgetRestored`). Uma recusa por outro status (`RestoreRefusal.BlockedBy`) passa o `StatusDrop`
@@ -746,6 +748,11 @@ efeito desfeito era visível a ele (`statuseffect.Listed`: a troca só chegou a 
 efeito, §9); nunca `reaction_attached`, que o front casa com o envio pendente do mesmo personagem
 (`status === "sending" && actorId`). A mesa não recebe nada (o `resolution_updated` do turno
 aberto é do mestre).
+
+Se a ação ou reação tinha corrente, `ownDeclaredChainLocked` recompõe a
+declaração que o dono recebe na restauração, como na reconexão. O mestre
+recebe a prévia atual depois de `action_queued` ou `reaction_restored`.
+Para a reação, a sala monta essa prévia depois de `ResolveOpenTurn`.
 
 **A regra do ctrl+Z.** O inverso de aplicar um status no turno aberto é o desfazer com
 `restoreCancelledActions` (`undoInTurnAppliesLocked` + `giveBackLocked`, que chama
@@ -799,11 +806,13 @@ O mestre pode remover o efeito pelo comando habitual, inclusive quando o
 aviso aparece. A incapacidade de quem segura zera sua oposição e preserva
 o efeito até a saída ou a soltura.
 
-Em `applyAgainstLocked`, a sala fixa em `Event.HolderViewers` quem via o
-personagem que segurava quando o vínculo saiu. O histórico do evento precisa
+A sala fixa em `Event.HolderViewers` os jogadores que podiam saber quem segurava:
+todos, menos aqueles para quem ele estava Escondido (a névoa não conta). Faz isso
+na aplicação automática (`recordTurnCloseLocked`) e na remoção (`applyAgainstLocked`).
+A lista protege o evento mesmo se a persistência perder a ação e o turno. O histórico do evento precisa
 dessa lista própria porque o mestre pode apagar o teste e a soltura não tem
 teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
-quando ninguém o viu. O campo fica ausente nos demais eventos, inclusive
+quando ele estava Escondido para todos. O campo fica ausente nos demais eventos, inclusive
 nas remoções manuais. Para um jogador fora da lista, `statusEventFor`
 retira `HolderID` da cópia do efeito antes da resposta.
 

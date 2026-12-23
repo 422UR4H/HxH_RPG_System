@@ -163,7 +163,7 @@ func TestReturnedDamageKillsAttacker(t *testing.T) {
 	if !awaitCount(mc, game.MsgTypeResolutionUpdate, 3, 2*time.Second) {
 		t.Fatal("missing lethal preview")
 	}
-	if ret := lastResolutionUpdated(t, mc).Return; ret == nil || !ret.Dies {
+	if ret := lastResolutionUpdated(t, mc).Return; ret == nil || !ret.Dies || ret.Stun != nil {
 		t.Fatalf("missing lethal return: %+v", ret)
 	}
 	closeTurnAndWait(t, master, mc)

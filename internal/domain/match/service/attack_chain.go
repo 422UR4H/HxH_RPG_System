@@ -99,9 +99,9 @@ type chainStep struct {
 	opened   bool
 }
 
-// buildChainOrder is the walk order itself: every opened reaction, in the order the master
-// opened it, then whatever targets remain, in the order the attack named them — each with the
-// reaction attached for it, opened or not.
+// buildChainOrder visita os alvos atuais com reação aberta na ordem da abertura,
+// depois os restantes na ordem do ataque. A edição pode ter tirado um alvo
+// depois que ele reagiu. A reação segue no turno, mas não participa do golpe.
 //
 // An unopened reaction is in the calculation (owner decision, 2026-10-12). Opening is the
 // table's narration, and the power it carries is the ORDER: an opened reaction collides before
@@ -119,7 +119,7 @@ type chainStep struct {
 // and MatchSession.AttachReaction validate the reactor and the ReactToID, never "already
 // answered"). Without the guard below, a second opened reaction from an actor already walked
 // would produce a second chainStep for the same target: a second CharacterResult, a second
-// application of damage and a duplicated payout at turn close. The covered check has to run
+// application of damage and a duplicated payout at turn close. The pending check has to run
 // INSIDE this loop, not just in the second one, because this is the only loop that can
 // produce the duplicate.
 func buildChainOrder(a action.Action, reactions []action.Action, openedIDs []uuid.UUID) []chainStep {
@@ -129,18 +129,21 @@ func buildChainOrder(a action.Action, reactions []action.Action, openedIDs []uui
 	}
 
 	var steps []chainStep
-	covered := make(map[uuid.UUID]bool, len(openedIDs))
+	pending := make(map[uuid.UUID]bool, len(a.TargetID))
+	for _, id := range a.TargetID {
+		pending[id] = true
+	}
 	for _, id := range openedIDs {
 		r, ok := byID[id]
 		if !ok {
 			continue
 		}
-		if covered[r.GetActorID()] {
+		if !pending[r.GetActorID()] {
 			continue
 		}
 		rc := r
 		steps = append(steps, chainStep{targetID: r.GetActorID(), reaction: &rc, opened: true})
-		covered[r.GetActorID()] = true
+		delete(pending, r.GetActorID())
 	}
 	// One reaction per character (MatchSession.AttachReaction refuses a second); should a turn
 	// hold more, the first attached is the one read, as the opened loop above reads the first
@@ -152,10 +155,10 @@ func buildChainOrder(a action.Action, reactions []action.Action, openedIDs []uui
 		}
 	}
 	for _, targetID := range a.TargetID {
-		if covered[targetID] {
+		if !pending[targetID] {
 			continue
 		}
-		covered[targetID] = true
+		delete(pending, targetID)
 		var rc *action.Action
 		if r, ok := byActor[targetID]; ok {
 			cp := *r

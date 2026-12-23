@@ -136,10 +136,11 @@ func (r *Room) undoInTurnAppliesLocked(writes []statuseffect.Write) (kept []stat
 // mestre e o action_queued dele (a entrada na fila, como no enqueue), e o action_restored do
 // dono quando o dono não é o mestre (ownerMsg nil). Tudo montado sob r.mu.
 type restoredNotice struct {
-	master   ActionRestoredPayload
-	queued   ActionQueuedPayload
-	owner    uuid.UUID
-	ownerMsg *ActionRestoredPayload
+	master      ActionRestoredPayload
+	queued      ActionQueuedPayload
+	owner       uuid.UUID
+	ownerMsg    *ActionRestoredPayload
+	masterChain *skillTestDelivery
 }
 
 // givenBack é o que um desfazer devolveu e recusou, montado sob r.mu para announceRestored.
@@ -154,9 +155,10 @@ type givenBack struct {
 // reaction_restored do mestre e o do dono (ownerMsg nil quando o dono é o mestre, ou quando o
 // efeito desfeito não era visível a ele).
 type reactionRestoredNotice struct {
-	master   ReactionRestoredPayload
-	owner    uuid.UUID
-	ownerMsg *ReactionRestoredPayload
+	master      ReactionRestoredPayload
+	owner       uuid.UUID
+	ownerMsg    *ReactionRestoredPayload
+	masterChain *skillTestDelivery
 }
 
 // giveBackLocked é o lado da sala do inverso de aplicar um status no turno aberto (D3). Para
@@ -257,6 +259,7 @@ func (r *Room) reactionRestoredNoticesLocked(e statuseffect.Effect, reacts []mat
 			subject, pcPublic := r.statusSubjectLocked(re.GetActorID())
 			if statuseffect.Listed(e, statuseffect.Viewer{UserID: n.owner}, subject, pcPublic) {
 				own := p
+				own.Chain = r.ownDeclaredChainLocked(re.GetID())
 				n.ownerMsg = &own
 			}
 		}
@@ -328,12 +331,14 @@ func (r *Room) restoredNoticesLocked(restored []*action.Action) []restoredNotice
 				ActionID: a.GetID(), Action: actionwire.From(*a, actionwire.Full),
 				BeforeActionID: nextFor(i, func(*action.Action) bool { return true }),
 			},
-			queued: r.newActionQueuedPayloadLocked(r.session, a),
-			owner:  owner,
+			queued:      r.newActionQueuedPayloadLocked(r.session, a),
+			masterChain: r.masterChainDeliveryLocked(a.GetID()),
+			owner:       owner,
 		}
 		if owner != uuid.Nil && owner != r.masterUUID {
 			n.ownerMsg = &ActionRestoredPayload{
 				ActionID: a.GetID(), Action: actionwire.From(*a, actionwire.Declaration),
+				Chain:          r.ownDeclaredChainLocked(a.GetID()),
 				BeforeActionID: nextFor(i, func(q *action.Action) bool { return ownerOf(q) == owner }),
 			}
 		}

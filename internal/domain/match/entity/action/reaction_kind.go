@@ -1,6 +1,8 @@
 package action
 
 import (
+	"slices"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -176,6 +178,21 @@ func (k ReactionKind) RequiredComponents() []ReactionComponent {
 // boundary (buildAction adds the entry when the payload lacks it).
 func (k ReactionKind) RequiresEvasionSkill() bool {
 	return k == ReactClosedDodge || k == ReactClosedEscape
+}
+
+// WithRequiredSkills completa a declaração e a edição antes de validar os
+// campos. A Evasão obrigatória fica fora da corrente de testes manuais.
+func (k ReactionKind) WithRequiredSkills(skills []Skill) []Skill {
+	if !k.RequiresEvasionSkill() {
+		return skills
+	}
+	name := enum.Evasion.String()
+	for _, sk := range skills {
+		if sk.SkillName == name {
+			return skills
+		}
+	}
+	return append(slices.Clip(skills), Skill{SkillName: name, RollCheck: RollCheck{SkillName: name}})
 }
 
 func (k ReactionKind) IsValid() bool {

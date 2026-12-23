@@ -663,6 +663,8 @@ corrente gravada **ou** o leitor não tem nada a ver com ela. A forma é a do `c
 [`action_chain_updated`](match-skill-tests.md#162-action_chain_updated) (`origin`, `actorId`, `steps`,
 `tests`, `feintChecks` só do mestre, `happened: true`); contrato completo em
 [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
+Toda corrente do histórico já aconteceu, inclusive quando um passo foi pulado.
+O campo `happened` vale `true` para o mestre e para os jogadores que recebem a corrente.
 
 | Leitor | O que vê |
 |---|---|
@@ -1007,7 +1009,8 @@ A resolução do turno inclui os campos opcionais `targets[].returned` e `return
 [com o mesmo corte do WS](match-combat-ws.md#o-dano-que-volta). A Defesa de cada
 retorno fica no resultado do respectivo alvo. A Tenacidade do atacante fica em
 `turns[].automaticTests` com causa `hit`, vinculada à ação. Só quem lê esse teste
-recebe `return.stun`. Turnos antigos continuam sem os campos novos.
+recebe `return.stun`. O Atordoado do retorno não recalcula os testes do golpe
+que acabou de acertar. Turnos antigos continuam sem os campos novos.
 
 Se o atacante também constar entre os alvos e receber retorno líquido positivo,
 a ficha perde Vida uma vez. O teste único em `return.stun` considera o dano direto
@@ -1021,7 +1024,10 @@ se não houver contato. Em `turns[].resolution.targets[].grab`, os campos seguem
 [o resultado do agarrão no WS](match-combat-ws.md#resultado-do-agarrão).
 O Preso automático aparece nos eventos de status do turno. A ação de quem está
 Escondido para o leitor leva o evento junto até a revelação. Permanece a limitação
-anterior de `holderId` nos eventos manuais. Turnos sem agarrão omitem os novos campos.
+anterior de `holderId` nos eventos manuais. O Preso automático fixa os leitores de
+`holderId` ao fechar. Se uma falha de gravação deixar o evento sem a ação, a lista
+continua valendo em `round.events`. Sem a ação e sem essa lista, só o mestre vê
+quem agarrou. Turnos sem agarrão omitem os novos campos.
 
 Quando o mestre troca o alvo no turno aberto, o registro da ação inclui a
 visibilidade do novo alvo no instante em que ele entrou na mira. A primeira
@@ -1033,9 +1039,13 @@ leitura do personagem é preservada se ele voltar à lista. Uma revelação ante
 A tentativa de sair aparece em `turns[].action.chain.tests[]`, com `against`
 e o [campo `hold` da disputa](match-skill-tests.md#sair-de-um-agarrão).
 O histórico usa os leitores da oposição fixados na hora. Ver quem segurava
-mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão
-o jogador também não recebe CD, margem, `breaks`, `bonus` ou o `bonus` do
-teste seguinte. O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
+mais tarde não revela retroativamente sua rolagem. Sem registro dessa permissão,
+a CD da disputa é oculta, e vale a mesma [regra da CD oculta](match-skill-tests.md#a-cd-oculta-na-corrente)
+da sala, para qualquer teste da corrente. Quando a falta oculta chega ao golpe ou à
+reação, `resolution` vem [sem os totais](match-combat-ws.md#total-que-levou-uma-penalidade-oculta)
+que a levaram (campos ausentes). Os dados, os sinais de crítico,
+`action.attack.hit.attempts` e o dano final ficam.
+O empate que manteve o Preso fica em `hold.tiedAtSettlement: true`.
 Sem edição posterior, o teste mostra `passed: false` e `margin: 0`. Uma edição
 pode mudar os dois valores calculados, preservando o empate original e seu
 bloqueio. Não há dano nem remoção nesse caso.

@@ -534,17 +534,13 @@ func (s *MatchSession) skillTestReading(c *skilltest.Check) service.StatusRoll {
 // tem — ou um viés que pede mais — tira só os que faltam, uma vez (deriveCheck); os dados ficam
 // no teste (c.Attempts). Reaproveita o deriveCheck emprestando-lhe um RollCheck com eles.
 func (s *MatchSession) deriveSkillTest(c *skilltest.Check, passive bool) service.RollOutcome {
-	return s.deriveSkillTestWithBonus(c, passive, 0)
+	return s.deriveSkillTestReading(c, passive, 0, s.skillTestReading(c))
 }
 
-// deriveSkillTestWithBonus é o deriveSkillTest com a margem da corrente (RollInput.Bonus), que
-// soma ao modificador sem mexer na condição do teste. Bônus 0 é a leitura da fase 1.
-func (s *MatchSession) deriveSkillTestWithBonus(c *skilltest.Check, passive bool, bonus int) service.RollOutcome {
-	return s.deriveSkillTestReading(c, passive, bonus, s.skillTestReading(c))
-}
-
-// deriveSkillTestReading é o deriveSkillTestWithBonus com a leitura dos status dada: o teste
-// automático da cobrança lê os efeitos da simulação, não os da sessão (charge.go).
+// deriveSkillTestReading é o deriveSkillTest com a leitura dos status dada: o teste automático da
+// cobrança lê os efeitos da simulação, não os da sessão (charge.go), e o da corrente deixa de
+// fora os que ela mesma causou (effectsBefore). bonus é a margem da corrente (RollInput.Bonus),
+// que soma ao modificador sem mexer na condição do teste.
 func (s *MatchSession) deriveSkillTestReading(c *skilltest.Check, passive bool, bonus int, status service.StatusRoll) service.RollOutcome {
 	var value int
 	if sheet := s.charSheets[c.CharacterID]; sheet != nil {

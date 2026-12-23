@@ -124,3 +124,24 @@ func TestChargedStrikeDamage(t *testing.T) {
 		})
 	}
 }
+
+func TestBrokenEscapeCannotReturnDamageWithDefenseBlocked(t *testing.T) {
+	for _, kind := range []action.ReactionKind{action.ReactEscape, action.ReactClosedEscape} {
+		actor, target := uuid.New(), uuid.New()
+		tn := attackTurn(actor, target, []int{9, 9}, []int{4, 3, 3}, nil)
+		in := resolveInput(t, actor, target, tn)
+		r := reactionOf(target, kind)
+		r.Chain.Skipped = true
+		r.DefaultDefense = &action.RollCheck{Attempts: action.RollAttempts{Primary: []int{9, 9}}}
+		withReaction(tn, r)
+		if normal := (service.TurnResolver{}).Resolve(in); normal.Return == nil || normal.CharacterResults[0].Returned.Raw != 8 {
+			t.Fatalf("%s: expected a rolled defense before paralysis", kind)
+		}
+		in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{Domains: []statuseffect.Domain{statuseffect.DomainDefense}}}}}
+		res := service.TurnResolver{}.Resolve(in)
+		cr := res.CharacterResults[0]
+		if cr.Defense.Total != 0 || cr.EffectiveDamage != 10 || cr.Returned != nil || res.Return != nil {
+			t.Errorf("%s: defense %d, damage %d, returned %+v", kind, cr.Defense.Total, cr.EffectiveDamage, cr.Returned)
+		}
+	}
+}

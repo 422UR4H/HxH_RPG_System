@@ -46,7 +46,7 @@ type MasterHold struct {
 	Unavailable bool      `json:"unavailable,omitempty"`
 }
 
-// PlayerHold só aparece para quem viu quem segurava e conhece a CD.
+// PlayerHold só aparece para quem pode saber quem segurava e vê a margem.
 type PlayerHold struct {
 	HolderID  uuid.UUID `json:"holderId"`
 	GrabTotal int       `json:"grabTotal"`
@@ -87,10 +87,9 @@ type MasterCheck struct {
 	NoDifficulty   bool        `json:"noDifficulty,omitempty"`
 }
 
-// PlayerCheck é um teste da corrente como um leitor o vê: o PlayerTest da fase 1 (o corte do
-// ViewFor) e o modo, se está sem CD e — só a quem o ViewFor dá a margem deste teste — a margem
-// que chegou e se derrubou (Bonus é a margem do teste anterior e Breaks sai da deste: dados
-// assim denunciariam a margem de um teste oculto, secreto ou fora do alcance do leitor).
+// PlayerCheck é um teste da corrente como um leitor o vê: o PlayerTest da fase 1 e o modo, se está
+// sem CD, a margem que chegou e se derrubou — os dois últimos só quando skilltest.ProjectChainFor
+// os dá (uma penalidade de CD que o leitor não vê não aparece).
 type PlayerCheck struct {
 	PlayerTest
 	ChargedStrike
@@ -175,24 +174,19 @@ func PlayerChainHeader(c *skilltest.Chain, steps []skilltest.Step) Chain {
 	return chainHeaderWith(c, steps)
 }
 
-// PlayerCheckOf é o teste da corrente que o leitor vê (v = skilltest.ViewFor). Bonus e Breaks
-// só vão quando o ViewFor deu ao leitor a margem deste teste (v.Margin); do contrário (modo
-// oculto, troca pedida, teste que não aconteceu ou não rolou) ficam de fora.
+// PlayerCheckOf é o teste da corrente que o leitor vê (v = o corte de skilltest.ProjectChainFor,
+// que já decidiu cada número; aqui nada se esconde nem se mostra por conta própria).
 func PlayerCheckOf(c *skilltest.Check, v skilltest.CheckView, autoFailedBy []string) PlayerCheck {
-	out := PlayerCheck{PlayerTest: PlayerTestOf(v, autoFailedBy), Display: string(c.Display), NoDifficulty: c.NoDifficulty}
+	out := PlayerCheck{
+		PlayerTest: PlayerTestOf(v, autoFailedBy), Display: string(c.Display), NoDifficulty: c.NoDifficulty,
+		Bonus: v.Bonus, Breaks: v.Breaks,
+	}
 	// A quantidade revela a CD do golpe carregado.
 	if v.Difficulty != nil {
 		out.ChargedStrike = chargedStrikeOf(c, v.Margin != nil)
 	}
-	if v.Margin != nil {
-		bonus, breaks := c.Bonus, c.Breaks
-		out.Breaks = &breaks
-		if !v.HideBonus {
-			out.Bonus = &bonus
-		}
-		if h := c.Hold; h != nil && v.Difficulty != nil {
-			out.Hold = &PlayerHold{HolderID: h.HolderID, GrabTotal: h.Grab.Total, Tied: h.Tied}
-		}
+	if h := c.Hold; h != nil && v.SeesHolder && v.Difficulty != nil && v.Margin != nil {
+		out.Hold = &PlayerHold{HolderID: h.HolderID, GrabTotal: h.Grab.Total, Tied: h.Tied}
 	}
 	return out
 }

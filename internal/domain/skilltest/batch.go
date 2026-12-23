@@ -74,6 +74,7 @@ func (c *Check) clone() *Check {
 	}
 	out.Attempts.Primary = slices.Clone(c.Attempts.Primary)
 	out.Attempts.Extra = slices.Clone(c.Attempts.Extra)
+	out.PastSubjects = slices.Clone(c.PastSubjects)
 	out.SwapTo = clonePtr(c.SwapTo)
 	out.Outcome = cloneOutcome(c.Outcome)
 	if c.Hold != nil {

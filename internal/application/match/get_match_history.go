@@ -360,6 +360,8 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	for l, react := range reactions {
 		pt.Reactions[l] = service.ProjectAction(react, ta, settled)
 	}
+	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
+	tv.HideHitTotal, tv.HideReactionTotals = hiddenTotalsFor(cut.chains, tu.Action.GetID(), reactions, viewer.IsMaster, userUUID)
 	pt.Resolution = service.ProjectResolution(tu.Resolution, tv)
 	pt.MoveSight = moveSightFor(tu, viewer, userUUID)
 	pt.ShownLandings = shownLandingsFor(tu, viewer, userUUID)
@@ -371,7 +373,6 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	if viewer.IsMaster {
 		pt.ConcealedBy = concealedEffects(tu, reveals)
 	}
-	pt.ActionChain = chainFor(cut.chains, tu.Action.GetID(), tu.Action.GetActorID(), tv, userUUID)
 	pt.ReactionChains = nil
 	for _, re := range reactions {
 		if hc := chainFor(cut.chains, re.GetID(), re.GetActorID(), tv, userUUID); hc != nil {
@@ -411,6 +412,29 @@ func chainFor(chains map[uuid.UUID]skilltest.Chain, id, actorID uuid.UUID, v ser
 		return nil
 	}
 	return &HistoryChain{Chain: ch, Steps: proj.Steps, Tests: proj.Tests}
+}
+
+// hiddenTotalsFor são os totais da resolução que este leitor não pode ver, o do golpe e o de cada
+// reação (skilltest.HidesFinalTotal, a mesma regra da sala). O mestre vê todos.
+func hiddenTotalsFor(
+	chains map[uuid.UUID]skilltest.Chain, actionID uuid.UUID, reactions []action.Action, master bool, userUUID uuid.UUID,
+) (hit bool, byReaction map[uuid.UUID]bool) {
+	if master {
+		return false, nil
+	}
+	hides := func(id uuid.UUID) bool {
+		ch, ok := chains[id]
+		return ok && skilltest.HidesFinalTotal(&ch, skilltest.ChainReader{Player: userUUID, History: true})
+	}
+	for _, re := range reactions {
+		if hides(re.GetID()) {
+			if byReaction == nil {
+				byReaction = map[uuid.UUID]bool{}
+			}
+			byReaction[re.GetID()] = true
+		}
+	}
+	return hides(actionID), byReaction
 }
 
 // concealedEffects são os Escondidos que ainda escondem algo do turno de alguém (não revelados
@@ -701,7 +725,14 @@ func (uc *GetMatchHistoryUC) stitch(
 	for _, se := range statusEvents {
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
-		se.Event.ActionID = storedAnchor(se.Event, cut)
+		anchor := storedAnchor(se.Event, cut)
+		// Um fechamento antigo pode ter perdido o turno e conservado o Preso.
+		// Sem âncora nem leitores gravados, não há prova de quem podia saber dele.
+		if anchor == nil && se.Event.ActionID != nil && se.Event.TurnID != nil &&
+			se.Effect.Params.HolderID != nil && se.Event.Change == statuseffect.ChangeApplied && se.Event.HolderViewers == nil {
+			se.Event.HolderViewers = []uuid.UUID{}
+		}
+		se.Event.ActionID = anchor
 		h := statuseffect.HistoryReading{
 			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,
 			AnchorVisible: se.Event.ActionID == nil || !cut.hidden[*se.Event.ActionID],
@@ -954,8 +985,8 @@ func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, isMaster bool
 	} else {
 		out.Effect.Audience = nil
 		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
-		// A saída e a soltura guardam a visão de quem segurava separadamente
-		// da visão do preso. Eventos manuais ainda não têm esse registro.
+		// O agarrão, a saída e a soltura separam quem podia saber do portador de quem
+		// viu o preso. Eventos manuais ainda não têm esse registro.
 		if readers := se.Event.HolderViewers; readers != nil && !slices.Contains(readers, reader) {
 			out.Effect.Params.HolderID = nil
 		}

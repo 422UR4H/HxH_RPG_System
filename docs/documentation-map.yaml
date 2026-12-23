@@ -241,12 +241,18 @@ mappings:
   # ─── Match: Turns ───
   - code_path: internal/domain/match/entity/turn/
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
         confidence: directly_affected
     game_docs:
       - path: docs/game/cenas-e-turnos.md
         confidence: directly_affected
-    notes: Free turns, race turns, turn ordering
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
+    notes: Ordem dos turnos e dados de Defesa por alvo preservados ao editar o golpe no mesmo turno
 
   # ─── Match: Rounds ───
   - code_path: internal/domain/match/entity/round/
@@ -292,7 +298,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint
+    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
   - code_path: internal/app/game/end_match.go
     dev_docs:
       - path: docs/dev/api/match-clock.md
@@ -420,7 +426,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: possibly_affected
-    notes: deriveCheck/drawShortDice — completar só os dados que faltam, uma vez (TopUp)
+    notes: deriveCheck/drawShortDice — completar só os dados que faltam (TopUp) e preservar a Defesa do alvo mesmo se a reação mudar
   - code_path: internal/domain/entity/character_sheet/status/health_points_bar.go
     dev_docs:
       - path: docs/dev/character-sheet/status.md
@@ -466,13 +472,19 @@ mappings:
     notes: Forma do efeito no fio, compartilhada pela sala (WS) e pelo histórico REST
   - code_path: internal/app/game/status_anchor.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: possibly_affected
-    notes: Âncora (actionId) que segue, relink_status_effect, turnActionId do mestre, desfazer no turno, devolução das ações canceladas e das reações trocadas (giveBackLocked, cancelledActionIds, swappedReactionIds, reaction_restored)
+    notes: Âncora (actionId) que segue, relink_status_effect, turnActionId do mestre, desfazer no turno, devolução das ações canceladas e das reações trocadas (giveBackLocked, cancelledActionIds, swappedReactionIds, reaction_restored) e declaração da corrente por destinatário
   - code_path: internal/application/match/reveal_status_effect.go
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -594,7 +606,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
-    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (sala e histórico)'
+    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (corte da margem de Agarrar e dos resultados derivados na sala e no histórico)'
   - code_path: internal/domain/match/entity/action/chain_effect.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -650,7 +662,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
-    notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação'
+    notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação e descarte por turno após troca de round'
   - code_path: internal/domain/match/matchsession/chain_master.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -664,6 +676,17 @@ mappings:
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
     notes: 'Os comandos do mestre na sessão: EditChainTest, RemoveChainTest (negar), AddChainTest, ReorderChain; BreaksMark'
+  - code_path: internal/domain/match/matchsession/chain_dice.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+        reason: 'Tirar não é jogar fora: o teste recolocado volta com os mesmos dados'
+    notes: 'Dados dos testes tirados da corrente, guardados até o turno fechar'
   - code_path: internal/domain/match/matchsession/chain_happen.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -697,6 +720,13 @@ mappings:
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
     notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
+  - code_path: internal/app/game/chain_ledger.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: 'A última leitura de cada corrente fica por último em cada conexão (Client.SendMessage)'
   - code_path: internal/app/game/chain_commands.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -1335,6 +1365,7 @@ mappings:
       the actor's owner (D1, 2026-11-20) and always carries actorId and action — Full for the
       master, Declaration for the owner; the use case (GetMatchHistoryUC,
       HistoryCancelledAction.Cut) decides, this file only applies the cut.
+      A corrente gravada de uma ação ou reação sempre traz happened igual a true.
 
   # ─── Match: Maps REST + WS API ───
   - code_path: internal/app/api/matchmap/
@@ -1958,6 +1989,10 @@ mappings:
   # ─── Match: Fluxos (diagramas Mermaid do bounded context) ───
   - code_path: internal/domain/match/matchsession/
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/01-mapa-de-modulos.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -1966,7 +2001,12 @@ mappings:
         confidence: possibly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
     notes: >-
+      match_session.go resolve testes na reação que herdou a abertura e
+      anuncia releituras da corrente quando um status muda o resultado.
       bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
       match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain
@@ -2085,7 +2125,8 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4, PR 2. O contato abre a disputa. Só o esmagamento pede Defesa e
-      Tenacidade. O fechamento aplica Preso por personagem com holderId.
+      Tenacidade. A reação derrubada usa Defesa rolada se ela estiver disponível.
+      O fechamento aplica Preso por personagem e registra os leitores de holderId.
       A escolha da reação é guardada na coluna actions.grab_resistance.
 
   - code_path: migrations/20261223000003_turn_hold_ties.sql
@@ -2175,7 +2216,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4, PR 1. Defesa rolada por origem e Tenacidade contra o dano líquido
-      somado. A sessão aplica a perda ao fechar o turno. WS e histórico mostram
+      somado se o atacante sobreviver. A sessão aplica a perda ao fechar o turno. WS e histórico mostram
       o retorno por alvo e o total do atacante conforme o leitor.
 
   - code_path: internal/domain/match/service/damage.go
@@ -2391,7 +2432,8 @@ mappings:
       Fase 4. Os sete valores do catálogo, declarados no envio — nunca inferidos da
       forma do payload. Bars() responde o custo pelo tipo e PODE ser vazio (só para
       reação; a invariante "nunca vazio" continua valendo para Action.Bars(), que é
-      agendada). RequiredComponents()/Displaces() vivem aqui, e são o que
+      agendada). WithRequiredSkills mantém Evasão nas reações fechadas, inclusive após edição.
+      RequiredComponents()/Displaces() vivem aqui, e são o que
       action_mapper.go usa para recusar uma reação malformada na fronteira, antes de
       ela chegar ao domínio. enum.DodgeCategory foi absorvida e removida.
       backend-prep-front-combat: RequiredMoveCategory() fixa a matriz escape/
@@ -2443,7 +2485,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       Fase 4. ResolveReaction — as sete linhas do catálogo e a escada do repelir,
-      função pura (deriva, nunca rola). A reserva da esquiva fechada
+      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
       (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
       alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.
       Fase 8: a condição do mestre é lida em todas as derivações (reflexo, Evasion,

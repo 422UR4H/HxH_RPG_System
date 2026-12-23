@@ -73,16 +73,23 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 }
 
 // happenClosingChains faz acontecer, no fechamento, a corrente de toda reação do turno que ainda
-// não aconteceu (a que ninguém abriu), antes da resolução final.
+// não aconteceu (a que ninguém abriu), antes da resolução final. A de quem o mestre tirou dos
+// alvos não acontece (dono, 2026-12-23): a corrente sai da sessão sem abrir a Guarda de ninguém e
+// sem ir ao histórico.
 func (s *MatchSession) happenClosingChains(t *turn.Turn) ChainHappening {
 	var out ChainHappening
 	merge := out.add
 	// A ação do turno aconteceu ao abrir; isto só pega um turno que chegou aqui sem passar por lá.
-	if act := t.ActionRef(); s.chains[act.GetID()] != nil {
+	act := t.ActionRef()
+	if s.chains[act.GetID()] != nil {
 		merge(s.happenChain(act))
 	}
 	for _, r := range t.GetReactions() {
-		if s.chains[r.GetID()] != nil {
+		if c := s.chains[r.GetID()]; c != nil {
+			if c.HappenedAt == nil && !slices.Contains(act.TargetID, r.GetActorID()) {
+				s.dropChain(r.GetID())
+				continue
+			}
 			merge(s.happenChain(t.ReactionRef(r.GetID())))
 		}
 	}
@@ -209,6 +216,7 @@ func (s *MatchSession) syncChainGuard(ch *skilltest.Chain, now time.Time) []stat
 			s.ReplaceStatusEffects(actor, next)
 			id := added[0].ID
 			ch.GuardEffectID = &id
+			ch.OwnEffects = append(ch.OwnEffects, id)
 			writes = append(writes, statuseffect.Write{
 				Effect: added[0].Clone(), Event: &statuseffect.Event{Change: statuseffect.ChangeApplied},
 			})

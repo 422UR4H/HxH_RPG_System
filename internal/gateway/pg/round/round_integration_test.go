@@ -4159,7 +4159,8 @@ func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
 		}
 	}
 	tie := func() turnentity.HoldTie { return turnentity.HoldTie{EffectID: uuid.New(), HolderID: fx.victimSheet} }
-	write(roundentity.NewRound(enum.Free), tie())
+	fx.round = roundentity.NewRound(enum.Race)
+	write(roundentity.NewRound(enum.Race), tie())
 	a, b, c := tie(), tie(), tie()
 	write(nil, a, b)
 	write(nil)
@@ -4170,5 +4171,15 @@ func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
 	}
 	if data == nil || len(data.TiedHolds) != 3 || !slices.Contains(data.TiedHolds, a) || !slices.Contains(data.TiedHolds, b) || !slices.Contains(data.TiedHolds, c) {
 		t.Fatalf("restored wrong ties: %+v", data)
+	}
+	// A batalha acaba e outra começa no mesmo round: a trava não volta com o servidor.
+	for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
+		again := roundentity.ReconstructRound(fx.round.GetID(), mode, fx.round.GetCreatedAt(), false, false)
+		if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, fx.scene, again); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err = repo.FindActiveSession(ctx, fx.matchUUID); err != nil || data == nil || len(data.TiedHolds) != 0 {
+		t.Fatalf("the ended battle still locks after a restart: %+v, %v", data, err)
 	}
 }

@@ -172,6 +172,12 @@ Preso sem anular o dano.
 
 ### O dano que volta
 
+Se o mestre tirar um alvo do golpe e voltar a incluí-lo no mesmo turno, a Defesa
+conserva os dados que já caíram. Eles também valem se a Defesa voltar a
+ser usada depois de uma troca de reação ou de um bloqueio por status.
+As condições que o mestre pôs na reação padrão
+retirada saem com ela. Em outro turno, a Defesa rola de novo quando a regra pedir.
+
 Contra um **soco**, se a Defesa alcançar o acerto menos 10, desconte do dano o **total da
 Defesa**. Se a defesa falhar, o alvo recebe o dano inteiro. Se a defesa passar e empatar com
 o dano, ninguém se machuca. Se superar o dano, a diferença volta contra quem bateu.

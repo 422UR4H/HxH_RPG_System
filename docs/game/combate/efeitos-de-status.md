@@ -236,7 +236,8 @@ Se o [agarrão](../testes.md#agarrar) alcançar o alvo e
 quem agarra vencer ou empatar a disputa, o alvo fica **Preso por quem agarrou** no fechamento
 do turno, se sobreviver. O mestre pode tirar essa consequência antes de fechar. Se a pessoa
 já estava Presa, mantenha o vínculo anterior e avise o mestre. Nos dois casos o dano do
-esmagamento continua valendo.
+esmagamento continua valendo. Quem está Atônito não resiste ao agarrão e não desconta
+Defesa do esmagamento. Quem podia reagir e escolheu “Não fazer nada” ainda desconta a Defesa do corpo.
 
 **Para sair**, o preso ou um aliado declara uma ação com Forçar, Deslizar ou outra perícia
 que combine com a narração. Quando a corrente chega a esse teste, quem segura rola Agarrar de novo a cada tentativa, sem gastar barra.
@@ -244,13 +245,13 @@ Se não puder agir, a resistência dele é zero. Essa disputa não causa novo es
 Cada tentativa custa uma ação. Mesmo com vários testes na corrente, só cabe uma tentativa.
 A rolagem automática de Agarrar fica fora do limite de testes declarados.
 
-- É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e
-  só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar
+- É preciso **superar** o Agarrar. Contra 18, tirar 19 liberta. Tirar 18 mantém o Preso e,
+  no fluxo disputado, só permite nova tentativa no round seguinte, mesmo que um aliado já esteja na fila. Tirar 17 mantém o Preso, mas permite tentar
   de novo se houver barra de ação. Fora o empate, não há outro limite de tentativas por round.
 - A diferença real passa ao próximo teste da corrente. No empate, a margem é zero.
   Se faltarem 10 ou mais, vale o patamar do 10 da corrente.
 - Se o vínculo sumir ou mudar antes da tentativa, a ação conta como usada e um novo vínculo
-  fica intacto.
+  fica intacto. A margem do teste anterior passa por cima dessa tentativa.
 
 **Para soltar**, quem segura declara uma ação própria na fila, com o custo comum de ação.
 Quando ela abre, solta o vínculo escolhido sem teste. O mestre também pode tirar o status
@@ -314,8 +315,9 @@ fios, escombros, gelo.
   compara com a dificuldade e, se passou, tira o Preso (ver
   [Tratar e sair](#tratar-e-sair-um-teste-contra-o-status)).
 - **Sai:** por uma ação que o jogador declara (Forçar, Deslizar, ou outra que ele montar). A
-  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar. ⏳ Do Preso por
-  alguém, a tentativa ainda é lida pelo mestre.
+  narração tem de combinar com a perícia escolhida. Um aliado também pode libertar.
+  Contra quem segura, o sistema compara o teste com Agarrar, como em
+  [Sair do agarrão ou soltar](#sair-do-agarrão-ou-soltar).
 
 ### Parte do corpo
 

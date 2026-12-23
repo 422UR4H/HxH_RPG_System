@@ -425,7 +425,7 @@ que fechou com ações ainda na fila também não. Round sem turno é pulado ao 
 
 `roundNumber` = posição 1-based do round na cena, contando todos os rounds da cena (também os não
 contados). `actionKind` = o tipo da ação do turno, o mesmo de `actions.type`:
-`attack` · `move` · `defense` · `dodge` · `feint` · `interact` · `skill` · `reaction` ·
+`attack` · `move` · `defense` · `dodge` · `feint` · `interact` · `skill` · `release` · `reaction` ·
 `unspecified`. O sistema não sabe o que houve no hiato: o mestre soma o tempo no editor.
 
 ### `match_ended`

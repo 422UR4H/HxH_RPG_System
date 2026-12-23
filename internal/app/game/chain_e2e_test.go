@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -350,38 +351,39 @@ func TestSecretChainTestReachesNoPlayer(t *testing.T) {
 	}
 }
 
-func TestChainPlayerGetsBonusAndBreaksOnlyWithTheMargin(t *testing.T) {
-	f := newSkillTestFixture(t, nil, nil)
-	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
-	defer master.Close() //nolint:errcheck
-	defer player.Close() //nolint:errcheck
-	defer blind.Close()  //nolint:errcheck
+// O bônus de uma CD oculta superada aparece; a falta de uma que falhou, não.
+func TestChainPlayerGetsTheBonusOfAPassedHiddenTest(t *testing.T) {
+	for _, margin := range []int{5, -5} {
+		t.Run(fmt.Sprint(margin), func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
 
-	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
-	chatBarrier(t, master, mc, pc, bc)
-	f.setMargin(t, m, 5)
-	// O primeiro teste fica oculto (sem margem ao jogador) e o seguinte, que recebe a margem dele
-	// como bônus, também: nenhum dos dois pode levar bônus nem "derruba" ao jogador.
-	hidden := skilltest.DisplayHidden
-	for _, tt := range m.Chain.Tests {
-		f.editChainTest(t, tt.ID, matchsession.ChainTestEdit{Display: &hidden})
-	}
-	openNext(t, master, mc)
-	awaitChainCount(t, "owner", pc, 1)
-	chatBarrier(t, master, mc, pc, bc)
+			m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics", "Vision")})
+			chatBarrier(t, master, mc, pc, bc)
+			f.setMargin(t, m, margin)
+			hidden := skilltest.DisplayHidden
+			for _, tt := range m.Chain.Tests {
+				f.editChainTest(t, tt.ID, matchsession.ChainTestEdit{Display: &hidden})
+			}
+			openNext(t, master, mc)
+			awaitChainCount(t, "owner", pc, 1)
+			chatBarrier(t, master, mc, pc, bc)
 
-	owner := lastChainUpdate(t, "owner", pc)
-	if len(owner.Chain.Tests) != 2 {
-		t.Fatalf("owner: got %d tests, want 2", len(owner.Chain.Tests))
-	}
-	for i, tt := range owner.Chain.Tests {
-		if tt.Bonus != nil || tt.Breaks != nil {
-			t.Errorf("owner: hidden test %d carries bonus=%v breaks=%v, want neither", i, tt.Bonus, tt.Breaks)
-		}
-	}
-	mas := lastChainUpdate(t, "master", mc)
-	if mas.Chain.Tests[1].Bonus == nil || *mas.Chain.Tests[1].Bonus != 5 || mas.Chain.Tests[0].Breaks == nil {
-		t.Fatalf("master: tests = %+v, want bonus 5 on the second and breaks on the first", mas.Chain.Tests)
+			tests := lastChainUpdate(t, "owner", pc).Chain.Tests
+			if len(tests) != 2 || tests[0].Total == nil {
+				t.Fatalf("owner: tests = %+v, want both, the first with its total", tests)
+			}
+			if bonus, shown := tests[1].Bonus, margin > 0; (bonus != nil) != shown || (tests[1].Total != nil) != shown || (shown && *bonus != margin) {
+				t.Errorf("owner: second test = %+v, want bonus and total shown = %v", tests[1], shown)
+			}
+			mas := lastChainUpdate(t, "master", mc).Chain.Tests
+			if mas[1].Bonus == nil || *mas[1].Bonus != margin || mas[0].Breaks == nil {
+				t.Fatalf("master: tests = %+v, want bonus %d on the second and breaks on the first", mas, margin)
+			}
+		})
 	}
 }
 

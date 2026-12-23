@@ -2,6 +2,7 @@ package match_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,6 +71,11 @@ func (f *chainHistoryFixture) get(t *testing.T, reader uuid.UUID) match.HistoryT
 			action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil, action.WithReconstructedID(f.actionID)),
 		Reactions: []action.Action{*action.NewAction(f.pcB, nil, uuid.Nil, nil,
 			action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil, action.WithReconstructedID(f.reactionID))},
+	}
+	if c := f.chains[f.actionID]; len(c.Steps) > 0 && c.Steps[len(c.Steps)-1].Kind == skilltest.StepAttack {
+		turn.Action.Attack = &action.Attack{Hit: action.RollCheck{Attempts: action.RollAttempts{Primary: []int{10, 10}}}}
+		turn.Resolution = &service.TurnResolution{ActionResult: service.RollResult{Total: 54, SkillValue: 10, DiceRolled: []int{10, 10}, IsCritical: true},
+			CharacterResults: []service.CharacterResult{{TargetID: f.pcB, ReactionID: f.reactionID, ReactionKind: string(action.ReactDodge), ReactionTotal: 30, Dodge: service.RollOutcome{Total: 30}}}}
 	}
 	uc := match.NewGetMatchHistoryUC(
 		&testutil.MockMatchRepo{
@@ -166,5 +172,42 @@ func TestHistorySecretChainTestMasterOnly(t *testing.T) {
 	}
 	if tu := f.get(t, f.masterUUID); tu.ActionChain == nil || len(tu.ActionChain.Chain.Tests) != 1 {
 		t.Fatal("the master must read the secret test")
+	}
+}
+
+// Quem não vê a CD de um teste que falhou perde só o total que levou a falta, no golpe e na reação.
+func TestHistoryHidesTotalsThatCarryAHiddenShortfall(t *testing.T) {
+	for _, origin := range []skilltest.OriginKind{skilltest.OriginAction, skilltest.OriginReaction} {
+		for _, passed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s passed %v", origin, passed), func(t *testing.T) {
+				f := newChainHistoryFixture()
+				ck := f.check(f.pcA, skilltest.DisplayAfterRoll, skilltest.Viewer{PlayerID: f.ownerA, GrantedAt: f.at}, skilltest.Viewer{PlayerID: f.ownerB, GrantedAt: f.at})
+				ck.Hold = &skilltest.HoldContest{HolderID: uuid.New(), Viewers: []uuid.UUID{f.ownerB}}
+				if !passed {
+					ck.Difficulty.Value = ck.Outcome.Total + 3
+				}
+				attack := f.chainOf(f.actionID, f.pcA, skilltest.OriginAction)
+				attack.Steps = []skilltest.Step{{Kind: skilltest.StepAttack}}
+				f.chains = map[uuid.UUID]skilltest.Chain{f.actionID: attack}
+				id, end := f.actionID, skilltest.StepAttack
+				if origin == skilltest.OriginReaction {
+					id, end = f.reactionID, skilltest.StepReaction
+				}
+				c := f.chainOf(id, f.pcA, origin, ck)
+				c.Steps = append(c.Steps, skilltest.Step{Kind: end})
+				f.chains[id] = c
+				for name, reader := range map[string]uuid.UUID{"owner": f.ownerA, "sees the holder": f.ownerB, "master": f.masterUUID, "outsider": f.outsider} {
+					res := f.get(t, reader)
+					hides := !passed && (reader == f.ownerA || reader == f.outsider)
+					hit, cr := res.Resolution.ActionResult, res.Resolution.CharacterResults[0]
+					if res.Resolution.HitTotalHidden != (hides && origin == skilltest.OriginAction) || cr.ReactionTotalHidden != (hides && origin == skilltest.OriginReaction) {
+						t.Errorf("%s: hit hidden %v, reaction hidden %v, want %v on the %s", name, res.Resolution.HitTotalHidden, cr.ReactionTotalHidden, hides, origin)
+					}
+					if len(hit.DiceRolled) != 2 || !hit.IsCritical || res.Action.Attack.Hit.Attempts.IsEmpty() {
+						t.Errorf("%s: the dice and the critical must stay: %+v", name, hit)
+					}
+				}
+			})
+		}
 	}
 }

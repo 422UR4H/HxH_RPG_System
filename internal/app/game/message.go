@@ -224,6 +224,11 @@ type Message struct {
 	Payload     json.RawMessage `json:"payload"`
 	SenderID    uuid.UUID       `json:"senderId"`
 	Timestamp   time.Time       `json:"timestamp"`
+
+	// chainID e chainRevision, só no action_chain_updated, dizem qual leitura de qual corrente a
+	// mensagem é (chainLedger). Fora do fio.
+	chainID       uuid.UUID
+	chainRevision uint64
 }
 
 type ErrorPayload struct {
@@ -400,6 +405,8 @@ type ReactionRestoredPayload struct {
 	ReactionKind       string      `json:"reactionKind"`
 	ConsumedActionIDs  []uuid.UUID `json:"consumedActionIds"`
 	ReplacedReactionID *uuid.UUID  `json:"replacedReactionId,omitempty"`
+	// Chain leva só ao dono a declaração original, quando houver.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ActionRestoredPayload é o action_restored: a ação que voltou à fila, com o mesmo actionId de
@@ -412,6 +419,8 @@ type ActionRestoredPayload struct {
 	ActionID       uuid.UUID         `json:"actionId"`
 	Action         actionwire.Action `json:"action"`
 	BeforeActionID *uuid.UUID        `json:"beforeActionId,omitempty"`
+	// Chain leva só ao dono a declaração original, quando houver.
+	Chain *skilltestwire.Chain `json:"chain,omitempty"`
 }
 
 // ActionQueuedPayload tells the MASTER that something landed in the queue, and names it.
@@ -916,13 +925,14 @@ type WallResultPayload struct {
 // RollResultPayload is one test as the master reads it. The individual dice travel because
 // a critical is the combination, not the sum.
 type RollResultPayload struct {
-	SkillName         string `json:"skillName"`
-	SkillValue        int    `json:"skillValue"`
-	DiceRolled        []int  `json:"diceRolled"`
-	Total             int    `json:"total"`
-	IsCritical        bool   `json:"isCritical"`
-	IsCriticalFailure bool   `json:"isCriticalFailure"`
-	Margin            *int   `json:"margin,omitempty"`
+	SkillName  string `json:"skillName"`
+	SkillValue int    `json:"skillValue"`
+	DiceRolled []int  `json:"diceRolled"`
+	// Total falta quando o acerto levou uma penalidade cuja CD este jogador não vê; margin também.
+	Total             *int `json:"total,omitempty"`
+	IsCritical        bool `json:"isCritical"`
+	IsCriticalFailure bool `json:"isCriticalFailure"`
+	Margin            *int `json:"margin,omitempty"`
 	// AutoFailed: um efeito de status fez o teste falhar sem rolar (Total 0, sem dados).
 	AutoFailed bool `json:"autoFailed,omitempty"`
 }
@@ -934,8 +944,11 @@ type RollResultPayload struct {
 // was. The individual dice do not — the reaction's own roll is a field-visibility question, and
 // per-recipient projection is Phase 5.
 type ReactionResultPayload struct {
-	Kind  string `json:"kind"`
-	Total int    `json:"total"`
+	Kind string `json:"kind"`
+	// Total falta quando a reação levou uma penalidade cuja CD este jogador não vê (dodgeTotal
+	// também). Nesse caso, ou sem o total do acerto, margin, difference e o que um repelir rendeu
+	// (payouts) também faltam; o degrau fica.
+	Total *int `json:"total,omitempty"`
 	// ReactionID is the attached reaction's own ID — what a later open_reaction must send
 	// back as OpenReactionPayload.ReactionID. Without this, the master has no legitimate way
 	// to learn the server-generated ID a reaction was assigned: attach_reaction's ack carries
@@ -976,7 +989,7 @@ type CharacterResultPayload struct {
 	// "dodged" from "the blow was already stopped" when this target's reaction was nothing.
 	AttackStopped   bool `json:"attackStopped,omitempty"`
 	Defended        bool `json:"defended"`
-	DodgeTotal      int  `json:"dodgeTotal"`
+	DodgeTotal      *int `json:"dodgeTotal,omitempty"` // falta com reaction.total
 	DefenseTotal    int  `json:"defenseTotal"`
 	RawDamage       int  `json:"rawDamage"`
 	DefenseApplied  int  `json:"defenseApplied"`
@@ -1131,7 +1144,7 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 		SkillName:         res.ActionResult.SkillName,
 		SkillValue:        res.ActionResult.SkillValue,
 		DiceRolled:        res.ActionResult.DiceRolled,
-		Total:             res.ActionResult.Total,
+		Total:             visibleTotal(res.ActionResult.Total, res.HitTotalHidden),
 		IsCritical:        res.ActionResult.IsCritical,
 		IsCriticalFailure: res.ActionResult.IsCriticalFailure,
 		Margin:            res.ActionResult.Margin,
@@ -1145,7 +1158,7 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 			Avoided:         cr.Avoided || cr.AttackStopped,
 			AttackStopped:   cr.AttackStopped,
 			Defended:        cr.Defended,
-			DodgeTotal:      cr.Dodge.Total,
+			DodgeTotal:      visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden),
 			DefenseTotal:    cr.Defense.Total,
 			RawDamage:       cr.RawDamage,
 			DefenseApplied:  cr.DefenseApplied,
@@ -1194,6 +1207,14 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 	return p
 }
 
+// visibleTotal é um total no fio; nil = a projeção o tirou deste leitor.
+func visibleTotal(total int, hidden bool) *int {
+	if hidden {
+		return nil
+	}
+	return &total
+}
+
 func conditionPayloadsOf(cs []service.CheckCondition) []ConditionPayload {
 	var out []ConditionPayload
 	for _, c := range cs {
@@ -1239,7 +1260,7 @@ func reactionResultPayloadOf(cr service.CharacterResult) *ReactionResultPayload 
 	}
 	return &ReactionResultPayload{
 		Kind:        cr.ReactionKind,
-		Total:       cr.ReactionTotal,
+		Total:       visibleTotal(cr.ReactionTotal, cr.ReactionTotalHidden),
 		ReactionID:  cr.ReactionID,
 		Rung:        string(cr.Ladder.Rung),
 		Margin:      cr.Ladder.Margin,

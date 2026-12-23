@@ -266,10 +266,13 @@ resto.
   abertura, um por alvo personagem. Passou, o dono do alvo vira leitor. A linha nunca é tirada.
 - **T11.** Acrescentar e reordenar só no turno aberto; editar e remover a qualquer momento. Remover o
   único teste de uma ação só de teste **na fila** = negar.
-- **T12.** Os testes da corrente vão **com o fechamento do turno**; a fila nunca é gravada.
+- **T12.** Os testes da corrente vão **com o fechamento do turno**. A fila nunca é gravada.
+  Os status decorrentes do golpe só recalculam correntes ainda na fila ou no turno aberto.
+  Depois de copiar os testes, a sala descarta as correntes do próprio turno fechado,
+  mesmo que o comando já tenha aberto outro round.
 - **T13.** O histórico lê `granted_at`.
 - **T14.** O card "configurando" mora na sala e não é gravado.
-- **T15.** Até 10 testes por corrente.
+- **T15.** Até 10 testes manuais por corrente, contando jogador e mestre. Os automáticos ficam fora do limite.
 
 ### O `Walk`
 
@@ -282,10 +285,39 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
 
 ### Rulings da implementação (deliberados)
 
-- **A ação restaurada por status volta com a corrente** (mesmos dados, mesma ordem de chegada).
+- **A ação ou reação restaurada por status volta com a corrente** (mesmos dados, mesma ordem de chegada).
+  A sala entrega ao dono a declaração original e ao mestre a prévia atual,
+  como em [desfazer um status](../api/match-status-effects.md#action_restored).
+- **Mudança de status no turno**. `rederiveForStatus` compara os testes antes
+  e depois de percorrer a corrente. Uma diferença anuncia a releitura para
+  os leitores, mesmo se a Guarda não mudar. Uma disputa já resolvida conserva
+  os dados de quem segurava e a decisão sobre o vínculo.
+- **O status que a própria corrente pôs não pesa nela** (`Chain.OwnEffects`, em memória): a Guarda
+  aberta da queda e o Morto que uma saída trouxe valem dali em diante, não nos testes que já
+  aconteceram. Sem isso, reler a corrente mudaria o teste que os causou.
+- **Um teste tirado e recolocado volta com os mesmos dados** (`chain_dice.go`; ver `combat-engine.md`,
+  "Perícia removida").
+- **A última leitura fica por último na tela** (`app/game/chain_ledger.go`). O
+  `action_chain_updated` é montado sob `r.mu` e às vezes sai depois; cada um leva um número, e um
+  atrasado é trocado pela leitura mais nova já enviada àquela conexão.
+- **O que uma corrente pôs é recolhido antes de soltar `r.mu`** (`drainChainHappeningLocked`), também
+  no teste rolado, no tick do tempo real e nos três fechamentos antes do `Execute`: a escrita é do
+  turno em que aconteceu. O `drainChainsAfterCommand` é só a rede de segurança.
 - **Negar não põe `swapMark`**: a barra não volta, mas negar não pune o jogador como o cancelar.
-- **`bonus`/`breaks` só chegam a quem vê a margem** do teste (`ViewFor`); o que o `ViewFor` esconde, fica fora.
-- **Teste visível depois de um oculto** ainda mostra o bônus dele: o bônus já está no modificador visível.
+- **CD oculta na corrente** (dono, 2026-12-23): um corte só, em `ProjectChainFor`. `viewInChain` lê como
+  `afterRoll` o teste oculto que **passou**. O que falhou segue escondido, e `Check.passesHiddenShortfall` diz se
+  a falta dele segue adiante para aquele leitor: `chainNumbers` tira total, margem e bônus de cada teste que a
+  leva, e `HidesFinalTotal` avisa que ela chegou ao golpe ou à reação (`Viewer.HideHitTotal` e
+  `HideReactionTotals`, em `ProjectResolution`). A conta é feita por leitor e sobre os passos todos, inclusive
+  os que ele não recebe. `TestFailedHiddenDifficultyCannotBeWorkedOut` compara mesas iguais com CDs
+  diferentes: campo novo no `PlayerCheck` tem de passar por ele. `ViewFor` (os lotes do mestre) não mudou.
+- **O que ainda dá para deduzir**, aceito porque o dono mantém dados e dano final à vista: a ausência do total diz
+  que existia uma penalidade; o dono de uma Carga oculta que falhou pode chegar à falta pelo dano; o
+  bônus de um repelir cujo valor não veio ainda pesa na próxima velocidade de quem o ganhou; tratar um
+  Sangrando, Queimando ou Envenenado logo depois da falha entrega a falta, porque o total desconta a
+  intensidade, que é pública, e os dados aparecem (dono, 2026-12-23: "uma ação de
+  tratamento deve ser só de tratamento, mas o código não bloqueia porque o jogador precisa ter liberdade
+  para ações mirabolantes"); a recusa de uma nova tentativa de sair avisa que a anterior empatou.
 - **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
   mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
 - **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
@@ -306,7 +338,13 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   a sala lê o relógio depois da sessão, e "agora" deixaria o leitor fora do histórico.
 - **Os testes do mestre na reação sentada seguem para a reação declarada** (`carrySeatedChain`, ao lado do
   `inheritSeated`): mesmos dados, depois dos testes do jogador; a sentada sai e o mestre recebe a forma
-  vazia dela.
+  vazia dela. Se a reação herdou a abertura, `AttachReactionWithChain` faz
+  acontecer a corrente nova ou percorre a existente e aplica os testes
+  pendentes. `AgainstSettled` impede repetir efeitos já resolvidos.
+  Em `handleReaction`, antes de liberar `r.mu`, a sala recolhe as escritas
+  do turno e enfileira a confirmação e as correntes nessa ordem. Assim a
+  leitura inicial não chega depois de uma edição ou da abertura de outro
+  turno. O cliente escreve no socket fora da trava da sessão.
 - **A finta percebida fica** (`perceivedFeintsLocked` lê só a linha de leitor): uma edição do mestre que faz
   o teste falhar depois não a tira (T10).
 - **O histórico do mestre não tem `effect`**: ele não é gravado.
@@ -444,27 +482,32 @@ revalidar o vínculo e continua gasta se o mestre retirar o teste. A oposição 
 consome uma das dez vagas da corrente manual.
 
 `recordEscape` guarda os empates
-em `tiedHolds` por efeito e personagem que segura. Até a troca de round,
-ninguém repete a disputa empatada, mesmo com outra ação já enfileirada.
+em `tiedHolds` por efeito e personagem que segura, só no round **disputado**
+(dono, 2026-12-23). Até a troca de round ninguém repete a disputa empatada, mesmo com outra
+ação já enfileirada. A trava acaba com a batalha: `SetRoundMode`
+esquece os empates na sessão e no turno aberto, e gravar o round livre limpa `turns.tied_holds`.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de
 identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
 Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa
 sem esses bloqueios, inclusive numa mudança de cena.
 
 Uma tentativa pendente sem vínculo válido ou bloqueada pelo empate recebe
-`Unavailable`. O passo pulado tampouco rola oposição. `AgainstSettled`
+`Unavailable`, e o `Walk` deixa a margem anterior passar por cima dela.
+O passo pulado tampouco rola oposição. `AgainstSettled`
 impede repetir a disputa ou reaplicar a [remoção](status-effects.md#remoção-do-vínculo)
 quando o mestre edita a corrente.
 
 ### Visibilidade da disputa
 
 `grantChainViewersLocked` fixa em `Hold.Viewers` apenas os leitores do teste
-que também veem quem segura. O codec de `pg/skilltest` conserva a oposição
-e os leitores no corpo do teste. `ProjectChainFor` usa essa lista no WS,
-na recarga e no histórico. Sem prova de leitura da oposição, oculta a CD
-e a margem. Percorre também os passos que o leitor não recebe para marcar
-`HideBonus` no teste seguinte. Assim `PlayerCheckOf` não publica a margem
-da disputa como bônus recebido. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
+que estão na lista do Preso e para quem quem segura não está Escondido
+(`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O codec de
+`pg/skilltest` conserva a oposição e os leitores no corpo do teste, e
+`ProjectChainFor` usa essa lista no WS, na recarga e no histórico. Fora dela, a CD da
+disputa é uma CD oculta como as outras. A sala guarda uma cópia das correntes no
+fechamento (`settledChains`) para cortar os totais da resolução depois de
+descartar a corrente da sessão.
+O mestre continua recebendo os resultados completos. [Campos e exemplo de empate](../api/match-skill-tests.md#sair-de-um-agarrão).
 
 ## Congelando na fase 3, PR 3
 

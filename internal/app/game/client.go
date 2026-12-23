@@ -41,6 +41,8 @@ type Client struct {
 	// nunca recebe npc_cards. Posto pelo handler antes do Register (a entrega pelo canal
 	// register publica o campo ao Run) e nunca trocado depois.
 	npcCards *npcCardLedger
+	// chains guarda a última leitura enviada de cada corrente (chain_ledger.go).
+	chains chainLedger
 }
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {
@@ -79,6 +81,10 @@ func (c *Client) SendMessage(msg Message) {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		log.Printf("error marshaling message: %v", err)
+		return
+	}
+	if msg.chainRevision > 0 {
+		c.chains.sendWith(msg.chainID, msg.chainRevision, data, c.sendData)
 		return
 	}
 	c.sendData(data)

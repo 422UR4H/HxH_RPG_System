@@ -94,6 +94,9 @@ func validChainTestEdit(e ChainTestEdit, feint bool) error {
 // ficam em Attempts e a leitura tira só os que faltam. A CD de dados rola uma vez, aqui.
 func (s *MatchSession) applyChainTestEdit(ck *skilltest.Check, e ChainTestEdit) {
 	if e.Subject != nil {
+		if *e.Subject != ck.Subject {
+			ck.PastSubjects = append(ck.PastSubjects, ck.Subject)
+		}
 		ck.Subject = *e.Subject
 	}
 	if e.Difficulty != nil {
@@ -205,6 +208,9 @@ func (s *MatchSession) RemoveChainTest(testID uuid.UUID) (*skilltest.Chain, *act
 	if a != nil && s.queuedAction(a.GetID()) != nil && len(c.Tests) == 1 && a.Feint == nil &&
 		len(c.Steps) == 1 && c.Steps[0].Kind == skilltest.StepTest {
 		denied = a
+	}
+	if a != nil {
+		s.parkChainDice(a, ck)
 	}
 	c.Tests = slices.DeleteFunc(c.Tests, func(t *skilltest.Check) bool { return t.ID == testID })
 	c.Steps = slices.DeleteFunc(c.Steps, func(st skilltest.Step) bool {
@@ -347,6 +353,9 @@ func (s *MatchSession) AddChainTest(
 		Public:       skilltest.PublicByDefault(subject, nil),
 		Producer:     skilltest.ProducerSystem,
 		State:        skilltest.StateAwaiting,
+	}
+	if dice, ok := s.takeChainDice(a, subject); ok {
+		ck.Attempts = dice // o mesmo teste de volta: os mesmos dados
 	}
 	s.prepareChainCheck(ck, points)
 	e.Subject = nil

@@ -123,8 +123,8 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | Mensagem | Destino |
 |---|---|
 | [`action_enqueued`](#action_enqueued) | só quem enviou |
-| [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId? }`, cada um no seu corte) |
-| [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId? }`); não é `reaction_attached` |
+| [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId?, chain? }`, cada um no seu corte) |
+| [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId?, chain? }`); não é `reaction_attached` |
 | [`action_queued`](#action_queued) | **só o mestre** (com `statusNotes`) |
 | [`action_cancelled`](#action_cancelled) | **o mestre + quem pediu**; também o dono da ação que um status derrubou |
 | [`bars_updated`](#bars_updated) | **por destinatário** — o mestre recebe tudo; o jogador, só os personagens que é dono ou enxerga, e só o que o mestre já abriu |
@@ -770,11 +770,16 @@ ou **uma ação que ainda está na fila** (2026-10-12; ver abaixo). Toda seção
 independente — mande só o que muda.
 
 - **`skills` e `targetIds` substituem a lista inteira**: não há merge parcial, porque o wire não
-  tem identidade por entrada.
+  tem identidade por entrada. A Evasão obrigatória de `closedDodge` e `closedEscape`
+  permanece mesmo com `skills: []`. Uma perícia mantida conserva seus dados e a condição
+  anterior, salvo edição explícita em `conditions`. Se o nome se repetir, vale a primeira ocorrência.
 - **A ação editada é a ação** (PO, 2026-12-14): alvos editados no turno aberto mudam a ação viva,
   e o jogador que recarrega já os recebe no `openTurn.action` do `match_full_state`, antes do
-  fechamento. É o esperado. (Na fila é diferente: `targetIds` numa ação ainda não aberta é
-  recusado.)
+  fechamento. Uma reação aberta de um alvo removido fica no registro, mas não
+  participa do golpe, da transmissão do dano nem do retorno. Se a reação padrão
+  sair e o alvo voltar no mesmo turno, a nova padrão reaproveita os dados de
+  Defesa do alvo e descarta as condições da reação retirada. Na fila, o
+  servidor recusa `targetIds` numa ação ainda não aberta.
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
   como estão.
@@ -3031,6 +3036,22 @@ possui:
 `dodgeTotal`, `defenseTotal`, `rung`, `margin`, `difference` viajam para todo mundo — público
 por omissão. "O oponente tem que deduzir pelos números" é impossível sem eles.
 
+#### Total que levou uma penalidade oculta
+
+A exceção (dono, 2026-12-23): quando a falta de um teste de
+[CD oculta](match-skill-tests.md#a-cd-oculta-na-corrente) chegou ao golpe ou à reação, o jogador que não vê
+aquela CD recebe a resolução sem os números que a entregariam por conta. **O campo vem ausente, nunca `0`**:
+
+| A falta chegou | Somem |
+|---|---|
+| ao golpe | `action.total`, `action.margin` |
+| a uma reação | `reaction.total` e `dodgeTotal` daquele alvo, `action.margin`, e os `payouts` (a reserva da esquiva fechada) |
+| a qualquer um dos dois, num **repelir** | também `margin` e `difference` do degrau e os `payouts`; o `rung` fica |
+
+`diceRolled`, `isCritical`, `isCriticalFailure`, `criticalDamage`, `rawDamage`, `defenseTotal`,
+`projectedDamage` e o desfecho continuam. O front precisa tratar `action.total`, `reaction.total` e
+`dodgeTotal` como opcionais, e não mostra penalidade nenhuma. O mestre sempre recebe tudo.
+
 4. **`payouts` é retido — mas só junto com o rótulo.** Esta é a mesma condição do item 1, não
    uma segunda regra: a reserva da esquiva fechada é a outra metade daquele segredo, porque o
    tamanho da esquiva não gasta diz quanta Evasão foi embutida, então ela sai junto com o
@@ -3418,9 +3439,12 @@ Defesa 50, Defesa do atacante 22 e Tenacidade 6.
   `final` for zero. O mestre recebe `defense` com o resultado completo no lugar de
   `defenseTotal`. O retorno não muda o residual que chega ao próximo alvo.
 - `return` agrega as perdas líquidas do atacante. Só existe quando houve devolução.
+  Se o atacante também for um dos `targets`, `return.dies` já conta o golpe e a devolução
+  juntos e vale sobre o `targets[].dies` dele.
   `dies` só chega ao mestre quando verdadeiro. Uma Tenacidade contra a soma positiva
   usa a mesma projeção de `targets[].stun` e um teste em `automatic_tests` com
-  `cause: "hit"` para o atacante. Quem morreu no golpe não recebe o teste no fechamento.
+  `cause: "hit"` para o atacante. Se o retorno for letal,
+  `return.stun` já fica ausente na prévia e o fechamento não grava Tenacidade.
 - Prévia e reconexão durante o turno só mostram o cálculo ao mestre. No fechamento,
   o jogador não recebe o detalhe de um alvo Escondido nem os campos de retorno de
   um atacante que não percebe. Vida continua privada. Sem retorno, os campos novos
@@ -3459,7 +3483,21 @@ O jogador escolhe o modo. O servidor define a perícia e ignora a indicada em
   de perícia válido e `vetoRestraint` booleano. `true` veta o novo Preso e `false`
   desfaz o veto. O dano permanece. A troca de alvo em `targetIds` mantém as exigências
   da declaração. Condição sobre `damage` é recusada. A condição `defense` da reação
-  vale para o esmagamento mesmo em `nothing`.
+  vale para o esmagamento mesmo em `nothing`. Se o alvo não pode reagir,
+  a Defesa bloqueada vale zero. A prévia de uma reação derrubada já usa
+  a Defesa rolada da Guarda aberta.
+
+As recusas chegam em `error`, antes de cobrar a barra.
+
+| Código | Mensagem | Motivo |
+|---|---|---|
+| `invalid_action` | `Escolha um modo de agarrar válido.` | `grab` diferente de `simple` e `targeted`. |
+| `invalid_action` | `O agarrão não aceita arma, carga ou ataque em área.` | Arma, `charge` ou `spread` no ataque. |
+| `game_error` | `Escolha um único outro personagem para agarrar.` | Nenhum alvo, mais de um, o próprio ator ou uma parede. |
+| `game_error` | `Agarrar exige uma ação.` | `attack.grab` numa reação. |
+| `game_error` | `A resistência ao agarrão pertence à reação.` | `grabResistance` no `enqueue_action`. |
+| `game_error` | `Escolha Forçar ou Deslizar para resistir ao agarrão.` | Reação ativa ao agarrão sem `grabResistance` válido. |
+| `game_error` | `Só uma reação ativa a um agarrão permite escolher a resistência.` | `grabResistance` numa reação passiva ou a outro ataque. |
 
 Exemplo de reação ativa ao agarrão com Deslizar.
 
@@ -3517,7 +3555,8 @@ efeito `restrained` de quem vai ser solto. Não envie `targetId`.
 }
 ```
 
-A ação consome a barra comum e não rola dados. A abertura remove apenas esse
+Soltar consome a barra comum e dispensa a disputa. No round disputado, a
+velocidade da ação rola normalmente. A abertura remove apenas esse
 Preso se o ator ainda o segura. Se o efeito sumiu ou mudou de mãos, o custo
 permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 `releaseEffectId` na ação. Terceiros não recebem esse UUID pela ação.
@@ -3528,6 +3567,8 @@ permanece e nenhum outro vínculo sai. O mestre e o dono do ator podem ver
 | `Soltar exige uma ação própria, sem teste.` | Reação ou combinação com teste, alvo, movimento, ataque ou outra parte da ação. |
 
 Para tentar sair à força ou ajudar um aliado, use [um teste contra o Preso](match-skill-tests.md#sair-de-um-agarrão).
+Se a falta dessa disputa chegar ao acerto, quem não vê a oposição recebe a resolução
+[sem o total](#total-que-levou-uma-penalidade-oculta), com os dados, o crítico e o dano final.
 O mestre também pode [remover o efeito diretamente](match-status-effects.md).
 
 ## Golpe carregado

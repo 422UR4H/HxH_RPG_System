@@ -122,6 +122,7 @@ type Check struct {
 	Producer        Producer
 	State           State
 	SwapTo          *Subject             // pedido do jogador (só perícia ou atributo)
+	PastSubjects    []Subject            // assuntos que o mestre trocou, com os mesmos dados; só em memória
 	Outcome         *service.RollOutcome // nil até resolver
 	AutoFailKinds   []statuseffect.Kind  // quem causou a falha automática
 	Consequence     *Consequence
@@ -187,4 +188,7 @@ type HoldContest struct {
 	Tied        bool
 	Unavailable bool
 	Viewers     []uuid.UUID
+	// Restraint é o Preso como estava na disputa, com a lista de quem o vê: decide Viewers. Só em
+	// memória.
+	Restraint *statuseffect.Effect
 }
