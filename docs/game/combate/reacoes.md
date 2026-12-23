@@ -156,8 +156,8 @@ O teste de Repelir decide o **dano**, comparado só com o acerto do atacante:
 | Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero |
 | Faltou **10 ou mais** | O ataque acerta |
 
-Repare que **aparar não é dano reduzido — é dano zero**. O preço é chegar mais lento à sua
-próxima ação.
+Repare que **aparar não é dano reduzido — é dano zero**. Mesmo aparando, quem chegou
+rápido o bastante pode terminar com saldo zero ou ganhar velocidade para a próxima ação.
 
 **O bônus e a penalidade** (dono, 2026-12-23). Depois de passar ou de aparar, vale a diferença do
 seu teste contra o acerto **menos o quanto você perdeu na velocidade** (a velocidade da ação do
