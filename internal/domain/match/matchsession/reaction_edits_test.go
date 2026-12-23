@@ -30,6 +30,12 @@ func prepareGrabReaction(t *testing.T) (*chainFixture, *action.Action) {
 
 func TestReactionCountsInheritedManualChecks(t *testing.T) {
 	f, r := prepareGrabReaction(t)
+	r.ReactionKind, r.Dodge = action.ReactRepel, nil
+	r.Repel = &action.Repel{RollCheck: action.RollCheck{SkillName: enum.Repel.String()}}
+	queued := attackOn(f.chars[1], f.chars[0])
+	if err := f.s.EnqueueAction(f.players[1], queued); err != nil {
+		t.Fatal(err)
+	}
 	seated := f.s.GetActiveRound().CurrentTurn().SeatedFor(f.chars[1])
 	if _, _, _, err := f.s.AddChainTest(seated.GetID(), skilltest.Subject{Skill: enum.Vision}, 0, matchsession.ChainTestEdit{}); err != nil {
 		t.Fatal(err)
@@ -42,9 +48,15 @@ func TestReactionCountsInheritedManualChecks(t *testing.T) {
 	if _, _, err := f.s.AttachReactionWithChain(f.players[1], r, spec); err == nil || f.src.rolls != before || f.s.Chain(seated.GetID()) == nil {
 		t.Fatalf("expected atomic rejection, got %v and %d new rolls", err, f.src.rolls-before)
 	}
+	if _, speeds := f.s.BarState(f.chars[1], action.BarAction); len(speeds) != 0 || !f.s.IsQueued(queued.GetID()) {
+		t.Fatal("rejected reaction spent a bar or consumed an action")
+	}
 	spec.Tests = spec.Tests[:9]
 	if _, _, err := f.s.AttachReactionWithChain(f.players[1], r, spec); err != nil {
 		t.Fatal(err)
+	}
+	if f.s.IsQueued(queued.GetID()) {
+		t.Fatal("accepted repel did not consume the queued attack")
 	}
 	if c := f.s.Chain(r.GetID()); len(c.Tests) != 10 || len(c.Declared.Tests) != 9 {
 		t.Fatal("wrong inherited or declared count")
@@ -66,10 +78,27 @@ func TestClosedReactionPreservesRequiredEvasion(t *testing.T) {
 			if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
 				t.Fatal(err)
 			}
+			master := uuid.New()
+			setEvasion := func(mod int) {
+				t.Helper()
+				_, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: r.GetID(), Conditions: []action.ConditionEdit{{SkillName: enum.Evasion.String(), Condition: action.RollCondition{Modifier: mod}}}}, master)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			setEvasion(-20)
 			before := f.src.rolls
-			out, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: r.GetID(), Skills: []action.Skill{}}, uuid.New())
+			out, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: r.GetID(), Skills: []action.Skill{}}, master)
 			if err != nil || out == nil || len(out.DiceShort) > 0 || f.src.rolls != before {
 				t.Fatalf("incomplete edit or reroll: %v, %d new rolls", err, f.src.rolls-before)
+			}
+			live := f.s.GetActiveRound().CurrentTurn().ReactionRef(r.GetID())
+			if cond := live.Skills[0].Context.Condition; cond == nil || cond.Modifier != -20 {
+				t.Fatalf("lost evasion condition: %+v", cond)
+			}
+			setEvasion(0)
+			if live.Skills[0].Context.Condition != nil {
+				t.Error("failed to clear evasion condition")
 			}
 			tr, err := f.s.CloseOpenTurn()
 			if err != nil || len(tr.ClosedResolution.DiceShort) > 0 || tr.ClosedResolution.CharacterResults[0].Grab.Grab.Total == 0 {

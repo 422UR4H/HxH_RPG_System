@@ -1086,17 +1086,18 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 		s.removedSkillDice[a.GetID()] = memory
 	}
 
-	held := make(map[string]action.RollAttempts, len(a.Skills))
+	held := make(map[string]action.RollCheck, len(a.Skills))
 	for _, prev := range a.Skills {
-		held[prev.SkillName] = prev.Attempts
+		held[prev.SkillName] = prev.RollCheck
 	}
 
 	next := make([]action.Skill, 0, len(want))
 	for _, sk := range want {
-		switch {
-		case !held[sk.SkillName].IsEmpty():
-			sk.Attempts = held[sk.SkillName] // untouched: it was already there
-		case !memory[sk.SkillName].IsEmpty():
+		// A lista muda as perícias. Só uma edição da condição muda o ajuste
+		// de uma perícia que continua na reação, inclusive a Evasão.
+		if prev, ok := held[sk.SkillName]; ok {
+			sk.Attempts, sk.Context.Condition = prev.Attempts, prev.Context.Condition
+		} else if !memory[sk.SkillName].IsEmpty() {
 			sk.Attempts = memory[sk.SkillName] // put back: same dice as before
 			delete(memory, sk.SkillName)
 		}
@@ -1106,7 +1107,7 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 		next = append(next, sk)
 	}
 	// Whatever left the list parks its dice, so a re-add is not a re-roll.
-	for name, attempts := range held {
+	for name, prev := range held {
 		stillThere := false
 		for _, sk := range next {
 			if sk.SkillName == name {
@@ -1114,8 +1115,8 @@ func (s *MatchSession) applySkillEdit(a *action.Action, want []action.Skill, mas
 				break
 			}
 		}
-		if !stillThere && !attempts.IsEmpty() {
-			memory[name] = attempts
+		if !stillThere && !prev.Attempts.IsEmpty() {
+			memory[name] = prev.Attempts
 		}
 	}
 	// As entradas genuinamente novas tiram os dados agora (a PRIMEIRA rolagem de um teste que
