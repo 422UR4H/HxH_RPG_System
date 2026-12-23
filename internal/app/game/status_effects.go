@@ -610,20 +610,37 @@ func (r *Room) requeuedByLedgerLocked(
 // announceRequeued manda ao mestre, e só a ele, cada ação da fila re-descrita (action_queued).
 // O jogador nunca vê a fila. As barras vão depois, por conta do chamador. Sem trava.
 func (r *Room) announceRequeued(requeued []ActionQueuedPayload) {
-	if len(requeued) == 0 {
+	ids := make([]uuid.UUID, len(requeued))
+	for i, q := range requeued {
+		ids[i] = q.ActionID
+	}
+	r.announceQueued(ids...)
+}
+
+// announceQueued manda ao mestre o action_queued de cada ação que ainda está na fila, como ela
+// está agora. Descrita e enfileirada sob a mesma trava: quem cancelou ou editou a ação nesse
+// meio-tempo já avisou o mestre, e a descrição de antes a traria de volta ou desfaria a edição.
+func (r *Room) announceQueued(ids ...uuid.UUID) {
+	if len(ids) == 0 {
 		return
 	}
-	// Conferida e enfileirada sob a trava: quem cancelou a ação nesse meio-tempo já a tirou da
-	// tela do mestre, e a descrição velha a traria de volta.
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	for _, id := range ids {
+		r.sendQueuedLocked(id)
+	}
+}
+
+// sendQueuedLocked é o announceQueued de uma ação, com r.mu já segura (leitura basta).
+func (r *Room) sendQueuedLocked(id uuid.UUID) {
 	master := r.clients[r.masterUUID]
 	if master == nil || r.session == nil {
 		return
 	}
-	for _, q := range requeued {
-		if r.session.IsQueued(q.ActionID) {
-			master.SendMessage(NewServerMessage(MsgTypeActionQueued, q))
+	for _, a := range r.session.PendingActions() {
+		if a.GetID() == id {
+			master.SendMessage(NewServerMessage(MsgTypeActionQueued, r.newActionQueuedPayloadLocked(r.session, a)))
+			return
 		}
 	}
 }
@@ -1299,20 +1316,7 @@ func (r *Room) announceStatusCancelled(notices []cancelledNotice) {
 // ou reaction_restored. Cada recusa vai só ao mestre, como error restore_refused. Fora do lock.
 func (r *Room) announceRestored(back givenBack) {
 	for _, n := range back.actions {
-		r.sendToMaster(NewServerMessage(MsgTypeActionRestored, n.master))
-		r.sendToMaster(NewServerMessage(MsgTypeActionQueued, n.queued))
-		if d := n.masterChain; d != nil {
-			d.client.SendMessage(d.msg)
-		}
-		if n.ownerMsg == nil {
-			continue
-		}
-		r.mu.RLock()
-		c, ok := r.clients[n.owner]
-		r.mu.RUnlock()
-		if ok {
-			c.SendMessage(NewServerMessage(MsgTypeActionRestored, *n.ownerMsg))
-		}
+		r.announceRestoredAction(n)
 	}
 	for _, n := range back.reactions {
 		r.sendToMaster(NewServerMessage(MsgTypeReactionRestored, n.master))
@@ -1334,6 +1338,26 @@ func (r *Room) announceRestored(back givenBack) {
 	}
 	for _, f := range back.reactionRefusals {
 		r.sendToMaster(NewErrorMessage("restore_refused", "A reação não voltou: "+f.Reason+"."))
+	}
+}
+
+// announceRestoredAction é a parte de announceRestored de uma ação, enfileirada sob a trava: a que
+// outro comando já tirou da fila de novo não volta à tela de ninguém.
+func (r *Room) announceRestoredAction(n restoredNotice) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.session == nil || !r.session.IsQueued(n.queued.ActionID) {
+		return
+	}
+	if master := r.clients[r.masterUUID]; master != nil {
+		master.SendMessage(NewServerMessage(MsgTypeActionRestored, n.master))
+		r.sendQueuedLocked(n.queued.ActionID)
+	}
+	if d := n.masterChain; d != nil {
+		d.client.SendMessage(d.msg)
+	}
+	if owner := r.clients[n.owner]; owner != nil && n.ownerMsg != nil {
+		owner.SendMessage(NewServerMessage(MsgTypeActionRestored, *n.ownerMsg))
 	}
 }
 

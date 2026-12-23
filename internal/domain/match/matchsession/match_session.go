@@ -86,7 +86,7 @@ type MatchSession struct {
 	// session does; a turn's entries are drained into the audit when it closes.
 	removedSkillDice map[uuid.UUID]map[string]action.RollAttempts
 	// removedChainDice é o removedSkillDice dos testes da corrente (chain_dice.go).
-	removedChainDice map[chainDiceKey]map[string][]action.RollAttempts
+	removedChainDice map[chainDiceKey][]parkedDice
 	// overrides is what the master's edits displaced, keyed by action then field. In memory
 	// while the turn is open — the master edits and unedits freely — and drained into the
 	// close transaction by TakeOverridesFor. A revert deletes its entry rather than adding
@@ -1630,11 +1630,7 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 	for _, r := range t.GetReactions() {
 		if t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
 			// O alvo pode voltar: os testes que o mestre pôs na reação saem com os dados guardados.
-			if c := s.chains[r.GetID()]; c != nil {
-				for _, ck := range c.Tests {
-					s.parkChainDice(&r, ck)
-				}
-			}
+			s.parkChainTests(&r)
 			t.Unseat(r.GetID())
 			s.dropEdits(r.GetID())
 			s.noteAnchorMove(t.GetID(), r.GetID(), a.GetID())

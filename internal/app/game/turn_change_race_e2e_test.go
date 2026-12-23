@@ -8,6 +8,8 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -245,5 +247,99 @@ func TestOpenGuard_RemovedByRealTimeIsToldAndWrittenInItsTurn(t *testing.T) {
 		if w.Effect.ID == guardID {
 			t.Error("the Guard of the first turn was written in the second")
 		}
+	}
+}
+
+// Entre a abertura e o anúncio dela, a gravação do turno anterior deixa outro comando entrar. O
+// movimento é o que a corrente decidiu ao abrir: a peça anda mesmo se ela quebrar logo depois.
+func TestOpenedMove_IsTheOneTheChainAllowedAtTheOpening(t *testing.T) {
+	f, slow := slowCloseFixture(t)
+	f.seedStatusBoard(t, statusNPCBehindWall)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 1, 2*time.Second) {
+		t.Fatalf("not queued: %v", errorCodes(t, mc))
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	m := openChainSetup(t, f, player, mc, map[string]any{
+		"tests": chainTests("Acrobatics"),
+		"chain": []map[string]any{{"kind": "test", "test": 0}, {"kind": "move"}, {"kind": "attack"}},
+		"move":  map[string]any{"category": string(enum.Dash), "position": [3]int{15, 4, 0}},
+	})
+	f.setMargin(t, m, -9)
+	req := skillRequest(999, f.attackerID)
+	req["failure"] = map[string]any{"statuses": []map[string]any{{"kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 3}}}}
+	sendRequestSkillTest(t, master, req)
+	awaitSkillTestCount(t, "owner", pc, 1)
+	chatBarrier(t, master, mc, pc, bc)
+
+	entered, release := slow.arm()
+	chains, moved := pc.count(game.MsgTypeActionChainUpdated), mc.count(game.MsgTypePieceMoved)
+	sendWS(t, master, "open_next_action", struct{}{})
+	<-entered
+	sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+	awaitChainCount(t, "owner", pc, chains+1)
+	chatBarrier(t, player, mc, pc, bc)
+	release()
+	if !awaitCount(mc, game.MsgTypeTurnOpened, 2, 2*time.Second) {
+		t.Fatalf("not opened: %v", errorCodes(t, mc))
+	}
+	chatBarrier(t, master, mc, pc, bc)
+	if mc.count(game.MsgTypePieceMoved) != moved+1 {
+		t.Error("the piece did not make the move turn_opened announced")
+	}
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersistedTurn(t, lastTurnOpened(t, mc).TurnID)
+	closes := f.roundRepo.closeData()
+	if last := closes[len(closes)-1]; len(last.MoveViews) == 0 {
+		t.Error("the history lost who saw the move")
+	}
+}
+
+// O que uma corrente fez e ninguém recolheu ainda é do turno que está fechando, nos três verbos.
+func TestOpenGuard_StillPendingIsWrittenInTheTurnThatCloses(t *testing.T) {
+	for _, verb := range []string{"close_turn", "open_next_action", "pull_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+			chatBarrier(t, master, mc, pc, bc)
+			f.setMargin(t, m, -9)
+			openNext(t, master, mc)
+			t1 := lastTurnOpened(t, mc).TurnID
+			f.enqueueAttackAt(t, master, f.npcID, f.victimID)
+			if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+				t.Fatalf("not queued: %v", errorCodes(t, mc))
+			}
+			payload := map[string]any{}
+			if verb == "pull_action" {
+				payload["actionId"] = lastActionQueuedID(t, mc)
+			}
+			chatBarrier(t, master, mc, pc, bc)
+			chatBarrier(t, player, mc, pc, bc)
+			f.inRoomLock(t, func() {
+				f.session.ReplaceStatusEffects(f.attackerID, []statuseffect.Effect{{
+					ID: uuid.New(), CharacterID: f.attackerID, Kind: statuseffect.KindWeakened,
+					Aptitude: statuseffect.AptitudePhysical, Params: statuseffect.Params{Penalty: 3},
+				}})
+				f.session.DropRefusedByStatusWithReactions(f.attackerID)
+			})
+			sendWS(t, master, verb, payload)
+			f.awaitPersistedTurn(t, t1)
+			found := false
+			for _, w := range lastCloseStatusOps(t, f) {
+				found = found || w.Effect.Kind == statuseffect.KindOpenGuard
+			}
+			if !found {
+				t.Error("the Guard was not written in the turn it happened in")
+			}
+		})
 	}
 }

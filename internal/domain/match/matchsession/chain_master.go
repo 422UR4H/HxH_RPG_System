@@ -94,6 +94,9 @@ func validChainTestEdit(e ChainTestEdit, feint bool) error {
 // ficam em Attempts e a leitura tira só os que faltam. A CD de dados rola uma vez, aqui.
 func (s *MatchSession) applyChainTestEdit(ck *skilltest.Check, e ChainTestEdit) {
 	if e.Subject != nil {
+		if *e.Subject != ck.Subject {
+			ck.PastSubjects = append(ck.PastSubjects, ck.Subject)
+		}
 		ck.Subject = *e.Subject
 	}
 	if e.Difficulty != nil {

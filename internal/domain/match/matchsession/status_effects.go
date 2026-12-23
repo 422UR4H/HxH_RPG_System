@@ -585,14 +585,14 @@ type editSnapshot struct {
 	overrides   map[string]match.OverriddenValue
 	removedDice map[string]action.RollAttempts
 	// chainDice são os dados dos testes que o mestre tirou da corrente da ação.
-	chainDice map[string][]action.RollAttempts
+	chainDice []parkedDice
 	edited    []match.OverriddenValue
 }
 
 func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 	id := a.GetID()
 	ovs, dice := s.overrides[id], s.removedSkillDice[id]
-	var chainDice map[string][]action.RollAttempts
+	var chainDice []parkedDice
 	if a.ReactToID == uuid.Nil {
 		// Os da reação ficam com o turno (chainDiceKey): a saída dela não os esquece.
 		chainDice = s.removedChainDice[chainDiceKeyOf(a)]
@@ -600,7 +600,7 @@ func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 	if len(ovs) == 0 && len(dice) == 0 && len(chainDice) == 0 {
 		return editSnapshot{}
 	}
-	snap := editSnapshot{overrides: maps.Clone(ovs), removedDice: maps.Clone(dice), chainDice: maps.Clone(chainDice)}
+	snap := editSnapshot{overrides: maps.Clone(ovs), removedDice: maps.Clone(dice), chainDice: slices.Clone(chainDice)}
 	for field := range ovs {
 		snap.edited = append(snap.edited, match.OverriddenValue{Field: field, Original: currentValue(a, field)})
 	}
@@ -617,9 +617,9 @@ func (s *MatchSession) reapplyEdits(a *action.Action, snap editSnapshot) {
 	id := a.GetID()
 	if len(snap.chainDice) > 0 {
 		if s.removedChainDice == nil {
-			s.removedChainDice = map[chainDiceKey]map[string][]action.RollAttempts{}
+			s.removedChainDice = map[chainDiceKey][]parkedDice{}
 		}
-		s.removedChainDice[chainDiceKeyOf(a)] = maps.Clone(snap.chainDice)
+		s.removedChainDice[chainDiceKeyOf(a)] = slices.Clone(snap.chainDice)
 	}
 	for _, ov := range snap.edited {
 		restoreOriginal(a, ov)
@@ -695,6 +695,10 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 		}
 		// O retrato vem antes da saída: o lugar, a sentada, o pouso e as edições do mestre.
 		swapped = append(swapped, s.snapshotReaction(t, live))
+		if t.IsSeated(r.GetID()) {
+			// Livre de novo, o alvo volta a ter a padrão: o teste que o mestre recolocar nela é o mesmo.
+			s.parkChainTests(live)
+		}
 		t.DropUnopened(r.GetID())
 		s.dropEdits(r.GetID())
 		t.Seat(seat)
@@ -782,6 +786,7 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		var replaced uuid.UUID
 		if cur := currentReactionOf(t, d.Reaction.GetActorID()); cur != nil {
 			replaced = cur.GetID()
+			s.parkChainTests(cur)
 			t.DropUnopened(replaced)
 			s.dropEdits(replaced)
 		}
@@ -790,6 +795,7 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		s.reapplyEdits(live, d.edits)
 		s.applyStatusPassives(live)
 		s.storeChainAt(d.chain, d.chainIndex)
+		s.unparkChainTests(live, d.chain)
 		if replaced != uuid.Nil {
 			s.noteAnchorMove(t.GetID(), replaced, live.GetID())
 		}

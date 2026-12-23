@@ -32,3 +32,15 @@ func TestOffTurnStatusWriteOutlivesTheClosedTurnStillWaiting(t *testing.T) {
 		t.Error("an effect nobody changed lost its write")
 	}
 }
+
+// Quem cancelou a ação no meio-tempo já avisou o mestre: a descrição atrasada não a traz de volta.
+func TestQueueNewsSkipsAnActionThatLeftTheQueue(t *testing.T) {
+	r, masterUUID, playerUUID, _ := liveMatchRoom(t)
+	master, owner := barsRecipient(r, masterUUID), barsRecipient(r, playerUUID)
+	gone := ActionQueuedPayload{ActionID: uuid.New()}
+	r.announceRequeued([]ActionQueuedPayload{gone})
+	r.announceRestored(givenBack{actions: []restoredNotice{{queued: gone, owner: playerUUID, ownerMsg: &ActionRestoredPayload{}}}})
+	if len(master.send) != 0 || len(owner.send) != 0 {
+		t.Errorf("sent %d to the master and %d to the owner, want none", len(master.send), len(owner.send))
+	}
+}

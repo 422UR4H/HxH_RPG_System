@@ -272,6 +272,40 @@ func TestE2E_ClockRewindWithRefund(t *testing.T) {
 	}
 }
 
+// O recuo que devolve a vida grava a saída do Morto na hora. O que o turno aberto tinha mudado
+// nesse Morto é mais velho: o fechamento só leva o evento, e não o traz de volta.
+func TestE2E_ClockRewindRevivalOutlivesTheTurnEdit(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}))
+	cf.bleedOn(t, cf.attackerID, 100)
+	mc, _ := cf.connectCollectors(t)
+	cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 600})
+	pv := lastOf[game.ClockJumpPreviewPayload](t, mc, game.MsgTypeClockJumpPreview)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 600, "confirmPreview": pv.PreviewID})
+	if !awaitStatusKind(mc, cf.attackerID, statuseffect.KindDead) {
+		t.Fatalf("setup: not dead: %v", errorCodes(t, mc))
+	}
+	id := lastEffectID(t, mc, cf.attackerID, "dead")
+	sendWS(t, cf.masterConn, "edit_status_effect", map[string]any{"statusEffectId": id, "visibility": map[string]any{"mode": "public"}})
+	chatBarrierMaster(t, cf, mc)
+	sendWS(t, cf.masterConn, "set_clock", map[string]any{"storyAt": "2000-01-01T00:00:00", "refundHp": true})
+	awaitClockWrites(t, cf, 2)
+	closeTurnAndWait(t, cf.masterConn, mc)
+	edits := 0
+	for _, w := range lastCloseStatusOps(t, cf.combatFixture) {
+		if w.Effect.ID != id || w.Delete {
+			continue
+		}
+		edits++
+		if !w.EventOnly {
+			t.Error("the close would bring the revived character's Dead back")
+		}
+	}
+	if edits == 0 {
+		t.Error("setup: the edit made in the turn was not written")
+	}
+}
+
 // Um recuo sem cobrança no trecho não pergunta, e refundHp é ignorado.
 func TestE2E_ClockRewindWithoutChargesJustMoves(t *testing.T) {
 	cf := newClockFixture(t, false, time.Hour)

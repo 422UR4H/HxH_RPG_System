@@ -1082,6 +1082,8 @@ descartado como qualquer outro.
 
 Vale o mesmo para um teste da **corrente** (`matchsession/chain_dice.go`): `remove_chain_test` guarda
 os dados dele e `add_chain_test` com o mesmo assunto, na mesma ação ou reação, os devolve.
+Vale também quando é a reação padrão que sai do turno, por troca de alvo ou por um status, e quando
+o mestre tinha trocado a perícia antes de tirar o teste: qualquer assunto que ele teve o traz de volta.
 O turno que fecha e a ação que sai os descartam.
 
 ⚠️ **O que eles não podem fazer é entrar no histórico da action.** Um teste que não aconteceu

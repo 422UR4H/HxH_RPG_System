@@ -1083,7 +1083,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	// O que uma corrente fez num caminho que não o devolve e que o comando não recolheu na
-	// própria seção crítica (o enqueue, um teste de perícia, a troca de regime…):
+	// própria seção crítica (o enqueue, a troca de regime…):
 	// recolhido no fim de todo comando, sucesso ou falha (drainChainHappeningLocked).
 	defer r.drainChainsAfterCommand()
 
@@ -1780,15 +1780,6 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		}
 		// Uma sentada que saiu (o mestre trocou os alvos) passa as âncoras para a action.
 		followed := r.followAnchorsLocked()
-		var requeued ActionQueuedPayload
-		if err == nil && result.Queued {
-			for _, a := range session.PendingActions() {
-				if a.GetID() == ma.ActionID {
-					requeued = r.newActionQueuedPayloadLocked(session, a)
-					break
-				}
-			}
-		}
 		// A edição relê as correntes (a finta editada, um viés): o que elas fizeram, na mesma
 		// seção crítica, anunciado depois do action_edited (ou do erro).
 		chains := r.drainChainHappeningLocked()
@@ -1807,7 +1798,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// The master's view of the action is replaced, never appended: action_queued for an
 			// actionId the client already holds is an update. The order moves when the speed
 			// did, so the bars go out too, each recipient their own view of them.
-			r.sendToMaster(NewServerMessage(MsgTypeActionQueued, requeued))
+			r.announceQueued(ma.ActionID)
 			r.broadcastBars(session)
 			return
 		}
@@ -2617,7 +2608,7 @@ func (r *Room) ownerOfLocked(characterID uuid.UUID) uuid.UUID {
 //
 // Only while that turn is still the open one: a turn already closed by a racing close has been
 // drained, and an entry written now would never be. The caller must NOT hold r.mu.
-func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
+func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int, moveSkipped bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	turnID := opened.GetID()
@@ -2632,7 +2623,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int) {
 	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
-	if act.Move == nil || act.Move.Unplaced || act.Chain.MoveSkipped {
+	if act.Move == nil || act.Move.Unplaced || moveSkipped {
 		return
 	}
 	actorID, from, to := act.GetActorID(), act.Move.From, act.Move.Position
@@ -2860,7 +2851,8 @@ func (r *Room) announceOpenedTurn(
 	// jogador rola agora pode reescrever a corrente dentro da ação viva.
 	r.mu.RLock()
 	act := opened.GetAction()
-	moveSkipped := act.Chain.MoveSkipped
+	// O valor da abertura, o mesmo do turn_opened: quem quebra a corrente depois não segura a peça.
+	moveSkipped := moveSkippedAtOpen(session.Chain(act.GetID()))
 	if moveSkipped {
 		origin, _ = r.pieceSlotOf(act.GetActorID().String())
 	}
@@ -2877,7 +2869,7 @@ func (r *Room) announceOpenedTurn(
 	// from each recipient's projection below, but nothing can move a piece or change anyone's
 	// sight in between: every message that can (master drags, wall changes, a close) comes from
 	// the master, on the same read pump that is running this open.
-	r.recordOpenedMoveViews(opened, origin)
+	r.recordOpenedMoveViews(opened, origin, moveSkipped)
 
 	turnID, actorID, actionID := opened.GetID(), act.GetActorID(), act.GetID()
 

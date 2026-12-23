@@ -197,3 +197,120 @@ func TestRemovedChainTestKeepsDiceInReplacingReaction(t *testing.T) {
 		t.Errorf("dice put back = %v, want %v", again.Attempts.Primary, before)
 	}
 }
+
+// Tirar o teste não é o único jeito de ele sair: a reação padrão pode deixar o turno, ou o mestre
+// trocar a perícia antes de tirar.
+func TestChainTestKeepsDiceWhenItsReactionLeaves(t *testing.T) {
+	sub := skilltest.Subject{Skill: enum.Acrobatics}
+	for _, tc := range []struct {
+		name  string
+		leave func(t *testing.T, f *chainFixture, target uuid.UUID)
+	}{
+		{"target leaves and returns", func(t *testing.T, f *chainFixture, target uuid.UUID) {
+			retargetTo(t, f, f.chars[2])
+			retargetTo(t, f, target)
+		}},
+		{"status swaps the reaction and goes", func(t *testing.T, f *chainFixture, target uuid.UUID) {
+			changeStatus(f.s, target, effectOf(target, statuseffect.KindStunned, statuseffect.Params{Points: 3}))
+			changeStatus(f.s, target)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			target := f.chars[1]
+			mustEnqueue(t, f.s, f.players[0], attackOn(f.chars[0], target))
+			tn := mustOpen(t, f.s)
+			f.src.face = 2
+			before := addChainTest(t, f, tn.SeatedFor(target).GetID(), sub)
+			tc.leave(t, f, target)
+			f.src.face = 9
+			if after := addChainTest(t, f, tn.SeatedFor(target).GetID(), sub); !slices.Equal(before, after) {
+				t.Errorf("dice put back = %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+// A reação que o desfazer devolve volta com o teste: os mesmos dados não servem a outro.
+func TestRestoredReactionDoesNotLendItsDice(t *testing.T) {
+	f := newChainFixture(t)
+	target, sub := f.chars[1], skilltest.Subject{Skill: enum.Acrobatics}
+	mustEnqueue(t, f.s, f.players[0], attackOn(f.chars[0], target))
+	tn := mustOpen(t, f.s)
+	seat := tn.SeatedFor(target).GetID()
+	f.src.face = 2
+	before := addChainTest(t, f, seat, sub)
+	f.s.ReplaceStatusEffects(target, []statuseffect.Effect{effectOf(target, statuseffect.KindStunned, statuseffect.Params{Points: 3})})
+	_, drops := f.s.DropRefusedByStatusWithReactions(target)
+	changeStatus(f.s, target)
+	if _, refused := f.s.RestoreSwappedReactions(drops); len(drops) == 0 || len(refused) > 0 {
+		t.Fatalf("setup: swapped %d, refused %+v", len(drops), refused)
+	}
+	if got := f.s.Chain(seat).Tests[0].Attempts.Primary; !slices.Equal(got, before) {
+		t.Fatalf("restored dice = %v, want %v", got, before)
+	}
+	f.src.face = 9
+	if second := addChainTest(t, f, seat, sub); slices.Equal(second, before) {
+		t.Errorf("a second test reused the dice of the restored one: %v", second)
+	}
+}
+
+func TestRemovedChainTestKeepsDiceUnderEverySubjectItHad(t *testing.T) {
+	first, swapped := skilltest.Subject{Skill: enum.Acrobatics}, skilltest.Subject{Skill: enum.Legerity}
+	for _, back := range []skilltest.Subject{first, swapped} {
+		t.Run(back.Name(), func(t *testing.T) {
+			f := newChainFixture(t)
+			a := attackOn(f.chars[0], f.chars[1])
+			mustEnqueue(t, f.s, f.players[0], a)
+			mustOpen(t, f.s)
+			f.src.face = 2
+			before := addChainTest(t, f, a.GetID(), first)
+			id := f.s.Chain(a.GetID()).Tests[0].ID
+			if _, _, err := f.s.EditChainTest(id, matchsession.ChainTestEdit{Subject: &swapped}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, _, err := f.s.RemoveChainTest(id); err != nil {
+				t.Fatal(err)
+			}
+			f.src.face = 9
+			if after := addChainTest(t, f, a.GetID(), back); !slices.Equal(before, after) {
+				t.Errorf("dice put back = %v, want %v", after, before)
+			}
+		})
+	}
+}
+
+// A ação que um status tirou da fila e o desfazer devolve traz também os dados guardados dela.
+func TestRestoredActionKeepsTheDiceOfItsRemovedTests(t *testing.T) {
+	f := newChainFixture(t)
+	a, sub := bareAction(f.chars[0]), skilltest.Subject{Skill: enum.Acrobatics}
+	f.src.face = 2
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics, enum.Stealth)}); err != nil {
+		t.Fatal(err)
+	}
+	ck := f.s.Chain(a.GetID()).Tests[0]
+	before := slices.Clone(ck.Attempts.Primary)
+	if _, _, _, err := f.s.RemoveChainTest(ck.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.s.ReplaceStatusEffects(f.chars[0], []statuseffect.Effect{kindOnly(f.chars[0], statuseffect.KindStunned)})
+	drops := f.s.DropRefusedByStatus(f.chars[0])
+	f.s.ReplaceStatusEffects(f.chars[0], nil)
+	if restored, refused := f.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
+		t.Fatalf("setup: refused %+v", refused)
+	}
+	mustOpen(t, f.s)
+	f.src.face = 9
+	if after := addChainTest(t, f, a.GetID(), sub); !slices.Equal(before, after) {
+		t.Errorf("dice put back = %v, want %v", after, before)
+	}
+}
+
+func addChainTest(t *testing.T, f *chainFixture, id uuid.UUID, sub skilltest.Subject) []int {
+	t.Helper()
+	_, ck, _, err := f.s.AddChainTest(id, sub, 0, matchsession.ChainTestEdit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Clone(ck.Attempts.Primary)
+}

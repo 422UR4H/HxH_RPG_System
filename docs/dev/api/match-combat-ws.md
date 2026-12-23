@@ -3471,17 +3471,17 @@ O jogador escolhe o modo. O servidor define a perícia e ignora a indicada em
   a Defesa bloqueada vale zero. A prévia de uma reação derrubada já usa
   a Defesa rolada da Guarda aberta.
 
-Toda recusa abaixo chega em `error` com o código `invalid_action`, antes de cobrar a barra.
+As recusas chegam em `error`, antes de cobrar a barra.
 
-| Mensagem | Motivo |
-|---|---|
-| `Escolha um modo de agarrar válido.` | `grab` diferente de `simple` e `targeted`. |
-| `Escolha um único outro personagem para agarrar.` | Nenhum alvo, mais de um, o próprio ator ou uma parede. |
-| `O agarrão não aceita arma, carga ou ataque em área.` | Arma, `charge` ou `spread` no ataque. |
-| `Agarrar exige uma ação.` | `attack.grab` numa reação. |
-| `A resistência ao agarrão pertence à reação.` | `grabResistance` no `enqueue_action`. |
-| `Escolha Forçar ou Deslizar para resistir ao agarrão.` | Reação ativa ao agarrão sem `grabResistance` válido. |
-| `Só uma reação ativa a um agarrão permite escolher a resistência.` | `grabResistance` numa reação passiva ou a outro ataque. |
+| Código | Mensagem | Motivo |
+|---|---|---|
+| `invalid_action` | `Escolha um modo de agarrar válido.` | `grab` diferente de `simple` e `targeted`. |
+| `invalid_action` | `O agarrão não aceita arma, carga ou ataque em área.` | Arma, `charge` ou `spread` no ataque. |
+| `game_error` | `Escolha um único outro personagem para agarrar.` | Nenhum alvo, mais de um, o próprio ator ou uma parede. |
+| `game_error` | `Agarrar exige uma ação.` | `attack.grab` numa reação. |
+| `game_error` | `A resistência ao agarrão pertence à reação.` | `grabResistance` no `enqueue_action`. |
+| `game_error` | `Escolha Forçar ou Deslizar para resistir ao agarrão.` | Reação ativa ao agarrão sem `grabResistance` válido. |
+| `game_error` | `Só uma reação ativa a um agarrão permite escolher a resistência.` | `grabResistance` numa reação passiva ou a outro ataque. |
 
 Exemplo de reação ativa ao agarrão com Deslizar.
 
