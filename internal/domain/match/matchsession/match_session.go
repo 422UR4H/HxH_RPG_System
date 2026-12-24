@@ -2449,6 +2449,7 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	if r := t.ReactionRef(reactionID); r != nil {
+		s.noteStrikeOpening(t.ActionRef(), r)
 		if status, ok := s.statuses[r.GetActorID()]; ok {
 			status.BarFor(action.BarAction).Reveal(reactionID)
 			status.BarFor(action.BarMove).Reveal(reactionID)

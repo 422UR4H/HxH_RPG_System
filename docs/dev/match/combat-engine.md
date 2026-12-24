@@ -2238,7 +2238,10 @@ sem oportunidade fica suspenso se a percepção já impede repelir.
 
 O repelir contra um golpe que está de pé não participa desse vaivém
 (`standingRepel`). Um status que o recuse segue a regra de qualquer reação: a
-fechada dá lugar à padrão, com a Defesa do corpo, e a aberta fica como está.
+fechada dá lugar à padrão, com a Defesa do corpo, e a aberta fica como está. A
+aberta continua valendo mesmo se o golpe cai e volta. Vale o que os status
+permitiam no instante da abertura (`freeAtOpening`): abrir um golpe que um status
+já tinha suspendido não o libera.
 
 `HasCounterattackOpeningFor` distingue a Guarda pública da finta em que o alvo
 venceu por pelo menos 10. Só uma imitação de ataque abre nova oportunidade.

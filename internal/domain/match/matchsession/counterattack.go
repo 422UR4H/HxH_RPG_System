@@ -198,6 +198,8 @@ type reactionStrike struct {
 	attack    *action.Attack
 	repel     *action.Repel
 	charge    *skilltest.Check
+	// freeAtOpening: nenhum status impedia o repelir quando o mestre abriu a reação.
+	freeAtOpening bool
 }
 
 func copyStrikeRoll(rc action.RollCheck) action.RollCheck {
@@ -289,7 +291,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.standingRepel(parent, r):
 			// Nada caiu e nada se converteu. Um status que o recuse agora já
 			// trocou a reação fechada pela padrão, e a aberta fica como está.
-		case s.canRestoreRepel(parent, r, b, t.IsOpened(r.GetID())):
+		case s.canRestoreRepel(parent, r, b):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
 				r.ReactionKind = action.ReactRepel
@@ -350,9 +352,9 @@ func (s *MatchSession) standingRepel(parent, r *action.Action) bool {
 // Na finta, só um repelir enviado enquanto o alvo estava enganado
 // conserva a resolução. Um contra-ataque direto não inventa um repelir.
 // Se a brecha persiste, falta de alcance ou impedimento suspende o golpe.
-// O repelir já aberto fica como está sob um status posterior, então volta
-// sem consultá-los quando o golpe torna a ficar de pé.
-func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStrike, opened bool) bool {
+// O repelir já aberto fica como está sob um status posterior à abertura, e
+// volta quando o golpe torna a ficar de pé.
+func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStrike) bool {
 	actor := r.GetActorID()
 	if parent.Chain.Skipped || !slices.Contains(parent.TargetID, actor) {
 		return false
@@ -360,9 +362,18 @@ func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStri
 	if parent.Feint != nil && (!b.paidRepel || s.counterOpening(parent, actor)) {
 		return false
 	}
-	if opened && b.paidRepel {
-		return true
+	return b.paidRepel && b.freeAtOpening || s.statusAllowsRepel(parent, r)
+}
+
+// noteStrikeOpening guarda se os status deixavam repelir no instante em que o mestre abre r.
+func (s *MatchSession) noteStrikeOpening(parent, r *action.Action) {
+	if b := s.strikes[r.GetID()]; b != nil && r.ReactToID == parent.GetID() {
+		b.freeAtOpening = s.statusAllowsRepel(parent, r)
 	}
+}
+
+func (s *MatchSession) statusAllowsRepel(parent, r *action.Action) bool {
+	actor := r.GetActorID()
 	// Ao voltar a repelir, a Guarda pública da Carga sai. Só depois
 	// incorporamos a particular, que pode continuar limitando este golpe.
 	effects := s.statusEffects[actor]

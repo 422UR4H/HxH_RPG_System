@@ -1100,3 +1100,34 @@ func TestOpenedRepelReturnsWithTheBlow(t *testing.T) {
 		t.Fatalf("depois de cair e voltar: evitou = %t, dano = %d", avoided, damage)
 	}
 }
+
+// Só o status posterior à abertura é ignorado. Abrir um golpe que o status já impedia não o libera.
+func TestOpeningBlockedStrikeDoesNotFreeTheRepel(t *testing.T) {
+	for _, openFirst := range []bool{false, true} {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, false)
+		low, actor := ck.Outcome.Total, f.chars[0]
+		re := repelTo(actor, parent.GetID(), [2]int{9, 9})
+		if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
+			t.Fatal(err)
+		}
+		setChainCD(t, f, ck.ID, low+10)
+		f.s.ResolveOpenTurn()
+		open := func() {
+			if _, _, err := f.s.OpenReaction(re.GetID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if openFirst {
+			open()
+		}
+		changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+		if !openFirst {
+			open()
+		}
+		setChainCD(t, f, ck.ID, low)
+		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; cr.Avoided != openFirst {
+			t.Errorf("aberto antes do status = %t: evitou = %t", openFirst, cr.Avoided)
+		}
+	}
+}
