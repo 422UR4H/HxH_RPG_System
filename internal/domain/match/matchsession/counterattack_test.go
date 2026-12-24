@@ -542,3 +542,382 @@ func TestCounterattackChoiceSuspendedGuardWaitsForReturn(t *testing.T) {
 		t.Fatal("expected one guard on return")
 	}
 }
+
+func openCounterattacks(t *testing.T, f *chainFixture, parent *action.Action) (*action.Action, *action.Action) {
+	t.Helper()
+	a, b := counterChoice(f.chars[0], parent.GetID()), counterChoice(f.npc, parent.GetID())
+	for _, r := range []*action.Action{a, b} {
+		if _, err := f.s.AttachReaction(f.s.GetCharToPlayer()[r.GetActorID().String()], r); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a, b
+}
+
+func TestCounterattackDefense(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	a, b := counterChoice(f.chars[0], parent.GetID()), counterChoice(f.npc, parent.GetID())
+	if _, err := f.s.AttachReaction(f.players[0], a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AttachReaction(f.master, b); err != nil {
+		t.Fatal(err)
+	}
+	answer := dodgeTo(actor, b.GetID(), action.ReactDefault)
+	if _, err := f.s.AttachReaction(f.players[1], answer); err == nil {
+		t.Fatal("answer before opening")
+	}
+	for _, r := range []*action.Action{b, a} {
+		if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.s.AttachReaction(f.players[1], answer); err != nil {
+		t.Fatal(err)
+	}
+	nothing := reactionBy(actor, a.GetID(), action.ReactNothing)
+	res, err := f.s.AttachReaction(f.players[1], nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := res.Counterattacks[0].Result, res.Counterattacks[1].Result
+	if first.ReactionID != answer.GetID() || first.Defense.SkillName == "" || second.ReactionID != nothing.GetID() || second.Defense.SkillName != "" || second.EffectiveDamage <= 0 {
+		t.Fatal("different answers were mixed")
+	}
+}
+
+func TestCounterattackDefenseSettlement(t *testing.T) {
+	for _, exit := range []string{"close", "next", "pull", "death", "early death"} {
+		t.Run(exit, func(t *testing.T) {
+			f := newChainFixture(t)
+			parent, _, _ := incomingBlow(t, f, true)
+			actor := parent.GetActorID()
+			sheet := f.sheets[actor]
+			a, b := counterChoice(f.chars[0], parent.GetID()), counterChoice(f.npc, parent.GetID())
+			for i, r := range []*action.Action{a, b} {
+				// Dano de espada 3 + 3 + 2 = 8. Cada golpe usa uma Defesa e uma Tenacidade.
+				r.Attack.Damage.Attempts.Primary = []int{3, 3}
+				f.src.face = 3 - i
+				if _, err := f.s.AttachReaction(f.s.GetCharToPlayer()[r.GetActorID().String()], r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := f.s.OpenReaction(b.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if waiting := f.s.ReactionsAwaitingTheFloor(); len(waiting) != 1 || waiting[0].GetID() != a.GetID() {
+				t.Fatalf("waiting %+v", waiting)
+			}
+			lethalAt := -1
+			switch exit {
+			case "death":
+				setHP(t, sheet, minHP(sheet)+15)
+				lethalAt = 1
+			case "early death":
+				setHP(t, sheet, minHP(sheet)+7)
+				lethalAt = 0
+			}
+			before := currentHP(t, sheet)
+			res := f.s.ResolveOpenTurn()
+			if len(res.Counterattacks) != 2 || len(res.CharacterResults) > 0 || len(res.DiceShort) > 0 {
+				t.Fatalf("preview %+v", res)
+			}
+			for i, r := range []*action.Action{b, a} {
+				c := res.Counterattacks[i]
+				cr := c.Result
+				if c.ActionID != r.GetID() || c.ActorID != r.GetActorID() || cr.TargetID != actor || cr.EffectiveDamage != 8 || cr.Dodge.SkillName != "" || cr.Defense.Passive || cr.Defense.Total != 4+2*i || cr.Stun == nil || cr.Stun.Roll.Total != 4+2*i || cr.Dies != (i == lethalAt) {
+					t.Fatalf("strike %d: %+v, stun %+v hp %d min %d", i, c, cr.Stun, before, minHP(sheet))
+				}
+			}
+			if currentHP(t, sheet) != before {
+				t.Fatal("preview charged HP")
+			}
+			q := mustEnqueue(t, f.s, f.players[2], moveBy(f.chars[2]))
+			rolls := f.src.rolls
+			var tr *matchsession.TurnTransition
+			var err error
+			switch exit {
+			case "next":
+				tr, err = f.s.OpenNextAction()
+			case "pull":
+				tr, err = f.s.PullAction(q.GetID())
+			default:
+				tr, err = f.s.CloseOpenTurn()
+			}
+			if err != nil || len(tr.Damaged) != 1 || tr.Damaged[0].CharacterID != actor || tr.Damaged[0].Delta != -16 || currentHP(t, sheet) != before-16 || f.src.rolls != rolls {
+				t.Fatalf("close %v, damage %+v, rolls %d/%d", err, tr.Damaged, rolls, f.src.rolls)
+			}
+			if lethalAt >= 0 {
+				if len(tr.Deaths) != 1 || !f.s.IsDead(actor) || len(tr.StunTests) != 0 {
+					t.Fatal("death must happen once before stun")
+				}
+				return
+			}
+			if len(tr.StunTests) != 2 || len(tr.Stuns) != 2 || tr.Stuns[1].Effect.Params.Points != 6 {
+				t.Fatalf("stuns %+v, tests %+v", tr.Stuns, tr.StunTests)
+			}
+			for i, r := range []*action.Action{b, a} {
+				ck := tr.StunTests[i]
+				if ck.Origin.ActionID != r.GetID() || ck.Cause != matchsession.StunCauseHit || ck.Outcome.AutoFailed || ck.Outcome.Total != 4+2*i || !slices.Equal(ck.Attempts.Primary, []int{2 + i, 2 + i}) {
+					t.Fatalf("stun %d: %+v", i, ck)
+				}
+			}
+		})
+	}
+}
+
+func TestCounterattackDefenseReturn(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	a, b := counterChoice(f.chars[0], parent.GetID()), counterChoice(f.npc, parent.GetID())
+	for i, r := range []*action.Action{a, b} {
+		r.Attack.Weapon = nil
+		r.Attack.Damage.Attempts.Primary = []int{6, 6, 4}
+		f.src.face = 3 + i
+		if _, err := f.s.AttachReaction(f.s.GetCharToPlayer()[r.GetActorID().String()], r); err != nil {
+			t.Fatal(err)
+		}
+		seat := f.s.GetActiveRound().CurrentTurn().SeatedForParent(actor, r.GetID())
+		ma := action.NewMasterAction()
+		ma.ActionID = seat.GetID()
+		ma.Conditions = []action.ConditionEdit{{Field: action.FieldDefense, Condition: action.RollCondition{Modifier: 24}}}
+		if _, err := f.s.ApplyMasterAction(ma, f.master); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := f.src.rolls
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil || len(tr.Damaged) != 2 || len(tr.StunTests) != 2 || f.src.rolls != n {
+		t.Fatalf("return: %v damage %+v tests %+v", err, tr.Damaged, tr.StunTests)
+	}
+	for i, r := range []*action.Action{a, b} {
+		c := tr.ClosedResolution.Counterattacks[i]
+		if c.Return == nil || c.Return.Final != 8 || c.Result.Returned.Defense.Total != 6+2*i || tr.Damaged[i].CharacterID != r.GetActorID() || tr.StunTests[i].Origin.ActionID != r.GetID() || tr.StunTests[i].CharacterID != r.GetActorID() {
+			t.Fatalf("return %d: %+v, returned %+v", i, c.Return, c.Result.Returned)
+		}
+	}
+}
+
+func TestCounterattackDefenseValidation(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, reach := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	a, b := openCounterattacks(t, f, parent)
+	tn := f.s.GetActiveRound().CurrentTurn()
+	q := mustEnqueue(t, f.s, f.players[1], dashBy(actor))
+	reject := func(r *action.Action) {
+		t.Helper()
+		before := f.src.rolls
+		_, err := f.s.AttachReaction(f.players[1], r)
+		if err == nil || f.src.rolls != before || !f.s.IsQueued(q.GetID()) {
+			t.Fatalf("accepted or charged %s against %v: err=%v, rolls=%d/%d", r.ReactionKind, r.ReactToID, err, f.src.rolls, before)
+		}
+	}
+	reject(escapeTo(actor, uuid.New(), 2, 3))
+	reject(dodgeTo(actor, a.GetID(), action.ReactDodge))
+	reject(dodgeTo(actor, a.GetID(), action.ReactClosedDodge))
+	reject(counterChoice(actor, a.GetID()))
+	reject(repelTo(actor, a.GetID(), [2]int{8, 8}))
+	*reach = false
+	reject(escapeTo(actor, a.GetID(), 2, 3))
+	seat := tn.SeatedForParent(actor, a.GetID())
+	if _, _, err := f.s.OpenReaction(seat.GetID()); err == nil || tn.IsOpened(seat.GetID()) {
+		t.Fatal("opened a stale defense")
+	}
+	*reach = true
+	setChainCD(t, f, ck.ID, ck.Outcome.Total)
+	reject(escapeTo(actor, a.GetID(), 2, 3))
+	setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+	f.s.ResolveOpenTurn()
+	d := dodgeTo(actor, a.GetID(), action.ReactDefault)
+	if _, err := f.s.AttachReaction(f.players[1], d); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(d.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	reject(escapeTo(actor, a.GetID(), 2, 3))
+	reject(escapeTo(actor, d.GetID(), 2, 3))
+	dup := *d
+	dup.ReactToID = b.GetID()
+	reject(&dup)
+	if tn.SeatedForParent(actor, b.GetID()) == nil {
+		t.Fatal("invalid answer displaced the wrong seat")
+	}
+}
+
+func TestCounterattackDefenseResumes(t *testing.T) {
+	f := newChainFixture(t)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	parent, ck, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	a, b := openCounterattacks(t, f, parent)
+	d := escapeTo(actor, a.GetID(), 2, 3)
+	d.ReactionKind = action.ReactClosedEscape
+	d.Move.Category = enum.Shift
+	d.Skills = d.ReactionKind.WithRequiredSkills(nil)
+	d.Dodge.SkillName = enum.Reflex.String()
+	if _, err := f.s.AttachReaction(f.players[1], d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Move.Speed.Attempts.Extra) != 1 || len(d.Dodge.Attempts.Extra) != 1 || d.Skills[0].Attempts.IsEmpty() {
+		t.Fatalf("missing escape dice: %+v %+v %+v", d.Move.Speed, d.Dodge, d.Skills)
+	}
+	before := f.src.rolls
+	if _, err := f.s.AttachReaction(f.players[1], escapeTo(actor, b.GetID(), 2, 3)); err == nil || f.src.rolls != before {
+		t.Fatal("second displacement")
+	}
+	tn := f.s.GetActiveRound().CurrentTurn()
+	seat := tn.SeatedForParent(actor, b.GetID()).GetID()
+	for i := 0; i < 2; i++ {
+		setChainCD(t, f, ck.ID, ck.Outcome.Total)
+		res := f.s.ResolveOpenTurn()
+		if len(res.Counterattacks) != 0 || len(f.s.ReactionsAwaitingTheFloor()) != 0 || !tn.ReactionRef(d.GetID()).StrikeSuspended {
+			t.Fatal("inactive defense pending")
+		}
+		if _, _, err := f.s.OpenReaction(d.GetID()); err == nil {
+			t.Fatal("opened suspended defense")
+		}
+		before = f.src.rolls
+		setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+		res = f.s.ResolveOpenTurn()
+		if len(res.Counterattacks) != 2 || res.Counterattacks[0].Result.ReactionID != d.GetID() || res.Counterattacks[0].Result.Escape == nil || res.Counterattacks[1].Result.ReactionID != seat || f.src.rolls != before {
+			t.Fatalf("rolled or lost defense after edit (%d/%d): %+v", before, f.src.rolls, res.Counterattacks)
+		}
+		if _, speeds := f.s.BarState(actor, action.BarMove); len(speeds) != 1 {
+			t.Fatalf("escape charged %v", speeds)
+		}
+	}
+}
+
+func TestCounterattackDefenseBlocked(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	changeStatus(f.s, actor, append(f.s.StatusEffectsOf(actor), paralyzedIn(actor, statuseffect.DomainDefense))...)
+	a := counterChoice(f.chars[0], parent.GetID())
+	if _, err := f.s.AttachReaction(f.players[0], a); err != nil {
+		t.Fatal(err)
+	}
+	_, res, err := f.s.OpenReaction(a.GetID())
+	if err != nil || len(res.Counterattacks) != 1 {
+		t.Fatalf("counter: %v %+v", err, res)
+	}
+	cr := res.Counterattacks[0].Result
+	if cr.ReactionKind != "nothing" || cr.Defense.SkillName != "" || cr.Dodge.SkillName != "" || cr.EffectiveDamage <= 0 {
+		t.Fatalf("blocked: %+v", cr)
+	}
+	if _, err := f.s.AttachReaction(f.players[1], dodgeTo(actor, a.GetID(), action.ReactDefault)); err == nil {
+		t.Fatal("accepted blocked defense")
+	}
+}
+
+func TestCounterattackDefenseBrokenStrike(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	r := counterChoice(f.chars[0], parent.GetID())
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+	if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+		t.Fatal(err)
+	}
+	ck := f.s.Chain(r.GetID()).Tests[0]
+	setChainCD(t, f, ck.ID, ck.Outcome.Total-3)
+	if got := f.s.ResolveOpenTurn().Counterattacks[0].Result.Hit.Total; got != 13 {
+		t.Fatalf("hit with bonus: %d", got)
+	}
+	setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+	_, res, err := f.s.OpenReaction(r.GetID())
+	if err != nil || len(res.Counterattacks) != 0 || !hasOpenGuard(f, f.chars[0]) {
+		t.Fatalf("broken strike %v %+v", err, res)
+	}
+	if _, err := f.s.AttachReaction(f.players[1], counterChoice(parent.GetActorID(), r.GetID())); err == nil {
+		t.Fatal("nested counterattack")
+	}
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil || len(tr.Damaged) != 0 || len(tr.StunTests) != 0 {
+		t.Fatal("broken strike dealt damage")
+	}
+}
+
+func TestCounterattackDefenseRestoresPerParent(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	a, b := openCounterattacks(t, f, parent)
+	d := reactionBy(actor, b.GetID(), action.ReactEscapeGuard)
+	if _, err := f.s.AttachReaction(f.players[1], d); err != nil {
+		t.Fatal(err)
+	}
+	tn := f.s.GetActiveRound().CurrentTurn()
+	first := tn.SeatedForParent(actor, a.GetID()).GetID()
+	es := f.s.StatusEffectsOf(actor)
+	setEffects(f.s, actor, append(es, paralyzedIn(actor, statuseffect.DomainMovement))...)
+	_, dropped := f.s.DropRefusedByStatusWithReactions(actor)
+	if len(dropped) != 1 || tn.SeatedForParent(actor, b.GetID()) == nil {
+		t.Fatal("escape not replaced")
+	}
+	changeStatus(f.s, actor, es...)
+	restored, refused := f.s.RestoreSwappedReactions(dropped)
+	if len(restored) != 1 || len(refused) != 0 || tn.SeatedForParent(actor, a.GetID()).GetID() != first || tn.ReactionForParent(actor, b.GetID()).GetID() != d.GetID() {
+		t.Fatalf("wrong seat restored: %+v", refused)
+	}
+	setChainCD(t, f, ck.ID, ck.Outcome.Total)
+	f.s.ResolveOpenTurn()
+	changeStatus(f.s, actor)
+	setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+	res := f.s.ResolveOpenTurn()
+	if cr := res.Counterattacks[0].Result; cr.Dodge.SkillName != "" || cr.Defense.SkillName == "" || cr.Defense.Passive {
+		t.Fatalf("reflex after reactivation: %+v", cr)
+	}
+}
+
+func TestCounterattackDefenseWaitsForActiveStrike(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, true)
+		actor := parent.GetActorID()
+		r := counterChoice(f.chars[0], parent.GetID())
+		if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+			t.Fatal(err)
+		}
+		other := f.chars[2]
+		fire := burning(other, 50, 0)
+		setEffects(f.s, other, fire)
+		d := reactionBy(actor, r.GetID(), action.ReactDefault)
+		spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics), Against: []uuid.UUID{fire.ID}}
+		if _, _, err := f.s.AttachReactionWithChain(f.players[1], d, spec); err != nil {
+			t.Fatal(err)
+		}
+		own := f.s.Chain(d.GetID()).Tests[0]
+		totalTo(t, f, own, 12)
+		setChainCD(t, f, ck.ID, ck.Outcome.Total)
+		f.s.ResolveOpenTurn()
+		want := 50
+		if resume {
+			setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+			f.s.ResolveOpenTurn()
+			want = 38
+		}
+		tr, err := f.s.CloseOpenTurn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, ok := effectByID(f.s, other, fire.ID); !ok || e.Params.Intensity != want || own.AgainstSettled != resume {
+			t.Fatalf("resume %v: %+v", resume, e)
+		}
+		if !resume && len(tr.ClosedResolution.Counterattacks) > 0 {
+			t.Fatal("inactive counterattack settled")
+		}
+	}
+}

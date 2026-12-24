@@ -232,3 +232,27 @@ func TestTurn_SeatedReactions(t *testing.T) {
 		}
 	})
 }
+
+func TestCounterattackDefense(t *testing.T) {
+	actor := uuid.New()
+	root := action.NewAction(actor, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	tn := turn.NewTurn(*root)
+	first, second := uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{first, second} {
+		tn.Seat(action.NewAction(actor, nil, id, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil))
+	}
+	if r := tn.SeatedForParent(actor, second); r == nil || r.ReactToID != second || tn.SeatedFor(actor) != nil {
+		t.Fatal("seat must only answer its own strike")
+	}
+	answer := action.NewAction(actor, nil, uuid.New(), nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	answer.ReactionKind = action.ReactEscape
+	answer.StrikeSuspended = true
+	tn.AddReaction(answer)
+	if len(tn.AwaitingTheFloor()) != 0 {
+		t.Fatal("suspended defense holds the close")
+	}
+	tn.ReactionRef(answer.GetID()).StrikeSuspended = false
+	if len(tn.AwaitingTheFloor()) != 1 {
+		t.Fatal("active escape must wait for narration")
+	}
+}

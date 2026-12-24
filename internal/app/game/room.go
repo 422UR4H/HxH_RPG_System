@@ -2802,7 +2802,7 @@ func (r *Room) escapeLandingViewsLocked(closed *turnentity.Turn, res *domainserv
 		byID[reactions[i].GetID()] = &reactions[i]
 	}
 	var out map[uuid.UUID]map[uuid.UUID]masteraction.View
-	for _, cr := range res.CharacterResults {
+	for cr := range res.AllCharacterResults() {
 		reaction, ok := byID[cr.ReactionID]
 		if !ok {
 			continue
@@ -4700,7 +4700,7 @@ func (r *Room) applyClosedEscapes(closed *turnentity.Turn, res *domainservice.Tu
 	for i := range reactions {
 		byID[reactions[i].GetID()] = &reactions[i]
 	}
-	for _, cr := range res.CharacterResults {
+	for cr := range res.AllCharacterResults() {
 		reaction, ok := byID[cr.ReactionID]
 		if !ok {
 			// The zero ReactionID of a target that answered with the passive defaults lands

@@ -41,19 +41,11 @@ type Turn struct {
 	// the seated one's dice and edits onto theirs, so nothing is rolled again. nil until the
 	// first seat.
 	seated map[uuid.UUID]bool
-	// Os dados da Defesa padrão pertencem ao alvo no turno, mesmo se a
-	// reação sair ou mudar. As condições continuam na reação.
-	defaultDefense map[uuid.UUID]*action.RollAttempts
-	// A esquiva por reflexo da reação padrão segue a mesma regra.
-	defaultDodge map[uuid.UUID]*action.RollAttempts
-	// stunDice são os dados do teste de Tenacidade contra o dano final (o atordoamento depois do
-	// dano, E10), um conjunto por alvo: caem uma vez, na primeira resolução em que o alvo tem dano
-	// final > 0 (a sessão os tira pela falta que o resolvedor informa, como os do DiceShort), e
-	// cada resolução seguinte os relê contra o dano final dela. nil até o primeiro.
-	grabDice map[grabKey]*action.RollAttempts
-	stunDice map[uuid.UUID]*action.RollAttempts
-	// Cada alvo que devolve dano pede uma Defesa independente do atacante.
-	returnDefense map[uuid.UUID]*action.RollAttempts
+	// Cada golpe guarda dados independentes, inclusive quando a mesma ficha
+	// responde a vários. Os da ação principal ficam no próprio turno.
+	StrikeDice
+	counterDice map[uuid.UUID]*StrikeDice
+	grabDice    map[grabKey]*action.RollAttempts
 	// A exclusão do teste pelo mestre não desfaz o empate ocorrido neste turno.
 	tiedHolds []HoldTie
 	// A barra cobrada na abertura não muda com as edições do mestre.
@@ -140,15 +132,44 @@ func (t *Turn) Seat(r *action.Action) {
 // answered yet.
 func (t *Turn) IsSeated(id uuid.UUID) bool { return t.seated[id] }
 
-// SeatedFor returns the seated reaction of one character, nil when it has none (it answered,
-// or the attack does not name it).
+// SeatedFor procura a reação padrão à ação principal.
 func (t *Turn) SeatedFor(actorID uuid.UUID) *action.Action {
+	return t.SeatedForParent(actorID, t.action.GetID())
+}
+
+func (t *Turn) SeatedForParent(actorID, parentID uuid.UUID) *action.Action {
+	if r := t.ReactionForParent(actorID, parentID); r != nil && t.IsSeated(r.GetID()) {
+		return r
+	}
+	return nil
+}
+
+func (t *Turn) ReactionForParent(actorID, parentID uuid.UUID) *action.Action {
 	for i := range t.reactions {
-		if t.reactions[i].GetActorID() == actorID && t.seated[t.reactions[i].GetID()] {
-			return &t.reactions[i]
+		r := &t.reactions[i]
+		if r.ReactToID == parentID && r.GetActorID() == actorID {
+			return r
 		}
 	}
 	return nil
+}
+
+// Counterattack é o golpe que ainda acontece, aberto ou não. Só uma
+// resposta direta à ação principal pode ser um contra-ataque.
+func (t *Turn) Counterattack(id uuid.UUID) *action.Action {
+	r := t.ReactionRef(id)
+	if r == nil || r.ReactToID != t.action.GetID() || r.ReactionKind != action.ReactCounterattack ||
+		r.Attack == nil || r.StrikeSuspended || r.Chain.Skipped ||
+		len(r.TargetID) != 1 || r.TargetID[0] != t.action.GetActorID() || !slices.Contains(t.action.TargetID, r.GetActorID()) {
+		return nil
+	}
+	return r
+}
+
+// CanOpenReaction impede dar a palavra a uma defesa antes do golpe
+// correspondente ou enquanto ele estiver suspenso.
+func (t *Turn) CanOpenReaction(r *action.Action) bool {
+	return r.ReactToID == t.action.GetID() || (t.IsOpened(r.ReactToID) && t.Counterattack(r.ReactToID) != nil)
 }
 
 // ReplaceSeated swaps a seated reaction for the one its target just sent, which has to be on
@@ -339,7 +360,7 @@ func (t *Turn) UnopenedReactions() []action.Action {
 func (t *Turn) AwaitingTheFloor() []action.Action {
 	out := make([]action.Action, 0, len(t.reactions))
 	for _, r := range t.UnopenedReactions() {
-		if r.ReactionKind.AwaitsNarration() && !t.seated[r.GetID()] {
+		if !r.StrikeSuspended && r.ReactionKind.AwaitsNarration() && !t.seated[r.GetID()] {
 			out = append(out, r)
 		}
 	}
@@ -371,14 +392,48 @@ func (t *Turn) EscapeLandings() map[uuid.UUID][3]int {
 	return out
 }
 
+// StrikeDice guarda os dados condicionais por ficha, mesmo que a reação
+// seja substituída. A Defesa do retorno é por origem do dano devolvido.
+type StrikeDice struct {
+	defaultDefense map[uuid.UUID]*action.RollAttempts
+	defaultDodge   map[uuid.UUID]*action.RollAttempts
+	stunDice       map[uuid.UUID]*action.RollAttempts
+	returnDefense  map[uuid.UUID]*action.RollAttempts
+}
+
+// DiceFor lê sem criar dados durante a previsão.
+func (t *Turn) DiceFor(id uuid.UUID) StrikeDice {
+	if id == t.action.GetID() {
+		return t.StrikeDice
+	}
+	if d := t.counterDice[id]; d != nil {
+		return *d
+	}
+	return StrikeDice{}
+}
+
+// DiceForRef só é usado pela sessão, ao completar os dados faltantes.
+func (t *Turn) DiceForRef(id uuid.UUID) *StrikeDice {
+	if id == t.action.GetID() {
+		return &t.StrikeDice
+	}
+	if t.counterDice == nil {
+		t.counterDice = make(map[uuid.UUID]*StrikeDice)
+	}
+	if t.counterDice[id] == nil {
+		t.counterDice[id] = &StrikeDice{}
+	}
+	return t.counterDice[id]
+}
+
 // StunAttempts são os dados do teste de atordoamento do alvo neste turno (cópia); vazio se
 // ainda não caíram.
-func (t *Turn) StunAttempts(targetID uuid.UUID) action.RollAttempts {
+func (t StrikeDice) StunAttempts(targetID uuid.UUID) action.RollAttempts {
 	return copyAttempts(t.stunDice[targetID])
 }
 
 // ReturnDefense lê os dados sem criar estado na prévia.
-func (t *Turn) ReturnDefense(source uuid.UUID) action.RollAttempts {
+func (t StrikeDice) ReturnDefense(source uuid.UUID) action.RollAttempts {
 	return copyAttempts(t.returnDefense[source])
 }
 
@@ -393,23 +448,23 @@ func copyAttempts(a *action.RollAttempts) action.RollAttempts {
 }
 
 // DefaultDefenseRef guarda o conjunto e os extras já tirados para o alvo.
-func (t *Turn) DefaultDefenseRef(targetID uuid.UUID) *action.RollAttempts {
+func (t *StrikeDice) DefaultDefenseRef(targetID uuid.UUID) *action.RollAttempts {
 	return attemptsRef(&t.defaultDefense, targetID)
 }
 
 // DefaultDodgeRef é o DefaultDefenseRef da esquiva por reflexo da reação padrão.
-func (t *Turn) DefaultDodgeRef(targetID uuid.UUID) *action.RollAttempts {
+func (t *StrikeDice) DefaultDodgeRef(targetID uuid.UUID) *action.RollAttempts {
 	return attemptsRef(&t.defaultDodge, targetID)
 }
 
 // StunAttemptsRef é o conjunto vivo do alvo, criado vazio na primeira vez: quem rola (a sessão)
 // completa nele os dados que faltam.
-func (t *Turn) StunAttemptsRef(targetID uuid.UUID) *action.RollAttempts {
+func (t *StrikeDice) StunAttemptsRef(targetID uuid.UUID) *action.RollAttempts {
 	return attemptsRef(&t.stunDice, targetID)
 }
 
 // ReturnDefenseRef identifica a rolagem pelo alvo, mesmo quando o mestre muda a ordem.
-func (t *Turn) ReturnDefenseRef(source uuid.UUID) *action.RollAttempts {
+func (t *StrikeDice) ReturnDefenseRef(source uuid.UUID) *action.RollAttempts {
 	return attemptsRef(&t.returnDefense, source)
 }
 

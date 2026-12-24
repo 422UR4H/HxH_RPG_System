@@ -40,12 +40,12 @@ func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage)
 			continue
 		}
 		if ds.Ref.ReturnSource != uuid.Nil {
-			calc.TopUp(s.rules, t.ReturnDefenseRef(ds.Ref.ReturnSource), ds.Need, s.rollSource)
+			calc.TopUp(s.rules, t.DiceForRef(ds.Ref.ActionID).ReturnDefenseRef(ds.Ref.ReturnSource), ds.Need, s.rollSource)
 			continue
 		}
 		if ds.Ref.StunTarget != uuid.Nil {
 			// O teste de atordoamento depois do dano guarda os dados no turno, por alvo.
-			calc.TopUp(s.rules, t.StunAttemptsRef(ds.Ref.StunTarget), ds.Need, s.rollSource)
+			calc.TopUp(s.rules, t.DiceForRef(ds.Ref.ActionID).StunAttemptsRef(ds.Ref.StunTarget), ds.Need, s.rollSource)
 			continue
 		}
 		a, err := s.actionOnTurn(t, ds.Ref.ActionID)
@@ -80,9 +80,9 @@ func (s *MatchSession) drawShortDice(t *turn.Turn, short []service.DiceShortage)
 func passiveDiceRef(t *turn.Turn, a *action.Action, rc *action.RollCheck) *action.RollAttempts {
 	switch {
 	case rc == a.DefaultDefense:
-		return t.DefaultDefenseRef(a.GetActorID())
+		return t.DiceForRef(a.ReactToID).DefaultDefenseRef(a.GetActorID())
 	case a.ReactionKind == action.ReactDefault && a.Dodge != nil && rc == &a.Dodge.RollCheck:
-		return t.DefaultDodgeRef(a.GetActorID())
+		return t.DiceForRef(a.ReactToID).DefaultDodgeRef(a.GetActorID())
 	}
 	return nil
 }

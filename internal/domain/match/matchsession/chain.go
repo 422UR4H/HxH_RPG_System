@@ -485,6 +485,9 @@ func (s *MatchSession) walkTurnChains(t *turn.Turn) {
 	s.addChainHappening(s.walkChainOn(act.GetID(), act))
 	s.reconcileStrikes(t)
 	for _, r := range t.GetReactions() {
-		s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
+		if r.ReactToID == act.GetID() {
+			s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
+		}
 	}
+	s.syncCounterDefenses(t)
 }

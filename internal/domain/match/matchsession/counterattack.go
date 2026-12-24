@@ -109,6 +109,21 @@ func (s *MatchSession) canCounter(parent *action.Action, actor uuid.UUID) bool {
 		s.HasCounterattackOpening(parent) && s.strikeAllowed(actor, action.ReactCounterattack)
 }
 
+// A posição e a brecha podem ter mudado desde a última prévia.
+func (s *MatchSession) canStrike(root *action.Action, actor uuid.UUID, weapon *enum.WeaponName) bool {
+	return s.canCounter(root, actor) && s.strikeReach != nil && s.strikeReach(actor, root.GetActorID(), weapon)
+}
+
+// A abertura da resposta e o envio revalidam o mesmo golpe sem
+// reconciliar ou lançar dados enquanto o pedido ainda pode ser recusado.
+func (s *MatchSession) activeParent(t *turn.Turn, id uuid.UUID) bool {
+	if id == t.ActionRef().GetID() {
+		return true
+	}
+	parent := t.Counterattack(id)
+	return parent != nil && s.canStrike(t.ActionRef(), parent.GetActorID(), parent.Attack.Weapon)
+}
+
 func (s *MatchSession) strikeAllowed(actor uuid.UUID, kind action.ReactionKind) bool {
 	return statusBlock(s.StatusSummaryOf(actor), &action.Action{ReactionKind: kind}) == nil
 }
@@ -131,7 +146,7 @@ func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
 			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
 		}
-		if !s.canCounter(parent, r.GetActorID()) || s.strikeReach == nil || !s.strikeReach(r.GetActorID(), parent.GetActorID(), r.Attack.Weapon) {
+		if !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon) {
 			return errtext.Sentence("Não é possível contra-atacar agora.")
 		}
 	}
@@ -225,7 +240,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		r := t.ReactionRef(v.GetID())
 		actor := r.GetActorID()
 		switch {
-		case s.canCounter(parent, actor) && s.strikeReach != nil && s.strikeReach(actor, parent.GetActorID(), b.attack.Weapon):
+		case s.canStrike(parent, actor, b.attack.Weapon):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactCounterattack {
 				r.ReactionKind = action.ReactCounterattack
@@ -300,4 +315,35 @@ func (s *MatchSession) ReadWithdrawnCharge(actionID, playerID uuid.UUID) bool {
 	c := s.chains[actionID]
 	return b != nil && b.charge != nil && c != nil && c.Test(b.charge.ID) == nil &&
 		slices.ContainsFunc(b.charge.Viewers, func(v skilltest.Viewer) bool { return v.PlayerID == playerID })
+}
+
+// A prévia já considera a Defesa de quem caiu, mesmo sem abrir o golpe.
+// Ao perder a brecha guardamos a resposta inteira para uma eventual volta.
+func (s *MatchSession) syncCounterDefenses(t *turn.Turn) {
+	root := t.ActionRef()
+	actor := root.GetActorID()
+	for _, r := range t.GetReactions() {
+		if r.ReactToID != root.GetID() || t.Counterattack(r.GetID()) == nil || t.ReactionForParent(actor, r.GetID()) != nil {
+			continue
+		}
+		t.Seat(s.seatedReactionFor(actor, r.GetID()))
+	}
+	for _, v := range t.GetReactions() {
+		if v.ReactToID == root.GetID() {
+			continue
+		}
+		r := t.ReactionRef(v.GetID())
+		r.StrikeSuspended = t.Counterattack(r.ReactToID) == nil
+		if !r.StrikeSuspended && !t.IsOpened(r.GetID()) {
+			// A Guarda pode ter saído enquanto o golpe estava suspenso.
+			s.applyStatusPassives(r)
+		}
+		if !r.StrikeSuspended && v.StrikeSuspended && t.IsOpened(r.GetID()) {
+			if c := s.chains[r.GetID()]; c != nil {
+				s.resumeChain(r, c)
+				continue
+			}
+		}
+		s.addChainHappening(s.walkChainOn(r.GetID(), r))
+	}
 }

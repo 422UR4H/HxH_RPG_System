@@ -98,7 +98,8 @@ func (s *MatchSession) happenClosingChains(t *turn.Turn) ChainHappening {
 	}
 	for _, r := range t.GetReactions() {
 		if c := s.chains[r.GetID()]; c != nil {
-			if c.HappenedAt == nil && (r.StrikeSuspended || !slices.Contains(act.TargetID, r.GetActorID())) {
+			parent, err := s.actionOnTurn(t, r.ReactToID)
+			if c.HappenedAt == nil && (r.StrikeSuspended || err != nil || !slices.Contains(parent.TargetID, r.GetActorID())) {
 				s.dropChain(r.GetID())
 				continue
 			}

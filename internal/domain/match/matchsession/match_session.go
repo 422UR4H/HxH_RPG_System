@@ -1636,7 +1636,7 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 		}
 	}
 	for _, r := range t.GetReactions() {
-		if t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
+		if r.ReactToID == a.GetID() && t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
 			// O alvo pode voltar: os testes que o mestre pôs na reação saem com os dados guardados.
 			s.parkChainTests(&r)
 			t.Unseat(r.GetID())
@@ -1646,7 +1646,9 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 	}
 	answered := make(map[uuid.UUID]bool, len(named))
 	for _, r := range t.GetReactions() {
-		answered[r.GetActorID()] = true
+		if r.ReactToID == a.GetID() {
+			answered[r.GetActorID()] = true
+		}
 	}
 	for _, id := range a.TargetID {
 		if !named[id] || answered[id] {
@@ -1702,7 +1704,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	}
 	// O tabuleiro pode ter mudado depois da última previsão. Os testes
 	// ainda não abertos só podem ter efeitos se o golpe continuar ativo.
-	s.reconcileStrikes(s.activeRound.CurrentTurn())
+	s.walkTurnChains(s.activeRound.CurrentTurn())
 	tr.Closed = s.roundOrch.CloseTurn(s.activeRound, time.Now())
 	s.clock.RaiseLimit(clock.LimitTurn, s.now())
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
@@ -1826,16 +1828,20 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 	if res == nil {
 		return nil, nil
 	}
-	ret := res.Return
-	for _, cr := range res.CharacterResults {
-		// A ficha que também aparece entre os alvos recebe um único desconto.
-		if ret != nil && cr.TargetID == ret.ActorID {
-			cr.EffectiveDamage += ret.Final
-			ret = nil
+	// Um único desconto por ficha, na ordem em que ela sofreu o primeiro dano.
+	damage := make(map[uuid.UUID]int)
+	var order []uuid.UUID
+	add := func(id uuid.UUID, n int) {
+		if n <= 0 {
+			return
 		}
-		if dc, ok := s.applyDamage(cr); ok {
-			out = append(out, dc)
+		if _, seen := damage[id]; !seen {
+			order = append(order, id)
 		}
+		damage[id] += n
+	}
+	for cr := range res.AllCharacterResults() {
+		add(cr.TargetID, cr.EffectiveDamage)
 		// Payouts is read straight off the CharacterResult, by its own TargetID — Task 10's
 		// first cut kept a second, resolution-level list of the same data (TurnResolution.
 		// Payouts / CharacterPayout), which was exactly flatMap(CharacterResults, .Payouts):
@@ -1852,8 +1858,16 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 			earned = append(earned, cr.TargetID)
 		}
 	}
-	if ret != nil {
-		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: ret.ActorID, EffectiveDamage: ret.Final}); ok {
+	if ret := res.Return; ret != nil {
+		add(ret.ActorID, ret.Final)
+	}
+	for _, counter := range res.Counterattacks {
+		if ret := counter.Return; ret != nil {
+			add(ret.ActorID, ret.Final)
+		}
+	}
+	for _, id := range order {
+		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: id, EffectiveDamage: damage[id]}); ok {
 			out = append(out, dc)
 		}
 	}
@@ -1925,18 +1939,14 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if t.GetFinishedAt() != nil {
 		return nil, nil, ErrTurnAlreadyClosed
 	}
-	act := t.GetAction()
+	// Validar o pai antes de consultar a fila ou rolar qualquer dado.
+	parent := service.ReactionParent(t, r)
+	if parent == nil || !s.activeParent(t, r.ReactToID) {
+		return nil, nil, service.ErrReactionNotCompatible
+	}
+	act := *parent
 	if !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
-	}
-	// Validate before mutating anything. A stale ReactToID is reachable whenever the master
-	// opens the next turn while a target is still composing, and it must be refused with the
-	// queue and the bars untouched — not after consumePendingFor has already removed the
-	// player's queued action and chargeReactionBars has already debited it. This check
-	// duplicates what roundOrch.AttachReaction checks below (it still owns the actual
-	// attach), but here it runs first, before any of that.
-	if act.GetID() != r.ReactToID {
-		return nil, nil, service.ErrReactionNotCompatible
 	}
 	if r.ReleaseEffectID != nil {
 		return nil, nil, chainInvalid(releaseOnly)
@@ -1958,13 +1968,19 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	//
 	// The default reaction the engine seated for this character is NOT an answer: it is what
 	// stands until they give one, and what they send replaces it.
-	seated := t.SeatedFor(r.GetActorID())
+	seated := t.SeatedForParent(r.GetActorID(), r.ReactToID)
 	var seatedID uuid.UUID
 	if seated != nil {
 		seatedID = seated.GetID()
 	}
 	for _, existing := range t.GetReactions() {
-		if existing.GetActorID() == r.GetActorID() && existing.GetID() != seatedID {
+		if existing.GetActorID() != r.GetActorID() || existing.GetID() == seatedID {
+			continue
+		}
+		if r.ReactionKind.Displaces() && existing.ReactionKind.Displaces() && existing.ReactToID != r.ReactToID {
+			return nil, nil, errtext.Sentence("Só é possível escapar uma vez por turno.")
+		}
+		if existing.ReactToID == r.ReactToID {
 			return nil, nil, ErrReactorAlreadyReacted
 		}
 	}
@@ -1976,7 +1992,6 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err := s.validateStrike(&act, r); err != nil {
 		return nil, nil, err
 	}
-	s.applyStatusPassives(r)
 	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
 	inherited := 0
 	if c := s.chains[seatedID]; c != nil {
@@ -1994,6 +2009,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err != nil {
 		return nil, nil, err
 	}
+	s.applyStatusPassives(r)
 	r.Chain.Tests = plan.testCount() + inherited
 	chain := s.buildChain(r, plan)
 	// Answering exactly what was seated is the same reading: it keeps the dice that may already
@@ -2351,7 +2367,7 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	}
 	// Reconciliar antes de marcar a abertura. A corrente que abre agora
 	// deve devolver seus efeitos ao chamador, sem passar pela retomada.
-	if t.ReactionRef(reactionID) == nil {
+	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || !s.activeParent(t, r.ReactToID) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	s.reconcileStrikes(t)
@@ -2369,7 +2385,8 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	if live != nil {
 		h = s.happenChain(live)
 	}
-	return live, s.ResolveTurn(t), h, nil
+	res := s.ResolveTurn(t)
+	return t.ReactionRef(reactionID), res, h, nil
 }
 
 // CloseOpenTurn ends the turn under the baton explicitly, and it is the SAME path the two

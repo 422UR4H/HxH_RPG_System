@@ -788,7 +788,7 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		}
 		t := s.openTurn()
 		var replaced uuid.UUID
-		if cur := currentReactionOf(t, d.Reaction.GetActorID()); cur != nil {
+		if cur := t.ReactionForParent(d.Reaction.GetActorID(), d.Reaction.ReactToID); cur != nil {
 			replaced = cur.GetID()
 			s.parkChainTests(cur)
 			t.DropUnopened(replaced)
@@ -808,16 +808,6 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 	return restored, refused
 }
 
-// currentReactionOf é a reação de actorID no turno agora; nil sem nenhuma.
-func currentReactionOf(t *turn.Turn, actorID uuid.UUID) *action.Action {
-	for _, r := range t.GetReactions() {
-		if r.GetActorID() == actorID {
-			return t.ReactionRef(r.GetID())
-		}
-	}
-	return nil
-}
-
 // reactionRestoreRefusal é o motivo pelo qual d não pode voltar ao turno agora ("" = pode) e,
 // quando é um status, os tipos que a recusam.
 func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuseffect.Kind) {
@@ -834,8 +824,15 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 	if t.ReactionRef(r.GetID()) != nil {
 		return fmt.Sprintf("a reação de %s já está no turno", name), nil
 	}
-	if act := t.GetAction(); act.GetID() != r.ReactToID || !slices.Contains(act.TargetID, actor) {
+	if act, err := s.actionOnTurn(t, r.ReactToID); err != nil || !slices.Contains(act.TargetID, actor) {
 		return fmt.Sprintf("%s não é mais alvo da ação do turno", name), nil
+	}
+	if r.ReactionKind.Displaces() {
+		for _, other := range t.GetReactions() {
+			if other.GetActorID() == actor && other.ReactToID != r.ReactToID && other.ReactionKind.Displaces() {
+				return fmt.Sprintf("%s já está escapando de outro golpe", name), nil
+			}
+		}
 	}
 	if err := s.StatusRefusal(&r); err != nil {
 		var be *StatusBlockError
@@ -844,7 +841,7 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 		}
 		return refusalClause(err), nil
 	}
-	if cur := currentReactionOf(t, actor); cur != nil {
+	if cur := t.ReactionForParent(actor, r.ReactToID); cur != nil {
 		if !t.IsSeated(cur.GetID()) {
 			return fmt.Sprintf("%s mandou outra reação depois", name), nil
 		}
