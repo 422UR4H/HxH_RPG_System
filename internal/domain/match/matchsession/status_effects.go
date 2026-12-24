@@ -501,11 +501,11 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 			chain:       s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
 	}
+	if seq := s.feintSequences[charID]; seq != nil && (sum.CannotAct || seen[seq.next]) {
+		s.suspendFeint(charID)
+	}
 	for _, a := range removed {
 		s.dropFromQueue(a)
-	}
-	if sum.CannotAct {
-		s.stopFeint(charID)
 	}
 	swapped := s.reseatForStatus(charID)
 	// O que fica pendente lê o conjunto novo: velocidades (a fila se reordena) e skills[]. Depois
@@ -734,7 +734,9 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 		} else {
 			// O golpe pago acompanha a brecha. Um impedimento posterior pode
 			// suspendê-lo e uma nova edição pode reativá-lo com o mesmo id.
-			if s.strikes[live.GetID()] != nil || statusBlock(s.reactionSummary(charID, r.ReactToID), live) == nil {
+			// Sem brecha, o repelir segue a regra das demais reações.
+			paired := s.strikes[live.GetID()] != nil && !s.standingRepel(t.ActionRef(), live)
+			if paired || statusBlock(s.reactionSummary(charID, r.ReactToID), live) == nil {
 				s.applyStatusPassives(live)
 				continue
 			}
@@ -981,6 +983,9 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		s.insertByArrival(a, d.arrival)
 		if d.feintNext != nil {
 			s.feintNext[a.GetID()] = d.feintNext
+		}
+		if held := s.suspendedFeints[a.GetActorID()]; held != nil && held.seq.next == a.GetID() {
+			s.resumeFeint(a.GetActorID())
 		}
 		if d.chain != nil {
 			s.walkChain(a.GetID())

@@ -971,8 +971,8 @@ type ReactionResultPayload struct {
 	Rung       string `json:"rung,omitempty"`
 	Margin     int    `json:"margin,omitempty"`
 	Difference int    `json:"difference,omitempty"`
-	// StopsAttack is this reaction's OWN contribution — a great success or a plain success
-	// on the ladder — not whether an earlier target's repel already stopped the chain
+	// StopsAttack is this reaction's OWN contribution — the repel matched or beat the hit —
+	// not whether an earlier target's repel already stopped the chain
 	// before it reached this one (that is CharacterResultPayload's concern, not this
 	// reaction's).
 	StopsAttack bool `json:"stopsAttack"`
@@ -1435,7 +1435,7 @@ type OwnQueuedActionPayload struct {
 // no way to tell WHICH of an actor's actions opened (the same ambiguity turn_opened's own
 // ActionID exists to close — see its doc), and no cut of the action itself to reconcile
 // against what the live turn_opened already told them. Action follows the exact same
-// per-recipient rule turn_opened does — buildMatchFullState projects it with the recipient's
+// per-recipient rule turn_opened does — buildMatchFullStateLocked projects it with the recipient's
 // own Viewer, at Full for the master and Opened for everyone else — so the two can never
 // disagree about the same turn.
 type OpenTurnPayload struct {

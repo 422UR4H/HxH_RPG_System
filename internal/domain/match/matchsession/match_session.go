@@ -141,6 +141,7 @@ type MatchSession struct {
 	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
 	feintGuards       map[uuid.UUID]uuid.UUID     // só para o confronto em curso
 	battleEpoch       uint64
+	suspendedFeints   map[uuid.UUID]*suspendedFeint
 	battleFeints      []*action.Action
 	perceivedFeint    map[uuid.UUID]bool             // fichas que reconheceram a finta deste turno, inclusive NPCs
 	parkedFeintChecks map[uuid.UUID]*skilltest.Check // alvos anteriores da finta no turno aberto
@@ -1241,13 +1242,26 @@ func isEmptySlice(v any) bool {
 	return rv.Kind() == reflect.Slice && rv.Len() == 0
 }
 
-// turnActionIDs is every action ID a turn owns: its own, plus each attached reaction. Both
-// can be edited, so both can have captures.
-func turnActionIDs(t *turn.Turn) []uuid.UUID {
-	a := t.GetAction()
-	out := []uuid.UUID{a.GetID()}
-	for _, r := range t.GetReactions() {
-		out = append(out, r.GetID())
+// turnActions is every action a turn owns: its own, plus each attached reaction. Both can be
+// edited, so both can have captures.
+func turnActions(t *turn.Turn) []action.Action {
+	return append([]action.Action{t.GetAction()}, t.GetReactions()...)
+}
+
+// overridesOn são as capturas de a que descrevem um teste que ela tem agora. O golpe que troca
+// de forma (repelir ↔ contra-ataque) guarda as edições da outra forma para a volta, e elas não
+// são registro de nada enquanto ela não volta. a é uma cópia: resolveRollCheck pode criar o
+// portador da Defesa padrão. As perícias ficam, porque tirar uma editada é parte do registro.
+func (s *MatchSession) overridesOn(a action.Action) []match.OverriddenValue {
+	var out []match.OverriddenValue
+	for field, ov := range s.overrides[a.GetID()] {
+		key, isCondition := strings.CutSuffix(field, ".condition")
+		if isCondition && !strings.HasPrefix(key, "skill:") {
+			if _, err := resolveRollCheck(&a, action.ConditionEdit{Field: action.ConditionField(key)}); err != nil {
+				continue
+			}
+		}
+		out = append(out, ov)
 	}
 	return out
 }
@@ -1259,10 +1273,8 @@ func (s *MatchSession) PeekOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		return nil
 	}
 	var out []match.OverriddenValue
-	for _, id := range turnActionIDs(t) {
-		for _, ov := range s.overrides[id] {
-			out = append(out, ov)
-		}
+	for _, a := range turnActions(t) {
+		out = append(out, s.overridesOn(a)...)
 	}
 	return out
 }
@@ -1282,10 +1294,9 @@ func (s *MatchSession) TakeOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		return nil
 	}
 	var out []match.OverriddenValue
-	for _, id := range turnActionIDs(t) {
-		for _, ov := range s.overrides[id] {
-			out = append(out, ov)
-		}
+	for _, a := range turnActions(t) {
+		id := a.GetID()
+		out = append(out, s.overridesOn(a)...)
 		delete(s.overrides, id)
 		delete(s.removedSkillDice, id)
 		// Os dados de uma defesa ficam sob o id do golpe a que responde,

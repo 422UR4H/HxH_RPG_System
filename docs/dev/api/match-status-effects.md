@@ -378,6 +378,13 @@ volta inteira.
 Recusada por um status de antes do turno, ela fica cancelada; a mensagem nomeia o tipo que
 recusa.
 
+**A vez depois de uma finta.** Um status que cancela a continuação, ou que impede o autor de agir,
+interrompe a sequência da [finta](match-combat-ws.md#finta). Com a flag, ela volta junto: a mesma
+vez, a mesma margem e a mesma Guarda particular. Vale também quando nenhuma ação foi cancelada, porque
+a continuação ainda não tinha sido declarada. Nesse caso `cancelledActionIds` vem vazio; envie a flag
+ao desfazer um status posto por engano em quem está com uma finta aberta. A sequência não volta se
+outro turno abriu, se a batalha acabou ou se o autor gastou a barra de ação numa reação.
+
 Fora da janela do desfazer (efeito de antes do turno, sem turno aberto, depois do fechamento) a
 flag é **ignorada** sem erro: não há o que devolver. Sem a flag, as ações continuam canceladas e
 o registro de devolução do efeito é descartado.

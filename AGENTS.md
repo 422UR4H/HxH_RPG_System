@@ -177,7 +177,7 @@ máximo da barra e a variação. O ajuste de Vida por `adjust_status_bar` usa a 
 - **A condição do mestre é lida em toda rolagem que a resolução usa** (Fase 8, spec
   2026-10-09): acerto, dano (só o ajuste; viés recusado), esquiva, Evasion das fechadas, aparo,
   defesa padrão (portador `Action.DefaultDefense`, fora do wire) e o `moveSpeed` das fugas.
-  `speed` entra no saldo do repelir. O `moveSpeed` da própria ação e `feint` não mudam o desfecho do turno aberto. Condição zerada é "sem condição". Ver `docs/dev/match/combat-engine.md` ("A edição do
+  `speed` entra no saldo do repelir. Na finta, `feint` e `speed` editam o mesmo teste, que é a CD da Visão do alvo: muda a brecha, a margem e a próxima vez. O `moveSpeed` da própria ação não muda o desfecho do turno aberto. Condição zerada é "sem condição". Ver `docs/dev/match/combat-engine.md` ("A edição do
   mestre").
 - **Contra-ataque** (23/12/2026). Consulte a resposta pela ficha e pelo golpe
   (`SeatedForParent`, `ReactToID`). O atacante original pode ter várias no mesmo turno.

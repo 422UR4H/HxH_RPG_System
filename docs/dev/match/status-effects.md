@@ -766,7 +766,8 @@ trocadas). Um futuro ctrl+Z deve chamar este caminho, nunca escrever a sua próp
 reversão revalida contra o estado de agora, sob `r.mu`, e recusa com motivo o que não cabe mais.
 **O que o inverso cobre:** as gravações e eventos pendentes do efeito (nada dele é gravado), o
 `hidden_from` dele no turno, as ações da fila que ele cancelou (lugar, edições, velocidades de
-antes; o registro de cancelada some) e as reações não abertas que ele trocou (a mesma reação, as
+antes; o registro de cancelada some), a sequência da finta que ele interrompeu
+(`suspendedFeints`, `ResumeFeint`) e as reações não abertas que ele trocou (a mesma reação, as
 âncoras de volta; a barra cobrada volta a ser coerente). **O que não cobre:** a janela de fusão do
 relógio fechada pelo cancelamento (`clearClockMergeLocked`, inofensivo); o que foi recusado na
 revalidação (fica como o status deixou: ação cancelada e gravada no fechamento, reação fora do

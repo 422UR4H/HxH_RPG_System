@@ -190,7 +190,7 @@ func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
 			continue
 		}
 		could := s.couldActAtRoundClose(in, charID)
-		s.closeFeintRound(in, charID, could, turns)
+		s.closeFeintRound(charID, could, turns)
 		if status.Ledger.CloseRaceRound(could, turns) {
 			changed = append(changed, charID)
 		}

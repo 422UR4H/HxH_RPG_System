@@ -204,7 +204,8 @@ ou menos, o atraso que sobra passa uma vez ao round seguinte.
 Isso vale também se o mestre encerrou o round sem abrir outra ação. Por
 exemplo, uma finta de 12 abre em 12 e o golpe de 29 chega depois da virada,
 antes da primeira abertura. Faltaram 17. O atraso passou 5 da prioridade
-anterior. Se o golpe entraria em 29 no novo round, entra em 24.
+anterior. Se o golpe entraria em 29 no novo round, entra em 24. Já um golpe de
+18 perderia só 6 dos 12. Coube no round que acabou, então nada passa e ele entra em 18.
 
 No fim da batalha, as fintas que ainda esperavam na fila saem sem penalidade
 por troca. As outras ações continuam na fila, sem a vantagem da sequência.

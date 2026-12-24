@@ -61,6 +61,41 @@ func TestFeintActionOnlyTheEscapeMoves(t *testing.T) {
 	}
 }
 
+// A oferta não mede a distância até uma peça que o alvo não vê. O mestre continua com o alcance.
+func TestReactionOptionsKeepUnseenAuthorDistance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		col     int
+		visible bool
+	}{{"hidden and adjacent", 4, false}, {"hidden and far", 12, false}, {"visible", 4, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			f.setRollSource(faceSource(1))
+			author := squarePiece(attackerPieceID, f.attackerID, tc.col, 4)
+			author.Visible = tc.visible
+			seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{author, squarePiece(victimPieceID, f.bystanderID, 3, 4)}, nil)
+			master, player, third, mc, pc, bc := f.connectTable(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer third.Close()  //nolint:errcheck
+			f.enqueueFeintAtBystander(t, player, mc)
+			openNext(t, master, mc)
+			chatBarrier(t, master, mc, pc, bc)
+			mine := optionsIn(t, rawLast(t, "target", bc, game.MsgTypeTurnOpened))
+			if len(mine) != 1 || !slices.Contains(mine[0].Kinds, "counterattack") || (mine[0].MeleeReachable != nil) != tc.visible || (mine[0].RangedReachable != nil) != tc.visible {
+				t.Errorf("oferta ao alvo = %+v", mine)
+			}
+			all := optionsIn(t, rawLast(t, "master", mc, game.MsgTypeTurnOpened))
+			if len(all) != 1 || all[0].MeleeReachable == nil || *all[0].MeleeReachable != (tc.col == 4) {
+				t.Errorf("oferta ao mestre = %+v", all)
+			}
+		})
+	}
+}
+
 func TestFeintExposureOptions(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	if _, err := f.session.SetRoundMode(enum.Race); err != nil {

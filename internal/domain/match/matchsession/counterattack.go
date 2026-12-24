@@ -286,6 +286,9 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 				r.Attack, r.Repel, r.TargetID = b.attack, nil, []uuid.UUID{parent.GetActorID()}
 				s.rollStrikeDice(r)
 			}
+		case s.standingRepel(parent, r):
+			// Nada caiu e nada se converteu. Um status que o recuse agora já
+			// trocou a reação fechada pela padrão, e a aberta fica como está.
 		case s.canRestoreRepel(parent, r, b):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
@@ -335,6 +338,14 @@ func (s *MatchSession) syncRush(t *turn.Turn, r *action.Action, ck *skilltest.Ch
 // HasReactionStrikes evita recalcular o turno a cada mudança do tabuleiro
 // quando nenhum golpe de reação depende das posições.
 func (s *MatchSession) HasReactionStrikes() bool { return len(s.strikes) > 0 }
+
+// standingRepel é o repelir comum: o golpe do atacante está de pé e nenhuma
+// brecha o alcança. Só a queda, a brecha ou a troca de alvo o levam à conversão.
+func (s *MatchSession) standingRepel(parent, r *action.Action) bool {
+	actor := r.GetActorID()
+	return r.ReactionKind == action.ReactRepel && !r.StrikeSuspended && !parent.Chain.Skipped &&
+		slices.Contains(parent.TargetID, actor) && !(parent.Feint != nil && s.counterOpening(parent, actor))
+}
 
 // Na finta, só um repelir enviado enquanto o alvo estava enganado
 // conserva a resolução. Um contra-ataque direto não inventa um repelir.

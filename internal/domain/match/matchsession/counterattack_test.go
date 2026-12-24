@@ -1,10 +1,12 @@
 package matchsession_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
@@ -988,6 +990,81 @@ func TestCounterattackDefenseReturnBeforeDirectDamage(t *testing.T) {
 	for i, id := range []uuid.UUID{punch.GetActorID(), actor} {
 		if tr.Damaged[i].CharacterID != id || tr.Damaged[i].Delta != -8 || tr.Deaths[i].Effect.CharacterID != id {
 			t.Fatalf("wrong order at %d: damage %v, death %v, want %v", i, tr.Damaged[i].CharacterID, tr.Deaths[i].Effect.CharacterID, id)
+		}
+	}
+}
+
+// Um golpe que está de pé não tem brecha: o status que recusa o repelir segue a regra comum
+// das reações. A fechada dá lugar à padrão e a aberta fica. Suspender tiraria a Defesa.
+func TestRepelAgainstStandingBlowFollowsStatusRules(t *testing.T) {
+	for name, effect := range map[string]func(uuid.UUID) statuseffect.Effect{
+		"open guard": func(id uuid.UUID) statuseffect.Effect {
+			return effectOf(id, statuseffect.KindOpenGuard, statuseffect.Params{})
+		},
+		"paralyzed attack": func(id uuid.UUID) statuseffect.Effect { return paralyzedIn(id, statuseffect.DomainAttack) },
+	} {
+		for _, opened := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, opened=%t", name, opened), func(t *testing.T) {
+				r := newDuelRig(t, enum.Race)
+				r.s.SetRollSource(fixedSource{face: 9})
+				a := r.enqueue(t, r.py, presetAttack(r.y, [2]int{9, 8}, r.x))
+				mustOpen(t, r.s)
+				re := repelTo(r.x, a.GetID(), [2]int{9, 9})
+				r.attach(t, r.px, re)
+				if opened {
+					if _, _, err := r.s.OpenReaction(re.GetID()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{effect(r.x)})
+				_, swapped := r.s.DropRefusedByStatusWithReactions(r.x)
+				cr := r.s.ResolveOpenTurn().CharacterResults[0]
+				if opened {
+					if len(swapped) != 0 || cr.ReactionID != re.GetID() || !cr.Avoided || len(cr.Payouts) != 1 {
+						t.Fatalf("a reação aberta não ficou = %+v", cr)
+					}
+					return
+				}
+				if len(swapped) != 1 || cr.ReactionKind != string(action.ReactDefault) || cr.Defense.Total == 0 {
+					t.Fatalf("a padrão não entrou no lugar = %+v", cr)
+				}
+				r.s.ReplaceStatusEffects(r.x, nil)
+				if back, refused := r.s.RestoreSwappedReactions(swapped); len(back) != 1 || len(refused) != 0 {
+					t.Fatalf("desfazer = %v, %v", back, refused)
+				}
+				cr = r.s.ResolveOpenTurn().CharacterResults[0]
+				if cr.ReactionID != re.GetID() || !cr.Avoided || r.liveReaction(t, re.GetID()).StrikeSuspended {
+					t.Fatalf("o repelir não voltou = %+v", cr)
+				}
+			})
+		}
+	}
+}
+
+// O golpe da fila empresta as edições ao repelir, para o caso de ele voltar a ser um
+// contra-ataque. Um repelir não tem acerto nem dano, e o histórico não registra esses campos.
+func TestRepelRecordsOnlyEditsOfItsOwnRolls(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	q := r.enqueue(t, r.py, presetAttack(r.y, [2]int{4, 6}, r.x))
+	fast := presetAttack(r.x, [2]int{4, 6}, r.y)
+	fast.Speed.Context.Condition = &action.RollCondition{Modifier: 9}
+	a := r.enqueue(t, r.px, fast)
+	for _, field := range []action.ConditionField{action.FieldHit, action.FieldDamage, action.FieldSpeed} {
+		if _, err := r.s.ApplyMasterAction(conditionOn(q.GetID(), field, action.RollCondition{Modifier: 1}), uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tn := mustOpen(t, r.s)
+	re := repelWith(r.y, a.GetID(), [2]int{5, 5}, q.Attack.Weapon)
+	r.attach(t, r.py, re)
+	if !slices.Contains(r.liveReaction(t, re.GetID()).ConsumedActionIDs, q.GetID()) {
+		t.Fatal("o repelir não consumiu o golpe da fila")
+	}
+	peeked, taken := r.s.PeekOverridesFor(tn), r.s.TakeOverridesFor(tn)
+	for _, got := range [][]match.OverriddenValue{peeked, taken} {
+		if len(got) != 1 || got[0].Field != "speed.condition" {
+			t.Fatalf("edições gravadas = %+v", got)
 		}
 	}
 }

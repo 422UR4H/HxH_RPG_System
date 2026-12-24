@@ -86,7 +86,9 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 			if r.session.HasCounterattackOpeningFor(root, actor) {
 				melee, ranged := r.strikeRangesLocked(actor, parent.GetActorID())
 				reachable = melee || ranged
-				if visible {
+				// A oferta de alcance mediria a distância até uma peça que o dono não vê. O
+				// envio confere o alcance de novo, sem contar nada antes.
+				if visible && (v.IsMaster || r.seesCharacterLocked(r.session.GetCharToPlayer()[actor.String()], parent.GetActorID())) {
 					opt.MeleeReachable = &melee
 					opt.RangedReachable = &ranged
 				}

@@ -338,7 +338,7 @@ em geral, nada (a ação pendente é segredo do mestre).
 | `match_not_started` | `"A partida ainda não começou."` — sessão ainda não existe. |
 | `move_blocked` | `"Uma parede bloqueia o movimento."` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
 | `out_of_reach` | `"wall <id> is out of reach: the actor must stand next to it"` · `"the actor has no piece on the board to reach the wall from"` — `interact` numa parede que a casa final do ator não toca (ver acima). |
-| `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.`. |
+| `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.` · `Só é possível fintar no round disputado.` · `Escolha um único outro personagem para fintar.` · `A finta só pode imitar um ataque comum, um movimento ou os dois juntos.`. |
 
 A tabela está na ordem em que as checagens rodam: o primeiro erro encontrado é o que volta. Desde
 2026-11-06 o `interact kind` recusado (`invalid_action`) vem **antes** do `move_blocked`; parede e
@@ -610,9 +610,10 @@ de que alguém reagiu.
 | `invalid_action` | `"a reaction needs both reactToId and reactionKind; an action needs neither"` |
 | `invalid_action` | `"Escolha o personagem que age."` |
 | `invalid_action` | `reaction "X" must carry a dodge` / `a move` / `a repel`; `reaction kind "X" is not in the catalogue`; `reaction "X" must move with Y, not Z` (categoria de `move` errada — ver a matriz acima); `reaction "X" must not carry a move` (`move` presente numa reação que **não** desloca — `dodge`, `closedDodge` ou `nothing` — checagem de presença, distinta da de categoria acima). |
+| `invalid_action` | `O contra-ataque exige só um ataque comum.` · `Só o contra-ataque leva um ataque.` |
 | `match_not_started` | Sessão inexistente. |
 | `move_blocked` | O caminho da peça até `move.position` cruza uma parede que bloqueia movimento. A recusa ocorre antes de rolar, cobrar barras ou substituir a reação padrão. Vale também para `enqueue_action` com `reactToId`. |
-| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
+| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Essa reação não está disponível para este golpe.` · `Não é possível contra-atacar agora.` · `Só é possível contra-atacar o autor da ação.` · `A finta só pode ser declarada como ação.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
 
 ### `open_next_action`
 
@@ -644,7 +645,9 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
    transação. **Uma rodada em que nenhum turno abriu não acaba**: sem turno aberto, sem turno
    fechando agora e `bars_updated.roundTurns == 0`, o comando é recusado com `game_error`
    `Ainda não há turno aberto neste round.` e nenhum turno abre (o mestre não roda o
-   relógio de rodada vazia em rodada vazia). O preço da barra **não** congela nessa recusa (ele só congela
+   relógio de rodada vazia em rodada vazia). Se há ação na fila, mas todas esperam por uma barra
+   em dívida, a frase é `Nenhuma ação da fila consegue abrir ainda. Puxe uma delas ou espere outra.`
+   e [`pull_action`](#pull_action) destrava o round. O preço da barra **não** congela nessa recusa (ele só congela
    quando uma ação abre); o `bars_updated` do passo 1 sai mesmo assim, só que sem preço novo.
 4. Senão: [`turn_opened`](#turn_opened) — mesa — e
    [`resolution_updated`](#resolution_updated) **master-only** do turno recém-aberto
@@ -657,7 +660,8 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
 > mudou, ele não recebe nada (ver "Entrega ao jogador" em [`bars_updated`](#bars_updated)).
 
 **Erros:** `forbidden` · `match_not_started` · `game_error` (`A fila de ações está vazia.`,
-`Essa ação não está mais na fila.`, `Ainda não há turno aberto neste round.`).
+`Essa ação não está mais na fila.`, `Ainda não há turno aberto neste round.`,
+`Nenhuma ação da fila consegue abrir ainda. Puxe uma delas ou espere outra.`).
 
 > O use case também recusa um chamador que não é o mestre (`user is not the match master`),
 > mas por esta porta isso é inalcançável: `room.go` já recusou antes, com `forbidden`. Vale
@@ -1623,7 +1627,7 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 |---|---|
 | `actorId`, `reactToId` | Identificam a ficha que responde e o golpe. Copie os dois no envio. Uma ficha pode ter várias escolhas no turno, uma por golpe. |
 | `kinds` | Ofereça só os tipos listados. Quando uma queda corporal impede o golpe e abre a Guarda, `counterattack` ocupa o lugar de `repel` se houver alcance e o status permitir. |
-| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. O servidor confere novamente no envio. |
+| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. Faltam quando o jogador não vê a peça do atacante (Escondido, oculta no mapa ou fora da visão): ofereça todas as armas. O servidor confere novamente no envio. |
 | `attack`, `repel` | Configuração para abrir o painel já preenchido. Copie apenas o componente do tipo escolhido. A mera presença do componente não autoriza o envio. |
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
@@ -2766,7 +2770,7 @@ da primeira mensagem que cita cada NPC (em geral o `map_full_state` ou o `match_
 
 **Direção:** servidor → cliente. **Destino:** quem **conecta ou reconecta**, sempre que a
 partida já tem sessão viva (combate em andamento). **Não sai** enquanto a partida está só no
-lobby — não há combate para sincronizar, e `buildMatchFullState` devolve `nil`.
+lobby — não há combate para sincronizar, e `buildMatchFullStateLocked` devolve `nil`.
 
 `map_full_state` cobre o tabuleiro e só. Quem chegava no meio — ou reconectava, e o hook do
 front reconecta até cinco vezes sozinho — ficava sem barras, sem regime, sem cena, sem turno

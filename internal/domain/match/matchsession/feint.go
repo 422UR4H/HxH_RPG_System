@@ -1,6 +1,7 @@
 package matchsession
 
 import (
+	"slices"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
@@ -8,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -120,6 +122,7 @@ func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
 
 func (s *MatchSession) settleFeint() {
 	s.feintBars = nil
+	clear(s.suspendedFeints)
 	if p := s.feintPreview; p != nil {
 		if s.feintEdges == nil {
 			s.feintEdges = make(map[uuid.UUID]feintReading)
@@ -267,6 +270,7 @@ func (s *MatchSession) refreshSuccessor(actor uuid.UUID) {
 // A janela sem sucessora só vence quando alguém efetivamente abre um
 // turno. Uma escolha manual passa aqui com a mesma chave do agendador.
 func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
+	clear(s.suspendedFeints)
 	actor, id := a.GetActorID(), a.GetID()
 	for owner, seq := range s.feintSequences {
 		if seq.next == uuid.Nil && !seq.link.MarginOnly || owner == actor && seq.next != id {
@@ -314,6 +318,13 @@ func (s *MatchSession) reactDuringFeint(r *action.Action) {
 			seq.acted = true
 		}
 	}
+	if held := s.suspendedFeints[actor]; held != nil {
+		if r.ChargesActionBar() {
+			delete(s.suspendedFeints, actor)
+		} else {
+			held.seq.acted = true
+		}
+	}
 }
 
 // Até liquidar, a reação continua respondendo ao golpe que encontrou a
@@ -341,7 +352,61 @@ func (s *MatchSession) stopFeint(actor uuid.UUID) {
 	s.noteLedgerChanged(actor)
 }
 
-func (s *MatchSession) closeFeintRound(in service.ScheduleInput, actor uuid.UUID, couldAct bool, turns int) {
+// suspendedFeint é a sequência que um status interrompeu com o turno aberto. Ela só espera o
+// desfazer desse status: a próxima abertura, o fechamento do turno, o fim da batalha ou uma
+// reação que gasta a barra de ação a encerram de vez.
+type suspendedFeint struct {
+	seq    *feintSequence
+	edge   feintReading
+	leaves []uuid.UUID // os efeitos que impediam de agir na interrupção
+}
+
+// suspendFeint interrompe a sequência de charID como stopFeint, guardando o que resumeFeint
+// devolve. Quem chama já sabe que o status tira a sucessora ou impede de agir.
+func (s *MatchSession) suspendFeint(charID uuid.UUID) {
+	seq := s.feintSequences[charID]
+	if seq == nil {
+		return
+	}
+	held := &suspendedFeint{seq: seq, edge: s.feintEdges[charID]}
+	for _, e := range s.statusEffects[charID] {
+		if statuseffect.Summarize([]statuseffect.Effect{e}).CannotAct {
+			held.leaves = append(held.leaves, e.ID)
+		}
+	}
+	if s.suspendedFeints == nil {
+		s.suspendedFeints = make(map[uuid.UUID]*suspendedFeint)
+	}
+	s.stopFeint(charID)
+	s.suspendedFeints[charID] = held
+}
+
+// ResumeFeint devolve a sequência de quem ainda não tinha declarado a continuação, quando o
+// mestre desfaz o efeito que o impedia de agir. Com a continuação declarada, quem devolve é a
+// volta dela à fila (RestoreCancelledByStatus).
+func (s *MatchSession) ResumeFeint(charID, effectID uuid.UUID) {
+	held := s.suspendedFeints[charID]
+	if held != nil && held.seq.next == uuid.Nil && slices.Contains(held.leaves, effectID) && !s.StatusSummaryOf(charID).CannotAct {
+		s.resumeFeint(charID)
+	}
+}
+
+func (s *MatchSession) resumeFeint(charID uuid.UUID) {
+	held := s.suspendedFeints[charID]
+	delete(s.suspendedFeints, charID)
+	s.feintSequences[charID] = held.seq
+	if held.edge.actor != uuid.Nil {
+		s.feintEdges[charID] = held.edge
+	}
+	// O mestre pode ter editado a finta durante a suspensão.
+	if t := s.openTurn(); t != nil && t.ActionRef().GetID() == held.seq.origin {
+		held.seq.link.Speed = t.ActionRef().Speed.Result
+	}
+	s.refreshSuccessor(charID)
+	s.noteLedgerChanged(charID)
+}
+
+func (s *MatchSession) closeFeintRound(actor uuid.UUID, couldAct bool, turns int) {
 	seq := s.feintSequences[actor]
 	if seq == nil {
 		return
@@ -355,8 +420,7 @@ func (s *MatchSession) closeFeintRound(in service.ScheduleInput, actor uuid.UUID
 		return
 	}
 	if next := s.queuedAction(seq.next); next != nil {
-		key, _ := s.scheduler.Priority(in, next)
-		seq.link = service.FeintLink{Carried: true, Priority: min(0, key)}
+		seq.link = service.FeintLink{Carried: true, Priority: min(0, seq.link.Landing(next))}
 	} else {
 		seq.link.Late = true
 	}
@@ -367,6 +431,7 @@ func (s *MatchSession) endFeints() {
 	for actor := range s.feintSequences {
 		s.stopFeint(actor)
 	}
+	clear(s.suspendedFeints)
 	clear(s.feintGuards)
 	clear(s.feintNext)
 	clear(s.unboundFeint)

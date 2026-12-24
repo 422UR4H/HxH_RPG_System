@@ -209,7 +209,13 @@ func (r *Room) giveBackLocked(removed []statuseffect.Effect, undone map[uuid.UUI
 	for _, e := range removed {
 		rec, ok := w.statusCancels[e.ID]
 		delete(w.statusCancels, e.ID)
-		if !ok || !restore || !undone[e.ID] {
+		if !restore || !undone[e.ID] {
+			continue
+		}
+		// Quem ainda não tinha declarado a continuação de uma finta não tem ação a devolver,
+		// só a vez que o status tirou.
+		r.session.ResumeFeint(e.CharacterID, e.ID)
+		if !ok {
 			continue
 		}
 		acts, refused := r.session.RestoreCancelledByStatus(rec.drops)

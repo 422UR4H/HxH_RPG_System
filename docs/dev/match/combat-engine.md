@@ -1491,8 +1491,8 @@ carry + média(velocidades até n) − (n−1) × preço
 é estado do **personagem**, não da action, e se move toda vez que esse personagem manda outra
 ação — a média do round desliza sob ela. Um heap não sabe re-chavear um item que já guarda;
 continuaria devolvendo uma ordem obsoleta, em silêncio. Por isso a chave passa a ser calculada
-**na hora da seleção**, por `service.RoundScheduler` (`round_scheduler.go`, privados
-`keyOf`/`keyOnBar`) — nunca guardada. Com 4 a 6 personagens numa mesa, varrer a lista custa
+**na hora da seleção**, por `service.RoundScheduler` (`round_scheduler.go`,
+`Priority`/`keyOnBar`) — nunca guardada. Com 4 a 6 personagens numa mesa, varrer a lista custa
 menos que manter o heap, e `ExtractByID` já varria linearmente desde sempre.
 
 ### Os dois porteiros em código
@@ -1545,7 +1545,7 @@ escolhidos para isso, não porque o código arredonda.
 O desenho já registrado em "Ações compostas" acima chegou ao código sem desvio: `action.Bars()`
 (`entity/action/bar.go`) devolve as duas barras quando a action carrega `Move` e algo que cobra
 a barra de ação; `SpeedOn(bar)` devolve a velocidade certa para cada uma, sem re-rolar nada; e
-`RoundScheduler.keyOf` agenda pelo `min` das duas chaves, gatilhando o porteiro **das duas
+`RoundScheduler.Priority` agenda pelo `min` das duas chaves, gatilhando o porteiro **das duas
 barras** — não só uma. O mestre abre uma vez, é um turno só, e a versão descartada com duas
 resoluções e aresta de dependência entre metades não foi construída: a modelagem inteira
 pressupõe uma `Action`, e não haveria onde pendurar uma segunda resolução sem duas entradas na
@@ -1586,8 +1586,8 @@ perdido, não divergente). Por isso não há nada além das duas linhas de round
 transação.
 
 ⚠️ **`ProjectOrder` e `SelectNext` compartilham a pontuação inteira, não só o desempate.** Os
-dois passam pelo mesmo `RoundScheduler.best` — a chave é `keyOf`, e o empate vai para quem
-entrou primeiro (só troca o melhor quando a chave é **estritamente** maior).
+dois passam pelo mesmo `RoundScheduler.best` — a chave é `Priority`. No empate, a continuação de uma
+finta passa na frente. Nos demais empates vale quem entrou primeiro.
 
 E `ProjectOrder` **simula o round para a frente**: escolhe o melhor, registra numa cópia do
 estado das barras que ele abriu, tira da lista e repete. Pontuar tudo de uma vez contra o mesmo
@@ -1618,13 +1618,16 @@ sempre":
   quem age primeiro, então não há o que rolar — e nenhum dado cai para ela
   (`match_session.go:590-594`). Um teste em `Free` que reserva uma face para a velocidade
   sorteia uma a mais do que o código consome, e todo número depois dela sai deslocado.
-- **`Feint`, cada `Skill`, `Move.Charge`, `Defense`, `Dodge`, `Attack.Hit`, `Attack.Charge` e
+- **`Feint` é o dado da própria velocidade.** Existe só em `Race`, no lugar da Ligeireza. A finta
+  que imita um ataque rola também o acerto falso, mas não o dano.
+- **Cada `Skill`, `Move.Charge`, `Defense`, `Dodge`, `Attack.Hit`, `Attack.Charge` e
   o dano da arma** (a outra família de rolagem — os dados da própria arma, só `Primary`, sem
   vantagem) rolam **sempre que o campo correspondente existe na action**, em qualquer regime —
   nenhum deles depende de `Race`/`Free` nem de categoria de movimento. Uma action sem
   `Defense`, por exemplo, não sorteia nada por `Defense`; uma que o carrega, sorteia sempre.
-- **`Move.Speed` rola sempre, exceto em `Shift`** — decidido por `Move.Category`, não pelo
-  round: `Dash` rola, `Shift` toma o valor passivo e não consome dado nenhum.
+- **`Move.Speed` rola sempre, exceto em `Shift`** e no movimento que uma finta imita — decidido
+  por `Move.Category`, não pelo round: `Dash` rola, `Shift` toma o valor passivo. O movimento
+  imitado não acontece e não consome dado nenhum.
 
 Um teste com fonte de dados roteirizada precisa contar exatamente esses sorteios, na ordem
 certa, para o regime e a categoria de movimento da action em questão; foi achado instrumentando
@@ -2233,6 +2236,10 @@ enviado antes da percepção conserva a cobrança. Pode virar contra-ataque e
 voltar a valer quando a oportunidade deixa de existir. Um contra-ataque direto
 sem oportunidade fica suspenso se a percepção já impede repelir.
 
+O repelir contra um golpe que está de pé não participa desse vaivém
+(`standingRepel`). Um status que o recuse segue a regra de qualquer reação: a
+fechada dá lugar à padrão, com a Defesa do corpo, e a aberta fica como está.
+
 `HasCounterattackOpeningFor` distingue a Guarda pública da finta em que o alvo
 venceu por pelo menos 10. Só uma imitação de ataque abre nova oportunidade.
 Uma falta de 9 depois da falta de 12 mantém a Guarda particular, sem oferecer
@@ -2264,7 +2271,11 @@ golpe compatível.
   em empate. Uma continuação pode gastar ação sem saldo. O movimento ainda
   exige condição para agir.
 - Prioridade zero ou negativa transfere a espera para o round seguinte.
-  O excedente reduz a nova prioridade uma única vez. Velocidade para a média,
+  O excedente reduz a nova prioridade uma única vez. `FeintLink.Landing` faz essa
+  conta para as três situações: a sucessora que abre no mesmo round, a que já
+  estava na fila na virada (`Carried`) e a que chega depois dela (`Late`). Nas duas
+  últimas só o excedente passa. Uma prioridade positiva coube no round que fechou e
+  não desconta nada. Um segundo round vazio não refaz a conta. Velocidade para a média,
   preço e prioridade para abrir continuam sendo grandezas distintas.
 - Uma nova Finta recebe a diferença no seu próprio teste e substitui o valor que
   passará ao elo seguinte. Um ataque simples contra o alvo usa a diferença no
@@ -2273,7 +2284,11 @@ golpe compatível.
 - A sequência termina no consumo, na perda da sucessora ou da oportunidade,
   na interrupção por status ou por outro gasto de ação, e nas pausas do duelo.
   Uma reação paga pode encerrar a sequência sem retirar a Guarda particular
-  da defesa daquele golpe em curso. Trocar de cena ou encerrar a batalha
+  da defesa daquele golpe em curso. A interrupção por status fica suspensa
+  (`suspendedFeints`) até a próxima abertura ou o fechamento do turno. Se o mestre
+  desfaz o status nesse intervalo, a continuação volta com a mesma vez e a mesma
+  margem (`RestoreCancelledByStatus`, ou `ResumeFeint` quando ela ainda não tinha
+  sido declarada). Uma reação que gasta a barra de ação encerra também a suspensa. Trocar de cena ou encerrar a batalha
   ou a partida limpa a sequência. O estado transitório não persiste no banco.
 
 ### O que o jogador vê até descobrir a finta

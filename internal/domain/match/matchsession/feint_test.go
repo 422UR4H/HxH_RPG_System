@@ -966,8 +966,9 @@ func TestFeintSequenceInterruptions(t *testing.T) {
 		if !openNextOrCloseRound(t, r.s) {
 			t.Fatal("round deveria fechar")
 		}
+		// Faltaram 10 para os 30 da finta: coube no round que fechou, nada passa.
 		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 40, false))
-		expectSequence(t, r.s, 20)
+		expectSequence(t, r.s, 40)
 	})
 
 	t.Run("an open bluff cannot restart in another battle", func(t *testing.T) {
@@ -1041,7 +1042,7 @@ func TestFeintSequenceAfterRoundWithoutSuccessor(t *testing.T) {
 	for _, tc := range []struct {
 		speed, charge int
 		key           float64
-	}{{29, 0, 24}, {24, 0, 24}, {18, 0, 6}, {29, 10, 14}} {
+	}{{29, 0, 24}, {24, 0, 24}, {23, 0, 23}, {18, 0, 18}, {12, 0, 12}, {29, 10, 14}} {
 		r := sequenceRig(t)
 		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
 		openSequence(t, r, f)
@@ -1059,6 +1060,30 @@ func TestFeintSequenceAfterRoundWithoutSuccessor(t *testing.T) {
 		}
 		expectSequence(t, r.s, tc.key)
 		openSequence(t, r, a)
+	}
+}
+
+// A sobra do atraso é a mesma se a sucessora chegou antes ou depois da virada, e continua a
+// mesma quando ela atravessa outro round: nem some, nem engole a dívida da barra.
+func TestFeintSequenceLateExcessSurvivesAnotherRound(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+		if !late {
+			r.enqueue(t, r.px, sequenceAction(r.x, r.y, 29, false))
+		}
+		openSequence(t, r, f)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("o round deveria fechar")
+		}
+		if late {
+			r.enqueue(t, r.px, sequenceAction(r.x, r.y, 29, false))
+		}
+		expectSequence(t, r.s, 24)
+		if _, err := r.s.CloseRound(); err != nil {
+			t.Fatal(err)
+		}
+		expectSequence(t, r.s, 24)
 	}
 }
 
@@ -1092,6 +1117,117 @@ func TestFeintSequenceRestorePendingOrigin(t *testing.T) {
 			openSequence(t, r, m)
 		}
 	}
+}
+
+// Um status posto por engano e desfeito no mesmo turno não tira a continuação da finta aberta:
+// nem a vez, nem a margem. O que se passou no meio (a abertura de outro turno, uma ação nova do
+// personagem) prevalece.
+func TestFeintSequenceSurvivesStatusUndo(t *testing.T) {
+	stunned := func(id uuid.UUID) statuseffect.Effect { return kindOnly(id, statuseffect.KindStunned) }
+	paralyzed := func(id uuid.UUID) statuseffect.Effect { return paralyzedIn(id, statuseffect.DomainAttack) }
+	setup := func(t *testing.T, effect statuseffect.Effect) (*duelRig, *action.Action, func() ([]*action.Action, []matchsession.RestoreRefusal)) {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true))
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 26, false))
+		r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 10, false))
+		openSequence(t, r, f)
+		expectSequence(t, r.s, 22, 10)
+		effect.CharacterID = r.x
+		r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{effect})
+		drops := r.s.DropRefusedByStatus(r.x)
+		if len(drops) != 1 {
+			t.Fatalf("saídas = %d", len(drops))
+		}
+		return r, a, func() ([]*action.Action, []matchsession.RestoreRefusal) {
+			r.s.ReplaceStatusEffects(r.x, nil)
+			return r.s.RestoreCancelledByStatus(drops)
+		}
+	}
+	for name, effect := range map[string]statuseffect.Effect{"attack blocked": paralyzed(uuid.Nil), "cannot act": stunned(uuid.Nil)} {
+		t.Run(name, func(t *testing.T) {
+			r, a, undo := setup(t, effect)
+			if back, refused := undo(); len(back) != 1 || len(refused) != 0 {
+				t.Fatal(back, refused)
+			}
+			expectSequence(t, r.s, 22, 10)
+			if a.Chain.Feint.Amount != 13 {
+				t.Fatalf("margem = %+v", a.Chain.Feint)
+			}
+			if _, ok := r.s.FeintAgainst(r.x, r.y); !ok {
+				t.Fatal("a leitura da finta não voltou")
+			}
+			openSequence(t, r, a)
+		})
+	}
+	t.Run("the continuation was not declared yet", func(t *testing.T) {
+		r := sequenceRig(t)
+		openSequence(t, r, r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true)))
+		r.s.ResolveOpenTurn()
+		first, second := stunned(r.x), stunned(r.x)
+		second.Kind = statuseffect.KindUnconscious
+		r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{first, second})
+		r.s.DropRefusedByStatus(r.x)
+		r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{second})
+		r.s.ResumeFeint(r.x, first.ID)
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("voltou com outro status ainda impedindo de agir")
+		}
+		r.s.ReplaceStatusEffects(r.x, nil)
+		r.s.ResumeFeint(r.x, uuid.New())
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("voltou por um efeito que não a interrompeu")
+		}
+		r.s.ResumeFeint(r.x, second.ID)
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 26, false))
+		expectSequence(t, r.s, 22)
+		if a.Chain.Feint.Amount != 13 {
+			t.Fatalf("margem = %+v", a.Chain.Feint)
+		}
+	})
+	t.Run("an action bar reaction ends it for good", func(t *testing.T) {
+		r := sequenceRig(t)
+		r.s.SetStrikeReach(func(uuid.UUID, uuid.UUID, *enum.WeaponName) bool { return true })
+		f := openFeint30(t, r, false)
+		setFeintReading(t, r, f, 42)
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 26, false))
+		counter := counterChoice(r.y, f.GetID())
+		r.attach(t, r.py, counter)
+		if _, _, err := r.s.OpenReaction(counter.GetID()); err != nil {
+			t.Fatal(err)
+		}
+		r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{paralyzed(r.x)})
+		drops := r.s.DropRefusedByStatus(r.x)
+		r.attach(t, r.px, escapeTo(r.x, counter.GetID(), 4, 5))
+		r.s.ReplaceStatusEffects(r.x, nil)
+		if back, _ := r.s.RestoreCancelledByStatus(drops); len(back) != 1 {
+			t.Fatal("a ação deveria voltar")
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("a sequência voltou depois de uma reação que a interrompe")
+		}
+	})
+	t.Run("a later opening keeps the sequence over", func(t *testing.T) {
+		r, _, undo := setup(t, paralyzed(uuid.Nil))
+		mustOpenNext(t, r.s)
+		if back, _ := undo(); len(back) != 1 {
+			t.Fatal("a ação deveria voltar")
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("a sequência voltou depois de outra abertura")
+		}
+	})
+	t.Run("the end of the battle keeps the sequence over", func(t *testing.T) {
+		r, _, undo := setup(t, paralyzed(uuid.Nil))
+		for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
+			if _, err := r.s.SetRoundMode(mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		undo()
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("a sequência voltou depois da batalha")
+		}
+	})
 }
 
 func TestFeintSequenceProjectionAfterMove(t *testing.T) {

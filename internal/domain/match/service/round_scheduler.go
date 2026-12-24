@@ -33,6 +33,16 @@ type FeintLink struct {
 	MarginOnly    bool // o movimento já aproveitou a vez
 }
 
+// Landing é a prioridade em que a sucessora cai no round em que a origem abriu: a da origem
+// menos a falta de velocidade e o atraso da Carga. Zero ou menos é o que passa adiante.
+func (l FeintLink) Landing(a *action.Action) float64 {
+	speed := math.MaxInt
+	for _, bar := range a.Bars() {
+		speed = min(speed, a.SpeedOn(bar))
+	}
+	return l.Priority - float64(max(0, speed-l.Speed)) - float64(a.QueueDelay(action.BarAction))
+}
+
 // ScheduleInput is everything one scheduling decision reads.
 type ScheduleInput struct {
 	Queue *action.PriorityQueue
@@ -348,13 +358,11 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 	link, linked := in.priorityLink(a)
 	key := math.Inf(1)
 	admitted := link.PendingOrigin == uuid.Nil
-	speed := math.MaxInt
 	for _, bar := range a.Bars() {
 		k, ok := rs.keyOnBar(in, a, bar)
 		if !ok && (!linked || bar != action.BarAction) {
 			admitted = false
 		}
-		speed = min(speed, a.SpeedOn(bar))
 		if linked && bar == action.BarAction {
 			// A falta já inclui a Carga quando atravessou o round.
 			k += float64(a.QueueDelay(bar))
@@ -372,11 +380,12 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 		// personagem pode agir, sem um ciclo infinito de rounds vazios.
 		return key + link.Priority, admitted
 	}
-	priority := link.Priority - float64(max(0, speed-link.Speed)) - float64(a.QueueDelay(action.BarAction))
-	if link.Late && priority <= 0 {
+	priority := link.Landing(a)
+	if link.Late {
 		// Sem sucessora na virada, o excedente só é conhecido na
-		// declaração. Ele já inclui a Carga, como no caso Carried.
-		return key + priority, admitted
+		// declaração. Ele já inclui a Carga, como no caso Carried. Uma
+		// prioridade que coube no round anterior não deixa nada a descontar.
+		return key + min(0, priority), admitted
 	}
 	return priority, admitted && priority > 0
 }
