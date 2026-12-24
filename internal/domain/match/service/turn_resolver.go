@@ -148,6 +148,9 @@ func (in ResolveInput) defenseEffects(defender, attacker uuid.UUID) []statuseffe
 // usa CharacterResults e os contra-ataques usam Counterattacks, um
 // resultado por golpe, mesmo quando a ação principal caiu.
 type TurnResolution struct {
+	// A revelação acompanha o turno liquidado mesmo se a sala já abriu outro.
+	// O autor permite aplicar o corte de Escondido antes de enviar o id.
+	FeintActionID, FeintActorID uuid.UUID
 	// HitTotalHidden: o total do acerto saiu desta cópia (Viewer.HideHitTotal). Só a projeção de um
 	// jogador o liga; não é gravado.
 	HitTotalHidden   bool
@@ -374,6 +377,9 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 	}
 	res.IsSettled = in.Turn.GetFinishedAt() != nil
 	a := in.Turn.GetAction()
+	if res.IsSettled && a.Feint != nil {
+		res.FeintActionID, res.FeintActorID = a.GetID(), a.GetActorID()
+	}
 	if a.Attack != nil && a.Feint == nil {
 		res.DamageSkill = enum.Force.String()
 		if a.Attack.Grab != "" {

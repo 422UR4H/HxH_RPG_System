@@ -1,6 +1,7 @@
 package matchsession
 
 import (
+	"maps"
 	"slices"
 	"sort"
 
@@ -52,8 +53,24 @@ func (s *MatchSession) BarsView(isMaster bool) BarsView {
 // jogador (decisão do dono 5: as barras seguem a mesma visão dos status). O resto (preços,
 // ordem, provisórios) não muda com a visão.
 func (s *MatchSession) BarsViewFor(isMaster bool, sees func(charID uuid.UUID) bool) BarsView {
+	return s.barsView(isMaster, sees, nil)
+}
+
+// PlayerBarsView mantém a imitação na vista de quem ainda não percebeu.
+func (s *MatchSession) PlayerBarsView(pid uuid.UUID, sees func(uuid.UUID) bool) BarsView {
+	mask := s.feintBars
+	if mask != nil && (s.charToPlayer[mask.actor.String()] == pid || s.FeintReader(mask.id, pid)) {
+		mask = nil
+	}
+	return s.barsView(false, sees, mask)
+}
+
+func (s *MatchSession) barsView(isMaster bool, sees func(uuid.UUID) bool, mask *feintBars) BarsView {
 	in := s.scheduleInput()
 	view := BarsView{Prices: s.RoundPrices(), RoundTurns: s.RoundTurnCount()}
+	if mask != nil {
+		view.Prices = maps.Clone(mask.prices)
+	}
 
 	var provisional map[action.Bar]int
 	var proj service.RoundProjection
@@ -68,7 +85,7 @@ func (s *MatchSession) BarsViewFor(isMaster bool, sees func(charID uuid.UUID) bo
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
 	view.Characters = make([]CharacterBarsView, 0, len(ids))
 	for _, id := range ids {
-		if !sees(id) {
+		if sees != nil && !sees(id) {
 			continue
 		}
 		c := CharacterBarsView{CharacterID: id}
@@ -84,6 +101,13 @@ func (s *MatchSession) BarsViewFor(isMaster bool, sees func(charID uuid.UUID) bo
 				bv.Deferred = speedsOn(proj.Deferred, id, bar)
 			} else {
 				carry, bv.Acted = s.PublicBarState(id, bar)
+				if mask != nil && id == mask.actor {
+					if bar == action.BarMove {
+						bv.Acted = slices.Insert(bv.Acted, mask.moveIndex, mask.speed)
+					} else if mask.pure {
+						bv.Acted = slices.Delete(bv.Acted, mask.actionIndex, mask.actionIndex+1)
+					}
+				}
 			}
 			bv.Carry = carry
 			bv.Balance = carry
@@ -116,4 +140,43 @@ func speedsOn(slots []service.OrderSlot, id uuid.UUID, bar action.Bar) []int {
 		}
 	}
 	return out
+}
+
+// Só existe durante a imitação de movimento. Posições e preços são os da
+// abertura, antes de qualquer reação e das edições posteriores do mestre.
+type feintBars struct {
+	id, actor                     uuid.UUID
+	pure                          bool
+	speed, actionIndex, moveIndex int
+	prices                        map[action.Bar]int
+}
+
+// A ação já saiu da fila e os preços novos ainda não congelaram. Calcula
+// em cópia o que apareceria se a imitação tivesse cobrado as barras usuais.
+// A fila e a economia continuam usando os preços e a cobrança verdadeiros.
+func (s *MatchSession) captureFeintBars(a *action.Action) {
+	if a.Feint == nil || a.Move == nil {
+		return
+	}
+	actor := a.GetActorID()
+	_, acts := s.BarState(actor, action.BarAction)
+	_, moves := s.BarState(actor, action.BarMove)
+	prices := s.RoundPrices()
+	prov := s.scheduler.ProvisionalPrices(s.scheduleInput())
+	if prov == nil { // Fora do round disputado não há cobrança.
+		return
+	}
+	shown := service.ProjectAction(*a, service.Viewer{}, false)
+	for _, bar := range shown.Bars() {
+		if _, frozen := prices[bar]; frozen {
+			continue
+		}
+		if price, ok := prov[bar]; !ok || a.Speed.Result < price {
+			prov[bar] = a.Speed.Result
+		}
+	}
+	for bar, price := range prov {
+		prices[bar] = price
+	}
+	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: a.Speed.Result, actionIndex: len(acts), moveIndex: len(moves), prices: prices}
 }

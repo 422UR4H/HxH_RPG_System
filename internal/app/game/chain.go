@@ -92,6 +92,9 @@ func (n chainNews) merge(o chainNews) chainNews {
 func (r *Room) announceChainNews(n chainNews) {
 	for _, d := range n.deliveries {
 		d.client.SendMessage(d.msg)
+		if d.msg.Type == MsgTypeFeintPerceived {
+			r.syncFeintReaderBars(d.client)
+		}
 	}
 	// A resolução que a mudança refez vai depois da lista nova de status, como a da abertura
 	// (status_effects_updated → resolution_updated).
@@ -262,7 +265,7 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
-			if a == nil || !open || a.Feint == nil || !connected {
+			if a == nil || !open || a.Feint == nil || !connected || r.hiddenFromLocked(owner, a.GetActorID()) {
 				continue
 			}
 			v, ok := skilltest.FeintView(ck)

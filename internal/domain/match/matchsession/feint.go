@@ -119,6 +119,7 @@ func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
 }
 
 func (s *MatchSession) settleFeint() {
+	s.feintBars = nil
 	if p := s.feintPreview; p != nil {
 		if s.feintEdges == nil {
 			s.feintEdges = make(map[uuid.UUID]feintReading)
@@ -403,4 +404,23 @@ func (s *MatchSession) OpenFeintSuccessor() uuid.UUID {
 		}
 	}
 	return uuid.Nil
+}
+
+// OpenFeintGuards entrega somente os pares em que ainda há Guarda
+// particular. A prévia substitui o elo fechado mesmo na troca de alvo.
+func (s *MatchSession) OpenFeintGuards() map[uuid.UUID]uuid.UUID {
+	var out map[uuid.UUID]uuid.UUID
+	for actor := range s.feintSequences {
+		target := s.feintEdges[actor].target
+		if p := s.feintPreview; p != nil && p.actor == actor {
+			target = p.target
+		}
+		if edge, ok := s.FeintAgainst(actor, target); ok && edge.Exposed {
+			if out == nil {
+				out = make(map[uuid.UUID]uuid.UUID)
+			}
+			out[actor] = target
+		}
+	}
+	return out
 }

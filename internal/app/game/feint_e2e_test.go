@@ -2,13 +2,16 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/google/uuid"
 )
 
 func TestFeintActionOnlyTheEscapeMoves(t *testing.T) {
@@ -156,6 +159,319 @@ func TestFeintSequenceRequeueAfterEdit(t *testing.T) {
 		now := lastOf[game.ActionQueuedPayload](t, mc, game.MsgTypeActionQueued)
 		if now.ActionID != prev.ActionID || *now.Action.Speed.RollCheck.Result == *prev.Action.Speed.RollCheck.Result {
 			t.Errorf("mestre sem velocidade atualizada após %s", edit)
+		}
+	}
+}
+
+func TestFeintAudience(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		move, attack, real, third bool
+	}{
+		{"attack", false, true, false, false},
+		{"move", true, false, false, false},
+		{"combined", true, true, false, false},
+		{"third", false, true, false, true},
+		{"ordinary attack", false, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			f.setRollSource(topFaceSource{})
+			master, player, other, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close()
+			defer player.Close()
+			defer other.Close()
+			args := map[string]any{}
+			if !tc.real {
+				args["feint"] = map[string]any{}
+			}
+			if !tc.attack {
+				args["attack"] = nil
+			}
+			if tc.move {
+				args["move"] = map[string]any{"category": string(enum.Dash), "position": [3]int{4, 5}}
+			}
+			target := f.bystanderID
+			if tc.third {
+				target = f.victimID
+			}
+			enqueueChainAttack(t, player, f.attackerID, target, args)
+			if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+				t.Fatal(errorCodes(t, pc))
+			}
+			openNext(t, master, mc)
+			chatBarrier(t, master, mc, pc, bc)
+			for _, c := range []*collector{mc, pc} {
+				if (lastTurnOpened(t, c).Action.Feint == nil) != tc.real {
+					t.Error("leitura do mestre ou autor")
+				}
+			}
+			open := lastTurnOpened(t, bc)
+			total := *lastTurnOpened(t, mc).Action.Speed.RollCheck.Result
+			speed := open.Action.Speed.RollCheck
+			if speed.Attempts != nil || speed.SkillValue != nil || speed.Result == nil || (tc.attack && (speed.SkillName != "Legerity" || *speed.Result != total)) ||
+				(!tc.attack && (speed.SkillName != "" || *speed.Result != 0 || len(open.Action.TargetID) != 0)) {
+				t.Errorf("velocidade pública = %s", rawLast(t, "other", bc, game.MsgTypeTurnOpened)["action"])
+			}
+			if tc.move {
+				m := open.Action.Move
+				if m == nil || m.Speed == nil || m.Speed.SkillName != "Accelerate" || m.Speed.Attempts != nil || m.Speed.SkillValue != nil || m.FinalSpeed == nil || *m.FinalSpeed != total || m.Speed.Result == nil || *m.Speed.Result != total {
+					t.Errorf("movimento = %+v, esperado %d", m, total)
+				}
+			}
+			if tc.attack && !tc.third && !slices.Contains(optionsIn(t, rawLast(t, "other", bc, game.MsgTypeTurnOpened))[0].Kinds, "repel") {
+				t.Error("sem repelir")
+			}
+			for _, msg := range bc.snapshotMessages() {
+				if strings.Contains(strings.ToLower(string(msg.Payload)), "feint") || msg.Type == game.MsgTypeActionChainUpdated {
+					t.Errorf("sigilo %s %s", msg.Type, msg.Payload)
+				}
+			}
+			before := lastOf[game.BarsUpdatedPayload](t, bc, game.MsgTypeBarsUpdated)
+			for _, c := range before.Characters {
+				if c.CharacterID != f.attackerID {
+					continue
+				}
+				if (len(c.ActionSpeeds) > 0) != tc.attack || (len(c.MoveSpeeds) > 0) != tc.move || (tc.move && before.Prices["move"] != total) || (!tc.attack && before.Prices["action"] != 0) {
+					t.Errorf("barras antes da liquidação %+v preços %v", c, before.Prices)
+				}
+			}
+			_ = other.Close()
+			late := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+			defer late.Close()
+			readMessage(t, late)
+			lc := collectFrom(late)
+			full, raw := fullStateFrom(t, "other", lc)
+			if !reflect.DeepEqual(before.Characters, full.Bars.Characters) || !reflect.DeepEqual(before.Prices, full.Bars.Prices) {
+				t.Errorf("barras diferentes na reconexão %v e %v", before, full.Bars)
+			}
+			if full.OpenTurn == nil || strings.Contains(strings.ToLower(string(raw["openTurn"])), "feint") || len(full.Chains) != 0 {
+				t.Errorf("reconexão %s", raw["openTurn"])
+			} else {
+				assertSameActionJSON(t, open.Action, full.OpenTurn.Action, "turn_opened", "openTurn")
+			}
+			closeTurnAndWait(t, master, mc)
+			chatBarrier(t, master, pc, mc, lc)
+			if tc.move {
+				after := lastOf[game.BarsUpdatedPayload](t, lc, game.MsgTypeBarsUpdated)
+				if len(after.Prices) != 1 || after.Prices["action"] != total {
+					t.Errorf("preços reais após liquidação %v", after.Prices)
+				}
+				for _, c := range after.Characters {
+					if c.CharacterID == f.attackerID && (!slices.Equal(c.ActionSpeeds, []int{total}) || len(c.MoveSpeeds) > 0) {
+						t.Errorf("cobrança após liquidação %+v", c)
+					}
+				}
+			}
+			for _, c := range []*collector{pc, mc, lc} {
+				id := rawLast(t, "settled", c, game.MsgTypeResolutionUpdate)["feintActionId"]
+				if (!tc.real && string(id) != `"`+open.ActionID.String()+`"`) || (tc.real && id != nil) {
+					t.Errorf("revelação = %s", id)
+				}
+			}
+		})
+	}
+}
+
+func TestFeintAudienceGuards(t *testing.T) {
+	f, master, player, other, mc, pc, bc := feintTable(t, false)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	ch := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated)
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": ch.Chain.FeintChecks[0].ID, "subject": map[string]any{"skill": "Hearing"}, "modifier": 80})
+	chatBarrier(t, master, mc, pc, bc)
+	if len(feintPerceived(t, bc)) != 1 || pc.count("feint_guards_updated") != 0 {
+		t.Fatal("leitores após edição")
+	}
+	for _, c := range []*collector{bc, mc} {
+		assertFeintGuard(t, rawLast(t, "guard", c, "feint_guards_updated")["feintGuards"], f.attackerID, f.bystanderID)
+	}
+	sendWS(t, master, "edit_action", map[string]any{"targetIds": []uuid.UUID{f.victimID}})
+	chatBarrier(t, master, mc, pc, bc)
+	if got := rawLast(t, "previous", bc, "feint_guards_updated")["feintGuards"]; string(got) != "[]" {
+		t.Fatalf("guarda antiga %s", got)
+	}
+	if pc.count("feint_guards_updated") != 0 {
+		t.Fatal("autor recebeu lista vazia")
+	}
+	late, full, raw := reconnectFullState(t, "previous", other, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()
+	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || len(full.Chains) != 0 || raw["feintGuards"] != nil {
+		t.Fatal("leitura perdida ou Guarda indevida")
+	}
+}
+
+func assertFeintGuard(t *testing.T, raw json.RawMessage, actor, target uuid.UUID) {
+	t.Helper()
+	var guards []map[string]uuid.UUID
+	if json.Unmarshal(raw, &guards) != nil || len(guards) != 1 || len(guards[0]) != 2 || guards[0]["actorId"] != actor || guards[0]["targetId"] != target {
+		t.Fatalf("guarda = %s", raw)
+	}
+}
+
+func TestFeintAudienceBetweenTurns(t *testing.T) {
+	f, master, player, other, mc, pc, bc := feintTable(t, true)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, nil)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal("sem sucessora")
+	}
+	closeTurnAndWait(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	opened := lastTurnOpened(t, mc)
+	if got := rawLast(t, "target", bc, game.MsgTypeResolutionUpdate)["feintActionId"]; string(got) != `"`+opened.ActionID.String()+`"` {
+		t.Errorf("sem revelação %s", got)
+	}
+	late, full, raw := reconnectFullState(t, "target", other, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()
+	if full.OpenTurn != nil || pc.count("feint_guards_updated") != 0 {
+		t.Fatal("Guarda exposta")
+	}
+	assertFeintGuard(t, raw["feintGuards"], f.attackerID, f.bystanderID)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc)
+	if got := rawLast(t, "master", mc, "feint_guards_updated")["feintGuards"]; string(got) != "[]" || pc.count("feint_guards_updated") != 0 {
+		t.Fatalf("Guarda ao sair da sequência %s", got)
+	}
+}
+
+func TestFeintAudienceHiddenActor(t *testing.T) {
+	h := newHiddenTable(t)
+	switchMode(t, h.master, h.mc, enum.Race)
+	h.f.inRoomLock(t, func() { h.f.setRollSource(faceSource(1)) })
+	h.hide(t, h.f.attackerID, nil)
+	h.f.enqueueFeintAtBystander(t, h.player, h.mc)
+	h.openNext(t)
+	chatBarrier(t, h.master, h.bc, h.mc, h.pc)
+	if h.bc.count(game.MsgTypeFeintPerceived) != 0 || h.bc.count("feint_guards_updated") != 0 {
+		t.Errorf("Escondido identificado %v", messageTypes(h.bc.snapshotMessages()))
+	}
+	closeTurnAndWait(t, h.master, h.mc)
+	chatBarrier(t, h.master, h.bc, h.mc, h.pc)
+	if got := rawLast(t, "hidden", h.bc, game.MsgTypeResolutionUpdate)["feintActionId"]; got != nil {
+		t.Errorf("Escondido identificado na liquidação %s", got)
+	}
+}
+
+func TestFeintAudienceLobby(t *testing.T) {
+	f := newCombatFixture(t, inLobby, withVictimPiece)
+	f.seedBoardWith(t)
+	f.setRollSource(faceSource(1))
+	master, player := f.connect(t)
+	defer master.Close()
+	defer player.Close()
+	mc, pc := collectFrom(master), collectFrom(player)
+	awaitSeated(t, mc, 1)
+	sendWS(t, master, "start_match", map[string]any{})
+	if !pc.await(game.MsgTypeMatchStarted, 2*time.Second) {
+		t.Fatal("partida não iniciada")
+	}
+	switchMode(t, master, mc, enum.Race)
+	f.enqueueFeintingAttackFrom(t, player, f.attackerID, f.victimID)
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal(errorCodes(t, pc))
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc)
+	// A mesma conta controla o autor e o alvo.
+	for _, c := range []*collector{pc, mc} {
+		assertFeintGuard(t, rawLast(t, "lobby", c, "feint_guards_updated")["feintGuards"], f.attackerID, f.victimID)
+	}
+}
+
+func TestFeintAudienceMoveEdit(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	f.setRollSource(topFaceSource{})
+	f.seedBoardWith(t)
+	master, player, other, mc, pc, bc := f.connectTable(t)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": nil, "move": map[string]any{"category": "Shift", "position": [3]int{5, 4}}})
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal(errorCodes(t, pc))
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	move := lastTurnOpened(t, bc).Action.Move
+	if move == nil || move.From == nil || move.From[0] != 4 || move.Position == nil || move.Position[0] != 5 || move.Speed.SkillName != "Brake" || bc.count(game.MsgTypePieceMoved) != 0 {
+		t.Errorf("movimento %s", rawLast(t, "move", bc, game.MsgTypeTurnOpened)["action"])
+	}
+	check := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated).Chain.FeintChecks[0]
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": check.ID, "modifier": 80})
+	chatBarrier(t, master, mc, pc, bc)
+	bars := lastOf[game.BarsUpdatedPayload](t, bc, game.MsgTypeBarsUpdated)
+	if len(feintPerceived(t, bc)) != 1 || bars.Prices["action"] != 40 || len(bars.Prices) != 1 {
+		t.Errorf("preços após leitura %+v", bars.Prices)
+	}
+	conn, full, _ := reconnectFullState(t, "reader", other, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer conn.Close()
+	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || full.Bars.Prices["action"] != 40 {
+		t.Fatal("leitura após edição")
+	}
+}
+
+func TestFeintAudienceGuardSight(t *testing.T) {
+	h := newHiddenTable(t)
+	switchMode(t, h.master, h.mc, enum.Race)
+	h.f.inRoomLock(t, func() { h.f.setRollSource(faceSource(1)) })
+	h.f.enqueueFeintAtBystander(t, h.player, h.mc)
+	h.openNext(t)
+	chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+	assertFeintGuard(t, rawLast(t, "target", h.bc, "feint_guards_updated")["feintGuards"], h.f.attackerID, h.f.bystanderID)
+	h.hide(t, h.f.attackerID, nil)
+	chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+	if got := rawLast(t, "target", h.bc, "feint_guards_updated")["feintGuards"]; string(got) != "[]" || h.bc.count("feint_guards_updated") != 2 || h.pc.count("feint_guards_updated") != 0 {
+		t.Fatalf("Guarda após Escondido %s", got)
+	}
+}
+
+func TestFeintAudienceMultiTarget(t *testing.T) {
+	f, master, player, other, mc, pc, bc := feintTable(t, false)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"targetId": []uuid.UUID{f.bystanderID, f.victimID}, "tests": chainTests("Acrobatics")})
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal(errorCodes(t, pc))
+	}
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	assertTotals := func(res game.ResolutionUpdatedPayload) {
+		t.Helper()
+		if len(res.Targets) != 2 || res.Action.Total == nil {
+			t.Fatalf("sem ataque %+v", res)
+		}
+		for _, target := range res.Targets {
+			if target.TargetID == f.bystanderID {
+				if target.HitTotal == nil || *target.HitTotal <= *res.Action.Total {
+					t.Fatalf("acerto ajustado %+v", target)
+				}
+			} else if target.HitTotal != nil {
+				t.Fatalf("acerto comum %+v", target)
+			}
+		}
+	}
+	assertTotals(lastResolutionUpdated(t, mc))
+	check := lastChainUpdate(t, "master", mc).Chain.Tests[0]
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": check.ID, "displayMode": "hidden", "difficulty": map[string]any{"value": check.Outcome.Total + 4}})
+	chatBarrier(t, master, mc, pc, bc)
+	sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+	chatBarrier(t, master, mc, pc, bc)
+	assertTotals(lastResolutionUpdated(t, mc))
+	for _, c := range []*collector{pc, bc} {
+		res := lastResolutionUpdated(t, c)
+		if !res.IsSettled || len(res.Targets) != 2 || res.Action.Total != nil || res.Targets[0].HitTotal != nil || res.Targets[1].HitTotal != nil {
+			t.Errorf("CD oculta %+v", res)
 		}
 	}
 }

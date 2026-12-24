@@ -151,6 +151,7 @@ func (r *Room) visibleParentLocked(id uuid.UUID, v service.Viewer) uuid.UUID {
 func (r *Room) syncReactionOptions() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncFeintGuardsLocked()
 	if r.session == nil || r.session.GetActiveRound() == nil || !r.session.GetActiveRound().HasOpenTurn() {
 		r.optionViews = nil
 		return

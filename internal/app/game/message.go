@@ -207,8 +207,9 @@ const (
 	// jogador só depois de a corrente acontecer, e só com os testes de que é leitor.
 	MsgTypeActionChainUpdated MessageType = "action_chain_updated"
 	// Servidor → cliente, só o dono de um alvo personagem que passou no teste contra a finta da
-	// ação aberta: a finta (que o turno_opened não levou) e o teste dele.
-	MsgTypeFeintPerceived MessageType = "feint_perceived"
+	// ação aberta. O aviso também leva o teste que revelou a finta.
+	MsgTypeFeintPerceived     MessageType = "feint_perceived"
+	MsgTypeFeintGuardsUpdated MessageType = "feint_guards_updated"
 	// Cliente → servidor: o dono de um alvo da ação aberta (o mestre, pelo NPC) avisa que está
 	// configurando a reação. Servidor → mestre: o card "fulano está configurando a reação".
 	MsgTypeConfiguringReaction MessageType = "configuring_reaction"
@@ -362,7 +363,7 @@ type FeintPerceivedPayload struct {
 	Test     skilltestwire.PlayerCheck `json:"test"`
 }
 
-// FeintPerceivedFeint é só o nome da perícia: o total da finta não sai (CD do teste).
+// FeintPerceivedFeint leva só o nome. O total já vai na CD do teste.
 type FeintPerceivedFeint struct {
 	SkillName string `json:"skillName"`
 }
@@ -838,6 +839,7 @@ type BarSlotPayload struct {
 //
 // The turn applies its projected damage on close. A manual HP adjustment updates this preview.
 type ResolutionUpdatedPayload struct {
+	FeintActionID  uuid.UUID                `json:"feintActionId,omitzero"`
 	Counterattacks []CounterattackPayload   `json:"counterattacks,omitempty"`
 	Return         *ReturnResultPayload     `json:"return,omitempty"`
 	TurnID         uuid.UUID                `json:"turnId"`
@@ -1148,6 +1150,7 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 		return p
 	}
 	p.IsSettled = res.IsSettled
+	p.FeintActionID = res.FeintActionID
 	p.Return = returnPayloadOf(res.Return)
 	p.Action = RollResultPayload{
 		SkillName:         res.ActionResult.SkillName,
@@ -1160,7 +1163,9 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 		AutoFailed:        res.ActionResult.AutoFailed,
 	}
 	for _, cr := range res.CharacterResults {
-		p.Targets = append(p.Targets, characterPayloadOf(cr, isMaster))
+		target := characterPayloadOf(cr, isMaster)
+		target.HitTotal = res.TargetHitTotal(cr)
+		p.Targets = append(p.Targets, target)
 	}
 	for _, strike := range res.Counterattacks {
 		result := characterPayloadOf(strike.Result, isMaster)
@@ -1272,6 +1277,7 @@ func reactionResultPayloadOf(cr service.CharacterResult) *ReactionResultPayload 
 // Projected per recipient, by the same two axes as everything else: Resolution is the open
 // turn's, therefore master-only by the TIME axis, and PendingReactions travel inside it.
 type MatchFullStatePayload struct {
+	FeintGuards     []FeintGuardPayload     `json:"feintGuards,omitempty"`
 	ReactionOptions []ReactionOptionPayload `json:"reactionOptions"`
 	// Scene is the WHOLE scene_changed payload, for the same reason Bars is the whole
 	// bars_updated one: three values under two different sets of names, in one protocol, would

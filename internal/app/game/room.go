@@ -246,6 +246,7 @@ type Room struct {
 	configuring map[reactionPair]configuringCard
 	// Último retrato entregue ao mestre e a cada dono. Protegido por mu.
 	optionViews map[uuid.UUID]ReactionOptionsUpdatedPayload
+	guardViews  map[uuid.UUID][]FeintGuardPayload
 	// statusViews é, por jogador e por personagem, o JSON da última lista de efeitos de status
 	// que ele recebeu (status_effects.go): syncStatusViews só manda o que difere dela, e o
 	// match_full_state a troca pelo que entregou. Protegido por mu.
@@ -451,6 +452,7 @@ func (r *Room) removeClient(client *Client) bool {
 	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
 	// match_full_state.
 	delete(r.statusViews, client.userUUID)
+	delete(r.guardViews, client.userUUID)
 	// As barras também: a próxima conexão recomeça do match_full_state dela.
 	r.barsCacheMu.Lock()
 	delete(r.playerBars, client.userUUID)
@@ -546,6 +548,7 @@ func (r *Room) Run() {
 			r.clients[client.userUUID] = client
 			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
 			delete(r.optionViews, client.userUUID)
+			delete(r.guardViews, client.userUUID)
 			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
 			// qualquer mensagem que lhe vá daqui em diante.
 			r.refreshNPCCardsLocked()
@@ -944,6 +947,11 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	r.session.SyncPlayerMemories(mems, fogentity.FogModeExplored)
 	playerIDs := r.session.PlayerIDs()
 	r.state = RoomStatePlaying
+	// Quem saiu do lobby recebe match_started sem match_full_state.
+	r.guardViews = make(map[uuid.UUID][]FeintGuardPayload, len(r.clients))
+	for id := range r.clients {
+		r.guardViews[id] = nil
+	}
 	r.mu.Unlock()
 
 	// The scene and round the match starts on are rows from this moment, not from their first
@@ -2563,6 +2571,12 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 	if out.Move == nil || v.SeesAllOf(out.ActorID) {
 		return out
 	}
+	if act.Feint != nil && out.Feint == nil {
+		// A peça não andou. A imitação começa na casa atual e passa
+		// pelo mesmo corte de névoa de um movimento real.
+		origin, _ = r.pieceSlotOf(out.ActorID.String())
+		out.Move.From = origin
+	}
 	switch view, ok := r.openedMoveViewLocked(pid, out.ActorID, out.Move.From, out.Move.Position, origin); {
 	case !ok:
 		out.Move.From, out.Move.Position = nil, nil
@@ -3423,10 +3437,10 @@ func (r *Room) sendToMaster(msg Message) {
 // The caller holds r.mu — it reads session state that every open and every enqueue mutates —
 // and stamps Seq from the room counter in that same critical section.
 func newBarsUpdatedPayload(session *matchsession.MatchSession, isMaster bool, sees func(uuid.UUID) bool) BarsUpdatedPayload {
-	view := session.BarsView(isMaster)
-	if sees != nil {
-		view = session.BarsViewFor(isMaster, sees)
-	}
+	return barsPayload(session.BarsViewFor(isMaster, sees))
+}
+
+func barsPayload(view matchsession.BarsView) BarsUpdatedPayload {
 	out := BarsUpdatedPayload{
 		Prices:     barPricesWire(view.Prices),
 		Characters: make([]CharacterBarsPayload, 0, len(view.Characters)),
@@ -3637,9 +3651,9 @@ func (r *Room) broadcastBars(session *matchsession.MatchSession) {
 // dos personagens que ele tem ou vê agora. A MESMA para o bars_updated e para o
 // match_full_state.bars. O chamador segura r.mu (leitura basta).
 func (r *Room) playerBarsPayloadLocked(session *matchsession.MatchSession, pid uuid.UUID) BarsUpdatedPayload {
-	return newBarsUpdatedPayload(session, false, func(charID uuid.UUID) bool {
+	return barsPayload(session.PlayerBarsView(pid, func(charID uuid.UUID) bool {
 		return r.seesCharacterLocked(pid, charID)
-	})
+	}))
 }
 
 // notePlayerBarsSentLocked decides whether a snapshot whose view for pid is key goes to pid,
@@ -4096,6 +4110,11 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 	var views map[uuid.UUID][]byte
 	payload.StatusEffects, views = r.statusEffectsForLocked(playerID, isMaster)
 	payload.Vitals = r.vitalsForLocked(playerID, isMaster)
+	if r.guardViews == nil {
+		r.guardViews = make(map[uuid.UUID][]FeintGuardPayload)
+	}
+	payload.FeintGuards = r.feintGuardsForLocked(playerID, r.session.OpenFeintGuards())
+	r.guardViews[playerID] = payload.FeintGuards
 	if r.statusViews == nil {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}

@@ -135,6 +135,7 @@ type MatchSession struct {
 	chainPending      ChainHappening
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
+	feintBars         *feintBars
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
 	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
@@ -1555,6 +1556,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 	if err != nil {
 		return tr, err
 	}
+	s.captureFeintBars(opened.ActionRef())
 	s.scheduler.FreezeAt(s.activeRound, prov)
 	s.openFeintLink(opened.ActionRef(), priority)
 	s.recordActed(next)
@@ -1632,6 +1634,7 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	if err != nil {
 		return tr, err
 	}
+	s.captureFeintBars(opened.ActionRef())
 	s.scheduler.FreezeAt(s.activeRound, prov)
 	s.openFeintLink(opened.ActionRef(), priority)
 	s.recordActed(opened.ActionRef())

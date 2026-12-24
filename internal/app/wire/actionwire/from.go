@@ -38,7 +38,9 @@ const (
 // field is visible at all — that axis and this one are deliberately kept apart, each in its
 // own place, so that widening one can never accidentally widen the other.
 //
-// The cut is exactly the table in design spec §4.1: speed.rollCheck and move.speed/finalSpeed
+// SpeedTotalOnly limita as velocidades ao total e ao nome público em
+// qualquer nível que conserve números. O restante segue a tabela §4.1.
+// speed.rollCheck and move.speed/finalSpeed
 // (the two "speed" rows) are kept whenever lvl != Declaration; every other number
 // (attack.hit/damage/charge, move.charge, skills[], feint, defense, dodge, repel) is kept only
 // when lvl == Full. Everything that is not a number — targets, weapon, move's category/
@@ -93,6 +95,12 @@ func From(a action.Action, lvl Level) Action {
 		if a.Move.Unplaced {
 			out.Move.From = nil
 			out.Move.Position = nil
+		}
+	}
+	if a.SpeedTotalOnly {
+		out.Speed.RollCheck.SkillValue, out.Speed.RollCheck.Attempts = nil, nil
+		if out.Move != nil && out.Move.Speed != nil {
+			out.Move.Speed.SkillValue, out.Move.Speed.Attempts = nil, nil
 		}
 	}
 	if a.Attack != nil {

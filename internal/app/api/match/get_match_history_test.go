@@ -907,3 +907,69 @@ func TestCounterattackRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+type feintChains map[uuid.UUID]skilltest.Chain
+
+func (c feintChains) ListChainsForMatch(context.Context, uuid.UUID) (map[uuid.UUID]skilltest.Chain, error) {
+	return c, nil
+}
+
+func TestFeintAudience(t *testing.T) {
+	master, actor, target, third, blind := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	at := time.Now()
+	root := action.NewAction(actor, []uuid.UUID{target, uuid.New()}, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+	history := strikeHistory{turn: match.HistoryTurn{
+		UUID: uuid.New(), Action: *root, CreatedAt: at, FinishedAt: at,
+		ActionHiddenFrom: match.HiddenFrom{actor: statuseffect.HiddenRecord{Effect: uuid.New(), PerceivedBy: []uuid.UUID{third}}},
+		Resolution: &service.TurnResolution{IsSettled: true, ActionResult: service.RollResult{SkillName: "Accuracy", Total: 10},
+			CharacterResults: []service.CharacterResult{
+				{TargetID: target, Hit: service.RollOutcome{SkillName: "Accuracy", Total: 23}},
+				{TargetID: root.TargetID[1], Hit: service.RollOutcome{SkillName: "Accuracy", Total: 10}},
+			}},
+	}}
+	test := &skilltest.Check{ID: uuid.New(), CharacterID: actor, State: skilltest.StateRolled, Display: skilltest.DisplaySecret,
+		Subject: skilltest.Subject{Skill: enum.Acrobatics}, Difficulty: skilltest.Difficulty{Value: 10}, Outcome: &service.RollOutcome{Total: 8}}
+	chains := feintChains{}
+	id := uuid.New()
+	uc := match.NewGetMatchHistoryUC(&testutil.MockMatchRepo{
+		GetMatchFn: func(context.Context, uuid.UUID) (*domainMatch.Match, error) {
+			return &domainMatch.Match{UUID: id, MasterUUID: master, IsPublic: true}, nil
+		},
+		ListParticipantsByMatchUUIDFn: func(context.Context, uuid.UUID) ([]*domainMatch.Participant, error) { return nil, nil },
+	}, history, nil, nil, nil, nil).WithChains(chains)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	for _, tc := range []struct {
+		name   string
+		reader uuid.UUID
+		secret bool
+	}{
+		{"third", third, false}, {"hidden actor", blind, false}, {"secret difficulty", third, true}, {"master", master, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.secret {
+				chains[root.GetID()] = skilltest.Chain{ActionID: root.GetID(), ActorID: actor, Origin: skilltest.OriginAction,
+					Tests: []*skilltest.Check{test}, Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: test.ID}, {Kind: skilltest.StepAttack}}}
+			}
+			resp := api.GetCtx(context.WithValue(context.Background(), auth.UserIDKey, tc.reader), "/matches/"+id.String()+"/history")
+			var got apiMatch.GetMatchHistoryResponseBody
+			if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &got) != nil {
+				t.Fatal(resp.Body.String())
+			}
+			if tc.reader == blind {
+				if strings.Contains(resp.Body.String(), root.GetID().String()) {
+					t.Error("Escondido no histórico")
+				}
+				return
+			}
+			res := got.Scenes[0].Rounds[0].Turns[0].Resolution
+			if tc.secret && tc.reader != master {
+				if res.Action.Total != nil || res.Targets[0].HitTotal != nil || res.Targets[1].HitTotal != nil {
+					t.Error("CD exposta", resp.Body.String())
+				}
+			} else if res.Action.Total == nil || *res.Action.Total != 10 || res.Targets[0].HitTotal == nil || *res.Targets[0].HitTotal != 23 || res.Targets[1].HitTotal != nil {
+				t.Error("acerto por alvo", resp.Body.String())
+			}
+		})
+	}
+}

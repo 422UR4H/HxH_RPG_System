@@ -475,3 +475,22 @@ func TestProjectResolutionHidesTheReserveOfAHiddenDodge(t *testing.T) {
 		}
 	}
 }
+
+func TestFeintAudienceInheritedSpeed(t *testing.T) {
+	for _, kind := range []action.ReactionKind{action.ReactRepel, action.ReactCounterattack} {
+		id := uuid.New()
+		a := action.NewAction(id, nil, uuid.New(), nil, action.ActionSpeed{RollCheck: action.RollCheck{SkillName: "Feint", SkillValue: 3, Result: 19, Attempts: action.RollAttempts{Primary: []int{8, 8}}}}, nil, nil, nil, nil, nil, nil, nil)
+		a.ReactionKind = kind
+		a.ConsumedActionIDs = []uuid.UUID{uuid.New()}
+		for _, settled := range []bool{false, true} {
+			got := service.ProjectAction(*a, service.Viewer{}, settled)
+			if got.Speed.SkillName != "Legerity" || got.Speed.Result != 19 || got.Speed.SkillValue != 0 || len(got.Speed.Attempts.Primary) > 0 || len(got.ConsumedActionIDs) > 0 {
+				t.Errorf("velocidade herdada %+v", got.Speed)
+			}
+			full := service.ProjectAction(*a, service.Viewer{Owns: map[uuid.UUID]bool{id: true}}, settled)
+			if full.Speed.SkillName != "Feint" || full.Speed.SkillValue != 3 || len(full.Speed.Attempts.Primary) != 2 {
+				t.Fatal("dados do dono perdidos")
+			}
+		}
+	}
+}
