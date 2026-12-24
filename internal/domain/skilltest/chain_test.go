@@ -4,8 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -238,5 +240,36 @@ func TestChargedStrikeFailure(t *testing.T) {
 		if !r.FinalSkipped || charge.State != skilltest.StateSkipped || charge.ChargeBonus != 0 || charge.ChargeShortfall != 0 {
 			t.Fatal("previous break must skip strike")
 		}
+	}
+}
+
+func TestBodyCommitment(t *testing.T) {
+	for _, tc := range []struct {
+		sub  skilltest.Subject
+		want bool
+	}{
+		{skilltest.Subject{Skill: enum.Accuracy}, true},
+		{skilltest.Subject{Skill: enum.Repel}, true},
+		{skilltest.Subject{Skill: enum.Acrobatics}, true},
+		{skilltest.Subject{Skill: enum.Heal}, true},
+		{skilltest.Subject{Skill: enum.Vision}, false},
+		{skilltest.Subject{Skill: enum.Hearing}, false},
+		{skilltest.Subject{Skill: enum.Smell}, false},
+		{skilltest.Subject{Skill: enum.Taste}, false},
+		{skilltest.Subject{Skill: enum.Tact}, false},
+		{skilltest.Subject{Skill: enum.Tact, Face: statuseffect.FaceTouch}, false},
+		{skilltest.Subject{Skill: enum.Tact, Face: statuseffect.FacePreemption}, false},
+		{skilltest.Subject{Skill: enum.Tact, Face: statuseffect.FaceBalance}, true},
+		{skilltest.Subject{Skill: enum.Focus}, false},
+		{skilltest.Subject{Attribute: enum.Sense}, true},
+		{skilltest.Subject{Attribute: enum.Strength}, true},
+		{skilltest.Subject{Attribute: enum.Judgment}, false},
+		{skilltest.Subject{Attribute: enum.Flame}, false},
+	} {
+		t.Run(tc.sub.Name()+string(tc.sub.Face), func(t *testing.T) {
+			if got := tc.sub.CommitsBody(); got != tc.want {
+				t.Errorf("CommitsBody(%+v) = %t, want %t", tc.sub, got, tc.want)
+			}
+		})
 	}
 }

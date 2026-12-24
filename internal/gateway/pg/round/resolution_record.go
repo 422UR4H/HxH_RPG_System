@@ -7,6 +7,7 @@ import (
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/google/uuid"
 )
@@ -44,8 +45,10 @@ import (
 //
 // Tags are camelCase, like every other wire shape in this repo.
 type resolutionRecord struct {
-	Return    *returnRecord `json:"return,omitempty"`
-	IsSettled bool          `json:"isSettled"`
+	Counterattacks []counterRecord    `json:"counterattacks,omitempty"`
+	Suspended      map[uuid.UUID]bool `json:"suspended,omitempty"`
+	Return         *returnRecord      `json:"return,omitempty"`
+	IsSettled      bool               `json:"isSettled"`
 	// DamageSkill is what measured the damage (always "Force" now; rows from before the swap
 	// went away may say "Grab" or "None", read as stored). Absent on a turn with no attack.
 	DamageSkill  string                  `json:"damageSkill,omitempty"`
@@ -114,6 +117,12 @@ type returnedDamageRecord struct {
 	Final   int               `json:"final"`
 }
 
+type counterRecord struct {
+	ActionID uuid.UUID             `json:"actionId"`
+	ActorID  uuid.UUID             `json:"actorId"`
+	Result   characterResultRecord `json:"result"`
+	Return   *returnRecord         `json:"return,omitempty"`
+}
 type returnRecord struct {
 	ActorID uuid.UUID `json:"actorId"`
 	Final   int       `json:"final"`
@@ -231,7 +240,7 @@ type wallResultRecord struct {
 //
 // landingViews (keyed by the escaping character, CharacterResult.TargetID) goes into each
 // escape entry whose piece moved — a landing, or escaped — see escapeRecord.LandingViews.
-func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]map[uuid.UUID]masteraction.View) ([]byte, error) {
+func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]map[uuid.UUID]masteraction.View, reactions ...action.Action) ([]byte, error) {
 	if res == nil {
 		return nil, nil
 	}
@@ -241,10 +250,21 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 		ActionResult: rollResultRecord(res.ActionResult),
 		Characters:   make([]characterResultRecord, 0, len(res.CharacterResults)),
 	}
-	if r := res.Return; r != nil {
-		rec.Return = &returnRecord{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	for _, re := range reactions {
+		if re.StrikeSuspended {
+			if rec.Suspended == nil {
+				rec.Suspended = map[uuid.UUID]bool{}
+			}
+			rec.Suspended[re.GetID()] = true
+		}
 	}
-	for _, cr := range res.CharacterResults {
+	toReturn := func(r *service.ReturnResult) *returnRecord {
+		if r == nil {
+			return nil
+		}
+		return &returnRecord{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	}
+	character := func(cr service.CharacterResult) characterResultRecord {
 		out := characterResultRecord{
 			TargetID: cr.TargetID, ReactionID: cr.ReactionID,
 			ReactionKind: cr.ReactionKind, ReactionTotal: cr.ReactionTotal,
@@ -286,7 +306,14 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 				AgainstID: m.Against.ID(), ExpiresAt: string(m.ExpiresAt), Reason: m.Reason,
 			})
 		}
-		rec.Characters = append(rec.Characters, out)
+		return out
+	}
+	rec.Return = toReturn(res.Return)
+	for _, cr := range res.CharacterResults {
+		rec.Characters = append(rec.Characters, character(cr))
+	}
+	for _, strike := range res.Counterattacks {
+		rec.Counterattacks = append(rec.Counterattacks, counterRecord{ActionID: strike.ActionID, ActorID: strike.ActorID, Result: character(strike.Result), Return: toReturn(strike.Return)})
 	}
 	for _, e := range res.Errors {
 		rec.Errors = append(rec.Errors, resolutionErrorRecord{
@@ -324,10 +351,13 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 		ActionResult:     service.RollResult(rec.ActionResult),
 		CharacterResults: make([]service.CharacterResult, 0, len(rec.Characters)),
 	}
-	if r := rec.Return; r != nil {
-		out.Return = &service.ReturnResult{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
+	toReturn := func(r *returnRecord) *service.ReturnResult {
+		if r == nil {
+			return nil
+		}
+		return &service.ReturnResult{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
 	}
-	for _, c := range rec.Characters {
+	character := func(c characterResultRecord) service.CharacterResult {
 		cr := service.CharacterResult{
 			TargetID: c.TargetID, ReactionID: c.ReactionID,
 			ReactionKind: c.ReactionKind, ReactionTotal: c.ReactionTotal,
@@ -366,7 +396,14 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 				ExpiresAt: match.Lifetime(m.ExpiresAt), Reason: m.Reason,
 			})
 		}
-		out.CharacterResults = append(out.CharacterResults, cr)
+		return cr
+	}
+	out.Return = toReturn(rec.Return)
+	for _, cr := range rec.Characters {
+		out.CharacterResults = append(out.CharacterResults, character(cr))
+	}
+	for _, strike := range rec.Counterattacks {
+		out.Counterattacks = append(out.Counterattacks, service.CounterattackResult{ActionID: strike.ActionID, ActorID: strike.ActorID, Result: character(strike.Result), Return: toReturn(strike.Return)})
 	}
 	for _, e := range rec.Errors {
 		out.Errors = append(out.Errors, service.ResolutionError{
@@ -389,19 +426,19 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 	return out
 }
 
-// decodeLandingViews reads back, per escaping character, who saw each escape's landing live
-// (escapeRecord.LandingViews). nil when no escape entry carries any — no landing, or a row
-// written before they were recorded — and for a row that will not decode (DecodeResolution
-// already logs that one).
-func decodeLandingViews(raw []byte) map[uuid.UUID]map[uuid.UUID]masteraction.View {
+// decodeTurnViews recupera quem viu os pousos e quais reações ficaram suspensas.
+func decodeTurnViews(raw []byte) (map[uuid.UUID]map[uuid.UUID]masteraction.View, map[uuid.UUID]bool) {
 	if len(raw) == 0 {
-		return nil
+		return nil, nil
 	}
 	var rec resolutionRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
-		return nil
+		return nil, nil
 	}
 	var out map[uuid.UUID]map[uuid.UUID]masteraction.View
+	for _, strike := range rec.Counterattacks {
+		rec.Characters = append(rec.Characters, strike.Result)
+	}
 	for _, c := range rec.Characters {
 		if c.Escape == nil || c.Escape.LandingViews == nil {
 			continue
@@ -411,7 +448,7 @@ func decodeLandingViews(raw []byte) map[uuid.UUID]map[uuid.UUID]masteraction.Vie
 		}
 		out[c.TargetID] = c.Escape.LandingViews
 	}
-	return out
+	return out, rec.Suspended
 }
 
 // copyPosition copies a grid position so the record and the resolution never share one.

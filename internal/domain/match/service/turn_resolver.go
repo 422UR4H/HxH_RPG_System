@@ -135,15 +135,9 @@ type ResolveInput struct {
 // turn close. That is what lets the collision be recomputed on every reaction without
 // applying damage several times.
 //
-// There is deliberately NO per-reaction result list. Phase 5 carried one — ReactionResults,
-// one zero-Roll entry per attached reaction — and it was never populated, never persisted
-// (see resolution_record.go) and never put on the wire. Every fact such a list could hold is
-// already reported by the one code path that knows which roll a given kind reads: an OPENED
-// reaction's kind, total, own ID, ladder and stopping verdict all land on the CharacterResult
-// of the target that sent it (ReactionKind, ReactionTotal, ReactionID, Ladder,
-// ReactionStopsAttack), and one that is merely ATTACHED is named in PendingReactions below. A
-// second list keyed differently would be a parallel truth to keep in sync with those, for no
-// reader — so the stub was removed rather than implemented.
+// Cada golpe guarda as respostas em CharacterResult. A ação principal
+// usa CharacterResults e os contra-ataques usam Counterattacks, um
+// resultado por golpe, mesmo quando a ação principal caiu.
 type TurnResolution struct {
 	// HitTotalHidden: o total do acerto saiu desta cópia (Viewer.HideHitTotal). Só a projeção de um
 	// jogador o liga; não é gravado.
@@ -151,6 +145,7 @@ type TurnResolution struct {
 	Return           *ReturnResult
 	ActionResult     RollResult
 	CharacterResults []CharacterResult
+	Counterattacks   []CounterattackResult
 	Blows            []*battle.Blow
 	WallResults      []WallResult
 	IsSettled        bool
@@ -163,11 +158,10 @@ type TurnResolution struct {
 	// second copy in turns.resolution would be one that can diverge. ProjectResolution strips
 	// it for anyone but the master.
 	Conditions []CheckCondition
-	// PendingReactions is every reaction attached and not yet OPENED — the master's own to-do
-	// list of who may still get the floor, the default reactions the engine seated and the
-	// "nothing"s included (a nothing is opened only to place it in the chain). An unopened
-	// reaction IS in the calculation (buildChainOrder), after every opened one; this list is
-	// what lets the master pick the ORDER, which is the power opening carries.
+	// PendingReactions contém as reações que o mestre ainda pode abrir.
+	// As respostas de um contra-ataque aguardam a abertura dele.
+	// Também inclui as padrão e "nada". Mesmo sem abrir, elas entram no
+	// cálculo depois das que o mestre já abriu (buildChainOrder).
 	PendingReactions []PendingReaction
 	// Errors is every engine fault this resolution hit — see ResolutionError. Empty on a
 	// clean resolution, which is the overwhelmingly common case; a non-empty list means part
@@ -191,6 +185,7 @@ type TurnResolution struct {
 // PendingReaction is one attached-but-not-yet-opened reaction, as the master needs to choose
 // among them: who answered, with what, and the ID open_reaction expects back.
 type PendingReaction struct {
+	ReactToID  uuid.UUID
 	ReactionID uuid.UUID
 	ActorID    uuid.UUID
 	Kind       string
@@ -327,7 +322,7 @@ type CharacterResult struct {
 }
 
 // StunOutcome é o teste de Tenacidade contra o dano final de um alvo. Os dados caem uma vez por
-// (turno, alvo) e ficam no turno (Turn.StunAttempts); cada resolução os relê contra o dano final
+// (golpe, alvo) e ficam no turno (Turn.DiceFor); cada resolução os relê contra o dano final
 // dela, então uma edição do mestre no golpe muda a comparação, nunca os dados.
 type StunOutcome struct {
 	Roll        RollOutcome
@@ -390,42 +385,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 		// without their sheet the walk has nothing to derive anyway.
 		// Uma corrente que caiu antes do ataque o desfaz: ele não acontece (nenhum passo, nenhum golpe).
 		if a.Attack != nil && !a.Chain.Skipped && !tr.actorSheetMissing(in, a, res) {
-			chain := tr.seedChain(in, a)
-			landings := in.Turn.EscapeLandings()
-			for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {
-				if a.Attack.Grab != "" && len(a.TargetID) != 1 {
-					continue
-				}
-				if in.Targets.CategorizeTarget(step.targetID) != TargetKindCharacter {
-					continue
-				}
-				cr, next, short, resErr := tr.resolveCharacterStep(in, a, step, chain)
-				if resErr != nil {
-					res.Errors = append(res.Errors, *resErr)
-					continue
-				}
-				// Where a FAILED escape lands is the master's choice, stored on the turn
-				// (edit_action's escapeLanding) — the engine has no rule for it
-				// (front-combat-phases.md §6A.5, B13). An escape that passed goes to its own
-				// slot, so a stored choice is not copied for it: the choice stands while the
-				// turn is open and only counts if, as read now, the escape failed. A fresh
-				// EscapeResult rather than a write through the pointer ResolveReaction made.
-				if cr.Escape != nil && !cr.Escape.Escaped {
-					if pos, ok := landings[cr.ReactionID]; ok {
-						esc := *cr.Escape
-						esc.Landing = &pos
-						cr.Escape = &esc
-					}
-				}
-				chain = next
-				// O acerto é o mesmo em todo passo: noteShortage o pede uma vez só.
-				for _, ds := range short {
-					res.DiceShort = noteShortage(res.DiceShort, ds.Ref, ds.Need)
-				}
-				res.CharacterResults = append(res.CharacterResults, cr)
-				res.Blows = append(res.Blows, cr.Blow)
-			}
-			tr.resolveReturns(in, res, a.GetActorID())
+			tr.resolveStrike(in, a, res)
 			// ActionResult is the attacker's own Hit roll — one swing, shared by the whole
 			// chain: resolveCharacterStep derives cr.Hit with a nil Ledger (see its own
 			// comment), so the total, dice and critical flags are identical no matter which
@@ -449,6 +409,8 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				res.ActionResult = rollResultOf(first.Hit, cd)
 			}
 		}
+
+		tr.resolveCounterattacks(in, res)
 
 		for _, targetID := range a.TargetID {
 			switch in.Targets.CategorizeTarget(targetID) {
@@ -508,10 +470,11 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 		opened[id] = true
 	}
 	for i, r := range reactions {
-		if opened[r.GetID()] {
+		if opened[r.GetID()] || !in.Turn.CanOpenReaction(&r) {
 			continue
 		}
 		pr := PendingReaction{
+			ReactToID:  r.ReactToID,
 			ReactionID: r.GetID(),
 			ActorID:    r.GetActorID(),
 			Kind:       string(r.ReactionKind),
@@ -752,8 +715,8 @@ func (tr TurnResolver) resolveCharacterStep(
 		// que segue na cadeia (passo 4) não é dobrado — cada alvo dobra o que ele mesmo toma.
 		eff, excess := def.Split(cr.RawDamage)
 		if raw := ReturnDamage(excess, cr.Hit); raw > 0 && len(short) == 0 {
-			cr.Returned = returnedDamage(in, a.GetActorID(), step.targetID, raw)
-			short = noteShortage(short, DiceRef{ReturnSource: step.targetID}, cr.Returned.Defense.Short)
+			cr.Returned = returnedDamage(in, a.GetID(), a.GetActorID(), step.targetID, raw)
+			short = noteShortage(short, DiceRef{ActionID: a.GetID(), ReturnSource: step.targetID}, cr.Returned.Defense.Short)
 		}
 		cr.EffectiveDamage = in.Rules.CriticalDamage(eff, cr.Hit.IsCritical)
 		cr.CriticalDamage = cr.Hit.IsCritical && eff > 0
@@ -762,9 +725,9 @@ func (tr TurnResolver) resolveCharacterStep(
 	if cr.EffectiveDamage > 0 && len(short) == 0 {
 		// O atordoamento depois do dano (E10): Tenacidade contra o dano final, lida com os status
 		// do alvo, dos dados guardados no turno (que a sessão tira na primeira falta).
-		stun := tr.deriveStun(in, step.targetID, targetSheet, cr.EffectiveDamage)
+		stun := tr.deriveStun(in, a.GetID(), step.targetID, targetSheet, cr.EffectiveDamage)
 		cr.Stun = &stun
-		short = noteShortage(short, DiceRef{StunTarget: step.targetID}, stun.Roll.Short)
+		short = noteShortage(short, DiceRef{ActionID: a.GetID(), StunTarget: step.targetID}, stun.Roll.Short)
 	}
 
 	// 4. What the chain leaves for whoever is walked next.
@@ -813,9 +776,9 @@ func (tr TurnResolver) deriveHit(
 // deriveStun deriva o teste de Tenacidade do alvo contra o dano final, com os dados que o turno
 // guarda para ele (nunca rola: a falta vai em DiceShort).
 func (tr TurnResolver) deriveStun(
-	in ResolveInput, targetID uuid.UUID, targetSheet *csSheet.CharacterSheet, finalDamage int,
+	in ResolveInput, actionID, targetID uuid.UUID, targetSheet *csSheet.CharacterSheet, finalDamage int,
 ) StunOutcome {
-	roll := RollCalculator{}.Derive(in.Rules, in.Turn.StunAttempts(targetID), RollInput{
+	roll := RollCalculator{}.Derive(in.Rules, in.Turn.DiceFor(actionID).StunAttempts(targetID), RollInput{
 		SkillName:  enum.Tenacity.String(),
 		SkillValue: skillValueOf(targetSheet, enum.Tenacity.String()),
 		Status:     StatusRollOf(in.Effects[targetID], statuseffect.Test{Skill: enum.Tenacity}),
@@ -888,4 +851,44 @@ func rollResultOf(o RollOutcome, cd *int) RollResult {
 		r.Margin = &m
 	}
 	return r
+}
+
+// resolveStrike resolve um golpe com sua própria cadeia, respostas e retorno.
+func (tr TurnResolver) resolveStrike(in ResolveInput, a action.Action, res *TurnResolution) {
+	chain := tr.seedChain(in, a)
+	landings := in.Turn.EscapeLandings()
+	for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {
+		if a.Attack.Grab != "" && len(a.TargetID) != 1 {
+			continue
+		}
+		if in.Targets.CategorizeTarget(step.targetID) != TargetKindCharacter {
+			continue
+		}
+		cr, next, short, resErr := tr.resolveCharacterStep(in, a, step, chain)
+		if resErr != nil {
+			res.Errors = append(res.Errors, *resErr)
+			continue
+		}
+		// Where a FAILED escape lands is the master's choice, stored on the turn
+		// (edit_action's escapeLanding) — the engine has no rule for it
+		// (front-combat-phases.md §6A.5, B13). An escape that passed goes to its own
+		// slot, so a stored choice is not copied for it: the choice stands while the
+		// turn is open and only counts if, as read now, the escape failed. A fresh
+		// EscapeResult rather than a write through the pointer ResolveReaction made.
+		if cr.Escape != nil && !cr.Escape.Escaped {
+			if pos, ok := landings[cr.ReactionID]; ok {
+				esc := *cr.Escape
+				esc.Landing = &pos
+				cr.Escape = &esc
+			}
+		}
+		chain = next
+		// O acerto é o mesmo em todo passo: noteShortage o pede uma vez só.
+		for _, ds := range short {
+			res.DiceShort = noteShortage(res.DiceShort, ds.Ref, ds.Need)
+		}
+		res.CharacterResults = append(res.CharacterResults, cr)
+		res.Blows = append(res.Blows, cr.Blow)
+	}
+	tr.resolveReturns(in, res, a.GetID(), a.GetActorID())
 }

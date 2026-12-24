@@ -417,3 +417,58 @@ func TestChainEscapeRemovalCarriesUpdatedAt(t *testing.T) {
 		t.Fatalf("writes = %+v, want the removal with UpdatedAt", h.AgainstWrites)
 	}
 }
+
+func TestChainTreatCounterattackChoiceSuspendedEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		existing, resume bool
+	}{
+		{"first test", false, true}, {"existing chain", true, true}, {"never resumed", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			parent, _, reach := incomingBlow(t, f, true)
+			other := f.chars[2]
+			fire := burning(other, 50, 0)
+			setEffects(f.s, other, fire)
+			r := counterChoice(f.chars[0], parent.GetID())
+			var spec *matchsession.ChainSpec
+			if tc.existing {
+				spec = &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+			}
+			if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			*reach = false
+			f.s.ResolveOpenTurn()
+			c, ck, h, err := f.s.AddChainTest(r.GetID(), skilltest.Subject{Skill: enum.Acrobatics}, 0, matchsession.ChainTestEdit{Against: fire.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e, _ := effectByID(f.s, other, fire.ID); e.Params.Intensity != 50 || ck.AgainstSettled || len(h.AgainstWrites) != 0 || (c.HappenedAt != nil) != tc.existing {
+				t.Fatalf("settled while suspended: effect=%+v writes=%v", e, h.AgainstWrites)
+			}
+			want := 50
+			if tc.resume {
+				totalTo(t, f, ck, 12)
+				*reach = true
+				f.s.ResolveOpenTurn()
+				f.s.ResolveOpenTurn()
+				if !ck.AgainstSettled || len(f.s.TakeChainHappening().AgainstWrites) != 1 {
+					t.Fatal("did not settle once on return")
+				}
+				want -= 12
+			}
+			tr, err := f.s.CloseOpenTurn()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e, _ := effectByID(f.s, other, fire.ID); e.Params.Intensity != want || len(tr.ClosedChains.AgainstWrites) != 0 || len(f.s.TakeChainHappening().AgainstWrites) != 0 {
+				t.Fatalf("unexpected treatment at close: effect=%+v", e)
+			}
+		})
+	}
+}

@@ -124,6 +124,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 |---|---|
 | [`action_enqueued`](#action_enqueued) | só quem enviou |
 | [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId?, chain? }`, cada um no seu corte) |
+| [`reaction_options_updated`](#reaction_options_updated) | mestre e donos das fichas, lista das opções no turno |
 | [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId?, chain? }`); não é `reaction_attached` |
 | [`action_queued`](#action_queued) | **só o mestre** (com `statusNotes`) |
 | [`action_cancelled`](#action_cancelled) | **o mestre + quem pediu**; também o dono da ação que um status derrubou |
@@ -346,9 +347,9 @@ crítica, e só então a posse (`game_error`).
 
 ### `attach_reaction`
 
-**Direção:** cliente → servidor. **Quem:** o jogador de um personagem que **está em
-`targetId` da ação aberta**. Um espectador não reage: recebe
-`game_error: Só quem é alvo da ação aberta pode reagir a ela.`.
+Cliente → servidor. Pode reagir o dono de um personagem alvo, ou o mestre pelo NPC.
+O campo `reactToId` identifica a ação aberta ou um contra-ataque aberto contra esse
+personagem. Há uma resposta por par de ficha e golpe. Espectadores não reagem.
 
 Anexa uma reação ao turno aberto. **Anexar não é narrar** — a reação entra no cálculo na
 hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_reaction`](#open_reaction).
@@ -360,12 +361,34 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > alvo mandar **a substitui** (o `attach_reaction` não é recusado por ela). Mandar `default`
 > explicitamente mantém o registro sentado — os mesmos dados e as edições do mestre, nada rola de
 > novo — sob o ID da reação que chegou. Um alvo que o mestre tira de `targetIds` perde a sentada;
-> um que entra ganha uma. Nenhum dado cai ao sentar.
+> um que entra ganha uma. A Defesa sob Guarda aberta usa dados já na prévia.
+
+**Responder ao contra-ataque.** Quando o mestre abre o contra-ataque, o atacante
+original pode substituir a resposta padrão desse golpe. Reutilize `attach_reaction`
+com o id do contra-ataque em `reactToId`. Por exemplo, para abrir mão da Defesa,
+
+```json
+{
+  "type": "attach_reaction",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "reactToId": "44444444-4444-4444-8444-444444444444",
+    "reactionKind": "nothing"
+  }
+}
+```
+
+Com a Guarda aberta, o reflexo e o repelir ficam bloqueados, inclusive a esquiva
+fechada que exige reflexo. A Defesa vale rolada, se permitida, mesmo ao fechar o
+turno antes de abrir o golpe. O escape tem desvantagem nos dois testes. O fechado
+mantém Evasão. Cabe um só deslocamento de escape no turno para esse personagem.
+As demais respostas continuam independentes. A corrente de um contra-ataque
+pode cair, mas ninguém responde com outro contra-ataque.
 
 O payload é o mesmo `ActionPayload`, com `reactToId` e `reactionKind` obrigatórios.
 
 **Testes na reação (fase 2).** `tests` marca perícias junto da reação (os dados caem no envio); a margem
-passa à esquiva/repelir, o patamar do 10 faz a reação falhar (o golpe pega, a defesa do corpo ainda
+passa à esquiva, ao repelir ou ao golpe do contra-ataque. O patamar do 10 faz a reação falhar (o golpe pega, a defesa do corpo ainda
 reduz) e **o custo da reação não muda**. `chain` é **recusado** numa reação (a ordem é sempre testes,
 depois a reação). O ack `reaction_attached` traz `chain` (a declaração). Contrato completo:
 [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
@@ -408,6 +431,7 @@ as separa, porque o que as separa é a intenção do jogador.
 | `escapeGuard` | `dodge` + `move` | `action` + `move` | **Dash** |
 | `closedEscape` | `dodge` + `move` (+ `Evasion`, acrescentada pelo servidor) | `move` | **Shift** |
 | `repel` | `repel` | `action` | — |
+| `counterattack` | `attack` | `action` | só contra o autor da ação que caiu |
 
 **As perícias da reação são derivadas pelo servidor.** `dodge.rollCheck.skillName` é sempre
 `Reflex`, `repel.rollCheck.skillName` é sempre `Repel`, e `closedDodge`/`closedEscape` ganham a
@@ -425,6 +449,37 @@ Payload mínimo de cada tipo, além de `actorId`, `reactToId` e `reactionKind`:
 | `escape`, `escapeGuard` | `dodge: {}`, `move: {category: "Dash", position}` |
 | `closedEscape` | `dodge: {}`, `move: {category: "Shift", position}` |
 | `repel` | `repel: {}` ou `repel: {weapon}` |
+| `counterattack` | `attack: {}` ou `attack: {weapon}` |
+
+**Contra-ataque.** O alvo de um ataque interrompido por uma queda corporal com
+Guarda aberta pode responder com um ataque comum no mesmo turno. A falta de 10
+da Carga sozinha deixa o golpe sair. O servidor confere peças, obstáculos e arma
+no envio e nas conversões. Para corpo a corpo as peças precisam ocupar a mesma
+casa ou casas vizinhas, mesmo com arma longa. Para distância basta a trajetória
+livre. Se faltar posição, o golpe fica indisponível. A posição usada já inclui o
+movimento que realmente aconteceu.
+
+```json
+{
+  "type": "attach_reaction",
+  "payload": {
+    "actorId": "22222222-2222-4222-8222-222222222222",
+    "reactToId": "33333333-3333-4333-8333-333333333333",
+    "reactionKind": "counterattack",
+    "attack": { "weapon": "Sword" }
+  }
+}
+```
+
+Contra um Agarrar interrompido, envie também `grabResistance` no topo do
+payload (`Force` ou `Sneak`). Assim, se o mestre recuperar o agarrão, o
+repelir convertido já terá a resistência escolhida.
+
+O servidor determina o destino pelo autor da ação. Se enviar `targetId`, informe
+só esse autor. Omita movimento, interação, Agarrar e distribuição de dano. A Carga
+vem do golpe preparado na fila. Não envie a Carga de novo. O servidor a põe no fim
+dos testes da reação, com uma desvantagem, sem atraso. Ela sai da corrente quando
+o golpe volta a repelir e retorna com os mesmos dados quando ele volta a ser ataque.
 
 **A categoria de `move` das três fugas é validada no SERVIDOR, não sugerida.**
 `ReactionKind.RequiredMoveCategory()` (`reaction_kind.go`) fixa o par; `action_mapper.go`
@@ -450,11 +505,10 @@ personagem em cada barra que cobra — e, se consumiu algo, a troca custa **Desv
 (`SystemBias = -1`). **Exceção (2026-10-11, versão simples, vai ser enriquecida):** uma fuga para
 **a mesma casa** (col, row) do movimento que estava na fila não é troca — se toda ação consumida é
 um movimento puro (sem ataque nem interação) para aquele destino, ela é consumida mas a reação
-**não** rola com Desvantagem (`sameMoveAsQueued` em `match_session.go`). **Segunda exceção
-(2026-10-13, mesma simplicidade):** um `repel` contra quem está atacando, quando toda ação
-consumida é um ataque puro (sem movimento nem interação) cujo **único** alvo é esse atacante —
-o golpe que estava na fila, dado como resposta (`sameBlowAsQueued`). As duas exceções moram em
-`keepsQueuedIntent`. O mestre pode pôr Desvantagem mesmo assim, como em qualquer rolagem. Cancelar
+**não** rola com Desvantagem (`sameMoveAsQueued` em `match_session.go`). **Golpe preparado.** Use a mesma arma contra o autor. No repelir,
+vale o ataque puro que mirava somente esse atacante. No contra-ataque, basta o ataque
+incluir esse atacante. A reação aproveita apenas o golpe, com a Carga se houver. Agarrar,
+finta e mudança de arma são troca de intenção. O mestre pode pôr Desvantagem mesmo assim, como em qualquer rolagem. Cancelar
 antes na rodada continua marcando a Desvantagem. Por barra que cobra, a ação consumida é a de **melhor chave** naquela barra
 (`BestPendingFor`, a mesma escolha do escalonador); uma ação combinada, que está nas duas
 barras, sai uma vez só. Os IDs consumidos vão ao dono e ao mestre em
@@ -508,7 +562,7 @@ de que alguém reagiu.
 | `invalid_action` | `reaction "X" must carry a dodge` / `a move` / `a repel`; `reaction kind "X" is not in the catalogue`; `reaction "X" must move with Y, not Z` (categoria de `move` errada — ver a matriz acima); `reaction "X" must not carry a move` (`move` presente numa reação que **não** desloca — `dodge`, `closedDodge` ou `nothing` — checagem de presença, distinta da de categoria acima). |
 | `match_not_started` | Sessão inexistente. |
 | `move_blocked` | O caminho da peça até `move.position` cruza uma parede que bloqueia movimento. A recusa ocorre antes de rolar, cobrar barras ou substituir a reação padrão. Vale também para `enqueue_action` com `reactToId`. |
-| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem na mesma ação, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
+| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
 
 ### `open_next_action`
 
@@ -673,6 +727,9 @@ abertas, na ordem em que ele abriu, e depois pelos demais alvos, na ordem de `ta
 um com a reação anexada a ele, aberta ou não** (corrigido em 2026-10-12: até então uma reação
 não aberta era ignorada e o alvo levava as passivas, embora ela já tivesse cobrado as barras).
 
+A ordem dos contra-ataques é a de abertura dos golpes, seguida pela de chegada
+dos que o mestre não abriu. A ordem das defesas não troca a dos golpes.
+
 **`nothing` nunca precisa ser aberto.** "Não fiz nada" não tem narração — a mesa já vê na
 resolução —, então ele entra na cadeia sem ser aberto e não segura o
 [`close_turn`](#close_turn). Mas **pode** ser aberto, como qualquer reação: abrir é também onde
@@ -685,7 +742,8 @@ ferramenta do mestre para controlar o tempo dessa escolha.
 
 > **`reactionId` vem de `resolution_updated.pendingReactions[].reactionId`** (master-only),
 > ou de `close_turn_refused.pendingReactions[]`. Uma reação já aberta aparece em
-> `targets[].reaction.reactionId`.
+> `targets[].reaction.reactionId`. No contra-ataque, veja também
+> `counterattacks[].actionId` e `counterattacks[].result.reaction.reactionId`.
 
 Abrir **não cobra nada**: as barras foram debitadas no *attach*, justamente para que narrar
 não mova número.
@@ -1440,6 +1498,53 @@ reação cancelou em cascata (ao mestre e a quem reagiu), depois do `reaction_at
 dispara **uma vez**; quem reconecta depois acha a fila já sem a ação em `match_full_state.queue`
 (mestre) e `.ownQueue` (jogador).
 
+### `reaction_options_updated`
+
+A fonte das escolhas do painel é `reactionOptions`. Leia a lista na abertura e em
+`match_full_state`. A mensagem `reaction_options_updated` substitui a lista inteira
+do `turnId`, inclusive por `[]`. Limpe-a no fechamento. Ignore atualizações de
+outro turno. O mestre acompanha todas as fichas. Cada jogador recebe as suas.
+
+Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataque carregado.
+
+```json
+{
+  "type": "reaction_options_updated",
+  "payload": {
+    "turnId": "11111111-1111-4111-8111-111111111111",
+    "reactionOptions": [{
+      "actorId": "22222222-2222-4222-8222-222222222222",
+      "reactToId": "33333333-3333-4333-8333-333333333333",
+      "kinds": [],
+      "reactionId": "44444444-4444-4444-8444-444444444444",
+      "reactionKind": "counterattack",
+      "meleeReachable": true,
+      "rangedReachable": true,
+      "attack": { "weapon": "Sword", "hit": { "skillName": "Accuracy" }, "damage": { "skillName": "Force" } },
+      "repel": { "weapon": "Sword", "rollCheck": { "skillName": "Repel" } },
+      "chargePoints": 1
+    }]
+  }
+}
+```
+
+| Campo | Como usar |
+|---|---|
+| `actorId`, `reactToId` | Identificam a ficha que responde e o golpe. Copie os dois no envio. Uma ficha pode ter várias escolhas no turno, uma por golpe. |
+| `kinds` | Ofereça só os tipos listados. Quando uma queda corporal impede o golpe e abre a Guarda, `counterattack` ocupa o lugar de `repel` se houver alcance e o status permitir. |
+| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. O servidor confere novamente no envio. |
+| `attack`, `repel` | Configuração para abrir o painel já preenchido. Copie apenas o componente do tipo escolhido. A mera presença do componente não autoriza o envio. |
+| `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
+| `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
+| `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
+
+Quando o atacante está Escondido para o jogador, o `turn_opened` reduzido
+continua com `turnId` e `actorHidden`. As opções chegam à parte, sem as armas
+preparadas nem os indicadores de alcance. Trate o `reactToId` da opção como
+uma referência opaca à reação padrão da própria ficha. Ela permite responder ao golpe sem entregar o id da ação
+oculta. Não tente identificar o atacante por essa referência. Nos demais avisos,
+o servidor omite o vínculo que revelaria o atacante.
+
 ### `reaction_attached`
 
 **Direção:** servidor → cliente. **Destino:** quem reagiu **+ o mestre** — uma cópia só quando
@@ -1456,6 +1561,7 @@ pendente do mesmo personagem. Uma reação que volta ao turno pelo desfazer de u
 | Campo | Tipo | Significado |
 |---|---|---|
 | `turnId` | uuid | O turno aberto a que a reação foi anexada. |
+| `reactToId` | uuid | Golpe a que responde, quando visível. |
 | `reactionId` | uuid | O ID da reação — o que [`open_reaction`](#open_reaction) pede de volta e o que `ownReactions` indexa. |
 | `actorId` | uuid | O personagem que reagiu (o NPC, quando o mestre reage por ele). |
 | `consumedActionIds` | uuid[] | As ações da fila que uma reação cobrada consumiu. |
@@ -2143,6 +2249,7 @@ junto é de turno aberto.
 | `reaction.stopsAttack` | É a contribuição **deste** aparo, não se alguém antes na corrente já parou o ataque. |
 | `reaction.systemBias` | A **Desvantagem que o próprio motor** pôs nas velocidades da reação (`actionSpeed` e, se ela move, `moveSpeed`): `-1` quando ela consumiu uma ação da fila (menos a fuga para o mesmo destino do movimento consumido) ou quem reage cancelou antes nesta rodada (ver [`attach_reaction`](#attach_reaction)). **Ausente** = nenhuma. Acumula com o viés que o mestre der no `edit_action` e com o dos efeitos de status: os níveis **somam e se cancelam** (um `+1` do mestre anula o `-1` do sistema; `+2` deixa uma vantagem líquida de 1 nível). O mesmo valor de `systemBias` da ação ([`reaction_opened`](#reaction_opened)), aqui para o painel não precisar cruzar mensagens. |
 | `pendingReactions` | Reações **anexadas e ainda não abertas** — a padrão sentada e o `nothing` inclusive. **Sempre master-only**, mesmo num payload liquidado. É a lista de tarefas do mestre (de quem ainda pode ganhar a palavra), não estado de mesa. A reação não aberta **está** no cálculo (em `targets[].reaction`, com `opened: false`); esta lista é o que deixa o mestre escolher a ordem. |
+| `pendingReactions[].reactToId` | Id do golpe que recebe a reação. Vale também na recusa de fechamento. |
 | `pendingReactions[].seated` | `true` na reação padrão que o servidor sentou para um alvo que ainda não respondeu — "ainda calado" × "escolheu a padrão". Ausente quando o alvo respondeu. |
 | `pendingReactions[].kind` | O tipo da reação. **Com efeitos de status, a sentada segue os status do alvo:** `"default"` (inteira, ou só com as passivas que os status permitem) ou **`"nothing"` com `seated: true`** quando o alvo não pode reagir ou perdeu as duas passivas (esquiva por reflexo e defesa padrão). O front não pode assumir que `seated` implica `default`. |
 | `pendingReactions[].arrival` | A ordem em que a reação foi anexada neste turno (`1` = a primeira), contando as já abertas. |
@@ -2716,6 +2823,7 @@ continuam, porque isso o dono já sabia que declarou.
 | `openTurn.actionId` / `openTurn.action` | **B2 (design spec §4.2).** Os mesmos dois campos que o [`turn_opened`](#turn_opened) ao vivo já mandou para este mesmo destinatário — `action` projetado pela MESMA regra (mestre vê `actionwire.Full`; todo mundo mais, inclusive o dono, vê `actionwire.Opened` depois do deny-list de `service.ProjectAction`). O exemplo acima é o que o MESTRE vê; um jogador que reconecta recebe o corte de `Opened` aqui, exatamente como no `turn_opened` que perdeu ao cair — **inclusive o gate de fog de `move.from`/`move.position`** (ver [`turn_opened`](#onde-a-peça-vai-movefrom-e-moveposition-seguem-a-fog)), lido da visão dele no momento da reconexão, com `move.from` como origem julgada. Sem `actionId` o cliente não tinha como casar este turno com uma ação da própria fila reconciliada (`ownQueue`, B12). |
 | `openTurn.actorHidden` | Para quem não percebe o ator Escondido, o `openTurn` vem reduzido como o [`turn_opened`](#ator-escondido-a-mensagem-reduzida): `turnId` e `actorHidden: true` (sem `actorId`, `actionId` e `action`). `reactions` continua trazendo as reações abertas dos reatores que o destinatário percebe (a vítima visível respondendo ao ator Escondido, por exemplo), sem `reactToId`. Ausente numa mensagem normal. Um alvo Escondido que o destinatário não percebe sai de `openTurn.action.targetId`. |
 | `openTurn.reactions` | **Fase 7 (design spec §4.1).** As reações **abertas** do turno aberto, na ordem em que o mestre as abriu — cada uma cortada para este destinatário **exatamente** como o [`reaction_opened`](#reaction_opened) ao vivo a cortou (`reactionWireLocked`, o mesmo código): mestre vê `actionwire.Full`; todo mundo mais, o dono inclusive, `actionwire.Opened` depois de `service.ProjectAction` (rótulo fechado rebaixado, `Evasion` e `consumedActionIds` tirados para um terceiro), com o destino de uma fuga passando pelo gate de fog da peça do reator, julgado da casa em que a peça está agora (nenhuma fuga desloca antes do fechamento). Assim a reconexão mostra à mesa os mesmos balões e fantasmas de fuga, **na mesma ordem** — a ordem muda o resultado. Uma reação anexada e **não** aberta nunca está aqui: ela nunca foi anunciada. A reação aberta de um reator Escondido que o destinatário não percebe também fica de fora (ver `openTurn.actorHidden`). Ausente (`omitempty`) quando nenhuma está aberta. |
+| `reactionOptions` | [Escolhas e configurações por golpe](#reaction_options_updated) do turno aberto. Em `ownReactions[]`, use `reactToId` quando visível para associar a resposta ao golpe. |
 | `ownReactions` | **Fase 7 (design spec §4.2, decisões D5/D6).** As reações do turno aberto cujo ator pertence a este destinatário (`charToPlayer` — o mestre, pelos NPCs dele), **abertas ou não**, na ordem de chegada: o que o [`reaction_attached`](#reaction_attached) disse ao vivo, para um cliente que reconectou depois dele. Uma entrada é `{ reactionId, actorId, reactionKind, opened, consumedActionIds }`. `opened` diz se o mestre já deu a palavra ("reação enviada, aguardando o mestre" × "é a sua vez de narrar"). `reactionKind` é o **verdadeiro** — o dono vê o próprio (`closedEscape`, não `escape`). `consumedActionIds` são as ações da fila que ela consumiu — **sempre** lista, `[]` numa reação livre; uma declarada nomeada ali foi consumida, não perdida (regra de reconciliação abaixo). A reação padrão **sentada** não entra: não é resposta que o dono deu, e ele ainda pode reagir (uma `default` que ele declarou entra). Ausente (`omitempty`) quando o destinatário não tem nenhuma, ou não há turno aberto — aqui ausente e vazio querem dizer a mesma coisa, diferente de `ownQueue`: nenhuma reconciliação depende de distinguir os dois. |
 | `resolution` | O cálculo do turno aberto, **master-only**. Ausente para qualquer outro destinatário, e também ausente para o próprio mestre quando não há turno aberto. Mesmos dois eixos de `resolution_updated` (§6) — aqui só o eixo do TEMPO se manifesta, porque um snapshot de conexão sempre reflete um turno em aberto (`isSettled: false`); não existe um `match_full_state` de turno fechado. Traz `conditions` e `damageSkill` como o `resolution_updated` — é o que faz a edição do mestre sobreviver a recarregar. |
 | `queue` | A fila do mestre, **master-only pelo mesmo eixo de `resolution`** — ausente para qualquer outro destinatário. Um payload de [`action_queued`](#action_queued) **inteiro** por ação ainda pendente, na **ordem de inserção** da fila (não confundir com `bars.order`, que carrega a ordem *projetada* de execução — public, sem identidade de ação). Cada entrada carrega `action` **igual, byte a byte**, ao que o `action_queued` daquela ação já mandou ao vivo — as duas vêm de `newActionQueuedPayload` (`room.go`), então não podem divergir. `omitempty`: **ausente** significa fila vazia, não erro. Existe **com ou sem turno aberto** — o estado mais comum de reconectar é justamente "nada aberto ainda, três coisas esperando". É a versão de `action_queued` que **sobrevive à reconexão**; ver a nota na seção de `action_queued`. |
@@ -3594,3 +3702,22 @@ O front lê o dano pela resolução e o saldo em `targets[].payouts[]` com `appl
 O saldo vale tanto para sucesso como para aparo. Por exemplo, margem +2 com atraso de 3
 gera −1. Saldo zero, golpe que entrou ou regime livre não geram essa entrada. Preserve a
 ausência pelo corte de visibilidade. A margem bruta e o rótulo não bastam para inferir saldo.
+
+## Resultado dos contra-ataques
+
+`resolution_updated.counterattacks[]` separa os golpes dirigidos ao atacante
+original. O mestre recebe a prévia. Na liquidação, cada leitor recebe o que
+pode ver. Uma lista `targets` vazia no golpe original não significa que não
+houve dano no turno.
+
+| Campo do item | Significado |
+|---|---|
+| `actionId` | O `reactionId` do contra-ataque. |
+| `actorId` | Ficha de quem contra-atacou. |
+| `result` | Resultado contra o atacante original. Segue a forma de um item de `targets`, com a resposta, Defesa, dano e Tenacidade desse golpe. |
+| `result.hitTotal` | Acerto do contra-ataque. Omita o número na tela se o servidor o cortou por CD oculta. |
+| `return` | Dano que voltou ao autor do soco, quando houver. |
+
+Não some as prévias. O fechamento aplica a perda consolidada de cada ficha.
+Para atualizar Vida use `character_hp_changed`. Veja também o
+[histórico](match-history.md#contra-ataques-e-respostas-do-mesmo-turno).

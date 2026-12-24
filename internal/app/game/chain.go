@@ -549,7 +549,7 @@ func (r *Room) chainDeliveryLocked(ch *skilltest.Chain, readers []uuid.UUID, gon
 	}
 	sort.Slice(pids, func(i, j int) bool { return pids[i].String() < pids[j].String() })
 	for _, pid := range pids {
-		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid), gone); ok {
+		if p, ok := r.playerChainFormLocked(ch, pid, slices.Contains(readers, pid) || r.session.ReadWithdrawnCharge(ch.ActionID, pid), gone); ok {
 			out = append(out, skillTestDelivery{r.clients[pid], r.chainMessageLocked(p)})
 		}
 	}
@@ -691,7 +691,7 @@ func moveSkippedAtOpen(ch *skilltest.Chain) bool {
 
 // seatedChainLocked é a corrente da reação sentada de actorID no turno atual (nil sem ela) e quem
 // lia algum teste dela, colhidos antes de a reação declarada a substituir. O chamador segura r.mu.
-func (r *Room) seatedChainLocked(actorID uuid.UUID) (*skilltest.Chain, []uuid.UUID) {
+func (r *Room) seatedChainLocked(actorID, parentID uuid.UUID) (*skilltest.Chain, []uuid.UUID) {
 	if r.session == nil || r.session.GetActiveRound() == nil {
 		return nil, nil
 	}
@@ -699,7 +699,7 @@ func (r *Room) seatedChainLocked(actorID uuid.UUID) (*skilltest.Chain, []uuid.UU
 	if t == nil {
 		return nil, nil
 	}
-	seated := t.SeatedFor(actorID)
+	seated := t.SeatedForParent(actorID, parentID)
 	if seated == nil {
 		return nil, nil
 	}

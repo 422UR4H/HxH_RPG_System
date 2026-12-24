@@ -168,7 +168,7 @@ sequenceDiagram
     participant S as MatchSession
     participant M as Mestre
 
-    A->>R: enqueue_action {reactToId, reactionKind, dodge?/repel?/move?}
+    A->>R: attach_reaction {reactToId, reactionKind, dodge?/repel?/move?/attack?}
     R->>R: handleReaction
     R->>UC: Execute(session, userUUID, reaction)
     UC->>S: AttachReaction(reaction)
@@ -189,14 +189,15 @@ campos e custam três coisas diferentes:
 
 | `ReactionKind` | Barra de ação | Barra de movimento |
 |---|---|---|
-| `nothing`, `dodge`, `closedDodge` | — | — |
-| `repel` | ✔ | — |
+| `default`, `nothing`, `dodge`, `closedDodge` | — | — |
+| `repel`, `counterattack` | ✔ | — |
 | `closedEscape` | — | ✔ |
 | `escape`, `escapeGuard` | ✔ | ✔ |
 
-**Uma reaction anexada e não aberta NÃO vira passo da cadeia.** É deliberado: se ela afetasse a
-colisão antes de o mestre dar a palavra, a ordem de abertura deixaria de importar — e a ordem
-importar *é* o poder de jogo desta fase.
+As reações abertas entram no cálculo pela ordem do mestre. As demais entram depois,
+pela ordem de chegada. Para cada contra-ataque, o atacante original tem uma defesa
+independente. Ao abrir o contra-ataque, o mestre dá ao atacante a oportunidade de
+responder com `attach_reaction` e o id desse golpe em `reactToId`. O turno é o mesmo.
 
 ## Tempo 4 — editar
 

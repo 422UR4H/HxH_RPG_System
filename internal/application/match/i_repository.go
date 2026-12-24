@@ -459,6 +459,8 @@ type HistoryTurn struct {
 	// Stuns é o atordoamento por ficha (alvo ou atacante), para quem lê o teste dela. É nil quando
 	// nenhum. O registro da resolução não o guarda: vem do teste automático.
 	Stuns map[uuid.UUID]HistoryStun
+	// Primeiro o golpe, depois a ficha que recebeu dano direto ou retorno.
+	CounterStuns map[uuid.UUID]map[uuid.UUID]HistoryStun
 
 	// MoveViews is what each player of the session saw LIVE of the action's move — the
 	// verdict turn_opened's move gate reached for them at the opening (actions.move_views):

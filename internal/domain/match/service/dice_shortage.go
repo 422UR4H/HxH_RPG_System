@@ -8,8 +8,8 @@ import (
 
 // DiceRef endereça um teste numa ação do turno do mesmo jeito que o edit_action: pelo id da
 // ação (a do turno ou uma reação — o resolvedor sempre põe o id real) e por Field ou
-// SkillName, nunca pelos dois. O teste de atordoamento depois do dano não mora numa ação: é
-// endereçado só por StunTarget (o alvo; os dados ficam no turno, Turn.StunAttemptsRef).
+// SkillName, nunca pelos dois. Os dados condicionais de Tenacidade e de Defesa do retorno
+// ficam no turno, pelo ActionID do golpe e pela ficha correspondente.
 type DiceRef struct {
 	GrabTarget   uuid.UUID
 	GrabRoll     turn.GrabCheck

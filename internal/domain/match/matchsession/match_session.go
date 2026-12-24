@@ -73,6 +73,8 @@ type MatchSession struct {
 	visCache       map[uuid.UUID][]service.VisibilityPolygon
 	charToPlayer   map[string]uuid.UUID
 	pieceSource    PiecePositionSource
+	strikeReach    StrikeReach
+	strikes        map[uuid.UUID]*reactionStrike
 	// rules is the per-match configuration. The embedded defaults are used until the REST
 	// surface for the master to choose them exists — that is a slice of its own.
 	rules match.MatchRules
@@ -689,6 +691,9 @@ func (s *MatchSession) ApplyMasterAction(
 				return nil, err
 			}
 		}
+	}
+	if s.strikes[target.GetID()] != nil && ma.TargetID != nil {
+		return nil, errtext.Sentence("Esse golpe só pode responder ao autor da ação.")
 	}
 	if target.ReleaseEffectID != nil && (ma.TargetID != nil || ma.Skills != nil) {
 		return nil, chainInvalid(releaseOnly)
@@ -1631,7 +1636,7 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 		}
 	}
 	for _, r := range t.GetReactions() {
-		if t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
+		if r.ReactToID == a.GetID() && t.IsSeated(r.GetID()) && !named[r.GetActorID()] {
 			// O alvo pode voltar: os testes que o mestre pôs na reação saem com os dados guardados.
 			s.parkChainTests(&r)
 			t.Unseat(r.GetID())
@@ -1641,7 +1646,9 @@ func (s *MatchSession) seatDefaultReactions(t *turn.Turn) {
 	}
 	answered := make(map[uuid.UUID]bool, len(named))
 	for _, r := range t.GetReactions() {
-		answered[r.GetActorID()] = true
+		if r.ReactToID == a.GetID() {
+			answered[r.GetActorID()] = true
+		}
 	}
 	for _, id := range a.TargetID {
 		if !named[id] || answered[id] {
@@ -1695,11 +1702,15 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 		status.BarFor(action.BarAction).RevealAll()
 		status.BarFor(action.BarMove).RevealAll()
 	}
+	// O tabuleiro pode ter mudado depois da última previsão. Os testes
+	// ainda não abertos só podem ter efeitos se o golpe continuar ativo.
+	s.walkTurnChains(s.activeRound.CurrentTurn())
 	tr.Closed = s.roundOrch.CloseTurn(s.activeRound, time.Now())
 	s.clock.RaiseLimit(clock.LimitTurn, s.now())
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
+	s.strikes = nil
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
 	// O que os atos do turno gastaram já foi lido pela resolução final: nenhum ato aberto sobra.
@@ -1817,16 +1828,20 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 	if res == nil {
 		return nil, nil
 	}
-	ret := res.Return
-	for _, cr := range res.CharacterResults {
-		// A ficha que também aparece entre os alvos recebe um único desconto.
-		if ret != nil && cr.TargetID == ret.ActorID {
-			cr.EffectiveDamage += ret.Final
-			ret = nil
+	// Um único desconto por ficha, na ordem em que ela sofreu o primeiro dano.
+	damage := make(map[uuid.UUID]int)
+	var order []uuid.UUID
+	add := func(id uuid.UUID, n int) {
+		if n <= 0 {
+			return
 		}
-		if dc, ok := s.applyDamage(cr); ok {
-			out = append(out, dc)
+		if _, seen := damage[id]; !seen {
+			order = append(order, id)
 		}
+		damage[id] += n
+	}
+	settle := func(cr service.CharacterResult) {
+		add(cr.TargetID, cr.EffectiveDamage)
 		// Payouts is read straight off the CharacterResult, by its own TargetID — Task 10's
 		// first cut kept a second, resolution-level list of the same data (TurnResolution.
 		// Payouts / CharacterPayout), which was exactly flatMap(CharacterResults, .Payouts):
@@ -1834,7 +1849,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		// Removed; this is the only place a payout is written, same as the damage above.
 		status, ok := s.statuses[cr.TargetID]
 		if !ok || status == nil {
-			continue
+			return
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
@@ -1843,8 +1858,20 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 			earned = append(earned, cr.TargetID)
 		}
 	}
-	if ret != nil {
-		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: ret.ActorID, EffectiveDamage: ret.Final}); ok {
+	for _, cr := range res.CharacterResults {
+		settle(cr)
+	}
+	if ret := res.Return; ret != nil {
+		add(ret.ActorID, ret.Final)
+	}
+	for _, counter := range res.Counterattacks {
+		settle(counter.Result)
+		if ret := counter.Return; ret != nil {
+			add(ret.ActorID, ret.Final)
+		}
+	}
+	for _, id := range order {
+		if dc, ok := s.applyDamage(service.CharacterResult{TargetID: id, EffectiveDamage: damage[id]}); ok {
 			out = append(out, dc)
 		}
 	}
@@ -1916,18 +1943,14 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if t.GetFinishedAt() != nil {
 		return nil, nil, ErrTurnAlreadyClosed
 	}
-	act := t.GetAction()
+	// Validar o pai antes de consultar a fila ou rolar qualquer dado.
+	parent := service.ReactionParent(t, r)
+	if parent == nil || !s.activeParent(t, r.ReactToID) {
+		return nil, nil, service.ErrReactionNotCompatible
+	}
+	act := *parent
 	if !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
-	}
-	// Validate before mutating anything. A stale ReactToID is reachable whenever the master
-	// opens the next turn while a target is still composing, and it must be refused with the
-	// queue and the bars untouched — not after consumePendingFor has already removed the
-	// player's queued action and chargeReactionBars has already debited it. This check
-	// duplicates what roundOrch.AttachReaction checks below (it still owns the actual
-	// attach), but here it runs first, before any of that.
-	if act.GetID() != r.ReactToID {
-		return nil, nil, service.ErrReactionNotCompatible
 	}
 	if r.ReleaseEffectID != nil {
 		return nil, nil, chainInvalid(releaseOnly)
@@ -1949,13 +1972,19 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	//
 	// The default reaction the engine seated for this character is NOT an answer: it is what
 	// stands until they give one, and what they send replaces it.
-	seated := t.SeatedFor(r.GetActorID())
+	seated := t.SeatedForParent(r.GetActorID(), r.ReactToID)
 	var seatedID uuid.UUID
 	if seated != nil {
 		seatedID = seated.GetID()
 	}
 	for _, existing := range t.GetReactions() {
-		if existing.GetActorID() == r.GetActorID() && existing.GetID() != seatedID {
+		if existing.GetActorID() != r.GetActorID() || existing.GetID() == seatedID {
+			continue
+		}
+		if r.ReactionKind.Displaces() && existing.ReactionKind.Displaces() && existing.ReactToID != r.ReactToID {
+			return nil, nil, errtext.Sentence("Só é possível escapar uma vez por turno.")
+		}
+		if existing.ReactToID == r.ReactToID {
 			return nil, nil, ErrReactorAlreadyReacted
 		}
 	}
@@ -1964,16 +1993,27 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err := s.StatusRefusal(r); err != nil {
 		return nil, nil, err
 	}
-	s.applyStatusPassives(r)
+	if err := s.validateStrike(&act, r); err != nil {
+		return nil, nil, err
+	}
 	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
 	inherited := 0
 	if c := s.chains[seatedID]; c != nil {
 		inherited = len(c.Tests)
 	}
-	plan, err := s.planChain(r, spec, inherited)
+	// Selecionar uma vez, antes de rolar. A Carga compatível também ocupa
+	// uma vaga enquanto fica guardada no repelir.
+	pending := s.pendingFor(r)
+	reserved := inherited
+	if isStrikeReaction(r) && len(pending) > 0 && pending[0].Chain.ChargePoints > 0 &&
+		matchesStrike(pending[0], act.GetActorID(), strikeWeapon(r)) {
+		reserved++
+	}
+	plan, err := s.planChain(r, spec, reserved)
 	if err != nil {
 		return nil, nil, err
 	}
+	s.applyStatusPassives(r)
 	r.Chain.Tests = plan.testCount() + inherited
 	chain := s.buildChain(r, plan)
 	// Answering exactly what was seated is the same reading: it keeps the dice that may already
@@ -1992,11 +2032,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 	}
 
-	// Escolha única, antes de rolar e antes de consumeFromQueue desfazer as edições.
-	pending := s.pendingFor(r)
-	if r.ReactionKind == action.ReactRepel && len(pending) > 0 {
-		s.inheritRepelSpeed(pending[0], r)
-	}
+	s.prepareStrike(&act, r, pending)
 	s.rollActionDice(r)
 	// skills[] ganha o total em toda reação, livre ou não: é um teste declarado, não uma
 	// velocidade.
@@ -2043,15 +2079,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// master's edit on a reading the target just replaced with one of their own.
 		s.dropEdits(seatedID)
 		if chain != nil && t.IsOpened(r.GetID()) {
-			// A reação herdou a abertura. Sem corrente anterior, a nova acontece agora.
-			// Com ela, os testes do jogador entram como os que o mestre acrescenta
-			// depois da abertura. AgainstSettled preserva os efeitos já aplicados.
-			if chain.HappenedAt == nil {
-				s.addChainHappening(s.happenChain(t.ReactionRef(r.GetID())))
-			} else {
-				s.walkChain(r.GetID())
-				s.addChainHappening(s.settleAgainstTests(chain, s.now().Truncate(time.Microsecond)))
-			}
+			s.resumeChain(t.ReactionRef(r.GetID()), chain)
 		}
 	}
 	return s.ResolveTurn(s.activeRound.CurrentTurn()), cancelled, nil
@@ -2090,9 +2118,9 @@ func (s *MatchSession) inheritSeatedDefaultDefense(seated, r *action.Action) {
 	s.inheritConditionOverride(seated, r, action.FieldDefense)
 }
 
-// inheritRepelSpeed copia o teste de velocidade. O total será calculado para a arma,
+// inheritStrikeSpeed copia o teste de velocidade. O total será calculado para a arma,
 // o oponente, os status e as barras da reação, sem somar de novo o bônus da fila.
-func (s *MatchSession) inheritRepelSpeed(queued, r *action.Action) {
+func (s *MatchSession) inheritStrikeSpeed(queued, r *action.Action) {
 	rc := queued.Speed.RollCheck
 	r.Speed.RollCheck = action.RollCheck{
 		SkillName: rc.SkillName,
@@ -2136,7 +2164,10 @@ func (s *MatchSession) inheritConditionOverride(from, r *action.Action, name act
 //     reação: esses seguem só a regra abaixo. Um bloqueado cujo anterior NÃO foi consumido por ela
 //     continua valendo (um repelir sobre um combinado empilhado num movimento puro o consome).
 func (s *MatchSession) pendingFor(r *action.Action) []*action.Action {
-	bars := r.ReactionKind.Bars()
+	return s.pendingForBars(r.GetActorID(), r.ReactionKind.Bars())
+}
+
+func (s *MatchSession) pendingForBars(actor uuid.UUID, bars []action.Bar) []*action.Action {
 	if len(bars) == 0 {
 		return nil
 	}
@@ -2154,7 +2185,7 @@ func (s *MatchSession) pendingFor(r *action.Action) []*action.Action {
 	}
 	skipChosen := func(a *action.Action) bool { return chosen[a.GetID()] }
 	for i, bar := range bars {
-		if a := s.scheduler.BestPendingWhere(in, r.GetActorID(), bar, true, skipChosen); a != nil {
+		if a := s.scheduler.BestPendingWhere(in, actor, bar, true, skipChosen); a != nil {
 			choose(i, a)
 		}
 	}
@@ -2163,7 +2194,7 @@ func (s *MatchSession) pendingFor(r *action.Action) []*action.Action {
 		if picks[i] != nil {
 			continue
 		}
-		if a := s.scheduler.BestPendingWhere(in, r.GetActorID(), bar, false, skipChain); a != nil {
+		if a := s.scheduler.BestPendingWhere(in, actor, bar, false, skipChain); a != nil {
 			choose(i, a)
 		}
 	}
@@ -2221,8 +2252,13 @@ func keepsQueuedIntent(r *action.Action, consumed []*action.Action, attackerID u
 	switch {
 	case r.ReactionKind.Displaces():
 		return sameMoveAsQueued(r, consumed)
-	case r.ReactionKind == action.ReactRepel:
-		return sameBlowAsQueued(consumed, attackerID)
+	case isStrikeReaction(r):
+		if len(consumed) != 1 || !matchesStrike(consumed[0], attackerID, strikeWeapon(r)) {
+			return false
+		}
+		// Repelir ainda troca a intenção de quem ia primeiro se mover
+		// ou mirar vários alvos. O contra-ataque aproveita só o golpe.
+		return r.ReactionKind == action.ReactCounterattack || sameBlowAsQueued(consumed, attackerID)
 	default:
 		return false
 	}
@@ -2333,6 +2369,12 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	if t.GetFinishedAt() != nil {
 		return nil, nil, ChainHappening{}, ErrTurnAlreadyClosed
 	}
+	// Reconciliar antes de marcar a abertura. A corrente que abre agora
+	// deve devolver seus efeitos ao chamador, sem passar pela retomada.
+	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || !s.activeParent(t, r.ReactToID) {
+		return nil, nil, ChainHappening{}, ErrReactionNotFound
+	}
+	s.reconcileStrikes(t)
 	if !t.OpenReactionAt(reactionID, s.now().Truncate(time.Microsecond)) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
@@ -2347,7 +2389,8 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	if live != nil {
 		h = s.happenChain(live)
 	}
-	return live, s.ResolveTurn(t), h, nil
+	res := s.ResolveTurn(t)
+	return t.ReactionRef(reactionID), res, h, nil
 }
 
 // CloseOpenTurn ends the turn under the baton explicitly, and it is the SAME path the two
@@ -2796,7 +2839,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		// against each other, without anyone programming duels. The closed dodge's reserve is a
 		// different dimension (DimDodge) and is read elsewhere, inside ResolveReaction, not here.
 		speedTest := actionSpeedTest
-		if a.ReactionKind == action.ReactRepel && a.Speed.SkillName == enum.Feint.String() {
+		if isStrikeReaction(a) && a.Speed.SkillName == enum.Feint.String() {
 			speedTest = statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
 		}
 		a.Speed.SkillName = speedTest.Skill.String()
@@ -2990,15 +3033,7 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 	if a == nil {
 		return
 	}
-	calc := service.RollCalculator{}
-
-	// test is the match's dice set: hit, skill, actionSpeed, feint, defense, dodge.
-	test := func(rc *action.RollCheck) {
-		if rc == nil || !rc.Attempts.IsEmpty() {
-			return
-		}
-		rc.Attempts = calc.Roll(s.rules, s.rollSource)
-	}
+	test := s.rollCheckOnce
 
 	// No livre a velocidade é passiva. No disputado, test preserva os dados
 	// herdados pelo repelir. O movimento puro nunca rola velocidade de ação.
@@ -3032,6 +3067,19 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 	if a.Dodge != nil && !a.ReactionKind.IsPassive() {
 		test(&a.Dodge.RollCheck)
 	}
+	s.rollStrikeDice(a)
+}
+
+func (s *MatchSession) rollCheckOnce(rc *action.RollCheck) {
+	if rc != nil && rc.Attempts.IsEmpty() {
+		rc.Attempts = service.RollCalculator{}.Roll(s.rules, s.rollSource)
+	}
+}
+
+// Converter o golpe só pode pedir os dados do novo componente. A velocidade
+// e os testes da reação não entram nessa operação.
+func (s *MatchSession) rollStrikeDice(a *action.Action) {
+	test := s.rollCheckOnce
 	if a.Repel != nil {
 		test(&a.Repel.RollCheck)
 	}
@@ -3043,7 +3091,7 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 		if a.Attack.Grab == "" && a.Attack.Damage.Attempts.IsEmpty() {
 			if sides, err := service.WeaponDice(a.Attack.Weapon, s.weapons); err == nil {
 				a.Attack.Damage.Attempts = action.RollAttempts{
-					Primary: calc.RollDice(sides, s.rollSource),
+					Primary: service.RollCalculator{}.RollDice(sides, s.rollSource),
 				}
 			}
 		}

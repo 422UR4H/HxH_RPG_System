@@ -59,9 +59,10 @@ func (r *Repository) FindMatchHistory(
 		 LEFT JOIN rounds  ro ON ro.scene_uuid = s.uuid
 		 LEFT JOIN turns   t  ON t.round_uuid = ro.uuid
 		 LEFT JOIN actions a  ON a.turn_uuid = t.uuid
+		 LEFT JOIN actions parent ON parent.uuid = a.react_to_uuid
 		 WHERE s.match_uuid = $1
 		 ORDER BY s.created_at, s.uuid, ro.created_at, ro.uuid, t.finished_at, t.uuid,
-		          (a.react_to_uuid IS NOT NULL), a.created_at`,
+		          (a.react_to_uuid IS NOT NULL), (parent.react_to_uuid IS NOT NULL), a.created_at, a.uuid`,
 		matchUUID,
 	)
 	if err != nil {
@@ -71,6 +72,7 @@ func (r *Repository) FindMatchHistory(
 
 	// Never nil: a match with no scene is an empty slice, so it marshals as [] on the wire
 	// (Task 12), not null.
+	var suspended map[uuid.UUID]bool
 	scenes := make([]appmatch.HistoryScene, 0)
 	var curScene *appmatch.HistoryScene
 	var curRound *appmatch.HistoryRound
@@ -235,6 +237,7 @@ func (r *Repository) FindMatchHistory(
 				turnPoisoned, poisonedTurnUUID = true, *turnUUID
 				continue
 			}
+			react.StrikeSuspended = suspended[react.GetID()]
 			curTurn.Reactions = append(curTurn.Reactions, *react)
 			if views := decodeMoveViews(moveViewsRaw, *turnUUID, *actionUUID); views != nil {
 				if curTurn.ReactionMoveViews == nil {
@@ -288,13 +291,15 @@ func (r *Repository) FindMatchHistory(
 			moveViews := decodeMoveViews(moveViewsRaw, *turnUUID, *actionUUID)
 			// turns.created_at and turns.finished_at are NOT NULL; the pointers only exist
 			// because the LEFT join could have handed NULL for a turn that is not there.
+			landings, suspendedIDs := decodeTurnViews(resolutionRaw)
+			suspended = suspendedIDs
 			curRound.Turns = append(curRound.Turns, appmatch.HistoryTurn{
 				UUID: *turnUUID, CreatedAt: derefTime(turnCreatedAt), FinishedAt: derefTime(turnFinishedAt),
 				Action:           *act,
 				Resolution:       DecodeResolution(resolutionRaw),
 				StoryAt:          turnStoryAt,
 				MoveViews:        moveViews,
-				LandingViews:     decodeLandingViews(resolutionRaw),
+				LandingViews:     landings,
 				ActionHiddenFrom: decodeHiddenFrom(hiddenFromRaw, *turnUUID, *actionUUID, act.GetActorID()),
 			})
 			curTurn = &curRound.Turns[len(curRound.Turns)-1]

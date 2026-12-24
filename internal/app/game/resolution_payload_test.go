@@ -472,8 +472,17 @@ func TestBroadcastBars_SkipsPlayersWhenTheirViewDidNotChange(t *testing.T) {
 		r.playerBars[playerID] = []byte(`"A — not the current view"`)
 		r.barsCacheMu.Unlock()
 		r.session = session
-		if r.buildMatchFullState(playerID, false) == nil {
-			t.Fatal("match_full_state was not built")
+		r.mu.Lock()
+		r.sendMatchFullStateLocked(player)
+		r.mu.Unlock()
+		select {
+		case data := <-player.send:
+			var msg Message
+			if err := json.Unmarshal(data, &msg); err != nil || msg.Type != MsgTypeMatchFullState {
+				t.Fatalf("expected match_full_state, got %s", data)
+			}
+		default:
+			t.Fatal("match_full_state was not sent")
 		}
 		r.broadcastBars(session)
 		readBars(t, master)

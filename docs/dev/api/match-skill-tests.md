@@ -952,14 +952,15 @@ margem de teste em teste, e **para** onde a corrente cai.
 - **Teste sem CD** (`noDifficulty`): mostra só o total, não passa margem e não derruba.
 - **Patamar do 10**: faltar 10 ou mais **derruba** a corrente (`breaks: true`, sozinho no modo automático).
   O que vem depois **não acontece**: testes ficam `skipped`, e `effect.skipped`/`moveSkipped`/`interactSkipped`
-  dizem o que a ação perdeu. A ação conta como usada e o personagem fica com **Guarda aberta** (só ela; Caído
-  e dano o mestre aplica à mão). **Na reação**, cair é falhar a reação: o golpe **pega** sem esquiva nem
-  repelir. Se disponível, a Defesa do corpo é rolada por causa da Guarda aberta.
+  dizem o que a ação perdeu. A ação conta como usada. Só a queda que compromete o corpo abre a Guarda.
+  Caído e dano continuam a cargo do mestre. **Na reação**, cair é falhar a reação: o golpe **pega** sem esquiva nem
+  repelir. Se disponível, a Defesa do corpo continua passiva na queda mental, salvo se a
+  Guarda estiver aberta ou outra condição pedir dados.
   A queda de uma fuga também respeita o bloqueio da Defesa por Paralisado.
 - **A marca `breaks`** é do mestre: `breaksOverride` `true`/`false` liga/desliga (`edit_chain_test.breaks`
-  `yes`/`no`; `auto` volta ao automático). A Guarda aberta **segue a marca**: entra quando a corrente cai,
-  sai se o mestre desliga; a corrente só tira a que ela mesma pôs (se o personagem já a tinha, nada entra nem
-  sai). Quem anuncia é o `status_effects_updated` de sempre.
+  `yes`/`no`; `auto` volta ao automático). O servidor considera a marca e a natureza do teste. Uma troca de perícia
+  pode fechar a Guarda sem recuperar o golpe. Uma Guarda anterior ou sustentada por outra
+  corrente é preservada. Quem anuncia é o `status_effects_updated` de sempre.
 - Os testes que **o mestre acrescenta** têm `producer: "system"`; o de PJ no envio é `player`.
 - **Teste na reação sentada.** Se o mestre acrescentou testes à reação padrão sentada e o alvo depois declara a
   reação dele, os testes do mestre **seguem para a reação declarada** (mesmos dados, depois dos testes do
@@ -1049,12 +1050,13 @@ front não deve exibir efeito nenhum dela além de "houve uma finta".
 
 Presença de UI, **não é estado de jogo**: mora na sala, **não é gravado** e **não segura o `close_turn`**.
 
-- `configuring_reaction` (cliente → servidor): `{ "actorId": <personagem alvo>, "configuring": true | false }`.
-  Quem pode ligar: **o dono de um alvo personagem da ação do turno aberto** (o mestre, pelo NPC). Outro, ou
+- `configuring_reaction` (cliente → servidor): `{ actorId, reactToId?, configuring }`.
+  Use a referência da opção para cada golpe. Omitir `reactToId` seleciona a ação original.
+  Quem pode ligar: **o dono de um alvo da ação ou de um contra-ataque aberto** (o mestre, pelo NPC). Outro, ou
   sem turno aberto, recebe `game_error` (`Só quem é alvo da ação aberta pode reagir a ela.` — a frase de
   `ErrReactorNotTargeted`); `invalid_payload` (`Não entendi o pedido do card de reação.`) se o `actorId`
   faltar. Repetir `true` não reenvia; `false` de quem não tem card não manda nada.
-- `reaction_configuring` (servidor → **só o mestre**): `{ turnId, actorId, configuring }`. O card **some** se o
+- `reaction_configuring` (servidor → **só o mestre**): `{ turnId, actorId, reactToId, configuring }`. O card **some** se o
   jogador manda `false`, se **desconecta**, se **envia a reação** (a reação enviada chega pelo
   `reaction_attached`/`reaction_opened` de sempre) e quando o turno fecha.
 
@@ -1065,7 +1067,7 @@ Presença de UI, **não é estado de jogo**: mora na sala, **não é gravado** e
 | Campo | Para quem | Notas |
 |---|---|---|
 | `chains` | todos | **sempre lista**. Cada item é um `action_chain_updated` (`actionId`, `turnId?`, `chain`) **projetado para quem conecta**: o mestre, todas (fila e turno); o jogador, **só as que já aconteceram** e cujo ator ele percebe ou cujo teste lê (a mesma forma, com `tests: []` quando só percebe). Ao receber, **substitua** as correntes que o front tinha |
-| `configuringReactions` | **só o mestre** | lista `{ turnId, actorId }` dos cards ligados **do turno atual**; ausente para o jogador |
+| `configuringReactions` | **só o mestre** | lista `{ turnId, actorId, reactToId }` dos cards ligados **do turno atual**; ausente para o jogador |
 
 O alvo que já tinha visto a finta a recebe pela projeção da ação (`feint`) — mesmo que uma edição do mestre
 tenha feito o teste dele falhar depois (quem viu, viu).
@@ -1478,3 +1480,19 @@ Todas usam `skill_test_invalid`. As validações gerais da corrente continuam va
 | `Declare a carga em um teste de Carga sem efeito de status como alvo.` | Outra perícia ou combinação com `against` |
 | `Escolha uma carga de 1 até o valor de Carga mais 10.` | Pontos fora da faixa |
 | `A carga declarada fixa a perícia, a CD e a regra de queda.` | Alterar esses campos ou enviar `chargePoints` por `edit_chain_test` |
+
+
+## Carga às pressas no contra-ataque (23/12/2026)
+
+A Carga de um golpe pendente contra quem caiu acompanha a conversão em
+`counterattack`, inclusive se o primeiro envio foi `repel`. O cliente envia o ataque,
+sem redeclarar `chargePoints` na reação. O servidor incorpora a Carga depois dos
+testes da reação, conserva a CD e os dados existentes e aplica um nível de desvantagem.
+A Carga antes garantida passa a rolada. A cobrança da barra é a da reação e a Carga
+não atrasa a resposta. Se voltar a repelir, a Carga sai dos passos ativos.
+
+A Carga preparada ocupa uma das dez vagas de testes manuais, mesmo enquanto o
+repelir a mantém em reserva. O limite vale no envio e em `add_chain_test`.
+Quando a reação herda a abertura da padrão, a Carga acontece nessa hora. Um
+tratamento que o mestre acrescentar enquanto o golpe estiver suspenso aguarda
+a reativação. Tratamentos já aplicados continuam valendo uma única vez.

@@ -59,7 +59,7 @@ func (a *Action) ChargesActionBar() bool {
 // QueueDelay desconta a carga inteira só na chave de ação, depois da média
 // quando houver. A velocidade que paga a barra permanece intacta.
 func (a *Action) QueueDelay(bar Bar) int {
-	if bar == BarAction {
+	if bar == BarAction && a.ReactionKind == "" {
 		return a.Chain.ChargePoints
 	}
 	return 0

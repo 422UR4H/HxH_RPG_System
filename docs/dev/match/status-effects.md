@@ -818,7 +818,8 @@ retira `HolderID` da cópia do efeito antes da resposta.
 
 ## Carga e Guarda aberta
 
-`syncChainGuard` considera tanto uma quebra da corrente quanto
+`syncChainGuard` considera tanto uma quebra corporal da corrente quanto
 `ChargeShortfall >= 10`. O vínculo `GuardEffectID` permite retirar só a
-Guarda que a corrente criou se o mestre corrigir a falta. O resultado
+Guarda que a corrente criou se o mestre corrigir a falta e a última causa sair.
+Uma edição de perícia pode mudar essa causa mesmo quando a corrente continua quebrada. O resultado
 da Carga não pede Tenacidade nem aplica Lesionado.

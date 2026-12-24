@@ -260,8 +260,10 @@ resto.
   volta a valer).
 - **T7.** `Producer`: de PJ no envio = `player`; de NPC, acrescentado pelo mestre e o da finta = `system`.
 - **T8.** Reação fechada: a margem entra no reflexo **e** na Evasion.
-- **T9.** A Guarda aberta segue a marca "derruba" depois que a corrente aconteceu; a corrente só tira a
-  que ela mesma pôs (`Chain.WasBroken`, `GuardEffectID`).
+- **T9.** A marca "derruba" suspende o restante. Depois que a corrente acontece, só queda
+  corporal ou Carga com falta ≥ 10 pede Guarda. A classificação para a queda é própria,
+  pois percepção conta como física para Debilitado. Uma troca de assunto exige reavaliar
+  a causa. Preservar uma Guarda manual e a que outra corrente ainda sustenta.
 - **T10.** Os dados da finta caem no envio; o teste do alvo (Visão passiva, CD = total da Finta) nasce na
   abertura, um por alvo personagem. Passou, o dono do alvo vira leitor. A linha nunca é tirada.
 - **T11.** Acrescentar e reordenar só no turno aberto; editar e remover a qualquer momento. Remover o

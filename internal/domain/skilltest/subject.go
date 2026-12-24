@@ -60,6 +60,18 @@ func (s Subject) Name() string {
 	return s.Attribute.String()
 }
 
+// CommitsBody diz se a queda neste teste abre a Guarda. Os sentidos são
+// físicos para Debilitado, mas aqui só o equilíbrio compromete o corpo.
+func (s Subject) CommitsBody() bool {
+	if s.Attribute != "" {
+		return statuseffect.AptitudeOfAttribute(s.Attribute) == statuseffect.AptitudePhysical
+	}
+	if _, sense := statuseffect.SenseOfSkill(s.Skill); sense {
+		return s.Skill == enum.Tact && s.Face == statuseffect.FaceBalance
+	}
+	return statuseffect.AptitudeOfSkill(s.Skill) == statuseffect.AptitudePhysical
+}
+
 // StatusTest é o teste como a leitura dos status o enxerga.
 func (s Subject) StatusTest() statuseffect.Test {
 	return statuseffect.Test{Skill: s.Skill, Attribute: s.Attribute, Face: s.Face}

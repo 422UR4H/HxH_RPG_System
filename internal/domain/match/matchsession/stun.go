@@ -66,7 +66,7 @@ func (s *MatchSession) applyStuns(
 	var tests []*skilltest.Check
 	var drops []StatusDrop
 	actionID := t.ActionRef().GetID()
-	settle := func(id uuid.UUID, stun *service.StunOutcome) {
+	settle := func(actionID, id uuid.UUID, stun *service.StunOutcome) {
 		if stun == nil || s.charSheets[id] == nil || s.IsDead(id) {
 			return
 		}
@@ -76,7 +76,7 @@ func (s *MatchSession) applyStuns(
 			Subject:  skilltest.Subject{Skill: enum.Tenacity},
 			Producer: skilltest.ProducerSystem,
 			State:    skilltest.StateRolled,
-			Attempts: t.StunAttempts(id),
+			Attempts: t.DiceFor(actionID).StunAttempts(id),
 		}
 		roll := stun.Roll
 		roll.Dice = append([]int(nil), roll.Dice...)
@@ -98,10 +98,16 @@ func (s *MatchSession) applyStuns(
 		}
 	}
 	for _, cr := range res.CharacterResults {
-		settle(cr.TargetID, cr.Stun)
+		settle(actionID, cr.TargetID, cr.Stun)
 	}
 	if ret := res.Return; ret != nil {
-		settle(ret.ActorID, ret.Stun)
+		settle(actionID, ret.ActorID, ret.Stun)
+	}
+	for _, counter := range res.Counterattacks {
+		settle(counter.ActionID, counter.Result.TargetID, counter.Result.Stun)
+		if ret := counter.Return; ret != nil {
+			settle(counter.ActionID, ret.ActorID, ret.Stun)
+		}
 	}
 	return writes, tests, drops
 }

@@ -109,11 +109,11 @@ func (p *chainPlan) testCount() int {
 // planChain valida a corrente contra a ação ou reação, sem mudar nem rolar nada. nil, nil = sem
 // corrente (spec nil, ou nenhum teste).
 func (s *MatchSession) planChain(a *action.Action, spec *ChainSpec, inherited int) (*chainPlan, error) {
+	if inherited > maxChainTests || (spec != nil && len(spec.Tests)+inherited > maxChainTests) {
+		return nil, chainInvalid("Uma corrente aceita até 10 testes.")
+	}
 	if spec == nil {
 		return nil, nil
-	}
-	if len(spec.Tests)+inherited > maxChainTests {
-		return nil, chainInvalid("Uma corrente aceita até 10 testes.")
 	}
 	for _, sub := range spec.Tests {
 		if err := validSkillTestSubject(sub); err != nil {
@@ -424,7 +424,7 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	now := s.now().Truncate(time.Microsecond)
 	// Escreve nos testes e na ação: só chamado sob a trava de escrita da sala.
 	res := c.Walk(func(t *skilltest.Check, bonus int) service.RollOutcome {
-		contest := c.HappenedAt != nil && t.Hold != nil && !t.AgainstSettled && t.NoDifficulty
+		contest := !a.StrikeSuspended && c.HappenedAt != nil && t.Hold != nil && !t.AgainstSettled && t.NoDifficulty
 		if contest {
 			s.opposeEscape(t)
 		}
@@ -451,11 +451,15 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 	a.Chain = action.ChainEffect{
 		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
 		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
+		PreviewOpenGuard: c.Origin == skilltest.OriginReaction && c.HappenedAt == nil && res.FinalSkipped && c.BodyBreak(),
 	}
 	syncStrikeSpeed(a, c)
 	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}
-	// Por último: a Guarda posta ou tirada muda o que os personagens leem e refaz a leitura.
-	h.Writes = s.syncChainGuard(c, now)
+	// Enquanto o golpe está suspenso, uma causa anterior pode sair (por
+	// exemplo a Carga retirada), mas uma nova só vale quando ele voltar.
+	if !a.StrikeSuspended || c.WasBroken {
+		h.Writes = s.syncChainGuard(c, now)
+	}
 	return h
 }
 
@@ -474,12 +478,16 @@ func (s *MatchSession) effectsBefore(c *skilltest.Chain, charID uuid.UUID) []sta
 // walkTurnChains anda as correntes da ação e das reações do turno, antes de resolvê-lo
 // (ResolveTurn, sob a trava de escrita; nunca a leitura).
 func (s *MatchSession) walkTurnChains(t *turn.Turn) {
-	if len(s.chains) == 0 {
+	if len(s.chains) == 0 && len(s.strikes) == 0 {
 		return
 	}
 	act := t.ActionRef()
 	s.addChainHappening(s.walkChainOn(act.GetID(), act))
+	s.reconcileStrikes(t)
 	for _, r := range t.GetReactions() {
-		s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
+		if r.ReactToID == act.GetID() {
+			s.addChainHappening(s.walkChainOn(r.GetID(), t.ReactionRef(r.GetID())))
+		}
 	}
+	s.syncCounterDefenses(t)
 }

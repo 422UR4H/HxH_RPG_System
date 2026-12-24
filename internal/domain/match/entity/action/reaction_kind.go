@@ -26,14 +26,15 @@ import (
 type ReactionKind string
 
 const (
-	ReactNothing      ReactionKind = "nothing"      // refuses even the passives — takes the blow raw
-	ReactDefault      ReactionKind = "default"      // the passives: reflex dodge, then the default defense
-	ReactDodge        ReactionKind = "dodge"        // active dodge: gamble the roll instead of the average
-	ReactClosedDodge  ReactionKind = "closedDodge"  // closed dodge, with Evasion folded in
-	ReactEscape       ReactionKind = "escape"       // standard escape: gives up the default defense
-	ReactEscapeGuard  ReactionKind = "escapeGuard"  // defensive escape: keeps the safety net
-	ReactClosedEscape ReactionKind = "closedEscape" // closed escape
-	ReactRepel        ReactionKind = "repel"        // attacks the attack
+	ReactNothing       ReactionKind = "nothing"       // refuses even the passives — takes the blow raw
+	ReactDefault       ReactionKind = "default"       // the passives: reflex dodge, then the default defense
+	ReactDodge         ReactionKind = "dodge"         // active dodge: gamble the roll instead of the average
+	ReactClosedDodge   ReactionKind = "closedDodge"   // closed dodge, with Evasion folded in
+	ReactEscape        ReactionKind = "escape"        // standard escape: gives up the default defense
+	ReactEscapeGuard   ReactionKind = "escapeGuard"   // defensive escape: keeps the safety net
+	ReactClosedEscape  ReactionKind = "closedEscape"  // closed escape
+	ReactCounterattack ReactionKind = "counterattack" // golpe contra o autor que se expôs
+	ReactRepel         ReactionKind = "repel"         // attacks the attack
 )
 
 // Bars is what this reaction costs, by the table in combat-engine.md § Reações.
@@ -47,7 +48,7 @@ const (
 // correct answer for a free reaction.
 func (k ReactionKind) Bars() []Bar {
 	switch k {
-	case ReactRepel:
+	case ReactRepel, ReactCounterattack:
 		return []Bar{BarAction}
 	case ReactClosedEscape:
 		return []Bar{BarMove}
@@ -82,7 +83,7 @@ func (k ReactionKind) Displaces() bool {
 // you committed the weapon to the incoming blow, you were not also ducking.
 func (k ReactionKind) KeepsDefault() bool {
 	switch k {
-	case ReactEscape, ReactClosedEscape, ReactRepel, ReactNothing:
+	case ReactEscape, ReactClosedEscape, ReactRepel, ReactCounterattack, ReactNothing:
 		return false
 	default:
 		return true
@@ -136,9 +137,10 @@ func (k ReactionKind) RequiredMoveCategory() (enum.MoveCategory, bool) {
 type ReactionComponent string
 
 const (
-	ComponentDodge ReactionComponent = "Dodge"
-	ComponentMove  ReactionComponent = "Move"
-	ComponentRepel ReactionComponent = "Repel"
+	ComponentDodge  ReactionComponent = "Dodge"
+	ComponentMove   ReactionComponent = "Move"
+	ComponentAttack ReactionComponent = "Attack"
+	ComponentRepel  ReactionComponent = "Repel"
 )
 
 // RequiredComponents lists what this kind needs on the Action to be well-formed.
@@ -148,12 +150,15 @@ const (
 //	escape, escapeGuard, closedEscape → Dodge AND Move — they force the dodge BY displacing, so
 //	                                    Move alone (Displaces()) is necessary but not sufficient
 //	repel                          → Repel
+//	counterattack                  → Attack
 //
 // Move is folded in via Displaces() rather than re-listed per kind, so there is exactly one
 // place that knows which kinds move.
 func (k ReactionKind) RequiredComponents() []ReactionComponent {
 	var out []ReactionComponent
 	switch k {
+	case ReactCounterattack:
+		return []ReactionComponent{ComponentAttack}
 	case ReactRepel:
 		return []ReactionComponent{ComponentRepel}
 	case ReactDefault, ReactDodge, ReactClosedDodge, ReactEscape, ReactEscapeGuard, ReactClosedEscape:
@@ -198,7 +203,7 @@ func (k ReactionKind) WithRequiredSkills(skills []Skill) []Skill {
 func (k ReactionKind) IsValid() bool {
 	switch k {
 	case ReactNothing, ReactDefault, ReactDodge, ReactClosedDodge,
-		ReactEscape, ReactEscapeGuard, ReactClosedEscape, ReactRepel:
+		ReactEscape, ReactEscapeGuard, ReactClosedEscape, ReactRepel, ReactCounterattack:
 		return true
 	}
 	return false

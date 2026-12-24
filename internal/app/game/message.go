@@ -58,6 +58,8 @@ const (
 	MsgTypeReactionRestored MessageType = "reaction_restored"
 	MsgTypeBarsUpdated      MessageType = "bars_updated"
 	MsgTypeReactionOpened   MessageType = "reaction_opened"
+	// Retrato substitutivo das opções por ficha, inclusive quando a última saiu.
+	MsgTypeReactionOptionsUpdated MessageType = "reaction_options_updated"
 	// reaction_attached answers attach_reaction: to whoever reacted, and to the master — the
 	// one message that names the queued actions a charged reaction consumed (Phase 7, item 3).
 	MsgTypeReactionAttached MessageType = "reaction_attached"
@@ -367,12 +369,14 @@ type FeintPerceivedFeint struct {
 
 // ConfiguringReactionPayload é o configuring_reaction do cliente.
 type ConfiguringReactionPayload struct {
+	ReactToID   uuid.UUID `json:"reactToId,omitzero"`
 	ActorID     uuid.UUID `json:"actorId"`
 	Configuring bool      `json:"configuring"`
 }
 
 // ReactionConfiguringPayload é o reaction_configuring do mestre: o card ligado ou desligado.
 type ReactionConfiguringPayload struct {
+	ReactToID   uuid.UUID `json:"reactToId,omitzero"`
 	TurnID      uuid.UUID `json:"turnId"`
 	ActorID     uuid.UUID `json:"actorId"`
 	Configuring bool      `json:"configuring"`
@@ -380,8 +384,9 @@ type ReactionConfiguringPayload struct {
 
 // ConfiguringCardPayload é um card ligado no match_full_state do mestre.
 type ConfiguringCardPayload struct {
-	TurnID  uuid.UUID `json:"turnId"`
-	ActorID uuid.UUID `json:"actorId"`
+	ReactToID uuid.UUID `json:"reactToId,omitzero"`
+	TurnID    uuid.UUID `json:"turnId"`
+	ActorID   uuid.UUID `json:"actorId"`
 }
 
 // ChainStepPayload é um passo da corrente pedida: kind é move | attack | interact | test;
@@ -399,6 +404,7 @@ type ChainStepPayload struct {
 // Não é ack de nada: o reaction_attached é casado pelo cliente com o envio pendente do mesmo
 // personagem, e um reaction_attached sem pedido cairia num envio em andamento.
 type ReactionRestoredPayload struct {
+	ReactToID          uuid.UUID   `json:"reactToId,omitzero"`
 	TurnID             uuid.UUID   `json:"turnId"`
 	ReactionID         uuid.UUID   `json:"reactionId"`
 	ActorID            uuid.UUID   `json:"actorId"`
@@ -649,12 +655,13 @@ type ConditionEditPayload struct {
 // Para quem não percebe um ator Escondido, a mensagem é reduzida: actorId, actionId e action
 // saem (omitzero) e actorHidden vem true. Nas mensagens normais os três estão sempre lá.
 type TurnOpenedPayload struct {
-	TurnID      uuid.UUID         `json:"turnId"`
-	ActorID     uuid.UUID         `json:"actorId,omitzero"`
-	ActionID    uuid.UUID         `json:"actionId,omitzero"`
-	ActionType  string            `json:"actionType"`
-	Action      actionwire.Action `json:"action,omitzero"`
-	ActorHidden bool              `json:"actorHidden,omitempty"`
+	ReactionOptions *[]ReactionOptionPayload `json:"reactionOptions,omitempty"`
+	TurnID          uuid.UUID                `json:"turnId"`
+	ActorID         uuid.UUID                `json:"actorId,omitzero"`
+	ActionID        uuid.UUID                `json:"actionId,omitzero"`
+	ActionType      string                   `json:"actionType"`
+	Action          actionwire.Action        `json:"action,omitzero"`
+	ActorHidden     bool                     `json:"actorHidden,omitempty"`
 }
 
 type RoundClosedPayload struct {
@@ -671,6 +678,7 @@ type RoundClosedPayload struct {
 // ConsumedActionIDs is ALWAYS a list ([] on a free reaction): the client reconciles its
 // declared actions against it, and "absent" would be one more case to read.
 type ReactionAttachedPayload struct {
+	ReactToID         uuid.UUID   `json:"reactToId,omitzero"`
 	TurnID            uuid.UUID   `json:"turnId"`
 	ReactionID        uuid.UUID   `json:"reactionId"`
 	ActorID           uuid.UUID   `json:"actorId"`
@@ -830,11 +838,12 @@ type BarSlotPayload struct {
 //
 // The turn applies its projected damage on close. A manual HP adjustment updates this preview.
 type ResolutionUpdatedPayload struct {
-	Return    *ReturnResultPayload     `json:"return,omitempty"`
-	TurnID    uuid.UUID                `json:"turnId"`
-	IsSettled bool                     `json:"isSettled"`
-	Action    RollResultPayload        `json:"action"`
-	Targets   []CharacterResultPayload `json:"targets"`
+	Counterattacks []CounterattackPayload   `json:"counterattacks,omitempty"`
+	Return         *ReturnResultPayload     `json:"return,omitempty"`
+	TurnID         uuid.UUID                `json:"turnId"`
+	IsSettled      bool                     `json:"isSettled"`
+	Action         RollResultPayload        `json:"action"`
+	Targets        []CharacterResultPayload `json:"targets"`
 	// PendingReactions is every reaction attached and not yet opened (the seated default and a
 	// "nothing" included) — master-only, like the rest of this payload. An unopened reaction IS in the calculation (Targets[].Reaction,
 	// opened false, after every opened one); this list is the master's to-do list of who can
@@ -892,6 +901,7 @@ type ResolutionErrorPayload struct {
 // PendingReactionPayload is one attached-but-not-yet-opened reaction, as the master needs to
 // choose among them: who answered, with what, and the ID open_reaction expects back.
 type PendingReactionPayload struct {
+	ReactToID  uuid.UUID `json:"reactToId,omitzero"`
 	ReactionID uuid.UUID `json:"reactionId"`
 	ActorID    uuid.UUID `json:"actorId"`
 	Kind       string    `json:"kind"`
@@ -974,6 +984,7 @@ type ReactionResultPayload struct {
 
 // CharacterResultPayload is what one attack did to one target.
 type CharacterResultPayload struct {
+	HitTotal *int                   `json:"hitTotal,omitempty"`
 	Grab     *skilltestwire.Grab    `json:"grab,omitempty"`
 	Returned *ReturnedDamagePayload `json:"returned,omitempty"`
 	TargetID uuid.UUID              `json:"targetId"`
@@ -1137,9 +1148,7 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 		return p
 	}
 	p.IsSettled = res.IsSettled
-	if ret := res.Return; ret != nil {
-		p.Return = &ReturnResultPayload{ActorID: ret.ActorID, Final: ret.Final, Dies: ret.Dies, Stun: stunPayloadOf(ret.Stun)}
-	}
+	p.Return = returnPayloadOf(res.Return)
 	p.Action = RollResultPayload{
 		SkillName:         res.ActionResult.SkillName,
 		SkillValue:        res.ActionResult.SkillValue,
@@ -1151,29 +1160,16 @@ func resolutionPayloadFor(turnID uuid.UUID, res *service.TurnResolution, isMaste
 		AutoFailed:        res.ActionResult.AutoFailed,
 	}
 	for _, cr := range res.CharacterResults {
-		p.Targets = append(p.Targets, CharacterResultPayload{
-			Grab:            skilltestwire.GrabOf(cr.Grab, isMaster),
-			Returned:        returnedDamagePayloadOf(cr.Returned, isMaster),
-			TargetID:        cr.TargetID,
-			Avoided:         cr.Avoided || cr.AttackStopped,
-			AttackStopped:   cr.AttackStopped,
-			Defended:        cr.Defended,
-			DodgeTotal:      visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden),
-			DefenseTotal:    cr.Defense.Total,
-			RawDamage:       cr.RawDamage,
-			DefenseApplied:  cr.DefenseApplied,
-			ProjectedDamage: cr.EffectiveDamage,
-			CriticalDamage:  cr.CriticalDamage,
-			Dies:            cr.Dies,
-			Reaction:        reactionResultPayloadOf(cr),
-			Payouts:         payoutPayloadsOf(cr.Payouts),
-			Escape:          escapeResultPayloadOf(cr.Escape),
-			Stun:            stunPayloadOf(cr.Stun),
-		})
+		p.Targets = append(p.Targets, characterPayloadOf(cr, isMaster))
+	}
+	for _, strike := range res.Counterattacks {
+		result := characterPayloadOf(strike.Result, isMaster)
+		result.HitTotal = visibleTotal(strike.Result.Hit.Total, strike.HitTotalHidden)
+		p.Counterattacks = append(p.Counterattacks, CounterattackPayload{ActionID: strike.ActionID, ActorID: strike.ActorID, Result: result, Return: returnPayloadOf(strike.Return)})
 	}
 	for _, pr := range res.PendingReactions {
 		p.PendingReactions = append(p.PendingReactions, PendingReactionPayload{
-			ReactionID: pr.ReactionID,
+			ReactToID: pr.ReactToID, ReactionID: pr.ReactionID,
 			ActorID:    pr.ActorID,
 			Kind:       pr.Kind,
 			Arrival:    pr.Arrival,
@@ -1276,6 +1272,7 @@ func reactionResultPayloadOf(cr service.CharacterResult) *ReactionResultPayload 
 // Projected per recipient, by the same two axes as everything else: Resolution is the open
 // turn's, therefore master-only by the TIME axis, and PendingReactions travel inside it.
 type MatchFullStatePayload struct {
+	ReactionOptions []ReactionOptionPayload `json:"reactionOptions"`
 	// Scene is the WHOLE scene_changed payload, for the same reason Bars is the whole
 	// bars_updated one: three values under two different sets of names, in one protocol, would
 	// be a second shape to keep in sync with the first. Being a pointer also makes "no active
@@ -1393,6 +1390,8 @@ type MatchFullStatePayload struct {
 // OwnReactionPayload is one entry of MatchFullStatePayload.OwnReactions — see its doc.
 // ConsumedActionIDs is never nil: [] on a free reaction, like reaction_attached's.
 type OwnReactionPayload struct {
+	Suspended         bool        `json:"suspended,omitempty"`
+	ReactToID         uuid.UUID   `json:"reactToId,omitzero"`
 	ReactionID        uuid.UUID   `json:"reactionId"`
 	ActorID           uuid.UUID   `json:"actorId"`
 	ReactionKind      string      `json:"reactionKind"`
@@ -2174,4 +2173,62 @@ type (
 // (skilltestwire.AutomaticMasterTest para o mestre, AutomaticPlayerTest para o jogador).
 type AutomaticTestsPayload struct {
 	Tests []any `json:"tests"`
+}
+
+type CounterattackPayload struct {
+	ActionID uuid.UUID              `json:"actionId"`
+	ActorID  uuid.UUID              `json:"actorId"`
+	Result   CharacterResultPayload `json:"result"`
+	Return   *ReturnResultPayload   `json:"return,omitempty"`
+}
+
+func characterPayloadOf(cr service.CharacterResult, isMaster bool) CharacterResultPayload {
+	return CharacterResultPayload{
+		Grab:            skilltestwire.GrabOf(cr.Grab, isMaster),
+		Returned:        returnedDamagePayloadOf(cr.Returned, isMaster),
+		TargetID:        cr.TargetID,
+		Avoided:         cr.Avoided || cr.AttackStopped,
+		AttackStopped:   cr.AttackStopped,
+		Defended:        cr.Defended,
+		DodgeTotal:      visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden),
+		DefenseTotal:    cr.Defense.Total,
+		RawDamage:       cr.RawDamage,
+		DefenseApplied:  cr.DefenseApplied,
+		ProjectedDamage: cr.EffectiveDamage,
+		CriticalDamage:  cr.CriticalDamage,
+		Dies:            cr.Dies,
+		Reaction:        reactionResultPayloadOf(cr),
+		Payouts:         payoutPayloadsOf(cr.Payouts),
+		Escape:          escapeResultPayloadOf(cr.Escape),
+		Stun:            stunPayloadOf(cr.Stun),
+	}
+}
+
+func returnPayloadOf(ret *service.ReturnResult) *ReturnResultPayload {
+	if ret == nil {
+		return nil
+	}
+	return &ReturnResultPayload{ActorID: ret.ActorID, Final: ret.Final, Dies: ret.Dies, Stun: stunPayloadOf(ret.Stun)}
+}
+
+// ReactionOptionPayload é a escolha da ficha contra um golpe. Depois
+// do envio, Kinds fica vazio e a entrada acompanha o mesmo ReactionID.
+type ReactionOptionPayload struct {
+	ActorID         uuid.UUID      `json:"actorId"`
+	ReactToID       uuid.UUID      `json:"reactToId"`
+	Kinds           []string       `json:"kinds"`
+	MeleeReachable  *bool          `json:"meleeReachable,omitempty"`
+	RangedReachable *bool          `json:"rangedReachable,omitempty"`
+	Attack          *AttackPayload `json:"attack,omitempty"`
+	Repel           *RepelPayload  `json:"repel,omitempty"`
+	ChargePoints    int            `json:"chargePoints,omitempty"`
+	GrabResistance  []string       `json:"grabResistance,omitempty"`
+	ReactionID      uuid.UUID      `json:"reactionId,omitzero"`
+	ReactionKind    string         `json:"reactionKind,omitempty"`
+	Suspended       bool           `json:"suspended,omitempty"`
+}
+
+type ReactionOptionsUpdatedPayload struct {
+	TurnID          uuid.UUID               `json:"turnId"`
+	ReactionOptions []ReactionOptionPayload `json:"reactionOptions"`
 }

@@ -200,6 +200,8 @@ func reactionNeeds(k action.ReactionKind) []reactionNeed {
 		return []reactionNeed{needEscape, needEvasion}
 	case action.ReactRepel:
 		return []reactionNeed{needRepel}
+	case action.ReactCounterattack:
+		return []reactionNeed{{domains: []statuseffect.Domain{statuseffect.DomainAttack}}}
 	}
 	return nil
 }
@@ -687,7 +689,9 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 				continue
 			}
 		} else {
-			if statusBlock(sum, live) == nil {
+			// O golpe pago acompanha a brecha. Um impedimento posterior pode
+			// suspendê-lo e uma nova edição pode reativá-lo com o mesmo id.
+			if s.strikes[live.GetID()] != nil || statusBlock(sum, live) == nil {
 				s.applyStatusPassives(live)
 				continue
 			}
@@ -784,7 +788,7 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		}
 		t := s.openTurn()
 		var replaced uuid.UUID
-		if cur := currentReactionOf(t, d.Reaction.GetActorID()); cur != nil {
+		if cur := t.ReactionForParent(d.Reaction.GetActorID(), d.Reaction.ReactToID); cur != nil {
 			replaced = cur.GetID()
 			s.parkChainTests(cur)
 			t.DropUnopened(replaced)
@@ -792,6 +796,9 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		}
 		t.RestoreUnopened(d.Reaction, d.index, d.seated, d.landing)
 		live := t.ReactionRef(d.Reaction.GetID())
+		if live.ReactToID != t.ActionRef().GetID() {
+			live.StrikeSuspended = t.Counterattack(live.ReactToID) == nil
+		}
 		s.reapplyEdits(live, d.edits)
 		s.applyStatusPassives(live)
 		s.storeChainAt(d.chain, d.chainIndex)
@@ -802,16 +809,6 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		restored = append(restored, RestoredReaction{TurnID: t.GetID(), Reaction: *live, Seated: d.seated, Replaced: replaced})
 	}
 	return restored, refused
-}
-
-// currentReactionOf é a reação de actorID no turno agora; nil sem nenhuma.
-func currentReactionOf(t *turn.Turn, actorID uuid.UUID) *action.Action {
-	for _, r := range t.GetReactions() {
-		if r.GetActorID() == actorID {
-			return t.ReactionRef(r.GetID())
-		}
-	}
-	return nil
 }
 
 // reactionRestoreRefusal é o motivo pelo qual d não pode voltar ao turno agora ("" = pode) e,
@@ -830,8 +827,23 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 	if t.ReactionRef(r.GetID()) != nil {
 		return fmt.Sprintf("a reação de %s já está no turno", name), nil
 	}
-	if act := t.GetAction(); act.GetID() != r.ReactToID || !slices.Contains(act.TargetID, actor) {
+	// Ao voltar a repelir, o golpe perde os alvos, mas a resposta ao
+	// contra-ataque continua vinculada a ele e ao autor da ação original.
+	root := t.ActionRef()
+	targeted := slices.Contains(root.TargetID, actor)
+	if r.ReactToID != root.GetID() {
+		parent := t.ReactionRef(r.ReactToID)
+		targeted = actor == root.GetActorID() && parent != nil && parent.ReactToID == root.GetID() && s.strikes[r.ReactToID] != nil
+	}
+	if !targeted {
 		return fmt.Sprintf("%s não é mais alvo da ação do turno", name), nil
+	}
+	if r.ReactionKind.Displaces() {
+		for _, other := range t.GetReactions() {
+			if other.GetActorID() == actor && other.ReactToID != r.ReactToID && other.ReactionKind.Displaces() {
+				return fmt.Sprintf("%s já está escapando de outro golpe", name), nil
+			}
+		}
 	}
 	if err := s.StatusRefusal(&r); err != nil {
 		var be *StatusBlockError
@@ -840,7 +852,7 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 		}
 		return refusalClause(err), nil
 	}
-	if cur := currentReactionOf(t, actor); cur != nil {
+	if cur := t.ReactionForParent(actor, r.ReactToID); cur != nil {
 		if !t.IsSeated(cur.GetID()) {
 			return fmt.Sprintf("%s mandou outra reação depois", name), nil
 		}

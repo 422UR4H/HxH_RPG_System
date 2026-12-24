@@ -106,7 +106,10 @@ func TestGrabDeadTargetAndBrokenReaction(t *testing.T) {
 	r.Chain.Skipped = true
 	withReaction(tn, r)
 	in := resolveInput(t, actor, target, tn)
-	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{Domains: []statuseffect.Domain{statuseffect.DomainMovement}}}}}
+	in.Effects = map[uuid.UUID][]statuseffect.Effect{target: {
+		{Kind: statuseffect.KindOpenGuard},
+		{Kind: statuseffect.KindParalyzed, Params: statuseffect.Params{Domains: []statuseffect.Domain{statuseffect.DomainMovement}}},
+	}}
 	tn.GrabAttemptsRef(target, turn.GrabRoll).Primary = []int{9, 9}
 	tn.GrabAttemptsRef(target, turn.ResistanceRoll).Primary = []int{2, 2}
 	tn.GrabAttemptsRef(target, turn.CrushDefenseRoll).Primary = []int{3, 3}

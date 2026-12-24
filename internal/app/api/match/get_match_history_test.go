@@ -13,11 +13,14 @@ import (
 	apiMatch "github.com/422UR4H/HxH_RPG_System/internal/app/api/match"
 	authUC "github.com/422UR4H/HxH_RPG_System/internal/application/auth"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
+	cs "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	domainMatch "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/google/uuid"
@@ -795,5 +798,112 @@ func TestGetMatchHistoryCarriesTheChain(t *testing.T) {
 	}
 	if _, has := tu.Reactions[0]["chain"]; has {
 		t.Errorf("a reaction without a chain must omit the key: %v", tu.Reactions[0])
+	}
+}
+
+type strikeHistory struct {
+	match.IRoundRepository
+	turn  match.HistoryTurn
+	tests []skilltest.Check
+}
+
+func (r strikeHistory) FindMatchHistory(context.Context, uuid.UUID) ([]match.HistoryScene, error) {
+	return []match.HistoryScene{{UUID: uuid.New(), Rounds: []match.HistoryRound{{UUID: uuid.New(), Turns: []match.HistoryTurn{r.turn}}}}}, nil
+}
+
+func (r strikeHistory) ListAutomaticForMatch(context.Context, uuid.UUID) ([]skilltest.Check, error) {
+	return r.tests, nil
+}
+
+func TestCounterattackRoundTrip(t *testing.T) {
+	master, owner, third, blind := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	matchID, actor := uuid.New(), uuid.New()
+	at := time.Now()
+	makeAction := func(actor, parent uuid.UUID, kind action.ReactionKind) *action.Action {
+		a := action.NewAction(actor, nil, parent, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+		a.ReactionKind = kind
+		return a
+	}
+	root := makeAction(actor, uuid.Nil, "")
+	history := strikeHistory{turn: match.HistoryTurn{
+		UUID: uuid.New(), Action: *root, CreatedAt: at, FinishedAt: at,
+		Resolution:       &service.TurnResolution{IsSettled: true},
+		ActionHiddenFrom: match.HiddenFrom{}, ReactionHiddenFrom: map[uuid.UUID]match.HiddenFrom{},
+	}}
+	participants := []*domainMatch.Participant{{Sheet: cs.Summary{UUID: actor, PlayerUUID: &owner}}}
+	for i := range 2 {
+		striker := uuid.New()
+		participants = append(participants, &domainMatch.Participant{Sheet: cs.Summary{UUID: striker, NickName: "Guard"}})
+		strike := makeAction(striker, root.GetID(), action.ReactCounterattack)
+		strike.TargetID = []uuid.UUID{actor}
+		answer := makeAction(actor, strike.GetID(), action.ReactDefault)
+		result := service.CharacterResult{TargetID: actor, ReactionID: answer.GetID(), ReactionKind: "default", Hit: service.RollOutcome{Total: 30 + i}, EffectiveDamage: 19 + i}
+		if i == 0 {
+			answer.ReactionKind = action.ReactClosedEscape
+			result.ReactionKind = "closedEscape"
+			result.Escape = &service.EscapeResult{Landing: &[3]int{7, 8}}
+		}
+		history.turn.Action.TargetID = append(history.turn.Action.TargetID, striker)
+		// A projeção precisa ler o vínculo, mesmo quando a filha vem antes.
+		history.turn.Reactions = append(history.turn.Reactions, *answer, *strike)
+		record := statuseffect.HiddenRecord{Effect: uuid.New(), PerceivedBy: []uuid.UUID{owner, third}}
+		history.turn.ActionHiddenFrom[striker] = record
+		history.turn.ReactionHiddenFrom[strike.GetID()] = match.HiddenFrom{striker: record}
+		history.turn.Resolution.Counterattacks = append(history.turn.Resolution.Counterattacks, service.CounterattackResult{
+			ActionID: strike.GetID(), ActorID: striker, Result: result,
+		})
+		history.tests = append(history.tests, skilltest.Check{
+			ID: uuid.New(), CharacterID: actor, Origin: skilltest.Origin{Kind: skilltest.OriginAutomatic, ActionID: strike.GetID()},
+			Cause: skilltest.CauseHit, Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+			State: skilltest.StateRolled, Difficulty: skilltest.Difficulty{Value: 19 + i},
+			Outcome: &service.RollOutcome{Total: 4 + i}, ResolvedAt: &at,
+			Viewers: []skilltest.Viewer{{PlayerID: owner, GrantedAt: at}, {PlayerID: blind, GrantedAt: at}},
+		})
+	}
+	uc := match.NewGetMatchHistoryUC(&testutil.MockMatchRepo{
+		GetMatchFn: func(context.Context, uuid.UUID) (*domainMatch.Match, error) {
+			return &domainMatch.Match{UUID: matchID, MasterUUID: master, IsPublic: true}, nil
+		},
+		ListParticipantsByMatchUUIDFn: func(context.Context, uuid.UUID) ([]*domainMatch.Participant, error) {
+			return participants, nil
+		},
+	}, history, nil, nil, nil, nil).WithAutomaticTests(history)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	for name, id := range map[string]uuid.UUID{"master": master, "owner": owner, "third": third, "hidden": blind} {
+		t.Run(name, func(t *testing.T) {
+			resp := api.GetCtx(context.WithValue(context.Background(), auth.UserIDKey, id), "/matches/"+matchID.String()+"/history")
+			if resp.Code != 200 {
+				t.Fatal(resp.Code, resp.Body.String())
+			}
+			var got apiMatch.GetMatchHistoryResponseBody
+			if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			turn := got.Scenes[0].Rounds[0].Turns[0]
+			if id == blind {
+				if len(got.Characters) != 1 || len(turn.AutomaticTests) != 0 || len(turn.Reactions) != 0 || len(turn.Resolution.Counterattacks) != 0 ||
+					strings.Contains(resp.Body.String(), history.turn.Reactions[1].GetID().String()) || strings.Contains(resp.Body.String(), "Guard") {
+					t.Fatal("leaked parent", resp.Body.String())
+				}
+				return
+			}
+			if len(got.Characters) != 3 || len(turn.Resolution.Counterattacks) != 2 || len(turn.Reactions) != 4 {
+				t.Fatal("missing strikes", resp.Body.String())
+			}
+			for i, strike := range turn.Resolution.Counterattacks {
+				result := strike.Result
+				if strike.ActionID != history.turn.Reactions[2*i+1].GetID() || result.HitTotal == nil || *result.HitTotal != 30+i || result.Reaction == nil || result.Reaction.ReactionID != history.turn.Reactions[2*i].GetID() {
+					t.Fatalf("wrong link %+v", strike)
+				}
+				if id == third {
+					if result.Stun != nil || (i == 0 && (result.Reaction.Kind != "escape" || result.Escape == nil || result.Escape.Landing != nil)) {
+						t.Fatalf("private defense %+v", result)
+					}
+				} else if result.Stun == nil || result.Stun.FinalDamage != 19+i || (result.Stun.Outcome != nil) != (id == master) || (i == 0 && (result.Reaction.Kind != "closedEscape" || result.Escape == nil || result.Escape.Landing == nil)) {
+					t.Fatalf("defense %+v stun %+v", result, result.Stun)
+				}
+			}
+		})
 	}
 }

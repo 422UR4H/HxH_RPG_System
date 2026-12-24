@@ -74,8 +74,23 @@ func (ro RoundOrchestrator) CloseRound(r *round.Round, at time.Time) *round.Roun
 	return r
 }
 
-// AttachReaction validates that the reaction targets the current Turn's Action,
-// then appends it.
+// ReactionParent é a mesma validação antes do gasto e na hora de anexar.
+// Um contra-ataque só recebe defesa depois de aberto e nunca gera outro golpe.
+func ReactionParent(t *turn.Turn, r *action.Action) *action.Action {
+	if r.GetID() == uuid.Nil || r.GetID() == t.ActionRef().GetID() || t.ReactionRef(r.GetID()) != nil {
+		return nil
+	}
+	if t.ActionRef().GetID() == r.ReactToID {
+		return t.ActionRef()
+	}
+	if !t.IsOpened(r.ReactToID) || r.GetActorID() != t.ActionRef().GetActorID() ||
+		!r.ReactionKind.IsValid() || r.ReactionKind == action.ReactCounterattack || r.ReactionKind == action.ReactRepel ||
+		r.Attack != nil || r.Repel != nil || r.Feint != nil {
+		return nil
+	}
+	return t.Counterattack(r.ReactToID)
+}
+
 func (ro RoundOrchestrator) AttachReaction(r *round.Round, reaction *action.Action) error {
 	t := r.CurrentTurn()
 	if t == nil {
@@ -87,8 +102,10 @@ func (ro RoundOrchestrator) AttachReaction(r *round.Round, reaction *action.Acti
 	if t.GetFinishedAt() != nil {
 		return ErrTurnAlreadyClosed
 	}
-	act := t.GetAction()
-	if act.GetID() != reaction.ReactToID {
+	if ReactionParent(t, reaction) == nil {
+		return ErrReactionNotCompatible
+	}
+	if cur := t.ReactionForParent(reaction.GetActorID(), reaction.ReactToID); cur != nil && !t.IsSeated(cur.GetID()) {
 		return ErrReactionNotCompatible
 	}
 	t.AddReaction(reaction)

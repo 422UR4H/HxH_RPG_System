@@ -1062,3 +1062,25 @@ Leia o saldo assinado de velocidade nos `payouts` gravados, conforme o
 O registro preserva a velocidade da reação e os ids consumidos conforme a projeção do leitor.
 Em resultados antigos, mantenha `great_success` e os valores originais, sem recalcular pelo
 critério novo. Um aparo recente pode dar bônus e um sucesso pode deixar penalidade.
+
+## Contra-ataques e respostas do mesmo turno
+
+O turno continua pertencendo ao autor da ação. Em `turns[].reactions[]`,
+ligue cada reação ao golpe pelo `reactToId`, quando visível. Ele pode apontar
+para a ação inicial ou para outra reação de tipo `counterattack`. A mesma ficha
+pode defender-se de dois golpes no mesmo turno. Agrupe pelo id do golpe e
+use o id da resposta para encontrar a declaração. Uma resposta suspensa não
+aplica seus efeitos pendentes. Uma conversão conserva o id da reação.
+
+A lista `turns[].resolution.counterattacks[]` registra os golpes na ordem em
+que foram resolvidos. Pode haver contra-ataques mesmo com `targets` vazio.
+Cada item identifica o golpe em `actionId`, o seu autor em `actorId`, a
+resposta do atacante original e o dano recebido em `result`, e o eventual
+retorno do soco em `return`. A Defesa e a Tenacidade pertencem a esse golpe.
+`result.hitTotal` respeita a CD oculta. O campo `dies` é só do mestre.
+`suspended: true` identifica uma reação suspensa.
+Leia os números gravados mesmo se a ficha tiver mudado desde o fechamento.
+
+Os cortes de visibilidade valem para cada vínculo, inclusive para um
+contra-ataque oculto e a defesa de quem o recebeu. O histórico não reconstrói
+as opções do painel. Registros anteriores sem a lista continuam válidos.

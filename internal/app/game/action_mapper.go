@@ -168,6 +168,11 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 				if want, required := kind.RequiredMoveCategory(); required && p.Move.Category != string(want) {
 					return nil, errtext.Sentence("Essa reação precisa de outro tipo de movimento.")
 				}
+			case action.ComponentAttack:
+				if attack == nil || attack.Grab != "" || attack.Charge != nil || p.Attack.Spread != "" ||
+					repel != nil || defense != nil || dodge != nil || feint != nil || interact != nil {
+					return nil, errtext.Sentence("O contra-ataque exige só um ataque comum.")
+				}
 			case action.ComponentRepel:
 				if repel == nil {
 					return nil, errtext.Sentence("Essa reação precisa de um aparo.")
@@ -184,6 +189,9 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 		// all"), distinct from the move-category check above ("which category must the Move
 		// use") — a displacing kind with the wrong category is refused by that one; a
 		// non-displacing kind with ANY Move, right category or not, is refused by this one.
+		if attack != nil && kind != action.ReactCounterattack {
+			return nil, errtext.Sentence("Só o contra-ataque leva um ataque.")
+		}
 		if !kind.Displaces() && p.Move != nil {
 			return nil, errtext.Sentence("Essa reação não leva movimento.")
 		}
@@ -206,8 +214,8 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	a.GrabResistance = p.GrabResistance
 	a.ReleaseEffectID = p.ReleaseEffectID
 	// A barra e a perícia nunca vêm do cliente. A sessão escolhe a velocidade
-	// do repelir depois de identificar qual ação da fila ele substitui.
-	if a.ChargesActionBar() && kind != action.ReactRepel {
+	// do repelir e do contra-ataque depois de identificar qual ação da fila ele substitui.
+	if a.ChargesActionBar() && kind != action.ReactRepel && kind != action.ReactCounterattack {
 		a.Speed = action.ActionSpeed{RollCheck: action.RollCheck{SkillName: enum.Legerity.String()}}
 	}
 	return a, nil

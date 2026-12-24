@@ -28,7 +28,7 @@ func (s *MatchSession) speedTargets(a *action.Action) []uuid.UUID {
 	}
 	// Os alvos declarados na reação não podem ativar o bônus contra um terceiro.
 	if t := s.openTurn(); t != nil {
-		if act := t.ActionRef(); act.GetID() == a.ReactToID {
+		if act, err := s.actionOnTurn(t, a.ReactToID); err == nil {
 			return []uuid.UUID{act.GetActorID()}
 		}
 	}

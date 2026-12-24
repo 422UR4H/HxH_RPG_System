@@ -23,14 +23,19 @@ func meleeStrike(a *action.Action) bool {
 	if a.Attack == nil || a.ReactToID != uuid.Nil || a.Attack.Grab != "" || a.Attack.Charge != nil {
 		return false
 	}
-	if a.Attack.Weapon == nil {
+	return IsMeleeWeapon(a.Attack.Weapon)
+}
+
+// IsMeleeWeapon é a classificação comum à Carga e ao alcance do contra-ataque.
+func IsMeleeWeapon(weapon *enum.WeaponName) bool {
+	if weapon == nil {
 		return true
 	}
-	switch *a.Attack.Weapon {
+	switch *weapon {
 	case enum.ThrowingDagger, enum.ThrowingAxe, enum.ThrowingHammer, enum.Bow, enum.Longbow, enum.Crossbow, enum.Ak47, enum.Ar15, enum.MachineGun, enum.Pistol38, enum.Rifle, enum.Uzi, enum.Bomb:
 		return false
 	}
-	return slices.Contains(enum.GetAllWeaponNames(), *a.Attack.Weapon)
+	return slices.Contains(enum.GetAllWeaponNames(), *weapon)
 }
 
 func (s *MatchSession) validateCharge(a *action.Action, sub skilltest.Subject, against uuid.UUID, points int) error {
@@ -64,7 +69,7 @@ func validateChargeOrder(steps []skilltest.Step, charged func(uuid.UUID) bool) e
 			} else if pending {
 				return chainInvalid(chargeOrder)
 			}
-		case skilltest.StepAttack:
+		case skilltest.StepAttack, skilltest.StepReaction:
 			attacked, pending = true, false
 		}
 	}
@@ -123,6 +128,12 @@ func (s *MatchSession) prepareChainCheck(ck *skilltest.Check, points int) {
 }
 
 func (s *MatchSession) deriveCharge(ck *skilltest.Check, bonus int, status service.StatusRoll) service.RollOutcome {
+	if ck.Origin.Kind == skilltest.OriginReaction {
+		// A Carga aproveitada às pressas sempre rola, mesmo com sucesso
+		// automático na fila. O viés não altera a condição do mestre.
+		status.Bias--
+		return s.deriveSkillTestReading(ck, false, bonus, status)
+	}
 	value := skillValueOn(s.charSheets[ck.CharacterID], enum.Charge)
 	base := value + status.Penalty
 	if !status.AutoFail && base >= ck.Difficulty.Value {

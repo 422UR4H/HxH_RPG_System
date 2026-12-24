@@ -11,6 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -152,7 +153,7 @@ func TestReactionChainBonusAddsToClosedDodgeBothRolls(t *testing.T) {
 	}
 }
 
-func TestReactionChainSkippedFallsToRolledDefense(t *testing.T) {
+func TestReactionChainSkippedWithOpenGuardFallsToRolledDefense(t *testing.T) {
 	kinds := []action.ReactionKind{action.ReactDodge, action.ReactEscape, action.ReactClosedEscape, action.ReactRepel}
 	for _, kind := range kinds {
 		t.Run(string(kind), func(t *testing.T) {
@@ -161,7 +162,9 @@ func TestReactionChainSkippedFallsToRolledDefense(t *testing.T) {
 			r := withChain(reactionWith(kind, []int{10, 10}, []int{10, 10}, []int{10, 10}), skipped)
 			r.Move = &action.Move{}
 			// Sem dados da defesa: pede o conjunto pelo endereço da defesa.
-			out := service.ResolveReaction(reactionInput(t, kind, r, 20))
+			in := reactionInput(t, kind, r, 20)
+			in.Effects = []statuseffect.Effect{{Kind: statuseffect.KindOpenGuard}}
+			out := service.ResolveReaction(in)
 			if out.Avoided {
 				t.Error("Avoided = true, want false — the reaction fell")
 			}
@@ -182,7 +185,7 @@ func TestReactionChainSkippedFallsToRolledDefense(t *testing.T) {
 			r.DefaultDefense = &action.RollCheck{
 				SkillName: enum.Defense.String(), Attempts: action.RollAttempts{Primary: []int{6, 6}},
 			}
-			out = service.ResolveReaction(reactionInput(t, kind, r, 20))
+			out = service.ResolveReaction(in)
 			if out.Defense.Total != 12 || out.Defense.Passive || len(out.DiceShort) != 0 {
 				t.Errorf("Defense = %+v short=%v, want a rolled 12", out.Defense, out.DiceShort)
 			}

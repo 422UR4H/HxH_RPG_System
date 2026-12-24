@@ -114,18 +114,19 @@ type chainStep struct {
 // instead of open order would silently destroy the one thing this phase is about: that the
 // order the master opens the reactions changes the outcome.
 //
-// Turn.OpenReaction is idempotent per reaction ID, not per actor — nothing upstream of here
-// stops the same character from having TWO reactions attached and opened in one turn (Turn
-// and MatchSession.AttachReaction validate the reactor and the ReactToID, never "already
-// answered"). Without the guard below, a second opened reaction from an actor already walked
-// would produce a second chainStep for the same target: a second CharacterResult, a second
-// application of damage and a duplicated payout at turn close. The pending check has to run
-// INSIDE this loop, not just in the second one, because this is the only loop that can
-// produce the duplicate.
+// A mesma ficha pode responder a golpes diferentes. Cada resposta só
+// entra no percurso do seu próprio golpe.
 func buildChainOrder(a action.Action, reactions []action.Action, openedIDs []uuid.UUID) []chainStep {
 	byID := make(map[uuid.UUID]action.Action, len(reactions))
-	for _, r := range reactions {
+	byActor := make(map[uuid.UUID]*action.Action, len(reactions))
+	for i, r := range reactions {
+		if r.ReactToID != a.GetID() {
+			continue
+		}
 		byID[r.GetID()] = r
+		if _, seen := byActor[r.GetActorID()]; !seen {
+			byActor[r.GetActorID()] = &reactions[i]
+		}
 	}
 
 	var steps []chainStep
@@ -144,15 +145,6 @@ func buildChainOrder(a action.Action, reactions []action.Action, openedIDs []uui
 		rc := r
 		steps = append(steps, chainStep{targetID: r.GetActorID(), reaction: &rc, opened: true})
 		delete(pending, r.GetActorID())
-	}
-	// One reaction per character (MatchSession.AttachReaction refuses a second); should a turn
-	// hold more, the first attached is the one read, as the opened loop above reads the first
-	// opened.
-	byActor := make(map[uuid.UUID]*action.Action, len(reactions))
-	for i := range reactions {
-		if _, seen := byActor[reactions[i].GetActorID()]; !seen {
-			byActor[reactions[i].GetActorID()] = &reactions[i]
-		}
 	}
 	for _, targetID := range a.TargetID {
 		if !pending[targetID] {

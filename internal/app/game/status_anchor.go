@@ -246,7 +246,8 @@ func (r *Room) reactionRestoredNoticesLocked(e statuseffect.Effect, reacts []mat
 	for _, rr := range reacts {
 		re := rr.Reaction
 		p := ReactionRestoredPayload{
-			TurnID: rr.TurnID, ReactionID: re.GetID(), ActorID: re.GetActorID(),
+			ReactToID: re.ReactToID,
+			TurnID:    rr.TurnID, ReactionID: re.GetID(), ActorID: re.GetActorID(),
 			ReactionKind:      string(re.ReactionKind),
 			ConsumedActionIDs: append([]uuid.UUID{}, re.ConsumedActionIDs...),
 		}
@@ -259,6 +260,7 @@ func (r *Room) reactionRestoredNoticesLocked(e statuseffect.Effect, reacts []mat
 			subject, pcPublic := r.statusSubjectLocked(re.GetActorID())
 			if statuseffect.Listed(e, statuseffect.Viewer{UserID: n.owner}, subject, pcPublic) {
 				own := p
+				own.ReactToID = r.visibleParentLocked(re.ReactToID, r.viewerFor(n.owner, false))
 				own.Chain = r.ownDeclaredChainLocked(re.GetID())
 				n.ownerMsg = &own
 			}

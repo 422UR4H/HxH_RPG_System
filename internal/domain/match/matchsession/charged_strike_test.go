@@ -40,8 +40,8 @@ func TestChargedStrikeChain(t *testing.T) {
 				guard = true
 			}
 		}
-		if !guard {
-			t.Fatal("missing guard")
+		if !guard || f.s.HasCounterattackOpening(a) {
+			t.Fatal("expected open guard without a counterattack opening")
 		}
 	}
 }

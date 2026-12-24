@@ -58,6 +58,10 @@ type Action struct {
 	// buys nothing. The discriminator for "this is a reaction" is still ReactToID.
 	ReactionKind ReactionKind
 
+	// StrikeSuspended preserva o golpe já pago quando uma edição impede tanto
+	// repelir quanto contra-atacar. A corrente e os dados não são descartados.
+	StrikeSuspended bool
+
 	// SystemBias is the engine-imposed advantage/disadvantage this action was last derived
 	// under — 0 for a plain action, -1 for a reaction that displaced a queued action (see
 	// MatchSession.AttachReaction's "swapping what you were going to do costs Disadvantage").
