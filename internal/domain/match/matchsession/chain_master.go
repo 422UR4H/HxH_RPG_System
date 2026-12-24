@@ -185,7 +185,7 @@ func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) Ch
 		if !declarationOnly(c) {
 			s.dropChain(c.ActionID)
 		}
-		a.Chain = action.ChainEffect{Tests: a.Chain.Tests}
+		a.Chain = action.ChainEffect{Tests: a.Chain.Tests, Feint: a.Chain.Feint}
 	}
 	if queued {
 		s.deriveSpeeds(a, a.SystemBias)

@@ -142,7 +142,11 @@ func (s *MatchSession) defenseEffects(actor, attacker uuid.UUID) []statuseffect.
 
 func (s *MatchSession) withFeintGuard(es []statuseffect.Effect, actor, attacker uuid.UUID) []statuseffect.Effect {
 	edge, _ := s.FeintAgainst(actor, attacker)
-	if !edge.Exposed || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
+	if p := s.feintPreview; p != nil && p.actor == actor && p.target == attacker {
+		edge = p.edge
+	}
+	saved, ok := s.feintGuards[actor]
+	if (!edge.Exposed && (!ok || saved != attacker)) || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
 		return es
 	}
 	return append(slices.Clip(es), statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindOpenGuard})
@@ -491,12 +495,17 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 			edits:       s.snapshotEdits(a),
 			derived:     snapshotDerived(a),
 			ledgerEpoch: s.ledgerEpoch[a.GetActorID()],
+			battleEpoch: s.battleEpoch,
+			feintNext:   s.feintNext[a.GetID()],
 			reading:     s.speedReading(a, kinds[a.GetID()]),
 			chain:       s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
 	}
 	for _, a := range removed {
 		s.dropFromQueue(a)
+	}
+	if sum.CannotAct {
+		s.stopFeint(charID)
 	}
 	swapped := s.reseatForStatus(charID)
 	// O que fica pendente lê o conjunto novo: velocidades (a fila se reordena) e skills[]. Depois
@@ -511,7 +520,9 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 // saída descartou, e os valores derivados que a saída recalcula (derived). O ponteiro é o que
 // saiu da fila; depois da saída só o desfazer o segura.
 type StatusDrop struct {
-	Action *action.Action
+	battleEpoch uint64
+	feintNext   uuid.UUID
+	Action      *action.Action
 	// Kinds são os tipos de status que recusaram a ação (a base, no caso de um empilhado).
 	Kinds      []statuseffect.Kind
 	arrival    uint64
@@ -968,6 +979,9 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		restoreDerived(a, d.derived)
 		s.rederiveIfReadingMoved(a, d)
 		s.insertByArrival(a, d.arrival)
+		if d.feintNext != uuid.Nil {
+			s.feintNext[a.GetID()] = d.feintNext
+		}
 		if d.chain != nil {
 			s.walkChain(a.GetID())
 		}
@@ -995,6 +1009,9 @@ func stackedOn(a *action.Action) uuid.UUID {
 // restoreRefusal é o motivo pelo qual d não pode voltar à fila agora ("" = pode) e, quando é um
 // status, os tipos que a recusam.
 func (s *MatchSession) restoreRefusal(d StatusDrop) (string, []statuseffect.Kind) {
+	if d.Action.Feint != nil && d.battleEpoch != s.battleEpoch {
+		return "a batalha da finta já terminou", nil
+	}
 	a := d.Action
 	actor := a.GetActorID()
 	if _, ok := s.charToPlayer[actor.String()]; !ok {

@@ -3,6 +3,7 @@ package matchsession_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
@@ -635,4 +636,403 @@ func TestFeintExposureSurvivesRushGuardRemoval(t *testing.T) {
 	if !live.StrikeSuspended || live.ReactionKind == action.ReactRepel || len(res.Counterattacks) != 0 || len(r.s.StatusEffectsOf(r.x)) != 0 {
 		t.Fatalf("reação após retirar a Carga = %s, suspensa = %t", live.ReactionKind, live.StrikeSuspended)
 	}
+}
+
+func sequenceAction(actor, target uuid.UUID, speed int, fake bool) *action.Action {
+	a := presetAttack(actor, [2]int{4, 6}, target)
+	cond := &action.RollCondition{Modifier: speed - 12}
+	if fake {
+		a.Feint = &action.RollCheck{}
+		a.Feint.Context.Condition = cond
+	} else {
+		a.Speed.Context.Condition = cond
+	}
+	return a
+}
+
+func sequenceRig(t *testing.T) *duelRig {
+	t.Helper()
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	return r
+}
+
+func expectSequence(t *testing.T, s *matchsession.MatchSession, keys ...float64) {
+	t.Helper()
+	order := s.BarsView(true).Order
+	var got []float64
+	for _, slot := range order {
+		got = append(got, slot.Key)
+	}
+	if !slices.Equal(got, keys) {
+		t.Fatalf("prioridades = %v, esperadas %v", got, keys)
+	}
+}
+
+func openSequence(t *testing.T, r *duelRig, a *action.Action) *matchsession.TurnTransition {
+	t.Helper()
+	tr := mustOpenNext(t, r.s)
+	if tr.Opened == nil || tr.Opened.ActionRef().GetID() != a.GetID() {
+		t.Fatalf("não abriu %s, sem saldo = %v", a.GetID(), tr.NoActionCanPay)
+	}
+	return tr
+}
+
+func TestFeintSequence(t *testing.T) {
+	t.Run("project and play the same four declarations", func(t *testing.T) {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true))
+		g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 15, true)) // +13 contra Visão 11
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 31, false))
+		b := r.enqueue(t, r.py, sequenceAction(r.y, r.z, 19, false))
+		expectSequence(t, r.s, 24, 20, 19, 17)
+		if _, err := r.s.PullAction(g.GetID()); err == nil || r.s.RoundTurnCount() != 0 {
+			t.Fatal("a segunda finta ultrapassou a primeira")
+		}
+		openSequence(t, r, f)
+		expectSequence(t, r.s, 20, 19, 17)
+		openSequence(t, r, g)
+		expectSequence(t, r.s, 19, 17)
+		openSequence(t, r, b)
+		expectSequence(t, r.s, 17)
+		openSequence(t, r, a)
+		if _, acted := r.s.BarState(r.x, action.BarAction); !slices.Equal(acted, []int{24, 28, 31}) {
+			t.Fatalf("média sem as três velocidades: %v", acted)
+		}
+	})
+
+	t.Run("one margin per link even after repeated edits", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 26)
+		second := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 10, true))
+		last := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 13, false))
+		setFeintReading(t, r, first, 25)
+		setFeintReading(t, r, first, 26)
+		second = openSequence(t, r, second).Opened.ActionRef()
+		if second.Speed.Result != 14 {
+			t.Fatalf("Finta com +4 = %d", second.Speed.Result)
+		}
+		assertFeintEdge(t, r, 3, false)
+		tr := openSequence(t, r, last)
+		if hit := tr.OpenedResolution.CharacterResults[0].Hit.Total; hit != 13 {
+			t.Fatalf("acerto = %d", hit)
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("margem sobreviveu ao golpe")
+		}
+	})
+
+	t.Run("close without opening and movement saves only the penalty", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 39)
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		m := r.enqueue(t, r.px, dashBy(r.x))
+		expectSequence(t, r.s, 30)
+		openSequence(t, r, m)
+		assertFeintEdge(t, r, -9, false)
+		atk := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, false))
+		expectSequence(t, r.s)
+		tr, err := r.s.PullAction(atk.GetID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hit := tr.OpenedResolution.CharacterResults[0].Hit.Total; hit != 1 {
+			t.Fatalf("acerto = %d", hit)
+		}
+	})
+
+	t.Run("combined action gets both speeds once and no hit bonus", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 27)
+		a := sequenceAction(r.x, r.y, 18, false)
+		a.Move = dashBy(r.x).Move
+		r.enqueue(t, r.px, a)
+		for _, mod := range []int{10, 8, 6} {
+			if _, err := r.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: mod}), uuid.Nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tr := openSequence(t, r, a)
+		got := tr.Opened.ActionRef()
+		if got.Speed.Result != 21 || got.Move.FinalSpeed != 15 || tr.OpenedResolution.CharacterResults[0].Hit.Total != 10 {
+			t.Fatalf("velocidades e acerto = %d, %d, %d", got.Speed.Result, got.Move.FinalSpeed, tr.OpenedResolution.CharacterResults[0].Hit.Total)
+		}
+	})
+
+	t.Run("another target discards the edge", func(t *testing.T) {
+		r := sequenceRig(t)
+		openFeint30(t, r, false)
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.z, 21, false))
+		if tr := openSequence(t, r, a); tr.OpenedResolution.CharacterResults[0].Hit.Total != 10 {
+			t.Fatal("acerto mudou contra um terceiro")
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("margem não descartada")
+		}
+	})
+
+	t.Run("no accidental third successor", func(t *testing.T) {
+		for _, before := range []bool{false, true} {
+			r := sequenceRig(t)
+			first := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true))
+			if !before {
+				openSequence(t, r, first)
+			}
+			a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 15, false))
+			r.enqueue(t, r.px, sequenceAction(r.x, r.y, 13, false))
+			if _, err := r.s.CancelAction(r.px, a.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if before {
+				openSequence(t, r, first)
+			}
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatal(err)
+			}
+			expectSequence(t, r.s)
+			if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+				t.Fatal("a terceira herdou a margem")
+			}
+		}
+	})
+
+	t.Run("an earlier declaration is not linked and a late one misses", func(t *testing.T) {
+		r := sequenceRig(t)
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 19, false))
+		openFeint30(t, r, false)
+		b := r.enqueue(t, r.py, sequenceAction(r.y, r.z, 22, false))
+		openSequence(t, r, b)
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 27, false))
+		expectSequence(t, r.s)
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("janela vencida")
+		}
+	})
+
+	t.Run("eight feints can run into debt", func(t *testing.T) {
+		r := sequenceRig(t)
+		var acts []*action.Action
+		for range 8 {
+			acts = append(acts, r.enqueue(t, r.px, sequenceAction(r.x, r.y, 11, true)))
+		}
+		for _, a := range acts {
+			openSequence(t, r, a)
+		}
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("round não fechou")
+		}
+		if carry, _ := r.s.BarState(r.x, action.BarAction); carry != -77 {
+			t.Fatalf("saldo = %v", carry)
+		}
+	})
+
+	t.Run("carry only the remaining delay once", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+		openSequence(t, r, first)
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 29, false))
+		expectSequence(t, r.s)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("round deveria fechar")
+		}
+		expectSequence(t, r.s, 24)
+		openSequence(t, r, a)
+	})
+}
+
+func TestFeintSequenceStops(t *testing.T) {
+	for _, stop := range []string{"scene", "battle", "match", "status"} {
+		t.Run(stop, func(t *testing.T) {
+			r := sequenceRig(t)
+			first := openFeint30(t, r, false)
+			setFeintReading(t, r, first, 42)
+			next := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, true))
+			other := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 16, false))
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			switch stop {
+			case "scene":
+				_, _, _, err = r.s.ChangeScene(enum.Roleplay, "x", matchsession.SceneClose{})
+			case "battle":
+				_, err = r.s.SetRoundMode(enum.Free)
+			case "match":
+				now := time.Now()
+				_, err = r.s.EndMatchAt(r.s.Clock().Now(now).Add(2*time.Second), true, now)
+			case "status":
+				r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{kindOnly(r.x, statuseffect.KindUnconscious)})
+				drops := r.s.DropRefusedByStatus(r.x)
+				r.s.ReplaceStatusEffects(r.x, nil)
+				if _, err = r.s.SetRoundMode(enum.Free); err == nil {
+					_, err = r.s.SetRoundMode(enum.Race)
+				}
+				if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 0 || len(refused) != 1 {
+					t.Fatal("finta voltou de batalha anterior")
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := r.s.FeintAgainst(r.x, r.y); ok || r.s.IsQueued(next.GetID()) || stop != "match" && !r.s.IsQueued(other.GetID()) {
+				t.Fatal("fim do fluxo não limpou apenas as fintas")
+			}
+		})
+	}
+}
+
+func TestFeintSequenceInterruptions(t *testing.T) {
+	t.Run("expired guard cannot reach next attack", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 42)
+		a := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 31, false))
+		tr := openSequence(t, r, a)
+		if !tr.OpenedResolution.CharacterResults[0].Dodge.Passive || !slices.Contains(r.s.ReactionChoices(r.x, a.GetID(), true), action.ReactRepel) {
+			t.Fatalf("a Guarda vencida limitou outro confronto: %+v, %v", tr.OpenedResolution.CharacterResults[0], r.s.ReactionChoices(r.x, a.GetID(), true))
+		}
+	})
+
+	t.Run("a move consumed before the feint leaves no successor", func(t *testing.T) {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, true))
+		m := r.enqueue(t, r.px, dashBy(r.x))
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 18, false))
+		a := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 34, false))
+		openSequence(t, r, a)
+		escape := dodgeTo(r.x, a.GetID(), action.ReactClosedEscape)
+		escape.Skills = escape.ReactionKind.WithRequiredSkills(nil)
+		r.attach(t, r.px, escape)
+		if r.s.IsQueued(m.GetID()) || !r.s.IsQueued(f.GetID()) {
+			t.Fatal("a fuga deveria consumir apenas o movimento")
+		}
+		openSequence(t, r, f)
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("o golpe posterior herdou a margem")
+		}
+		expectSequence(t, r.s)
+	})
+
+	t.Run("neutral reaction preserves the link and repel consumes it", func(t *testing.T) {
+		for _, active := range []bool{true, false} {
+			r := sequenceRig(t)
+			openFeint30(t, r, false)
+			next := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 45, false))
+			enemy := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 31, false))
+			openSequence(t, r, enemy)
+			if active {
+				r.attach(t, r.px, repelTo(r.x, enemy.GetID(), [2]int{5, 7}))
+			} else {
+				r.attach(t, r.px, dodgeTo(r.x, enemy.GetID(), action.ReactDodge))
+			}
+			if _, ok := r.s.FeintAgainst(r.x, r.y); ok == active || r.s.IsQueued(next.GetID()) == active {
+				t.Fatalf("continuação incorreta, reação ativa = %v", active)
+			}
+		}
+	})
+
+	t.Run("move twice without accelerating the next attack", func(t *testing.T) {
+		r := sequenceRig(t)
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 39)
+		m := r.enqueue(t, r.px, dashBy(r.x))
+		n := r.enqueue(t, r.px, dashBy(r.x))
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 20, false))
+		openSequence(t, r, m)
+		expectSequence(t, r.s)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("round deveria fechar")
+		}
+		if _, err := r.s.PullAction(n.GetID()); err != nil {
+			t.Fatal(err)
+		}
+		expectSequence(t, r.s, 20)
+		if hit := openSequence(t, r, a).OpenedResolution.CharacterResults[0].Hit.Total; hit != 1 {
+			t.Fatalf("acerto = %d", hit)
+		}
+	})
+
+	t.Run("the round can close before the next declaration", func(t *testing.T) {
+		r := sequenceRig(t)
+		openFeint30(t, r, false)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("round deveria fechar")
+		}
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 40, false))
+		expectSequence(t, r.s, 20)
+	})
+
+	t.Run("an open bluff cannot restart in another battle", func(t *testing.T) {
+		r := sequenceRig(t)
+		f := openFeint30(t, r, false)
+		setFeintReading(t, r, f, 42)
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 20, true))
+		for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
+			if _, err := r.s.SetRoundMode(mode); err != nil {
+				t.Fatal(err)
+			}
+			if res := r.s.ResolveOpenTurn(); res.CharacterResults[0].EffectiveDamage != 0 || r.s.CounterattackAvailable(r.y, f.GetID(), true) {
+				t.Fatal("efeito real ou brecha reativada")
+			}
+		}
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+			t.Fatal("sequência reativada")
+		}
+		if a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 20, false)); a.SystemBias != 0 {
+			t.Fatal("o sistema marcou troca")
+		}
+	})
+}
+
+func TestFeintSequenceHitIsPerTarget(t *testing.T) {
+	r := sequenceRig(t)
+	first := openFeint30(t, r, false)
+	setFeintReading(t, r, first, 27)
+	attack := r.enqueue(t, r.px, presetAttack(r.x, [2]int{4, 6}, r.y, r.z))
+	res := openSequence(t, r, attack).OpenedResolution
+	if len(res.CharacterResults) != 2 {
+		t.Fatal("faltou um alvo")
+	}
+	for _, cr := range res.CharacterResults {
+		want := 10
+		if cr.TargetID == r.y {
+			want = 13
+		}
+		if cr.Hit.Total != want {
+			t.Errorf("acerto no alvo %s = %d, esperado %d", cr.TargetID, cr.Hit.Total, want)
+		}
+	}
+	if res.ActionResult.Total != 10 {
+		t.Fatalf("a leitura do primeiro alvo vazou para o acerto comum = %d", res.ActionResult.Total)
+	}
+}
+
+func TestFeintSequenceDeepDebt(t *testing.T) {
+	r := sequenceRig(t)
+	for range 6 {
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 11, true))
+	}
+	last := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 25, false))
+	for range 6 {
+		if tr := mustOpenNext(t, r.s); tr.Opened == nil || tr.Opened.ActionRef().Feint == nil {
+			t.Fatal("não abriu a finta")
+		}
+	}
+	if !openNextOrCloseRound(t, r.s) {
+		t.Fatal("round deveria fechar")
+	}
+	// Saldo -55, velocidade 25 e atraso excedente 3.
+	expectSequence(t, r.s, -33)
+	openSequence(t, r, last)
 }

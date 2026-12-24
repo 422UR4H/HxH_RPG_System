@@ -108,3 +108,54 @@ func TestFeintExposureOptions(t *testing.T) {
 		t.Fatal("alvo anterior perdeu a leitura ou recebeu as opções do substituto")
 	}
 }
+
+func TestFeintSequenceBattleEnds(t *testing.T) {
+	f := newCombatFixture(t, withVictimPiece)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+	f.enqueueFeintingAttackFrom(t, player, f.attackerID, f.victimID)
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatalf("fila: %v", errorCodes(t, pc))
+	}
+	switchMode(t, master, mc, enum.Free)
+	for _, c := range []*collector{mc, pc} {
+		if !c.await(game.MsgTypeActionCancelled, 2*time.Second) {
+			t.Fatal("cancelamento ausente")
+		}
+		var got game.ActionCancelledPayload
+		if err := json.Unmarshal(findMessage(t, c.snapshotMessages(), game.MsgTypeActionCancelled).Payload, &got); err != nil || got.ByStatus {
+			t.Fatalf("cancelamento = %+v, erro = %v", got, err)
+		}
+	}
+}
+
+func TestFeintSequenceRequeueAfterEdit(t *testing.T) {
+	f, master, player, third, mc, pc, bc := feintTable(t, false)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer third.Close()  //nolint:errcheck
+	f.enqueueFeintAtBystander(t, player, mc)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal("segunda finta ausente")
+	}
+	chatBarrier(t, master, mc, pc, bc)
+	ch := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated)
+	for _, edit := range []string{"edit_chain_test", "edit_action"} {
+		prev := lastOf[game.ActionQueuedPayload](t, mc, game.MsgTypeActionQueued)
+		if edit == "edit_chain_test" {
+			sendWS(t, master, edit, map[string]any{"testId": ch.Chain.FeintChecks[0].ID, "modifier": -7})
+		} else {
+			sendWS(t, master, edit, game.EditActionPayload{Conditions: []game.ConditionEditPayload{{Field: "feint", Modifier: 5}}})
+		}
+		chatBarrier(t, master, mc, pc, bc)
+		now := lastOf[game.ActionQueuedPayload](t, mc, game.MsgTypeActionQueued)
+		if now.ActionID != prev.ActionID || *now.Action.Speed.RollCheck.Result == *prev.Action.Speed.RollCheck.Result {
+			t.Errorf("mestre sem velocidade atualizada após %s", edit)
+		}
+	}
+}

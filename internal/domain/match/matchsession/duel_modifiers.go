@@ -135,10 +135,12 @@ func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
-		if !status.Ledger.HasOwnAct() {
+		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
-		if status.Ledger.CloseRaceRound(s.couldActAtRoundClose(in, charID), turns) {
+		could := s.couldActAtRoundClose(in, charID)
+		s.closeFeintRound(in, charID, could, turns)
+		if status.Ledger.CloseRaceRound(could, turns) {
 			changed = append(changed, charID)
 		}
 	}
@@ -183,6 +185,7 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // que está ativo (os dados que já caíram ficam; só o bônus sai) e o conjunto é anotado para a
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
+	s.endFeints()
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if status.Ledger.DropOwnAct() {

@@ -215,6 +215,9 @@ func (r *Room) runChainCommand(
 			res = session.ResolveOpenTurn()
 			resAge = r.stampResolutionLocked()
 			turnID = session.CurrentTurnID()
+			if a.Feint != nil {
+				requeued = session.OpenFeintSuccessor()
+			}
 		} else if a != nil {
 			requeued = a.GetID()
 		}

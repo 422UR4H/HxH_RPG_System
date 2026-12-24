@@ -1325,6 +1325,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var modePause *clock.Pause
 		var battleEnd settledStatus
 		var battleEnded bool
+		var feints []cancelledNotice
+		var writes []*cancelledWrite
 		var requeued []ActionQueuedPayload
 		if session != nil {
 			modeScene, modeRound = session.GetActiveScene(), session.GetActiveRound()
@@ -1344,6 +1346,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
 			// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
 			if err == nil && oldMode == enum.Race && newMode == enum.Free {
+				drops := session.TakeBattleFeints()
+				feints = r.battleFeintNoticesLocked(drops)
+				writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
 				battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
 			}
 		}
@@ -1358,6 +1363,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		}
 		// Recorded before the table is told, so the history never lags what the table saw.
 		r.recordRoundModeChanged(session, modeScene, modeRound, oldMode, newMode)
+		for _, w := range writes {
+			r.writeCancelledAction(w)
+		}
+		r.announceBattleFeints(feints)
 		// O retrato do relógio sai de seção crítica posterior à da troca: seguro, os comandos do
 		// mestre são serializados pela leitura única dele.
 		// A troca de regime pausa o relógio (clockRealTime) e sobe o limite; sem pausa, o
@@ -1791,6 +1800,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// A edição relê as correntes (a finta editada, um viés): o que elas fizeram, na mesma
 		// seção crítica, anunciado depois do action_edited (ou do erro).
 		chains := r.drainChainHappeningLocked()
+		successor := session.OpenFeintSuccessor()
 		r.mu.Unlock()
 		r.syncStatusViews(followed)
 		if err != nil {
@@ -1809,6 +1819,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.announceQueued(ma.ActionID)
 			r.broadcastBars(session)
 			return
+		}
+		if successor != uuid.Nil {
+			r.announceQueued(successor)
+			r.broadcastBars(session)
 		}
 		r.publishResolution(result.TurnID, result.Resolution, resAge)
 
@@ -1975,6 +1989,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// contado mais o salto; com perda de Vida, a prévia (hold) e nada muda.
 		var hold *clockHold
 		var charge chargeNews
+		var feints []cancelledNotice
 		if session != nil && payload.ConfirmPreview != nil &&
 			(r.clockPreview == nil || r.clockPreview.id != *payload.ConfirmPreview) {
 			r.mu.Unlock()
@@ -2008,6 +2023,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.dyingWarning, r.deathAllowedAt = nil, nil
 				// A cobrança é do round que fechou (a linha do livro leva o id dele).
 				charge = r.recordChargeLocked(res, oldRound, nil, nil)
+				drops := session.TakeBattleFeints()
+				feints = r.battleFeintNoticesLocked(drops)
+				// A troca já instalou a cena nova. O cancelamento pertence
+				// à transação de fechamento da anterior.
+				for _, a := range drops {
+					if w := r.holdCancelledActionInLocked(a, r.masterUUID, nil, false, uuid.Nil, oldRound); w != nil {
+						w.rec.SceneUUID = oldScene.GetID()
+						r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.rec)
+					}
+				}
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
 				clockSnap = r.clockSnapshotForWriteLocked(session)
@@ -2098,6 +2123,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		data, _ := json.Marshal(out)
 		// A cobrança já foi gravada (no fechamento do par antigo) ou ficou pendente.
 		r.announceCharge(charge)
+		r.announceBattleFeints(feints)
 		r.broadcastInOrder(data, pauseData, sceneData)
 		// The new round has no price and no turn: everyone's bars changed here, and the players
 		// are told now, not at the next secret send by anyone (spec 2026-11-04 D1).

@@ -217,6 +217,18 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 	if carry {
 		charged, chargedSheets = r.pendingClockChargeWritesLocked()
 	}
+	// Com cena nova as fintas sairão ao instalar o plano. Grave-as na
+	// mesma transação sem mudar a fila se a troca falhar.
+	if plan.OldScene != nil {
+		for _, a := range s.PendingActions() {
+			if a.Feint != nil {
+				if w := r.holdCancelledActionInLocked(a, r.masterUUID, nil, false, uuid.Nil, plan.OldRound); w != nil {
+					charged.Automatic.MatchID = r.matchUUID
+					charged.Automatic.CancelledActions = append(charged.Automatic.CancelledActions, w.rec)
+				}
+			}
+		}
+	}
 	origin, mems := r.boardSnapshotLocked()
 	data := appmatch.MapChangeData{Plan: plan, Origin: origin, Destination: dest, Memories: mems, ExpectedRevision: rev, Events: mapEvents(r.matchUUID, p.MapUUID, name, now, plan), UnwrittenRoundEnds: r.unwrittenRoundEndsLocked(), Charge: charged}
 	r.mu.Unlock()
@@ -236,6 +248,7 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 		r.forgetRoundCloseWritesLocked(charged, chargedSheets)
 	}
 	s.ApplyMapChange(plan)
+	feints := r.battleFeintNoticesLocked(s.TakeBattleFeints())
 	r.dyingWarning, r.deathAllowedAt = nil, nil
 	s.MarkRoundPersisted()
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
@@ -249,6 +262,7 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 	chars := s.CharacterIDs()
 	requeued := r.requeuedByLedgerLocked(s, before, chargedCharacters(res))
 	r.mu.Unlock()
+	r.announceBattleFeints(feints)
 	r.dispatchPerPlayer(r.buildMapFullState)
 	if plan.OldScene != nil {
 		msg := NewServerMessage(MsgTypeSceneChanged, SceneChangedPayload{SceneID: plan.Scene.GetID(), Category: string(plan.Scene.GetCategory()), BriefInitialDescription: plan.Scene.BriefInitialDescription})
