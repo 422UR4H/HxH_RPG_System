@@ -504,7 +504,5 @@ físico**.
 >   (acerto; ação composta: as duas velocidades; só movimento: espera), passando pela corrente de
 >   fintas (vale a última); falha ≥10 numa finta de ataque: Guarda aberta vista só pelo alvo, corrente
 >   segue, fecha quando uma finta seguinte passa; tudo se perde quando o fluxo disputado para.
-> - TODO (Guarda aberta da corrente, regra de 2026-12-22): hoje toda queda da corrente (falha ≥10) põe
->   a Guarda aberta; passa a pôr só quando o teste que caiu é ataque, reação ou perícia física.
 > - TODO [dono] (ação composta): a diferença da finta nas duas velocidades precisa ser enriquecida
 >   quando existirem a ordem das partes de uma ação e as ações compostas.

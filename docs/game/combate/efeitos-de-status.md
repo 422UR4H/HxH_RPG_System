@@ -126,7 +126,7 @@ Congelando ──a cada teste perdido para a barra de frio──► Lento + Tato
            ──► Mente debilitada ──► Espírito debilitado ──► Inconsciente ──30 subidas da barra──► morte
 
 Tato (equilíbrio) afetado ──falha no equilíbrio, ao levar golpe ou ao mover──► Caído
-Falha por 10 ou mais num teste da corrente ──► Guarda aberta (o sistema põe)
+Queda da corrente que compromete o corpo ──► Guarda aberta (o sistema põe)
 No ar + (Atordoado ou Inconsciente) ──► o sistema avisa o mestre (queda); não decide sozinho
 Preso por alguém, e quem segura fica Atordoado, cai, morre ou se afasta ──► o sistema sugere "Soltar"
 ```
@@ -530,7 +530,7 @@ escape tem desvantagem e os testes de percepção também.
   perigo antes) e no equilíbrio. O Tato no toque e o Paladar não: estar desprevenido é não ler o
   que acontece em volta, e isso não deixa o toque menos sensível.
 - **Quem vê:** todos.
-- **Entra:** o mestre; o sistema, quando alguém falha por 10 ou mais num teste da corrente.
+- **Entra:** o mestre; o sistema, quando cai um teste da corrente que [compromete o corpo](../testes.md#o-patamar-do-10-quando-o-resto-falha-sozinho). Uma queda de percepção não abre a Guarda.
 - No [golpe carregado](../testes.md#golpe-carregado), faltar 10 ou mais na Carga abre a
   Guarda, mas o golpe sai. A falha da Carga por si só não pede Tenacidade nem causa Lesionado.
 - **Sai:** sozinha, quando a batalha acaba (a mesa passa do round disputado para o livre).

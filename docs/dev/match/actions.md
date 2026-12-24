@@ -13,7 +13,7 @@
 | `id`        | `uuid.UUID`       | Identificador único da ação                 |
 | `actorID`   | `uuid.UUID`       | Personagem que executa a ação               |
 | `TargetID`  | `[]uuid.UUID`     | Alvos (pode ser múltiplos)                  |
-| `ReactToID` | `uuid.UUID`       | Ação à qual esta é uma reação               |
+| `ReactToID` | `uuid.UUID`       | Id da ação ou do contra-ataque que recebe a reação |
 | `Speed`     | `ActionSpeed`     | Velocidade (determina ordem na fila)        |
 | `Skills`    | `[]Skill`         | Perícias usadas na ação                     |
 | `Trigger`   | `*Trigger`        | Gatilho condicional (TODO: criar categorias)|

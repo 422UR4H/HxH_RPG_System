@@ -1062,7 +1062,7 @@ por um resumo sem fio que a ação carrega, `action.ChainEffect`:
 |---|---|---|
 | `Tests` | `Bars()` (`chargesActionBar`) | quantos testes a corrente tem; um teste sozinho é uma ação e gasta a barra de ação (na fila acompanha as edições do mestre; no turno aberto fica como foi cobrada) |
 | `Bonus` | `TurnResolver` (acerto, `Bonus` do `HitRoll`) e `reaction_collision.go` (esquiva ou repelir) | a margem que chega ao ataque ou à reação |
-| `Skipped` | `TurnResolver` (o golpe não rola) e `ResolveReaction` | o ataque não acontece; na reação, o golpe **pega** sem esquiva nem repelir, com a defesa do corpo ainda reduzindo (rolada, por causa da Guarda aberta) |
+| `Skipped` | `TurnResolver` (o golpe não rola) e `ResolveReaction` | o ataque não acontece; na reação, o golpe **pega** sem esquiva nem repelir, com a Defesa do corpo ainda disponível, rolada se houver Guarda aberta |
 | `MoveSkipped`, `InteractSkipped` | a sala, ao abrir o turno | a peça não anda; a interação não acontece |
 
 Quem calcula é `skilltest.Chain.Walk` (puro, sem dado): percorre os passos, passa a margem de teste em
@@ -2119,8 +2119,8 @@ por alvo (`DefaultDefenseRef`, `DefaultDodgeRef`): trocar a reação e voltar n�
 
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
 positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
-confere também `CannotReact`. Com uma reação derrubada, a prévia já força
-a Defesa rolada antes de a sessão aplicar Guarda aberta. Em golpes comuns,
+confere também `CannotReact`. Se o teste que derrubou a reação compromete o corpo, a prévia
+já considera a Guarda aberta. Uma queda mental por si só preserva a Defesa passiva. Em golpes comuns,
 `deriveDefaultDefense` também confere o bloqueio por status se a reação caiu.
 Isso inclui a fuga, que normalmente dispensa essa Defesa. O crítico do acerto
 dobra o resultado depois da Defesa. O esmagamento segue o fluxo de Vida, morte e
@@ -2164,3 +2164,44 @@ composta. A elegibilidade, a velocidade usada para pagar e o saldo não mudam.
 `TurnResolver.rawDamage` soma `ChargeBonus` uma vez, antes da Defesa e do
 crítico do acerto. `Bonus` já inclui a penalidade de acerto. A velocidade do
 golpe é `Speed.Result + ChargeBonus` e não alimenta a chave da fila.
+
+
+## Contra-ataque no turno original
+
+`MatchSession.HasCounterattackOpening` combina a queda corporal de uma corrente já
+acontecida, o ataque suprimido e a Guarda vigente. O teste é o que caiu, mesmo quando
+o mestre altera apenas a perícia. A Carga com falta de 10 abre a Guarda, mas por si
+só preserva o golpe. A margem do repelir não cria uma queda.
+
+`PreparedStrike` lê a pendente pela mesma seleção usada no envio. A sala instala
+`StrikeReach` ao iniciar e reidratar a sessão. A consulta roda sob a trava da sala e
+lê o mapa a cada validação. Guardar apenas a distância que chegou no envio deixaria
+a reconversão usar posições antigas depois de mover uma peça ou editar uma parede. As peças precisam
+existir e o caminho deve estar livre. Arma corpo a corpo exige distância de até uma casa
+pela grade atual. Arma à distância usa a classificação compartilhada com a Carga.
+
+O envio copia a configuração antes de descartar a pendente. A sessão mantém as leituras
+de ataque e repelir por id da reação. Edição ou reposicionamento pode converter, suspender
+ou reativar o golpe. A seleção da pendente, o débito e os dados já sorteados sobrevivem.
+A Carga às pressas usa a corrente da reação com um nível de desvantagem e sem atraso de fila.
+
+### Defesas independentes no mesmo turno
+
+`Turn` mantém a reação por personagem e por golpe. `ReactToID` aponta para a
+ação original ou para o contra-ataque. Uma reação padrão substituída conserva
+o lugar na ordem de abertura. Se uma edição suspender o golpe ou convertê-lo
+de volta em repelir, suas respostas ficam inativas e podem voltar com os
+mesmos dados. A queda da corrente de um contra-ataque encerra esse ramo,
+mesmo que também deixe o personagem de Guarda aberta.
+
+`TurnResolver` calcula os contra-ataques mesmo quando a corrente pulou o
+ataque inicial. Cada elemento de `TurnResolution.Counterattacks` identifica
+o golpe e seu autor. O resultado contém a resposta do atacante original,
+acerto, Defesa e dano desse golpe. Um soco pode ter seu próprio retorno.
+O mestre determina a ordem dos golpes que abre. Os demais vêm depois, por
+ordem de chegada. Abrir uma resposta antes de outra não troca essa ordem.
+
+A Tenacidade é por golpe que causou dano. O fechamento considera a soma da
+perda de Vida por ficha antes de aplicar a morte. A sala percorre
+`AllCharacterResults` para aplicar o pouso do escape e registrar quem viu o
+destino. Há no máximo um deslocamento de escape do atacante original.

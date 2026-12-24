@@ -643,7 +643,9 @@ O mestre manda **o mesmo comando** com `refundHp`:
   dono), `status_effects_updated` (o Morto que saiu; evento `removed`). O que a morte cancelou **não volta**
   (dono, 2026-12-22): nenhum `action_restored`/`reaction_restored`, e a linha de `cancelled_actions` gravada
   com a cobrança fica. Com turno aberto, o mestre recebe um `resolution_updated` novo, com a reação padrão
-  sentada de quem voltou a viver.
+  sentada de quem voltou a viver. Quando o relógio altera as escolhas do turno, o mestre e os
+  donos afetados podem receber [`reaction_options_updated`](match-combat-ws.md#reaction_options_updated)
+  entre a nova prévia do mestre e `clock_changed`. Substitua as opções pelo retrato recebido.
 - **`false`** — só o relógio volta; a marca fica. Avançar de novo **só cobra além** do ponto mais adiantado já
   cobrado.
 

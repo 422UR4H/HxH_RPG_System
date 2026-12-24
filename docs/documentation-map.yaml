@@ -20,6 +20,60 @@
 #   - Changes to docs/ files themselves don't trigger this check
 
 mappings:
+  - code_path: internal/domain/match/service/counterattack.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: Contra-ataque, conversão e defesas no turno original.
+  - code_path: internal/domain/match/matchsession/counterattack.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: Contra-ataque, conversão e defesas no turno original.
+  - code_path: internal/app/game/counterattack.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: Contra-ataque, conversão e defesas no turno original.
   # ─── Regra de emoji (campos de identidade) ───
   - code_path: internal/domain/emoji.go
     dev_docs:

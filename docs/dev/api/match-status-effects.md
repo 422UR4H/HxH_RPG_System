@@ -483,6 +483,7 @@ mestre. A mesa nunca recebe.
 | Campo | |
 |---|---|
 | `turnId` | o turno aberto |
+| `reactToId` | o golpe ao qual essa reação responde, quando visível |
 | `reactionId` | o **mesmo** id de antes da troca (o do `reaction_attached` dela) |
 | `actorId` | o reator (ficha) |
 | `reactionKind` | o tipo verdadeiro (como em `ownReactions[]`) |
@@ -491,7 +492,7 @@ mestre. A mesa nunca recebe.
 | `replacedReactionId` | **só o mestre**: a sentada que saiu do lugar dela |
 
 **Não é `reaction_attached`.** O front casa o `reaction_attached` com o envio pendente
-(`status === "sending"`) do mesmo personagem; um sem pedido cairia num envio em andamento. Ao
+(`status === "sending"`) do mesmo personagem e golpe; um sem pedido cairia num envio em andamento. Ao
 receber `reaction_restored`, o cliente do dono põe (ou mantém) a entrada em `ownReactions` com
 esse `reactionId` e a declaração `chain`, quando presente, como `attached`; o do mestre só registra (a fonte do que está pendente é o
 `resolution_updated` que vem logo depois). Mesma forma de `ownReactions[]` (sem `opened`: uma
@@ -1414,3 +1415,12 @@ pode aplicar `openGuard` na abertura mesmo com `breaks: false`. A corrente
 não duplica nem remove uma Guarda aberta que já existia. Essa falha não
 gera teste de Tenacidade nem Lesionado. O dano efetivo do golpe segue
 as regras comuns de atordoamento.
+
+
+## Guarda aberta pela corrente (23/12/2026)
+
+Uma queda em teste corporal pode produzir `openGuard` em `status_effects_updated`.
+A queda em percepção interrompe a corrente sem abrir a Guarda. Uma Carga com falta de 10
+abre a Guarda e preserva o golpe. A retirada de uma causa respeita outras correntes e
+o efeito preexistente. Para saber se cabe contra-atacar, consulte as opções do
+[contrato de combate](match-combat-ws.md). Ter o status, sozinho, não decide.
