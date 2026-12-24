@@ -272,10 +272,9 @@ Notas sobre os campos de `action`/`reactions`:
 
 Notas sobre `resolution`:
 
-- **Campos novos da fase 2 que o histórico REST NÃO carrega** (decisão desta fase): `criticalDamage`
-  e `dies` por alvo, e `autoFailed` no teste de acerto. Eles vão no `resolution_updated` do
-  WebSocket (e ficam gravados na resolução do banco), mas os DTOs do `GET` de histórico não os
-  expõem. `isCritical`/`isCriticalFailure`/`total` do acerto e o `projectedDamage` (dano final, já
+- **`criticalDamage` e `dies` por alvo** vêm em `targets[]` e em `counterattacks[].result` desde a
+  finta. `criticalDamage` vai a quem vê o alvo; `dies`, só ao mestre. O `autoFailed` do teste de
+  acerto continua só no `resolution_updated` do WebSocket (fica gravado, mas o `GET` não o expõe). `isCritical`/`isCriticalFailure`/`total` do acerto e o `projectedDamage` (dano final, já
   dobrado num crítico) seguem valendo. Quem precisar de "morreu" no histórico lê o evento de status
   `dead` ([`statusEffects`](#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects)).
 - `damageSkill` é a perícia que mediu o dano: `Force` no golpe comum e `Grab` no agarrão. Pública, como `rawDamage`. **Ausente** em turno sem ataque e em turnos gravados

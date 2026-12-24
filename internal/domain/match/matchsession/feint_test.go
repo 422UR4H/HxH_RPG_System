@@ -1087,6 +1087,56 @@ func TestFeintSequenceLateExcessSurvivesAnotherRound(t *testing.T) {
 	}
 }
 
+// A falta é a da velocidade de agora, também quando o mestre a edita depois da virada.
+func TestFeintSequenceSpeedEditAfterRound(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+		openSequence(t, r, f)
+		var a *action.Action
+		if !late {
+			a = r.enqueue(t, r.px, sequenceAction(r.x, r.y, 29, false))
+		}
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("o round deveria fechar")
+		}
+		if late {
+			a = r.enqueue(t, r.px, sequenceAction(r.x, r.y, 29, false))
+		}
+		expectSequence(t, r.s, 24)
+		for _, edit := range [][2]int{{34, 24}, {18, 18}, {29, 24}} {
+			if _, err := r.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: edit[0] - 12}), uuid.Nil); err != nil {
+				t.Fatal(err)
+			}
+			expectSequence(t, r.s, float64(edit[1]))
+		}
+	}
+}
+
+// O mestre encerra o round com a sucessora ainda por abrir. A falta de 10 cabia nos 30 da finta,
+// então ela entra inteira no round novo, tenha chegado antes ou depois.
+func TestFeintSequencePositivePriorityCarriesNothing(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, true))
+		openSequence(t, r, f)
+		if !late {
+			r.enqueue(t, r.px, sequenceAction(r.x, r.y, 40, false))
+			expectSequence(t, r.s, 20)
+		}
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.s.CloseRound(); err != nil {
+			t.Fatal(err)
+		}
+		if late {
+			r.enqueue(t, r.px, sequenceAction(r.x, r.y, 40, false))
+		}
+		expectSequence(t, r.s, 40)
+	}
+}
+
 func TestFeintSequenceRestorePendingOrigin(t *testing.T) {
 	for _, cancel := range []bool{false, true} {
 		r := sequenceRig(t)
@@ -1182,6 +1232,29 @@ func TestFeintSequenceSurvivesStatusUndo(t *testing.T) {
 		expectSequence(t, r.s, 22)
 		if a.Chain.Feint.Amount != 13 {
 			t.Fatalf("margem = %+v", a.Chain.Feint)
+		}
+	})
+	t.Run("two statuses undone in any order", func(t *testing.T) {
+		for _, firstOut := range []int{0, 1} {
+			r := sequenceRig(t)
+			openSequence(t, r, r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true)))
+			r.s.ResolveOpenTurn()
+			effects := []statuseffect.Effect{stunned(r.x), kindOnly(r.x, statuseffect.KindUnconscious)}
+			for i := range effects {
+				r.s.ReplaceStatusEffects(r.x, effects[:i+1])
+				r.s.DropRefusedByStatus(r.x)
+			}
+			for i, out := range []int{firstOut, 1 - firstOut} {
+				left := effects[1-out : 2-out]
+				if i == 1 {
+					left = nil
+				}
+				r.s.ReplaceStatusEffects(r.x, left)
+				r.s.ResumeFeint(r.x, effects[out].ID)
+				if _, ok := r.s.FeintAgainst(r.x, r.y); ok != (i == 1) {
+					t.Errorf("primeiro a sair = %d, passo %d: sequência viva = %t", firstOut, i, ok)
+				}
+			}
 		}
 	})
 	t.Run("an action bar reaction ends it for good", func(t *testing.T) {
@@ -1388,4 +1461,116 @@ func TestFeintSequenceProjectsBonusLostByEarlierMove(t *testing.T) {
 	openSequence(t, r, f)
 	openSequence(t, r, a)
 	openSequence(t, r, b)
+}
+
+// A Guarda particular aberta diante de um alvo não limita a defesa contra outro.
+func TestFeintGuardDoesNotFollowNewTarget(t *testing.T) {
+	r := sequenceRig(t)
+	first := openFeint30(t, r, false)
+	setFeintReading(t, r, first, 42)
+	next := r.enqueue(t, r.px, sequenceAction(r.x, r.z, 30, true))
+	second := openSequence(t, r, next).Opened.ActionRef()
+	setFeintReading(t, r, second, second.Feint.Result+5)
+	if e, ok := r.s.FeintAgainst(r.x, r.z); !ok || e.Exposed || e.Margin != -5 {
+		t.Fatalf("%+v %v", e, ok)
+	}
+}
+
+func moveKeepsMargin(t *testing.T) *duelRig {
+	r := sequenceRig(t)
+	first := openFeint30(t, r, false)
+	setFeintReading(t, r, first, 39)
+	m := r.enqueue(t, r.px, dashBy(r.x))
+	openSequence(t, r, m)
+	return r
+}
+
+// O movimento aproveita a vez e guarda a margem, que não vence com o turno de um terceiro.
+func TestFeintMoveMarginSurvivesThirdTurn(t *testing.T) {
+	r := moveKeepsMargin(t)
+	b := r.enqueue(t, r.py, sequenceAction(r.y, r.z, 35, false))
+	openSequence(t, r, b)
+	assertFeintEdge(t, r, -9, false)
+}
+
+// Uma reação que gasta a barra de ação encerra a margem guardada.
+func TestFeintMoveMarginEndsWithActiveReaction(t *testing.T) {
+	r := moveKeepsMargin(t)
+	b := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 35, false))
+	openSequence(t, r, b)
+	r.attach(t, r.px, repelTo(r.x, b.GetID(), [2]int{5, 7}))
+	if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
+		t.Fatal("margem sobreviveu ao repelir")
+	}
+}
+
+// A ação composta mede a falta pela menor das duas velocidades, seja qual for a barra.
+func TestFeintSequenceCompositeUsesSlowerBar(t *testing.T) {
+	r := sequenceRig(t)
+	first := openFeint30(t, r, false)
+	setFeintReading(t, r, first, 30)
+	a := sequenceAction(r.x, r.y, 10, false)
+	a.Move = dashBy(r.x).Move
+	a.Move.Speed = &action.RollCheck{Context: action.RollContext{Condition: &action.RollCondition{Modifier: 40}}}
+	r.enqueue(t, r.px, a)
+	if a.Speed.Result != 10 || a.Move.FinalSpeed <= 30 {
+		t.Fatalf("velocidades = %d/%d", a.Speed.Result, a.Move.FinalSpeed)
+	}
+	expectSequence(t, r.s, 30)
+}
+
+// Prioridade zero já não cabe no round.
+func TestFeintSequenceZeroPriorityWaits(t *testing.T) {
+	r := sequenceRig(t)
+	first := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+	first = openSequence(t, r, first).Opened.ActionRef()
+	setFeintReading(t, r, first, 12)
+	r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, false))
+	expectSequence(t, r.s)
+}
+
+// Um repelir suspenso contra a finta não aconteceu, então não rende saldo.
+func TestFeintSuspendedRepelEarnsNothing(t *testing.T) {
+	r := sequenceRig(t)
+	reach := true
+	r.s.SetStrikeReach(func(_, _ uuid.UUID, _ *enum.WeaponName) bool { return reach })
+	f := openFeint30(t, r, false)
+	setFeintReading(t, r, f, 20)
+	rep := repelTo(r.y, f.GetID(), [2]int{9, 9})
+	r.attach(t, r.py, rep)
+	reach = false
+	setFeintReading(t, r, f, 42)
+	res := r.s.ResolveOpenTurn()
+	if live := r.s.GetActiveRound().CurrentTurn().ReactionRef(rep.GetID()); !live.StrikeSuspended {
+		t.Fatalf("não suspenso: %+v", live)
+	}
+	if p := res.CharacterResults[0].Payouts; len(p) != 0 {
+		t.Fatalf("saldo de golpe suspenso: %+v", p)
+	}
+}
+
+// A margem guardada só vence no fim de um round em que o autor podia agir e não agiu. O round do
+// próprio movimento conta como ação, e o golpe que a dívida segura na fila não conta contra ele.
+func TestFeintMoveMarginRoundWindow(t *testing.T) {
+	for _, indebted := range []bool{false, true} {
+		r := moveKeepsMargin(t)
+		for i, want := range []bool{true, indebted} {
+			b := r.enqueue(t, r.py, sequenceAction(r.y, r.z, 35, false))
+			openSequence(t, r, b)
+			if i == 0 {
+				// Com saldo de sobra, só o movimento feito explica a margem continuar.
+				r.status(t, r.x).BarFor(action.BarAction).Balance = 300
+			}
+			if i == 1 && indebted {
+				r.status(t, r.x).BarFor(action.BarAction).Balance = -300
+				r.enqueue(t, r.px, sequenceAction(r.x, r.y, 20, false))
+			}
+			if !openNextOrCloseRound(t, r.s) {
+				t.Fatal("round deveria fechar")
+			}
+			if _, ok := r.s.FeintAgainst(r.x, r.y); ok != want {
+				t.Fatalf("em dívida = %t, round %d: margem viva = %t", indebted, i+1, ok)
+			}
+		}
+	}
 }

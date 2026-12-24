@@ -356,9 +356,9 @@ func (s *MatchSession) stopFeint(actor uuid.UUID) {
 // desfazer desse status: a próxima abertura, o fechamento do turno, o fim da batalha ou uma
 // reação que gasta a barra de ação a encerram de vez.
 type suspendedFeint struct {
-	seq    *feintSequence
-	edge   feintReading
-	leaves []uuid.UUID // os efeitos que impediam de agir na interrupção
+	seq      *feintSequence
+	edge     feintReading
+	blockers []uuid.UUID // os efeitos que impedem de agir e cujo desfazer devolve a vez
 }
 
 // suspendFeint interrompe a sequência de charID como stopFeint, guardando o que resumeFeint
@@ -368,12 +368,7 @@ func (s *MatchSession) suspendFeint(charID uuid.UUID) {
 	if seq == nil {
 		return
 	}
-	held := &suspendedFeint{seq: seq, edge: s.feintEdges[charID]}
-	for _, e := range s.statusEffects[charID] {
-		if statuseffect.Summarize([]statuseffect.Effect{e}).CannotAct {
-			held.leaves = append(held.leaves, e.ID)
-		}
-	}
+	held := &suspendedFeint{seq: seq, edge: s.feintEdges[charID], blockers: s.effectsBlockingAction(charID)}
 	if s.suspendedFeints == nil {
 		s.suspendedFeints = make(map[uuid.UUID]*suspendedFeint)
 	}
@@ -386,9 +381,25 @@ func (s *MatchSession) suspendFeint(charID uuid.UUID) {
 // volta dela à fila (RestoreCancelledByStatus).
 func (s *MatchSession) ResumeFeint(charID, effectID uuid.UUID) {
 	held := s.suspendedFeints[charID]
-	if held != nil && held.seq.next == uuid.Nil && slices.Contains(held.leaves, effectID) && !s.StatusSummaryOf(charID).CannotAct {
-		s.resumeFeint(charID)
+	if held == nil || held.seq.next != uuid.Nil || !slices.Contains(held.blockers, effectID) {
+		return
 	}
+	if now := s.effectsBlockingAction(charID); len(now) > 0 {
+		// Outro status chegou depois e ainda o impede. Desfazer esse também devolve a vez.
+		held.blockers = append(held.blockers, now...)
+		return
+	}
+	s.resumeFeint(charID)
+}
+
+func (s *MatchSession) effectsBlockingAction(charID uuid.UUID) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, e := range s.statusEffects[charID] {
+		if statuseffect.Summarize([]statuseffect.Effect{e}).CannotAct {
+			ids = append(ids, e.ID)
+		}
+	}
+	return ids
 }
 
 func (s *MatchSession) resumeFeint(charID uuid.UUID) {
@@ -416,12 +427,7 @@ func (s *MatchSession) closeFeintRound(actor uuid.UUID, couldAct bool, turns int
 		return
 	}
 	seq.acted, seq.turnsAtEarn = false, 0
-	if seq.link.MarginOnly || seq.link.Carried {
-		return
-	}
-	if next := s.queuedAction(seq.next); next != nil {
-		seq.link = service.FeintLink{Carried: true, Priority: min(0, seq.link.Landing(next))}
-	} else {
+	if !seq.link.MarginOnly {
 		seq.link.Late = true
 	}
 }

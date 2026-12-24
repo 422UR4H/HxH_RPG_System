@@ -377,6 +377,41 @@ func TestFeintAudienceBetweenTurns(t *testing.T) {
 	}
 }
 
+// Sem continuação declarada, nenhuma ação volta à fila. O desfazer pedido ainda devolve a sequência,
+// e a Guarda particular a mostra ao mestre. Sem o pedido, a interrupção fica.
+func TestFeintStatusUndoWithoutSuccessor(t *testing.T) {
+	for _, restore := range []bool{true, false} {
+		f := newSkillTestFixture(t, nil, nil)
+		if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+			t.Fatal(err)
+		}
+		f.setRollSource(faceSource(1))
+		seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.bystanderID, 4, 4)}, nil)
+		master, player, third, mc, pc, bc := f.connectTable(t)
+		defer master.Close() //nolint:errcheck
+		defer player.Close() //nolint:errcheck
+		defer third.Close()  //nolint:errcheck
+		f.enqueueFeintAtBystander(t, player, mc)
+		openNext(t, master, mc)
+		chatBarrier(t, master, mc, pc, bc)
+		assertFeintGuard(t, rawLast(t, "opening", mc, game.MsgTypeFeintGuardsUpdated)["feintGuards"], f.attackerID, f.bystanderID)
+		sendApplyStatus(t, master, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "stunned"})
+		chatBarrier(t, master, mc, pc, bc)
+		if got := rawLast(t, "stunned", mc, game.MsgTypeFeintGuardsUpdated)["feintGuards"]; string(got) != "[]" {
+			t.Fatalf("Guarda sob o Atordoado = %s", got)
+		}
+		ups := statusUpdates(t, mc)
+		sendWS(t, master, string(game.MsgTypeRemoveStatusEffect), map[string]any{"statusEffectId": ups[len(ups)-1].StatusEffects[0].ID, "restoreCancelledActions": restore})
+		chatBarrier(t, master, mc, pc, bc)
+		got := rawLast(t, "undone", mc, game.MsgTypeFeintGuardsUpdated)["feintGuards"]
+		if restore {
+			assertFeintGuard(t, got, f.attackerID, f.bystanderID)
+		} else if string(got) != "[]" {
+			t.Fatalf("Guarda sem o pedido = %s", got)
+		}
+	}
+}
+
 func TestFeintAudienceHiddenActor(t *testing.T) {
 	h := newHiddenTable(t)
 	switchMode(t, h.master, h.mc, enum.Race)

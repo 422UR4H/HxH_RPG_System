@@ -1068,3 +1068,35 @@ func TestRepelRecordsOnlyEditsOfItsOwnRolls(t *testing.T) {
 		}
 	}
 }
+
+// O repelir aberto fica como está sob um status posterior. Se o mestre derruba o golpe e desfaz
+// a edição, ele volta a valer: o desfecho não depende do caminho.
+func TestOpenedRepelReturnsWithTheBlow(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, _ := incomingBlow(t, f, false)
+	low := ck.Outcome.Total
+	setChainCD(t, f, ck.ID, low)
+	actor := f.chars[0]
+	re := repelTo(actor, parent.GetID(), [2]int{9, 9})
+	if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(re.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	outcome := func() (bool, int) {
+		cr := f.s.ResolveOpenTurn().CharacterResults[0]
+		return cr.Avoided, cr.EffectiveDamage
+	}
+	avoided, damage := outcome()
+	if !avoided || damage != 0 {
+		t.Fatalf("a reação aberta não ficou: evitou = %t, dano = %d", avoided, damage)
+	}
+	setChainCD(t, f, ck.ID, low+10)
+	f.s.ResolveOpenTurn()
+	setChainCD(t, f, ck.ID, low)
+	if avoided, damage = outcome(); !avoided || damage != 0 {
+		t.Fatalf("depois de cair e voltar: evitou = %t, dano = %d", avoided, damage)
+	}
+}

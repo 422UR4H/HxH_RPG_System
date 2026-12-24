@@ -289,7 +289,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.standingRepel(parent, r):
 			// Nada caiu e nada se converteu. Um status que o recuse agora já
 			// trocou a reação fechada pela padrão, e a aberta fica como está.
-		case s.canRestoreRepel(parent, r, b):
+		case s.canRestoreRepel(parent, r, b, t.IsOpened(r.GetID())):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
 				r.ReactionKind = action.ReactRepel
@@ -350,7 +350,9 @@ func (s *MatchSession) standingRepel(parent, r *action.Action) bool {
 // Na finta, só um repelir enviado enquanto o alvo estava enganado
 // conserva a resolução. Um contra-ataque direto não inventa um repelir.
 // Se a brecha persiste, falta de alcance ou impedimento suspende o golpe.
-func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStrike) bool {
+// O repelir já aberto fica como está sob um status posterior, então volta
+// sem consultá-los quando o golpe torna a ficar de pé.
+func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStrike, opened bool) bool {
 	actor := r.GetActorID()
 	if parent.Chain.Skipped || !slices.Contains(parent.TargetID, actor) {
 		return false
@@ -358,7 +360,9 @@ func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStri
 	if parent.Feint != nil && (!b.paidRepel || s.counterOpening(parent, actor)) {
 		return false
 	}
-
+	if opened && b.paidRepel {
+		return true
+	}
 	// Ao voltar a repelir, a Guarda pública da Carga sai. Só depois
 	// incorporamos a particular, que pode continuar limitando este golpe.
 	effects := s.statusEffects[actor]

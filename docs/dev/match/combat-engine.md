@@ -2272,10 +2272,9 @@ golpe compatível.
   exige condição para agir.
 - Prioridade zero ou negativa transfere a espera para o round seguinte.
   O excedente reduz a nova prioridade uma única vez. `FeintLink.Landing` faz essa
-  conta para as três situações: a sucessora que abre no mesmo round, a que já
-  estava na fila na virada (`Carried`) e a que chega depois dela (`Late`). Nas duas
-  últimas só o excedente passa. Uma prioridade positiva coube no round que fechou e
-  não desconta nada. Um segundo round vazio não refaz a conta. Velocidade para a média,
+  conta com a velocidade de agora. Depois da virada (`Late`) só o excedente passa,
+  tenha a sucessora chegado antes ou depois dela. Uma prioridade positiva coube no
+  round que fechou e não desconta nada. Um segundo round vazio não refaz a conta. Velocidade para a média,
   preço e prioridade para abrir continuam sendo grandezas distintas.
 - Uma nova Finta recebe a diferença no seu próprio teste e substitui o valor que
   passará ao elo seguinte. Um ataque simples contra o alvo usa a diferença no

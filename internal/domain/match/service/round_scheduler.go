@@ -23,13 +23,12 @@ type BarStateSource interface {
 
 // FeintLink pertence à sucessora. Enquanto a origem espera na fila, só
 // bloqueia. Aberta a origem, vale a prioridade dela menos a falta. Depois
-// da virada, Priority guarda só o excedente (negativo ou zero).
+// da virada (Late), só o que passou de zero pesa na chave do round novo.
 type FeintLink struct {
 	PendingOrigin uuid.UUID
 	Priority      float64
 	Speed         int
-	Carried       bool
-	Late          bool // a origem atravessou o round sem sucessora
+	Late          bool // o round em que a origem abriu já fechou
 	MarginOnly    bool // o movimento já aproveitou a vez
 }
 
@@ -375,16 +374,11 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 	if !linked || link.PendingOrigin != uuid.Nil {
 		return key, admitted
 	}
-	if link.Carried {
-		// Cobrar o excedente uma vez só. Até com saldo negativo o
-		// personagem pode agir, sem um ciclo infinito de rounds vazios.
-		return key + link.Priority, admitted
-	}
 	priority := link.Landing(a)
 	if link.Late {
-		// Sem sucessora na virada, o excedente só é conhecido na
-		// declaração. Ele já inclui a Carga, como no caso Carried. Uma
-		// prioridade que coube no round anterior não deixa nada a descontar.
+		// Só o excedente passa, com a Carga já incluída. Uma prioridade que
+		// coube no round anterior não deixa nada a descontar. Até com saldo
+		// negativo o personagem pode agir, sem um ciclo de rounds vazios.
 		return key + min(0, priority), admitted
 	}
 	return priority, admitted && priority > 0
