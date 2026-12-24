@@ -796,6 +796,9 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		}
 		t.RestoreUnopened(d.Reaction, d.index, d.seated, d.landing)
 		live := t.ReactionRef(d.Reaction.GetID())
+		if live.ReactToID != t.ActionRef().GetID() {
+			live.StrikeSuspended = t.Counterattack(live.ReactToID) == nil
+		}
 		s.reapplyEdits(live, d.edits)
 		s.applyStatusPassives(live)
 		s.storeChainAt(d.chain, d.chainIndex)
@@ -824,7 +827,15 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 	if t.ReactionRef(r.GetID()) != nil {
 		return fmt.Sprintf("a reação de %s já está no turno", name), nil
 	}
-	if act, err := s.actionOnTurn(t, r.ReactToID); err != nil || !slices.Contains(act.TargetID, actor) {
+	// Ao voltar a repelir, o golpe perde os alvos, mas a resposta ao
+	// contra-ataque continua vinculada a ele e ao autor da ação original.
+	root := t.ActionRef()
+	targeted := slices.Contains(root.TargetID, actor)
+	if r.ReactToID != root.GetID() {
+		parent := t.ReactionRef(r.ReactToID)
+		targeted = actor == root.GetActorID() && parent != nil && parent.ReactToID == root.GetID() && s.strikes[r.ReactToID] != nil
+	}
+	if !targeted {
 		return fmt.Sprintf("%s não é mais alvo da ação do turno", name), nil
 	}
 	if r.ReactionKind.Displaces() {

@@ -1840,7 +1840,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		damage[id] += n
 	}
-	for cr := range res.AllCharacterResults() {
+	settle := func(cr service.CharacterResult) {
 		add(cr.TargetID, cr.EffectiveDamage)
 		// Payouts is read straight off the CharacterResult, by its own TargetID — Task 10's
 		// first cut kept a second, resolution-level list of the same data (TurnResolution.
@@ -1849,7 +1849,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		// Removed; this is the only place a payout is written, same as the damage above.
 		status, ok := s.statuses[cr.TargetID]
 		if !ok || status == nil {
-			continue
+			return
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
@@ -1858,10 +1858,14 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 			earned = append(earned, cr.TargetID)
 		}
 	}
+	for _, cr := range res.CharacterResults {
+		settle(cr)
+	}
 	if ret := res.Return; ret != nil {
 		add(ret.ActorID, ret.Final)
 	}
 	for _, counter := range res.Counterattacks {
+		settle(counter.Result)
 		if ret := counter.Return; ret != nil {
 			add(ret.ActorID, ret.Final)
 		}

@@ -848,7 +848,16 @@ func TestCounterattackDefenseBrokenStrike(t *testing.T) {
 }
 
 func TestCounterattackDefenseRestoresPerParent(t *testing.T) {
+	t.Run("active counterattack", func(t *testing.T) { restoreCounterDefense(t, false) })
+	t.Run("converted to repel", func(t *testing.T) { restoreCounterDefense(t, true) })
+}
+
+func restoreCounterDefense(t *testing.T, repelling bool) {
+	t.Helper()
 	f := newChainFixture(t)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
 	parent, ck, _ := incomingBlow(t, f, true)
 	actor := parent.GetActorID()
 	a, b := openCounterattacks(t, f, parent)
@@ -864,16 +873,35 @@ func TestCounterattackDefenseRestoresPerParent(t *testing.T) {
 	if len(dropped) != 1 || tn.SeatedForParent(actor, b.GetID()) == nil {
 		t.Fatal("escape not replaced")
 	}
-	changeStatus(f.s, actor, es...)
+	if repelling {
+		// Com a resposta fora do turno, o mestre devolve o ataque à raiz.
+		setChainCD(t, f, ck.ID, ck.Outcome.Total)
+		f.s.ResolveOpenTurn()
+		if tn.ReactionRef(b.GetID()).ReactionKind != action.ReactRepel {
+			t.Fatal("parent did not turn into repel")
+		}
+		changeStatus(f.s, actor)
+	} else {
+		changeStatus(f.s, actor, es...)
+	}
+	before := f.src.rolls
 	restored, refused := f.s.RestoreSwappedReactions(dropped)
 	if len(restored) != 1 || len(refused) != 0 || tn.SeatedForParent(actor, a.GetID()).GetID() != first || tn.ReactionForParent(actor, b.GetID()).GetID() != d.GetID() {
 		t.Fatalf("wrong seat restored: %+v", refused)
 	}
-	setChainCD(t, f, ck.ID, ck.Outcome.Total)
-	f.s.ResolveOpenTurn()
-	changeStatus(f.s, actor)
-	setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+	if restored[0].Reaction.StrikeSuspended != repelling || tn.ReactionRef(d.GetID()).StrikeSuspended != repelling || (len(f.s.ReactionsAwaitingTheFloor()) == 0) != repelling {
+		t.Fatal("the parent must determine whether the escape is active")
+	}
+	if repelling {
+		setChainCD(t, f, ck.ID, ck.Outcome.Total+10)
+	}
 	res := f.s.ResolveOpenTurn()
+	if len(res.Counterattacks) != 2 || res.Counterattacks[1].Result.ReactionID != d.GetID() || res.Counterattacks[1].Result.Escape == nil || tn.ReactionRef(d.GetID()).StrikeSuspended || f.src.rolls != before {
+		t.Fatalf("lost or rerolled escape: rolls %d/%d, results %+v", before, f.src.rolls, res.Counterattacks)
+	}
+	if _, speeds := f.s.BarState(actor, action.BarMove); len(speeds) != 1 {
+		t.Fatalf("escape charged %v", speeds)
+	}
 	if cr := res.Counterattacks[0].Result; cr.Dodge.SkillName != "" || cr.Defense.SkillName == "" || cr.Defense.Passive {
 		t.Fatalf("reflex after reactivation: %+v", cr)
 	}
@@ -918,6 +946,48 @@ func TestCounterattackDefenseWaitsForActiveStrike(t *testing.T) {
 		}
 		if !resume && len(tr.ClosedResolution.Counterattacks) > 0 {
 			t.Fatal("inactive counterattack settled")
+		}
+	}
+}
+
+func TestCounterattackDefenseReturnBeforeDirectDamage(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	actor := parent.GetActorID()
+	punch, sword := counterChoice(f.chars[0], parent.GetID()), counterChoice(f.npc, parent.GetID())
+	punch.Attack.Weapon = nil
+	punch.Attack.Damage.Attempts.Primary = []int{6, 6, 4}
+	sword.Attack.Damage.Attempts.Primary = []int{3, 3}
+	// O soco devolve 8 ao autor. Depois a espada tira 8 de quem caiu.
+	for _, id := range []uuid.UUID{punch.GetActorID(), actor} {
+		setHP(t, f.sheets[id], minHP(f.sheets[id])+7)
+	}
+	if _, err := f.s.AttachReaction(f.master, sword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AttachReaction(f.players[0], punch); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(punch.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	seat := f.s.GetActiveRound().CurrentTurn().SeatedForParent(actor, punch.GetID())
+	ma := action.NewMasterAction()
+	ma.ActionID = seat.GetID()
+	ma.Conditions = []action.ConditionEdit{{Field: action.FieldDefense, Condition: action.RollCondition{Modifier: 24}}}
+	if _, err := f.s.ApplyMasterAction(ma, f.master); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.Damaged) != 2 || len(tr.Deaths) != 2 {
+		t.Fatalf("damage %+v, deaths %+v", tr.Damaged, tr.Deaths)
+	}
+	for i, id := range []uuid.UUID{punch.GetActorID(), actor} {
+		if tr.Damaged[i].CharacterID != id || tr.Damaged[i].Delta != -8 || tr.Deaths[i].Effect.CharacterID != id {
+			t.Fatalf("wrong order at %d: damage %v, death %v, want %v", i, tr.Damaged[i].CharacterID, tr.Deaths[i].Effect.CharacterID, id)
 		}
 	}
 }
