@@ -698,8 +698,15 @@ func (m *mockRoundRepoHandler) FindMatchHistory(_ context.Context, _ uuid.UUID) 
 			sc.Rounds = append(sc.Rounds, appmatch.HistoryRound{UUID: d.Round.GetID(), Mode: string(d.Round.GetMode())})
 			ri = len(sc.Rounds) - 1
 		}
+		opened := make(map[uuid.UUID]time.Time)
+		for _, id := range d.Turn.OpenedReactionIDs() {
+			if at, ok := d.Turn.ReactionOpenedAt(id); ok {
+				opened[id] = at
+			}
+		}
 		sc.Rounds[ri].Turns = append(sc.Rounds[ri].Turns, appmatch.HistoryTurn{
-			UUID: d.Turn.GetID(), FinishedAt: *d.Turn.GetFinishedAt(),
+			UUID: d.Turn.GetID(), CreatedAt: d.Turn.GetOpenedAt(), FinishedAt: *d.Turn.GetFinishedAt(),
+			ActionHiddenFrom: d.ActionHiddenFrom, ReactionHiddenFrom: d.ReactionHiddenFrom, ReactionOpenedAt: opened,
 			Action: *d.Action, Reactions: d.Turn.GetReactions(), Resolution: d.Resolution,
 			MoveViews: d.MoveViews, LandingViews: d.LandingViews,
 		})

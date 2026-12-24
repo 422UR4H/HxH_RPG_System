@@ -125,6 +125,15 @@ type ResolveInput struct {
 	// nas rolagens que a resolução deriva (statuseffect.RollEffectOf): o acerto lê os do
 	// atacante, a reação os do alvo. nil, ou uma entrada ausente, é "sem efeitos".
 	Effects map[uuid.UUID][]statuseffect.Effect
+	// DefenseEffects inclui a Guarda particular só contra o autor deste golpe.
+	DefenseEffects func(defender, attacker uuid.UUID) []statuseffect.Effect
+}
+
+func (in ResolveInput) defenseEffects(defender, attacker uuid.UUID) []statuseffect.Effect {
+	if in.DefenseEffects != nil {
+		return in.DefenseEffects(defender, attacker)
+	}
+	return in.Effects[defender]
 }
 
 // TurnResolution is the snapshot of a Turn's result — character combat, wall
@@ -139,6 +148,9 @@ type ResolveInput struct {
 // usa CharacterResults e os contra-ataques usam Counterattacks, um
 // resultado por golpe, mesmo quando a ação principal caiu.
 type TurnResolution struct {
+	// A revelação acompanha o turno liquidado mesmo se a sala já abriu outro.
+	// O autor permite aplicar o corte de Escondido antes de enviar o id.
+	FeintActionID, FeintActorID uuid.UUID
 	// HitTotalHidden: o total do acerto saiu desta cópia (Viewer.HideHitTotal). Só a projeção de um
 	// jogador o liga; não é gravado.
 	HitTotalHidden   bool
@@ -365,7 +377,10 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 	}
 	res.IsSettled = in.Turn.GetFinishedAt() != nil
 	a := in.Turn.GetAction()
-	if a.Attack != nil {
+	if res.IsSettled && a.Feint != nil {
+		res.FeintActionID, res.FeintActorID = a.GetID(), a.GetActorID()
+	}
+	if a.Attack != nil && a.Feint == nil {
 		res.DamageSkill = enum.Force.String()
 		if a.Attack.Grab != "" {
 			res.DamageSkill = enum.Grab.String()
@@ -386,27 +401,20 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 		// Uma corrente que caiu antes do ataque o desfaz: ele não acontece (nenhum passo, nenhum golpe).
 		if a.Attack != nil && !a.Chain.Skipped && !tr.actorSheetMissing(in, a, res) {
 			tr.resolveStrike(in, a, res)
-			// ActionResult is the attacker's own Hit roll — one swing, shared by the whole
-			// chain: resolveCharacterStep derives cr.Hit with a nil Ledger (see its own
-			// comment), so the total, dice and critical flags are identical no matter which
-			// target it is read from. Reading it off the FIRST character result, once, after
-			// the walk — rather than reassigning it on every iteration — is what makes that
-			// deterministic instead of "whatever the last-walked target happened to produce",
-			// which used to hand back a full-hit margin whenever that last target had
-			// repelled (cr.Dodge zero-valued on a repel).
-			//
-			// The margin, though, needs a single CD, and a chain with more than one character
-			// result has no one target to read it against — so it is only derived for a
-			// single-target attack. A multi-target one reports the roll with no margin rather
-			// than an arbitrary, order-dependent one.
+			// Os dados são os mesmos em todos os passos. A margem da finta
+			// pertence só ao alvo enganado. Com vários alvos, o resultado
+			// comum não escolhe uma CD nem herda a margem do primeiro.
 			if len(res.CharacterResults) > 0 {
 				first := res.CharacterResults[0]
+				hit := first.Hit
 				var cd *int
 				if len(res.CharacterResults) == 1 {
 					d := first.Dodge.Total
 					cd = &d
+				} else if a.Chain.Feint.Target != uuid.Nil {
+					hit = tr.deriveHit(in, a, in.Sheets[a.GetActorID()], nil)
 				}
-				res.ActionResult = rollResultOf(first.Hit, cd)
+				res.ActionResult = rollResultOf(hit, cd)
 			}
 		}
 
@@ -418,6 +426,9 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				// Walked above, in chain order rather than a.TargetID order.
 
 			case TargetKindWallSegment:
+				if a.Feint != nil {
+					continue
+				}
 				wall, found := in.Targets.GetWall(targetID.String())
 				if !found || wall.Destroyed {
 					// Rubble takes nothing: no blow lands on it, no passage is left to open.
@@ -565,7 +576,7 @@ func (tr TurnResolver) actorWeaponProficiency(in ResolveInput, a action.Action) 
 // arrived and never re-rolled. Every target in the walk only ever subtracts from this one
 // number — it is not recomputed per target.
 func (tr TurnResolver) seedChain(in ResolveInput, a action.Action) ChainState {
-	if a.Attack.Grab != "" {
+	if a.Feint != nil || a.Attack.Grab != "" {
 		return ChainState{}
 	}
 	raw, err := tr.rawDamage(in, a)
@@ -619,8 +630,7 @@ func (tr TurnResolver) resolveCharacterStep(
 
 	cr = CharacterResult{TargetID: step.targetID}
 
-	// 1. The hit — the attacker's active test, shared by the whole chain: every target in
-	//    this attack answers against the same CD, because it is the same swing.
+	// 1. O acerto usa os mesmos dados contra todos, mas a margem da finta só vale no par.
 	//    Ledger is deliberately nil here: the duel reserve (repel/parry) modifies
 	//    actionSpeed, not the hit — see match.Modifier.Applies — and the closed dodge's
 	//    reserve modifies the dodge, which ResolveReaction reads on the target's own side,
@@ -657,7 +667,7 @@ func (tr TurnResolver) resolveCharacterStep(
 		FreeRound:     in.FreeRound,
 		HitTotal:      cr.Hit.Total,
 		Rules:         in.Rules,
-		Effects:       in.Effects[step.targetID],
+		Effects:       in.defenseEffects(step.targetID, a.GetActorID()),
 	})
 	short = append(short, out.DiceShort...)
 	cr.ReactionKind = string(out.Kind)
@@ -681,6 +691,12 @@ func (tr TurnResolver) resolveCharacterStep(
 		cr.ReactionID = step.reaction.GetID()
 		cr.ReactionSystemBias = step.reaction.SystemBias
 		cr.ReactionOpened = step.opened
+	}
+
+	// O acerto falso decide a reação, inclusive a fuga e o saldo do
+	// repelir. O golpe imitado não chega ao cálculo de dano ou retorno.
+	if a.Feint != nil {
+		return cr, chainIn, short, nil
 	}
 
 	// 3. What THIS target takes: the chain's current residual, reduced exactly the way a
@@ -757,6 +773,10 @@ func (tr TurnResolver) deriveHit(
 	if actorSheet != nil {
 		skill = skillValueOf(actorSheet, a.Attack.Hit.SkillName)
 	}
+	bonus := a.Chain.Bonus
+	if against != nil && *against == a.Chain.Feint.Target && a.Feint == nil && !a.HasRealMove() {
+		bonus += a.Chain.Feint.Amount
+	}
 	return RollCalculator{}.Derive(in.Rules, a.Attack.Hit.Attempts, RollInput{
 		SkillName: a.Attack.Hit.SkillName,
 		// Accuracy plus the proficiency with the weapon in hand: the swing is read on the
@@ -765,8 +785,7 @@ func (tr TurnResolver) deriveHit(
 		SkillValue: skill + tr.actorWeaponProficiency(in, a),
 		Condition:  a.Attack.Hit.Context.Condition,
 		AgainstID:  against,
-		Bonus:      a.Chain.Bonus, // a margem da corrente
-		// TODO(finta): o total da finta já é derivado na sessão (matchsession.deriveFeint, com os status do conjunto ataque — Test{Skill: Feint, Domains: ataque}) e dá a CD dos testes de Visão dos alvos. O peso dele no golpe ou na reação do alvo segue em aberto (spec §17.7): quando decidido, este golpe lê o total pronto, sem mudar quem o deriva.
+		Bonus:      bonus,
 		Status: StatusRollOf(in.Effects[a.GetActorID()], statuseffect.Test{
 			Skill: skillNameOf(a.Attack.Hit.SkillName), Domains: []statuseffect.Domain{statuseffect.DomainAttack},
 		}),
@@ -883,12 +902,14 @@ func (tr TurnResolver) resolveStrike(in ResolveInput, a action.Action, res *Turn
 			}
 		}
 		chain = next
-		// O acerto é o mesmo em todo passo: noteShortage o pede uma vez só.
+		// Os dados do acerto são os mesmos em todo passo: noteShortage os pede uma vez só.
 		for _, ds := range short {
 			res.DiceShort = noteShortage(res.DiceShort, ds.Ref, ds.Need)
 		}
 		res.CharacterResults = append(res.CharacterResults, cr)
-		res.Blows = append(res.Blows, cr.Blow)
+		if cr.Blow != nil {
+			res.Blows = append(res.Blows, cr.Blow)
+		}
 	}
 	tr.resolveReturns(in, res, a.GetID(), a.GetActorID())
 }

@@ -4308,3 +4308,45 @@ func TestCounterattackRoundTrip(t *testing.T) {
 		t.Fatalf("lost counterattack return %s", resp.Body.String())
 	}
 }
+
+func TestFeintAudience(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	root := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+	root.Speed.RollCheck = action.RollCheck{SkillName: "Feint", Result: 14}
+	root.Feint = &root.Speed.RollCheck
+	tn := turnentity.NewTurn(*root)
+	at := time.Now().Truncate(time.Microsecond)
+	tn.Close(at)
+	res := service.TurnResolver{}.Resolve(service.ResolveInput{Turn: tn})
+	check := &skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Origin: skilltest.Origin{Kind: skilltest.OriginFeint, ActionID: root.GetID()},
+		Subject: skilltest.Subject{Skill: enum.Hearing}, Producer: skilltest.ProducerSystem, State: skilltest.StateRolled,
+		Display: skilltest.DisplaySecret, ResolvedAt: &at, Difficulty: skilltest.Difficulty{Value: 14}, Outcome: &service.RollOutcome{Total: 26},
+	}
+	data := appmatch.TurnCloseData{Scene: fx.scene, Round: fx.round, Turn: tn, Action: root, MatchUUID: fx.matchUUID, Resolution: res,
+		Chains: []skilltest.Chain{{ActionID: root.GetID(), ActorID: fx.attackerSheet, Origin: skilltest.OriginAction, FeintChecks: []*skilltest.Check{check}}},
+	}
+	if err := repo.PersistTurnClose(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	uc := appmatch.NewGetMatchHistoryUC(matchPg.NewRepository(pool), repo, sheetPg.NewRepository(pool), nil, nil, nil).WithChains(pgskilltest.NewRepository(pool))
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	resp := api.GetCtx(context.WithValue(ctx, auth.UserIDKey, fx.masterUUID), "/matches/"+fx.matchUUID.String()+"/history")
+	var body apiMatch.GetMatchHistoryResponseBody
+	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &body) != nil {
+		t.Fatal(resp.Body.String())
+	}
+	got := body.Scenes[0].Rounds[0].Turns[0]
+	if got.Action.Feint == nil || got.Action.Chain == nil || len(got.Action.Chain.FeintChecks) != 1 {
+		t.Fatal(resp.Body.String())
+	}
+	ck := got.Action.Chain.FeintChecks[0]
+	if ck.ID != check.ID || ck.Margin == nil || *ck.Margin != 12 || !strings.Contains(resp.Body.String(), `"feintActionId":"`+root.GetID().String()+`"`) || strings.Contains(resp.Body.String(), "feintGuards") {
+		t.Error(resp.Body.String())
+	}
+}

@@ -143,9 +143,11 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
   Visão anulada → 1 nível (não 2); Lesionado só no ataque → 1 nível; Lesionado no ataque e na
   defesa → 1 nível; Visão anulada + Lesionado no ataque → 2 níveis (dois status); Tato no
   equilíbrio com penalidade N → −N uma vez. Num teste de um conjunto só nada muda.
-- **Finta (R5).** O que pesa no ataque pesa na finta — mas a finta ainda não tem total derivado
-  (o motor não a resolve), então hoje não recebe nada. `TODO(finta)` em `turn_resolver.go`, ao
-  lado do `Test` do acerto.
+- **Finta.** O teste pertence ao conjunto de ataque. O viés de Lento alcança a
+  perícia Finta. A velocidade lê o mesmo teste e o mesmo viés uma única vez.
+  A brecha da finta limita a defesa contra o alvo que a percebeu. Ela fica na
+  sessão, separada do status público. Quando as duas Guardas estão abertas,
+  aplique a restrição uma vez. A percepção da fase 5 continua fora.
 
 O Debilitado pesa em **todo** teste da aptidão (acerto, reflexo, evasão, defesa, repelir,
 `actionSpeed`, `moveSpeed` e `skills[]`). **`skills[]`** ganhou o total derivado
@@ -165,8 +167,11 @@ pede dados.
 
 **Mudou um status → re-deriva.** `MatchSession.rederiveForStatus` (chamado ao fim de
 `SetStatusEffects`/`ReplaceStatusEffects`) refaz as velocidades das ações **na fila** do
-personagem e das reações dele no turno aberto, e o `skills[]` de todas (a fila é reordenada pelo mesmo caminho de uma velocidade editada). Com
-turno aberto, a sala republica o cálculo (`turnTouched`).
+personagem e das reações dele no turno aberto, além de `skills[]`. A velocidade
+do ataque já aberto também acompanha o status para calcular o saldo do repelir.
+Aplicar ou tirar Lento pode mudar esse saldo na hora. A velocidade já paga na
+barra continua na média original. A fila é reordenada pelo mesmo caminho de
+uma velocidade editada. Com turno aberto, a sala republica o cálculo (`turnTouched`).
 
 **Invariante: ler nunca rola, e todo comando que muda o viés resolve sob a trava de escrita.**
 `Derive` e `TurnResolver.Resolve` nunca rolam: um teste que pede mais dados do que existem
@@ -761,7 +766,8 @@ trocadas). Um futuro ctrl+Z deve chamar este caminho, nunca escrever a sua próp
 reversão revalida contra o estado de agora, sob `r.mu`, e recusa com motivo o que não cabe mais.
 **O que o inverso cobre:** as gravações e eventos pendentes do efeito (nada dele é gravado), o
 `hidden_from` dele no turno, as ações da fila que ele cancelou (lugar, edições, velocidades de
-antes; o registro de cancelada some) e as reações não abertas que ele trocou (a mesma reação, as
+antes; o registro de cancelada some), a sequência da finta que ele interrompeu
+(`suspendedFeints`, `ResumeFeint`) e as reações não abertas que ele trocou (a mesma reação, as
 âncoras de volta; a barra cobrada volta a ser coerente). **O que não cobre:** a janela de fusão do
 relógio fechada pelo cancelamento (`clearClockMergeLocked`, inofensivo); o que foi recusado na
 revalidação (fica como o status deixou: ação cancelada e gravada no fechamento, reação fora do

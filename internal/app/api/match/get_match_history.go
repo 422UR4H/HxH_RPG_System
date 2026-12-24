@@ -272,6 +272,7 @@ func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
 // the SAME projected service.TurnResolution; only the wire shape is duplicated, never the
 // deny-list itself.
 type TurnResolutionResponse struct {
+	FeintActionID  uuid.UUID                 `json:"feintActionId,omitzero"`
 	Counterattacks []CounterattackResponse   `json:"counterattacks,omitempty"`
 	Return         *ReturnResponse           `json:"return,omitempty"`
 	IsSettled      bool                      `json:"isSettled"`
@@ -808,7 +809,8 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 		return nil
 	}
 	out := &TurnResolutionResponse{
-		IsSettled: res.IsSettled,
+		FeintActionID: res.FeintActionID,
+		IsSettled:     res.IsSettled,
 		Action: RollResultResponse{
 			SkillName: res.ActionResult.SkillName, SkillValue: res.ActionResult.SkillValue,
 			DiceRolled: res.ActionResult.DiceRolled, Total: visibleTotal(res.ActionResult.Total, res.HitTotalHidden),
@@ -826,7 +828,9 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 		})
 	}
 	for _, cr := range res.CharacterResults {
-		out.Targets = append(out.Targets, toCharacterResponse(cr, master))
+		target := toCharacterResponse(cr, master)
+		target.HitTotal = res.TargetHitTotal(cr)
+		out.Targets = append(out.Targets, target)
 	}
 	for _, strike := range res.Counterattacks {
 		result := toCharacterResponse(strike.Result, master)

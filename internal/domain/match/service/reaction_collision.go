@@ -93,7 +93,9 @@ func ResolveReaction(in ReactionInput) ReactionOutcome {
 	calc := RollCalculator{}
 	out := ReactionOutcome{Kind: in.Kind}
 
-	if in.Reaction != nil && in.Reaction.StrikeSuspended {
+	// Contra uma finta, o contra-ataque é um golpe separado. Não há
+	// esquiva nem Defesa desse alvo contra o acerto falso.
+	if in.Kind == action.ReactCounterattack || (in.Reaction != nil && in.Reaction.StrikeSuspended) {
 		return out
 	}
 

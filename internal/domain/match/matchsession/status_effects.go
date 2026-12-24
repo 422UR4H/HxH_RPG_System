@@ -134,6 +134,40 @@ func (s *MatchSession) StatusSummaryOf(charID uuid.UUID) statuseffect.Summary {
 	return statuseffect.Summarize(s.statusEffects[charID])
 }
 
+// A Guarda de uma finta existe apenas nesta leitura da defesa. Ela não
+// entra no livro de status, nos cancelamentos nem nos eventos da mesa.
+func (s *MatchSession) defenseEffects(actor, attacker uuid.UUID) []statuseffect.Effect {
+	return s.withFeintGuard(s.statusEffects[actor], actor, attacker)
+}
+
+func (s *MatchSession) withFeintGuard(es []statuseffect.Effect, actor, attacker uuid.UUID) []statuseffect.Effect {
+	edge, _ := s.FeintAgainst(actor, attacker)
+	if p := s.feintPreview; p != nil && p.actor == actor && p.target == attacker {
+		edge = p.edge
+	}
+	saved, ok := s.feintGuards[actor]
+	if (!edge.Exposed && (!ok || saved != attacker)) || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
+		return es
+	}
+	return append(slices.Clip(es), statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindOpenGuard})
+}
+
+func (s *MatchSession) reactionEffects(actor, parentID uuid.UUID) []statuseffect.Effect {
+	// Na liquidação o turno atual já está marcado como fechado.
+	if parentID != uuid.Nil && s.activeRound != nil {
+		if t := s.activeRound.CurrentTurn(); t != nil {
+			if parent, err := s.actionOnTurn(t, parentID); err == nil {
+				return s.defenseEffects(actor, parent.GetActorID())
+			}
+		}
+	}
+	return s.statusEffects[actor]
+}
+
+func (s *MatchSession) reactionSummary(actor, parentID uuid.UUID) statuseffect.Summary {
+	return statuseffect.Summarize(s.reactionEffects(actor, parentID))
+}
+
 // IsPlayerParticipant diz se o usuário é jogador da partida (dono de uma ficha de jogador).
 // O mestre não conta por causa dos NPCs: a entrada de um NPC não vai para o mapa de jogadores.
 func (s *MatchSession) IsPlayerParticipant(userID uuid.UUID) bool {
@@ -238,7 +272,7 @@ func ActionDomains(a *action.Action) []statuseffect.Domain {
 	if a.Dodge != nil {
 		out = append(out, statuseffect.DomainDodge)
 	}
-	if a.Move != nil {
+	if a.HasRealMove() {
 		out = append(out, statuseffect.DomainMovement)
 	}
 	return out
@@ -259,7 +293,7 @@ func statusBlock(sum statuseffect.Summary, a *action.Action) *block {
 				return &block{domainLabel[d], kinds}
 			}
 		}
-		if a.Move != nil && sum.NoDisplacement {
+		if a.HasRealMove() && sum.NoDisplacement {
 			return &block{"se deslocar", sum.NoDisplacementBy}
 		}
 		return nil
@@ -365,6 +399,9 @@ func joinPT(items []string) string {
 func (s *MatchSession) StatusRefusal(a *action.Action) error {
 	b := statusBlock(s.StatusSummaryOf(a.GetActorID()), a)
 	if b == nil {
+		if a.ReactToID != uuid.Nil && statusBlock(s.reactionSummary(a.GetActorID(), a.ReactToID), a) != nil {
+			return errtext.Sentence("Essa reação não está disponível para este golpe.")
+		}
 		return nil
 	}
 	return &StatusBlockError{
@@ -377,7 +414,7 @@ func (s *MatchSession) StatusRefusal(a *action.Action) error {
 // uma reação padrão, a defesa padrão de todo tipo que a mantém (Paralisado em defesa: §5.4,
 // "Defesa — conforme (defesa)"). Recalculado do zero: um status removido devolve a passiva.
 func (s *MatchSession) applyStatusPassives(r *action.Action) {
-	noReflex, noDefense := passivesGone(s.StatusSummaryOf(r.GetActorID()))
+	noReflex, noDefense := passivesGone(s.reactionSummary(r.GetActorID(), r.ReactToID))
 	r.WithoutReflexDodge = r.ReactionKind.IsPassive() && noReflex
 	r.WithoutDefaultDefense = r.ReactionKind.KeepsDefault() && noDefense
 }
@@ -386,7 +423,10 @@ func (s *MatchSession) applyStatusPassives(r *action.Action) {
 // padrão inteira, a padrão sem uma das passivas, ou um nothing quando ele não pode reagir ou
 // perdeu as duas.
 func (s *MatchSession) seatedReactionFor(actorID, reactToID uuid.UUID) *action.Action {
-	sum := s.StatusSummaryOf(actorID)
+	return seatedReactionUnder(s.reactionSummary(actorID, reactToID), actorID, reactToID)
+}
+
+func seatedReactionUnder(sum statuseffect.Summary, actorID, reactToID uuid.UUID) *action.Action {
 	noReflex, noDefense := passivesGone(sum)
 	if sum.CannotReact || (noReflex && noDefense) {
 		r := action.NewAction(actorID, nil, reactToID, nil, action.ActionSpeed{},
@@ -458,9 +498,14 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 			edits:       s.snapshotEdits(a),
 			derived:     snapshotDerived(a),
 			ledgerEpoch: s.ledgerEpoch[a.GetActorID()],
+			battleEpoch: s.battleEpoch,
+			feintNext:   s.feintNext[a.GetID()],
 			reading:     s.speedReading(a, kinds[a.GetID()]),
 			chain:       s.chains[a.GetID()], chainIndex: s.chainIndex(a.GetID()), chainTests: a.Chain.Tests,
 		})
+	}
+	if seq := s.feintSequences[charID]; seq != nil && (sum.CannotAct || seen[seq.next]) {
+		s.suspendFeint(charID)
 	}
 	for _, a := range removed {
 		s.dropFromQueue(a)
@@ -478,7 +523,9 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 // saída descartou, e os valores derivados que a saída recalcula (derived). O ponteiro é o que
 // saiu da fila; depois da saída só o desfazer o segura.
 type StatusDrop struct {
-	Action *action.Action
+	battleEpoch uint64
+	feintNext   *feintBinding
+	Action      *action.Action
 	// Kinds são os tipos de status que recusaram a ação (a base, no caso de um empilhado).
 	Kinds      []statuseffect.Kind
 	arrival    uint64
@@ -562,8 +609,8 @@ func (s *MatchSession) speedReading(a *action.Action, except []statuseffect.Kind
 	effects := slices.DeleteFunc(slices.Clone(s.statusEffects[a.GetActorID()]), func(e statuseffect.Effect) bool {
 		return slices.Contains(except, e.Kind)
 	})
-	out := [2]service.StatusRoll{service.StatusRollOf(effects, actionSpeedTest)}
-	if a.Move != nil {
+	out := [2]service.StatusRoll{service.StatusRollOf(effects, speedTestOf(a))}
+	if a.HasRealMove() {
 		skill, _ := moveSkill(a.Move.Category)
 		out[1] = service.StatusRollOf(effects, moveSpeedTest(skill))
 	}
@@ -673,7 +720,6 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 	if t == nil {
 		return nil
 	}
-	sum := s.StatusSummaryOf(charID)
 	var swapped []ReactionDrop
 	for _, r := range t.GetReactions() {
 		if r.GetActorID() != charID || t.IsOpened(r.GetID()) {
@@ -691,7 +737,9 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 		} else {
 			// O golpe pago acompanha a brecha. Um impedimento posterior pode
 			// suspendê-lo e uma nova edição pode reativá-lo com o mesmo id.
-			if s.strikes[live.GetID()] != nil || statusBlock(sum, live) == nil {
+			// Sem brecha, o repelir segue a regra das demais reações.
+			paired := s.strikes[live.GetID()] != nil && !s.standingRepel(t.ActionRef(), live)
+			if paired || statusBlock(s.reactionSummary(charID, r.ReactToID), live) == nil {
 				s.applyStatusPassives(live)
 				continue
 			}
@@ -936,6 +984,12 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		restoreDerived(a, d.derived)
 		s.rederiveIfReadingMoved(a, d)
 		s.insertByArrival(a, d.arrival)
+		if d.feintNext != nil {
+			s.feintNext[a.GetID()] = d.feintNext
+		}
+		if held := s.suspendedFeints[a.GetActorID()]; held != nil && held.seq.next == a.GetID() {
+			s.resumeFeint(a.GetActorID())
+		}
 		if d.chain != nil {
 			s.walkChain(a.GetID())
 		}
@@ -963,6 +1017,9 @@ func stackedOn(a *action.Action) uuid.UUID {
 // restoreRefusal é o motivo pelo qual d não pode voltar à fila agora ("" = pode) e, quando é um
 // status, os tipos que a recusam.
 func (s *MatchSession) restoreRefusal(d StatusDrop) (string, []statuseffect.Kind) {
+	if d.Action.Feint != nil && d.battleEpoch != s.battleEpoch {
+		return "a batalha da finta já terminou", nil
+	}
 	a := d.Action
 	actor := a.GetActorID()
 	if _, ok := s.charToPlayer[actor.String()]; !ok {
@@ -979,7 +1036,7 @@ func (s *MatchSession) restoreRefusal(d StatusDrop) (string, []statuseffect.Kind
 		}
 		return refusalClause(err), nil
 	}
-	if a.Move == nil {
+	if !a.HasRealMove() {
 		return "", nil
 	}
 	tail := s.MoveChainTail(actor)

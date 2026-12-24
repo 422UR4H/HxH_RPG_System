@@ -1,5 +1,7 @@
 package action
 
+import "github.com/google/uuid"
+
 // Bar names one of the two clocks a character runs on. They have independent prices but
 // share a single clock, and both live on the same scale — skill + the dice set — so the
 // engine compares value against value with no conversion.
@@ -20,7 +22,7 @@ const (
 // The action bar is always first, and the result is never empty: an action with nothing in it
 // at all still belongs to the action bar, or the scheduler would have nothing to price it by.
 //
-// The one exception is a reaction — see the gate below.
+// Reações seguem o tipo declarado. O movimento de uma finta é só uma imitação.
 func (a *Action) Bars() []Bar {
 	// A reaction answers with its declared kind. This gate comes first because the three
 	// escapes are shape-identical and priced differently — no inspection below could tell
@@ -28,7 +30,7 @@ func (a *Action) Bars() []Bar {
 	if a.ReactionKind != "" {
 		return a.ReactionKind.Bars()
 	}
-	if a.Move == nil {
+	if !a.HasRealMove() {
 		return []Bar{BarAction}
 	}
 	if a.chargesActionBar() {
@@ -36,6 +38,21 @@ func (a *Action) Bars() []Bar {
 	}
 	return []Bar{BarMove}
 }
+
+// HasRealMove indica um movimento que participa da fila, das barras e do mapa.
+func (a *Action) HasRealMove() bool { return a.Move != nil && a.Feint == nil }
+
+// PaidStrike indica o repelir ou o contra-ataque, inclusive o que caiu na reação padrão e guarda
+// a velocidade que já pagou. Uma reação padrão comum não tem velocidade.
+func (a *Action) PaidStrike() bool {
+	return a.ReactionKind == ReactRepel || a.ReactionKind == ReactCounterattack ||
+		(a.ReactToID != uuid.Nil && a.ReactionKind.IsFree() && a.Speed.SkillName != "")
+}
+
+// FakesMoveSpeed indica a finta que imita um ataque com movimento. Ela rola uma velocidade de
+// movimento só para a mesa ver: duas velocidades iguais denunciariam a imitação (PO, 2026-12-24).
+// A fila, as barras e o mapa a ignoram. Na que imita só movimento, a mesa vê o total da Finta.
+func (a *Action) FakesMoveSpeed() bool { return a.Feint != nil && a.Move != nil && a.Attack != nil }
 
 // chargesActionBar reports whether the action carries anything paid from the action bar, as
 // opposed to being pure movement.
@@ -45,8 +62,8 @@ func (a *Action) chargesActionBar() bool {
 		a.Chain.Tests > 0
 }
 
-// ChargesActionBar reports whether the action is paid from the action bar. Only such an
-// action carries an actionSpeed (Legerity); a pure move and a move-only escape carry none.
+// ChargesActionBar indica se o ato paga a barra de ação. A velocidade
+// usa Ligeireza ou Finta. Mesmo imitando só movimento, a finta paga ação.
 func (a *Action) ChargesActionBar() bool {
 	for _, b := range a.Bars() {
 		if b == BarAction {
@@ -88,7 +105,7 @@ func (a *Action) OrderSpeed() int {
 // asks about the bars Bars() returned.
 func (a *Action) SpeedOn(bar Bar) int {
 	if bar == BarMove {
-		if a.Move == nil {
+		if !a.HasRealMove() {
 			return 0
 		}
 		return a.Move.FinalSpeed

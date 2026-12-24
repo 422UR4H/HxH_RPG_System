@@ -41,7 +41,7 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 	}
 	actor := a.GetActorID()
 	g.Grab = roll(turn.GrabRoll, actor, enum.Grab, StatusRollOf(in.Effects[actor], statuseffect.Test{Skill: enum.Grab, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}), false, nil)
-	effects := in.Effects[id]
+	effects := in.defenseEffects(id, actor)
 	sum := statuseffect.Summarize(effects)
 	dead := false
 	// A paralisia parcial deixa as reações das partes livres. Sem esquiva

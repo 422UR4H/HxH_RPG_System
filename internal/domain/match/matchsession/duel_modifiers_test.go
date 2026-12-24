@@ -1026,3 +1026,84 @@ func TestRepelNoBalanceInFreeRound(t *testing.T) {
 		})
 	}
 }
+
+func TestRepelBalanceTracksSlowedOnOpenAttackWithoutRepricing(t *testing.T) {
+	d := newDuelRig(t, enum.Race)
+	d.s.SetRollSource(fixedSource{face: 9})
+	a := d.enqueue(t, d.py, presetAttack(d.y, [2]int{4, 5}, d.x))
+	open := mustOpen(t, d.s).ActionRef()
+	rep := repelTo(d.x, a.GetID(), [2]int{7, 8})
+	d.attach(t, d.px, rep)
+	if _, _, err := d.s.OpenReaction(rep.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	d.s.SetRollSource(fixedSource{face: 4})
+	check := func(speed, balance int) {
+		t.Helper()
+		got := d.s.ResolveOpenTurn().CharacterResults[0].Payouts
+		if open.Speed.Result != speed || len(got) != 1 || got[0].Amount != balance {
+			t.Errorf("velocidade %d, saldo %+v, esperados %d e %+d", open.Speed.Result, got, speed, balance)
+		}
+		if _, paid := d.s.PublicBarState(d.y, action.BarAction); !slices.Equal(paid, []int{18}) {
+			t.Fatalf("média alterada após a abertura: %v", paid)
+		}
+	}
+	check(18, 6) // 15 − 9, velocidades iguais
+	changeStatus(d.s, d.y, slowedOf(d.y, 1))
+	check(13, 11) // Lento usa 9 e 4
+	if _, err := d.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldDamage, action.RollCondition{Modifier: 1}), uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	check(13, 11)
+	if _, err := d.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 2}), uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	check(15, 9)
+	changeStatus(d.s, d.y)
+	check(20, 4)
+	if !slices.Equal(open.Speed.Attempts.Primary, []int{9, 9}) || !slices.Equal(open.Speed.Attempts.Extra, []int{4}) {
+		t.Fatalf("dados da velocidade: %+v", open.Speed.Attempts)
+	}
+	tr, err := d.s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.ClosedResolution.CharacterResults[0].Payouts; len(got) != 1 || got[0].Amount != 4 {
+		t.Fatalf("saldo liquidado: %+v", got)
+	}
+}
+
+func TestOpenedDefaultReplacementRevealsOnlyItsPaidSpeeds(t *testing.T) {
+	for _, kind := range []action.ReactionKind{action.ReactRepel, action.ReactEscape} {
+		t.Run(string(kind), func(t *testing.T) {
+			d := sequenceRig(t)
+			a := d.enqueue(t, d.py, presetAttack(d.y, [2]int{4, 5}, d.x, d.z))
+			turn := mustOpen(t, d.s)
+			seat := turn.SeatedFor(d.x).GetID()
+			if _, _, err := d.s.OpenReaction(seat); err != nil {
+				t.Fatal(err)
+			}
+			at, _ := turn.ReactionOpenedAt(seat)
+			d.attach(t, d.pz, repelTo(d.z, a.GetID(), [2]int{7, 8}))
+			r := repelTo(d.x, a.GetID(), [2]int{7, 8})
+			bars := []action.Bar{action.BarAction}
+			if kind == action.ReactEscape {
+				r = dodgeTo(d.x, a.GetID(), kind)
+				bars = append(bars, action.BarMove)
+			}
+			d.attach(t, d.px, r)
+			if got, ok := turn.ReactionOpenedAt(r.GetID()); !ok || !at.Equal(got) || turn.IsOpened(seat) {
+				t.Error("abertura não foi transferida")
+			}
+			for _, bar := range bars {
+				b := d.status(t, d.x).BarFor(bar)
+				if !slices.Equal(b.Speeds, []int{12}) || !slices.Equal(b.PublicSpeeds(), []int{12}) {
+					t.Errorf("barra %s, paga %v pública %v", bar, b.Speeds, b.PublicSpeeds())
+				}
+			}
+			if got := d.status(t, d.z).BarFor(action.BarAction).PublicSpeeds(); len(got) != 0 {
+				t.Errorf("outra reação exposta: %v", got)
+			}
+		})
+	}
+}

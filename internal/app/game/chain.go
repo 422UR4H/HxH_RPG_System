@@ -30,12 +30,17 @@ import (
 // por um caminho só: applyChainHappeningLocked (escritas de status pela regra da casa, leitores,
 // action_chain_updated) e announceChainNews, sem a trava.
 
-// settledChains são cópias das correntes da ação e das reações de um turno fechado.
-type settledChains []skilltest.Chain
+// Guarda com as correntes a visão do autor da finta registrada na
+// abertura. A persistência pode drenar turnWrites antes do anúncio.
+type settledChains struct {
+	chains       []skilltest.Chain
+	hiddenAtOpen appmatch.HiddenFrom
+}
 
 // hiddenTotals escreve em v os totais da resolução final que este jogador não pode ver
 // (skilltest.HidesFinalTotal): o do golpe e o de cada reação.
-func (cs settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
+func (s settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
+	cs := s.chains
 	for i := range cs {
 		if !skilltest.HidesFinalTotal(&cs[i], skilltest.ChainReader{Player: pid}) {
 			continue
@@ -92,6 +97,9 @@ func (n chainNews) merge(o chainNews) chainNews {
 func (r *Room) announceChainNews(n chainNews) {
 	for _, d := range n.deliveries {
 		d.client.SendMessage(d.msg)
+		if d.msg.Type == MsgTypeFeintPerceived {
+			r.syncFeintReaderBars(d.client)
+		}
 	}
 	// A resolução que a mudança refez vai depois da lista nova de status, como a da abertura
 	// (status_effects_updated → resolution_updated).
@@ -262,7 +270,7 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
-			if a == nil || !open || a.Feint == nil || !connected {
+			if a == nil || !open || a.Feint == nil || !connected || r.hiddenFromLocked(owner, a.GetActorID()) {
 				continue
 			}
 			v, ok := skilltest.FeintView(ck)
@@ -485,7 +493,9 @@ func (r *Room) playerChainLocked(ch *skilltest.Chain, pid uuid.UUID) (ActionChai
 func (r *Room) playerChainFormLocked(
 	ch *skilltest.Chain, pid uuid.UUID, wasReader, gone bool,
 ) (ActionChainUpdatedPayload, bool) {
-	if ch.HappenedAt == nil {
+	// A corrente só de Visão é privada. Uma lista de passos sem testes
+	// também anunciaria o blefe a quem ainda não o reconheceu.
+	if ch.HappenedAt == nil || len(ch.FeintChecks) > 0 {
 		return ActionChainUpdatedPayload{}, false
 	}
 	owners := r.session.GetCharToPlayer()
@@ -652,7 +662,10 @@ func (r *Room) transitionChainsLocked(
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
 		closedNews = r.applyChainHappeningLocked(closedH, closed)
-		closedNews.settled = r.closedTurnChainsLocked(closed)
+		closedNews.settled.chains = r.closedTurnChainsLocked(closed)
+		if w := r.pendingTurns[closed.GetID()]; w != nil {
+			closedNews.settled.hiddenAtOpen = w.actionHiddenFrom
+		}
 	}
 	if opened != nil {
 		openedNews = r.applyChainHappeningLocked(openedH, nil)

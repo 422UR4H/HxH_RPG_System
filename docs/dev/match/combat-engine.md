@@ -105,7 +105,7 @@ aqui, o que o motor de combate precisa saber:
   escapes) e a evasão; movimento = o `moveSpeed` (o componente de movimento e o segundo teste dos
   escapes, que lê só o movimento — o reflexo do escape lê só a esquiva). A reação padrão **não** é
   interseção: defesa e esquiva, cada uma no seu teste. A velocidade de ação e o dano **não** são
-  testes de domínio; a finta não tem total derivado (`TODO(finta)`: será do conjunto ataque).
+  testes de domínio. A velocidade de uma finta é o próprio teste de Finta, do conjunto de ataque.
 - **Um status pesa uma vez só no mesmo teste:** num teste em dois conjuntos (o Repel), um efeito
   que alcança os dois (Visão anulada, Tato no equilíbrio, Lesionado) pesa uma vez, pela parte mais
   forte; efeitos diferentes somam. Detalhe e exemplos em [`status-effects.md`](status-effects.md)
@@ -735,7 +735,7 @@ ataque repelido). `Act` decide entrada por entrada:
 - **O bônus do repelir é um bônus de fluxo** (dono, 2026-12-19): nasce com `Modifier.MadeWith`
   (`resolveRepel` guarda a arma do repelir; nil = mãos nuas). É **usado** só por um golpe contra o
   repelido (`Against.AppliesToAny`) com a mesma arma (`MadeWith.Same`: mesma arma, ou mãos nuas nos
-  dois); **mantido** por um ato neutro (que marca "agiu"); **perdido** por qualquer outro — sai do
+  dois); **mantido** pela finta ou por um ato neutro (ambos marcam "agiu"); **perdido** por qualquer outro — sai do
   ledger sem entrar no livro gasto, então nunca conta no ato que o perdeu. Vários bônus são
   classificados um a um. `MadeWith` é o ponto de extensão das habilidades (o bônus seguir a
   habilidade antes da arma): hoje só tem a arma.
@@ -1165,11 +1165,12 @@ condição que o `edit_action` aceita e que muda um desfecho**. O contrato
 | `skillName: "Evasion"` | `deriveEvasion` | rolada; entra na esquiva fechada e na reserva |
 | `moveSpeed` de fuga | `deriveSpeeds` | rolada no Dash, passiva no Shift; decide `movePassed` |
 | `speed` | saldo do repelir | a edição altera a comparação, sem reabrir a média paga |
-| `moveSpeed` da ação, `feint`, outras perícias | — | aceitas e guardadas; **não mudam o desfecho** |
+| `feint` ou `speed` na finta | teste único de Finta | velocidade, Visão, brecha e próxima ação |
+| `moveSpeed` da ação, outras perícias | — | aceitas e guardadas; **não mudam o desfecho** |
 | testes da corrente (`edit_chain_test`, não `edit_action`) | `skilltest.Chain.Walk` → `ChainEffect` | mudam o desfecho pela margem e pelo patamar do 10; ver "A corrente de testes" |
 
 `speed` mexeria na economia, que não se refaz (acima); o `moveSpeed` da própria ação já gastou o
-movimento na abertura e nada testa contra ele; a finta não tem resolução; e nenhum desfecho lê o
+movimento na abertura. Nenhum desfecho lê o
 total das perícias de `Action.Skills` (derivado; o teste da corrente é outra coisa, ver "A corrente de testes"). A tela do mestre esconde o que
 não muda nada, mas o motor guarda tudo — a regra pode crescer sem mudar o wire.
 
@@ -1319,12 +1320,12 @@ mostrar, e o que se esconde é lista fechada.
 
 **Três classes de destinatário, não quatro:** mestre (vê tudo), **dono** da action ou reaction
 (vê tudo o que é dele), e todo o resto (vê tudo menos a deny-list). **O alvo não é classe
-privilegiada** — uma finta contra você não te conta que era finta.
+privilegiada**. Na finta, passar no teste de percepção dá acesso à declaração.
 
 | Oculto de terceiros | Por quê |
 |---|---|
 | HP | o dano é público, o HP não |
-| `Feint` | uma finta revelada não é finta |
+| `Feint` | Até a liquidação, só mestre, autor e alvo que percebeu conhecem o blefe. |
 | `Trigger` | idem, até disparar |
 | a entrada de `Evasion` na esquiva fechada, e a reserva que ela gera | o adversário deduz |
 | **o próprio `ReactionKind`, nas variantes fechadas** | ⬇ |
@@ -1490,8 +1491,8 @@ carry + média(velocidades até n) − (n−1) × preço
 é estado do **personagem**, não da action, e se move toda vez que esse personagem manda outra
 ação — a média do round desliza sob ela. Um heap não sabe re-chavear um item que já guarda;
 continuaria devolvendo uma ordem obsoleta, em silêncio. Por isso a chave passa a ser calculada
-**na hora da seleção**, por `service.RoundScheduler` (`round_scheduler.go`, privados
-`keyOf`/`keyOnBar`) — nunca guardada. Com 4 a 6 personagens numa mesa, varrer a lista custa
+**na hora da seleção**, por `service.RoundScheduler` (`round_scheduler.go`,
+`Priority`/`keyOnBar`) — nunca guardada. Com 4 a 6 personagens numa mesa, varrer a lista custa
 menos que manter o heap, e `ExtractByID` já varria linearmente desde sempre.
 
 ### Os dois porteiros em código
@@ -1544,7 +1545,7 @@ escolhidos para isso, não porque o código arredonda.
 O desenho já registrado em "Ações compostas" acima chegou ao código sem desvio: `action.Bars()`
 (`entity/action/bar.go`) devolve as duas barras quando a action carrega `Move` e algo que cobra
 a barra de ação; `SpeedOn(bar)` devolve a velocidade certa para cada uma, sem re-rolar nada; e
-`RoundScheduler.keyOf` agenda pelo `min` das duas chaves, gatilhando o porteiro **das duas
+`RoundScheduler.Priority` agenda pelo `min` das duas chaves, gatilhando o porteiro **das duas
 barras** — não só uma. O mestre abre uma vez, é um turno só, e a versão descartada com duas
 resoluções e aresta de dependência entre metades não foi construída: a modelagem inteira
 pressupõe uma `Action`, e não haveria onde pendurar uma segunda resolução sem duas entradas na
@@ -1584,9 +1585,14 @@ o round seguinte e os modificadores do round vivem só na sessão (um reinício 
 perdido, não divergente). Por isso não há nada além das duas linhas de round para pôr na
 transação.
 
+Num round disputado sem nenhum turno (`ScheduleInput.Unstarted`), `best` tenta primeiro com o
+portão. Se ninguém consegue pagar, repete sem ele, e a melhor ação abre com a dívida. O empilhado
+e a continuação de uma finta na fila seguem bloqueados. A projeção desliga a marca depois da
+primeira ação, então a prévia e a execução coincidem.
+
 ⚠️ **`ProjectOrder` e `SelectNext` compartilham a pontuação inteira, não só o desempate.** Os
-dois passam pelo mesmo `RoundScheduler.best` — a chave é `keyOf`, e o empate vai para quem
-entrou primeiro (só troca o melhor quando a chave é **estritamente** maior).
+dois passam pelo mesmo `RoundScheduler.best` — a chave é `Priority`. No empate, a continuação de uma
+finta passa na frente. Nos demais empates vale quem entrou primeiro.
 
 E `ProjectOrder` **simula o round para a frente**: escolhe o melhor, registra numa cópia do
 estado das barras que ele abriu, tira da lista e repete. Pontuar tudo de uma vez contra o mesmo
@@ -1617,13 +1623,16 @@ sempre":
   quem age primeiro, então não há o que rolar — e nenhum dado cai para ela
   (`match_session.go:590-594`). Um teste em `Free` que reserva uma face para a velocidade
   sorteia uma a mais do que o código consome, e todo número depois dela sai deslocado.
-- **`Feint`, cada `Skill`, `Move.Charge`, `Defense`, `Dodge`, `Attack.Hit`, `Attack.Charge` e
+- **`Feint` é o dado da própria velocidade.** Existe só em `Race`, no lugar da Ligeireza. A finta
+  que imita um ataque rola também o acerto falso, mas não o dano.
+- **Cada `Skill`, `Move.Charge`, `Defense`, `Dodge`, `Attack.Hit`, `Attack.Charge` e
   o dano da arma** (a outra família de rolagem — os dados da própria arma, só `Primary`, sem
   vantagem) rolam **sempre que o campo correspondente existe na action**, em qualquer regime —
   nenhum deles depende de `Race`/`Free` nem de categoria de movimento. Uma action sem
   `Defense`, por exemplo, não sorteia nada por `Defense`; uma que o carrega, sorteia sempre.
-- **`Move.Speed` rola sempre, exceto em `Shift`** — decidido por `Move.Category`, não pelo
-  round: `Dash` rola, `Shift` toma o valor passivo e não consome dado nenhum.
+- **`Move.Speed` rola sempre, exceto em `Shift`** e na finta que imita só movimento — decidido
+  por `Move.Category`, não pelo round: `Dash` rola, `Shift` toma o valor passivo. A finta que imita
+  ataque com movimento rola uma velocidade falsa (`Action.FakesMoveSpeed`), que só a mesa lê.
 
 Um teste com fonte de dados roteirizada precisa contar exatamente esses sorteios, na ordem
 certa, para o regime e a categoria de movimento da action em questão; foi achado instrumentando
@@ -2205,3 +2214,106 @@ A Tenacidade é por golpe que causou dano. O fechamento considera a soma da
 perda de Vida por ficha antes de aplicar a morte. A sala percorre
 `AllCharacterResults` para aplicar o pouso do escape e registrar quem viu o
 destino. Há no máximo um deslocamento de escape do atacante original.
+
+## Finta, leitura e brecha
+
+Em `Race`, `feint` declara a imitação com um outro personagem como alvo.
+`Action.HasRealMove()` separa deslocamento de imitação nos caminhos de tabuleiro,
+empilhamento e barra. A Finta substitui a Ligeireza. As edições de `speed` e
+`feint` ajustam o mesmo teste. Para comparar com a esquiva ou o repelir, use o acerto
+falso independente. A colisão calcula a reação e os modificadores. Ela termina antes
+do dano, do retorno, do Agarrar e da Tenacidade. A reação pode deslocar uma peça de
+verdade. Um contra-ataque usa a resolução normal de ataque.
+
+### O que muda depois de uma edição
+
+`MatchSession.FeintAgainst` devolve a diferença e a Guarda daquele confronto. A
+prévia substitui a leitura do último turno encerrado ao consultar o mesmo autor.
+A cada edição a sessão parte da última finta já encerrada, sem acumular as
+prévias. O total da Finta é a CD do teste do alvo. Uma margem de Visão de +12
+corresponde a −12 para a sequência. O empate fecha a brecha. Com a Visão anulada
+o alvo erra automaticamente e a sequência recebe zero.
+
+O alvo que percebeu mantém a leitura. Se o mestre trocar o alvo e voltar a ele,
+a sessão recupera o mesmo teste, os dados e os leitores. O campo de leitura
+privilegiada não concede ao antigo alvo acesso ao teste do novo. Um repelir
+enviado antes da percepção conserva a cobrança. Pode virar contra-ataque e
+voltar a valer quando a oportunidade deixa de existir. Quando nenhum dos dois cabe
+e o golpe do autor está de pé (`fallsToDefault`), a mesma reação vira a padrão, ou
+`nothing`, conforme os status, com o custo preservado e os componentes do golpe
+guardados em `reactionStrike`. Só fica suspensa a resposta sem golpe a receber:
+a brecha continua, mas falta alcance ou permissão, ou o alvo saiu da ação. No
+fechamento, `dropIdleDefenses` tira a defesa sentada que ficou suspensa.
+
+O repelir contra um golpe que está de pé não participa desse vaivém
+(`standingRepel`). Um status que o recuse segue a regra de qualquer reação: a
+fechada dá lugar à padrão, com a Defesa do corpo, e a aberta fica como está. A
+aberta continua valendo mesmo se o golpe cai e volta. Vale o que os status
+permitiam no instante da abertura (`freeAtOpening`): abrir um golpe que um status
+já tinha suspendido não o libera.
+
+`HasCounterattackOpeningFor` distingue a Guarda pública da finta em que o alvo
+venceu por pelo menos 10. Só uma imitação de ataque abre nova oportunidade.
+Uma falta de 9 depois da falta de 12 mantém a Guarda particular, sem oferecer
+outro golpe. A limitação da defesa existe só contra aquele alvo e não soma
+desvantagem à de uma Guarda pública simultânea. Não há um segundo status na ficha.
+
+### Como a fila resolve a continuação
+
+A sessão registra a primeira declaração posterior de cada ator pelo id. Antes da
+abertura, o vínculo impede a sucessora de ultrapassar a finta. Uma ação que já
+estava na fila antes da finta nunca herda a margem. A abertura fixa a prioridade
+de partida e a edição do mestre pode mudar a velocidade usada na comparação.
+O intervalo depois de `close_turn` aceita uma sucessora enquanto ninguém abriu
+a próxima ação. Um turno de terceiro durante o atraso não rompe um vínculo já feito.
+
+`ScheduleInput` fornece os vínculos ao `RoundScheduler`. A escolha, a previsão do
+mestre e a consulta à fila para reagir usam a mesma prioridade. Na simulação,
+a Visão passiva permite prever a próxima diferença. Se a leitura precisar de
+uma rolagem, o valor só fica conhecido na abertura. Simular não sorteia dados.
+A simulação também precisa acompanhar os modificadores já gastos. Por exemplo,
+uma Finta de 27 com penalidade de 3 abre em 24. O golpe de 31 espera 7 e
+entra em 17. Descontar 3 também do golpe o faria passar indevidamente à
+frente de quem tem 19. O bônus positivo do repelir continua disponível para o
+golpe compatível.
+
+- Compare a Finta à velocidade final da sucessora. Use a menor das duas
+  velocidades quando houver ação e movimento. Tire a falta positiva da
+  prioridade de partida. Subtraia o atraso de Carga uma vez. O vínculo vence
+  em empate. Uma continuação pode gastar ação sem saldo. O movimento ainda
+  exige condição para agir.
+- Prioridade zero ou negativa transfere a espera para o round seguinte.
+  O excedente reduz a nova prioridade uma única vez. `FeintLink.Landing` faz essa
+  conta com a velocidade de agora, e `Excess` a limita à soma das faltas e da Carga
+  (`Owed` traz as dos elos anteriores), sem recontar a dívida da barra. Depois da virada (`Late`) só o excedente passa,
+  tenha a sucessora chegado antes ou depois dela. Uma prioridade positiva coube no
+  round que fechou e não desconta nada. Um segundo round vazio não refaz a conta. Velocidade para a média,
+  preço e prioridade para abrir continuam sendo grandezas distintas.
+- Uma nova Finta recebe a diferença no seu próprio teste e substitui o valor que
+  passará ao elo seguinte. Um ataque simples contra o alvo usa a diferença no
+  acerto. Na composta, some a diferença a cada velocidade, sem repetir no
+  acerto. O movimento puro aproveita a ordem acelerada e guarda só a diferença.
+- A sequência termina no consumo, na perda da sucessora ou da oportunidade,
+  na interrupção por status ou por outro gasto de ação, e nas pausas do duelo.
+  Uma reação paga pode encerrar a sequência sem retirar a Guarda particular
+  da defesa daquele golpe em curso. A interrupção por status fica suspensa
+  (`suspendedFeints`) até a próxima abertura ou o fechamento do turno. Se o mestre
+  desfaz o status nesse intervalo, a continuação volta com a mesma vez e a mesma
+  margem (`RestoreCancelledByStatus`, ou `ResumeFeint` quando ela ainda não tinha
+  sido declarada). Uma reação que gasta a barra de ação encerra também a suspensa. Trocar de cena ou encerrar a batalha
+  ou a partida limpa a sequência. O estado transitório não persiste no banco.
+
+### O que o jogador vê até descobrir a finta
+
+Na abertura de um movimento imitado, a sessão guarda em memória os índices das
+barras, a velocidade e os preços que o movimento aparentaria cobrar.
+`PlayerBarsView` monta a vista de quem ainda não percebeu em cópia. A leitura
+adquirida por edição atualiza a vista. Na liquidação todos voltam a ver o
+débito verdadeiro. A prévia do mestre e a escolha da próxima ação sempre usam
+a barra real.
+
+A sala envia a lista de Guardas particulares por destinatário, na reconexão e
+quando a lista muda. A liquidação identifica a finta pelo id da ação. O histórico
+grava também o acerto de cada confronto, para preservar a diferença aplicada
+só contra um dos alvos do golpe real. Consulte [o contrato de combate](../api/match-combat-ws.md#quem-descobre-a-finta)
+para os cortes da declaração, das reações e da resolução.

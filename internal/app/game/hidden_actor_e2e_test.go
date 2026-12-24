@@ -649,3 +649,59 @@ func TestTurnNoteHidesEscondidoTargets(t *testing.T) {
 		t.Fatalf("master echo targetIds = %v, want the NPC", got)
 	}
 }
+
+func TestHiddenActorReplacementKeepsOpeningAudience(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		hidden, reopen bool
+	}{
+		{"public after opening", true, false},
+		{"hidden after opening", false, false},
+		{"public after opening and reopened", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHiddenTable(t)
+			turnID := h.openPCAttackOnNPC(t)
+			seated := seatedOf(t, h, h.f.npcID)
+			private := map[string]any{"mode": "players", "playerIds": []string{h.f.playerUUID.String()}}
+			public := map[string]any{"mode": "public"}
+			before, after := public, private
+			if tc.hidden {
+				before, after = private, public
+			}
+			// O alvo era visível na abertura da ação. Só a lista da
+			// reação controla quem vê a resposta no histórico.
+			hid := h.hide(t, h.f.npcID, before)
+			h.openReaction(t, seated)
+			n := h.mc.count(game.MsgTypeStatusEffectsUpdated)
+			sendWS(t, h.master, string(game.MsgTypeEditStatusEffect), map[string]any{"statusEffectId": hid, "visibility": after})
+			awaitStatusCount(t, "master", h.mc, n+1)
+			id := h.attachNPCDodge(t, lastTurnOpened(t, h.mc).ActionID)
+			if tc.reopen {
+				h.openReaction(t, id)
+				if !awaitCount(h.mc, game.MsgTypeReactionOpened, 2, 2*time.Second) {
+					t.Fatalf("reabertura recusada: %v", errorCodes(t, h.mc))
+				}
+			}
+			closeTurnAndWait(t, h.master, h.mc)
+			h.f.awaitPersistedTurn(t, turnID)
+			cd := lastClose(t, h.f)
+			if _, ok := cd.Turn.ReactionOpenedAt(id); !ok {
+				t.Fatal("reação substituta sem abertura")
+			}
+			var want map[uuid.UUID]appmatch.HiddenFrom
+			if tc.hidden {
+				want = map[uuid.UUID]appmatch.HiddenFrom{id: {h.f.npcID: hiddenRec(hid, h.f.playerUUID)}}
+			}
+			if !reflect.DeepEqual(cd.ReactionHiddenFrom, want) {
+				t.Errorf("registro da substituta %v, esperado %v", cd.ReactionHiddenFrom, want)
+			}
+			for reader, visible := range map[uuid.UUID]bool{h.f.masterUUID: true, h.f.playerUUID: true, h.f.bystanderUUID: !tc.hidden} {
+				history := h.f.historyTurnJSON(t, reader)
+				if strings.Contains(string(history["reactions"]), id.String()) != visible || (!visible && strings.Contains(string(history["resolution"]), id.String())) {
+					t.Errorf("leitor %s, visível %t, reações %s", reader, visible, history["reactions"])
+				}
+			}
+		})
+	}
+}

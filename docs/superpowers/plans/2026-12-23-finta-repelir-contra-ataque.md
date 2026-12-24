@@ -73,6 +73,15 @@ PRs sequenciais. Incluir o plano no primeiro. Usar branches `feat/contra-ataque`
 - Ações e respostas usam UUID da ficha, autorização usa o jogador ou o mestre do NPC. Validar tudo antes de consumir, rolar ou cobrar. Somente a sessão completa dados faltantes, sob trava de escrita. Resolver e projetar são operações puras. Respeitar dados guardados em remoção, substituição, edição e reabertura.
 - Os diretórios abaixo são relativos à raiz do back. Nas tarefas, D = `internal/domain/match`, S = `internal/domain/match/matchsession`, G = `internal/app/game`, P = `internal/gateway/pg/round`. Testes novos ficam junto do arquivo indicado.
 
+## Decisões técnicas durante a implementação
+
+- PR 2. A sala instala uma consulta de alcance na sessão e a executa sob a mesma trava do envio. Uma cópia da distância no caso de uso ficaria desatualizada quando o mestre movesse uma peça ou editasse uma parede.
+- PR 2. Para responder a um autor Escondido, o dono usa a referência da própria reação padrão. Isso preserva a escolha sem identificar o golpe oculto. A sala enfileira os retratos e seus avisos sob a mesma trava para impedir inversão na reconexão.
+- PR 3. A troca para livre encerra as fintas pendentes sem penalidade e conserva as demais declarações. Aplicar L9 só na entrada deixaria o mestre abrir uma finta fora do fluxo disputado. Uma imitação já aberta continua sem dano e perde a sequência no fim da batalha.
+- PR 3. O cancelamento por fim de batalha identifica em `cancelledBy` o mestre que pediu a transição. O registro pede um responsável e o servidor não impõe o custo de uma troca voluntária. Para prever a ordem antes de um teste de Visão que ainda exige dados, use diferença zero. Recalcule ao abrir, sem antecipar a rolagem.
+- PR 3. Durante o turno aberto, a velocidade projetada para terceiros informa o total, sem os dados nem o valor da perícia. A mesma forma nas ações reais impede identificar o blefe pela ausência de campos. Mestre e dono conservam os detalhes. A liquidação revela a finta aberta. Um repelir ou contra-ataque pode ter consumido uma declaração que nunca abriu. Para proteger a fila, terceiros recebem só o nome público e o total da velocidade dessas duas reações até no histórico.
+- PR 3. Projetar as barras da imitação de movimento até a descoberta ou liquidação, inclusive na reconexão. Sem isso, a cobrança verdadeira na barra de ação denunciaria o movimento falso. Manter o débito da sessão intacto.
+
 ## Review Focus
 
 1. A ação com movimento empilhado perde edições ao sair da fila. Capturar a velocidade antes da remoção e cancelar a cascata uma vez (T1).

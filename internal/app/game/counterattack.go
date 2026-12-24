@@ -83,10 +83,12 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 			if parent.Attack != nil && parent.Attack.Grab != "" {
 				opt.GrabResistance = []string{enum.Force.String(), enum.Sneak.String()}
 			}
-			if r.session.HasCounterattackOpening(root) {
+			if r.session.HasCounterattackOpeningFor(root, actor) {
 				melee, ranged := r.strikeRangesLocked(actor, parent.GetActorID())
 				reachable = melee || ranged
-				if visible {
+				// Os dois indicadores mediriam a distância até uma peça que o dono não vê. A
+				// oferta em si continua dependendo de haver caminho até ela, e o envio confere.
+				if visible && (v.IsMaster || r.seesCharacterLocked(r.session.GetCharToPlayer()[actor.String()], parent.GetActorID())) {
 					opt.MeleeReachable = &melee
 					opt.RangedReachable = &ranged
 				}
@@ -151,6 +153,7 @@ func (r *Room) visibleParentLocked(id uuid.UUID, v service.Viewer) uuid.UUID {
 func (r *Room) syncReactionOptions() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.syncFeintGuardsLocked()
 	if r.session == nil || r.session.GetActiveRound() == nil || !r.session.GetActiveRound().HasOpenTurn() {
 		r.optionViews = nil
 		return

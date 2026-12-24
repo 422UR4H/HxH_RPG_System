@@ -782,3 +782,39 @@ func TestChargedStrikeNegativeOrder(t *testing.T) {
 		t.Fatalf("negative order = %+v", order)
 	}
 }
+
+func TestFeintSequence(t *testing.T) {
+	rs := service.RoundScheduler{}
+	x, y := uuid.New(), uuid.New()
+	q := action.NewActionPriorityQueue(nil)
+	r := round.NewRound(enum.Race)
+	r.FreezePrice(action.BarAction, 17)
+	bars := newFakeBars()
+	bars.act(attackAt(x, 24))
+	b := attackAt(y, 17)
+	a := chargeAt(x, 39, 28)
+	a.Chain.ChargePoints = 3
+	q.Insert(b)
+	q.Insert(a)
+	in := service.ScheduleInput{Queue: &q, Round: r, Bars: bars, Feints: map[uuid.UUID]service.FeintLink{
+		a.GetID(): {Priority: 24, Speed: 24},
+	}}
+	// 24 − (28 − 24) − 3. A Carga é um atraso único, e a sequência ganha o empate.
+	if order := rs.ProjectOrder(in); len(order) != 2 || order[0].Key != 17 || rs.SelectNext(in) != a || !rs.Admits(in, a) {
+		t.Fatalf("ordem = %+v", order)
+	}
+	r.FreezePrice(action.BarMove, 30)
+	q.ExtractByID(b.GetID())
+	if rs.AnyEligible(in) || rs.Admits(in, a) {
+		t.Fatal("ignorou a barra de movimento")
+	}
+	c := attackAt(x, 30)
+	q.Insert(c)
+	if rs.BestPendingFor(in, x, action.BarAction) != a {
+		t.Fatal("a reação não usou a chave efetiva")
+	}
+	in.Feints[a.GetID()] = service.FeintLink{Priority: 8, Speed: 24}
+	if rs.BestPendingFor(in, x, action.BarAction) != c {
+		t.Fatal("a reação ignorou o atraso")
+	}
+}

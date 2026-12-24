@@ -246,6 +246,7 @@ type Room struct {
 	configuring map[reactionPair]configuringCard
 	// Último retrato entregue ao mestre e a cada dono. Protegido por mu.
 	optionViews map[uuid.UUID]ReactionOptionsUpdatedPayload
+	guardViews  map[uuid.UUID][]FeintGuardPayload
 	// statusViews é, por jogador e por personagem, o JSON da última lista de efeitos de status
 	// que ele recebeu (status_effects.go): syncStatusViews só manda o que difere dela, e o
 	// match_full_state a troca pelo que entregou. Protegido por mu.
@@ -451,6 +452,7 @@ func (r *Room) removeClient(client *Client) bool {
 	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
 	// match_full_state.
 	delete(r.statusViews, client.userUUID)
+	delete(r.guardViews, client.userUUID)
 	// As barras também: a próxima conexão recomeça do match_full_state dela.
 	r.barsCacheMu.Lock()
 	delete(r.playerBars, client.userUUID)
@@ -546,6 +548,7 @@ func (r *Room) Run() {
 			r.clients[client.userUUID] = client
 			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
 			delete(r.optionViews, client.userUUID)
+			delete(r.guardViews, client.userUUID)
 			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
 			// qualquer mensagem que lhe vá daqui em diante.
 			r.refreshNPCCardsLocked()
@@ -944,6 +947,11 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	r.session.SyncPlayerMemories(mems, fogentity.FogModeExplored)
 	playerIDs := r.session.PlayerIDs()
 	r.state = RoomStatePlaying
+	// Quem saiu do lobby recebe match_started sem match_full_state.
+	r.guardViews = make(map[uuid.UUID][]FeintGuardPayload, len(r.clients))
+	for id := range r.clients {
+		r.guardViews[id] = nil
+	}
 	r.mu.Unlock()
 
 	// The scene and round the match starts on are rows from this moment, not from their first
@@ -1325,6 +1333,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var modePause *clock.Pause
 		var battleEnd settledStatus
 		var battleEnded bool
+		var feints []cancelledNotice
+		var writes []*cancelledWrite
 		var requeued []ActionQueuedPayload
 		if session != nil {
 			modeScene, modeRound = session.GetActiveScene(), session.GetActiveRound()
@@ -1344,6 +1354,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
 			// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
 			if err == nil && oldMode == enum.Race && newMode == enum.Free {
+				drops := session.TakeBattleFeints()
+				feints = r.battleFeintNoticesLocked(drops)
+				writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
 				battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
 			}
 		}
@@ -1358,6 +1371,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		}
 		// Recorded before the table is told, so the history never lags what the table saw.
 		r.recordRoundModeChanged(session, modeScene, modeRound, oldMode, newMode)
+		for _, w := range writes {
+			r.writeCancelledAction(w)
+		}
+		r.announceBattleFeints(feints)
 		// O retrato do relógio sai de seção crítica posterior à da troca: seguro, os comandos do
 		// mestre são serializados pela leitura única dele.
 		// A troca de regime pausa o relógio (clockRealTime) e sobe o limite; sem pausa, o
@@ -1566,7 +1583,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		refusalCode, refusal := r.enqueueRefusalLocked(session, a)
 		var errEnqueue error
 		var errText string
-		moves := a.Move != nil
+		moves := a.HasRealMove()
 		if refusalCode == "" {
 			errEnqueue = r.deps.EnqueueActionUC.Execute(context.Background(), session, client.userUUID, a, chain)
 			if errEnqueue == nil {
@@ -1691,6 +1708,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		if err == nil {
 			// A copy, under the lock: result.Opened aliases the turn's own reaction.
 			opened = *result.Opened
+			// A resposta pode substituir a padrão assim que a trava sair.
+			// Registre os leitores junto com a abertura.
+			r.recordReactionSightLocked(turnID, opened)
 		}
 		// A corrente da reação aconteceu ao abrir (OpenReaction a deixa pendente): Guarda,
 		// leitores e action_chain_updated, anunciados depois do reaction_opened.
@@ -1791,6 +1811,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// A edição relê as correntes (a finta editada, um viés): o que elas fizeram, na mesma
 		// seção crítica, anunciado depois do action_edited (ou do erro).
 		chains := r.drainChainHappeningLocked()
+		successor := session.OpenFeintSuccessor()
 		r.mu.Unlock()
 		r.syncStatusViews(followed)
 		if err != nil {
@@ -1809,6 +1830,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.announceQueued(ma.ActionID)
 			r.broadcastBars(session)
 			return
+		}
+		if successor != uuid.Nil {
+			r.announceQueued(successor)
+			r.broadcastBars(session)
 		}
 		r.publishResolution(result.TurnID, result.Resolution, resAge)
 
@@ -1975,6 +2000,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// contado mais o salto; com perda de Vida, a prévia (hold) e nada muda.
 		var hold *clockHold
 		var charge chargeNews
+		var feints []cancelledNotice
 		if session != nil && payload.ConfirmPreview != nil &&
 			(r.clockPreview == nil || r.clockPreview.id != *payload.ConfirmPreview) {
 			r.mu.Unlock()
@@ -2008,6 +2034,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				r.dyingWarning, r.deathAllowedAt = nil, nil
 				// A cobrança é do round que fechou (a linha do livro leva o id dele).
 				charge = r.recordChargeLocked(res, oldRound, nil, nil)
+				drops := session.TakeBattleFeints()
+				feints = r.battleFeintNoticesLocked(drops)
+				// A troca já instalou a cena nova. O cancelamento pertence
+				// à transação de fechamento da anterior.
+				for _, a := range drops {
+					if w := r.holdCancelledActionInLocked(a, r.masterUUID, nil, false, uuid.Nil, oldRound); w != nil {
+						w.rec.SceneUUID = oldScene.GetID()
+						r.unwrittenAutomatic.CancelledActions = append(r.unwrittenAutomatic.CancelledActions, w.rec)
+					}
+				}
 				r.clearClockMergeLocked()
 				clockTo = session.Clock().Now(r.now())
 				clockSnap = r.clockSnapshotForWriteLocked(session)
@@ -2098,6 +2134,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		data, _ := json.Marshal(out)
 		// A cobrança já foi gravada (no fechamento do par antigo) ou ficou pendente.
 		r.announceCharge(charge)
+		r.announceBattleFeints(feints)
 		r.broadcastInOrder(data, pauseData, sceneData)
 		// The new round has no price and no turn: everyone's bars changed here, and the players
 		// are told now, not at the next secret send by anyone (spec 2026-11-04 D1).
@@ -2637,6 +2674,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int, mo
 	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
+	// A imitação também teve origem e destino visíveis, embora a peça tenha ficado.
 	if act.Move == nil || act.Move.Unplaced || moveSkipped {
 		return
 	}
@@ -2668,6 +2706,18 @@ func (r *Room) recordActionSightLocked(turnID uuid.UUID, targetedAt time.Time, c
 	}
 }
 
+// A primeira abertura fixa a lista de quem via o reator. Uma entrada
+// vazia também conta, inclusive se o mestre reabrir a reação.
+func (r *Room) recordReactionSightLocked(turnID uuid.UUID, react action.Action) {
+	w := r.turnWritesLocked(turnID)
+	if w.reactionHiddenFrom == nil {
+		w.reactionHiddenFrom = map[uuid.UUID]appmatch.HiddenFrom{}
+	}
+	if _, recorded := w.reactionHiddenFrom[react.GetID()]; !recorded {
+		w.reactionHiddenFrom[react.GetID()] = r.hiddenFromOfLocked(react.GetActorID())
+	}
+}
+
 // recordOpenedReactionMoveViews records what each session player saw of an opened reaction's
 // destination — the verdict reactionWireLocked's gate reached for them — and holds it with the
 // turn (turnWrites.reactionMoveViews), to be written with the reaction's row at the close.
@@ -2679,13 +2729,6 @@ func (r *Room) recordOpenedReactionMoveViews(turnID uuid.UUID, react action.Acti
 	if r.openTurnIDLocked() != turnID {
 		return
 	}
-	// O registro do reator Escondido na abertura da reação; a entrada fica mesmo vazia, e é ela
-	// que diz ao fechamento que esta reação já foi registrada.
-	hw := r.turnWritesLocked(turnID)
-	if hw.reactionHiddenFrom == nil {
-		hw.reactionHiddenFrom = map[uuid.UUID]appmatch.HiddenFrom{}
-	}
-	hw.reactionHiddenFrom[react.GetID()] = r.hiddenFromOfLocked(react.GetActorID())
 	if react.Move == nil {
 		return
 	}
@@ -2918,7 +2961,7 @@ func (r *Room) announceOpenedTurn(
 	}
 	r.mu.Unlock()
 
-	if act.Move != nil {
+	if act.HasRealMove() {
 		r.sendPendingMoves()
 	}
 
@@ -3326,8 +3369,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// future change to attach timing cannot silently reintroduce a master-only leak here — but
 	// the guard, not the routing, is what keeps this comment true.
 	r.publishResolution(turnID, result.Resolution, resAge)
-	// The reaction's speed was charged on attach: the master's bars changed. A player's do not
-	// (the speed stays secret until the reaction opens), but every snapshot goes to everyone.
+	// A cobrança já aparece para o mestre. Se a reação herdou a abertura
+	// da padrão, a velocidade também já aparece para os jogadores.
 	// A fila re-descrita vai antes das barras, como na mudança de status.
 	r.announceRequeued(requeued)
 	r.broadcastBars(session)
@@ -3397,10 +3440,10 @@ func (r *Room) sendToMaster(msg Message) {
 // The caller holds r.mu — it reads session state that every open and every enqueue mutates —
 // and stamps Seq from the room counter in that same critical section.
 func newBarsUpdatedPayload(session *matchsession.MatchSession, isMaster bool, sees func(uuid.UUID) bool) BarsUpdatedPayload {
-	view := session.BarsView(isMaster)
-	if sees != nil {
-		view = session.BarsViewFor(isMaster, sees)
-	}
+	return barsPayload(session.BarsViewFor(isMaster, sees))
+}
+
+func barsPayload(view matchsession.BarsView) BarsUpdatedPayload {
 	out := BarsUpdatedPayload{
 		Prices:     barPricesWire(view.Prices),
 		Characters: make([]CharacterBarsPayload, 0, len(view.Characters)),
@@ -3513,7 +3556,7 @@ func (r *Room) stampResolutionLocked() uint64 {
 // resolutionSendMu envolve a decisão E o envio, para que a ordem de entrega siga a ordem das
 // idades. Quem chama não segura mu (dispatchPerPlayer e sendToMaster exigem).
 func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64) {
-	r.publishResolutionWithChain(turnID, res, age, nil)
+	r.publishResolutionWithChain(turnID, res, age, settledChains{})
 }
 
 // publishResolutionWithChain é publishResolution com as correntes do turno que fechou.
@@ -3547,6 +3590,11 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 		v := r.viewerFor(playerID, isMaster)
 		if !isMaster {
 			chains.hiddenTotals(&v, playerID)
+			if res.FeintActionID != uuid.Nil {
+				rec, hidden := chains.hiddenAtOpen[res.FeintActorID]
+				seen := !hidden || v.Owns[res.FeintActorID] || slices.Contains(rec.PerceivedBy, playerID)
+				v.SawFeintActorAtOpen = &seen
+			}
 		}
 		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
@@ -3611,9 +3659,9 @@ func (r *Room) broadcastBars(session *matchsession.MatchSession) {
 // dos personagens que ele tem ou vê agora. A MESMA para o bars_updated e para o
 // match_full_state.bars. O chamador segura r.mu (leitura basta).
 func (r *Room) playerBarsPayloadLocked(session *matchsession.MatchSession, pid uuid.UUID) BarsUpdatedPayload {
-	return newBarsUpdatedPayload(session, false, func(charID uuid.UUID) bool {
+	return barsPayload(session.PlayerBarsView(pid, func(charID uuid.UUID) bool {
 		return r.seesCharacterLocked(pid, charID)
-	})
+	}))
 }
 
 // notePlayerBarsSentLocked decides whether a snapshot whose view for pid is key goes to pid,
@@ -4070,6 +4118,11 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 	var views map[uuid.UUID][]byte
 	payload.StatusEffects, views = r.statusEffectsForLocked(playerID, isMaster)
 	payload.Vitals = r.vitalsForLocked(playerID, isMaster)
+	if r.guardViews == nil {
+		r.guardViews = make(map[uuid.UUID][]FeintGuardPayload)
+	}
+	payload.FeintGuards = r.feintGuardsForLocked(playerID, r.session.OpenFeintGuards())
+	r.guardViews[playerID] = payload.FeintGuards
 	if r.statusViews == nil {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}
@@ -4290,7 +4343,7 @@ func newActionQueuedPayload(a *action.Action) ActionQueuedPayload {
 		Action:     actionwire.From(*a, actionwire.Full),
 		Conditions: conditionPayloadsOf(domainservice.ActionConditions(*a)),
 	}
-	if a.Attack != nil {
+	if a.Attack != nil && a.Feint == nil {
 		p.DamageSkill = enum.Force.String()
 		if a.Attack.Grab != "" {
 			p.DamageSkill = enum.Grab.String()
@@ -4654,11 +4707,19 @@ func (r *Room) playerOwnsExistingPiece(
 // The position cannot wait for the close the way damage does: damage may still be edited
 // while the turn is open, but the reactions that follow depend on where the piece IS.
 //
-// It returns applyMove's origin: where the piece stood when the turn opened, nil when nothing
-// moved.
+// A imitação grava a mesma origem para projeção e histórico, sem mover a peça.
 //
 // The caller must NOT hold r.mu — applyMove takes it.
 func (r *Room) applyOpenedMove(a action.Action) *[3]int {
+	if a.Move == nil {
+		return nil
+	}
+	if a.Feint != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		a.Move.From, _ = r.pieceSlotOf(a.GetActorID().String())
+		return a.Move.From
+	}
 	return r.applyMove(a.GetActorID(), a.Move, true)
 }
 
@@ -4919,7 +4980,7 @@ func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
 // that is the space wall P1/P2 live in: comparing transformed centers against local walls put the
 // path somewhere else on any rotated or squashed grid.
 func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *action.Action) (code, msg string) {
-	if a.Move != nil {
+	if a.HasRealMove() {
 		from, hasPiece := r.pieceSlotOf(a.GetActorID().String())
 		a.Move.From = from
 		if hasPiece {

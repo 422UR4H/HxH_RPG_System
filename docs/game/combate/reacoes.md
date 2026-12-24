@@ -267,10 +267,16 @@ Gon, que era o alvo, vê isso quando o mestre abre a ação, e responde com um s
     ação](#se-você-já-tinha-declarado-uma-ação)).
 - **Se a queda só aparece depois de você ter reagido** (o mestre acrescentou um teste que caiu, ou
   mudou uma CD), um repelir que você já tinha enviado vira o contra-ataque, com a mesma configuração.
+- **Se a queda é desfeita**, o contra-ataque volta a ser o repelir. Quando nem o repelir cabe (um efeito
+  impede você de atacar, por exemplo), você cai na **reação padrão**: esquiva por reflexo e defesa,
+  conforme os seus status (PO, 2026-12-24). O que você já pagou continua pago. Repelir abandona a rede
+  de segurança porque você comprometeu a arma, e aqui o seu golpe nunca aconteceu.
 - **O atacante reage ao contra-ataque** como a qualquer golpe, com o que a Guarda aberta deixa: sem
   esquiva por reflexo, sem repelir, a defesa só vale rolada e o escape tem desvantagem.
 - **A finta:** numa finta de ataque que falha por 10 ou mais, só o alvo vê a Guarda aberta, e só ele
-  pode contra-atacar ([A finta](../testes.md#a-finta)).
+  pode contra-atacar ([A finta](../testes.md#a-finta)). Quem percebe o blefe sem essa
+  brecha pode deixar passar. Só quem acreditou no golpe pode repeli-lo. Nesse caso,
+  compare o repelir ao acerto falso e use o teste de Finta como velocidade do atacante.
 - Reagir de outro jeito a um golpe que caiu continua sendo escolha sua.
 
 **O golpe preparado.** Mantenha a arma, o acerto, o dano e os ajustes compatíveis do golpe
@@ -291,9 +297,10 @@ livre. Se uma parede impedir o golpe ou faltar uma posição para conferir, não
 
 **Edições do mestre.** A queda precisa comprometer o corpo, impedir o ataque e deixar a Guarda
 aberta. A Carga que falha mas deixa o golpe sair não dá essa oportunidade. Se o ataque voltar,
-o contra-ataque volta a ser repelir quando permitido. Se nenhuma das respostas couber, o golpe
-fica suspenso. O mestre e quem reagiu ficam sabendo. Uma nova edição pode reativá-lo. Dados,
-custos, respostas e o que já aconteceu são preservados.
+o contra-ataque volta a ser repelir quando permitido, ou a reação padrão quando nem isso couber.
+Se a brecha continua mas o golpe não pode sair (falta alcance, por exemplo), ele fica suspenso.
+O mestre e quem reagiu ficam sabendo. Uma nova edição pode reativá-lo. Dados, custos, respostas
+e o que já aconteceu são preservados.
 
 **Vários contra-ataques.** Quando o mestre abre cada um, o atacante original pode responder
 separadamente, pagando o custo de cada reação. Sem escolha, a Defesa já vale rolada, inclusive
@@ -412,4 +419,7 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
+> - TODO (fase 5, percepção por jogador; PO, 2026-12-24): a oferta de contra-ataque some quando uma
+>   parede bloqueia o caminho até um atacante que o alvo não vê, e a recusa do envio também revela a
+>   distância. Decidir junto da percepção o que o alvo pode saber.
 > - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque), o painel já abre com a configuração do golpe pronta: o jogador só envia.

@@ -17,8 +17,11 @@ type Action struct {
 	// ReleaseEffectID identifica o Preso que o próprio autor do agarrão vai soltar.
 	ReleaseEffectID *uuid.UUID
 
-	Speed  ActionSpeed
-	Skills []Skill
+	// SpeedTotalOnly marca só a cópia projetada para outro jogador.
+	// Os dados da velocidade identificariam a perícia verdadeira.
+	SpeedTotalOnly bool
+	Speed          ActionSpeed
+	Skills         []Skill
 
 	Trigger  *Trigger
 	Feint    *RollCheck

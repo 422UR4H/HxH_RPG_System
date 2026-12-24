@@ -45,6 +45,8 @@ import (
 //
 // Tags are camelCase, like every other wire shape in this repo.
 type resolutionRecord struct {
+	FeintActionID  uuid.UUID          `json:"feintActionId,omitzero"`
+	FeintActorID   uuid.UUID          `json:"feintActorId,omitzero"`
 	Counterattacks []counterRecord    `json:"counterattacks,omitempty"`
 	Suspended      map[uuid.UUID]bool `json:"suspended,omitempty"`
 	Return         *returnRecord      `json:"return,omitempty"`
@@ -217,6 +219,8 @@ type modifierRecord struct {
 	AgainstID uuid.UUID `json:"againstId"`
 	ExpiresAt string    `json:"expiresAt"`
 	Reason    string    `json:"reason,omitempty"`
+	// MadeWith fica de fora: a arma do bônus do repelir só serve à sessão, que decide se o
+	// próximo golpe o usa, e o payout ao vivo também não a mostra.
 }
 
 // wallResultRecord is one wall's outcome from this turn's attack — the wall's own current
@@ -245,6 +249,7 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 		return nil, nil
 	}
 	rec := resolutionRecord{
+		FeintActionID: res.FeintActionID, FeintActorID: res.FeintActorID,
 		IsSettled:    res.IsSettled,
 		DamageSkill:  res.DamageSkill,
 		ActionResult: rollResultRecord(res.ActionResult),
@@ -346,6 +351,7 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 		return nil
 	}
 	out := &service.TurnResolution{
+		FeintActionID: rec.FeintActionID, FeintActorID: rec.FeintActorID,
 		IsSettled:        rec.IsSettled,
 		DamageSkill:      rec.DamageSkill,
 		ActionResult:     service.RollResult(rec.ActionResult),

@@ -286,10 +286,13 @@ func TestCloseTurnHappensUnopenedReactionChains(t *testing.T) {
 	}
 }
 
-// feintAttack é um ataque com finta de chars[0] nos alvos dados (mais um id que não é personagem).
-func (f *chainFixture) feintAttack(t *testing.T, mod int, targets ...uuid.UUID) *action.Action {
+// feintAttack é um ataque com finta de chars[0] em um personagem no round disputado.
+func (f *chainFixture) feintAttack(t *testing.T, mod int, target uuid.UUID) *action.Action {
 	t.Helper()
-	a := attackOn(f.chars[0], append(targets, uuid.New())...)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	a := attackOn(f.chars[0], target)
 	a.Feint = &action.RollCheck{}
 	a.Feint.Context.Condition = &action.RollCondition{Modifier: mod}
 	if err := f.s.EnqueueAction(f.players[0], a); err != nil {
@@ -300,7 +303,7 @@ func (f *chainFixture) feintAttack(t *testing.T, mod int, targets ...uuid.UUID) 
 
 func TestFeintChecksBornOnOpen(t *testing.T) {
 	f := newChainFixture(t)
-	a := f.feintAttack(t, 0, f.chars[1], f.chars[2])
+	a := f.feintAttack(t, 0, f.chars[1])
 	rolls := f.src.rolls
 
 	tr := mustOpenNext(t, f.s)
@@ -309,7 +312,7 @@ func TestFeintChecksBornOnOpen(t *testing.T) {
 		t.Fatalf("the feint checks rolled %d dice; they are passive", f.src.rolls-rolls)
 	}
 	c := f.s.Chain(a.GetID())
-	if c == nil || len(c.FeintChecks) != 2 {
+	if c == nil || len(c.FeintChecks) != 1 {
 		t.Fatalf("chain = %+v", c)
 	}
 	feint := tr.Opened.ActionRef().Feint

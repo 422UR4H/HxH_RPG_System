@@ -203,7 +203,7 @@ func TestMatchSession_PriceFreezesOnlyWhenAnActionOpens(t *testing.T) {
 		}
 	})
 
-	t.Run("open_next with nothing able to pay and no turn opened freezes nothing", func(t *testing.T) {
+	t.Run("a round of debtors opens the best action at its own price", func(t *testing.T) {
 		// Round 1 leaves p2 at carry -2 (acted 23 and 17 against price 11). In round 2 a
 		// lone p2 action is the price itself, yet the debt keeps it from paying.
 		u1, u2, u3 := uuid.New(), uuid.New(), uuid.New()
@@ -233,11 +233,11 @@ func TestMatchSession_PriceFreezesOnlyWhenAnActionOpens(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenNextAction: %v", err)
 		}
-		if !tr.NoActionCanPay {
-			t.Fatal("fixture: something could pay in the new round")
+		if tr.NoActionCanPay || tr.Opened == nil {
+			t.Fatal("the debtor's action should open: the round has no turn yet")
 		}
-		if got := s.RoundPrices(); len(got) != 0 {
-			t.Errorf("RoundPrices = %v, want empty", got)
+		if got := s.RoundPrices()[action.BarAction]; got != 5 {
+			t.Errorf("price = %d, want 5", got)
 		}
 	})
 

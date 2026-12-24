@@ -1,6 +1,7 @@
 package service
 
 import (
+	"maps"
 	"math"
 	"slices"
 
@@ -20,6 +21,50 @@ type BarStateSource interface {
 	BarState(charID uuid.UUID, bar action.Bar) (carry float64, acted []int)
 }
 
+// FeintLink pertence à sucessora. Enquanto a origem espera na fila, só
+// bloqueia. Aberta a origem, vale a prioridade dela menos a falta. Depois
+// da virada (Late), só o que passou de zero pesa na chave do round novo.
+type FeintLink struct {
+	PendingOrigin uuid.UUID
+	Priority      float64
+	Speed         int
+	// Owed é o atraso que a própria origem já trazia dos elos anteriores. Só limita o excedente.
+	Owed       float64
+	Late       bool // o round em que a origem abriu já fechou
+	MarginOnly bool // o movimento já aproveitou a vez
+}
+
+// Landing é a prioridade em que a sucessora cai no round em que a origem abriu: a da origem
+// menos a falta de velocidade e o atraso da Carga. Zero ou menos é o que passa adiante.
+func (l FeintLink) Landing(a *action.Action) float64 { return l.Priority - l.delay(a) }
+
+// delay é a falta de velocidade da sucessora mais o atraso da Carga dela.
+func (l FeintLink) delay(a *action.Action) float64 {
+	speed := math.MaxInt
+	for _, bar := range a.Bars() {
+		speed = min(speed, a.SpeedOn(bar))
+	}
+	return float64(max(0, speed-l.Speed) + a.QueueDelay(action.BarAction))
+}
+
+// Excess é o que passa ao round seguinte. Nunca é mais que a soma das faltas e da Carga: a
+// dívida com que a finta abriu já está na barra e não se cobra outra vez (PO, 2026-12-24).
+func (l FeintLink) Excess(a *action.Action) float64 {
+	return min(max(0, -l.Landing(a)), l.Owed+l.delay(a))
+}
+
+// OwedBy é o atraso ainda em aberto quando a é a próxima finta: o acumulado no mesmo round ou,
+// depois da virada, só o excedente que chegou até ela.
+func (l FeintLink) OwedBy(a *action.Action) float64 {
+	if l.MarginOnly {
+		return 0
+	}
+	if l.Late {
+		return l.Excess(a)
+	}
+	return l.Owed + l.delay(a)
+}
+
 // ScheduleInput is everything one scheduling decision reads.
 type ScheduleInput struct {
 	Queue *action.PriorityQueue
@@ -29,6 +74,19 @@ type ScheduleInput struct {
 	// (key and gate) against it instead of treating the bar as price-less. Projections set it, and
 	// so does OpenNextAction: it selects against the price it will freeze only once an action opens.
 	Provisional map[action.Bar]int
+	// Unstarted: nenhum turno abriu no round disputado. Se ninguém consegue pagar, a melhor ação
+	// abre mesmo assim e leva a dívida (PO, 2026-12-24), e só ela: a partir daí vale o portão.
+	Unstarted     bool
+	Feints        map[uuid.UUID]FeintLink
+	NewProjection func() QueueProjection
+}
+
+// QueueProjection acompanha os modificadores durante uma única simulação.
+// As ações recalculadas substituem apenas as cópias na fila simulada.
+type QueueProjection interface {
+	SpendOwnAct(opened *action.Action, remaining []*action.Action)
+	// Origem nil retira a margem se o próprio ator interromper a sequência.
+	ProjectFeint(origin, next *action.Action) *action.Action
 }
 
 // OrderSlot is one entry of the projected order: who acts, which clocks it charges, and where
@@ -107,6 +165,16 @@ func (rs RoundScheduler) SelectNext(in ScheduleInput) *action.Action {
 // plays and the order the table is shown are computed by the same code, so they cannot drift
 // apart.
 func (rs RoundScheduler) best(in ScheduleInput, candidates []*action.Action) (int, float64) {
+	idx, key := rs.bestPassing(in, candidates, true)
+	if idx < 0 && in.Unstarted {
+		return rs.bestPassing(in, candidates, false)
+	}
+	return idx, key
+}
+
+// bestPassing sem gated ignora só o saldo: o empilhado e a continuação de uma finta que ainda
+// espera na fila seguem bloqueados.
+func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Action, gated bool) (int, float64) {
 	bestIdx, bestKey := -1, 0.0
 	for i, a := range candidates {
 		// Um movimento empilhado num pendente não é candidato (D4). "Pendente" é candidates: a
@@ -115,12 +183,11 @@ func (rs RoundScheduler) best(in ScheduleInput, candidates []*action.Action) (in
 		if a.IsBlockedIn(candidates) {
 			continue
 		}
-		key, ok := rs.keyOf(in, a)
-		if !ok {
+		key, ok := rs.Priority(in, a)
+		if !ok && (gated || in.Feints[a.GetID()].PendingOrigin != uuid.Nil) {
 			continue
 		}
-		// Strictly greater, so a tie goes to whoever was inserted first.
-		if bestIdx == -1 || key > bestKey {
+		if bestIdx == -1 || in.precedes(a, key, candidates[bestIdx], bestKey) {
 			bestIdx, bestKey = i, key
 		}
 	}
@@ -182,11 +249,16 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 	sim := &simulatedBars{base: in.Bars, extra: map[simKey][]int{}}
 	simIn := in
 	simIn.Bars = sim
+	simIn.Feints = maps.Clone(in.Feints)
 	if simIn.Provisional == nil {
 		simIn.Provisional = rs.ProvisionalPrices(in)
 	}
 
 	remaining := in.Queue.All() // already a copy — reshaping it cannot touch the queue
+	var effects QueueProjection
+	if in.NewProjection != nil {
+		effects = in.NewProjection()
+	}
 	var proj RoundProjection
 	for len(remaining) > 0 {
 		idx, key := rs.best(simIn, remaining)
@@ -198,12 +270,72 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 		slot.Key = key
 		proj.Order = append(proj.Order, slot)
 		sim.open(a)
+		simIn.Unstarted = false
 		remaining = append(remaining[:idx], remaining[idx+1:]...)
+		if effects != nil {
+			effects.SpendOwnAct(a, remaining)
+		}
+		simIn.advanceFeints(a, key, remaining, idx, effects)
 	}
 	for _, a := range remaining {
 		proj.Deferred = append(proj.Deferred, slotOf(a))
 	}
 	return proj
+}
+
+// A simulação ainda acompanha a margem depois de um movimento, para
+// retirá-la em caso de interrupção. A prioridade e os portões são comuns.
+func (in ScheduleInput) priorityLink(a *action.Action) (FeintLink, bool) {
+	link, ok := in.Feints[a.GetID()]
+	return link, ok && !link.MarginOnly
+}
+
+func (in ScheduleInput) precedes(a *action.Action, key float64, b *action.Action, other float64) bool {
+	_, linked := in.priorityLink(a)
+	_, current := in.priorityLink(b)
+	return key > other || (key == other && linked && !current)
+}
+
+// Só a cópia da simulação anda. O mesmo ator pode ter outra ação
+// independente na fila, inclusive uma anterior à finta.
+func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action, index int, effects QueueProjection) {
+	if len(in.Feints) == 0 {
+		return
+	}
+	_, linked := in.Feints[a.GetID()]
+	delete(in.Feints, a.GetID())
+	for i, next := range remaining {
+		link, ok := in.Feints[next.GetID()]
+		if !ok || next.GetActorID() != a.GetActorID() {
+			continue
+		}
+		var origin *action.Action
+		switch link.PendingOrigin {
+		case a.GetID():
+			origin = a
+			in.Feints[next.GetID()] = FeintLink{Priority: key, Speed: a.Speed.Result}
+		case uuid.Nil:
+			delete(in.Feints, next.GetID())
+		default:
+			continue
+		}
+		if effects != nil {
+			remaining[i] = effects.ProjectFeint(origin, next)
+		}
+	}
+	// Após retirar o movimento, o índice dele inicia a parte da fila que
+	// chegou depois. Só a margem alcança o primeiro ato posterior do autor.
+	if linked && a.HasRealMove() && !a.ChargesActionBar() {
+		for i := index; i < len(remaining); i++ {
+			if remaining[i].GetActorID() == a.GetActorID() {
+				in.Feints[remaining[i].GetID()] = FeintLink{MarginOnly: true}
+				if effects != nil {
+					remaining[i] = effects.ProjectFeint(a, remaining[i])
+				}
+				break
+			}
+		}
+	}
 }
 
 // slotOf describes an action as a slot, without a key.
@@ -256,35 +388,42 @@ func (s *simulatedBars) open(a *action.Action) {
 	}
 }
 
-// keyOf returns where an action sits in the order, and whether it may open at all.
-//
-// An action charging BOTH bars — an investida — is scheduled at its SLOWER half and must clear
-// the gate on BOTH. The higher key acts first, so the slower half is the smaller key, hence
-// the min. And it pays both bars, so it has to be able to afford both: letting it through on
-// the move bar alone would hand a character with a spent action bar a free attack.
-func (rs RoundScheduler) keyOf(in ScheduleInput, a *action.Action) (float64, bool) {
+// Priority devolve a chave efetiva mesmo sem saldo, inclusive para a
+// escolha manual. Só a continuação dispensa o portão da barra de ação.
+func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, bool) {
+	link, linked := in.priorityLink(a)
 	key := math.Inf(1)
+	admitted := link.PendingOrigin == uuid.Nil
 	for _, bar := range a.Bars() {
-		barKey, ok := rs.keyOnBar(in, a, bar)
-		if !ok {
-			return 0, false
+		k, ok := rs.keyOnBar(in, a, bar)
+		if !ok && (!linked || bar != action.BarAction) {
+			admitted = false
 		}
-		if barKey < key {
-			key = barKey
+		if linked && bar == action.BarAction {
+			// A falta já inclui a Carga quando atravessou o round.
+			k += float64(a.QueueDelay(bar))
 		}
+		key = min(key, k)
 	}
 	if math.IsInf(key, 1) {
 		return 0, false
 	}
-	return key, true
+	if !linked || link.PendingOrigin != uuid.Nil {
+		return key, admitted
+	}
+	if link.Late {
+		// Só o excedente passa, com a Carga já incluída. Uma prioridade que
+		// coube no round anterior não deixa nada a descontar. Até com saldo
+		// negativo o personagem pode agir, sem um ciclo de rounds vazios.
+		return key - link.Excess(a), admitted
+	}
+	priority := link.Landing(a)
+	return priority, admitted && priority > 0
 }
 
-// Admits diz se UMA ação passa o portão que se aplica a ela — o mesmo de keyOf, que SelectNext
-// lê (a ação combinada precisa passar nas duas barras). Não olha o empilhamento: quem pergunta
-// é a sessão, no fechamento de um round disputado, para saber se o dono das mecânicas do fluxo
-// disputado ainda podia agir com a ação que deixou na fila.
+// Admits usa os mesmos portões da seleção, sem o empilhamento de movimento.
 func (rs RoundScheduler) Admits(in ScheduleInput, a *action.Action) bool {
-	_, ok := rs.keyOf(in, a)
+	_, ok := rs.Priority(in, a)
 	return ok
 }
 
@@ -328,7 +467,7 @@ func (rs RoundScheduler) BestPendingWhere(in ScheduleInput, actorID uuid.UUID, b
 		if a.GetActorID() != actorID || !slices.Contains(a.Bars(), bar) {
 			continue
 		}
-		if unblockedOnly && a.IsBlockedIn(pending) {
+		if unblockedOnly && (a.IsBlockedIn(pending) || in.Feints[a.GetID()].PendingOrigin != uuid.Nil) {
 			continue
 		}
 		if skip != nil && skip(a) {
@@ -341,7 +480,10 @@ func (rs RoundScheduler) BestPendingWhere(in ScheduleInput, actorID uuid.UUID, b
 		// to distrust here. bestKey still starts at -Inf rather than 0, on the same principle:
 		// nothing scored here should be able to lose to an arbitrary constant.
 		key, _ := rs.keyOnBar(in, a, bar)
-		if best == nil || key > bestKey {
+		if _, linked := in.priorityLink(a); linked {
+			key, _ = rs.Priority(in, a)
+		}
+		if best == nil || in.precedes(a, key, best, bestKey) {
 			best, bestKey = a, key
 		}
 	}
@@ -378,7 +520,7 @@ func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action
 	}
 
 	eco := BarEconomy{}
-	// The key is computed either way. keyOf (via best/SelectNext/ProjectOrder) discards it the
+	// The key is computed either way. Priority (via best/SelectNext/ProjectOrder) discards it the
 	// instant ok is false and never looks at the value, so a 0 sentinel there cost nothing —
 	// but BestPendingFor deliberately keeps scoring an ineligible candidate (see its own
 	// comment: the gate is not consulted for a reaction's consumption), and a literal 0 in

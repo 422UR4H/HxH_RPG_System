@@ -68,7 +68,7 @@ type turnWrites struct {
 	// Inclui quem estava visível na primeira vez, mesmo após troca de alvo.
 	actionSeen map[uuid.UUID]bool
 	// reactionHiddenFrom é, por reação aberta, o registro do reator Escondido na abertura
-	// dela (recordOpenedReactionMoveViews). A entrada existe (mesmo nil) para toda reação aberta:
+	// dela (recordReactionSightLocked). A entrada existe (mesmo nil) para toda reação aberta:
 	// é o que diz ao fechamento que ela já foi registrada; a que nunca abriu é registrada lá.
 	reactionHiddenFrom map[uuid.UUID]appmatch.HiddenFrom
 	// statusCancels é o registro do desfazer (D3): por efeito aplicado ou editado neste turno, as

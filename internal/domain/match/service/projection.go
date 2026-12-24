@@ -35,6 +35,9 @@ type Viewer struct {
 	// alvo que passou no teste contra ela (T10). Só vale com o turno aberto; depois do fechamento
 	// a finta é de todos. Mapa nil não dá finta a ninguém.
 	PerceivedFeints map[uuid.UUID]bool
+	// Na liquidação ao vivo, só o identificador da finta segue a visão
+	// da abertura. No histórico, Hidden já reflete o registro do turno.
+	SawFeintActorAtOpen *bool
 }
 
 // Perceives diz se este leitor percebe o personagem: o mestre e o dono sempre; os demais,
@@ -181,6 +184,15 @@ func (v Viewer) projectResult(cr CharacterResult, ret *ReturnResult) (CharacterR
 	return cr, hidden
 }
 
+// TargetHitTotal só acrescenta o acerto próprio deste alvo quando difere
+// do comum. Registros antigos sem a rolagem de acerto não inventam zero.
+func (res *TurnResolution) TargetHitTotal(cr CharacterResult) *int {
+	if res.HitTotalHidden || cr.Hit.SkillName == "" || cr.Hit.Total == res.ActionResult.Total {
+		return nil
+	}
+	return &cr.Hit.Total
+}
+
 // ProjectResolution returns the copy of res this viewer is entitled to.
 //
 // Public by omission: the numbers travel, because "the opponent has to deduce from the
@@ -193,6 +205,13 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		return nil
 	}
 	out := *res
+	sawActor := v.Perceives(res.FeintActorID)
+	if v.SawFeintActorAtOpen != nil {
+		sawActor = *v.SawFeintActorAtOpen
+	}
+	if !sawActor {
+		out.FeintActionID, out.FeintActorID = uuid.Nil, uuid.Nil
+	}
 	if v.HideHitTotal && !v.IsMaster {
 		out.ActionResult.Total, out.ActionResult.Margin = 0, nil
 		out.HitTotalHidden = true
@@ -297,10 +316,29 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 	out.StrikeSuspended = false
 	// A soltura identifica um efeito que pode estar oculto para terceiros.
 	out.ReleaseEffectID = nil
-	if !isSettled && !v.PerceivedFeints[a.GetID()] {
-		// A revealed feint is not a feint — while the swing is still in the air. Só o alvo que
-		// passou no teste contra ela a percebe (PerceivedFeints); o terceiro, não.
-		out.Feint = nil
+	// A mesma forma pública para o golpe real e o imitado. Só tirar os
+	// dados na imitação já diria qual é ela. A velocidade de uma reação
+	// pode vir da fila privada, que nem a liquidação revela.
+	if a.PaidStrike() || (!isSettled && (a.ReactToID == uuid.Nil || a.Feint != nil) && !v.PerceivedFeints[a.GetID()]) {
+		out.SpeedTotalOnly = true
+		out.Speed.RollCheck = action.RollCheck{SkillName: a.Speed.SkillName, Result: a.Speed.Result}
+		if a.Speed.SkillName == enum.Feint.String() {
+			out.Speed.SkillName = enum.Legerity.String()
+		}
+		if !isSettled && a.Feint != nil {
+			out.Feint = nil
+			if a.Move != nil {
+				mv := *a.Move
+				if a.Attack == nil {
+					mv.FinalSpeed = a.Speed.Result
+					out.TargetID, out.Speed = nil, action.ActionSpeed{}
+				}
+				if mv.Speed != nil {
+					mv.Speed = &action.RollCheck{SkillName: mv.Speed.SkillName, Result: mv.FinalSpeed}
+				}
+				out.Move = &mv
+			}
+		}
 	}
 	// Trigger stays hidden on both axes. The feint's rule was decided; the trigger's has not
 	// been written, and action.Trigger is an empty object today. Do not widen the decision by
@@ -311,8 +349,8 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 	out.ConsumedActionIDs = nil
 	// Sobre qual movimento este se empilhou também é segredo da fila (spec 2026-11-06 D3): só o
 	// mestre e o dono. Cópia do Move — o ponteiro é o da action viva.
-	if a.Move != nil && a.Move.StackedOn != uuid.Nil {
-		mv := *a.Move
+	if out.Move != nil && out.Move.StackedOn != uuid.Nil {
+		mv := *out.Move
 		mv.StackedOn = uuid.Nil
 		out.Move = &mv
 	}

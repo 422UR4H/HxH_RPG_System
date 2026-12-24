@@ -132,7 +132,19 @@ type MatchSession struct {
 	// chainPending é o que as correntes fizeram num caminho que não devolve ChainHappening (uma
 	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
 	// (TakeChainHappening).
-	chainPending ChainHappening
+	chainPending      ChainHappening
+	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
+	feintPreview      *feintReading
+	feintBars         *feintBars
+	feintSequences    map[uuid.UUID]*feintSequence
+	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
+	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
+	feintGuards       map[uuid.UUID]uuid.UUID     // só para o confronto em curso
+	battleEpoch       uint64
+	suspendedFeints   map[uuid.UUID]*suspendedFeint
+	battleFeints      []*action.Action
+	perceivedFeint    map[uuid.UUID]bool             // fichas que reconheceram a finta deste turno, inclusive NPCs
+	parkedFeintChecks map[uuid.UUID]*skilltest.Check // alvos anteriores da finta no turno aberto
 	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
 	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
 	statusVersion uint64
@@ -698,6 +710,16 @@ func (s *MatchSession) ApplyMasterAction(
 	if target.ReleaseEffectID != nil && (ma.TargetID != nil || ma.Skills != nil) {
 		return nil, chainInvalid(releaseOnly)
 	}
+	if target.Feint != nil {
+		if ma.TargetID != nil {
+			if err := s.validateFeintTarget(target.GetActorID(), ma.TargetID); err != nil {
+				return nil, err
+			}
+		}
+		if len(ma.Skills) > 0 {
+			return nil, errtext.Sentence(feintOnly)
+		}
+	}
 	if grab && ma.TargetID != nil {
 		if err := s.validateGrabTarget(target.GetActorID(), ma.TargetID); err != nil {
 			return nil, err
@@ -746,6 +768,9 @@ func (s *MatchSession) ApplyMasterAction(
 		// The turn's own action names who collides: a character it now names gets the default
 		// reaction, one it stopped naming loses the seated one.
 		if t != nil && target == t.ActionRef() {
+			if target.Feint != nil {
+				s.retargetFeint(target)
+			}
 			s.seatDefaultReactions(t)
 		}
 	}
@@ -777,6 +802,11 @@ func (s *MatchSession) ApplyMasterAction(
 		var incoming any
 		if cond != (action.RollCondition{}) {
 			incoming = cond
+		}
+		// Velocidade e Finta editam o mesmo teste. A captura acompanha a
+		// velocidade inclusive quando um repelir consome a finta da fila.
+		if edit.Field == action.FieldFeint {
+			edit.Field = action.FieldSpeed
 		}
 		s.captureOverride(target.GetID(), conditionFieldKey(edit), match.OriginPlayer, masterUUID,
 			current, incoming)
@@ -1011,14 +1041,14 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		if a.Feint == nil {
 			return nil, ErrConditionTargetMissing
 		}
-		return a.Feint, nil
+		return &a.Speed.RollCheck, nil
 	case action.FieldHit:
 		if a.Attack == nil {
 			return nil, ErrConditionTargetMissing
 		}
 		return &a.Attack.Hit, nil
 	case action.FieldDamage:
-		if a.Attack == nil || a.Attack.Grab != "" {
+		if a.Feint != nil || a.Attack == nil || a.Attack.Grab != "" {
 			return nil, ErrConditionTargetMissing
 		}
 		return &a.Attack.Damage, nil
@@ -1028,14 +1058,14 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		}
 		return &a.Dodge.RollCheck, nil
 	case action.FieldDefense:
-		// On a reaction that keeps the default defense, "defense" names THAT one — the passive
-		// the resolver actually reads — and its carrier is created on first edit. Everywhere
-		// else it keeps naming the declared Defense component, as before. Uma reação que caiu na
-		// corrente (Chain.Skipped) também a lê — rolada, para qualquer tipo menos o "nada" —, então
-		// "defense" nela endereça a DefaultDefense. O endereço não pode depender de a corrente
-		// estar caída agora: a marca "derruba" do mestre vira Skipped depois da edição, e o
-		// desfazer dela (a captura) tem de achar o mesmo portador. Por isso vale para toda
-		// reação com corrente (Chain.Tests) e para a que já tem o portador.
+		// Nas reações que conservam a defesa padrão, "defense" edita a
+		// DefaultDefense, criada na primeira edição. Uma reação que caiu na
+		// corrente (Chain.Skipped) também a usa se ainda puder defender.
+		// A Guarda aberta exige rolagem. Uma queda de percepção, por si só,
+		// mantém a Defesa passiva.
+		// A marca "derruba" do mestre vira Skipped depois da edição. Desfazer
+		// precisa encontrar o mesmo portador, por isso a edição usa a
+		// DefaultDefense enquanto houver corrente ou o portador já existir.
 		// No agarrão o portador também serve à Defesa do corpo, até em "Não fazer nada".
 		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() || a.DefaultDefense != nil ||
 			((a.Chain.Skipped || a.Chain.Tests > 0) && a.ReactionKind != action.ReactNothing)) {
@@ -1054,7 +1084,7 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		}
 		return &a.Repel.RollCheck, nil
 	case action.FieldMoveSpeed:
-		if a.Move == nil || a.Move.Speed == nil {
+		if !a.HasRealMove() || a.Move.Speed == nil {
 			return nil, ErrConditionTargetMissing
 		}
 		return a.Move.Speed, nil
@@ -1212,13 +1242,28 @@ func isEmptySlice(v any) bool {
 	return rv.Kind() == reflect.Slice && rv.Len() == 0
 }
 
-// turnActionIDs is every action ID a turn owns: its own, plus each attached reaction. Both
-// can be edited, so both can have captures.
-func turnActionIDs(t *turn.Turn) []uuid.UUID {
-	a := t.GetAction()
-	out := []uuid.UUID{a.GetID()}
-	for _, r := range t.GetReactions() {
-		out = append(out, r.GetID())
+// turnActions is every action a turn owns: its own, plus each attached reaction. Both can be
+// edited, so both can have captures.
+func turnActions(t *turn.Turn) []action.Action {
+	return append([]action.Action{t.GetAction()}, t.GetReactions()...)
+}
+
+// overridesOn são as capturas de a que descrevem um teste que ela tem agora. O golpe que troca
+// de forma (repelir ↔ contra-ataque) guarda as edições da outra forma para a volta, e elas não
+// são registro de nada enquanto ela não volta. a é uma cópia: resolveRollCheck pode criar o
+// portador da Defesa padrão. As perícias ficam, porque tirar uma editada é parte do registro.
+func (s *MatchSession) overridesOn(a action.Action) []match.OverriddenValue {
+	var out []match.OverriddenValue
+	for field, ov := range s.overrides[a.GetID()] {
+		key, isCondition := strings.CutSuffix(field, ".condition")
+		// A velocidade paga pelo golpe continua valendo depois que ele cai na reação padrão.
+		paidSpeed := key == string(action.FieldSpeed) && a.PaidStrike()
+		if isCondition && !paidSpeed && !strings.HasPrefix(key, "skill:") {
+			if _, err := resolveRollCheck(&a, action.ConditionEdit{Field: action.ConditionField(key)}); err != nil {
+				continue
+			}
+		}
+		out = append(out, ov)
 	}
 	return out
 }
@@ -1230,10 +1275,8 @@ func (s *MatchSession) PeekOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		return nil
 	}
 	var out []match.OverriddenValue
-	for _, id := range turnActionIDs(t) {
-		for _, ov := range s.overrides[id] {
-			out = append(out, ov)
-		}
+	for _, a := range turnActions(t) {
+		out = append(out, s.overridesOn(a)...)
 	}
 	return out
 }
@@ -1253,14 +1296,15 @@ func (s *MatchSession) TakeOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		return nil
 	}
 	var out []match.OverriddenValue
-	for _, id := range turnActionIDs(t) {
-		for _, ov := range s.overrides[id] {
-			out = append(out, ov)
-		}
+	for _, a := range turnActions(t) {
+		id := a.GetID()
+		out = append(out, s.overridesOn(a)...)
 		delete(s.overrides, id)
 		delete(s.removedSkillDice, id)
+		// Os dados de uma defesa ficam sob o id do golpe a que responde,
+		// inclusive quando esse golpe é um contra-ataque.
+		s.forgetChainDice(id)
 	}
-	s.forgetChainDice(t.ActionRef().GetID())
 	// Stable order, so a failing integration test names the same row twice in a row.
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ActionID != out[j].ActionID {
@@ -1460,7 +1504,9 @@ func (s *MatchSession) CharacterIDs() []uuid.UUID {
 
 // scheduleInput assembles what one scheduling decision reads.
 func (s *MatchSession) scheduleInput() service.ScheduleInput {
-	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s}
+	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s,
+		Unstarted: s.activeRound.GetMode() == enum.Race && s.activeRound.TurnCount() == 0,
+		Feints:    s.scheduleFeints(), NewProjection: s.newQueueProjection}
 }
 
 func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
@@ -1522,11 +1568,14 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 	// PullAction is reused deliberately: once the scheduler has chosen, "open the next one"
 	// and "pull this one out of order" are the same operation. The master's explicit
 	// pull_action stays ungated on purpose — anticipating an action is their prerogative.
+	priority, _ := s.scheduler.Priority(in, next)
 	opened, err := s.roundOrch.PullAction(s.activeRound, &s.activeQueue, next.GetID())
 	if err != nil {
 		return tr, err
 	}
+	s.captureFeintBars(opened.ActionRef())
 	s.scheduler.FreezeAt(s.activeRound, prov)
+	s.openFeintLink(opened.ActionRef(), priority)
 	s.recordActed(next)
 	s.stampOpened(opened)
 	s.spendOwnAct(opened.ActionRef())
@@ -1581,6 +1630,9 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	// Um movimento empilhado num pendente é recusado antes de qualquer coisa (D4): nenhum turno
 	// fecha e nenhum preço congela. Puxar fora de ordem é prerrogativa do mestre; puxar o segundo
 	// movimento antes do primeiro não é fora de ordem, é impossível.
+	if link := s.scheduleFeints()[id]; link.PendingOrigin != uuid.Nil {
+		return &TurnTransition{}, errtext.Sentence("Abra primeiro a finta que antecede esta ação.")
+	}
 	if a := s.queuedAction(id); a != nil && a.IsBlockedIn(s.activeQueue.All()) {
 		return &TurnTransition{}, ErrStackedOnPending
 	}
@@ -1588,14 +1640,21 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	// (o bônus que nasce, a ação de quem morreu) muda a fila. O preço provisório continua medido
 	// antes de a puxada sair da fila, para ela contar no mínimo.
 	tr := s.closeOpenTurn()
-	prov := s.scheduler.ProvisionalPrices(s.scheduleInput())
+	in := s.scheduleInput()
+	prov := s.scheduler.ProvisionalPrices(in)
+	in.Provisional = prov
+	var priority float64
+	if a := s.queuedAction(id); a != nil {
+		priority, _ = s.scheduler.Priority(in, a)
+	}
 	opened, err := s.roundOrch.PullAction(s.activeRound, &s.activeQueue, id)
 	if err != nil {
 		return tr, err
 	}
+	s.captureFeintBars(opened.ActionRef())
 	s.scheduler.FreezeAt(s.activeRound, prov)
-	act := opened.GetAction()
-	s.recordActed(&act)
+	s.openFeintLink(opened.ActionRef(), priority)
+	s.recordActed(opened.ActionRef())
 	s.stampOpened(opened)
 	s.spendOwnAct(opened.ActionRef())
 	s.seatDefaultReactions(opened)
@@ -1710,7 +1769,9 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
+	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
+	s.settleFeint()
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
 	// O que os atos do turno gastaram já foi lido pela resolução final: nenhum ato aberto sobra.
@@ -1807,7 +1868,8 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 		Weapons:    s.weapons,
 		// Lido, nunca escrito: a resolução roda sob a trava da sala (ResolveTurn na de escrita,
 		// PeekTurnResolution na de leitura), e quem muda um efeito segura a de escrita.
-		Effects: s.statusEffects,
+		Effects:        s.statusEffects,
+		DefenseEffects: s.defenseEffects,
 	})
 }
 
@@ -1949,8 +2011,13 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		return nil, nil, service.ErrReactionNotCompatible
 	}
 	act := *parent
-	if !slices.Contains(act.TargetID, r.GetActorID()) {
+	// O alvo da finta de movimento só faz a leitura. Permitir uma
+	// reação aqui revelaria o blefe até a quem não o percebeu.
+	if (act.Feint != nil && act.Attack == nil) || !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
+	}
+	if r.Feint != nil {
+		return nil, nil, errtext.Sentence("A finta só pode ser declarada como ação.")
 	}
 	if r.ReleaseEffectID != nil {
 		return nil, nil, chainInvalid(releaseOnly)
@@ -2032,6 +2099,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 	}
 
+	s.keepFeintGuard(r.GetActorID(), act.GetActorID())
 	s.prepareStrike(&act, r, pending)
 	s.rollActionDice(r)
 	// skills[] ganha o total em toda reação, livre ou não: é um teste declarado, não uma
@@ -2056,7 +2124,13 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 			systemBias = -1
 		}
 		s.deriveSpeeds(r, systemBias)
-		s.chargeReactionBars(r)
+		// A resposta herda a abertura da reação padrão. Nesse caso,
+		// a velocidade já é pública no instante da cobrança.
+		if t.IsOpened(seatedID) {
+			s.recordActed(r)
+		} else {
+			s.chargeReactionBars(r)
+		}
 	}
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
@@ -2065,6 +2139,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	// usa (e continua lendo), o que deixa como está (conta como "agiu") e o que perde
 	// (ModifierLedger.Act). A padrão sentada pelo sistema nunca passa por aqui; a declarada pelo
 	// jogador passa. Só depois de o anexo dar certo: uma recusa aqui não pode levar o bônus junto.
+	s.reactDuringFeint(r)
 	s.spendOwnAct(r)
 	if seatedID != uuid.Nil {
 		// Os testes que o mestre pôs na sentada seguem para a reação declarada, como os dados e
@@ -2218,7 +2293,7 @@ func (s *MatchSession) consumePendingFor(r *action.Action, picks []*action.Actio
 		if len(stacked) == 0 {
 			continue
 		}
-		if r.Move != nil && victim.Move != nil && samePlace(r.Move.Position, victim.Move.Position) {
+		if r.HasRealMove() && victim.HasRealMove() && samePlace(r.Move.Position, victim.Move.Position) {
 			stacked[0].Move.StackedOn = victim.Move.StackedOn
 			for _, a := range stacked {
 				spared[a.GetID()] = true
@@ -2297,7 +2372,7 @@ func sameMoveAsQueued(r *action.Action, consumed []*action.Action) bool {
 		return false
 	}
 	for _, c := range consumed {
-		if c.Move == nil || c.Attack != nil || c.Interact != nil {
+		if !c.HasRealMove() || c.Attack != nil || c.Interact != nil {
 			return false
 		}
 		if !samePlace(c.Move.Position, r.Move.Position) {
@@ -2379,6 +2454,7 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	if r := t.ReactionRef(reactionID); r != nil {
+		s.noteStrikeOpening(t.ActionRef(), r)
 		if status, ok := s.statuses[r.GetActorID()]; ok {
 			status.BarFor(action.BarAction).Reveal(reactionID)
 			status.BarFor(action.BarMove).Reveal(reactionID)
@@ -2568,6 +2644,11 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 		}
 		return ErrActionActorMismatch
 	}
+	if a.Feint != nil {
+		if err := s.validateFeint(a, spec); err != nil {
+			return err
+		}
+	}
 	if a.ReleaseEffectID != nil {
 		if err := s.validateRelease(a, spec); err != nil {
 			return err
@@ -2597,8 +2678,10 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	}
 	// Antes de qualquer coisa que leia as barras: os testes puxam a barra de ação (Bars).
 	a.Chain.Tests = plan.testCount()
-	s.stackOnChainTail(a)
-	s.captureMove(a.Move)
+	if a.HasRealMove() {
+		s.stackOnChainTail(a)
+		s.captureMove(a.Move)
+	}
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
@@ -2606,6 +2689,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	s.nextArrival++
 	s.noteArrival(a.GetID(), s.nextArrival)
 	s.activeQueue.Insert(a)
+	s.linkFeint(a)
 	s.storeChain(chain)
 	s.walkChain(a.GetID())
 	return nil
@@ -2670,7 +2754,7 @@ func (s *MatchSession) stackOnChainTail(a *action.Action) {
 func (s *MatchSession) MoveChainTail(actorID uuid.UUID) *action.Action {
 	var tail *action.Action
 	for _, a := range s.activeQueue.All() {
-		if a.GetActorID() == actorID && a.Move != nil {
+		if a.GetActorID() == actorID && a.HasRealMove() {
 			tail = a
 		}
 	}
@@ -2703,6 +2787,7 @@ func (s *MatchSession) dropFromQueue(a *action.Action) {
 // faltantes, inclusive quando o round passou de livre para disputado.
 func (s *MatchSession) consumeFromQueue(a *action.Action) {
 	s.activeQueue.ExtractByID(a.GetID())
+	s.unlinkFeint(a)
 	// A corrente sai com a ação (dropEdits); o efeito dela na ação também. Quem pode voltar
 	// (StatusDrop) já guardou a corrente e o Chain.Tests antes desta saída.
 	a.Chain = action.ChainEffect{}
@@ -2801,6 +2886,11 @@ func (s *MatchSession) PendingActions() []*action.Action { return s.activeQueue.
 // restrição "escape" (o Caído e a Guarda aberta põem a desvantagem nos dois testes dela). Uma
 // mudança de status volta aqui pelo rederiveForStatus.
 func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
+	s.readSpeeds(a, systemBias, nil)
+}
+
+// A projeção usa a cópia da ação e nunca completa dados ou publica mudanças.
+func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger) {
 	if a == nil {
 		return
 	}
@@ -2812,10 +2902,29 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	// engine bias this action actually arrived under, instead of ApplyMasterAction having to
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
+	derive := s.deriveCheck
+	projecting := projected != nil
+	if projecting {
+		derive = func(rc *action.RollCheck, in service.RollInput) service.RollOutcome {
+			return service.RollCalculator{}.Derive(s.rules, rc.Attempts, in)
+		}
+	}
+	margin := a.Chain.Feint
+	var extra action.SpeedBonus
+	if margin.Target != uuid.Nil && (a.Attack == nil && a.Feint == nil || slices.Contains(a.TargetID, margin.Target)) {
+		if a.Feint != nil {
+			extra.Action = margin.Amount
+		} else if a.HasRealMove() && a.ChargesActionBar() {
+			extra = action.SpeedBonus{Action: margin.Amount, Move: margin.Amount}
+		}
+	}
 	// O ledger do ato: o que ele usou, se já agiu (uma ação aberta, uma reação enviada), senão a
 	// vista do vivo do ator — o de uma ação na fila, que já carrega o bônus do repelir enquanto
 	// espera se for usá-lo (golpe no repelido com a mesma arma; ModifierLedger.ViewFor).
-	ledger := s.ledgerFor(a)
+	ledger := projected
+	if !projecting {
+		ledger = s.ledgerFor(a)
+	}
 
 	// Contra quem esta actionSpeed é lida. O bônus do repelir é guardado ScopeOnly(quem foi
 	// repelido) — ver resolveRepel — e conta quando o ato mira esse oponente: um dos alvos da ação
@@ -2831,25 +2940,27 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	}
 
 	if a.ChargesActionBar() {
-		// A velocidade de ação usa Ligeireza, exceto a herdada de uma Finta.
+		// A velocidade usa Ligeireza, exceto numa Finta ou quando herdada dela.
 		// No livre é passiva. O movimento puro usa só a velocidade de movimento.
 		//
 		// The duel reserve (repel/parry) lives on this dimension and is read here — it is what
 		// makes the repel ladder produce a duel, two characters facing each other speed up
 		// against each other, without anyone programming duels. The closed dodge's reserve is a
 		// different dimension (DimDodge) and is read elsewhere, inside ResolveReaction, not here.
-		speedTest := actionSpeedTest
-		if isStrikeReaction(a) && a.Speed.SkillName == enum.Feint.String() {
-			speedTest = statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
+		speedTest := speedTestOf(a)
+		if a.Feint != nil {
+			// A abertura copia a ação por valor. Vincule o marcador à
+			// velocidade da cópia viva, sem editar a que saiu da fila.
+			a.Feint = &a.Speed.RollCheck
 		}
 		a.Speed.SkillName = speedTest.Skill.String()
 		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
 		// The system's bias makes a passive reading roll against the base value, like the master's:
 		// os dados que ele pede caem aqui, na primeira vez que os pede (deriveCheck).
-		a.Speed.Result = s.deriveCheck(&a.Speed.RollCheck, service.RollInput{
+		a.Speed.Result = derive(&a.Speed.RollCheck, service.RollInput{
 			SkillName:  a.Speed.SkillName,
 			SkillValue: a.Speed.SkillValue,
-			Passive:    s.activeRound.GetMode() != enum.Race,
+			Passive:    a.Feint == nil && s.activeRound.GetMode() != enum.Race,
 			Condition:  a.Speed.Context.Condition,
 			Ledger:     ledger,
 			Dimension:  match.DimActionSpeed,
@@ -2857,9 +2968,9 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			AgainstIDs: against,
 			Status:     s.statusRoll(a.GetActorID(), speedTest),
 			// A sobra da recuperação (E4), lida acima do ledger.
-			Bonus: a.RecoveryBonus.Action,
+			Bonus: a.RecoveryBonus.Action + extra.Action,
 		}).Total
-		if a.Chain.ChargePoints > 0 {
+		if !projecting && a.Chain.ChargePoints > 0 {
 			previous := a.Chain.StrikeSpeed
 			syncStrikeSpeed(a, s.chains[a.GetID()])
 			if previous != a.Chain.StrikeSpeed {
@@ -2868,7 +2979,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		}
 	}
 
-	if a.Move == nil {
+	if !a.HasRealMove() && !a.FakesMoveSpeed() {
 		return
 	}
 	// moveSpeed: the skill comes from the category, and so does whether it rolls at all.
@@ -2885,7 +2996,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
 		moveTest.Reaction = statuseffect.ReactionEscape
 	}
-	a.Move.Speed.Result = s.deriveCheck(a.Move.Speed, service.RollInput{
+	a.Move.Speed.Result = derive(a.Move.Speed, service.RollInput{
 		SkillName:  a.Move.Speed.SkillName,
 		SkillValue: a.Move.Speed.SkillValue,
 		Passive:    passive,
@@ -2893,8 +3004,8 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		// No ledger on the move bar: the accumulated difference is an actionSpeed bonus.
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
-		Status:     s.statusRoll(a.GetActorID(), moveTest),
-		Bonus:      a.RecoveryBonus.Move,
+		Status:     service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest),
+		Bonus:      a.RecoveryBonus.Move + extra.Move,
 	}).Total
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).
@@ -2903,6 +3014,13 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 
 // actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.
 var actionSpeedTest = statuseffect.Test{Skill: enum.Legerity}
+
+func speedTestOf(a *action.Action) statuseffect.Test {
+	if a.Feint != nil || (isStrikeReaction(a) && a.Speed.SkillName == enum.Feint.String()) {
+		return statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
+	}
+	return actionSpeedTest
+}
 
 func moveSpeedTest(skill enum.SkillName) statuseffect.Test {
 	return statuseffect.Test{Skill: skill, Domains: []statuseffect.Domain{statuseffect.DomainMovement}}
@@ -2971,13 +3089,10 @@ func (s *MatchSession) deriveSkillList(actorID uuid.UUID, skills []action.Skill)
 	}
 }
 
-// rederiveForStatus refaz, depois de uma mudança de status do personagem, o que a sessão deriva
-// das ações dele que ainda não abriram — as da fila e as reações dele no turno aberto: as
-// velocidades (com o mesmo viés do sistema com que cada uma chegou) e skills[]; da ação do
-// próprio turno aberto, só skills[] (a velocidade já foi usada para abri-la). É o caminho de
-// uma speed editada (ApplyMasterAction → deriveSpeeds): o agendador lê a velocidade na hora de
-// escolher, então uma penalidade nova já reordena a fila. Nenhum dado cai de novo; um viés que
-// cresce tira só os que faltam, uma vez.
+// rederiveForStatus relê os testes e as velocidades da fila, do ataque
+// aberto e das reações do personagem com o viés original de cada ato.
+// Uma penalidade nova já reordena a fila. Se o viés crescer, só caem
+// os dados que faltam.
 func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
 	for _, id := range slices.Clone(s.chainOrder) {
@@ -3006,9 +3121,12 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	if t == nil {
 		return
 	}
-	// A ação do próprio turno aberto já não deriva velocidade (abriu), mas skills[] segue os
-	// status como em toda edição.
 	if open := t.ActionRef(); open.GetActorID() == charID {
+		// O saldo do repelir usa a velocidade atual do ataque. A média
+		// conserva o valor pago na abertura. A corrente já releu a Finta.
+		if open.Attack != nil && open.Feint == nil {
+			s.deriveSpeeds(open, open.SystemBias)
+		}
 		s.deriveSkills(open)
 	}
 	for _, r := range t.GetReactions() {
@@ -3037,14 +3155,16 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 
 	// No livre a velocidade é passiva. No disputado, test preserva os dados
 	// herdados pelo repelir. O movimento puro nunca rola velocidade de ação.
+	if a.Feint != nil {
+		a.Speed.RollCheck = *a.Feint
+	}
 	if s.activeRound.GetMode() == enum.Race && a.ChargesActionBar() {
 		test(&a.Speed.RollCheck)
 	}
-	test(a.Feint)
 	for i := range a.Skills {
 		test(&a.Skills[i].RollCheck)
 	}
-	if a.Move != nil {
+	if a.HasRealMove() || a.FakesMoveSpeed() {
 		// A Shift takes the dice set's average and rolls NOTHING. Rolling anyway would be
 		// harmless in production and poisonous in a test: a scripted RollSource would be
 		// drained by the phantom roll and every number after it would shift.
@@ -3085,6 +3205,9 @@ func (s *MatchSession) rollStrikeDice(a *action.Action) {
 	}
 	if a.Attack != nil {
 		test(&a.Attack.Hit)
+		if a.Feint != nil {
+			return
+		}
 		test(a.Attack.Charge)
 		// Damage is the OTHER family of roll: the weapon's own dice, not the match set.
 		// Only Primary, because damage has no advantage.

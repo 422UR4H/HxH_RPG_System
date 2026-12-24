@@ -10,14 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// As mecânicas do fluxo disputado — o bônus do repelir, a penalidade do aparar e a reserva da
-// esquiva fechada (match.LifetimeNextOwnAct) — são do personagem que as ganhou e duram até o
-// próximo ato DELE que as gasta (dono e PO, 2026-12-19): a penalidade e a reserva, a próxima ação
-// ou reação que usa velocidade de ação; o bônus do repelir é usado só por um ataque ou repelir
-// contra o oponente repelido com a mesma arma, e perdido por qualquer ato que não seja esse nem
-// uma reação neutra (match.ModifierLedger.Act). Este arquivo é
-// a parte da sessão: quem o ato mira, o gasto no instante certo (a ação quando abre, a reação
-// quando é enviada), o ledger que o ato gasto continua lendo e quem teve o ledger mudado.
+// Os modificadores do duelo pertencem a quem os ganhou (match.LifetimeNextOwnAct,
+// dono e PO, 2026-12-19). A próxima ação ou reação que usa velocidade de ação gasta
+// a penalidade do aparar e a reserva da esquiva fechada. Só um ataque ou repelir
+// com a mesma arma contra o oponente repelido usa o bônus do repelir. A finta e
+// as reações neutras o preservam. Os demais atos o perdem (match.ModifierLedger.Act).
+// A sessão registra o gasto na abertura da ação ou no envio da reação, conserva
+// os modificadores usados pelo ato e avisa quais personagens tiveram mudanças.
 
 // speedTargets é contra quem o ato é lido: os alvos da ação e, numa reação, o autor da ação a
 // que ela responde (o oponente repelido de um repelir é quem o atacou). Uma ação com vários
@@ -82,6 +81,58 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	s.rederiveQueuedSpeeds(actorID)
 }
 
+// A prévia usa o mesmo Act da abertura. Uma cópia por personagem
+// conserva o gasto entre elos sem afetar a fila ou o ledger da sessão.
+type queueProjection struct {
+	session *MatchSession
+	ledgers map[uuid.UUID]*match.ModifierLedger
+}
+
+func (s *MatchSession) newQueueProjection() service.QueueProjection {
+	return &queueProjection{session: s, ledgers: make(map[uuid.UUID]*match.ModifierLedger)}
+}
+
+func (p *queueProjection) SpendOwnAct(opened *action.Action, remaining []*action.Action) {
+	actor := opened.GetActorID()
+	ledger := p.ledgers[actor]
+	if ledger == nil {
+		status := p.session.statuses[actor]
+		if status == nil || !status.Ledger.HasOwnAct() {
+			return
+		}
+		cloned := status.Ledger.Clone()
+		ledger = &cloned
+		p.ledgers[actor] = ledger
+	}
+	if _, changed := ledger.Act(match.OwnActOf(opened, opened.TargetID)); !changed {
+		return
+	}
+	for i, next := range remaining {
+		if next.GetActorID() == actor {
+			remaining[i] = p.projectSpeed(next, next.Chain.Feint)
+		}
+	}
+}
+
+func (p *queueProjection) projectSpeed(next *action.Action, margin action.FeintMargin) *action.Action {
+	a := *next
+	if a.Move != nil {
+		m := *a.Move
+		a.Move = &m
+		if m.Speed != nil {
+			v := *m.Speed
+			m.Speed = &v
+		}
+	}
+	a.Chain.Feint = margin
+	var view match.ModifierLedger
+	if ledger := p.ledgers[a.GetActorID()]; ledger != nil {
+		view = ledger.ViewFor(match.OwnActOf(&a, a.TargetID))
+	}
+	p.session.readSpeeds(&a, a.SystemBias, &view)
+	return &a
+}
+
 // rederiveQueuedSpeeds refaz só as velocidades das ações do personagem que esperam na fila, com
 // o viés do sistema com que cada uma chegou: o agendador lê a velocidade na hora de escolher, então
 // um bônus que nasceu ou foi gasto já muda a ordem. Sem corrente, sem skills[], sem dado além do
@@ -135,10 +186,12 @@ func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
-		if !status.Ledger.HasOwnAct() {
+		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
-		if status.Ledger.CloseRaceRound(s.couldActAtRoundClose(in, charID), turns) {
+		could := s.couldActAtRoundClose(in, charID)
+		s.closeFeintRound(charID, could, turns)
+		if status.Ledger.CloseRaceRound(could, turns) {
 			changed = append(changed, charID)
 		}
 	}
@@ -183,6 +236,7 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // que está ativo (os dados que já caíram ficam; só o bônus sai) e o conjunto é anotado para a
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
+	s.endFeints()
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if status.Ledger.DropOwnAct() {

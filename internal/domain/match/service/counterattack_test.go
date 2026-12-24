@@ -35,3 +35,36 @@ func TestCounterattackDefense(t *testing.T) {
 		t.Fatalf("critical counterattack: %+v", cr)
 	}
 }
+
+// O que a mesa não pode ler de um contra-ataque liquidado.
+func TestProjectCounterattackSecrets(t *testing.T) {
+	attacker, defender, answer := uuid.New(), uuid.New(), uuid.New()
+	res := &service.TurnResolution{IsSettled: true, Counterattacks: []service.CounterattackResult{{
+		ActionID: uuid.New(), ActorID: defender,
+		Return: &service.ReturnResult{ActorID: defender, Final: 3, Dies: true, Stun: &service.StunOutcome{}},
+		Result: service.CharacterResult{TargetID: attacker, ReactionID: answer, EffectiveDamage: 9, Dies: true},
+	}}}
+	for name, v := range map[string]service.Viewer{
+		"attacker hidden after opening": {Hidden: map[uuid.UUID]bool{attacker: true}},
+		"answer hidden in the history":  {HiddenReactions: map[uuid.UUID]bool{answer: true}},
+	} {
+		if got := service.ProjectResolution(res, v); len(got.Counterattacks) != 0 {
+			t.Errorf("%s: %+v", name, got.Counterattacks)
+		}
+	}
+	got := service.ProjectResolution(res, service.Viewer{})
+	if len(got.Counterattacks) != 1 {
+		t.Fatalf("contra-ataques = %+v", got.Counterattacks)
+	}
+	c := got.Counterattacks[0]
+	if c.Result.Dies || c.Return.Dies || c.Return.Stun != nil || c.Return.Final != 3 || c.Result.EffectiveDamage != 9 {
+		t.Errorf("projeção = %+v, retorno %+v", c.Result, c.Return)
+	}
+	if master := service.ProjectResolution(res, service.Viewer{IsMaster: true}).Counterattacks[0]; !master.Return.Dies || !master.Result.Dies {
+		t.Error("o mestre perdeu a morte prevista")
+	}
+	a := action.Action{ReactionKind: action.ReactRepel, StrikeSuspended: true}
+	if service.ProjectAction(a, service.Viewer{}, true).StrikeSuspended {
+		t.Error("um terceiro soube que o golpe ficou suspenso")
+	}
+}

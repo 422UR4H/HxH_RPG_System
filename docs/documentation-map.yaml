@@ -20,6 +20,46 @@
 #   - Changes to docs/ files themselves don't trigger this check
 
 mappings:
+  - code_path: internal/app/game/feint.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+    notes: Finta, ordem e margem até a ação real.
+  - code_path: internal/domain/match/matchsession/feint.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+    notes: Finta, ordem e margem até a ação real.
   - code_path: internal/domain/match/service/counterattack.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -646,7 +686,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'Chain, Step, Walk (puro: passa a margem, patamar do 10, estado skipped), ChainResult; Check estendido (Bonus, Breaks, BreaksOverride, NoDifficulty, ViewersFixed)'
   - code_path: internal/domain/skilltest/history.go
     dev_docs:
@@ -659,7 +699,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (corte da margem de Agarrar e dos resultados derivados na sala e no histórico)'
   - code_path: internal/domain/match/entity/action/chain_effect.go
     dev_docs:
@@ -670,7 +710,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
         reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
@@ -715,7 +755,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'A corrente chega com a ação e a reação: validação, dados rolados no envio, Walk, remoção/restauração com a ação e descarte por turno após troca de round'
   - code_path: internal/domain/match/matchsession/chain_master.go
     dev_docs:
@@ -728,7 +768,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'Os comandos do mestre na sessão: EditChainTest, RemoveChainTest (negar), AddChainTest, ReorderChain; BreaksMark'
   - code_path: internal/domain/match/matchsession/chain_dice.go
     dev_docs:
@@ -752,7 +792,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'A corrente acontece na abertura: Guarda aberta (WasBroken, GuardEffectID), movimento pulado, testes contra a finta; TakeChainHappening'
   - code_path: internal/application/match/chain_tests.go
     dev_docs:
@@ -772,7 +812,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
   - code_path: internal/app/game/chain_ledger.go
     dev_docs:
@@ -792,7 +832,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'edit_chain_test, remove_chain_test, add_chain_test, reorder_chain; erros (forbidden, skill_test_invalid, skill_test_not_found)'
   - code_path: internal/app/game/reaction_configuring.go
     dev_docs:
@@ -805,7 +845,7 @@ mappings:
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
-        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta (provisória)'
+        reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
         reason: 'A reação com teste e "leva o golpe, a defesa do corpo ainda reduz"'
@@ -2336,11 +2376,9 @@ mappings:
       demoted (the closed dodge's reserve is the other half of that same secret); the
       repel's ScopeAnyone penalty is public by rule — reacoes.md, "vale contra todo
       mundo". Errors (engine faults) are master-only like PendingReactions.
-      backend-prep-front-combat: ProjectAction(a, v, isSettled) — Feint's gate is now
-      TEMPORAL (isSettled), not class-based: hidden only while the turn is open, public
-      once it closes. get_match_history.go only ever calls it with settled turns, so in
-      practice Feint reaches every viewer of match-history.md, not just owner/master —
-      match-history.md's own note here was stale and got corrected in this PR.
+      A finta fica restrita ao mestre, ao dono e a quem a percebeu até a liquidação.
+      O alvo enganado vê a ação imitada. O histórico já recebe o turno fechado.
+      A brecha particular só é indicada ao alvo e ao mestre durante a sequência.
       Alvo Escondido atingido (D2): o alvo que o leitor não percebe continua cortado por
       inteiro, mas TurnResolution.HiddenTargetsHit conta os golpes que acertaram (não
       esquivou, aparou nem foi barrado) — só o número, na cópia projetada; wire

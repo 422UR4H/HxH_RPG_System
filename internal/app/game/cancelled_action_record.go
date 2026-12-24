@@ -140,3 +140,25 @@ func (r *Room) announceCancelled(client *Client, ids []uuid.UUID) {
 		}
 	}
 }
+
+// O fim da batalha tira apenas as fintas. O mestre que comandou a
+// transição consta no histórico, sem atribuir troca ou status ao dono.
+func (r *Room) battleFeintNoticesLocked(drops []*action.Action) []cancelledNotice {
+	var notices []cancelledNotice
+	for _, a := range drops {
+		notices = append(notices, cancelledNotice{id: a.GetID(), owner: r.session.GetCharToPlayer()[a.GetActorID().String()]})
+	}
+	return notices
+}
+
+func (r *Room) announceBattleFeints(notices []cancelledNotice) {
+	for _, n := range notices {
+		msg := NewServerMessage(MsgTypeActionCancelled, ActionCancelledPayload{ActionID: n.id})
+		r.dispatchPerPlayer(func(id uuid.UUID, master bool) *Message {
+			if master || id == n.owner {
+				return &msg
+			}
+			return nil
+		})
+	}
+}

@@ -17,13 +17,17 @@
 | `Speed`     | `ActionSpeed`     | Velocidade (determina ordem na fila)        |
 | `Skills`    | `[]Skill`         | Perícias usadas na ação                     |
 | `Trigger`   | `*Trigger`        | Gatilho condicional (TODO: criar categorias)|
-| `Feint`     | `*RollCheck`      | Finta                                       |
+| `Feint`     | `*RollCheck`      | Marca a imitação e acompanha o teste de velocidade |
 | `Move`      | `*Move`           | Componente de movimentação                  |
 | `Attack`    | `*Attack`         | Componente de ataque                        |
 | `Defense`   | `*Defense`        | Componente de defesa                        |
 | `Dodge`     | `*Dodge`          | Componente de esquiva                       |
 
 Timestamps: `openedAt` (quando a ação foi aberta) e `confirmedAt` (quando foi confirmada).
+
+Uma finta aceita exatamente um outro personagem e cobra só a barra de ação,
+inclusive ao imitar movimento. Use `HasRealMove()` para decidir se há deslocamento.
+A presença de `Move` sozinha também pode descrever uma imitação.
 
 Tipos auxiliares:
 - `MasterAction` — ação simplificada do mestre (TargetID, Skills, Move, Attack, ActionSpeed como RollCheck).

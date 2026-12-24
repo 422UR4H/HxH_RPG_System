@@ -8,9 +8,8 @@
 // The SAME struct shape serves all three cut levels (see Level in from.go): what changes
 // between them is not the type, only how many of the numbers From fills in. That is why every
 // number field below is a pointer with `omitempty` — nil at a level that cuts it, filled
-// (even with a zero value) at a level that keeps it. At Level Full every pointer is always
-// non-nil, which is what makes the REST history's JSON byte-identical to what it was before
-// this package existed (see get_match_history_golden_test.go).
+// (even with a zero value) at a level that keeps it. A projeção SpeedTotalOnly
+// também corta a base e as tentativas de uma velocidade herdada no histórico.
 //
 // This package carries NO visibility deny-list. Feint/Trigger nil-ing, ReactionKind demotion,
 // and the stripped Evasion skill entry are service.ProjectAction's job, and ProjectAction runs
@@ -51,12 +50,7 @@ type Action struct {
 	// ModifierLedger (see action.Action.SystemBias) — and it is here because it is the REASON
 	// a roll on this surface came out as it did.
 	//
-	// Public for the same reason RollCheck.Attempts is: the bias is public by omission. Both
-	// dice sets and the result already travel to every viewer at Full/Opened, so WHICH set the
-	// engine read is already derivable there — withholding the field would only force the
-	// client into the algebra this repo avoids on purpose (see CharacterResult.ReactionTotal).
-	// It is NOT itself cut by Level: every level that keeps this Action at all keeps this
-	// field, since it never carries a number the cut table lists.
+	// O viés do sistema continua público mesmo no corte SpeedTotalOnly.
 	//
 	// RollCheck.Context (the master's RollCondition) is NOT the same call and stays off every
 	// surface: the master's intervention already has one of its own, in
@@ -97,14 +91,8 @@ type ActionSkill struct {
 // SkillName always travels — every level, including Declaration, tells the recipient WHICH
 // skill was tested, because that alone is what the owner declared. SkillValue, Attempts and
 // Result are the numbers the cut table (§4.1) may withhold: nil at a level that cuts them,
-// non-nil (even pointing at a zero value) at a level that keeps them. At Full, all three are
-// always non-nil — see From's own doc for why that keeps the REST history byte-identical to
-// what it emitted before this package existed.
-//
-// The numbers travel to every viewer they reach at all: public by omission is the rule, and a
-// third party deducing a hidden Evasion from the numbers is impossible without them (see
-// service.ProjectAction's own doc). Only the closed reactions' LABEL and the Evasion skill
-// entry itself are on the deny list, and both are handled upstream, not here.
+// non-nil (even pointing at a zero value) at a level that keeps them.
+// A velocidade pública de um golpe pode trazer só o nome e o total.
 type RollCheck struct {
 	SkillName  string        `json:"skillName"`
 	SkillValue *int          `json:"skillValue,omitempty"`

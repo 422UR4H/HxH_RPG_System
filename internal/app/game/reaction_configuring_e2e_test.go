@@ -70,6 +70,9 @@ func (f *combatFixture) enqueueFeintAtBystander(t *testing.T, player *websocket.
 func feintTable(t *testing.T, passes bool) (f *combatFixture, master, player, blind *websocket.Conn, mc, pc, bc *collector) {
 	t.Helper()
 	f = newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
 	if passes {
 		f.setRollSource(faceSource(1))
 	} else {
@@ -327,6 +330,9 @@ func TestFeintReaderSeesTheTestInHistory(t *testing.T) {
 		d.ChainTestsUC = appmatch.NewChainTestsUC()
 		d.Now = advancingClock()
 	}))
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
 	f.setRollSource(faceSource(1))
 	master, player, blind, mc, pc, bc := f.connectNoBoard(t)
 	defer master.Close() //nolint:errcheck

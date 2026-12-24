@@ -63,9 +63,9 @@ func TestBuildAction_MapsTheWholePayload(t *testing.T) {
 	})
 
 	t.Run("speed, skills, feint and defense survive", func(t *testing.T) {
-		// actionSpeed.SkillName is ALWAYS Legerity, whatever the payload sent
-		if a.Speed.SkillName != enum.Legerity.String() {
-			t.Errorf("Speed.SkillName = %q, want Legerity", a.Speed.SkillName)
+		// A finta define a velocidade mesmo se o cliente enviar Ligeireza.
+		if a.Speed.SkillName != enum.Feint.String() {
+			t.Errorf("Speed.SkillName = %q, want Feint", a.Speed.SkillName)
 		}
 		// Bar is deliberately NOT mapped: which bar an action pays from is derived from its
 		// content by Action.Bars(), never trusted from the client. The payload above sends

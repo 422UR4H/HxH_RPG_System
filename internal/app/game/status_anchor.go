@@ -42,6 +42,17 @@ func (r *Room) followAnchorsLocked() []uuid.UUID {
 		if !ok {
 			continue
 		}
+		// A substituta aberta herda o instante e os leitores da padrão,
+		// mesmo quando todos a viam. Retirar um alvo só move a âncora.
+		if readers, opened := w.reactionHiddenFrom[mv.From]; opened {
+			delete(w.reactionHiddenFrom, mv.From)
+			// O contra-ataque que fica no lugar da defesa ociosa é de outro personagem e já tem o
+			// próprio registro.
+			_, recorded := w.reactionHiddenFrom[mv.To]
+			if t := r.session.GetActiveRound().CurrentTurn(); !recorded && t != nil && t.GetID() == mv.TurnID && t.IsOpened(mv.To) {
+				w.reactionHiddenFrom[mv.To] = readers
+			}
+		}
 		for i := range w.statusEffects {
 			ev := w.statusEffects[i].Event
 			if ev == nil || ev.ActionID == nil || *ev.ActionID != mv.From {
@@ -201,7 +212,13 @@ func (r *Room) giveBackLocked(removed []statuseffect.Effect, undone map[uuid.UUI
 	for _, e := range removed {
 		rec, ok := w.statusCancels[e.ID]
 		delete(w.statusCancels, e.ID)
-		if !ok || !restore || !undone[e.ID] {
+		if !restore || !undone[e.ID] {
+			continue
+		}
+		// Quem ainda não tinha declarado a continuação de uma finta não tem ação a devolver,
+		// só a vez que o status tirou.
+		r.session.ResumeFeint(e.CharacterID, e.ID)
+		if !ok {
 			continue
 		}
 		acts, refused := r.session.RestoreCancelledByStatus(rec.drops)

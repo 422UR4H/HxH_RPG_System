@@ -126,16 +126,8 @@ func (r *Room) perceivedFeintsLocked(pid uuid.UUID) map[uuid.UUID]bool {
 		return nil
 	}
 	id := rd.CurrentTurn().ActionRef().GetID()
-	ch := s.Chain(id)
-	if ch == nil {
-		return nil
-	}
-	for _, ck := range ch.FeintChecks {
-		for _, v := range ck.Viewers {
-			if v.PlayerID == pid {
-				return map[uuid.UUID]bool{id: true}
-			}
-		}
+	if s.FeintReader(id, pid) {
+		return map[uuid.UUID]bool{id: true}
 	}
 	return nil
 }

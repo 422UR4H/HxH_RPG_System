@@ -354,12 +354,18 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   turno; `HappenedAt`, `GuardEffectID` e `WasBroken` não são gravados.
 - **Uma fila com corrente perde a corrente no reinício**, como a fila inteira e o turno aberto (regra da casa).
 
-### A finta (provisória)
+### A finta
 
-Só decide **quem a vê** (spec §17.7): o alvo que passa no teste contra ela vê a `feint` da ação já na
-abertura (e recebe `feint_perceived`); depois do fechamento a mesa inteira a vê. **Não pesa no golpe nem
-na reação.** O total da finta fica pronto em `Action.Feint.Result` (`deriveFeint`) para o dia em que ela
-pesar (`TODO(finta)` em `turn_resolver.go`).
+A ação declarada com `feint` tem uma só rolagem de Finta, usada como velocidade.
+O acerto falso de um ataque é independente. A reação compara seu teste com
+esse acerto. Um repelir usa as velocidades para obter seu saldo como de costume.
+O golpe imitado não causa dano nem retorno e não dispara Tenacidade.
+
+A Visão do único alvo tem o total da Finta como CD. A leitura adquirida fica
+registrada mesmo que o mestre altere a perícia. A diferença atual, com sinal
+oposto ao da margem da Visão, alimenta a ação seguinte. Falha automática da
+Visão mantém o blefe e não cria diferença numérica. Ver
+[regras da sequência](../../game/testes.md#a-finta).
 
 ## Fase 3, PR 2 — testes automáticos, atordoamento e a corrente contra um status
 

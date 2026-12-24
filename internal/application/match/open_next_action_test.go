@@ -191,6 +191,34 @@ func TestOpenNextAction_ClosesTheRoundWhenNoActionCanPay(t *testing.T) {
 	})
 }
 
+// Num round sem turno, a ação de quem está em dívida abre mesmo sem poder pagar. Só a fila vazia
+// recusa.
+func TestOpenNextAction_DebtorAloneInQueue(t *testing.T) {
+	masterUUID, playerUUID := uuid.New(), uuid.New()
+	p := &matchDomain.Participant{UUID: uuid.New(), Sheet: csEntity.Summary{UUID: uuid.New(), PlayerUUID: &playerUUID}}
+	session := matchsession.NewMatchSession(uuid.New(), nil, []*matchDomain.Participant{p})
+	if _, err := session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	uc := match.NewOpenNextActionUC(&spyCloseRound{})
+	if _, err := uc.Execute(context.Background(), session, masterUUID, masterUUID); !errors.Is(err, match.ErrRoundHasNoTurns) {
+		t.Fatalf("fila vazia: %v", err)
+	}
+	a := action.NewAction(p.Sheet.UUID, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+	if err := session.EnqueueAction(playerUUID, a); err != nil {
+		t.Fatal(err)
+	}
+	status, err := session.GetCharacterStatus(p.Sheet.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status.BarFor(action.BarAction).Balance = -200
+	res, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
+	if err != nil || res.OpenedTurn == nil || res.OpenedTurn.ActionRef().GetID() != a.GetID() || res.ClosedRound != nil {
+		t.Fatalf("a ação em dívida não abriu: %+v, %v", res, err)
+	}
+}
+
 func TestOpenNextAction_EmptyFreeQueueStillErrors(t *testing.T) {
 	masterUUID := uuid.New()
 	session := freeSessionWithNoActions(t)

@@ -677,8 +677,6 @@ Para o front não procurar. **Nada disto está no fio** (a corrente, a reação 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
   percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
-- **O efeito da finta no golpe**: a finta só decide quem a vê ([§16](#a-finta)); o que ela faz no golpe
-  ou na reação do alvo **ainda não foi decidido** (spec §17.7).
 - **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.
@@ -1013,17 +1011,23 @@ público. Com o **turno aberto** a ação não é negada: o teste sai e a ação
 
 ### 16.6 A finta
 
-Spec §16 ("Finta numa ação") e §17.7. A `feint` da ação continua no envio como antes; o que muda é **quem a
-vê** durante o turno aberto:
+Em round disputado, envie a imitação com `feint: { "skillName": "Feint" }` na
+ação. Se o jogador marcar a perícia Finta para fingir o golpe, use esse único
+campo. Não acrescente outro teste a `tests`. Uma rolagem avulsa continua sendo
+um teste avulso. **O front deve impedir marcar Finta com mais de um alvo
+selecionado.** Exija exatamente um personagem, inclusive no movimento falso.
+Veja [o envio completo](match-combat-ws.md#finta).
 
-- Ao abrir a ação o sistema rola a Finta (os dados caíram no envio) e cria, **por alvo personagem**, um
-  teste contra ela (`feintChecks` do mestre): **Visão passiva** (valor base), CD = o total da Finta; o
-  mestre pode trocar a perícia (`edit_chain_test` só com `subject`/`bias`/`modifier`).
-- O alvo que **passa** ganha a linha de leitor do teste dele e **vê a `feint` da ação** (no `turn_opened`
-  se passou na abertura) e recebe o `feint_perceived`; **quem não passa não vê nada da finta**, só o ataque.
-  A linha **nunca é tirada** (quem viu, viu); se uma edição do mestre faz um alvo passar depois, ele a
-  ganha **nessa hora**, e o `feint_perceived` é o único carregador.
-- **Depois de o turno fechar**, todos os que veem a ação veem a finta.
+O teste de Finta é a velocidade. Na abertura, o alvo enfrenta esse total com
+Visão passiva. O mestre encontra o teste em `feintChecks` e pode editar
+`subject`, `bias` e `modifier`. O empate já dá a leitura. Quando a Visão falha
+automaticamente, o alvo é enganado e a próxima ação recebe zero de diferença.
+
+Quem percebe na abertura vê a marca em `turn_opened`. A notificação
+`feint_perceived` também avisa o alvo que passou depois de uma edição.
+O acesso adquirido permanece até o fim. A diferença e a oportunidade de
+contra-atacar seguem o resultado atual. Um alvo enganado vê o movimento ou
+o golpe imitado. Na liquidação, todos os que veem a ação descobrem o blefe.
 
 ```json
 {
@@ -1033,18 +1037,23 @@ vê** durante o turno aberto:
     "actionId": "22222222-2222-4222-8222-222222222222",
     "targetId": "55555555-5555-4555-8555-555555555555",
     "feint": { "skillName": "Feint" },
-    "test": { "id": "...", "subject": { "skill": "Vision" }, "state": "rolled", "display": "afterRoll", "total": 14, "difficulty": 12, "passed": true, "margin": 2 }
+    "test": { "id": "...", "subject": { "skill": "Vision" }, "state": "rolled", "display": "secret", "total": 14, "difficulty": 12, "passed": true, "margin": 2 }
   }
 }
 ```
 
-`test` é um `PlayerCheck` ([§16.2](#162-action_chain_updated)), cortado em `afterRoll`; o **total da finta não
-sai** (ele é a CD do teste, e a CD aparece em `afterRoll`). Vai só ao **dono do alvo** conectado (o mestre
-já vê tudo; quem reconecta recebe a finta pelo `match_full_state`).
+`test` é o [teste do jogador](#162-action_chain_updated). O aviso é exclusivo
+do dono que percebeu a finta. O teste pode conservar `display: "secret"` na
+declaração. Esse aviso usa o corte de `afterRoll`, que inclui a CD em
+`test.difficulty`. A CD é o total da Finta. O mestre acompanha a leitura em
+`action_chain_updated`, inclusive se uma edição alterar a CD. Na reconexão
+o jogador recupera a marca pela ação em `match_full_state`.
 
-**Provisório.** A finta **só decide quem a vê**: **não muda o golpe nem a reação do alvo** e **não passa
-margem** ao ataque (ela está fora da corrente, §17.7c). O que ela faz no golpe ainda não foi decidido; o
-front não deve exibir efeito nenhum dela além de "houve uma finta".
+A diferença para a sequência é **Finta menos Visão**. O sinal é o inverso
+da margem da Visão. Com Finta 30 e Visão 24, a próxima ação recebe +6.
+Com Visão 42, recebe −12. Se o blefe incluía um ataque, o segundo caso permite
+contra-atacar, sujeito ao alcance e às restrições da ficha. Para decidir o
+que oferecer, use [as opções do servidor](match-combat-ws.md#reaction_options_updated).
 
 ### 16.7 O card "configurando a reação"
 

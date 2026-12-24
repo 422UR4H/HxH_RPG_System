@@ -60,7 +60,7 @@ func (s *MatchSession) ProjectMove(m *action.Move, origin *[3]int) {
 func (s *MatchSession) RebaseMoves(piece func(uuid.UUID) *[3]int) {
 	tips := make(map[uuid.UUID]*[3]int)
 	for _, a := range s.PendingActions() {
-		if a.Move == nil {
+		if !a.HasRealMove() {
 			continue
 		}
 		id := a.GetActorID()

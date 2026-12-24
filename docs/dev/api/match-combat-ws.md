@@ -67,7 +67,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
     `*[3]int`, e `omitempty` funciona normalmente em ponteiro. Ausente = o ator não tinha
     peça no tabuleiro — não "zero não enviado".
 - **O servidor nunca confia no cliente para** qual barra a ação paga (`speed.bar` é
-  descartado), qual perícia mede a velocidade (é Legerity, e só numa ação que cobra a barra de ação), a perícia de velocidade
+  descartado), qual perícia mede a velocidade (é `Feint` na finta e `Legerity` nas demais ações que cobram a barra de ação), a perícia de velocidade
   de um movimento (vem da categoria), **qual perícia mede o acerto de um ataque (por padrão,
   `Accuracy`, ou `Quickness` no agarrão simples)** ou os dados. **Os dados caem no servidor**, no instante em que a ação é
   aceita, e nunca são rolados de novo.
@@ -124,10 +124,11 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 |---|---|
 | [`action_enqueued`](#action_enqueued) | só quem enviou |
 | [`action_restored`](match-status-effects.md#action_restored) | o mestre + o dono da ação que o desfazer de um status devolveu à fila (`{ actionId, action, beforeActionId?, chain? }`, cada um no seu corte) |
+| [`feint_guards_updated`](#feint_guards_updated) | mestre e dono do alvo que percebeu a brecha particular, só na mudança |
 | [`reaction_options_updated`](#reaction_options_updated) | mestre e donos das fichas, lista das opções no turno |
 | [`reaction_restored`](match-status-effects.md#reaction_restored) | o mestre (+ o dono do reator, se a reação é dele — não sentada — e ele via o efeito desfeito) quando o desfazer de um status devolve ao turno a reação não aberta que ele trocou (`{ turnId, reactionId, actorId, reactionKind, consumedActionIds, replacedReactionId?, chain? }`); não é `reaction_attached` |
 | [`action_queued`](#action_queued) | **só o mestre** (com `statusNotes`) |
-| [`action_cancelled`](#action_cancelled) | **o mestre + quem pediu**; também o dono da ação que um status derrubou |
+| [`action_cancelled`](#action_cancelled) | **o mestre + quem pediu**; também o dono da ação que um status derrubou ou da finta encerrada no fim da batalha |
 | [`bars_updated`](#bars_updated) | **por destinatário** — o mestre recebe tudo; o jogador, só os personagens que é dono ou enxerga, e só o que o mestre já abriu |
 | [`turn_opened`](#turn_opened) | mesa inteira |
 | [`reaction_attached`](#reaction_attached) | quem reagiu **+ mestre** |
@@ -179,7 +180,6 @@ Se `reactToId` for não-zero, a mensagem é roteada internamente como
     "targetId": ["22222222-2222-4222-8222-222222222222"],
     "skills": [ { "skillName": "Accuracy", "difficulty": 15 } ],
     "speed": { "bar": 1, "rollCheck": { "skillName": "Legerity" } },
-    "feint": { "skillName": "Feint" },
     "move": {
       "category": "Dash",
       "from": [4, 4, 0],
@@ -200,8 +200,8 @@ Se `reactToId` for não-zero, a mensagem é roteada internamente como
 }
 ```
 
-Toda sub-seção é opcional; o exemplo mostra **todas juntas** para nomear os campos, não
-porque uma ação plausível carregue todas.
+O exemplo reúne os campos de várias ações para consulta.
+Para declarar uma finta, use [o exemplo próprio](#finta).
 
 | Campo | Notas |
 |---|---|
@@ -211,7 +211,7 @@ porque uma ação plausível carregue todas.
 | `skills[].difficulty` | CD proposta pelo cliente; **legado** (ver `skills[]`). Nenhuma margem atravessa por aqui. |
 | `tests` | **Fase 2.** Os testes da corrente, na ordem do toque: lista de `subject` (`skill` **ou** `attribute`, `face` só no `Tact`). Os dados caem no envio. Contrato: [`match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação`](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação). |
 | `chain` | **Fase 2.** A ordem dos passos (`{ kind: move\|attack\|interact\|test, test: <índice> }`); ausente = movimento, testes, ataque, interação. Recusada na reação. Até 10 testes; erro `skill_test_invalid`. O ack `action_enqueued` traz a declaração (`chain`). |
-| `speed` | **Descartado.** `bar` é derivado do conteúdo por `Action.Bars()`; a perícia é Legerity, e só numa ação que cobra a barra de ação (`bars` contém `action`). Numa ação que **não** a cobra (movimento puro, `closedEscape`) o `speed` sai **vazio** — `rollCheck.skillName` `""`, sem tentativas, `result` 0 — e a velocidade dela é o `move.speed`. No regime Free a fila abre pela velocidade das barras da ação (a menor das duas numa ação combinada). `edit_action` no campo `speed` de uma ação assim dá `ErrConditionTargetMissing`. |
+| `speed` | **Descartado.** `bar` é derivado do conteúdo por `Action.Bars()`; a perícia é `Feint` na finta e `Legerity` nas demais ações que cobram a barra de ação (`bars` contém `action`). Numa ação que **não** a cobra (movimento puro, `closedEscape`) o `speed` sai **vazio** — `rollCheck.skillName` `""`, sem tentativas, `result` 0 — e a velocidade dela é o `move.speed`. No regime Free a fila abre pela velocidade das barras da ação (a menor das duas numa ação combinada). `edit_action` no campo `speed` de uma ação assim dá `ErrConditionTargetMissing`. |
 | `move.category` | Só **`Dash`** e `Shift` são aceitos. `Back`, `Roll`, `Slide`, `Jump`, `FlatJump` são **recusados** — a fatia de movimento é que vai exercê-los. |
 | `move.from` | **Ignorado** (B6, spec §4.3 "B5, B6 e B10"). O servidor é dono do tabuleiro: a origem que ele checa é a **posição da PRÓPRIA peça do ator**, lida do board no instante do enfileiramento — nunca o que o payload manda aqui. Sem peça no tabuleiro, não há origem e não há checagem nenhuma. **Movimento empilhado** (2026-11-06, D3): se o personagem já tem um movimento na fila, a origem é o **destino do último deles** — ver [Movimentos empilhados](#movimentos-empilhados) logo abaixo. |
 | `move.position` | Convenção de coordenada, igual em `move.from`: `[a, b, z]`, com `(a, b) = (col, row)` numa grade quadrada ou `(q, r)` axial numa hexagonal. `z` **não é lido** pelo servidor (ver a nota de `Z` mais abaixo, em `piece_moved`). |
@@ -338,12 +338,57 @@ em geral, nada (a ação pendente é segredo do mestre).
 | `match_not_started` | `"A partida ainda não começou."` — sessão ainda não existe. |
 | `move_blocked` | `"Uma parede bloqueia o movimento."` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
 | `out_of_reach` | `"wall <id> is out of reach: the actor must stand next to it"` · `"the actor has no piece on the board to reach the wall from"` — `interact` numa parede que a casa final do ator não toca (ver acima). |
-| `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.`. |
+| `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.` · `Só é possível fintar no round disputado.` · `Escolha um único outro personagem para fintar.` · `A finta só pode imitar um ataque comum, um movimento ou os dois juntos.`. |
 
 A tabela está na ordem em que as checagens rodam: o primeiro erro encontrado é o que volta. Desde
 2026-11-06 o `interact kind` recusado (`invalid_action`) vem **antes** do `move_blocked`; parede e
 alcance (`move_blocked` → `out_of_reach`) são checados juntos com o enfileiramento, na mesma seção
 crítica, e só então a posse (`game_error`).
+
+### Finta
+
+Só no round disputado (`Race`). **O front deve impedir marcar Finta quando houver
+mais de um alvo selecionado.** Mantenha exatamente um personagem como alvo enquanto
+a opção estiver marcada, inclusive se o jogador imitar só movimento. O servidor
+valida o alvo na edição do turno aberto. Uma tentativa com dois alvos recebe
+`game_error` com a mensagem “Escolha um único outro personagem para fintar.”
+Fintar não inicia o round disputado.
+
+```json
+{
+  "type": "enqueue_action",
+  "payload": {
+    "actorId": "11111111-1111-4111-8111-111111111111",
+    "targetId": ["22222222-2222-4222-8222-222222222222"],
+    "feint": { "skillName": "Feint" },
+    "attack": {
+      "weapon": "Sword",
+      "hit": { "skillName": "Accuracy" },
+      "damage": { "skillName": "Force" }
+    }
+  }
+}
+```
+
+- O marcador `feint` vale para a ação inteira. Ao selecionar Finta para simular uma
+  ação, envie esse campo uma vez. Mantenha `tests` e `skills` fora da declaração.
+  Pedir um teste avulso da perícia não declara uma finta.
+- Use `attack`, `move` ou os dois. Sem Agarrar, Carga, interação ou reação de finta.
+  A peça fica onde estava. O movimento imitado não se empilha nem usa a barra de
+  movimento. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
+  sem dano. O alvo enganado pode reagir ao acerto e paga pela reação.
+  Omita `attack.spread`, reservado ao Agarrar.
+- Quando a imitação é só de movimento, o alvo serve para o teste de Visão.
+  Não há golpe ao qual reagir. O servidor recusa até `nothing` com a mesma
+  resposta que daria a quem tenta reagir a um movimento sem alvo.
+- Envie a continuação em outro `enqueue_action` do mesmo personagem, antes da
+  próxima abertura. Ela pode ser outra finta. A primeira declaração posterior já
+  enfileirada vale. `close_turn` sozinho mantém a oportunidade. Se essa declaração
+  sair da fila, a terceira não toma seu lugar.
+- O servidor calcula a diferença, o atraso e a ordem. Não inclua a margem em
+  `conditions` nem desconte o atraso do saldo no cliente. Use a
+  [leitura de Visão](match-skill-tests.md#166-a-finta) e as
+  [opções de reação](#reaction_options_updated) recebidas.
 
 ### `attach_reaction`
 
@@ -362,6 +407,11 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > explicitamente mantém o registro sentado — os mesmos dados e as edições do mestre, nada rola de
 > novo — sob o ID da reação que chegou. Um alvo que o mestre tira de `targetIds` perde a sentada;
 > um que entra ganha uma. A Defesa sob Guarda aberta usa dados já na prévia.
+>
+> Se o mestre já abriu a reação padrão, a substituta continua aberta e a
+> velocidade que ela gastar já aparece na barra pública de quem vê o reator.
+> O registro de quem viu a reação abrir acompanha a troca de id, inclusive
+> na defesa de um contra-ataque.
 
 **Responder ao contra-ataque.** Quando o mestre abre o contra-ataque, o atacante
 original pode substituir a resposta padrão desse golpe. Reutilize `attach_reaction`
@@ -560,9 +610,10 @@ de que alguém reagiu.
 | `invalid_action` | `"a reaction needs both reactToId and reactionKind; an action needs neither"` |
 | `invalid_action` | `"Escolha o personagem que age."` |
 | `invalid_action` | `reaction "X" must carry a dodge` / `a move` / `a repel`; `reaction kind "X" is not in the catalogue`; `reaction "X" must move with Y, not Z` (categoria de `move` errada — ver a matriz acima); `reaction "X" must not carry a move` (`move` presente numa reação que **não** desloca — `dodge`, `closedDodge` ou `nothing` — checagem de presença, distinta da de categoria acima). |
+| `invalid_action` | `O contra-ataque exige só um ataque comum.` · `Só o contra-ataque leva um ataque.` |
 | `match_not_started` | Sessão inexistente. |
 | `move_blocked` | O caminho da peça até `move.position` cruza uma parede que bloqueia movimento. A recusa ocorre antes de rolar, cobrar barras ou substituir a reação padrão. Vale também para `enqueue_action` com `reactToId`. |
-| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
+| `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Essa reação não está disponível para este golpe.` · `Não é possível contra-atacar agora.` · `Só é possível contra-atacar o autor da ação.` · `A finta só pode ser declarada como ação.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
 
 ### `open_next_action`
 
@@ -578,7 +629,8 @@ Sem payload (o que vier é ignorado):
 Fecha o turno sob a batuta (se houver), aplica o dano dele, e abre o próximo. Em **Race** o
 escalonador escolhe (ele conhece as barras e o portão de elegibilidade); em **Free** sai a
 ação de **maior velocidade rolada** — sem preço, média nem carry-over, a velocidade É a
-ordem. Empate entre chaves iguais resolve por ordem de chegada.
+ordem. Em empate de prioridade no disputado, a continuação de uma finta
+vem primeiro. Nos demais empates vale a ordem de chegada.
 
 **Dispara, nesta ordem:**
 
@@ -593,7 +645,9 @@ ordem. Empate entre chaves iguais resolve por ordem de chegada.
    transação. **Uma rodada em que nenhum turno abriu não acaba**: sem turno aberto, sem turno
    fechando agora e `bars_updated.roundTurns == 0`, o comando é recusado com `game_error`
    `Ainda não há turno aberto neste round.` e nenhum turno abre (o mestre não roda o
-   relógio de rodada vazia em rodada vazia). O preço da barra **não** congela nessa recusa (ele só congela
+   relógio de rodada vazia em rodada vazia). Isso só acontece com a fila vazia: se todas as ações
+   estão em dívida num round sem turno, a primeira de `bars_updated.order` abre mesmo assim e a dívida
+   segue. O preço da barra **não** congela nessa recusa (ele só congela
    quando uma ação abre); o `bars_updated` do passo 1 sai mesmo assim, só que sem preço novo.
 4. Senão: [`turn_opened`](#turn_opened) — mesa — e
    [`resolution_updated`](#resolution_updated) **master-only** do turno recém-aberto
@@ -613,6 +667,13 @@ ordem. Empate entre chaves iguais resolve por ordem de chegada.
 > para toda mensagem master-only abaixo.
 
 ### `pull_action`
+
+Se a finta que antecede a ação ainda estiver na fila, a tentativa de antecipar a
+sucessora é recusada com “Abra primeiro a finta que antecede esta ação.” O turno
+atual continua aberto. Depois que a finta abrir, o mestre pode antecipar a
+continuação. A prévia de ordem usa a Visão passiva disponível. Quando a Visão
+exigir dados ainda não rolados, a prévia assume diferença zero até a abertura.
+Uma edição de Finta ou de Visão pode atualizar `action_queued` e `bars_updated`.
 
 **Direção:** cliente → servidor. **Quem:** **só o mestre** (`forbidden` para os demais).
 
@@ -887,7 +948,7 @@ independente — mande só o que muda.
 > | `skillName: "Evasion"` | reação fechada | sim — entra na esquiva fechada e na reserva | rolada |
 > | `speed` | qualquer | sim para o saldo do repelir, preservando a média paga | passiva fora do regime Race |
 > | `moveSpeed` | a ação | **não** — a peça já andou na abertura, e nada testa contra o movimento de uma ação | — |
-> | `feint` | a ação | **não** — a resolução da finta não existe ainda | — |
+> | `feint` | a finta | **sim**, mesmo teste de `speed` | velocidade e leitura do alvo |
 > | outro `skillName` | qualquer | **não** — ninguém lê o resultado das perícias (corrente de testes) | — |
 >
 > Tudo é aceito e guardado — a regra pode crescer; a tela é que esconde o que não muda nada.
@@ -1479,6 +1540,11 @@ ação de um NPC recebe **uma só**.
 [`bars_updated`](#bars_updated) que vem logo depois. O mestre é avisado na hora porque é ele quem
 decide o que abre a seguir.
 
+**Fim da batalha.** Quando a mesa sai do disputado, o mestre e o dono recebem
+um `action_cancelled` por finta ainda na fila. Retire a declaração pelo id.
+O aviso não leva `byStatus`. A saída não dá desvantagem por troca. O servidor
+preserva as demais declarações e encerra a sequência.
+
 **Também por um status** (ver [`match-status-effects.md`](match-status-effects.md#action_cancelled-disparado-por-status)):
 quando `apply_status_effect`/`edit_status_effect` faz o personagem não poder mais declarar uma ação que já
 estava na fila, ela sai e o servidor manda este mesmo `action_cancelled` **ao mestre e ao dono da
@@ -1497,6 +1563,34 @@ fila (`remove_chain_test`), o mesmo `action_cancelled` sai ao mestre e ao dono c
 reação cancelou em cascata (ao mestre e a quem reagiu), depois do `reaction_attached`. Cada um
 dispara **uma vez**; quem reconecta depois acha a fila já sem a ação em `match_full_state.queue`
 (mestre) e `.ownQueue` (jogador).
+
+### `feint_guards_updated`
+
+Uma finta de ataque que perde por 10 ou mais abre a Guarda de quem fintou
+contra aquele alvo. A indicação é privada. O mestre e o dono do alvo recebem
+o retrato a seguir, respeitada a visibilidade dos personagens.
+
+```json
+{
+  "type": "feint_guards_updated",
+  "payload": {
+    "feintGuards": [{
+      "actorId": "11111111-1111-4111-8111-111111111111",
+      "targetId": "22222222-2222-4222-8222-222222222222"
+    }]
+  }
+}
+```
+
+- `actorId` é quem ficou exposto e `targetId` é quem enxerga a brecha.
+  Mostre a indicação no confronto entre os dois. Não crie um status público.
+  A Guarda pública simultânea tem seu próprio prazo.
+- Substitua a lista pela recebida. Uma lista vazia limpa as indicações.
+  Na reconexão, use `match_full_state.feintGuards`, tomando a ausência como lista
+  vazia. A brecha pode durar entre turnos. Não a limpe em todo `turn_closed`.
+- Uma brecha existente não basta para oferecer um novo contra-ataque. Por exemplo,
+  −12 seguido de −9 mantém a brecha. Só a primeira finta deu a oportunidade.
+  Leia as escolhas de [`reactionOptions`](#reaction_options_updated).
 
 ### `reaction_options_updated`
 
@@ -1532,11 +1626,11 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 |---|---|
 | `actorId`, `reactToId` | Identificam a ficha que responde e o golpe. Copie os dois no envio. Uma ficha pode ter várias escolhas no turno, uma por golpe. |
 | `kinds` | Ofereça só os tipos listados. Quando uma queda corporal impede o golpe e abre a Guarda, `counterattack` ocupa o lugar de `repel` se houver alcance e o status permitir. |
-| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. O servidor confere novamente no envio. |
+| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. Faltam quando o jogador não vê a peça do atacante (Escondido, oculta no mapa ou fora da visão): ofereça todas as armas. O servidor confere novamente no envio. |
 | `attack`, `repel` | Configuração para abrir o painel já preenchido. Copie apenas o componente do tipo escolhido. A mera presença do componente não autoriza o envio. |
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
-| `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
+| `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Quando a brecha acaba e nem o repelir cabe, o mesmo id passa a `default` (ou `nothing`, se o personagem não pode reagir) e pode voltar ao golpe. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
 
 Quando o atacante está Escondido para o jogador, o `turn_opened` reduzido
 continua com `turnId` e `actorHidden`. As opções chegam à parte, sem as armas
@@ -1588,6 +1682,14 @@ rolado que chegasse ao jogador antes de o mestre abrir a ação lhe permitiria c
 rolou mal. **A lista `characters` é por jogador** (efeitos de status, 2026-11-17): o jogador recebe só os personagens que **é dono ou enxerga agora** (mesma visão da névoa e do Escondido de [`match-status-effects.md`](match-status-effects.md#7-quem-vê-o-quê-lista-e-visão)); o mestre, todos. Um personagem que sai da vista some da lista dele no `bars_updated` seguinte, e reaparece ao voltar; quem a vista não mudou não recebe nada. O **mestre** vê a visão viva inteira (cada envio, na hora); o **jogador** — para todo
 personagem, o próprio incluso — vê só o que o mestre já abriu: preços congelados, velocidades
 públicas, ordem vazia.
+
+Durante uma imitação de movimento, o jogador que ainda não percebeu a finta
+vê a velocidade em `move` no movimento puro ou nas duas barras na ação
+combinada. Na combinada, `move.speed` é uma rolagem falsa independente, da perícia
+do movimento imitado, sem efeito na ordem nem na cobrança. Preços e saldos acompanham essa vista, inclusive na reconexão.
+Ao perceber a finta ou na liquidação, o jogador passa a ver a cobrança real,
+somente na barra de ação. Use o último retrato com o maior `seq`. Não tente
+reconstruir os custos a partir dos retratos anteriores.
 
 **Exemplo — visão do MESTRE** (round disputado, nenhuma ação aberta ainda: preço só provisório.
 Na fila: `1111…`, com carry −1,5, mandou uma ação em 11; `2222…`, com carry 0, mandou duas, em 15
@@ -1755,11 +1857,9 @@ aceito, [`open_reaction`](#open_reaction), [`edit_action`](#edit_action), `close
 
 ### `turn_opened`
 
-**Direção:** servidor → cliente. **Destino:** mesa inteira — todo mundo recebe UMA cópia —
-mas, desde B2 (design spec §4.2), o `action` dentro dela **é projetado por destinatário**:
-não é mais broadcast no sentido de "byte idêntico para todos". Por isso saiu de
-`r.broadcast` para a pista direta (`dispatchPerPlayer`), um payload construído por cliente —
-ver a ⚠️ de ordem mais abaixo.
+O servidor envia uma cópia por cliente. Os exemplos a seguir mostram a mesma
+finta de ataque ao mestre, ao dono e a quem não a percebeu. Omitimos
+[`reactionOptions`](#reaction_options_updated) para destacar a ação.
 
 ```json
 {
@@ -1773,13 +1873,12 @@ ver a ⚠️ de ordem mais abaixo.
       "uuid": "33333333-3333-4333-8333-333333333333",
       "actorId": "11111111-1111-4111-8111-111111111111",
       "targetId": ["22222222-2222-4222-8222-222222222222"],
-      "speed": { "bar": 0, "rollCheck": { "skillName": "Legerity", "skillValue": 0, "attempts": { "primary": [6, 8] }, "result": 14 } },
-      "feint": { "skillName": "Feint", "skillValue": 0, "attempts": { "primary": [3, 5] }, "result": 8 },
-      "trigger": {},
+      "speed": { "bar": 0, "rollCheck": { "skillName": "Feint", "skillValue": 6, "attempts": { "primary": [3, 5] }, "result": 14 } },
+      "feint": { "skillName": "Feint", "skillValue": 6, "attempts": { "primary": [3, 5] }, "result": 14 },
       "attack": {
         "weapon": "Sword",
         "hit": { "skillName": "Accuracy", "skillValue": 0, "attempts": { "primary": [6, 8] }, "result": 14 },
-        "damage": { "skillName": "Force", "skillValue": 0, "attempts": { "primary": [4] }, "result": 4 },
+        "damage": { "skillName": "Force", "skillValue": 0, "attempts": {}, "result": 0 },
         "relativeVelocity": 0
       }
     }
@@ -1790,10 +1889,8 @@ ver a ⚠️ de ordem mais abaixo.
 **O exemplo acima é o que o MESTRE vê** (`actionwire.Full` — ver
 [`internal/app/wire/actionwire`](../../../internal/app/wire/actionwire)).
 
-**O que o DONO do ator vê** (`actionwire.Opened`, mesmo turno ainda aberto) — `hit`/`damage`
-perdem os números, `speed` mantém o `result`, `feint` fica só com `skillName` (o dono nunca é
-segredo dele mesmo, mas Opened corta os números de qualquer forma), e `trigger` continua
-presente (o dono vê tudo do próprio ator, `Viewer.SeesAllOf`):
+**Dono do ator.** O nível `actionwire.Opened` conserva a velocidade e o nome de
+Finta. As parcelas de acerto e dano ficam fora da declaração aberta.
 
 ```json
 {
@@ -1807,9 +1904,8 @@ presente (o dono vê tudo do próprio ator, `Viewer.SeesAllOf`):
       "uuid": "33333333-3333-4333-8333-333333333333",
       "actorId": "11111111-1111-4111-8111-111111111111",
       "targetId": ["22222222-2222-4222-8222-222222222222"],
-      "speed": { "bar": 0, "rollCheck": { "skillName": "Legerity", "skillValue": 14, "attempts": { "primary": [6, 8] }, "result": 14 } },
+      "speed": { "bar": 0, "rollCheck": { "skillName": "Feint", "skillValue": 6, "attempts": { "primary": [3, 5] }, "result": 14 } },
       "feint": { "skillName": "Feint" },
-      "trigger": {},
       "attack": {
         "weapon": "Sword",
         "hit": { "skillName": "Accuracy" },
@@ -1821,14 +1917,14 @@ presente (o dono vê tudo do próprio ator, `Viewer.SeesAllOf`):
 }
 ```
 
-> ⚠️ Note o `speed.rollCheck.skillValue: 14` acima — igual ao `result` neste exemplo, mas por
-> coincidência dos números, não por regra: `skillValue` é cortado pelo MESMO `keep` que
-> `result` (ver `rollCheck` em `internal/app/wire/actionwire/from.go`), então em `Opened` os
-> dois sobrevivem juntos ou somem juntos; nunca um sem o outro.
-
-**O que um TERCEIRO (bystander) vê** — mesmo corte de números que o dono (`Opened`), mas SEM
-`feint` (deny-list temporal de `ProjectAction`, turno ainda aberto) e SEM `trigger` (deny-list
-permanente, `ProjectAction` sempre zera `Trigger` para quem não é dono nem mestre):
+**Alvo enganado ou terceiro.** A imitação tem a aparência do golpe de verdade.
+No turno aberto, use `speed.rollCheck.result` para exibir a velocidade. Para esse
+leitor, tanto nos golpes reais quanto nos imitados, os dados e o valor de perícia
+ficam fora da velocidade. A mesma regra vale na reconexão.
+No movimento puro imitado, o servidor omite `targetId`, deixa
+`speed.rollCheck` com `skillName` vazio e `result` zero e informa a velocidade
+em `move.speed.result` e `move.finalSpeed`. Na ação combinada, as duas
+velocidades mostram o mesmo total. Aguarde `piece_moved` para mover a peça.
 
 ```json
 {
@@ -1842,7 +1938,7 @@ permanente, `ProjectAction` sempre zera `Trigger` para quem não é dono nem mes
       "uuid": "33333333-3333-4333-8333-333333333333",
       "actorId": "11111111-1111-4111-8111-111111111111",
       "targetId": ["22222222-2222-4222-8222-222222222222"],
-      "speed": { "bar": 0, "rollCheck": { "skillName": "Legerity", "skillValue": 14, "attempts": { "primary": [6, 8] }, "result": 14 } },
+      "speed": { "bar": 0, "rollCheck": { "skillName": "Legerity", "result": 14 } },
       "attack": {
         "weapon": "Sword",
         "hit": { "skillName": "Accuracy" },
@@ -1853,12 +1949,6 @@ permanente, `ProjectAction` sempre zera `Trigger` para quem não é dono nem mes
   }
 }
 ```
-
-Nenhum dos dois exemplos acima tem `skillValue`/`attempts`/`result` em `hit`/`damage` — a
-diferença ENTRE eles é só `feint` e `trigger`, e nenhuma delas é o corte de nível: as duas são
-o deny-list de `service.ProjectAction`, uma temporal (some enquanto o turno está aberto,
-`feint`) e uma permanente (some sempre para quem não é dono nem mestre, `trigger`) — ver a
-tabela dedicada a `feint` mais abaixo.
 
 | Campo | O que é |
 |---|---|
@@ -1892,7 +1982,7 @@ esta mensagem, e nenhum deles é "alguém que só viu a própria declaração se
 | Alvos, arma, `move.category`, nomes das perícias, `reactionKind`, `interact`, `spread`, `relativeVelocity`, `systemBias` | ✔ | ✔ |
 | `move.from` (origem) e `move.position` (destino) | ✔ | ✔ para o **dono**; para os outros, **só o que a fog da peça deixa ver** — ver [abaixo](#onde-a-peça-vai-movefrom-e-moveposition-seguem-a-fog) |
 | `move.stackedOn` ([movimento empilhado](#movimentos-empilhados)) | ✔ | ✔ para o **dono**; **nunca** para os outros (`service.ProjectAction`) |
-| `speed.rollCheck` (actionSpeed) e `move.speed`/`move.finalSpeed` (moveSpeed) — as duas linhas de "velocidade" do spec | ✔ números | ✔ números — **não** são cortados neste nível |
+| `speed.rollCheck` (actionSpeed) e `move.speed`/`move.finalSpeed` (moveSpeed) — as duas linhas de "velocidade" do spec | ✔ números | Dono recebe a rolagem. Para terceiros, nome e total, sem `skillValue` nem `attempts`. Em movimento puro imitado, só a velocidade de movimento informa o total. |
 | Dados, `skillValue` e `result` de `attack.hit`, `attack.damage`, `attack.charge`, `move.charge`, `skills[]`, `defense`, `dodge`, `repel` | ✔ | corta — só `skillName` sobrevive |
 
 **`feint` não está na tabela acima porque não segue só o corte de NÍVEL — segue primeiro o
@@ -1904,7 +1994,8 @@ no lado do WebSocket):
 |---|---|
 | Mestre | objeto completo, com números (`actionwire.Full`) |
 | **Dono** do ator (`Viewer.SeesAllOf` verdadeiro) | objeto presente, só `skillName` — o dono nunca é o alvo da própria finta, então nada aqui esconde nada DELE |
-| Qualquer outro (terceiro/bystander) | **ausente por completo** — `ProjectAction` zera o campo enquanto `isSettled` é `false`; reaparece (com números cortados igual ao resto) só quando o turno fecha, no `resolution_updated` liquidado equivalente — a finta nunca teve superfície própria ali, ver a nota do §6 |
+| **Alvo que percebeu** | recebe a marca na abertura ou `feint_perceived` ao adquirir a leitura |
+| Demais leitores | Ausente até a liquidação, quando `resolution_updated.feintActionId` identifica o blefe para quem vê a ação. |
 
 **`trigger` segue a mesma lógica de dois eixos, mas sem o eixo do TEMPO** — é presença-só (o
 domínio ainda não tem campos em `action.Trigger`) e o deny-list dele não depende de
@@ -1928,7 +2019,9 @@ Para quem **não é mestre nem dono do ator**, os dois campos passam pelo **mesm
 relay ao vivo (`pieceMoveView`, com os polígonos de visão em cache daquele jogador, o destino
 em `move.position` e o `visible` da peça). **A origem que o gate julga** é a casa em que a peça estava quando o turno
 abriu. O servidor grava essa origem em `move.from` ao executar o trecho, inclusive para a
-reconexão ([`openTurn`](#match_full_state)).
+reconexão ([`openTurn`](#match_full_state)). Na imitação, a origem também fica
+fixa na abertura. Um arrasto posterior do mestre não reescreve o trecho
+fingido. Só o arrasto move a peça de verdade.
 
 | O que o destinatário vê | `move` |
 |---|---|
@@ -2093,6 +2186,12 @@ O mesmo de [`turn_opened`](#o-corte-de-action-design-spec-41) — a mesma funç�
 > de sempre — deduzir pela barra pública é legítimo, ser avisado não é: o rótulo não é
 > entregue, mas a mecânica permite deduzi-lo. Escondê-lo de verdade exigiria mexer nas barras e
 > no corte da categoria, o que não está decidido.
+
+**Velocidade herdada.** Um repelir ou contra-ataque pode consumir da fila
+uma finta que nunca chegou a abrir. Para preservar o segredo da declaração,
+na abertura da reação e na reconexão os terceiros recebem `Legerity` e o
+total da velocidade, sem `skillValue` nem `attempts`. Esse corte vale também
+para o [histórico](match-history.md).
 
 #### O `move` da reação: o destino segue a fog
 
@@ -2671,7 +2770,7 @@ da primeira mensagem que cita cada NPC (em geral o `map_full_state` ou o `match_
 
 **Direção:** servidor → cliente. **Destino:** quem **conecta ou reconecta**, sempre que a
 partida já tem sessão viva (combate em andamento). **Não sai** enquanto a partida está só no
-lobby — não há combate para sincronizar, e `buildMatchFullState` devolve `nil`.
+lobby — não há combate para sincronizar, e `buildMatchFullStateLocked` devolve `nil`.
 
 `map_full_state` cobre o tabuleiro e só. Quem chegava no meio — ou reconectava, e o hook do
 front reconecta até cinco vezes sozinho — ficava sem barras, sem regime, sem cena, sem turno
@@ -2949,7 +3048,7 @@ com `move`/`remove`, caminho 0): o mesmo `relayPieceMove` (e, para tirar, o mesm
 
 | Momento | Quando |
 |---|---|
-| Abertura do turno (`open_next_action`, `pull_action`) | a ação que abre carrega um `Move`. **Qualquer categoria** — uma ação não tem CD vindo contra ela, e a posição não pode esperar, porque as reações seguintes dependem de onde a peça está. |
+| Abertura do turno (`open_next_action`, `pull_action`) | a ação que abre tem movimento real. A finta nunca move a peça. **Qualquer categoria** — uma ação não tem CD vindo contra ela, e a posição não pode esperar, porque as reações seguintes dependem de onde a peça está. |
 | Fechamento do turno (`close_turn`, e também `open_next_action`/`pull_action`) | uma fuga (qualquer das três, `Dash` ou `Shift`) **escapou** → vai ao destino; **falhou com `escapeLanding`** → vai para onde o mestre escolheu. Falhou sem escolha → nada sai, a peça fica. **A abertura da reação nunca desloca.** |
 
 As regras completas do lado da reação — de onde vem a CD, o que é escapar, e para onde vai a
@@ -3090,8 +3189,7 @@ Quando `isSettled` é `true`, o servidor projeta **uma cópia por destinatário*
 | **Dono** do personagem naquele `targets[]` | A verdade não projetada sobre **o próprio personagem**. |
 | **Todo o resto** | A versão rebaixada. |
 
-> **O alvo de um ataque deliberadamente NÃO é uma classe.** Uma finta contra você não te
-> avisa que era finta — privilegiar o alvo apagaria a finta do jogo.
+> Ser alvo por si só não revela a finta. Passar no teste de percepção revela o blefe.
 
 **Escondido (efeitos de status, PR 2).** A resolução liquidada vai a **todo** destinatário, mesmo
 a quem não percebe o ator Escondido (dono do produto: todos estão à mesa). O que sai é o **alvo**
@@ -3190,19 +3288,23 @@ aquela CD recebe a resolução sem os números que a entregariam por conta. **O 
    O mesmo gate, sobre o destino de uma fuga que **escapou** (o `piece_moved` dela), decide
    quem vê no histórico o `move.position` da reação.
 
-### Nota: a finta segue o mesmo eixo do TEMPO — desde B2, também neste protocolo
+### Quem descobre a finta
 
-`Feint` não aparece em `resolution_updated` — a resolução liquidada não tem campo para ela, a
-finta é da AÇÃO, não do cálculo. **Isso já não é mais "não aparece em payload nenhum deste
-protocolo"** — era verdade até B2 (design spec §4.2), quando [`turn_opened`](#turn_opened)
-passou a carregar `action`. Ela vive em `service.ProjectAction`, a mesma função que a Action
-History REST chama, e segue exatamente este eixo do TEMPO ali e em `turn_opened`: escondida
-de um terceiro enquanto `isSettled` é `false`; o mestre e o **dono** do ator sempre a veem
-(`Viewer.SeesAllOf`), turno aberto ou fechado — quem caiu na finta descobre dentro da
-resolução do MESMO turno (o sucesso foi contra um ataque falso, e o de verdade vem em
-seguida), nunca meses depois olhando o histórico. Ver a tabela de `feint` na seção de
-[`turn_opened`](#turn_opened) e [`match-history.md`](match-history.md), onde a mesma regra
-vale para o REST.
+O mestre e o dono conhecem a declaração. O alvo que percebeu também passa a
+conhecê-la. Para os demais, o servidor apresenta a imitação enquanto o turno
+está aberto. A mesma regra vale para a reconexão. Na liquidação,
+`resolution_updated.feintActionId` identifica a ação falsa para quem a vê.
+Marque esse id como finta, inclusive se o jogador não a percebeu durante
+o turno. Um turno comum ou uma ação invisível ao leitor não traz esse campo.
+A audiência da revelação é a da abertura. Aplicar Escondido depois de
+alguém ver a ação não lhe tira esse aviso. Tirar o Escondido durante o
+turno não dá o aviso a quem recebeu só `actorHidden` na abertura.
+O [histórico](match-history.md) já mostra a ação encerrada.
+
+Em um golpe real contra vários alvos, `action.total` é o acerto comum.
+Quando a diferença de Finta alterar o confronto de um deles, leia
+`targets[].hitTotal` para esse alvo. O servidor omite o número quando
+a CD oculta impedir a leitura. Não deduza o valor por outras parcelas.
 
 `master_action_enqueued` continua sendo a exceção do lado do mestre — projeta
 `action.MasterAction`, um tipo sem `Feint`, então nenhuma master action tem finta.
@@ -3401,7 +3503,6 @@ Registrado aqui para que a Fase 6 não descubra na integração. Fontes:
 |---|---|
 | **`turn_opened.actionType` é sempre `""`** | Não ramifique por ele. |
 | **`skills[]` é legado** | `skills[].difficulty` é aceito e persistido, mas **não é a corrente**: nenhuma margem atravessa por ele e nenhum desfecho o lê (a `Evasion` das fechadas é a exceção, por nome). A corrente de testes existe desde a fase 2 e usa `tests`/`chain` ([contrato](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)). |
-| **A finta não pesa no golpe** | A finta só decide quem a vê (spec §17.7, provisório); o efeito dela no golpe ou na reação do alvo não foi decidido. |
 | **A corrente da fila se perde no reinício** | Como a fila inteira e o turno aberto: a corrente só é gravada com o fechamento do turno. |
 | **`ReboundDamage` nunca é aplicado ao ator** | Viaja no registro do turno, não vira dano. |
 | **Armadura reduz zero** | Não existe entidade de armadura. A linha está codificada porque a forma importa. |

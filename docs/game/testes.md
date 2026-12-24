@@ -358,6 +358,9 @@ custar Stamina.
   crítico pesam nele por inteiro, e o crítico segue a regra geral.
 - **Um acerto falso**, se houver ataque, rolado como o do golpe que ela imita. Ele não dá dano. Sem ele, o acerto e a
   velocidade seriam o mesmo número, e a mesa logo perceberia qual golpe é finta.
+- **Uma velocidade de movimento falsa**, quando ela imita um ataque com movimento, rolada com a
+  perícia do movimento imitado (PO, 2026-12-24). Ela serve só para a mesa ver: não muda a vez da
+  finta, o que ela paga nem a posição da peça. Sem ela, as duas velocidades sairiam sempre iguais.
 
 **Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
 finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o
@@ -372,7 +375,8 @@ como dificuldade; o mestre pode trocar a perícia desse teste.
 - Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não pode repelir um golpe que sabe ser falso. No empate ele percebe, e a diferença é zero.
 - Se **não passa**, ele vê só o golpe e reage ao **acerto falso** como a um golpe de verdade, com tudo
   o que a reação traz: o bônus e a penalidade do repelir, a ação da fila gasta. Um crítico no acerto
-  falso **não dobra nada**.
+  falso dobra **o próprio acerto falso**, pela regra geral do crítico, e nada além disso: não há dano
+  nem retorno.
 - Com a Visão anulada, o alvo é enganado, mas não há diferença numérica a transferir.
 - Quem percebeu continua sabendo, mesmo se o mestre mudar o teste. A nova leitura decide a
   diferença e a brecha. Uma reação enviada por quem estava enganado mantém o custo e o resultado,
@@ -403,8 +407,8 @@ como dificuldade; o mestre pode trocar a perícia desse teste.
 
 #### A diferença vai para o golpe de verdade
 
-A diferença da Finta contra a Visão (de sucesso, ou de falha por menos de 10) mede o quanto o alvo foi
-enganado, e vai para a próxima ação de verdade:
+A diferença entre Finta e Visão passa para a próxima ação de verdade. Vale também
+uma diferença negativa, inclusive se a falta chegar a 10 e a sequência continuar.
 
 - **ataque:** entra no acerto contra o alvo enganado;
 - **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do movimento
@@ -439,6 +443,10 @@ mesma mecânica:
 4, entrando em 20. O golpe de velocidade 31 espera mais 3 e entra em 17. Quem tem prioridade
 19 age entre a segunda finta e o golpe. Em empate a sequência vem primeiro. Se a prioridade
 chegar a zero ou menos, o atraso que sobrou sai da nova prioridade do round seguinte, uma vez.
+Se ela ficou acima de zero, o atraso coube no round que fechou, e nada passa adiante.
+**O que passa nunca é mais que a soma das faltas e da Carga** (PO, 2026-12-24). Se a finta já abriu
+em dívida, a dívida está na barra e não entra outra vez no atraso: uma finta de 12 que abre em −18,
+seguida de um golpe de 20, atrasa o golpe em 8, e não em 26.
 Para uma ação composta compare com a menor das velocidades finais. A Carga desconta seu próprio
 atraso uma vez, à parte.
 
@@ -494,15 +502,7 @@ físico**.
 > Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §5, §16, §17).
 > Código-fonte: `internal/domain/skilltest/`.
 >
-> - TODO (finta, regras de 2026-12-22/23): hoje a finta vai num ataque, só decide quem a vê
->   (`feint_perceived`) e não pesa no golpe (`TODO(finta)` em `turn_resolver.go`). Passa a ser: a ação
->   marcada com Finta é toda falsa; a velocidade dela é o teste de Finta (não a Ligeireza); ela rola um
->   acerto falso (sem dano) que é a dificuldade da reação do alvo enganado (crítico nele não dobra); a
->   ação seguinte do mesmo ator, enviada antes de o mestre abrir a próxima, entra logo depois da finta,
->   atrasada pela falta da Finta contra a velocidade dela (atrasos somam; pode cair no round seguinte);
->   cada finta paga a barra como ação; a diferença Finta × Visão vai para a próxima ação de verdade
->   (acerto; ação composta: as duas velocidades; só movimento: espera), passando pela corrente de
->   fintas (vale a última); falha ≥10 numa finta de ataque: Guarda aberta vista só pelo alvo, corrente
->   segue, fecha quando uma finta seguinte passa; tudo se perde quando o fluxo disputado para.
 > - TODO [dono] (ação composta): a diferença da finta nas duas velocidades precisa ser enriquecida
 >   quando existirem a ordem das partes de uma ação e as ações compostas.
+> - TODO [PO, 2026-12-24] (redesenho do movimento): o movimento fingido não desloca a peça, e isso o
+>   denuncia a quem olha o mapa. Volta com a seta do vetor.

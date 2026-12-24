@@ -449,12 +449,12 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 		return out
 	}, now)
 	a.Chain = action.ChainEffect{
-		Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
+		Feint: a.Chain.Feint, Tests: a.Chain.Tests, Bonus: res.FinalBonus, Skipped: res.FinalSkipped,
 		MoveSkipped: res.MoveSkipped, InteractSkipped: res.InteractSkipped,
 		PreviewOpenGuard: c.Origin == skilltest.OriginReaction && c.HappenedAt == nil && res.FinalSkipped && c.BodyBreak(),
 	}
 	syncStrikeSpeed(a, c)
-	h := ChainHappening{Feints: s.refreshFeintChecks(c, a)}
+	h := s.refreshFeintChecks(c, a)
 	// Enquanto o golpe está suspenso, uma causa anterior pode sair (por
 	// exemplo a Carga retirada), mas uma nova só vale quando ele voltar.
 	if !a.StrikeSuspended || c.WasBroken {

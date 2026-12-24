@@ -144,15 +144,15 @@ func (s *MatchSession) EditChainTest(testID uuid.UUID, e ChainTestEdit) (*skillt
 	if err := s.validAgainstEdit(ck, e); err != nil {
 		return nil, ChainHappening{}, err
 	}
-	wasPassed := ck.Passed()
+	known := s.perceivedFeint[ck.CharacterID]
 	s.applyChainTestEdit(ck, e)
 	if feint {
 		// O teste contra a finta não está nos passos: o Walk não o lê. Relê-se aqui, passivo
 		// (Visão passiva), com os mesmos dados. Quem passa a passar entra em Feints.
 		var h ChainHappening
 		if ck.State == skilltest.StateRolled {
-			s.readFeintCheck(ck)
-			if !wasPassed && ck.Passed() {
+			s.readFeintCheck(s.liveAction(c.ActionID), ck)
+			if !known && ck.Passed() {
 				h.Feints = []uuid.UUID{ck.ID}
 			}
 		}
@@ -185,7 +185,7 @@ func (s *MatchSession) settleChainCount(c *skilltest.Chain, a *action.Action) Ch
 		if !declarationOnly(c) {
 			s.dropChain(c.ActionID)
 		}
-		a.Chain = action.ChainEffect{Tests: a.Chain.Tests}
+		a.Chain = action.ChainEffect{Tests: a.Chain.Tests, Feint: a.Chain.Feint}
 	}
 	if queued {
 		s.deriveSpeeds(a, a.SystemBias)
@@ -274,6 +274,9 @@ func (s *MatchSession) AddChainTest(
 	a, err := s.openChainAction(actionID)
 	if err != nil {
 		return nil, nil, ChainHappening{}, err
+	}
+	if a.Feint != nil {
+		return nil, nil, ChainHappening{}, chainInvalid(feintOnly)
 	}
 	if a.ReleaseEffectID != nil {
 		return nil, nil, ChainHappening{}, chainInvalid(releaseOnly)

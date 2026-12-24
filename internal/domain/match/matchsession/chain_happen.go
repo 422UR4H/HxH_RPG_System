@@ -66,7 +66,7 @@ func (s *MatchSession) happenChain(a *action.Action) ChainHappening {
 	c.MoveSkippedAtHappen = a.Chain.MoveSkipped
 	// Os testes contra um status pesam agora, uma vez, com o desfecho deste instante.
 	h.add(s.settleAgainstTests(c, now))
-	if len(c.Tests) > 0 {
+	if len(c.Tests) > 0 || len(c.FeintChecks) > 0 {
 		h.Chains = append(h.Chains, id)
 	}
 	return h
@@ -138,29 +138,8 @@ func (s *MatchSession) newFeintChecks(a *action.Action, now time.Time) []*skillt
 	return out
 }
 
-// deriveFeint deriva o total da finta como as velocidades: os dados que caíram no envio, a
-// perícia Feint da ficha, a condição do mestre e os status do ator no conjunto do ataque. Hoje
-// o total só dá a CD dos testes de Visão dos alvos; o peso dele no golpe ou na reação do alvo
-// segue em aberto (spec §17.7, TODO(finta) em service.deriveHit).
-func (s *MatchSession) deriveFeint(a *action.Action) {
-	sheet := s.charSheets[a.GetActorID()]
-	if a.Feint == nil || sheet == nil {
-		return
-	}
-	a.Feint.SkillName = enum.Feint.String()
-	a.Feint.SkillValue = skillValueOn(sheet, enum.Feint)
-	a.Feint.Result = s.deriveCheck(a.Feint, service.RollInput{
-		SkillName:  a.Feint.SkillName,
-		SkillValue: a.Feint.SkillValue,
-		Condition:  a.Feint.Context.Condition,
-		Status: s.statusRoll(a.GetActorID(), statuseffect.Test{
-			Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack},
-		}),
-	}).Total
-}
-
 // readFeintCheck relê o teste contra a finta, passivo, com os mesmos dados.
-func (s *MatchSession) readFeintCheck(ck *skilltest.Check) {
+func (s *MatchSession) readFeintCheck(a *action.Action, ck *skilltest.Check) {
 	out := s.deriveSkillTest(ck, true)
 	ck.Outcome = &out
 	ck.State = skilltest.StateRolled
@@ -168,27 +147,31 @@ func (s *MatchSession) readFeintCheck(ck *skilltest.Check) {
 	if out.AutoFailed {
 		ck.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[ck.CharacterID], ck.Subject.StatusTest()).AutoFailKinds
 	}
+	s.previewFeint(a, ck)
 }
 
-// refreshFeintChecks faz a CD de cada teste contra a finta acompanhar o total da finta (uma
-// edição do mestre na condição dela, um status do atacante) e o relê. Devolve os ids dos que
-// passaram agora; quem já tinha passado não se repete, e a linha de quem viu nunca é tirada.
-func (s *MatchSession) refreshFeintChecks(c *skilltest.Chain, a *action.Action) []uuid.UUID {
+// A CD acompanha a Finta. O mestre recebe a corrente se a leitura
+// mudou e o alvo só é avisado quando reconhece o blefe pela primeira vez.
+func (s *MatchSession) refreshFeintChecks(c *skilltest.Chain, a *action.Action) ChainHappening {
+	var h ChainHappening
 	if c.HappenedAt == nil || len(c.FeintChecks) == 0 || a.Feint == nil {
-		return nil
+		return h
 	}
-	s.deriveFeint(a)
-	var passed []uuid.UUID
+	s.deriveSpeeds(a, a.SystemBias)
 	for _, ck := range c.FeintChecks {
-		was := ck.Passed()
+		known := s.perceivedFeint[ck.CharacterID]
+		old, cd := ck.Outcome, ck.Difficulty.Value
 		ck.Difficulty = skilltest.Difficulty{Value: a.Feint.Result}
 		ck.NoDifficulty = false
-		s.readFeintCheck(ck)
-		if !was && ck.Passed() {
-			passed = append(passed, ck.ID)
+		s.readFeintCheck(a, ck)
+		if old != nil && (cd != ck.Difficulty.Value || old.Total != ck.Outcome.Total || old.AutoFailed != ck.Outcome.AutoFailed || old.Bias != ck.Outcome.Bias) {
+			h.Chains = []uuid.UUID{c.ActionID}
+		}
+		if !known && ck.Passed() {
+			h.Feints = append(h.Feints, ck.ID)
 		}
 	}
-	return passed
+	return h
 }
 
 // HasCounterattackOpening verifica a brecha do ataque original. A Guarda

@@ -1,12 +1,15 @@
 package matchsession_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -989,5 +992,293 @@ func TestCounterattackDefenseReturnBeforeDirectDamage(t *testing.T) {
 		if tr.Damaged[i].CharacterID != id || tr.Damaged[i].Delta != -8 || tr.Deaths[i].Effect.CharacterID != id {
 			t.Fatalf("wrong order at %d: damage %v, death %v, want %v", i, tr.Damaged[i].CharacterID, tr.Deaths[i].Effect.CharacterID, id)
 		}
+	}
+}
+
+// Um golpe que está de pé não tem brecha: o status que recusa o repelir segue a regra comum
+// das reações. A fechada dá lugar à padrão e a aberta fica. Suspender tiraria a Defesa.
+func TestRepelAgainstStandingBlowFollowsStatusRules(t *testing.T) {
+	for name, effect := range map[string]func(uuid.UUID) statuseffect.Effect{
+		"open guard": func(id uuid.UUID) statuseffect.Effect {
+			return effectOf(id, statuseffect.KindOpenGuard, statuseffect.Params{})
+		},
+		"paralyzed attack": func(id uuid.UUID) statuseffect.Effect { return paralyzedIn(id, statuseffect.DomainAttack) },
+	} {
+		for _, opened := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, opened=%t", name, opened), func(t *testing.T) {
+				r := newDuelRig(t, enum.Race)
+				r.s.SetRollSource(fixedSource{face: 9})
+				a := r.enqueue(t, r.py, presetAttack(r.y, [2]int{9, 8}, r.x))
+				mustOpen(t, r.s)
+				re := repelTo(r.x, a.GetID(), [2]int{9, 9})
+				r.attach(t, r.px, re)
+				if opened {
+					if _, _, err := r.s.OpenReaction(re.GetID()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{effect(r.x)})
+				_, swapped := r.s.DropRefusedByStatusWithReactions(r.x)
+				cr := r.s.ResolveOpenTurn().CharacterResults[0]
+				if opened {
+					if len(swapped) != 0 || cr.ReactionID != re.GetID() || !cr.Avoided || len(cr.Payouts) != 1 {
+						t.Fatalf("a reação aberta não ficou = %+v", cr)
+					}
+					return
+				}
+				if len(swapped) != 1 || cr.ReactionKind != string(action.ReactDefault) || cr.Defense.Total == 0 {
+					t.Fatalf("a padrão não entrou no lugar = %+v", cr)
+				}
+				r.s.ReplaceStatusEffects(r.x, nil)
+				if back, refused := r.s.RestoreSwappedReactions(swapped); len(back) != 1 || len(refused) != 0 {
+					t.Fatalf("desfazer = %v, %v", back, refused)
+				}
+				cr = r.s.ResolveOpenTurn().CharacterResults[0]
+				if cr.ReactionID != re.GetID() || !cr.Avoided || r.liveReaction(t, re.GetID()).StrikeSuspended {
+					t.Fatalf("o repelir não voltou = %+v", cr)
+				}
+			})
+		}
+	}
+}
+
+// O golpe da fila empresta as edições ao repelir, para o caso de ele voltar a ser um
+// contra-ataque. Um repelir não tem acerto nem dano, e o histórico não registra esses campos.
+func TestRepelRecordsOnlyEditsOfItsOwnRolls(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	q := r.enqueue(t, r.py, presetAttack(r.y, [2]int{4, 6}, r.x))
+	fast := presetAttack(r.x, [2]int{4, 6}, r.y)
+	fast.Speed.Context.Condition = &action.RollCondition{Modifier: 9}
+	a := r.enqueue(t, r.px, fast)
+	for _, field := range []action.ConditionField{action.FieldHit, action.FieldDamage, action.FieldSpeed} {
+		if _, err := r.s.ApplyMasterAction(conditionOn(q.GetID(), field, action.RollCondition{Modifier: 1}), uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tn := mustOpen(t, r.s)
+	re := repelWith(r.y, a.GetID(), [2]int{5, 5}, q.Attack.Weapon)
+	r.attach(t, r.py, re)
+	if !slices.Contains(r.liveReaction(t, re.GetID()).ConsumedActionIDs, q.GetID()) {
+		t.Fatal("o repelir não consumiu o golpe da fila")
+	}
+	peeked, taken := r.s.PeekOverridesFor(tn), r.s.TakeOverridesFor(tn)
+	for _, got := range [][]match.OverriddenValue{peeked, taken} {
+		if len(got) != 1 || got[0].Field != "speed.condition" {
+			t.Fatalf("edições gravadas = %+v", got)
+		}
+	}
+}
+
+// O repelir aberto fica como está sob um status posterior. Se o mestre derruba o golpe e desfaz
+// a edição, ele volta a valer: o desfecho não depende do caminho.
+func TestOpenedRepelReturnsWithTheBlow(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, _ := incomingBlow(t, f, false)
+	low := ck.Outcome.Total
+	setChainCD(t, f, ck.ID, low)
+	actor := f.chars[0]
+	re := repelTo(actor, parent.GetID(), [2]int{9, 9})
+	if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(re.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	outcome := func() (bool, int) {
+		cr := f.s.ResolveOpenTurn().CharacterResults[0]
+		return cr.Avoided, cr.EffectiveDamage
+	}
+	avoided, damage := outcome()
+	if !avoided || damage != 0 {
+		t.Fatalf("a reação aberta não ficou: evitou = %t, dano = %d", avoided, damage)
+	}
+	setChainCD(t, f, ck.ID, low+10)
+	f.s.ResolveOpenTurn()
+	setChainCD(t, f, ck.ID, low)
+	if avoided, damage = outcome(); !avoided || damage != 0 {
+		t.Fatalf("depois de cair e voltar: evitou = %t, dano = %d", avoided, damage)
+	}
+}
+
+// Só o status posterior à abertura é ignorado. Abrir um golpe que o status já impedia não o libera.
+func TestOpeningBlockedStrikeDoesNotFreeTheRepel(t *testing.T) {
+	for _, openFirst := range []bool{false, true} {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, false)
+		low, actor := ck.Outcome.Total, f.chars[0]
+		re := repelTo(actor, parent.GetID(), [2]int{9, 9})
+		if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
+			t.Fatal(err)
+		}
+		setChainCD(t, f, ck.ID, low+10)
+		f.s.ResolveOpenTurn()
+		open := func() {
+			if _, _, err := f.s.OpenReaction(re.GetID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if openFirst {
+			open()
+		}
+		changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+		if !openFirst {
+			open()
+		}
+		setChainCD(t, f, ck.ID, low)
+		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; (cr.ReactionKind == string(action.ReactRepel)) != openFirst {
+			t.Errorf("aberto antes do status = %t: reação %s", openFirst, cr.ReactionKind)
+		}
+	}
+}
+
+// O contra-ataque perdeu a causa e um status impede o repelir: o golpe do atacante aconteceu, e o
+// alvo o recebe na reação padrão, com o que já pagou. A configuração espera por uma volta.
+func TestStrikeWithoutAnswerFallsToDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		opened, block   bool
+		kind            action.ReactionKind
+		defends, reflex bool
+	}{
+		{"closed", false, false, action.ReactDefault, true, true},
+		{"opened", true, false, action.ReactDefault, true, true},
+		{"cannot react", false, true, action.ReactNothing, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			parent, ck, _ := incomingBlow(t, f, true)
+			low, actor := ck.Outcome.Total, f.chars[0]
+			// Acima do reflexo passivo, para a Defesa também entrar.
+			if _, err := f.s.ApplyMasterAction(conditionOn(parent.GetID(), action.FieldHit, action.RollCondition{Modifier: 5}), f.master); err != nil {
+				t.Fatal(err)
+			}
+			r := counterChoice(actor, parent.GetID())
+			if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+				t.Fatal(err)
+			}
+			effect := paralyzedIn(actor, statuseffect.DomainAttack)
+			if tc.block {
+				effect = effectOf(actor, statuseffect.KindUnconscious, statuseffect.Params{})
+			}
+			changeStatus(f.s, actor, effect)
+			f.s.ResolveOpenTurn()
+			if tc.opened {
+				if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, paid := f.s.BarState(actor, action.BarAction)
+			setChainCD(t, f, ck.ID, low)
+			cr := f.s.ResolveOpenTurn().CharacterResults[0]
+			live := f.s.GetActiveRound().CurrentTurn().ReactionRef(r.GetID())
+			if live.StrikeSuspended || cr.ReactionID != r.GetID() || cr.ReactionKind != string(tc.kind) ||
+				(cr.Defense.SkillName != "") != tc.defends || (cr.Dodge.SkillName != "") != tc.reflex {
+				t.Fatalf("resposta = %+v", cr)
+			}
+			if live.Attack != nil || live.Repel != nil || len(live.TargetID) != 0 {
+				t.Fatalf("sobrou golpe na padrão = %+v", live)
+			}
+			// Terceiros nunca recebem a rolagem da velocidade que veio da fila.
+			if seen := service.ProjectAction(*live, service.Viewer{}, true); len(seen.Speed.Attempts.Primary) != 0 || seen.Speed.SkillValue != 0 {
+				t.Fatalf("velocidade privada = %+v", seen.Speed)
+			}
+			if _, after := f.s.BarState(actor, action.BarAction); len(paid) != 1 || !slices.Equal(after, paid) {
+				t.Fatalf("custo = %v, antes %v", after, paid)
+			}
+			before := f.src.rolls
+			setChainCD(t, f, ck.ID, low+10)
+			changeStatus(f.s, actor)
+			res := f.s.ResolveOpenTurn()
+			if live.ReactionKind != action.ReactCounterattack || live.Dodge != nil || len(res.Counterattacks) != 1 || f.src.rolls != before {
+				t.Fatalf("o contra-ataque não voltou = %+v", live)
+			}
+			setChainCD(t, f, ck.ID, low)
+			if f.s.ResolveOpenTurn(); live.ReactionKind != action.ReactRepel || live.Dodge != nil {
+				t.Fatalf("o repelir não voltou = %+v", live)
+			}
+		})
+	}
+}
+
+// A defesa que o motor pôs diante de um contra-ataque que não aconteceu não vai ao histórico.
+func TestCloseDropsIdleDefaultDefense(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, true)
+		attacker := parent.GetActorID()
+		a, _ := openCounterattacks(t, f, parent)
+		tn := f.s.GetActiveRound().CurrentTurn()
+		if sent {
+			if _, err := f.s.AttachReaction(f.players[1], reactionBy(attacker, a.GetID(), action.ReactDefault)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setChainCD(t, f, ck.ID, ck.Outcome.Total)
+		if f.s.ResolveOpenTurn(); tn.ReactionForParent(attacker, a.GetID()) == nil {
+			t.Fatal("a defesa precisa esperar enquanto o turno está aberto")
+		}
+		if _, err := f.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		left := 0
+		for _, r := range tn.GetReactions() {
+			if r.GetActorID() == attacker {
+				left++
+			}
+		}
+		if want := map[bool]int{false: 0, true: 1}[sent]; left != want {
+			t.Errorf("enviada = %t: %d defesas do atacante, esperadas %d", sent, left, want)
+		}
+	}
+}
+
+// As edições gravadas são só as do que a resposta é agora: a da Defesa padrão não acompanha o
+// golpe que voltou, e a da velocidade fica, porque ela já foi paga.
+func TestDefaultFallbackKeepsOnlyItsOwnEdits(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, _ := incomingBlow(t, f, true)
+	low, actor := ck.Outcome.Total, f.chars[0]
+	r := counterChoice(actor, parent.GetID())
+	if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(field action.ConditionField, by int) {
+		t.Helper()
+		if _, err := f.s.ApplyMasterAction(conditionOn(r.GetID(), field, action.RollCondition{Modifier: by}), f.master); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fields := func() []string {
+		var out []string
+		for _, o := range f.s.PeekOverridesFor(f.s.GetActiveRound().CurrentTurn()) {
+			out = append(out, o.Field)
+		}
+		slices.Sort(out)
+		return out
+	}
+	edit(action.FieldSpeed, 3)
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	setChainCD(t, f, ck.ID, low)
+	f.s.ResolveOpenTurn()
+	edit(action.FieldDefense, 7)
+	want := f.s.ResolveOpenTurn().CharacterResults[0].Defense.Total
+	if got := fields(); !slices.Equal(got, []string{"defense.condition", "speed.condition"}) {
+		t.Errorf("na padrão = %v", got)
+	}
+	setChainCD(t, f, ck.ID, low+10)
+	changeStatus(f.s, actor)
+	f.s.ResolveOpenTurn()
+	if got := fields(); !slices.Equal(got, []string{"speed.condition"}) {
+		t.Errorf("de volta ao golpe = %v", got)
+	}
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	setChainCD(t, f, ck.ID, low)
+	if got := f.s.ResolveOpenTurn().CharacterResults[0].Defense.Total; got != want {
+		t.Errorf("a edição da Defesa se perdeu: %d, esperada %d", got, want)
 	}
 }

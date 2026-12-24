@@ -13,7 +13,7 @@ type OwnAct struct {
 	// ChargesBar: o ato cobra alguma barra (ação ou movimento); gasta a sobra das recuperações
 	// (DimBarSpeed).
 	ChargesBar bool
-	// Neutral: as reações que não mexem no bônus do repelir — a padrão, a esquiva, a esquiva
+	// Neutral: a finta e as reações que não mexem no bônus do repelir — a padrão, a esquiva, a esquiva
 	// fechada e não fazer nada.
 	Neutral bool
 	// Strike é o golpe do ato (um ataque, ou um repelir), nil quando ele não golpeia.
@@ -47,6 +47,10 @@ func (a OwnAct) uses(m Modifier) bool {
 // teste…) não é golpe nem neutra: perde o bônus do repelir (dono, 2026-12-19).
 func OwnActOf(a *action.Action, against []uuid.UUID) OwnAct {
 	act := OwnAct{UsesActionSpeed: a.ChargesActionBar(), ChargesBar: len(a.Bars()) > 0}
+	if a.Feint != nil {
+		act.Neutral = true
+		return act
+	}
 	switch a.ReactionKind {
 	case action.ReactDefault, action.ReactDodge, action.ReactClosedDodge, action.ReactNothing:
 		act.Neutral = true

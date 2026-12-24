@@ -536,6 +536,12 @@ escape tem desvantagem e os testes de percepção também.
 - **Sai:** sozinha, quando a batalha acaba (a mesa passa do round disputado para o livre).
   O mestre também pode tirá-la antes.
 
+Na [finta de ataque](../testes.md#a-finta), errar por 10 ou mais também
+pode deixar a Guarda aberta **só contra o alvo que leu a finta**. Só ele e o
+mestre veem essa brecha. Ela segue a duração da sequência. Se o personagem já
+estiver de Guarda aberta para todos, aplique as limitações uma vez. Quando a
+brecha particular fechar, a Guarda aberta para todos continua valendo.
+
 ### Mente (vontade)
 
 **Compelido** — o personagem é obrigado a seguir uma **conduta**, uma regra de comportamento que

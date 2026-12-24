@@ -1,6 +1,8 @@
 package match
 
 import (
+	"slices"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/google/uuid"
 )
@@ -190,6 +192,11 @@ type ledgerEntry struct {
 }
 
 func NewModifierLedger() ModifierLedger { return ModifierLedger{} }
+
+// Clone isola as entradas que Act altera ao simular a abertura da fila.
+func (l ModifierLedger) Clone() ModifierLedger {
+	return ModifierLedger{entries: slices.Clone(l.entries)}
+}
 
 func (l *ModifierLedger) Add(m Modifier) { l.AddEarned(m, 0) }
 
