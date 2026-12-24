@@ -319,7 +319,9 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 	// A mesma forma pública para o golpe real e o imitado. Só tirar os
 	// dados na imitação já diria qual é ela. A velocidade de uma reação
 	// pode vir da fila privada, que nem a liquidação revela.
-	strike := a.ReactionKind == action.ReactRepel || a.ReactionKind == action.ReactCounterattack
+	// O golpe que caiu na reação padrão guarda a velocidade que já pagou.
+	strike := a.ReactionKind == action.ReactRepel || a.ReactionKind == action.ReactCounterattack ||
+		(a.ReactToID != uuid.Nil && a.ReactionKind.IsFree() && a.Speed.SkillName != "")
 	if strike || (!isSettled && (a.ReactToID == uuid.Nil || a.Feint != nil) && !v.PerceivedFeints[a.GetID()]) {
 		out.SpeedTotalOnly = true
 		out.Speed.RollCheck = action.RollCheck{SkillName: a.Speed.SkillName, Result: a.Speed.Result}
@@ -330,14 +332,14 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 			out.Feint = nil
 			if a.Move != nil {
 				mv := *a.Move
-				mv.FinalSpeed = a.Speed.Result
+				if a.Attack == nil {
+					mv.FinalSpeed = a.Speed.Result
+					out.TargetID, out.Speed = nil, action.ActionSpeed{}
+				}
 				if mv.Speed != nil {
 					mv.Speed = &action.RollCheck{SkillName: mv.Speed.SkillName, Result: mv.FinalSpeed}
 				}
 				out.Move = &mv
-				if a.Attack == nil {
-					out.TargetID, out.Speed = nil, action.ActionSpeed{}
-				}
 			}
 		}
 	}

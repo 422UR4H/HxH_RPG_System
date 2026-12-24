@@ -109,6 +109,16 @@ E tem mais: como a média puxou p2 de 12 para 9, ele passa a agir **depois de p3
 É isso que impede o mais rápido de dominar a batalha de graça. Agir mais vezes é sempre
 possível — só não é grátis.
 
+### Quando ninguém consegue pagar
+
+Às vezes um round começa e todos os que declararam estão em dívida: nenhuma ação cabe no preço. Então
+**a de maior prioridade abre mesmo assim, e a dívida segue** (PO, 2026-12-24). A ação acontece de
+qualquer jeito, só não é grátis. Isso vale só para a primeira ação do round. Depois dela, quem não
+consegue pagar espera o próximo.
+
+**Exemplo.** Só o Gon e o Killua têm ação na fila. O Gon deve 40 e tirou 14; o Killua deve 50 e tirou
+20. A ação do Gon fica em −26 e a do Killua em −30. O Gon age, e continua devendo.
+
 ## O que sobra atravessa o round
 
 O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida. Trocar de cena ou de mapa no meio do round também não zera a barra.
@@ -199,7 +209,9 @@ uma vez. Em empate, a continuação tem a vez.
 Por exemplo, uma finta de 24 abre em 24. A próxima finta tira 28 e entra em
 20, pois faltaram 4. Para um golpe de 31 faltam mais 3. Ele entra em 17 e
 alguém com prioridade 19 age antes dele. Quando a prioridade chega a zero
-ou menos, o atraso que sobra passa uma vez ao round seguinte.
+ou menos, o atraso que sobra passa uma vez ao round seguinte. Ele nunca passa da
+soma das faltas e da Carga: a dívida com que a finta abriu já está na barra e não
+é cobrada de novo no atraso.
 
 Isso vale também se o mestre encerrou o round sem abrir outra ação. Por
 exemplo, uma finta de 12 abre em 12 e o golpe de 29 chega depois da virada,

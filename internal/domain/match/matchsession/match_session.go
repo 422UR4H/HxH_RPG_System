@@ -1502,7 +1502,9 @@ func (s *MatchSession) CharacterIDs() []uuid.UUID {
 
 // scheduleInput assembles what one scheduling decision reads.
 func (s *MatchSession) scheduleInput() service.ScheduleInput {
-	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s, Feints: s.scheduleFeints(), NewProjection: s.newQueueProjection}
+	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s,
+		Unstarted: s.activeRound.GetMode() == enum.Race && s.activeRound.TurnCount() == 0,
+		Feints:    s.scheduleFeints(), NewProjection: s.newQueueProjection}
 }
 
 func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
@@ -1765,6 +1767,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
+	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
 	s.settleFeint()
 	var earned []uuid.UUID
@@ -2974,7 +2977,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		}
 	}
 
-	if !a.HasRealMove() {
+	if !a.HasRealMove() && !a.FakesMoveSpeed() {
 		return
 	}
 	// moveSpeed: the skill comes from the category, and so does whether it rolls at all.
@@ -3159,7 +3162,7 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 	for i := range a.Skills {
 		test(&a.Skills[i].RollCheck)
 	}
-	if a.HasRealMove() {
+	if a.HasRealMove() || a.FakesMoveSpeed() {
 		// A Shift takes the dice set's average and rolls NOTHING. Rolling anyway would be
 		// harmless in production and poisonous in a test: a scripted RollSource would be
 		// drained by the phantom roll and every number after it would shift.

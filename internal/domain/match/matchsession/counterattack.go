@@ -200,6 +200,8 @@ type reactionStrike struct {
 	charge    *skilltest.Check
 	// freeAtOpening: nenhum status impedia o repelir quando o mestre abriu a reação.
 	freeAtOpening bool
+	// dodge é o reflexo da reação padrão em que o golpe caiu, com os dados e as edições dele.
+	dodge *action.Dodge
 }
 
 func copyStrikeRoll(rc action.RollCheck) action.RollCheck {
@@ -284,8 +286,8 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.canStrike(parent, actor, b.attack.Weapon):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactCounterattack {
-				r.ReactionKind = action.ReactCounterattack
-				r.Attack, r.Repel, r.TargetID = b.attack, nil, []uuid.UUID{parent.GetActorID()}
+				s.turnStrikeInto(r, action.ReactCounterattack)
+				r.Attack, r.TargetID = b.attack, []uuid.UUID{parent.GetActorID()}
 				s.rollStrikeDice(r)
 			}
 		case s.standingRepel(parent, r):
@@ -294,9 +296,24 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.canRestoreRepel(parent, r, b):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
-				r.ReactionKind = action.ReactRepel
-				r.Attack, r.Repel, r.TargetID = nil, b.repel, nil
+				s.turnStrikeInto(r, action.ReactRepel)
+				r.Repel = b.repel
 				s.rollStrikeDice(r)
+			}
+		case s.fallsToDefault(parent, actor):
+			// A brecha acabou e nem o repelir cabe. O alvo volta à reação padrão, sem perder a
+			// configuração nem o que já pagou.
+			r.StrikeSuspended = false
+			if isStrikeReaction(r) || !t.IsOpened(r.GetID()) {
+				seat := seatedReactionUnder(statuseffect.Summarize(s.strikeEffects(parent, r)), actor, parent.GetID())
+				s.turnStrikeInto(r, seat.ReactionKind)
+				if seat.Dodge != nil {
+					if b.dodge == nil {
+						b.dodge = seat.Dodge
+					}
+					r.Dodge = b.dodge
+				}
+				r.WithoutReflexDodge, r.WithoutDefaultDefense = seat.WithoutReflexDodge, seat.WithoutDefaultDefense
 			}
 		default:
 			r.StrikeSuspended = true
@@ -307,6 +324,41 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		if c := s.chains[v.GetID()]; c != nil && t.IsOpened(v.GetID()) && !r.StrikeSuspended && (c.HappenedAt == nil || v.StrikeSuspended) {
 			s.resumeChain(r, c)
 		}
+	}
+}
+
+// fallsToDefault: o golpe do autor está de pé contra actor, ou a finta já não lhe dá brecha.
+func (s *MatchSession) fallsToDefault(parent *action.Action, actor uuid.UUID) bool {
+	return !parent.Chain.Skipped && slices.Contains(parent.TargetID, actor) &&
+		(parent.Feint == nil || !s.counterOpening(parent, actor))
+}
+
+// turnStrikeInto troca o tipo do golpe pago e tira os componentes do anterior. A reação padrão
+// não lê velocidade, então quem volta dela a relê, com os mesmos dados.
+func (s *MatchSession) turnStrikeInto(r *action.Action, kind action.ReactionKind) {
+	fromDefault := !isStrikeReaction(r)
+	r.ReactionKind = kind
+	r.Attack, r.Repel, r.Dodge, r.TargetID = nil, nil, nil, nil
+	r.WithoutReflexDodge, r.WithoutDefaultDefense = false, false
+	if fromDefault && isStrikeReaction(r) {
+		s.deriveSpeeds(r, r.SystemBias)
+	}
+}
+
+// dropIdleDefenses tira do turno fechado a reação padrão que o motor pôs diante de um
+// contra-ataque que não aconteceu: ninguém a enviou e ela não respondeu a nada. Fica só a que o
+// mestre abriu com testes, porque eles foram rolados à vista da mesa.
+func (s *MatchSession) dropIdleDefenses(t *turn.Turn) {
+	for _, r := range t.GetReactions() {
+		if !r.StrikeSuspended || !t.IsSeated(r.GetID()) {
+			continue
+		}
+		if c := s.chains[r.GetID()]; c != nil && c.HappenedAt != nil && len(c.Tests) > 0 {
+			continue
+		}
+		t.Unseat(r.GetID())
+		s.dropEdits(r.GetID())
+		s.noteAnchorMove(t.GetID(), r.GetID(), r.ReactToID)
 	}
 }
 
@@ -373,6 +425,11 @@ func (s *MatchSession) noteStrikeOpening(parent, r *action.Action) {
 }
 
 func (s *MatchSession) statusAllowsRepel(parent, r *action.Action) bool {
+	return statusBlock(statuseffect.Summarize(s.strikeEffects(parent, r)), &action.Action{ReactionKind: action.ReactRepel}) == nil
+}
+
+// strikeEffects são os status que pesam sobre a resposta de r quando o golpe pago deixa de valer.
+func (s *MatchSession) strikeEffects(parent, r *action.Action) []statuseffect.Effect {
 	actor := r.GetActorID()
 	// Ao voltar a repelir, a Guarda pública da Carga sai. Só depois
 	// incorporamos a particular, que pode continuar limitando este golpe.
@@ -380,8 +437,7 @@ func (s *MatchSession) statusAllowsRepel(parent, r *action.Action) bool {
 	if c := s.chains[r.GetID()]; c != nil && c.GuardEffectID != nil {
 		effects = slices.DeleteFunc(slices.Clone(effects), func(e statuseffect.Effect) bool { return e.ID == *c.GuardEffectID })
 	}
-	effects = s.withFeintGuard(effects, actor, parent.GetActorID())
-	return statusBlock(statuseffect.Summarize(effects), &action.Action{ReactionKind: action.ReactRepel}) == nil
+	return s.withFeintGuard(effects, actor, parent.GetActorID())
 }
 
 // ReadWithdrawnCharge permite avisar quem já via o teste que saiu,

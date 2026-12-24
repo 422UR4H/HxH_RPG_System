@@ -23,18 +23,18 @@ func fakeAttack(actor, target uuid.UUID) *action.Action {
 func TestFeintAction(t *testing.T) {
 	t.Run("one speed check and a separate fake hit", func(t *testing.T) {
 		r := newDuelRig(t, enum.Race)
-		src := &scriptedFaces{faces: []int{7, 8, 10, 10, 4, 4, 4, 4, 4, 4}}
+		src := &scriptedFaces{faces: []int{7, 8, 2, 3, 10, 10, 4, 4, 4, 4}}
 		r.s.SetRollSource(src)
 		a := fakeAttack(r.x, r.y)
 		a.Move = dashBy(r.x).Move
 		r.enqueue(t, r.px, a)
-		if src.i != 4 || a.Speed.SkillName != "Feint" || a.Speed.Result != 15 || a.Feint.Result != 15 ||
+		if src.i != 6 || a.Speed.SkillName != "Feint" || a.Speed.Result != 15 || a.Feint.Result != 15 ||
 			!slices.Equal(a.Attack.Hit.Attempts.Primary, []int{10, 10}) || !a.Attack.Damage.Attempts.IsEmpty() {
 			t.Fatalf("dados = %d, velocidade = %+v, finta = %+v, ataque = %+v", src.i, a.Speed, a.Feint, a.Attack)
 		}
 		tr := mustOpenNext(t, r.s)
 		cr := tr.OpenedResolution.CharacterResults[0]
-		if !cr.Hit.IsCritical || cr.Hit.Total != 40 || cr.EffectiveDamage != 0 || cr.Stun != nil || src.i != 4 {
+		if !cr.Hit.IsCritical || cr.Hit.Total != 40 || cr.EffectiveDamage != 0 || cr.Stun != nil || src.i != 6 {
 			t.Fatalf("colisão = %+v, dados = %d", cr, src.i)
 		}
 		closed, err := r.s.CloseOpenTurn()
@@ -488,8 +488,11 @@ func TestFeintExposureCounter(t *testing.T) {
 			reach = true
 			setFeintReading(t, r, a, 24)
 			res = r.s.ResolveOpenTurn()
-			if len(res.Counterattacks) != 0 || !r.liveReaction(t, escape.GetID()).StrikeSuspended || live.StrikeSuspended == tc.paidRepel {
+			if len(res.Counterattacks) != 0 || !r.liveReaction(t, escape.GetID()).StrikeSuspended || live.StrikeSuspended {
 				t.Fatalf("reconciliação = %+v", live)
+			}
+			if !tc.paidRepel && live.ReactionKind != action.ReactDefault {
+				t.Fatalf("sem brecha e sem repelir cabe a padrão, não %s", live.ReactionKind)
 			}
 			if tc.paidRepel && (live.ReactionKind != action.ReactRepel || res.CharacterResults[0].ReactionTotal != 18) {
 				t.Fatal("perdeu o repelir convertido")
@@ -633,7 +636,7 @@ func TestFeintExposureSurvivesRushGuardRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := r.s.ResolveOpenTurn()
-	if !live.StrikeSuspended || live.ReactionKind == action.ReactRepel || len(res.Counterattacks) != 0 || len(r.s.StatusEffectsOf(r.x)) != 0 {
+	if live.StrikeSuspended || live.ReactionKind != action.ReactDefault || !live.WithoutReflexDodge || len(res.Counterattacks) != 0 || len(r.s.StatusEffectsOf(r.x)) != 0 {
 		t.Fatalf("reação após retirar a Carga = %s, suspensa = %t", live.ReactionKind, live.StrikeSuspended)
 	}
 }
@@ -1572,5 +1575,87 @@ func TestFeintMoveMarginRoundWindow(t *testing.T) {
 				t.Fatalf("em dívida = %t, round %d: margem viva = %t", indebted, i+1, ok)
 			}
 		}
+	}
+}
+
+// O excedente não passa da soma das faltas: a dívida com que a finta abriu já está na barra, e
+// cobrá-la também no atraso contaria duas vezes.
+func TestFeintSequenceExcessIsCappedByDelays(t *testing.T) {
+	for _, tc := range []struct {
+		feints []int
+		speed  int
+		delay  float64
+	}{{[]int{12}, 20, 8}, {[]int{12}, 12, 0}, {[]int{12, 15}, 26, 14}} { // a 2ª finta leva +1 da margem: faltam 4 e depois 10
+		r := sequenceRig(t)
+		status, err := r.s.GetCharacterStatus(r.x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status.BarFor(action.BarAction).Balance = -200
+		var acts []*action.Action
+		for _, speed := range tc.feints {
+			acts = append(acts, r.enqueue(t, r.px, sequenceAction(r.x, r.y, speed, true)))
+		}
+		last := r.enqueue(t, r.px, sequenceAction(r.x, r.y, tc.speed, false))
+		for _, f := range acts {
+			openSequence(t, r, f)
+			if !openNextOrCloseRound(t, r.s) {
+				t.Fatal("a continuação deveria esperar o round seguinte")
+			}
+		}
+		carry, _ := r.s.BarState(r.x, action.BarAction)
+		expectSequence(t, r.s, carry+float64(last.Speed.Result)-tc.delay)
+	}
+}
+
+// A imitação de um ataque com movimento mostra uma velocidade de movimento própria. Ela não muda
+// a vez, as barras nem o mapa.
+func TestFeintCompositeShowsItsOwnMoveSpeed(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	src := &scriptedFaces{faces: []int{7, 8, 2, 3, 6, 6}}
+	r.s.SetRollSource(src)
+	a := fakeAttack(r.x, r.y)
+	a.Move = dashBy(r.x).Move
+	r.enqueue(t, r.px, a)
+	if a.Move.Speed == nil || a.Move.Speed.SkillName != enum.Accelerate.String() || !slices.Equal(a.Move.Speed.Attempts.Primary, []int{2, 3}) ||
+		a.Move.FinalSpeed == a.Speed.Result || a.SpeedOn(action.BarMove) != 0 || src.i != 6 {
+		t.Fatalf("velocidade falsa = %+v (%d), dados = %d", a.Move.Speed, a.Move.FinalSpeed, src.i)
+	}
+	fake := a.Move.FinalSpeed
+	mustOpen(t, r.s)
+	if _, moves := r.s.BarState(r.x, action.BarMove); len(moves) != 0 {
+		t.Fatalf("a imitação pagou movimento: %v", moves)
+	}
+	seen := service.ProjectAction(*a, service.Viewer{}, false)
+	if seen.Feint != nil || seen.Speed.Result != 15 || seen.Move.FinalSpeed != fake || seen.Move.Speed.Result != fake || len(seen.Move.Speed.Attempts.Primary) != 0 {
+		t.Fatalf("vista da mesa = %+v, %+v", seen.Speed, seen.Move)
+	}
+	for _, c := range r.s.PlayerBarsView(r.pz, func(uuid.UUID) bool { return true }).Characters {
+		if c.CharacterID == r.x && (!slices.Equal(c.Action.Acted, []int{15}) || !slices.Equal(c.Move.Acted, []int{fake})) {
+			t.Fatalf("barras da mesa = %+v", c)
+		}
+	}
+}
+
+// Sem ninguém que consiga pagar, a ação de maior prioridade abre e a dívida segue. Só vale para o
+// round que ainda não teve turno: depois dele, o round fecha como sempre.
+func TestRoundOfDebtorsOpensTheBestAction(t *testing.T) {
+	r := sequenceRig(t)
+	for id, debt := range map[uuid.UUID]float64{r.x: -40, r.y: -50} {
+		status, err := r.s.GetCharacterStatus(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status.BarFor(action.BarAction).Balance = debt
+	}
+	r.enqueue(t, r.py, sequenceAction(r.y, r.x, 20, false))
+	a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 14, false))
+	expectSequence(t, r.s, -26)
+	openSequence(t, r, a)
+	if !openNextOrCloseRound(t, r.s) {
+		t.Fatal("o round com um turno deveria fechar")
+	}
+	if carry, _ := r.s.BarState(r.x, action.BarAction); carry != -40 {
+		t.Fatalf("dívida = %v", carry)
 	}
 }

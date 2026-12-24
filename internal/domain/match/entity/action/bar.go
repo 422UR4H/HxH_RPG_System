@@ -40,6 +40,11 @@ func (a *Action) Bars() []Bar {
 // HasRealMove indica um movimento que participa da fila, das barras e do mapa.
 func (a *Action) HasRealMove() bool { return a.Move != nil && a.Feint == nil }
 
+// FakesMoveSpeed indica a finta que imita um ataque com movimento. Ela rola uma velocidade de
+// movimento só para a mesa ver: duas velocidades iguais denunciariam a imitação (PO, 2026-12-24).
+// A fila, as barras e o mapa a ignoram. Na que imita só movimento, a mesa vê o total da Finta.
+func (a *Action) FakesMoveSpeed() bool { return a.Feint != nil && a.Move != nil && a.Attack != nil }
+
 // chargesActionBar reports whether the action carries anything paid from the action bar, as
 // opposed to being pure movement.
 func (a *Action) chargesActionBar() bool {

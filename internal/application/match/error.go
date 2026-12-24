@@ -20,11 +20,8 @@ var (
 	ErrNotMatchMaster       = domain.NewValidationError(errtext.Sentence("Só o mestre da partida pode fazer isso."))
 	// ErrRoundHasNoTurns: ending a round in which no turn ever opened. A round closes on what
 	// happened in it; ending empty rounds one after another would only spin the clock.
-	ErrRoundHasNoTurns = domain.NewValidationError(errtext.Sentence("Ainda não há turno aberto neste round."))
-	// ErrNoQueuedActionCanOpen é o mesmo round vazio quando há ação na fila: todas esperam por
-	// uma barra em dívida, e só o mestre as tira de lá.
-	ErrNoQueuedActionCanOpen = domain.NewValidationError(errtext.Sentence("Nenhuma ação da fila consegue abrir ainda. Puxe uma delas ou espere outra."))
-	ErrInvalidRoundMode      = domain.NewValidationError(errtext.Sentence("O modo do round deve ser livre ou corrida."))
+	ErrRoundHasNoTurns  = domain.NewValidationError(errtext.Sentence("Ainda não há turno aberto neste round."))
+	ErrInvalidRoundMode = domain.NewValidationError(errtext.Sentence("O modo do round deve ser livre ou corrida."))
 
 	ErrSheetNotNPC            = domain.NewValidationError(errtext.Sentence("Essa ficha não é de um NPC."))
 	ErrSheetNotOwnedByMaster  = domain.NewValidationError(errtext.Sentence("Essa ficha não pertence ao mestre nem à campanha."))

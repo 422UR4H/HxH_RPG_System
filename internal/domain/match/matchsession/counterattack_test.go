@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -1126,8 +1127,112 @@ func TestOpeningBlockedStrikeDoesNotFreeTheRepel(t *testing.T) {
 			open()
 		}
 		setChainCD(t, f, ck.ID, low)
-		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; cr.Avoided != openFirst {
-			t.Errorf("aberto antes do status = %t: evitou = %t", openFirst, cr.Avoided)
+		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; (cr.ReactionKind == string(action.ReactRepel)) != openFirst {
+			t.Errorf("aberto antes do status = %t: reação %s", openFirst, cr.ReactionKind)
+		}
+	}
+}
+
+// O contra-ataque perdeu a causa e um status impede o repelir: o golpe do atacante aconteceu, e o
+// alvo o recebe na reação padrão, com o que já pagou. A configuração espera por uma volta.
+func TestStrikeWithoutAnswerFallsToDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		opened, block   bool
+		kind            action.ReactionKind
+		defends, reflex bool
+	}{
+		{"closed", false, false, action.ReactDefault, true, true},
+		{"opened", true, false, action.ReactDefault, true, true},
+		{"cannot react", false, true, action.ReactNothing, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			parent, ck, _ := incomingBlow(t, f, true)
+			low, actor := ck.Outcome.Total, f.chars[0]
+			// Acima do reflexo passivo, para a Defesa também entrar.
+			if _, err := f.s.ApplyMasterAction(conditionOn(parent.GetID(), action.FieldHit, action.RollCondition{Modifier: 5}), f.master); err != nil {
+				t.Fatal(err)
+			}
+			r := counterChoice(actor, parent.GetID())
+			if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+				t.Fatal(err)
+			}
+			effect := paralyzedIn(actor, statuseffect.DomainAttack)
+			if tc.block {
+				effect = effectOf(actor, statuseffect.KindUnconscious, statuseffect.Params{})
+			}
+			changeStatus(f.s, actor, effect)
+			f.s.ResolveOpenTurn()
+			if tc.opened {
+				if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, paid := f.s.BarState(actor, action.BarAction)
+			setChainCD(t, f, ck.ID, low)
+			cr := f.s.ResolveOpenTurn().CharacterResults[0]
+			live := f.s.GetActiveRound().CurrentTurn().ReactionRef(r.GetID())
+			if live.StrikeSuspended || cr.ReactionID != r.GetID() || cr.ReactionKind != string(tc.kind) ||
+				(cr.Defense.SkillName != "") != tc.defends || (cr.Dodge.SkillName != "") != tc.reflex {
+				t.Fatalf("resposta = %+v", cr)
+			}
+			if live.Attack != nil || live.Repel != nil || len(live.TargetID) != 0 {
+				t.Fatalf("sobrou golpe na padrão = %+v", live)
+			}
+			// Terceiros nunca recebem a rolagem da velocidade que veio da fila.
+			if seen := service.ProjectAction(*live, service.Viewer{}, true); len(seen.Speed.Attempts.Primary) != 0 || seen.Speed.SkillValue != 0 {
+				t.Fatalf("velocidade privada = %+v", seen.Speed)
+			}
+			if _, after := f.s.BarState(actor, action.BarAction); len(paid) != 1 || !slices.Equal(after, paid) {
+				t.Fatalf("custo = %v, antes %v", after, paid)
+			}
+			before := f.src.rolls
+			setChainCD(t, f, ck.ID, low+10)
+			changeStatus(f.s, actor)
+			res := f.s.ResolveOpenTurn()
+			if live.ReactionKind != action.ReactCounterattack || live.Dodge != nil || len(res.Counterattacks) != 1 || f.src.rolls != before {
+				t.Fatalf("o contra-ataque não voltou = %+v", live)
+			}
+			setChainCD(t, f, ck.ID, low)
+			if f.s.ResolveOpenTurn(); live.ReactionKind != action.ReactRepel || live.Dodge != nil {
+				t.Fatalf("o repelir não voltou = %+v", live)
+			}
+		})
+	}
+}
+
+// A defesa que o motor pôs diante de um contra-ataque que não aconteceu não vai ao histórico.
+func TestCloseDropsIdleDefaultDefense(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		f := newChainFixture(t)
+		parent, ck, _ := incomingBlow(t, f, true)
+		attacker := parent.GetActorID()
+		a, _ := openCounterattacks(t, f, parent)
+		tn := f.s.GetActiveRound().CurrentTurn()
+		if sent {
+			if _, err := f.s.AttachReaction(f.players[1], reactionBy(attacker, a.GetID(), action.ReactDefault)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setChainCD(t, f, ck.ID, ck.Outcome.Total)
+		if f.s.ResolveOpenTurn(); tn.ReactionForParent(attacker, a.GetID()) == nil {
+			t.Fatal("a defesa precisa esperar enquanto o turno está aberto")
+		}
+		if _, err := f.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		left := 0
+		for _, r := range tn.GetReactions() {
+			if r.GetActorID() == attacker {
+				left++
+			}
+		}
+		if want := map[bool]int{false: 0, true: 1}[sent]; left != want {
+			t.Errorf("enviada = %t: %d defesas do atacante, esperadas %d", sent, left, want)
 		}
 	}
 }

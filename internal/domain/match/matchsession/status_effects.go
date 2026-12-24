@@ -423,7 +423,10 @@ func (s *MatchSession) applyStatusPassives(r *action.Action) {
 // padrão inteira, a padrão sem uma das passivas, ou um nothing quando ele não pode reagir ou
 // perdeu as duas.
 func (s *MatchSession) seatedReactionFor(actorID, reactToID uuid.UUID) *action.Action {
-	sum := s.reactionSummary(actorID, reactToID)
+	return seatedReactionUnder(s.reactionSummary(actorID, reactToID), actorID, reactToID)
+}
+
+func seatedReactionUnder(sum statuseffect.Summary, actorID, reactToID uuid.UUID) *action.Action {
 	noReflex, noDefense := passivesGone(sum)
 	if sum.CannotReact || (noReflex && noDefense) {
 		r := action.NewAction(actorID, nil, reactToID, nil, action.ActionSpeed{},

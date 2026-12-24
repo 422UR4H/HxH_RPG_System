@@ -645,9 +645,9 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
    transação. **Uma rodada em que nenhum turno abriu não acaba**: sem turno aberto, sem turno
    fechando agora e `bars_updated.roundTurns == 0`, o comando é recusado com `game_error`
    `Ainda não há turno aberto neste round.` e nenhum turno abre (o mestre não roda o
-   relógio de rodada vazia em rodada vazia). Se há ação na fila, mas todas esperam por uma barra
-   em dívida, a frase é `Nenhuma ação da fila consegue abrir ainda. Puxe uma delas ou espere outra.`
-   e [`pull_action`](#pull_action) destrava o round. O preço da barra **não** congela nessa recusa (ele só congela
+   relógio de rodada vazia em rodada vazia). Isso só acontece com a fila vazia: se todas as ações
+   estão em dívida num round sem turno, a primeira de `bars_updated.order` abre mesmo assim e a dívida
+   segue. O preço da barra **não** congela nessa recusa (ele só congela
    quando uma ação abre); o `bars_updated` do passo 1 sai mesmo assim, só que sem preço novo.
 4. Senão: [`turn_opened`](#turn_opened) — mesa — e
    [`resolution_updated`](#resolution_updated) **master-only** do turno recém-aberto
@@ -660,8 +660,7 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
 > mudou, ele não recebe nada (ver "Entrega ao jogador" em [`bars_updated`](#bars_updated)).
 
 **Erros:** `forbidden` · `match_not_started` · `game_error` (`A fila de ações está vazia.`,
-`Essa ação não está mais na fila.`, `Ainda não há turno aberto neste round.`,
-`Nenhuma ação da fila consegue abrir ainda. Puxe uma delas ou espere outra.`).
+`Essa ação não está mais na fila.`, `Ainda não há turno aberto neste round.`).
 
 > O use case também recusa um chamador que não é o mestre (`user is not the match master`),
 > mas por esta porta isso é inalcançável: `room.go` já recusou antes, com `forbidden`. Vale
@@ -1631,7 +1630,7 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 | `attack`, `repel` | Configuração para abrir o painel já preenchido. Copie apenas o componente do tipo escolhido. A mera presença do componente não autoriza o envio. |
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
-| `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
+| `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Quando a brecha acaba e nem o repelir cabe, o mesmo id passa a `default` (ou `nothing`, se o personagem não pode reagir) e pode voltar ao golpe. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
 
 Quando o atacante está Escondido para o jogador, o `turn_opened` reduzido
 continua com `turnId` e `actorHidden`. As opções chegam à parte, sem as armas
@@ -1686,7 +1685,8 @@ públicas, ordem vazia.
 
 Durante uma imitação de movimento, o jogador que ainda não percebeu a finta
 vê a velocidade em `move` no movimento puro ou nas duas barras na ação
-combinada. Preços e saldos acompanham essa vista, inclusive na reconexão.
+combinada. Na combinada, `move.speed` é uma rolagem falsa independente, da perícia
+do movimento imitado, sem efeito na ordem nem na cobrança. Preços e saldos acompanham essa vista, inclusive na reconexão.
 Ao perceber a finta ou na liquidação, o jogador passa a ver a cobrança real,
 somente na barra de ação. Use o último retrato com o maior `seq`. Não tente
 reconstruir os custos a partir dos retratos anteriores.

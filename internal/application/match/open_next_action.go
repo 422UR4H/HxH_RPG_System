@@ -115,9 +115,6 @@ func (uc *OpenNextActionUC) Execute(
 		// Ending it would only start another just like it — and the master could spin the
 		// clock one empty round after another.
 		if tr.Closed == nil && session.RoundTurnCount() == 0 {
-			if len(session.PendingActions()) > 0 {
-				return nil, ErrNoQueuedActionCanOpen
-			}
 			return nil, ErrRoundHasNoTurns
 		}
 		if uc.closeRound == nil {

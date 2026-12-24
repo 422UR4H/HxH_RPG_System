@@ -191,8 +191,8 @@ func TestOpenNextAction_ClosesTheRoundWhenNoActionCanPay(t *testing.T) {
 	})
 }
 
-// Quem está em dívida e é o único com ação na fila não consegue abri-la, e um round sem turno não
-// se encerra. A recusa diz ao mestre como seguir, em vez de só dizer que não há turno.
+// Num round sem turno, a ação de quem está em dívida abre mesmo sem poder pagar. Só a fila vazia
+// recusa.
 func TestOpenNextAction_DebtorAloneInQueue(t *testing.T) {
 	masterUUID, playerUUID := uuid.New(), uuid.New()
 	p := &matchDomain.Participant{UUID: uuid.New(), Sheet: csEntity.Summary{UUID: uuid.New(), PlayerUUID: &playerUUID}}
@@ -213,11 +213,9 @@ func TestOpenNextAction_DebtorAloneInQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	status.BarFor(action.BarAction).Balance = -200
-	if _, err := uc.Execute(context.Background(), session, masterUUID, masterUUID); !errors.Is(err, match.ErrNoQueuedActionCanOpen) {
-		t.Fatalf("só a ação em dívida: %v", err)
-	}
-	if _, err := session.PullAction(a.GetID()); err != nil {
-		t.Fatalf("puxar deveria resolver: %v", err)
+	res, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
+	if err != nil || res.OpenedTurn == nil || res.OpenedTurn.ActionRef().GetID() != a.GetID() || res.ClosedRound != nil {
+		t.Fatalf("a ação em dívida não abriu: %+v, %v", res, err)
 	}
 }
 

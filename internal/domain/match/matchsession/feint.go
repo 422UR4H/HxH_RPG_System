@@ -272,6 +272,10 @@ func (s *MatchSession) refreshSuccessor(actor uuid.UUID) {
 func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 	clear(s.suspendedFeints)
 	actor, id := a.GetActorID(), a.GetID()
+	var owed float64
+	if seq := s.feintSequences[actor]; seq != nil && seq.next == id {
+		owed = seq.link.OwedBy(a)
+	}
 	for owner, seq := range s.feintSequences {
 		if seq.next == uuid.Nil && !seq.link.MarginOnly || owner == actor && seq.next != id {
 			s.stopFeint(owner)
@@ -306,7 +310,7 @@ func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 	next := binding.next
 	delete(s.feintNext, id)
 	s.feintSequences[actor] = &feintSequence{origin: id, next: next, turnsAtEarn: s.activeRound.TurnCount(),
-		link: service.FeintLink{Priority: priority, Speed: a.Speed.Result}}
+		link: service.FeintLink{Priority: priority, Speed: a.Speed.Result, Owed: owed}}
 }
 
 func (s *MatchSession) reactDuringFeint(r *action.Action) {

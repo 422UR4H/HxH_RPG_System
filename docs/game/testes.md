@@ -358,6 +358,9 @@ custar Stamina.
   crítico pesam nele por inteiro, e o crítico segue a regra geral.
 - **Um acerto falso**, se houver ataque, rolado como o do golpe que ela imita. Ele não dá dano. Sem ele, o acerto e a
   velocidade seriam o mesmo número, e a mesa logo perceberia qual golpe é finta.
+- **Uma velocidade de movimento falsa**, quando ela imita um ataque com movimento, rolada com a
+  perícia do movimento imitado (PO, 2026-12-24). Ela serve só para a mesa ver: não muda a vez da
+  finta, o que ela paga nem a posição da peça. Sem ela, as duas velocidades sairiam sempre iguais.
 
 **Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
 finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o
@@ -372,7 +375,8 @@ como dificuldade; o mestre pode trocar a perícia desse teste.
 - Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não pode repelir um golpe que sabe ser falso. No empate ele percebe, e a diferença é zero.
 - Se **não passa**, ele vê só o golpe e reage ao **acerto falso** como a um golpe de verdade, com tudo
   o que a reação traz: o bônus e a penalidade do repelir, a ação da fila gasta. Um crítico no acerto
-  falso **não dobra nada**.
+  falso dobra **o próprio acerto falso**, pela regra geral do crítico, e nada além disso: não há dano
+  nem retorno.
 - Com a Visão anulada, o alvo é enganado, mas não há diferença numérica a transferir.
 - Quem percebeu continua sabendo, mesmo se o mestre mudar o teste. A nova leitura decide a
   diferença e a brecha. Uma reação enviada por quem estava enganado mantém o custo e o resultado,
@@ -439,6 +443,10 @@ mesma mecânica:
 4, entrando em 20. O golpe de velocidade 31 espera mais 3 e entra em 17. Quem tem prioridade
 19 age entre a segunda finta e o golpe. Em empate a sequência vem primeiro. Se a prioridade
 chegar a zero ou menos, o atraso que sobrou sai da nova prioridade do round seguinte, uma vez.
+Se ela ficou acima de zero, o atraso coube no round que fechou, e nada passa adiante.
+**O que passa nunca é mais que a soma das faltas e da Carga** (PO, 2026-12-24). Se a finta já abriu
+em dívida, a dívida está na barra e não entra outra vez no atraso: uma finta de 12 que abre em −18,
+seguida de um golpe de 20, atrasa o golpe em 8, e não em 26.
 Para uma ação composta compare com a menor das velocidades finais. A Carga desconta seu próprio
 atraso uma vez, à parte.
 
@@ -496,3 +504,5 @@ físico**.
 >
 > - TODO [dono] (ação composta): a diferença da finta nas duas velocidades precisa ser enriquecida
 >   quando existirem a ordem das partes de uma ação e as ações compostas.
+> - TODO [PO, 2026-12-24] (redesenho do movimento): o movimento fingido não desloca a peça, e isso o
+>   denuncia a quem olha o mapa. Volta com a seta do vetor.

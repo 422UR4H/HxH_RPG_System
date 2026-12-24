@@ -1075,7 +1075,11 @@ Cada item identifica o golpe em `actionId`, o seu autor em `actorId`, a
 resposta do atacante original e o dano recebido em `result`, e o eventual
 retorno do soco em `return`. A Defesa e a Tenacidade pertencem a esse golpe.
 `result.hitTotal` respeita a CD oculta. O campo `dies` é só do mestre.
-`suspended: true` identifica uma reação suspensa.
+`suspended: true` identifica uma reação suspensa que alguém enviou. A defesa padrão
+que o servidor pôs diante de um contra-ataque que não aconteceu não vai ao histórico.
+A exceção é a que o mestre abriu com testes, porque a mesa viu a rolagem.
+Um golpe pago que perdeu a causa pode aparecer com `reactionKind` `default` ou
+`nothing`, com a velocidade e os ids consumidos cortados como nos golpes.
 Leia os números gravados mesmo se a ficha tiver mudado desde o fechamento.
 
 Os cortes de visibilidade valem para cada vínculo, inclusive para um

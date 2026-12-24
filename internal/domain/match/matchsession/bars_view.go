@@ -167,16 +167,17 @@ func (s *MatchSession) captureFeintBars(a *action.Action) {
 		return
 	}
 	shown := service.ProjectAction(*a, service.Viewer{}, false)
+	speeds := map[action.Bar]int{action.BarAction: a.Speed.Result, action.BarMove: shown.Move.FinalSpeed}
 	for _, bar := range shown.Bars() {
 		if _, frozen := prices[bar]; frozen {
 			continue
 		}
-		if price, ok := prov[bar]; !ok || a.Speed.Result < price {
-			prov[bar] = a.Speed.Result
+		if price, ok := prov[bar]; !ok || speeds[bar] < price {
+			prov[bar] = speeds[bar]
 		}
 	}
 	for bar, price := range prov {
 		prices[bar] = price
 	}
-	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: a.Speed.Result, actionIndex: len(acts), moveIndex: len(moves), prices: prices}
+	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: speeds[action.BarMove], actionIndex: len(acts), moveIndex: len(moves), prices: prices}
 }

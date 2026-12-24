@@ -1585,6 +1585,11 @@ o round seguinte e os modificadores do round vivem só na sessão (um reinício 
 perdido, não divergente). Por isso não há nada além das duas linhas de round para pôr na
 transação.
 
+Num round disputado sem nenhum turno (`ScheduleInput.Unstarted`), `best` tenta primeiro com o
+portão. Se ninguém consegue pagar, repete sem ele, e a melhor ação abre com a dívida. O empilhado
+e a continuação de uma finta na fila seguem bloqueados. A projeção desliga a marca depois da
+primeira ação, então a prévia e a execução coincidem.
+
 ⚠️ **`ProjectOrder` e `SelectNext` compartilham a pontuação inteira, não só o desempate.** Os
 dois passam pelo mesmo `RoundScheduler.best` — a chave é `Priority`. No empate, a continuação de uma
 finta passa na frente. Nos demais empates vale quem entrou primeiro.
@@ -1625,9 +1630,9 @@ sempre":
   vantagem) rolam **sempre que o campo correspondente existe na action**, em qualquer regime —
   nenhum deles depende de `Race`/`Free` nem de categoria de movimento. Uma action sem
   `Defense`, por exemplo, não sorteia nada por `Defense`; uma que o carrega, sorteia sempre.
-- **`Move.Speed` rola sempre, exceto em `Shift`** e no movimento que uma finta imita — decidido
-  por `Move.Category`, não pelo round: `Dash` rola, `Shift` toma o valor passivo. O movimento
-  imitado não acontece e não consome dado nenhum.
+- **`Move.Speed` rola sempre, exceto em `Shift`** e na finta que imita só movimento — decidido
+  por `Move.Category`, não pelo round: `Dash` rola, `Shift` toma o valor passivo. A finta que imita
+  ataque com movimento rola uma velocidade falsa (`Action.FakesMoveSpeed`), que só a mesa lê.
 
 Um teste com fonte de dados roteirizada precisa contar exatamente esses sorteios, na ordem
 certa, para o regime e a categoria de movimento da action em questão; foi achado instrumentando
@@ -2233,8 +2238,12 @@ O alvo que percebeu mantém a leitura. Se o mestre trocar o alvo e voltar a ele,
 a sessão recupera o mesmo teste, os dados e os leitores. O campo de leitura
 privilegiada não concede ao antigo alvo acesso ao teste do novo. Um repelir
 enviado antes da percepção conserva a cobrança. Pode virar contra-ataque e
-voltar a valer quando a oportunidade deixa de existir. Um contra-ataque direto
-sem oportunidade fica suspenso se a percepção já impede repelir.
+voltar a valer quando a oportunidade deixa de existir. Quando nenhum dos dois cabe
+e o golpe do autor está de pé (`fallsToDefault`), a mesma reação vira a padrão, ou
+`nothing`, conforme os status, com o custo preservado e os componentes do golpe
+guardados em `reactionStrike`. Só fica suspensa a resposta sem golpe a receber:
+a brecha continua, mas falta alcance ou permissão, ou o alvo saiu da ação. No
+fechamento, `dropIdleDefenses` tira a defesa sentada que ficou suspensa.
 
 O repelir contra um golpe que está de pé não participa desse vaivém
 (`standingRepel`). Um status que o recuse segue a regra de qualquer reação: a
@@ -2275,7 +2284,8 @@ golpe compatível.
   exige condição para agir.
 - Prioridade zero ou negativa transfere a espera para o round seguinte.
   O excedente reduz a nova prioridade uma única vez. `FeintLink.Landing` faz essa
-  conta com a velocidade de agora. Depois da virada (`Late`) só o excedente passa,
+  conta com a velocidade de agora, e `Excess` a limita à soma das faltas e da Carga
+  (`Owed` traz as dos elos anteriores), sem recontar a dívida da barra. Depois da virada (`Late`) só o excedente passa,
   tenha a sucessora chegado antes ou depois dela. Uma prioridade positiva coube no
   round que fechou e não desconta nada. Um segundo round vazio não refaz a conta. Velocidade para a média,
   preço e prioridade para abrir continuam sendo grandezas distintas.
