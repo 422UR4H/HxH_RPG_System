@@ -69,9 +69,9 @@ func TestFeintExposureOptions(t *testing.T) {
 	f.setRollSource(faceSource(1))
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.bystanderID, 4, 4)}, nil)
 	master, player, third, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer third.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer third.Close()  //nolint:errcheck
 	f.enqueueFeintAtBystander(t, player, mc)
 	openNext(t, master, mc)
 	chatBarrier(t, master, mc, pc, bc)
@@ -107,7 +107,7 @@ func TestFeintExposureOptions(t *testing.T) {
 	sendWS(t, master, "edit_action", map[string]any{"targetIds": []string{f.victimID.String()}})
 	chatBarrier(t, master, mc, pc, bc)
 	late, full, _ := reconnectFullState(t, "previous target", third, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer late.Close()
+	defer late.Close() //nolint:errcheck
 	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || len(full.ReactionOptions) != 0 || len(full.Chains) != 0 {
 		t.Fatal("alvo anterior perdeu a leitura ou recebeu as opções do substituto")
 	}
@@ -182,9 +182,9 @@ func TestFeintAudience(t *testing.T) {
 			}
 			f.setRollSource(topFaceSource{})
 			master, player, other, mc, pc, bc := f.connectNoBoard(t)
-			defer master.Close()
-			defer player.Close()
-			defer other.Close()
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer other.Close()  //nolint:errcheck
 			args := map[string]any{}
 			if !tc.real {
 				args["feint"] = map[string]any{}
@@ -242,7 +242,7 @@ func TestFeintAudience(t *testing.T) {
 			}
 			_ = other.Close()
 			late := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
-			defer late.Close()
+			defer late.Close() //nolint:errcheck
 			readMessage(t, late)
 			lc := collectFrom(late)
 			full, raw := fullStateFrom(t, "other", lc)
@@ -279,9 +279,9 @@ func TestFeintAudience(t *testing.T) {
 
 func TestFeintAudienceGuards(t *testing.T) {
 	f, master, player, other, mc, pc, bc := feintTable(t, false)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	ch := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated)
 	sendWS(t, master, "edit_chain_test", map[string]any{"testId": ch.Chain.FeintChecks[0].ID, "subject": map[string]any{"skill": "Hearing"}, "modifier": 80})
 	chatBarrier(t, master, mc, pc, bc)
@@ -300,7 +300,7 @@ func TestFeintAudienceGuards(t *testing.T) {
 		t.Fatal("autor recebeu lista vazia")
 	}
 	late, full, raw := reconnectFullState(t, "previous", other, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer late.Close()
+	defer late.Close() //nolint:errcheck
 	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || len(full.Chains) != 0 || raw["feintGuards"] != nil {
 		t.Fatal("leitura perdida ou Guarda indevida")
 	}
@@ -316,9 +316,9 @@ func assertFeintGuard(t *testing.T, raw json.RawMessage, actor, target uuid.UUID
 
 func TestFeintAudienceBetweenTurns(t *testing.T) {
 	f, master, player, other, mc, pc, bc := feintTable(t, true)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, nil)
 	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
 		t.Fatal("sem sucessora")
@@ -330,7 +330,7 @@ func TestFeintAudienceBetweenTurns(t *testing.T) {
 		t.Errorf("sem revelação %s", got)
 	}
 	late, full, raw := reconnectFullState(t, "target", other, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer late.Close()
+	defer late.Close() //nolint:errcheck
 	if full.OpenTurn != nil || pc.count("feint_guards_updated") != 0 {
 		t.Fatal("Guarda exposta")
 	}
@@ -365,8 +365,8 @@ func TestFeintAudienceLobby(t *testing.T) {
 	f.seedBoardWith(t)
 	f.setRollSource(faceSource(1))
 	master, player := f.connect(t)
-	defer master.Close()
-	defer player.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
 	mc, pc := collectFrom(master), collectFrom(player)
 	awaitSeated(t, mc, 1)
 	sendWS(t, master, "start_match", map[string]any{})
@@ -394,9 +394,9 @@ func TestFeintAudienceMoveEdit(t *testing.T) {
 	f.setRollSource(topFaceSource{})
 	f.seedBoardWith(t)
 	master, player, other, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": nil, "move": map[string]any{"category": "Shift", "position": [3]int{5, 4}}})
 	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
 		t.Fatal(errorCodes(t, pc))
@@ -415,7 +415,7 @@ func TestFeintAudienceMoveEdit(t *testing.T) {
 		t.Errorf("preços após leitura %+v", bars.Prices)
 	}
 	conn, full, _ := reconnectFullState(t, "reader", other, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck
 	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || full.Bars.Prices["action"] != 40 {
 		t.Fatal("leitura após edição")
 	}
@@ -438,9 +438,9 @@ func TestFeintAudienceGuardSight(t *testing.T) {
 
 func TestFeintAudienceMultiTarget(t *testing.T) {
 	f, master, player, other, mc, pc, bc := feintTable(t, false)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"targetId": []uuid.UUID{f.bystanderID, f.victimID}, "tests": chainTests("Acrobatics")})
 	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
 		t.Fatal(errorCodes(t, pc))
@@ -525,9 +525,9 @@ func TestFeintAudienceMoveDragHistory(t *testing.T) {
 	f.setRollSource(topFaceSource{})
 	f.seedBoardWith(t)
 	master, player, other, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	from, to := [3]int{3, 4}, [3]int{5, 4}
 	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": nil, "move": map[string]any{"category": "Dash", "position": to}})
 	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
@@ -545,7 +545,7 @@ func TestFeintAudienceMoveDragHistory(t *testing.T) {
 	sendMasterMove(t, master, f.attackerID, [3]int{4, 4})
 	chatBarrier(t, master, mc, pc, bc)
 	late, _, raw := reconnectFullState(t, "alvo", other, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer late.Close()
+	defer late.Close() //nolint:errcheck
 	assertMoveShape(t, "reconexão", rawMoveAt(t, raw["openTurn"], "action", "move"), whole, from, to)
 	closeTurnAndWait(t, master, mc)
 	f.awaitPersisted(t)
@@ -565,9 +565,9 @@ func TestFeintAudiencePrivateCounterattack(t *testing.T) {
 	f.setRollSource(faceSource(1))
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.bystanderID, 4, 4)}, nil)
 	master, player, other, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	f.enqueueFeintAtBystander(t, player, mc)
 	openNext(t, master, mc)
 	chatBarrier(t, master, mc, pc, bc)
@@ -591,7 +591,7 @@ func TestFeintAudiencePrivateCounterattack(t *testing.T) {
 	}
 	_ = other.Close()
 	late := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
-	defer late.Close()
+	defer late.Close() //nolint:errcheck
 	readMessage(t, late)
 	lc := collectFrom(late)
 	full, raw := fullStateFrom(t, "alvo", lc)
@@ -626,9 +626,9 @@ func TestFeintMoveRefusesReactionsLikeAnUntargetedMove(t *testing.T) {
 				}
 				f.setRollSource(topFaceSource{})
 				master, player, other, mc, pc, bc := f.connectNoBoard(t)
-				defer master.Close()
-				defer player.Close()
-				defer other.Close()
+				defer master.Close() //nolint:errcheck
+				defer player.Close() //nolint:errcheck
+				defer other.Close()  //nolint:errcheck
 				move := game.ActionPayload{ActorID: f.attackerID, Move: &game.MovePayload{Category: string(enum.Dash), Position: [3]int{4, 5}}}
 				if tc.feint {
 					move.Feint = &game.RollCheckPayload{}
@@ -675,9 +675,9 @@ func TestFeintAttackRejectsSpreadWithoutGrab(t *testing.T) {
 		t.Fatal(err)
 	}
 	master, player, other, mc, pc, _ := f.connectNoBoard(t)
-	defer master.Close()
-	defer player.Close()
-	defer other.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
 	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": game.AttackPayload{Spread: "simultaneous"}})
 	chatBarrier(t, player, pc, mc)
 	if !slices.Equal(errorCodes(t, pc), []string{"game_error"}) || mc.count(game.MsgTypeActionQueued) != 0 {
