@@ -215,7 +215,10 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	a.ReleaseEffectID = p.ReleaseEffectID
 	// A barra e a perícia nunca vêm do cliente. A sessão escolhe a velocidade
 	// do repelir e do contra-ataque depois de identificar qual ação da fila ele substitui.
-	if a.ChargesActionBar() && kind != action.ReactRepel && kind != action.ReactCounterattack {
+	if a.Feint != nil {
+		a.Feint.SkillName = enum.Feint.String()
+		a.Speed.RollCheck = *a.Feint
+	} else if a.ChargesActionBar() && kind != action.ReactRepel && kind != action.ReactCounterattack {
 		a.Speed = action.ActionSpeed{RollCheck: action.RollCheck{SkillName: enum.Legerity.String()}}
 	}
 	return a, nil

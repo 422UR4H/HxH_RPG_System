@@ -365,7 +365,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 	}
 	res.IsSettled = in.Turn.GetFinishedAt() != nil
 	a := in.Turn.GetAction()
-	if a.Attack != nil {
+	if a.Attack != nil && a.Feint == nil {
 		res.DamageSkill = enum.Force.String()
 		if a.Attack.Grab != "" {
 			res.DamageSkill = enum.Grab.String()
@@ -418,6 +418,9 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				// Walked above, in chain order rather than a.TargetID order.
 
 			case TargetKindWallSegment:
+				if a.Feint != nil {
+					continue
+				}
 				wall, found := in.Targets.GetWall(targetID.String())
 				if !found || wall.Destroyed {
 					// Rubble takes nothing: no blow lands on it, no passage is left to open.
@@ -565,7 +568,7 @@ func (tr TurnResolver) actorWeaponProficiency(in ResolveInput, a action.Action) 
 // arrived and never re-rolled. Every target in the walk only ever subtracts from this one
 // number — it is not recomputed per target.
 func (tr TurnResolver) seedChain(in ResolveInput, a action.Action) ChainState {
-	if a.Attack.Grab != "" {
+	if a.Feint != nil || a.Attack.Grab != "" {
 		return ChainState{}
 	}
 	raw, err := tr.rawDamage(in, a)
@@ -683,6 +686,12 @@ func (tr TurnResolver) resolveCharacterStep(
 		cr.ReactionOpened = step.opened
 	}
 
+	// O acerto falso decide a reação, inclusive a fuga e o saldo do
+	// repelir. O golpe imitado não chega ao cálculo de dano ou retorno.
+	if a.Feint != nil {
+		return cr, chainIn, short, nil
+	}
+
 	// 3. What THIS target takes: the chain's current residual, reduced exactly the way a
 	//    single-target attack always was (ApplicableDefense/DefenseOutcome.Split) —
 	//    unless the chain never reached them at all, stopped earlier by someone else's
@@ -766,7 +775,6 @@ func (tr TurnResolver) deriveHit(
 		Condition:  a.Attack.Hit.Context.Condition,
 		AgainstID:  against,
 		Bonus:      a.Chain.Bonus, // a margem da corrente
-		// TODO(finta): o total da finta já é derivado na sessão (matchsession.deriveFeint, com os status do conjunto ataque — Test{Skill: Feint, Domains: ataque}) e dá a CD dos testes de Visão dos alvos. O peso dele no golpe ou na reação do alvo segue em aberto (spec §17.7): quando decidido, este golpe lê o total pronto, sem mudar quem o deriva.
 		Status: StatusRollOf(in.Effects[a.GetActorID()], statuseffect.Test{
 			Skill: skillNameOf(a.Attack.Hit.SkillName), Domains: []statuseffect.Domain{statuseffect.DomainAttack},
 		}),
@@ -888,7 +896,9 @@ func (tr TurnResolver) resolveStrike(in ResolveInput, a action.Action, res *Turn
 			res.DiceShort = noteShortage(res.DiceShort, ds.Ref, ds.Need)
 		}
 		res.CharacterResults = append(res.CharacterResults, cr)
-		res.Blows = append(res.Blows, cr.Blow)
+		if cr.Blow != nil {
+			res.Blows = append(res.Blows, cr.Blow)
+		}
 	}
 	tr.resolveReturns(in, res, a.GetID(), a.GetActorID())
 }

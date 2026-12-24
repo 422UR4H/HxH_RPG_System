@@ -42,7 +42,7 @@ func (r *Room) sendPendingMoves() {
 	owners := r.session.GetCharToPlayer()
 	for _, a := range r.session.PendingActions() {
 		m := a.Move
-		if m == nil {
+		if !a.HasRealMove() {
 			continue
 		}
 		p := PendingMove{ActionID: a.GetID(), ActorID: a.GetActorID(), Category: string(m.Category)}

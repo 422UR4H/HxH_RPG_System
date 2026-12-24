@@ -19,7 +19,7 @@ type CheckCondition struct {
 
 // turnConditions lists every check of the turn that carries a master condition: the turn's own
 // action first, then each attached reaction (opened or not) in the turn's order. Inside one
-// action the order is fixed — speed, feint, hit, damage, dodge, defense, repel, moveSpeed, then
+// action the order is fixed — speed, hit, damage, dodge, defense, repel, moveSpeed, then
 // each skill — so two reads of the same turn list the same thing in the same order.
 //
 // It reads the live action, which is where the condition lives ("the edited action IS the
@@ -48,8 +48,8 @@ func appendActionConditions(out []CheckCondition, a action.Action) []CheckCondit
 			ActionID: a.GetID(), Field: string(field), Condition: *rc.Context.Condition,
 		})
 	}
+	// A condição da finta já está na velocidade.
 	add(action.FieldSpeed, &a.Speed.RollCheck)
-	add(action.FieldFeint, a.Feint)
 	if a.Attack != nil {
 		add(action.FieldHit, &a.Attack.Hit)
 		add(action.FieldDamage, &a.Attack.Damage)

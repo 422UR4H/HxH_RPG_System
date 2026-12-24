@@ -275,6 +275,9 @@ func (s *MatchSession) AddChainTest(
 	if err != nil {
 		return nil, nil, ChainHappening{}, err
 	}
+	if a.Feint != nil {
+		return nil, nil, ChainHappening{}, chainInvalid(feintOnly)
+	}
 	if a.ReleaseEffectID != nil {
 		return nil, nil, ChainHappening{}, chainInvalid(releaseOnly)
 	}

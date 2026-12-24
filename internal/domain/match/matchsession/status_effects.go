@@ -238,7 +238,7 @@ func ActionDomains(a *action.Action) []statuseffect.Domain {
 	if a.Dodge != nil {
 		out = append(out, statuseffect.DomainDodge)
 	}
-	if a.Move != nil {
+	if a.HasRealMove() {
 		out = append(out, statuseffect.DomainMovement)
 	}
 	return out
@@ -259,7 +259,7 @@ func statusBlock(sum statuseffect.Summary, a *action.Action) *block {
 				return &block{domainLabel[d], kinds}
 			}
 		}
-		if a.Move != nil && sum.NoDisplacement {
+		if a.HasRealMove() && sum.NoDisplacement {
 			return &block{"se deslocar", sum.NoDisplacementBy}
 		}
 		return nil
@@ -562,8 +562,8 @@ func (s *MatchSession) speedReading(a *action.Action, except []statuseffect.Kind
 	effects := slices.DeleteFunc(slices.Clone(s.statusEffects[a.GetActorID()]), func(e statuseffect.Effect) bool {
 		return slices.Contains(except, e.Kind)
 	})
-	out := [2]service.StatusRoll{service.StatusRollOf(effects, actionSpeedTest)}
-	if a.Move != nil {
+	out := [2]service.StatusRoll{service.StatusRollOf(effects, speedTestOf(a))}
+	if a.HasRealMove() {
 		skill, _ := moveSkill(a.Move.Category)
 		out[1] = service.StatusRollOf(effects, moveSpeedTest(skill))
 	}
@@ -979,7 +979,7 @@ func (s *MatchSession) restoreRefusal(d StatusDrop) (string, []statuseffect.Kind
 		}
 		return refusalClause(err), nil
 	}
-	if a.Move == nil {
+	if !a.HasRealMove() {
 		return "", nil
 	}
 	tail := s.MoveChainTail(actor)

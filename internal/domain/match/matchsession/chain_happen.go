@@ -138,27 +138,6 @@ func (s *MatchSession) newFeintChecks(a *action.Action, now time.Time) []*skillt
 	return out
 }
 
-// deriveFeint deriva o total da finta como as velocidades: os dados que caíram no envio, a
-// perícia Feint da ficha, a condição do mestre e os status do ator no conjunto do ataque. Hoje
-// o total só dá a CD dos testes de Visão dos alvos; o peso dele no golpe ou na reação do alvo
-// segue em aberto (spec §17.7, TODO(finta) em service.deriveHit).
-func (s *MatchSession) deriveFeint(a *action.Action) {
-	sheet := s.charSheets[a.GetActorID()]
-	if a.Feint == nil || sheet == nil {
-		return
-	}
-	a.Feint.SkillName = enum.Feint.String()
-	a.Feint.SkillValue = skillValueOn(sheet, enum.Feint)
-	a.Feint.Result = s.deriveCheck(a.Feint, service.RollInput{
-		SkillName:  a.Feint.SkillName,
-		SkillValue: a.Feint.SkillValue,
-		Condition:  a.Feint.Context.Condition,
-		Status: s.statusRoll(a.GetActorID(), statuseffect.Test{
-			Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack},
-		}),
-	}).Total
-}
-
 // readFeintCheck relê o teste contra a finta, passivo, com os mesmos dados.
 func (s *MatchSession) readFeintCheck(ck *skilltest.Check) {
 	out := s.deriveSkillTest(ck, true)
@@ -177,7 +156,7 @@ func (s *MatchSession) refreshFeintChecks(c *skilltest.Chain, a *action.Action) 
 	if c.HappenedAt == nil || len(c.FeintChecks) == 0 || a.Feint == nil {
 		return nil
 	}
-	s.deriveFeint(a)
+	s.deriveSpeeds(a, a.SystemBias)
 	var passed []uuid.UUID
 	for _, ck := range c.FeintChecks {
 		was := ck.Passed()

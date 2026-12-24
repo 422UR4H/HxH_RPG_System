@@ -50,6 +50,9 @@ func (f *combatFixture) enqueueFeintingAttackFrom(t *testing.T, conn *websocket.
 // its recipient already got live.
 func TestE2E_TurnOpenedProjectsTheActionPerRecipient(t *testing.T) {
 	f := newCombatFixture(t, withBystander)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
 	master, player := f.connect(t)
 	defer master.Close() //nolint:errcheck
 	defer player.Close() //nolint:errcheck

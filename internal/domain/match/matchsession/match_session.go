@@ -132,7 +132,8 @@ type MatchSession struct {
 	// chainPending é o que as correntes fizeram num caminho que não devolve ChainHappening (uma
 	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
 	// (TakeChainHappening).
-	chainPending ChainHappening
+	chainPending      ChainHappening
+	parkedFeintChecks map[uuid.UUID]*skilltest.Check // alvos anteriores da finta no turno aberto
 	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
 	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
 	statusVersion uint64
@@ -698,6 +699,16 @@ func (s *MatchSession) ApplyMasterAction(
 	if target.ReleaseEffectID != nil && (ma.TargetID != nil || ma.Skills != nil) {
 		return nil, chainInvalid(releaseOnly)
 	}
+	if target.Feint != nil {
+		if ma.TargetID != nil {
+			if err := s.validateFeintTarget(target.GetActorID(), ma.TargetID); err != nil {
+				return nil, err
+			}
+		}
+		if len(ma.Skills) > 0 {
+			return nil, errtext.Sentence(feintOnly)
+		}
+	}
 	if grab && ma.TargetID != nil {
 		if err := s.validateGrabTarget(target.GetActorID(), ma.TargetID); err != nil {
 			return nil, err
@@ -746,6 +757,9 @@ func (s *MatchSession) ApplyMasterAction(
 		// The turn's own action names who collides: a character it now names gets the default
 		// reaction, one it stopped naming loses the seated one.
 		if t != nil && target == t.ActionRef() {
+			if target.Feint != nil {
+				s.retargetFeint(target)
+			}
 			s.seatDefaultReactions(t)
 		}
 	}
@@ -777,6 +791,11 @@ func (s *MatchSession) ApplyMasterAction(
 		var incoming any
 		if cond != (action.RollCondition{}) {
 			incoming = cond
+		}
+		// Velocidade e Finta editam o mesmo teste. A captura acompanha a
+		// velocidade inclusive quando um repelir consome a finta da fila.
+		if edit.Field == action.FieldFeint {
+			edit.Field = action.FieldSpeed
 		}
 		s.captureOverride(target.GetID(), conditionFieldKey(edit), match.OriginPlayer, masterUUID,
 			current, incoming)
@@ -1011,14 +1030,14 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		if a.Feint == nil {
 			return nil, ErrConditionTargetMissing
 		}
-		return a.Feint, nil
+		return &a.Speed.RollCheck, nil
 	case action.FieldHit:
 		if a.Attack == nil {
 			return nil, ErrConditionTargetMissing
 		}
 		return &a.Attack.Hit, nil
 	case action.FieldDamage:
-		if a.Attack == nil || a.Attack.Grab != "" {
+		if a.Feint != nil || a.Attack == nil || a.Attack.Grab != "" {
 			return nil, ErrConditionTargetMissing
 		}
 		return &a.Attack.Damage, nil
@@ -1054,7 +1073,7 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		}
 		return &a.Repel.RollCheck, nil
 	case action.FieldMoveSpeed:
-		if a.Move == nil || a.Move.Speed == nil {
+		if !a.HasRealMove() || a.Move.Speed == nil {
 			return nil, ErrConditionTargetMissing
 		}
 		return a.Move.Speed, nil
@@ -1711,6 +1730,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
 	s.strikes = nil
+	s.parkedFeintChecks = nil
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
 	// O que os atos do turno gastaram já foi lido pela resolução final: nenhum ato aberto sobra.
@@ -1951,6 +1971,9 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	act := *parent
 	if !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
+	}
+	if r.Feint != nil {
+		return nil, nil, errtext.Sentence("A finta só pode ser declarada como ação.")
 	}
 	if r.ReleaseEffectID != nil {
 		return nil, nil, chainInvalid(releaseOnly)
@@ -2218,7 +2241,7 @@ func (s *MatchSession) consumePendingFor(r *action.Action, picks []*action.Actio
 		if len(stacked) == 0 {
 			continue
 		}
-		if r.Move != nil && victim.Move != nil && samePlace(r.Move.Position, victim.Move.Position) {
+		if r.HasRealMove() && victim.HasRealMove() && samePlace(r.Move.Position, victim.Move.Position) {
 			stacked[0].Move.StackedOn = victim.Move.StackedOn
 			for _, a := range stacked {
 				spared[a.GetID()] = true
@@ -2297,7 +2320,7 @@ func sameMoveAsQueued(r *action.Action, consumed []*action.Action) bool {
 		return false
 	}
 	for _, c := range consumed {
-		if c.Move == nil || c.Attack != nil || c.Interact != nil {
+		if !c.HasRealMove() || c.Attack != nil || c.Interact != nil {
 			return false
 		}
 		if !samePlace(c.Move.Position, r.Move.Position) {
@@ -2568,6 +2591,11 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 		}
 		return ErrActionActorMismatch
 	}
+	if a.Feint != nil {
+		if err := s.validateFeint(a, spec); err != nil {
+			return err
+		}
+	}
 	if a.ReleaseEffectID != nil {
 		if err := s.validateRelease(a, spec); err != nil {
 			return err
@@ -2597,8 +2625,10 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 	}
 	// Antes de qualquer coisa que leia as barras: os testes puxam a barra de ação (Bars).
 	a.Chain.Tests = plan.testCount()
-	s.stackOnChainTail(a)
-	s.captureMove(a.Move)
+	if a.HasRealMove() {
+		s.stackOnChainTail(a)
+		s.captureMove(a.Move)
+	}
 	chain := s.buildChain(a, plan)
 	s.rollActionDice(a)
 	s.deriveSpeeds(a, s.swapBias(a.GetActorID()))
@@ -2670,7 +2700,7 @@ func (s *MatchSession) stackOnChainTail(a *action.Action) {
 func (s *MatchSession) MoveChainTail(actorID uuid.UUID) *action.Action {
 	var tail *action.Action
 	for _, a := range s.activeQueue.All() {
-		if a.GetActorID() == actorID && a.Move != nil {
+		if a.GetActorID() == actorID && a.HasRealMove() {
 			tail = a
 		}
 	}
@@ -2831,16 +2861,18 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	}
 
 	if a.ChargesActionBar() {
-		// A velocidade de ação usa Ligeireza, exceto a herdada de uma Finta.
+		// A velocidade usa Ligeireza, exceto numa Finta ou quando herdada dela.
 		// No livre é passiva. O movimento puro usa só a velocidade de movimento.
 		//
 		// The duel reserve (repel/parry) lives on this dimension and is read here — it is what
 		// makes the repel ladder produce a duel, two characters facing each other speed up
 		// against each other, without anyone programming duels. The closed dodge's reserve is a
 		// different dimension (DimDodge) and is read elsewhere, inside ResolveReaction, not here.
-		speedTest := actionSpeedTest
-		if isStrikeReaction(a) && a.Speed.SkillName == enum.Feint.String() {
-			speedTest = statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
+		speedTest := speedTestOf(a)
+		if a.Feint != nil {
+			// A abertura copia a ação por valor. Vincule o marcador à
+			// velocidade da cópia viva, sem editar a que saiu da fila.
+			a.Feint = &a.Speed.RollCheck
 		}
 		a.Speed.SkillName = speedTest.Skill.String()
 		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
@@ -2849,7 +2881,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		a.Speed.Result = s.deriveCheck(&a.Speed.RollCheck, service.RollInput{
 			SkillName:  a.Speed.SkillName,
 			SkillValue: a.Speed.SkillValue,
-			Passive:    s.activeRound.GetMode() != enum.Race,
+			Passive:    a.Feint == nil && s.activeRound.GetMode() != enum.Race,
 			Condition:  a.Speed.Context.Condition,
 			Ledger:     ledger,
 			Dimension:  match.DimActionSpeed,
@@ -2868,7 +2900,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		}
 	}
 
-	if a.Move == nil {
+	if !a.HasRealMove() {
 		return
 	}
 	// moveSpeed: the skill comes from the category, and so does whether it rolls at all.
@@ -2903,6 +2935,13 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 
 // actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.
 var actionSpeedTest = statuseffect.Test{Skill: enum.Legerity}
+
+func speedTestOf(a *action.Action) statuseffect.Test {
+	if a.Feint != nil || (isStrikeReaction(a) && a.Speed.SkillName == enum.Feint.String()) {
+		return statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
+	}
+	return actionSpeedTest
+}
 
 func moveSpeedTest(skill enum.SkillName) statuseffect.Test {
 	return statuseffect.Test{Skill: skill, Domains: []statuseffect.Domain{statuseffect.DomainMovement}}
@@ -3037,14 +3076,16 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 
 	// No livre a velocidade é passiva. No disputado, test preserva os dados
 	// herdados pelo repelir. O movimento puro nunca rola velocidade de ação.
+	if a.Feint != nil {
+		a.Speed.RollCheck = *a.Feint
+	}
 	if s.activeRound.GetMode() == enum.Race && a.ChargesActionBar() {
 		test(&a.Speed.RollCheck)
 	}
-	test(a.Feint)
 	for i := range a.Skills {
 		test(&a.Skills[i].RollCheck)
 	}
-	if a.Move != nil {
+	if a.HasRealMove() {
 		// A Shift takes the dice set's average and rolls NOTHING. Rolling anyway would be
 		// harmless in production and poisonous in a test: a scripted RollSource would be
 		// drained by the phantom roll and every number after it would shift.
@@ -3085,6 +3126,9 @@ func (s *MatchSession) rollStrikeDice(a *action.Action) {
 	}
 	if a.Attack != nil {
 		test(&a.Attack.Hit)
+		if a.Feint != nil {
+			return
+		}
 		test(a.Attack.Charge)
 		// Damage is the OTHER family of roll: the weapon's own dice, not the match set.
 		// Only Primary, because damage has no advantage.

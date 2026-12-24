@@ -20,7 +20,7 @@ const (
 // The action bar is always first, and the result is never empty: an action with nothing in it
 // at all still belongs to the action bar, or the scheduler would have nothing to price it by.
 //
-// The one exception is a reaction — see the gate below.
+// Reações seguem o tipo declarado. O movimento de uma finta é só uma imitação.
 func (a *Action) Bars() []Bar {
 	// A reaction answers with its declared kind. This gate comes first because the three
 	// escapes are shape-identical and priced differently — no inspection below could tell
@@ -28,7 +28,7 @@ func (a *Action) Bars() []Bar {
 	if a.ReactionKind != "" {
 		return a.ReactionKind.Bars()
 	}
-	if a.Move == nil {
+	if !a.HasRealMove() {
 		return []Bar{BarAction}
 	}
 	if a.chargesActionBar() {
@@ -36,6 +36,9 @@ func (a *Action) Bars() []Bar {
 	}
 	return []Bar{BarMove}
 }
+
+// HasRealMove indica um movimento que participa da fila, das barras e do mapa.
+func (a *Action) HasRealMove() bool { return a.Move != nil && a.Feint == nil }
 
 // chargesActionBar reports whether the action carries anything paid from the action bar, as
 // opposed to being pure movement.
@@ -88,7 +91,7 @@ func (a *Action) OrderSpeed() int {
 // asks about the bars Bars() returned.
 func (a *Action) SpeedOn(bar Bar) int {
 	if bar == BarMove {
-		if a.Move == nil {
+		if !a.HasRealMove() {
 			return 0
 		}
 		return a.Move.FinalSpeed

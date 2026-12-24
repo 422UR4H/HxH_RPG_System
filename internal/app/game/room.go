@@ -1566,7 +1566,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		refusalCode, refusal := r.enqueueRefusalLocked(session, a)
 		var errEnqueue error
 		var errText string
-		moves := a.Move != nil
+		moves := a.HasRealMove()
 		if refusalCode == "" {
 			errEnqueue = r.deps.EnqueueActionUC.Execute(context.Background(), session, client.userUUID, a, chain)
 			if errEnqueue == nil {
@@ -2637,7 +2637,7 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int, mo
 	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
-	if act.Move == nil || act.Move.Unplaced || moveSkipped {
+	if !act.HasRealMove() || act.Move.Unplaced || moveSkipped {
 		return
 	}
 	actorID, from, to := act.GetActorID(), act.Move.From, act.Move.Position
@@ -2918,7 +2918,7 @@ func (r *Room) announceOpenedTurn(
 	}
 	r.mu.Unlock()
 
-	if act.Move != nil {
+	if act.HasRealMove() {
 		r.sendPendingMoves()
 	}
 
@@ -4290,7 +4290,7 @@ func newActionQueuedPayload(a *action.Action) ActionQueuedPayload {
 		Action:     actionwire.From(*a, actionwire.Full),
 		Conditions: conditionPayloadsOf(domainservice.ActionConditions(*a)),
 	}
-	if a.Attack != nil {
+	if a.Attack != nil && a.Feint == nil {
 		p.DamageSkill = enum.Force.String()
 		if a.Attack.Grab != "" {
 			p.DamageSkill = enum.Grab.String()
@@ -4659,6 +4659,9 @@ func (r *Room) playerOwnsExistingPiece(
 //
 // The caller must NOT hold r.mu — applyMove takes it.
 func (r *Room) applyOpenedMove(a action.Action) *[3]int {
+	if !a.HasRealMove() {
+		return nil
+	}
 	return r.applyMove(a.GetActorID(), a.Move, true)
 }
 
@@ -4919,7 +4922,7 @@ func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
 // that is the space wall P1/P2 live in: comparing transformed centers against local walls put the
 // path somewhere else on any rotated or squashed grid.
 func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *action.Action) (code, msg string) {
-	if a.Move != nil {
+	if a.HasRealMove() {
 		from, hasPiece := r.pieceSlotOf(a.GetActorID().String())
 		a.Move.From = from
 		if hasPiece {
