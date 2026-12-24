@@ -30,12 +30,17 @@ import (
 // por um caminho só: applyChainHappeningLocked (escritas de status pela regra da casa, leitores,
 // action_chain_updated) e announceChainNews, sem a trava.
 
-// settledChains são cópias das correntes da ação e das reações de um turno fechado.
-type settledChains []skilltest.Chain
+// Guarda com as correntes a visão do autor da finta registrada na
+// abertura. A persistência pode drenar turnWrites antes do anúncio.
+type settledChains struct {
+	chains       []skilltest.Chain
+	hiddenAtOpen appmatch.HiddenFrom
+}
 
 // hiddenTotals escreve em v os totais da resolução final que este jogador não pode ver
 // (skilltest.HidesFinalTotal): o do golpe e o de cada reação.
-func (cs settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
+func (s settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
+	cs := s.chains
 	for i := range cs {
 		if !skilltest.HidesFinalTotal(&cs[i], skilltest.ChainReader{Player: pid}) {
 			continue
@@ -657,7 +662,10 @@ func (r *Room) transitionChainsLocked(
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
 		closedNews = r.applyChainHappeningLocked(closedH, closed)
-		closedNews.settled = r.closedTurnChainsLocked(closed)
+		closedNews.settled.chains = r.closedTurnChainsLocked(closed)
+		if w := r.pendingTurns[closed.GetID()]; w != nil {
+			closedNews.settled.hiddenAtOpen = w.actionHiddenFrom
+		}
 	}
 	if opened != nil {
 		openedNews = r.applyChainHappeningLocked(openedH, nil)

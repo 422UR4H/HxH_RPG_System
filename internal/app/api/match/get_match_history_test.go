@@ -973,3 +973,60 @@ func TestFeintAudience(t *testing.T) {
 		})
 	}
 }
+
+func TestFeintAudienceHistoryReaders(t *testing.T) {
+	master, author, reader, third, blind := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	id, actor, target := uuid.New(), uuid.New(), uuid.New()
+	at := time.Now()
+	roll := action.RollCheck{SkillName: "Feint", Result: 14}
+	root := action.NewAction(actor, []uuid.UUID{target}, uuid.Nil, nil, action.ActionSpeed{RollCheck: roll}, &roll, nil, &action.Attack{}, nil, nil, nil, nil)
+	check := &skilltest.Check{
+		ID: uuid.New(), CharacterID: target, Origin: skilltest.Origin{Kind: skilltest.OriginFeint, ActionID: root.GetID()},
+		Subject: skilltest.Subject{Skill: enum.Hearing}, Producer: skilltest.ProducerSystem, State: skilltest.StateRolled,
+		Display: skilltest.DisplaySecret, ResolvedAt: &at, Difficulty: skilltest.Difficulty{Value: 14}, Outcome: &service.RollOutcome{Total: 26},
+		Viewers: []skilltest.Viewer{{PlayerID: reader, GrantedAt: at}},
+	}
+	history := strikeHistory{turn: match.HistoryTurn{
+		UUID: uuid.New(), Action: *root, CreatedAt: at, FinishedAt: at,
+		ActionHiddenFrom: match.HiddenFrom{actor: statuseffect.HiddenRecord{Effect: uuid.New(), PerceivedBy: []uuid.UUID{author, reader, third}}},
+		Resolution:       &service.TurnResolution{IsSettled: true, FeintActionID: root.GetID(), FeintActorID: actor},
+	}}
+	chains := feintChains{root.GetID(): {ActionID: root.GetID(), ActorID: actor, Origin: skilltest.OriginAction, FeintChecks: []*skilltest.Check{check}}}
+	uc := match.NewGetMatchHistoryUC(&testutil.MockMatchRepo{
+		GetMatchFn: func(context.Context, uuid.UUID) (*domainMatch.Match, error) {
+			return &domainMatch.Match{UUID: id, MasterUUID: master, IsPublic: true}, nil
+		},
+		ListParticipantsByMatchUUIDFn: func(context.Context, uuid.UUID) ([]*domainMatch.Participant, error) {
+			return []*domainMatch.Participant{{Sheet: cs.Summary{UUID: actor, PlayerUUID: &author}}, {Sheet: cs.Summary{UUID: target, PlayerUUID: &reader}}}, nil
+		},
+	}, history, nil, nil, nil, nil).WithChains(chains)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	for name, pid := range map[string]uuid.UUID{"master": master, "author": author, "target": reader, "third": third, "blind": blind} {
+		t.Run(name, func(t *testing.T) {
+			resp := api.GetCtx(context.WithValue(context.Background(), auth.UserIDKey, pid), "/matches/"+id.String()+"/history")
+			var got apiMatch.GetMatchHistoryResponseBody
+			raw := resp.Body.String()
+			if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &got) != nil || strings.Contains(raw, "feintGuards") {
+				t.Fatal(raw)
+			}
+			if pid == blind {
+				if strings.Contains(raw, root.GetID().String()) || strings.Contains(raw, check.ID.String()) || strings.Contains(raw, actor.String()) {
+					t.Error(raw)
+				}
+				return
+			}
+			turn := got.Scenes[0].Rounds[0].Turns[0]
+			if turn.Action.Feint == nil || turn.Resolution == nil || turn.Resolution.FeintActionID != root.GetID() {
+				t.Fatal(raw)
+			}
+			if pid == master {
+				if turn.Action.Chain == nil || len(turn.Action.Chain.FeintChecks) != 1 || turn.Action.Chain.FeintChecks[0].ID != check.ID || turn.Action.Chain.FeintChecks[0].Margin == nil || *turn.Action.Chain.FeintChecks[0].Margin != 12 {
+					t.Error(raw)
+				}
+			} else if strings.Contains(raw, check.ID.String()) || strings.Contains(raw, "feintChecks") || strings.Contains(raw, "Hearing") {
+				t.Error(raw)
+			}
+		})
+	}
+}

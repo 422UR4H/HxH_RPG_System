@@ -475,3 +475,139 @@ func TestFeintAudienceMultiTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestFeintAudienceOpeningSight(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		initiallyHidden bool
+	}{{"hide after opening", false}, {"unhide after opening", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHiddenTable(t)
+			switchMode(t, h.master, h.mc, enum.Race)
+			h.f.inRoomLock(t, func() { h.f.setRollSource(topFaceSource{}) })
+			var effect uuid.UUID
+			if tc.initiallyHidden {
+				effect = h.hide(t, h.f.attackerID, nil)
+			}
+			h.f.enqueueFeintAtBystander(t, h.player, h.mc)
+			h.openNext(t)
+			open := lastTurnOpened(t, h.bc)
+			if open.ActorHidden != tc.initiallyHidden || (open.ActionID == uuid.Nil) != tc.initiallyHidden {
+				t.Fatalf("visão inicial %+v", open)
+			}
+			if tc.initiallyHidden {
+				before := h.mc.count(game.MsgTypeStatusEffectsUpdated)
+				sendWS(t, h.master, string(game.MsgTypeRemoveStatusEffect), map[string]any{"statusEffectId": effect})
+				awaitStatusCount(t, "master", h.mc, before+1)
+			} else {
+				h.hide(t, h.f.attackerID, nil)
+			}
+			closeTurnAndWait(t, h.master, h.mc)
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			if got := lastResolutionUpdated(t, h.bc).FeintActionID; got != open.ActionID {
+				t.Errorf("revelação %v, ação vista %v", got, open.ActionID)
+			}
+			for _, c := range []*collector{h.pc, h.mc} {
+				if lastResolutionUpdated(t, c).FeintActionID != lastTurnOpened(t, c).ActionID {
+					t.Error("autor ou mestre perdeu a revelação")
+				}
+			}
+		})
+	}
+}
+
+func TestFeintAudienceMoveDragHistory(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	f.setRollSource(topFaceSource{})
+	f.seedBoardWith(t)
+	master, player, other, mc, pc, bc := f.connectTable(t)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	from, to := [3]int{3, 4}, [3]int{5, 4}
+	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": nil, "move": map[string]any{"category": "Dash", "position": to}})
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal(errorCodes(t, pc))
+	}
+	sendMasterMove(t, master, f.attackerID, from)
+	chatBarrier(t, master, mc, pc, bc)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	whole := moveShape{from: true, position: true}
+	assertMoveShape(t, "abertura", rawMoveAt(t, rawLast(t, "alvo", bc, game.MsgTypeTurnOpened)["action"], "move"), whole, from, to)
+	if mc.count(game.MsgTypePieceMoved) != 1 {
+		t.Fatal("a imitação alterou o tabuleiro")
+	}
+	sendMasterMove(t, master, f.attackerID, [3]int{4, 4})
+	chatBarrier(t, master, mc, pc, bc)
+	late, _, raw := reconnectFullState(t, "alvo", other, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()
+	assertMoveShape(t, "reconexão", rawMoveAt(t, raw["openTurn"], "action", "move"), whole, from, to)
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersisted(t)
+	if mc.count(game.MsgTypePieceMoved) != 2 {
+		t.Error("só os dois arrastos devem mover a peça")
+	}
+	for who, id := range map[string]uuid.UUID{"alvo": f.bystanderUUID, "autor": f.playerUUID, "mestre": f.masterUUID} {
+		assertMoveShape(t, who+" no histórico", rawMoveAt(t, f.historyTurnJSON(t, id)["action"], "move"), whole, from, to)
+	}
+}
+
+func TestFeintAudiencePrivateCounterattack(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	f.setRollSource(faceSource(1))
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.bystanderID, 4, 4)}, nil)
+	master, player, other, mc, pc, bc := f.connectTable(t)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	f.enqueueFeintAtBystander(t, player, mc)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	id := lastTurnOpened(t, bc).ActionID
+	sendWS(t, other, "attach_reaction", game.ActionPayload{ActorID: f.bystanderID, ReactToID: id, ReactionKind: "counterattack", Attack: &game.AttackPayload{}})
+	if !bc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+		t.Fatal("contra-ataque recusado", errorCodes(t, bc))
+	}
+	rid := lastReactionAttached(t, bc).ReactionID
+	chatBarrier(t, master, mc, pc, bc)
+	if pc.count(game.MsgTypeFeintGuardsUpdated) != 0 || pc.count(game.MsgTypeReactionAttached) != 0 || pc.count(game.MsgTypeReactionOpened) != 0 {
+		t.Error("oferta ou resposta privada chegou ao autor")
+	}
+	sendWS(t, master, "open_reaction", game.OpenReactionPayload{ReactionID: rid})
+	chatBarrier(t, master, mc, pc, bc)
+	for _, c := range []*collector{mc, pc, bc} {
+		r := lastOf[game.ReactionOpenedPayload](t, c, game.MsgTypeReactionOpened)
+		if r.ReactionID != rid || r.Reaction.ReactToID == nil || *r.Reaction.ReactToID != id || r.Reaction.ReactionKind != "counterattack" {
+			t.Fatalf("abertura %+v", r)
+		}
+	}
+	_ = other.Close()
+	late := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()
+	readMessage(t, late)
+	lc := collectFrom(late)
+	full, raw := fullStateFrom(t, "alvo", lc)
+	assertFeintGuard(t, raw["feintGuards"], f.attackerID, f.bystanderID)
+	if full.OpenTurn == nil || len(full.OpenTurn.Reactions) != 1 || full.OpenTurn.Action.Feint == nil || len(full.OwnReactions) != 1 || full.OwnReactions[0].ReactionID != rid || !full.OwnReactions[0].Opened {
+		t.Fatalf("reconexão %s", raw["openTurn"])
+	}
+	assertSameActionJSON(t, lastOf[game.ReactionOpenedPayload](t, bc, game.MsgTypeReactionOpened).Reaction, full.OpenTurn.Reactions[0], "abertura", "reconexão")
+	closeTurnAndWait(t, master, mc)
+	chatBarrier(t, master, mc, pc, lc)
+	if pc.count(game.MsgTypeFeintGuardsUpdated) != 0 {
+		t.Error("Guarda privada chegou ao autor no fechamento")
+	}
+	for _, c := range []*collector{mc, pc, lc} {
+		res := lastResolutionUpdated(t, c)
+		if !res.IsSettled || res.FeintActionID != id || len(res.Counterattacks) != 1 || res.Counterattacks[0].ActionID != rid || res.Counterattacks[0].Result.TargetID != f.attackerID {
+			t.Errorf("liquidação %+v", res)
+		}
+	}
+}

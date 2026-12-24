@@ -2571,12 +2571,6 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 	if out.Move == nil || v.SeesAllOf(out.ActorID) {
 		return out
 	}
-	if act.Feint != nil && out.Feint == nil {
-		// A peça não andou. A imitação começa na casa atual e passa
-		// pelo mesmo corte de névoa de um movimento real.
-		origin, _ = r.pieceSlotOf(out.ActorID.String())
-		out.Move.From = origin
-	}
 	switch view, ok := r.openedMoveViewLocked(pid, out.ActorID, out.Move.From, out.Move.Position, origin); {
 	case !ok:
 		out.Move.From, out.Move.Position = nil, nil
@@ -2677,7 +2671,8 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int, mo
 	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
 	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
-	if !act.HasRealMove() || act.Move.Unplaced || moveSkipped {
+	// A imitação também teve origem e destino visíveis, embora a peça tenha ficado.
+	if act.Move == nil || act.Move.Unplaced || moveSkipped {
 		return
 	}
 	actorID, from, to := act.GetActorID(), act.Move.From, act.Move.Position
@@ -3553,7 +3548,7 @@ func (r *Room) stampResolutionLocked() uint64 {
 // resolutionSendMu envolve a decisão E o envio, para que a ordem de entrega siga a ordem das
 // idades. Quem chama não segura mu (dispatchPerPlayer e sendToMaster exigem).
 func (r *Room) publishResolution(turnID uuid.UUID, res *domainservice.TurnResolution, age uint64) {
-	r.publishResolutionWithChain(turnID, res, age, nil)
+	r.publishResolutionWithChain(turnID, res, age, settledChains{})
 }
 
 // publishResolutionWithChain é publishResolution com as correntes do turno que fechou.
@@ -3587,6 +3582,11 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 		v := r.viewerFor(playerID, isMaster)
 		if !isMaster {
 			chains.hiddenTotals(&v, playerID)
+			if res.FeintActionID != uuid.Nil {
+				rec, hidden := chains.hiddenAtOpen[res.FeintActorID]
+				seen := !hidden || v.Owns[res.FeintActorID] || slices.Contains(rec.PerceivedBy, playerID)
+				v.SawFeintActorAtOpen = &seen
+			}
 		}
 		p := resolutionPayloadFor(turnID, domainservice.ProjectResolution(res, v), isMaster)
 		r.gateEscapeLandingsLocked(&p, playerID, v)
@@ -4699,13 +4699,18 @@ func (r *Room) playerOwnsExistingPiece(
 // The position cannot wait for the close the way damage does: damage may still be edited
 // while the turn is open, but the reactions that follow depend on where the piece IS.
 //
-// It returns applyMove's origin: where the piece stood when the turn opened, nil when nothing
-// moved.
+// A imitação grava a mesma origem para projeção e histórico, sem mover a peça.
 //
 // The caller must NOT hold r.mu — applyMove takes it.
 func (r *Room) applyOpenedMove(a action.Action) *[3]int {
-	if !a.HasRealMove() {
+	if a.Move == nil {
 		return nil
+	}
+	if a.Feint != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		a.Move.From, _ = r.pieceSlotOf(a.GetActorID().String())
+		return a.Move.From
 	}
 	return r.applyMove(a.GetActorID(), a.Move, true)
 }

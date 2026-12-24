@@ -35,6 +35,9 @@ type Viewer struct {
 	// alvo que passou no teste contra ela (T10). Só vale com o turno aberto; depois do fechamento
 	// a finta é de todos. Mapa nil não dá finta a ninguém.
 	PerceivedFeints map[uuid.UUID]bool
+	// Na liquidação ao vivo, só o identificador da finta segue a visão
+	// da abertura. No histórico, Hidden já reflete o registro do turno.
+	SawFeintActorAtOpen *bool
 }
 
 // Perceives diz se este leitor percebe o personagem: o mestre e o dono sempre; os demais,
@@ -202,7 +205,11 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		return nil
 	}
 	out := *res
-	if !v.Perceives(res.FeintActorID) {
+	sawActor := v.Perceives(res.FeintActorID)
+	if v.SawFeintActorAtOpen != nil {
+		sawActor = *v.SawFeintActorAtOpen
+	}
+	if !sawActor {
 		out.FeintActionID, out.FeintActorID = uuid.Nil, uuid.Nil
 	}
 	if v.HideHitTotal && !v.IsMaster {
