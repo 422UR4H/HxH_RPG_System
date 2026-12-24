@@ -368,15 +368,15 @@ func TestE2E_ClockRefundRevivalKeepsTheQueueCancelled_OpenTurn(t *testing.T) {
 
 	want := map[string][]game.MessageType{
 		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
-			game.MsgTypeResolutionUpdate, game.MsgTypeClockChanged},
+			game.MsgTypeResolutionUpdate, game.MsgTypeReactionOptionsUpdated, game.MsgTypeClockChanged},
 		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeActionCancelled, game.MsgTypeStatusEffectsUpdated,
-			game.MsgTypeClockChanged},
+			game.MsgTypeReactionOptionsUpdated, game.MsgTypeClockChanged},
 		"other": {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
 	}
 	wantRefund := map[string][]game.MessageType{
 		"master": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeResolutionUpdate,
-			game.MsgTypeClockChanged},
-		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
+			game.MsgTypeReactionOptionsUpdated, game.MsgTypeClockChanged},
+		"owner": {game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated, game.MsgTypeReactionOptionsUpdated, game.MsgTypeClockChanged},
 		"other": {game.MsgTypeStatusEffectsUpdated, game.MsgTypeClockChanged},
 	}
 	for who := range want {

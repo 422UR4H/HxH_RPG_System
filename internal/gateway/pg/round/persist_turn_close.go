@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
@@ -91,7 +92,8 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 	if at := t.GetOpenedAt(); !at.IsZero() {
 		createdAt, actionOpenedAt = at, &at
 	}
-	resolutionJSON, err := encodeResolution(d.Resolution, d.LandingViews)
+	reactions := t.GetReactions()
+	resolutionJSON, err := encodeResolution(d.Resolution, d.LandingViews, reactions...)
 	if err != nil {
 		return fmt.Errorf("PersistTurnClose marshal resolution: %w", err)
 	}
@@ -116,8 +118,16 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		return fmt.Errorf("PersistTurnClose insert action: %w", err)
 	}
 
-	// Reactions after the action, never before: react_to_uuid references it.
-	reactions := t.GetReactions()
+	// A chave estrangeira exige primeiro as reações à raiz, depois as respostas.
+	slices.SortStableFunc(reactions, func(a, b action.Action) int {
+		if (a.ReactToID == act.GetID()) == (b.ReactToID == act.GetID()) {
+			return 0
+		}
+		if a.ReactToID == act.GetID() {
+			return -1
+		}
+		return 1
+	})
 	for i := range reactions {
 		id := reactions[i].GetID()
 		var openedAt *time.Time

@@ -272,10 +272,11 @@ func toHistoryChain(h *matchUC.HistoryChain) *skilltestwire.Chain {
 // the SAME projected service.TurnResolution; only the wire shape is duplicated, never the
 // deny-list itself.
 type TurnResolutionResponse struct {
-	Return    *ReturnResponse           `json:"return,omitempty"`
-	IsSettled bool                      `json:"isSettled"`
-	Action    RollResultResponse        `json:"action"`
-	Targets   []CharacterResultResponse `json:"targets"`
+	Counterattacks []CounterattackResponse   `json:"counterattacks,omitempty"`
+	Return         *ReturnResponse           `json:"return,omitempty"`
+	IsSettled      bool                      `json:"isSettled"`
+	Action         RollResultResponse        `json:"action"`
+	Targets        []CharacterResultResponse `json:"targets"`
 	// DamageSkill names the skill that measured the damage (always "Force" now; turns closed before
 	// the swap went away may say "Grab" or "None", returned as stored). Absent on a turn with no attack.
 	DamageSkill      string                    `json:"damageSkill,omitempty"`
@@ -347,6 +348,9 @@ type ReturnResponse struct {
 }
 
 type CharacterResultResponse struct {
+	CriticalDamage  bool                    `json:"criticalDamage,omitempty"`
+	Dies            bool                    `json:"dies,omitempty"`
+	HitTotal        *int                    `json:"hitTotal,omitempty"`
 	Grab            *skilltestwire.Grab     `json:"grab,omitempty"`
 	Returned        *ReturnedDamageResponse `json:"returned,omitempty"`
 	TargetID        uuid.UUID               `json:"targetId"`
@@ -454,6 +458,7 @@ type ReactionResultResponse struct {
 }
 
 type PendingReactionResponse struct {
+	ReactToID  uuid.UUID `json:"reactToId,omitzero"`
 	ReactionID uuid.UUID `json:"reactionId"`
 	ActorID    uuid.UUID `json:"actorId"`
 	Kind       string    `json:"kind"`
@@ -751,6 +756,21 @@ func toHistoryTurnResponse(t matchUC.HistoryTurn) HistoryTurnResponse {
 				res.Targets[i].Stun = toStunResponse(st)
 			}
 		}
+		for i := range res.Counterattacks {
+			strike := &res.Counterattacks[i]
+			stuns := t.CounterStuns[strike.ActionID]
+			if st, ok := stuns[strike.Result.TargetID]; ok {
+				strike.Result.Stun = toStunResponse(st)
+			}
+			if r := strike.Return; r != nil {
+				if st, ok := stuns[r.ActorID]; ok {
+					r.Stun = toStunResponse(st)
+				}
+			}
+			if esc := strike.Result.Escape; esc != nil && !t.ShownLandings[strike.Result.TargetID] {
+				esc.Landing = nil
+			}
+		}
 		// After awaitsMaster was derived from the real landing: a landing withheld from this
 		// reader is not a landing the master never chose.
 		for i := range res.Targets {
@@ -799,30 +819,23 @@ func toTurnResolutionResponse(res *service.TurnResolution, master bool) *TurnRes
 		DamageSkill:      res.DamageSkill,
 		HiddenTargetsHit: res.HiddenTargetsHit,
 	}
-	if r := res.Return; r != nil {
-		out.Return = &ReturnResponse{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
-	}
+	out.Return = toReturnResponse(res.Return)
 	for _, wr := range res.WallResults {
 		out.Walls = append(out.Walls, WallResultResponse{
 			WallID: wr.UpdatedWall.ID, Kind: string(wr.Kind), EffectiveDamage: wr.EffectiveDamage, Failure: wr.Failure,
 		})
 	}
 	for _, cr := range res.CharacterResults {
-		out.Targets = append(out.Targets, CharacterResultResponse{
-			TargetID: cr.TargetID, Avoided: cr.Avoided || cr.AttackStopped, AttackStopped: cr.AttackStopped, Defended: cr.Defended,
-			DodgeTotal: visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden), DefenseTotal: cr.Defense.Total,
-			RawDamage: cr.RawDamage, DefenseApplied: cr.DefenseApplied,
-			ProjectedDamage: cr.EffectiveDamage,
-			Returned:        toReturnedDamageResponse(cr.Returned, master),
-			Grab:            skilltestwire.GrabOf(cr.Grab, master),
-			Reaction:        toReactionResultResponse(cr),
-			Payouts:         toModifierResponses(cr.Payouts),
-			Escape:          toEscapeResultResponse(cr.Escape),
-		})
+		out.Targets = append(out.Targets, toCharacterResponse(cr, master))
+	}
+	for _, strike := range res.Counterattacks {
+		result := toCharacterResponse(strike.Result, master)
+		result.HitTotal = visibleTotal(strike.Result.Hit.Total, strike.HitTotalHidden)
+		out.Counterattacks = append(out.Counterattacks, CounterattackResponse{ActionID: strike.ActionID, ActorID: strike.ActorID, Result: result, Return: toReturnResponse(strike.Return)})
 	}
 	for _, pr := range res.PendingReactions {
 		out.PendingReactions = append(out.PendingReactions, PendingReactionResponse{
-			ReactionID: pr.ReactionID, ActorID: pr.ActorID, Kind: pr.Kind,
+			ReactToID: pr.ReactToID, ReactionID: pr.ReactionID, ActorID: pr.ActorID, Kind: pr.Kind,
 		})
 	}
 	for _, e := range res.Errors {
@@ -919,4 +932,33 @@ func formatStoryPtr(t *time.Time) *string {
 	}
 	v := clock.FormatStory(*t)
 	return &v
+}
+
+type CounterattackResponse struct {
+	ActionID uuid.UUID               `json:"actionId"`
+	ActorID  uuid.UUID               `json:"actorId"`
+	Result   CharacterResultResponse `json:"result"`
+	Return   *ReturnResponse         `json:"return,omitempty"`
+}
+
+func toCharacterResponse(cr service.CharacterResult, master bool) CharacterResultResponse {
+	return CharacterResultResponse{
+		TargetID: cr.TargetID, Avoided: cr.Avoided || cr.AttackStopped, AttackStopped: cr.AttackStopped, Defended: cr.Defended,
+		DodgeTotal: visibleTotal(cr.Dodge.Total, cr.ReactionTotalHidden), DefenseTotal: cr.Defense.Total,
+		RawDamage: cr.RawDamage, DefenseApplied: cr.DefenseApplied,
+		ProjectedDamage: cr.EffectiveDamage,
+		Returned:        toReturnedDamageResponse(cr.Returned, master),
+		Grab:            skilltestwire.GrabOf(cr.Grab, master),
+		Reaction:        toReactionResultResponse(cr),
+		Payouts:         toModifierResponses(cr.Payouts),
+		Escape:          toEscapeResultResponse(cr.Escape),
+		CriticalDamage:  cr.CriticalDamage, Dies: cr.Dies,
+	}
+}
+
+func toReturnResponse(r *service.ReturnResult) *ReturnResponse {
+	if r == nil {
+		return nil
+	}
+	return &ReturnResponse{ActorID: r.ActorID, Final: r.Final, Dies: r.Dies}
 }

@@ -6,12 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
+	apiMatch "github.com/422UR4H/HxH_RPG_System/internal/app/api/match"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
@@ -41,6 +44,8 @@ import (
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -4234,5 +4239,72 @@ func TestFindMatchHistoryKeepsRepelBalance(t *testing.T) {
 				t.Fatalf("resultado alterado: %+v", cr)
 			}
 		})
+	}
+}
+
+func TestCounterattackRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	repo := roundrepo.NewRepository(pool)
+	root := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+	strike := buildAttackAction(t, fx.victimSheet, fx.attackerSheet)
+	strike.ReactionKind, strike.ReactToID = action.ReactCounterattack, root.GetID()
+	answer := action.NewAction(fx.attackerSheet, nil, strike.GetID(), nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	answer.ReactionKind = action.ReactEscape
+	tn := turnentity.NewTurn(*root)
+	tn.AddReaction(answer)
+	tn.AddReaction(strike)
+	at := time.Now().Truncate(time.Microsecond)
+	tn.Close(at)
+	res := &service.TurnResolution{IsSettled: true, Counterattacks: []service.CounterattackResult{{
+		ActionID: strike.GetID(), ActorID: fx.victimSheet, Return: &service.ReturnResult{ActorID: fx.victimSheet, Final: 2},
+		Result: service.CharacterResult{
+			ReactionID: answer.GetID(), ReactionKind: "escape", TargetID: fx.attackerSheet,
+			Hit: service.RollOutcome{Total: 42}, Escape: &service.EscapeResult{Landing: &[3]int{3, 4}},
+		},
+	}}}
+	check := skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.victimSheet,
+		Origin:  skilltest.Origin{Kind: skilltest.OriginAutomatic, ActionID: strike.GetID()},
+		Subject: skilltest.Subject{Skill: enum.Tenacity}, Producer: skilltest.ProducerSystem,
+		State: skilltest.StateRolled, Display: skilltest.DisplayAfterRoll,
+		Cause: skilltest.CauseHit, ResolvedAt: &at, Difficulty: skilltest.Difficulty{Value: 2},
+		Outcome: &service.RollOutcome{Total: 6},
+	}
+	views := map[uuid.UUID]map[uuid.UUID]masteraction.View{fx.attackerSheet: {fx.masterUUID: masteraction.ViewFull}}
+	data := appmatch.TurnCloseData{
+		Scene: fx.scene, Round: fx.round, Turn: tn, Action: root, MatchUUID: fx.matchUUID,
+		Resolution: res, LandingViews: views, Automatic: appmatch.AutomaticWrites{Tests: []skilltest.Check{check}},
+	}
+	if err := repo.PersistTurnClose(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := scenes[0].Rounds[0].Turns[0]
+	if len(got.Reactions) != 2 || got.Reactions[0].GetID() != strike.GetID() || got.Reactions[1].ReactToID != strike.GetID() ||
+		!reflect.DeepEqual(got.Resolution.Counterattacks, res.Counterattacks) || !reflect.DeepEqual(got.LandingViews, views) {
+		t.Fatalf("history %+v, landing %+v, reactions %+v", got.Resolution, got.LandingViews, got.Reactions)
+	}
+	// A Tenacidade do retorno referencia a reação no banco. Verificar o fio
+	// final pelo handler real, inclusive o vínculo da resposta.
+	uc := appmatch.NewGetMatchHistoryUC(matchPg.NewRepository(pool), repo, sheetPg.NewRepository(pool), nil, nil, nil).
+		WithAutomaticTests(pgskilltest.NewRepository(pool))
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	resp := api.GetCtx(context.WithValue(ctx, auth.UserIDKey, fx.masterUUID), "/matches/"+fx.matchUUID.String()+"/history")
+	var body apiMatch.GetMatchHistoryResponseBody
+	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &body) != nil {
+		t.Fatalf("response %d %s", resp.Code, resp.Body.String())
+	}
+	turn := body.Scenes[0].Rounds[0].Turns[0]
+	back := turn.Resolution.Counterattacks[0].Return
+	if back == nil || back.Stun == nil || back.Stun.FinalDamage != 2 || back.Stun.Outcome == nil ||
+		turn.Reactions[1].ReactToID == nil || *turn.Reactions[1].ReactToID != strike.GetID() {
+		t.Fatalf("lost counterattack return %s", resp.Body.String())
 	}
 }

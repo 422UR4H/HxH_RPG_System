@@ -9,10 +9,11 @@ import (
 // CounterattackResult contém um único confronto contra o autor da ação.
 // Result.ReactionID identifica a resposta, inclusive a padrão.
 type CounterattackResult struct {
-	ActionID uuid.UUID
-	ActorID  uuid.UUID
-	Result   CharacterResult
-	Return   *ReturnResult
+	HitTotalHidden bool // só na projeção com CD oculta
+	ActionID       uuid.UUID
+	ActorID        uuid.UUID
+	Result         CharacterResult
+	Return         *ReturnResult
 }
 
 // AllCharacterResults percorre cada resposta na ordem de liquidação.

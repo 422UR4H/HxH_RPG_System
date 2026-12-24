@@ -347,3 +347,41 @@ func (s *MatchSession) syncCounterDefenses(t *turn.Turn) {
 		s.addChainHappening(s.walkChainOn(r.GetID(), r))
 	}
 }
+
+// ReactionChoices consulta o par ficha e golpe. A reação sentada ainda
+// pode ser substituída. Uma reação enviada já gastou a escolha desse par.
+func (s *MatchSession) ReactionChoices(actorID, parentID uuid.UUID, reachable bool) []action.ReactionKind {
+	kinds := []action.ReactionKind{}
+	t := s.openTurn()
+	if t == nil || t.SeatedForParent(actorID, parentID) == nil {
+		return kinds
+	}
+	parent := t.ActionRef()
+	root := parent.GetID() == parentID
+	if !root {
+		if !t.IsOpened(parentID) || actorID != parent.GetActorID() || !s.activeParent(t, parentID) {
+			return kinds
+		}
+		parent = t.Counterattack(parentID)
+	}
+	if !slices.Contains(parent.TargetID, actorID) {
+		return kinds
+	}
+	displaced := slices.ContainsFunc(t.GetReactions(), func(r action.Action) bool { return r.GetActorID() == actorID && r.ReactionKind.Displaces() })
+	sum := s.StatusSummaryOf(actorID)
+	for _, kind := range []action.ReactionKind{
+		action.ReactNothing, action.ReactDefault, action.ReactDodge, action.ReactClosedDodge,
+		action.ReactEscape, action.ReactEscapeGuard, action.ReactClosedEscape, action.ReactRepel,
+	} {
+		if (kind.Displaces() && displaced) || (kind == action.ReactRepel && (!root || parent.Chain.Skipped)) {
+			continue
+		}
+		if statusBlock(sum, &action.Action{ReactionKind: kind}) == nil {
+			kinds = append(kinds, kind)
+		}
+	}
+	if root && s.CounterattackAvailable(actorID, parentID, reachable) {
+		kinds = append(kinds, action.ReactCounterattack)
+	}
+	return kinds
+}

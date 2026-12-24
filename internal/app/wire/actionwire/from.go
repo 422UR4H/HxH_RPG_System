@@ -51,6 +51,7 @@ func From(a action.Action, lvl Level) Action {
 	numbersKeep := lvl == Full
 
 	out := Action{
+		Suspended:    a.StrikeSuspended,
 		UUID:         a.GetID(),
 		ActorID:      a.GetActorID(),
 		TargetID:     a.TargetID,

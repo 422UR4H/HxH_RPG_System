@@ -224,8 +224,8 @@ type Room struct {
 	// frente do que ele traz. Protegido por mu; só é descartado com persistMu (charge.go).
 	unwrittenAutomatic appmatch.AutomaticWrites
 	// hitStunViewers são, do último turno fechado, os leitores do teste do atordoamento de cada
-	// alvo (turno → alvo → jogadores), para o corte do stun na resolução liquidada. Protegido por mu.
-	hitStunViewers map[uuid.UUID]map[uuid.UUID][]uuid.UUID
+	// alvo (turno → par ficha e golpe → jogadores), para o corte do stun na resolução liquidada. Protegido por mu.
+	hitStunViewers map[uuid.UUID]map[reactionPair][]uuid.UUID
 	// hitDeaths são, do último turno fechado, os alvos que o Morto do fechamento (o golpe) matou
 	// (turno → alvo), fixados antes da cobrança do mesmo comando: um alvo que a cobrança matou
 	// depois não morreu no golpe e fica com o stun na resolução liquidada. Protegido por mu.
@@ -242,9 +242,11 @@ type Room struct {
 	// (watch_piece_view); "" é sem observação. Protegido por mu. Vive enquanto durar a conexão
 	// do mestre: um socket novo do mestre nasce sem observação, e o front a reenvia.
 	masterViewPieceID string
-	// configuring são os cards "configurando a reação" ligados, por ator alvo (reaction_configuring.go).
+	// configuring são os cards "configurando a reação" ligados, por ficha e golpe (reaction_configuring.go).
 	// Presença de UI: não é gravado. Sob r.mu.
-	configuring map[uuid.UUID]configuringCard
+	configuring map[reactionPair]configuringCard
+	// Último retrato entregue ao mestre e a cada dono. Protegido por mu.
+	optionViews map[uuid.UUID]ReactionOptionsUpdatedPayload
 	// statusViews é, por jogador e por personagem, o JSON da última lista de efeitos de status
 	// que ele recebeu (status_effects.go): syncStatusViews só manda o que difere dela, e o
 	// match_full_state a troca pelo que entregou. Protegido por mu.
@@ -1084,6 +1086,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		client.SendMessage(NewErrorMessage("match_already_ended", matchsession.ErrMatchEnded.Error()))
 		return
 	}
+	// Atualizar as opções após recolher as correntes, mesmo se a mudança foi só do tabuleiro.
+	defer r.syncReactionOptions()
 	// O que uma corrente fez num caminho que não o devolve e que o comando não recolheu na
 	// própria seção crítica (o enqueue, a troca de regime…):
 	// recolhido no fim de todo comando, sucesso ou falha (drainChainHappeningLocked).
@@ -1863,6 +1867,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			pending := make([]PendingReactionPayload, 0, len(result.Refused))
 			for i := range result.Refused {
 				pending = append(pending, PendingReactionPayload{
+					ReactToID:  result.Refused[i].ReactToID,
 					ReactionID: result.Refused[i].GetID(),
 					ActorID:    result.Refused[i].GetActorID(),
 					Kind:       string(result.Refused[i].ReactionKind),
@@ -2549,11 +2554,11 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 // Shared by the live reaction_opened and match_full_state's openTurn.reactions. The caller
 // MUST hold r.mu (a read lock is enough).
 //
-// reactToId é o id da action do turno: para quem não percebe o ator dela (Escondido), sai.
+// reactToId sai quando o autor do golpe, ação ou contra-ataque, está Escondido.
 func (r *Room) reactionWireLocked(react action.Action, pid uuid.UUID, v domainservice.Viewer) actionwire.Action {
 	origin, _ := r.pieceSlotOf(react.GetActorID().String())
 	out := r.turnActionWireLocked(react, pid, v, origin)
-	if actor, ok := r.reactedActorLocked(react.ReactToID); ok && !v.Perceives(actor) {
+	if r.visibleParentLocked(react.ReactToID, v) == uuid.Nil {
 		out.ReactToID = nil
 	}
 	return out
@@ -2570,10 +2575,13 @@ func (r *Room) reactedActorLocked(actionID uuid.UUID) (uuid.UUID, bool) {
 		return uuid.Nil, false
 	}
 	act := t.GetAction()
-	if act.GetID() != actionID {
-		return uuid.Nil, false
+	if act.GetID() == actionID {
+		return act.GetActorID(), true
 	}
-	return act.GetActorID(), true
+	if parent := t.ReactionRef(actionID); parent != nil && parent.ReactToID == act.GetID() {
+		return parent.GetActorID(), true
+	}
+	return uuid.Nil, false
 }
 
 // openedMoveViewLocked is what recipient pid may see of an opened move's WHERE: full (from and
@@ -2757,16 +2765,21 @@ func (r *Room) gatePieceMoveLocked(pid, characterID uuid.UUID, from, to *[3]int)
 //
 // The caller MUST hold r.mu (a read lock is enough).
 func (r *Room) gateEscapeLandingsLocked(p *ResolutionUpdatedPayload, pid uuid.UUID, v domainservice.Viewer) {
-	for i := range p.Targets {
-		tr := &p.Targets[i]
+	gate := func(tr *CharacterResultPayload) {
 		if tr.Escape == nil || tr.Escape.Landing == nil || v.SeesAllOf(tr.TargetID) {
-			continue
+			return
 		}
 		if _, ok := r.escapeLandingViewLocked(pid, tr.TargetID, tr.Escape.Landing); !ok {
 			esc := *tr.Escape
 			esc.Landing = nil
 			tr.Escape = &esc
 		}
+	}
+	for i := range p.Targets {
+		gate(&p.Targets[i])
+	}
+	for i := range p.Counterattacks {
+		gate(&p.Counterattacks[i].Result)
 	}
 }
 
@@ -2878,7 +2891,7 @@ func (r *Room) announceOpenedTurn(
 	turnID, actorID, actionID := opened.GetID(), act.GetActorID(), act.GetID()
 
 	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
-		// viewerFor AND turnActionWireLocked both run inside this SAME RLock section — not just
+		// viewerFor AND turnActionWireLocked both run inside this SAME lock section — not just
 		// viewerFor. act is a copy of the Turn's Action struct (GetAction's own doc), but its
 		// pointer/slice fields (Move, Attack, Skills, TargetID, ...) still point AT the live
 		// session's memory: a concurrent edit_action/attach_reaction on this same match
@@ -2886,24 +2899,31 @@ func (r *Room) announceOpenedTurn(
 		// reader outside r.mu from racing it. turnActionWireLocked (via actionwire.From) walks every
 		// one of those fields, so projecting it has to happen under the lock too, not just
 		// building the Viewer.
-		r.mu.RLock()
+		r.mu.Lock()
 		v := r.viewerFor(pid, isMaster)
+		opts := r.reactionOptionsLocked(opened, v)
+		if r.optionViews == nil {
+			r.optionViews = map[uuid.UUID]ReactionOptionsUpdatedPayload{}
+		}
+		r.optionViews[pid] = ReactionOptionsUpdatedPayload{TurnID: turnID, ReactionOptions: opts}
 		if !v.Perceives(actorID) {
-			r.mu.RUnlock()
+			r.optionViews[pid] = ReactionOptionsUpdatedPayload{TurnID: turnID, ReactionOptions: []ReactionOptionPayload{}}
+			r.mu.Unlock()
 			// Quem não percebe o ator Escondido sabe que um turno abriu, e só (Task 15).
 			msg := NewServerMessage(MsgTypeTurnOpened, TurnOpenedPayload{TurnID: turnID, ActorHidden: true})
 			return &msg
 		}
 		wireAction := r.turnActionWireLocked(act, pid, v, origin)
-		r.mu.RUnlock()
+		r.mu.Unlock()
 		msg := NewServerMessage(MsgTypeTurnOpened, TurnOpenedPayload{
 			TurnID:  turnID,
 			ActorID: actorID,
 			// The id the enqueuer got back in action_enqueued and the master got in
 			// action_queued. Without it, two queued actions of the same character produce two
 			// turn_openeds a client cannot tell apart — actorId is the same in both.
-			ActionID: actionID,
-			Action:   wireAction,
+			ActionID:        actionID,
+			Action:          wireAction,
+			ReactionOptions: &opts,
 		})
 		return &msg
 	})
@@ -3225,7 +3245,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	}
 	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
 	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
-	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID())
+	reaction.ReactToID = r.resolveReactionParentLocked(client.userUUID, reaction.GetActorID(), reaction.ReactToID)
+	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID(), reaction.ReactToID)
 	// A reação enviada gasta as mecânicas do fluxo disputado do reator: a fila de antes, para
 	// re-descrever ao mestre a outra ação dele que perdeu o bônus ou a penalidade.
 	queuedBefore := r.queuedSnapshotLocked(session)
@@ -3248,7 +3269,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		cancelWrites, cancelledIDs = r.holdCancelledActionsLocked(result.Cancelled, client.userUUID, nil)
 		turnID = session.CurrentTurnID()
 		// A reação chegou: o card some sem mensagem (o reaction_attached já diz ao mestre).
-		r.clearConfiguringLocked(reaction.GetActorID())
+		r.clearConfiguringLocked(reaction.GetActorID(), reaction.ReactToID)
 		// Read under the lock: `reaction` is ours, but Execute just wrote ConsumedActionIDs into
 		// it, and the session's copy is the one later readers use — both are written before the
 		// unlock, never after.
@@ -3273,10 +3294,11 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// uma edição do mestre ou outro turno possa publicar uma leitura mais nova.
 	// SendMessage só enfileira. A escrita no socket fica com o cliente.
 	if err == nil {
-		ack := NewServerMessage(MsgTypeReactionAttached, attached)
-		client.SendMessage(ack)
+		attached.ReactToID = r.visibleParentLocked(reaction.ReactToID, r.viewerFor(client.userUUID, r.IsMaster(client.userUUID)))
+		client.SendMessage(NewServerMessage(MsgTypeReactionAttached, attached))
 		if master := r.clients[r.masterUUID]; master != nil && !r.IsMaster(client.userUUID) {
-			master.SendMessage(ack)
+			attached.ReactToID = reaction.ReactToID
+			master.SendMessage(NewServerMessage(MsgTypeReactionAttached, attached))
 		}
 		if masterChain != nil {
 			masterChain.client.SendMessage(masterChain.msg)
@@ -4092,11 +4114,11 @@ func (r *Room) buildMatchFullState(playerID uuid.UUID, isMaster bool) *Message {
 	return &msg
 }
 
-// snapshotMatchFullState is buildMatchFullState's read half, under r.mu.RLock: everything in
-// the payload but the status effects, which buildMatchFullState adds with the cache reset.
+// snapshotMatchFullState monta o estado e fixa a última oferta sob a trava de escrita.
+// buildMatchFullState acrescenta os status e atualiza o cache deles.
 func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchFullStatePayload {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
 	session := r.session
 	if session == nil {
@@ -4104,6 +4126,7 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 	}
 
 	var payload MatchFullStatePayload
+	payload.ReactionOptions = []ReactionOptionPayload{}
 	if isMaster {
 		payload.Bars = newBarsUpdatedPayload(session, true, nil)
 	} else {
@@ -4150,6 +4173,11 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 			// used to build their own copy of the exact same owns-lookup loop (viewerFor's own
 			// doc).
 			v := r.viewerFor(playerID, isMaster)
+			payload.ReactionOptions = r.reactionOptionsLocked(t, v)
+			if r.optionViews == nil {
+				r.optionViews = map[uuid.UUID]ReactionOptionsUpdatedPayload{}
+			}
+			r.optionViews[playerID] = ReactionOptionsUpdatedPayload{TurnID: t.GetID(), ReactionOptions: payload.ReactionOptions}
 			if !v.Perceives(act.GetActorID()) {
 				// O mesmo corte do turn_opened ao vivo para um ator Escondido.
 				payload.OpenTurn = &OpenTurnPayload{TurnID: t.GetID(), ActorHidden: true}
@@ -4194,6 +4222,7 @@ func (r *Room) snapshotMatchFullState(playerID uuid.UUID, isMaster bool) *MatchF
 					continue
 				}
 				payload.OwnReactions = append(payload.OwnReactions, OwnReactionPayload{
+					ReactToID: r.visibleParentLocked(re.ReactToID, v), Suspended: re.StrikeSuspended,
 					ReactionID: re.GetID(), ActorID: re.GetActorID(),
 					ReactionKind: string(re.ReactionKind), Opened: opened[re.GetID()],
 					// A fresh slice: never nil (always a list on the wire), and never aliasing

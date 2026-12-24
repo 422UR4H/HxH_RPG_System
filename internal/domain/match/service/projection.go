@@ -22,6 +22,8 @@ type Viewer struct {
 	// (skilltest.HidesFinalTotal). HideReactionTotals é o mesmo para cada reação, pelo id dela.
 	HideHitTotal       bool
 	HideReactionTotals map[uuid.UUID]bool
+	// No histórico a ficha pode estar Escondida só na abertura de uma resposta.
+	HiddenReactions map[uuid.UUID]bool
 	// Owns is the set of character sheet UUIDs this viewer controls.
 	Owns map[uuid.UUID]bool
 	// Hidden são os personagens Escondidos para este leitor: na sala, os que estão agora; no
@@ -106,6 +108,79 @@ func (v Viewer) hideTotals(cr *CharacterResult) bool {
 	return true
 }
 
+func (v Viewer) projectReturn(ret *ReturnResult) *ReturnResult {
+	if ret == nil || v.IsMaster {
+		return ret
+	}
+	if !v.Perceives(ret.ActorID) {
+		return nil
+	}
+	return &ReturnResult{ActorID: ret.ActorID, Final: ret.Final}
+}
+
+// O acerto pertence ao golpe e a reação a quem o recebeu. O segundo
+// resultado indica se a margem do acerto também precisa sair.
+func (v Viewer) projectResult(cr CharacterResult, ret *ReturnResult) (CharacterResult, bool) {
+	// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
+	hidden := false
+	if !v.IsMaster {
+		cr.Dies = false
+		if v.hideTotals(&cr) {
+			// Acerto − margem = o total da reação, e o contrário também.
+			hidden = true
+		}
+		// O bônus de repelir e a reserva de esquiva podem nomear o
+		// oponente Escondido. O livro de modificadores fica intacto.
+		if len(v.Hidden) > 0 && len(cr.Payouts) > 0 {
+			cr.Payouts = slices.DeleteFunc(slices.Clone(cr.Payouts), func(m match.Modifier) bool {
+				return !v.Perceives(m.Against.ID())
+			})
+		}
+		if g := cr.Grab; g != nil {
+			// O bruto e a resistência juntos revelariam o total de quem agarrou.
+			cr.Grab = nil
+			if cr.Blow == nil || v.Perceives(cr.Blow.GetActorID()) {
+				cr.Grab = &GrabOutcome{
+					Contact: g.Contact, Held: g.Held, ResistanceSkill: g.ResistanceSkill,
+					Grab:       RollOutcome{Total: g.Grab.Total},
+					Resistance: RollOutcome{Total: g.Resistance.Total},
+					Defense:    RollOutcome{Total: g.Defense.Total},
+				}
+			}
+		}
+		if back := cr.Returned; back != nil {
+			cr.Returned = nil
+			if ret != nil {
+				copyBack := *back
+				copyBack.Defense = RollOutcome{Total: back.Defense.Total}
+				cr.Returned = &copyBack
+			}
+		}
+		// O atordoamento depois do dano (E10) não passa por aqui: quem lê o teste é fixado
+		// pela sala (os leitores do teste automático), e a forma do jogador é cortada no fio.
+		cr.Stun = nil
+	}
+	if !v.SeesAllOf(cr.TargetID) {
+		public := publicKind(cr.ReactionKind)
+		// The DEMOTION is the discriminator, not the field. A payout is secret only when
+		// the reaction that earned it is: the closed dodge's reserve is the other half of
+		// the same secret, because the size of the dodge that was not spent says how much
+		// Evasion was folded in — so it goes out with the label.
+		//
+		// Everything else stays. reacoes.md is explicit about the one that matters:
+		// "a penalidade de quem aparou vale contra todo mundo — qualquer um pode
+		// aproveitar", and a repel is never demoted, so its penalty travels. Zeroing
+		// Payouts for every third party took that one with it and left the table to
+		// reconstruct it by algebra off Ladder.Difference — the exact reconstruction
+		// ReactionTotal exists to spare a client.
+		if public != cr.ReactionKind {
+			cr.Payouts = nil
+		}
+		cr.ReactionKind = public
+	}
+	return cr, hidden
+}
+
 // ProjectResolution returns the copy of res this viewer is entitled to.
 //
 // Public by omission: the numbers travel, because "the opponent has to deduce from the
@@ -122,11 +197,18 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		out.ActionResult.Total, out.ActionResult.Margin = 0, nil
 		out.HitTotalHidden = true
 	}
-	if ret := res.Return; ret != nil && !v.IsMaster {
-		out.Return = nil
-		if v.Perceives(ret.ActorID) {
-			out.Return = &ReturnResult{ActorID: ret.ActorID, Final: ret.Final}
+	out.Return = v.projectReturn(res.Return)
+	out.Counterattacks = nil
+	for _, strike := range res.Counterattacks {
+		if !v.Perceives(strike.ActorID) || !v.Perceives(strike.Result.TargetID) || v.HiddenReactions[strike.ActionID] || v.HiddenReactions[strike.Result.ReactionID] {
+			continue
 		}
+		blowViewer := v
+		blowViewer.HideHitTotal = v.HideReactionTotals[strike.ActionID]
+		strike.HitTotalHidden = blowViewer.HideHitTotal && !v.IsMaster
+		strike.Return = v.projectReturn(strike.Return)
+		strike.Result, _ = blowViewer.projectResult(strike.Result, strike.Return)
+		out.Counterattacks = append(out.Counterattacks, strike)
 	}
 	out.HiddenTargetsHit = 0 // sempre recontado abaixo; nunca herdado da origem
 	out.CharacterResults = make([]CharacterResult, 0, len(res.CharacterResults))
@@ -143,61 +225,9 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 			}
 			continue
 		}
-		// A morte é segredo do mestre, aberto o turno ou não: a mesa a descobre pelo status dead.
-		if !v.IsMaster {
-			cr.Dies = false
-			if v.hideTotals(&cr) {
-				// Acerto − margem = o total da reação, e o contrário também.
-				out.ActionResult.Margin = nil
-			}
-			// O bônus de repelir e a reserva de esquiva podem nomear o
-			// oponente Escondido. O livro de modificadores fica intacto.
-			if len(v.Hidden) > 0 && len(cr.Payouts) > 0 {
-				cr.Payouts = slices.DeleteFunc(slices.Clone(cr.Payouts), func(m match.Modifier) bool {
-					return !v.Perceives(m.Against.ID())
-				})
-			}
-			if g := cr.Grab; g != nil {
-				// O bruto e a resistência juntos revelariam o total de quem agarrou.
-				cr.Grab = nil
-				if cr.Blow == nil || v.Perceives(cr.Blow.GetActorID()) {
-					cr.Grab = &GrabOutcome{
-						Contact: g.Contact, Held: g.Held, ResistanceSkill: g.ResistanceSkill,
-						Grab:       RollOutcome{Total: g.Grab.Total},
-						Resistance: RollOutcome{Total: g.Resistance.Total},
-						Defense:    RollOutcome{Total: g.Defense.Total},
-					}
-				}
-			}
-			if back := cr.Returned; back != nil {
-				cr.Returned = nil
-				if out.Return != nil {
-					copyBack := *back
-					copyBack.Defense = RollOutcome{Total: back.Defense.Total}
-					cr.Returned = &copyBack
-				}
-			}
-			// O atordoamento depois do dano (E10) não passa por aqui: quem lê o teste é fixado
-			// pela sala (os leitores do teste automático), e a forma do jogador é cortada no fio.
-			cr.Stun = nil
-		}
-		if !v.SeesAllOf(cr.TargetID) {
-			public := publicKind(cr.ReactionKind)
-			// The DEMOTION is the discriminator, not the field. A payout is secret only when
-			// the reaction that earned it is: the closed dodge's reserve is the other half of
-			// the same secret, because the size of the dodge that was not spent says how much
-			// Evasion was folded in — so it goes out with the label.
-			//
-			// Everything else stays. reacoes.md is explicit about the one that matters:
-			// "a penalidade de quem aparou vale contra todo mundo — qualquer um pode
-			// aproveitar", and a repel is never demoted, so its penalty travels. Zeroing
-			// Payouts for every third party took that one with it and left the table to
-			// reconstruct it by algebra off Ladder.Difference — the exact reconstruction
-			// ReactionTotal exists to spare a client.
-			if public != cr.ReactionKind {
-				cr.Payouts = nil
-			}
-			cr.ReactionKind = public
+		cr, hidden := v.projectResult(cr, out.Return)
+		if hidden {
+			out.ActionResult.Margin = nil
 		}
 		out.CharacterResults = append(out.CharacterResults, cr)
 	}
@@ -264,6 +294,7 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 		return a
 	}
 	out := a
+	out.StrikeSuspended = false
 	// A soltura identifica um efeito que pode estar oculto para terceiros.
 	out.ReleaseEffectID = nil
 	if !isSettled && !v.PerceivedFeints[a.GetID()] {

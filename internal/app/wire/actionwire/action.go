@@ -26,6 +26,7 @@ import "github.com/google/uuid"
 // absent. None of that is this package's business; what IS this package's business is how
 // many of the numbers that survived the deny-list this recipient's level entitles them to.
 type Action struct {
+	Suspended    bool          `json:"suspended,omitempty"`
 	UUID         uuid.UUID     `json:"uuid"`
 	ActorID      uuid.UUID     `json:"actorId"`
 	TargetID     []uuid.UUID   `json:"targetId,omitempty"`

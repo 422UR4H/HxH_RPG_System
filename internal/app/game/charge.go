@@ -240,7 +240,7 @@ func charactersOf(writes []statuseffect.Write) []uuid.UUID {
 
 // announceCharge anuncia a cobrança, na ordem do contrato: character_hp_changed →
 // action_cancelled → action_queued (só o mestre) → status_effects_updated → automatic_tests →
-// resolution_updated (só o mestre, com turno aberto tocado). O chamador NÃO segura nenhuma trava,
+// resolution_updated (só o mestre) → reaction_options_updated (se houve mudança). O chamador NÃO segura r.mu,
 // e a cobrança já foi gravada (ou ficou pendente).
 func (r *Room) announceCharge(n chargeNews) {
 	r.broadcastHpChanges(n.damaged)
@@ -259,6 +259,7 @@ func (r *Room) announceCharge(n chargeNews) {
 	}
 	r.sendAutomaticTests(n.tests, uuid.Nil)
 	r.publishResolution(n.turnID, n.res, n.resAge)
+	r.syncReactionOptions()
 }
 
 // recordHitTestsLocked fixa os leitores dos testes do atordoamento do golpe (cause hit) pelo
@@ -274,17 +275,22 @@ func (r *Room) recordHitTestsLocked(closed *turnentity.Turn, tests []*skilltest.
 		effects[w.Effect.ID] = w.Effect
 	}
 	w := r.turnWritesLocked(closed.GetID())
-	readers := map[uuid.UUID][]uuid.UUID{}
+	readers := map[reactionPair][]uuid.UUID{}
 	for _, ck := range tests {
 		r.fixAutomaticViewersLocked(ck, effects, now)
 		w.automaticTests = append(w.automaticTests, *ck)
+		parent := ck.Origin.ActionID
+		if parent == closed.ActionRef().GetID() {
+			parent = uuid.Nil
+		}
+		key := reactionPair{ck.CharacterID, parent}
 		for _, v := range ck.Viewers {
-			readers[ck.CharacterID] = append(readers[ck.CharacterID], v.PlayerID)
+			readers[key] = append(readers[key], v.PlayerID)
 		}
 	}
 	// Quem lê o teste de cada alvo recebe o stun cortado na resolução liquidada (publishResolution).
 	// Um turno fechado só: o mapa guarda o último.
-	r.hitStunViewers = map[uuid.UUID]map[uuid.UUID][]uuid.UUID{closed.GetID(): readers}
+	r.hitStunViewers = map[uuid.UUID]map[reactionPair][]uuid.UUID{closed.GetID(): readers}
 }
 
 // gateSettledStun corta o atordoamento de cada alvo e o de quem recebeu o retorno. O
@@ -298,25 +304,37 @@ func (r *Room) recordHitTestsLocked(closed *turnentity.Turn, tests []*skilltest.
 // liquidado de um turno anterior.
 func gateSettledStun(
 	p *ResolutionUpdatedPayload, res *domainservice.TurnResolution, pid uuid.UUID, isMaster bool,
-	readers map[uuid.UUID][]uuid.UUID, dead map[uuid.UUID]bool,
+	readers map[reactionPair][]uuid.UUID, dead map[uuid.UUID]bool,
 ) {
 	if !res.IsSettled {
 		return
 	}
-	visible := func(id uuid.UUID, st *domainservice.StunOutcome) *StunPayload {
+	visible := func(id, actionID uuid.UUID, st *domainservice.StunOutcome) *StunPayload {
 		switch {
 		case st == nil || dead[id]:
 			return nil
 		case isMaster:
 			return stunPayloadOf(st)
-		case slices.Contains(readers[id], pid):
+		case slices.Contains(readers[reactionPair{id, actionID}], pid):
 			return playerStunPayloadOf(st)
 		default:
 			return nil
 		}
 	}
+	strikes := map[uuid.UUID]domainservice.CounterattackResult{}
+	for _, strike := range res.Counterattacks {
+		strikes[strike.ActionID] = strike
+	}
+	for i := range p.Counterattacks {
+		strike := &p.Counterattacks[i]
+		original := strikes[strike.ActionID]
+		strike.Result.Stun = visible(strike.Result.TargetID, strike.ActionID, original.Result.Stun)
+		if strike.Return != nil && original.Return != nil {
+			strike.Return.Stun = visible(strike.Return.ActorID, strike.ActionID, original.Return.Stun)
+		}
+	}
 	if p.Return != nil && res.Return != nil {
-		p.Return.Stun = visible(p.Return.ActorID, res.Return.Stun)
+		p.Return.Stun = visible(p.Return.ActorID, uuid.Nil, res.Return.Stun)
 	}
 	stuns := make(map[uuid.UUID]*domainservice.StunOutcome, len(res.CharacterResults))
 	for i := range res.CharacterResults {
@@ -325,7 +343,7 @@ func gateSettledStun(
 	}
 	for i := range p.Targets {
 		t := &p.Targets[i]
-		t.Stun = visible(t.TargetID, stuns[t.TargetID])
+		t.Stun = visible(t.TargetID, uuid.Nil, stuns[t.TargetID])
 	}
 }
 

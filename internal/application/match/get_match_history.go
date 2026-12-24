@@ -334,12 +334,22 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	// viu continua visível. O registro de uma reação corta a
 	// reação e o resultado do reator, não o id dele nos alvos.
 	onOpening := maps.Clone(hidden)
-	reactions := make([]action.Action, 0, len(tu.Reactions))
+	tv.HiddenReactions = map[uuid.UUID]bool{}
 	for _, re := range tu.Reactions {
 		if m := tu.ReactionHiddenFrom[re.GetID()]; concealedAt(m, re.GetActorID(), reactionAt(re.GetID())) {
 			// A reação some, e com ela o resultado do reator (ele é o alvo que a mandou).
 			cut.hidden[re.GetID()] = true
-			hide(re.GetActorID())
+			tv.HiddenReactions[re.GetID()] = true
+			if re.ReactToID == tu.Action.GetID() {
+				hide(re.GetActorID())
+			}
+		}
+	}
+	// O vínculo aponta para o golpe, inclusive se a resposta chegou primeiro do banco.
+	reactions := make([]action.Action, 0, len(tu.Reactions))
+	for _, re := range tu.Reactions {
+		if tv.HiddenReactions[re.GetID()] || tv.HiddenReactions[re.ReactToID] {
+			cut.hidden[re.GetID()] = true
 			continue
 		}
 		reactions = append(reactions, re)
@@ -389,6 +399,19 @@ func (uc *GetMatchHistoryUC) projectTurn(
 	// para quem lê o teste dele. Um turno que o leitor perdeu (ator Escondido) leva os dele junto.
 	pt.AutomaticTests = automaticTestsFor(cut.hitTests[tu.Action.GetID()], viewer, userUUID)
 	pt.Stuns = hitStunsFor(pt.AutomaticTests)
+	if pt.Resolution != nil {
+		for _, strike := range pt.Resolution.Counterattacks {
+			checks := automaticTestsFor(cut.hitTests[strike.ActionID], viewer, userUUID)
+			if len(checks) == 0 {
+				continue
+			}
+			if pt.CounterStuns == nil {
+				pt.CounterStuns = map[uuid.UUID]map[uuid.UUID]HistoryStun{}
+			}
+			pt.CounterStuns[strike.ActionID] = hitStunsFor(checks)
+			pt.AutomaticTests = append(pt.AutomaticTests, checks...)
+		}
+	}
 	return pt, true
 }
 
@@ -507,7 +530,7 @@ func shownLandingsFor(tu HistoryTurn, viewer service.Viewer, userUUID uuid.UUID)
 		return nil
 	}
 	var shown map[uuid.UUID]bool
-	for _, cr := range tu.Resolution.CharacterResults {
+	for cr := range tu.Resolution.AllCharacterResults() {
 		if cr.Escape == nil || cr.Escape.Landing == nil || !sawWhereItEnded(tu, cr, viewer, userUUID) {
 			continue
 		}
@@ -531,7 +554,7 @@ func shownLandingsFor(tu HistoryTurn, viewer service.Viewer, userUUID uuid.UUID)
 func shownReactionMovesFor(tu HistoryTurn, viewer service.Viewer, userUUID uuid.UUID) map[uuid.UUID]bool {
 	escaped := map[uuid.UUID]service.CharacterResult{}
 	if tu.Resolution != nil {
-		for _, cr := range tu.Resolution.CharacterResults {
+		for cr := range tu.Resolution.AllCharacterResults() {
 			if cr.Escape != nil && cr.Escape.Escaped {
 				escaped[cr.ReactionID] = cr
 			}
