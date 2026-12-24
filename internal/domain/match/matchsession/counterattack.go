@@ -344,7 +344,7 @@ func (s *MatchSession) HasReactionStrikes() bool { return len(s.strikes) > 0 }
 func (s *MatchSession) standingRepel(parent, r *action.Action) bool {
 	actor := r.GetActorID()
 	return r.ReactionKind == action.ReactRepel && !r.StrikeSuspended && !parent.Chain.Skipped &&
-		slices.Contains(parent.TargetID, actor) && !(parent.Feint != nil && s.counterOpening(parent, actor))
+		slices.Contains(parent.TargetID, actor) && (parent.Feint == nil || !s.counterOpening(parent, actor))
 }
 
 // Na finta, só um repelir enviado enquanto o alvo estava enganado
