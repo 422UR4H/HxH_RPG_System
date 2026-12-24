@@ -46,9 +46,9 @@ func TestCounterattackChoice(t *testing.T) {
 			}
 			seedGeomBoard(t, f, tc.grid, pieces, walls)
 			master, player, blind, mc, pc, bc := f.connectTable(t)
-			defer master.Close()
-			defer player.Close()
-			defer blind.Close()
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
 			m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
 			chatBarrier(t, master, mc, pc, bc)
 			f.setMargin(t, m, -10)
@@ -83,9 +83,9 @@ func TestCounterattackChoiceWithdrawsRushFromReaders(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.victimID, 4, 4)}, nil)
 	master, player, blind, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer blind.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
 	chatBarrier(t, master, mc, pc, bc)
 	f.setMargin(t, m, -10)
@@ -128,9 +128,9 @@ func TestCounterattackDefenseEscapeAtClose(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.victimID, 4, 4)}, nil)
 	master, player, blind, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer blind.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
 	chatBarrier(t, master, mc, pc, bc)
 	f.setMargin(t, m, -10)
@@ -210,9 +210,9 @@ func TestCounterattackRoundTrip(t *testing.T) {
 	f := newSkillTestFixture(t, nil, nil)
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.victimID, 4, 4)}, nil)
 	master, player, blind, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer blind.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
 	chatBarrier(t, master, mc, pc, bc)
 	f.setMargin(t, m, -10)
@@ -267,7 +267,7 @@ func TestCounterattackRoundTrip(t *testing.T) {
 	}
 	answer := lastReactionAttached(t, pc).ReactionID
 	conn, _, raw := reconnectFullState(t, "owner", player, f.server.URL, f.playerUUID, f.matchUUID)
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck
 	opts = optionsIn(t, raw)
 	if len(opts) != 2 || opts[1].ReactionID != answer || len(opts[1].Kinds) != 0 || opts[1].Suspended {
 		t.Fatalf("rejoined %+v", opts)
@@ -275,7 +275,7 @@ func TestCounterattackRoundTrip(t *testing.T) {
 	sendWS(t, master, "edit_chain_test", map[string]any{"testId": m.Chain.Tests[0].ID, "breaks": "no"})
 	chatBarrier(t, master, mc, bc)
 	conn2, _, raw := reconnectFullState(t, "owner", conn, f.server.URL, f.playerUUID, f.matchUUID)
-	defer conn2.Close()
+	defer conn2.Close() //nolint:errcheck
 	opts = optionsIn(t, raw)
 	if len(opts) != 2 || opts[0].ReactionID != rid || opts[0].ReactionKind != "repel" || opts[0].Repel == nil || opts[1].ReactionID != answer || !opts[1].Suspended {
 		t.Fatalf("after edit %+v", opts)
@@ -327,9 +327,9 @@ func TestCounterattackRoundTripHiddenStrike(t *testing.T) {
 	f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
 	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.npcID, 4, 4)}, nil)
 	master, player, blind, mc, pc, bc := f.connectTable(t)
-	defer master.Close()
-	defer player.Close()
-	defer blind.Close()
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
 	h := hiddenTable{f: f, master: master, player: player, blind: blind, mc: mc, pc: pc, bc: bc}
 	h.hide(t, f.npcID, nil)
 	enqueueChainAttack(t, player, f.attackerID, f.npcID, map[string]any{"attack": map[string]any{"grab": "simple"}, "tests": chainTests("Acrobatics")})
