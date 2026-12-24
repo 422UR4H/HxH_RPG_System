@@ -485,7 +485,9 @@ func (r *Room) playerChainLocked(ch *skilltest.Chain, pid uuid.UUID) (ActionChai
 func (r *Room) playerChainFormLocked(
 	ch *skilltest.Chain, pid uuid.UUID, wasReader, gone bool,
 ) (ActionChainUpdatedPayload, bool) {
-	if ch.HappenedAt == nil {
+	// A corrente só de Visão é privada. Uma lista de passos sem testes
+	// também anunciaria o blefe a quem ainda não o reconheceu.
+	if ch.HappenedAt == nil || len(ch.FeintChecks) > 0 {
 		return ActionChainUpdatedPayload{}, false
 	}
 	owners := r.session.GetCharToPlayer()

@@ -83,7 +83,7 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 			if parent.Attack != nil && parent.Attack.Grab != "" {
 				opt.GrabResistance = []string{enum.Force.String(), enum.Sneak.String()}
 			}
-			if r.session.HasCounterattackOpening(root) {
+			if r.session.HasCounterattackOpeningFor(root, actor) {
 				melee, ranged := r.strikeRangesLocked(actor, parent.GetActorID())
 				reachable = melee || ranged
 				if visible {

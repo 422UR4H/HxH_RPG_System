@@ -60,3 +60,87 @@ func (s *MatchSession) retargetFeint(a *action.Action) {
 	}
 	s.addChainHappening(ChainHappening{Chains: []uuid.UUID{a.GetID()}})
 }
+
+// FeintEdge é a diferença que passa ao próximo elo e a Guarda particular
+// contra o alvo. A Visão anulada não transmite diferença.
+type FeintEdge struct {
+	Margin  int
+	Exposed bool
+}
+
+type feintReading struct {
+	actor, target uuid.UUID
+	edge          FeintEdge
+}
+
+// FeintAgainst consulta a prévia do turno, ou a última leitura liquidada
+// daquele autor. Nunca expõe a margem de outro alvo.
+func (s *MatchSession) FeintAgainst(actorID, targetID uuid.UUID) (FeintEdge, bool) {
+	v := s.feintEdges[actorID]
+	if p := s.feintPreview; p != nil && p.actor == actorID {
+		v = *p
+	}
+	if targetID == uuid.Nil || v.target != targetID {
+		return FeintEdge{}, false
+	}
+	return v.edge, true
+}
+
+// Cada edição parte da última finta fechada. A prévia anterior nunca
+// sustenta uma Guarda que só chegou a abrir durante a própria edição.
+func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
+	if a == nil || a.Feint == nil {
+		return
+	}
+	v := feintReading{actor: a.GetActorID(), target: ck.CharacterID}
+	if ck.Passed() {
+		if s.perceivedFeint == nil {
+			s.perceivedFeint = make(map[uuid.UUID]bool)
+		}
+		s.perceivedFeint[v.target] = true
+	}
+	if margin, ok := ck.Margin(); ok {
+		v.edge.Margin = -margin
+		old := s.feintEdges[v.actor]
+		v.edge.Exposed = (a.Attack != nil && margin >= 10) || (margin > 0 && old.target == v.target && old.edge.Exposed)
+	}
+	s.feintPreview = &v
+}
+
+func (s *MatchSession) settleFeint() {
+	if p := s.feintPreview; p != nil {
+		if s.feintEdges == nil {
+			s.feintEdges = make(map[uuid.UUID]feintReading)
+		}
+		s.feintEdges[p.actor] = *p
+	}
+	s.feintPreview = nil
+	s.perceivedFeint = nil
+	s.parkedFeintChecks = nil
+}
+
+// FeintReader inclui quem já tinha recebido a leitura antes de o mestre
+// mudar o alvo. A troca não dá acesso à Visão do substituto.
+func (s *MatchSession) FeintReader(actionID, playerID uuid.UUID) bool {
+	c := s.chains[actionID]
+	if c == nil || len(c.FeintChecks) == 0 {
+		return false
+	}
+	reads := func(ck *skilltest.Check) bool {
+		for _, v := range ck.Viewers {
+			if v.PlayerID == playerID {
+				return true
+			}
+		}
+		return false
+	}
+	if reads(c.FeintChecks[0]) {
+		return true
+	}
+	for _, ck := range s.parkedFeintChecks {
+		if ck.Origin.ActionID == actionID && reads(ck) {
+			return true
+		}
+	}
+	return false
+}

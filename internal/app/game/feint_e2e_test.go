@@ -56,3 +56,55 @@ func TestFeintActionOnlyTheEscapeMoves(t *testing.T) {
 		t.Fatalf("fuga = %+v", slot)
 	}
 }
+
+func TestFeintExposureOptions(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	f.setRollSource(faceSource(1))
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece(attackerPieceID, f.attackerID, 3, 4), squarePiece(victimPieceID, f.bystanderID, 4, 4)}, nil)
+	master, player, third, mc, pc, bc := f.connectTable(t)
+	defer master.Close()
+	defer player.Close()
+	defer third.Close()
+	f.enqueueFeintAtBystander(t, player, mc)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	for _, c := range []*collector{mc, bc} {
+		opts := optionsIn(t, rawLast(t, "opening", c, game.MsgTypeTurnOpened))
+		if len(opts) != 1 || opts[0].ActorID != f.bystanderID || !slices.Contains(opts[0].Kinds, "counterattack") || slices.Contains(opts[0].Kinds, "repel") || opts[0].MeleeReachable == nil || !*opts[0].MeleeReachable {
+			t.Errorf("oferta para o alvo = %+v", opts)
+		}
+	}
+	if opts := optionsIn(t, rawLast(t, "author", pc, game.MsgTypeTurnOpened)); len(opts) != 0 {
+		t.Errorf("autor viu a oferta = %+v", opts)
+	}
+	ch := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated)
+	if len(ch.Chain.FeintChecks) != 1 {
+		t.Fatal("mestre sem o teste de Visão")
+	}
+	sendWS(t, master, "edit_chain_test", map[string]any{"testId": ch.Chain.FeintChecks[0].ID, "modifier": -50})
+	chatBarrier(t, master, mc, pc, bc)
+	opts := optionsIn(t, rawLast(t, "edit", bc, game.MsgTypeReactionOptionsUpdated))
+	if len(opts) != 1 || slices.Contains(opts[0].Kinds, "counterattack") || slices.Contains(opts[0].Kinds, "repel") || opts[0].MeleeReachable != nil {
+		t.Fatalf("após a edição = %+v", opts)
+	}
+	before := mc.count(game.MsgTypeActionChainUpdated)
+	sendWS(t, master, "edit_action", game.EditActionPayload{Conditions: []game.ConditionEditPayload{{Field: "feint", Modifier: -80}}})
+	chatBarrier(t, master, mc, pc, bc)
+	updated := lastOf[game.ActionChainUpdatedPayload](t, mc, game.MsgTypeActionChainUpdated)
+	if mc.count(game.MsgTypeActionChainUpdated) != before+1 || len(updated.Chain.FeintChecks) != 1 || updated.Chain.FeintChecks[0].Difficulty.Value != -39 || updated.Chain.FeintChecks[0].Margin == nil || *updated.Chain.FeintChecks[0].Margin != 0 {
+		t.Errorf("mestre não recebeu a nova CD da Visão = %+v", updated.Chain.FeintChecks)
+	}
+	if bc.count(game.MsgTypeActionChainUpdated) != 0 || pc.count(game.MsgTypeActionChainUpdated) != 0 {
+		t.Fatal("a corrente de Visão chegou ao jogador")
+	}
+	sendWS(t, master, "edit_action", map[string]any{"targetIds": []string{f.victimID.String()}})
+	chatBarrier(t, master, mc, pc, bc)
+	late, full, _ := reconnectFullState(t, "previous target", third, f.server.URL, f.bystanderUUID, f.matchUUID)
+	defer late.Close()
+	if full.OpenTurn == nil || full.OpenTurn.Action.Feint == nil || len(full.ReactionOptions) != 0 || len(full.Chains) != 0 {
+		t.Fatal("alvo anterior perdeu a leitura ou recebeu as opções do substituto")
+	}
+}

@@ -172,9 +172,10 @@ func (c *Check) Passed() bool {
 	return c.Outcome.Total >= c.Difficulty.Value
 }
 
-// Margin é o total menos a CD; false se o teste não rolou.
+// Margin é o total menos a CD. Um teste sem resultado e a falha
+// automática ao ler uma finta não têm diferença numérica.
 func (c *Check) Margin() (int, bool) {
-	if c.NoDifficulty || c.State != StateRolled || c.Outcome == nil {
+	if c.NoDifficulty || c.State != StateRolled || c.Outcome == nil || (c.Origin.Kind == OriginFeint && c.Outcome.AutoFailed) {
 		return 0, false
 	}
 	return c.Outcome.Total - c.Difficulty.Value, true

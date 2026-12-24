@@ -134,6 +134,33 @@ func (s *MatchSession) StatusSummaryOf(charID uuid.UUID) statuseffect.Summary {
 	return statuseffect.Summarize(s.statusEffects[charID])
 }
 
+// A Guarda de uma finta existe apenas nesta leitura da defesa. Ela não
+// entra no livro de status, nos cancelamentos nem nos eventos da mesa.
+func (s *MatchSession) defenseEffects(actor, attacker uuid.UUID) []statuseffect.Effect {
+	es := s.statusEffects[actor]
+	edge, _ := s.FeintAgainst(actor, attacker)
+	if !edge.Exposed || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
+		return es
+	}
+	return append(slices.Clip(es), statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindOpenGuard})
+}
+
+func (s *MatchSession) reactionEffects(actor, parentID uuid.UUID) []statuseffect.Effect {
+	// Na liquidação o turno atual já está marcado como fechado.
+	if parentID != uuid.Nil && s.activeRound != nil {
+		if t := s.activeRound.CurrentTurn(); t != nil {
+			if parent, err := s.actionOnTurn(t, parentID); err == nil {
+				return s.defenseEffects(actor, parent.GetActorID())
+			}
+		}
+	}
+	return s.statusEffects[actor]
+}
+
+func (s *MatchSession) reactionSummary(actor, parentID uuid.UUID) statuseffect.Summary {
+	return statuseffect.Summarize(s.reactionEffects(actor, parentID))
+}
+
 // IsPlayerParticipant diz se o usuário é jogador da partida (dono de uma ficha de jogador).
 // O mestre não conta por causa dos NPCs: a entrada de um NPC não vai para o mapa de jogadores.
 func (s *MatchSession) IsPlayerParticipant(userID uuid.UUID) bool {
@@ -365,6 +392,9 @@ func joinPT(items []string) string {
 func (s *MatchSession) StatusRefusal(a *action.Action) error {
 	b := statusBlock(s.StatusSummaryOf(a.GetActorID()), a)
 	if b == nil {
+		if a.ReactToID != uuid.Nil && statusBlock(s.reactionSummary(a.GetActorID(), a.ReactToID), a) != nil {
+			return errtext.Sentence("Essa reação não está disponível para este golpe.")
+		}
 		return nil
 	}
 	return &StatusBlockError{
@@ -377,7 +407,7 @@ func (s *MatchSession) StatusRefusal(a *action.Action) error {
 // uma reação padrão, a defesa padrão de todo tipo que a mantém (Paralisado em defesa: §5.4,
 // "Defesa — conforme (defesa)"). Recalculado do zero: um status removido devolve a passiva.
 func (s *MatchSession) applyStatusPassives(r *action.Action) {
-	noReflex, noDefense := passivesGone(s.StatusSummaryOf(r.GetActorID()))
+	noReflex, noDefense := passivesGone(s.reactionSummary(r.GetActorID(), r.ReactToID))
 	r.WithoutReflexDodge = r.ReactionKind.IsPassive() && noReflex
 	r.WithoutDefaultDefense = r.ReactionKind.KeepsDefault() && noDefense
 }
@@ -386,7 +416,7 @@ func (s *MatchSession) applyStatusPassives(r *action.Action) {
 // padrão inteira, a padrão sem uma das passivas, ou um nothing quando ele não pode reagir ou
 // perdeu as duas.
 func (s *MatchSession) seatedReactionFor(actorID, reactToID uuid.UUID) *action.Action {
-	sum := s.StatusSummaryOf(actorID)
+	sum := s.reactionSummary(actorID, reactToID)
 	noReflex, noDefense := passivesGone(sum)
 	if sum.CannotReact || (noReflex && noDefense) {
 		r := action.NewAction(actorID, nil, reactToID, nil, action.ActionSpeed{},
@@ -673,7 +703,6 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 	if t == nil {
 		return nil
 	}
-	sum := s.StatusSummaryOf(charID)
 	var swapped []ReactionDrop
 	for _, r := range t.GetReactions() {
 		if r.GetActorID() != charID || t.IsOpened(r.GetID()) {
@@ -691,7 +720,7 @@ func (s *MatchSession) reseatForStatus(charID uuid.UUID) []ReactionDrop {
 		} else {
 			// O golpe pago acompanha a brecha. Um impedimento posterior pode
 			// suspendê-lo e uma nova edição pode reativá-lo com o mesmo id.
-			if s.strikes[live.GetID()] != nil || statusBlock(sum, live) == nil {
+			if s.strikes[live.GetID()] != nil || statusBlock(s.reactionSummary(charID, r.ReactToID), live) == nil {
 				s.applyStatusPassives(live)
 				continue
 			}

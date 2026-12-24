@@ -275,3 +275,271 @@ func TestFeintActionEscapeChangesIntent(t *testing.T) {
 		}
 	}
 }
+
+func openFeint30(t *testing.T, r *duelRig, move bool) *action.Action {
+	t.Helper()
+	a := fakeAttack(r.x, r.y)
+	if move {
+		a.Attack = nil
+		a.Move = dashBy(r.x).Move
+	}
+	a.Feint.Context.Condition = &action.RollCondition{Modifier: 18}
+	r.enqueue(t, r.px, a)
+	live := mustOpen(t, r.s).ActionRef()
+	if live.Feint.Result != 30 {
+		t.Fatalf("Finta = %d", live.Feint.Result)
+	}
+	return live
+}
+
+func setFeintReading(t *testing.T, r *duelRig, a *action.Action, total int) {
+	t.Helper()
+	ck := r.s.Chain(a.GetID()).FeintChecks[0]
+	if _, _, err := r.s.EditChainTest(ck.ID, matchsession.ChainTestEdit{Modifier: intPtr(total - 11)}); err != nil {
+		t.Fatal(err)
+	}
+	if ck.Outcome.Total != total || !ck.Outcome.Passive {
+		t.Fatalf("leitura do alvo = %+v", ck.Outcome)
+	}
+}
+
+func TestFeintExposure(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		vision               int
+		move, repel, counter bool
+	}{
+		{"deceived", 24, false, true, false},
+		{"perceived", 42, false, false, true},
+		{"threshold", 40, false, false, true},
+		{"no opening", 39, false, false, false},
+		{"tie", 30, false, false, false},
+		{"fake move", 42, true, false, false},
+		{"deceptive move", 24, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			src := &countingSource{face: 6}
+			r.s.SetRollSource(src)
+			a := openFeint30(t, r, tc.move)
+			setFeintReading(t, r, a, tc.vision)
+			assertFeintEdge(t, r, 30-tc.vision, tc.counter)
+			kinds := r.s.ReactionChoices(r.y, a.GetID(), true)
+			if slices.Contains(kinds, action.ReactRepel) != tc.repel || slices.Contains(kinds, action.ReactCounterattack) != tc.counter {
+				t.Errorf("opções = %v", kinds)
+			}
+			if r.s.CounterattackAvailable(r.y, a.GetID(), false) || r.s.CounterattackAvailable(r.z, a.GetID(), true) {
+				t.Fatal("oferta sem alcance ou a terceiro")
+			}
+			before := src.rolls
+			if !tc.repel {
+				if _, err := r.s.AttachReaction(r.py, repelTo(r.y, a.GetID(), [2]int{4, 5})); err == nil || before != src.rolls {
+					t.Fatal("repelir inválido foi aceito ou rolou dados")
+				}
+			}
+		})
+	}
+}
+
+func assertFeintEdge(t *testing.T, r *duelRig, margin int, exposed bool) {
+	t.Helper()
+	if edge, ok := r.s.FeintAgainst(r.x, r.y); !ok || edge.Margin != margin || edge.Exposed != exposed {
+		t.Fatalf("margem e Guarda = %+v, existe = %v", edge, ok)
+	}
+	if _, ok := r.s.FeintAgainst(r.x, r.z); ok {
+		t.Fatal("margem contra terceiro")
+	}
+}
+
+func TestFeintExposureEdits(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	src := &countingSource{face: 6}
+	r.s.SetRollSource(src)
+	blind := effectOf(r.y, statuseffect.KindSense, statuseffect.Params{Level: statuseffect.SenseNullified})
+	blind.Sense = statuseffect.SenseVision
+	changeStatus(r.s, r.y, blind)
+	a := openFeint30(t, r, false)
+	assertFeintEdge(t, r, 0, false)
+	if !slices.Contains(r.s.ReactionChoices(r.y, a.GetID(), true), action.ReactRepel) {
+		t.Fatal("Visão anulada revelou a finta")
+	}
+	ck := r.s.Chain(a.GetID()).FeintChecks[0]
+	if m, ok := ck.Margin(); ok {
+		t.Errorf("Visão anulada inventou uma margem de %d", m)
+	}
+	if _, _, err := r.s.EditChainTest(ck.ID, matchsession.ChainTestEdit{Subject: &skilltest.Subject{Skill: enum.Hearing}, Modifier: intPtr(31)}); err != nil {
+		t.Fatal(err)
+	}
+	assertFeintEdge(t, r, -12, true)
+	setFeintReading(t, r, a, 39)
+	assertFeintEdge(t, r, -9, false)
+	setFeintReading(t, r, a, 24)
+	assertFeintEdge(t, r, 6, false)
+	before := src.rolls
+	for _, target := range []uuid.UUID{r.z, r.y} {
+		edit := action.NewMasterAction()
+		edit.ActionID, edit.TargetID = a.GetID(), []uuid.UUID{target}
+		if _, err := r.s.ApplyMasterAction(edit, uuid.Nil); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.Contains(r.s.ReactionChoices(target, a.GetID(), true), action.ReactRepel)
+		if got != (target == r.z) {
+			t.Fatalf("repelir após trocar alvo = %v", got)
+		}
+	}
+	for range 3 {
+		r.s.ResolveOpenTurn()
+		r.s.PeekTurnResolution(r.s.GetActiveRound().CurrentTurn())
+		assertFeintEdge(t, r, 6, false)
+	}
+	if src.rolls != before || len(r.s.StatusEffectsOf(r.x)) != 0 || len(r.s.TakeChainHappening().Writes) != 0 {
+		t.Fatal("releitura rolou dados ou alterou o status público")
+	}
+}
+
+func TestFeintExposureCarry(t *testing.T) {
+	for _, move := range []bool{true, false} {
+		r := newDuelRig(t, enum.Race)
+		r.s.SetRollSource(fixedSource{face: 6})
+		first := openFeint30(t, r, false)
+		setFeintReading(t, r, first, 42)
+		next := fakeAttack(r.x, r.y)
+		if move {
+			next.Attack = nil
+			next.Move = dashBy(r.x).Move
+		}
+		next.Feint.Context.Condition = &action.RollCondition{Modifier: 20}
+		r.enqueue(t, r.px, next)
+		if _, err := r.s.CloseOpenTurn(); err != nil {
+			t.Fatal(err)
+		}
+		assertFeintEdge(t, r, -12, true)
+		tr, err := r.s.PullAction(next.GetID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := tr.Opened.ActionRef()
+		setFeintReading(t, r, second, second.Feint.Result+9)
+		assertFeintEdge(t, r, -9, true)
+		if r.s.CounterattackAvailable(r.y, second.GetID(), true) {
+			t.Fatal("a margem de -9 renovou a oportunidade")
+		}
+		setFeintReading(t, r, second, second.Feint.Result)
+		assertFeintEdge(t, r, 0, false)
+		setFeintReading(t, r, second, second.Feint.Result+9)
+		assertFeintEdge(t, r, -9, true)
+	}
+}
+
+func TestFeintExposureCounter(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		paidRepel, public bool
+	}{{"paid repel", true, false}, {"direct", false, false}, {"public too", false, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			src := &countingSource{face: 6}
+			r.s.SetRollSource(src)
+			reach := true
+			r.s.SetStrikeReach(func(from, to uuid.UUID, _ *enum.WeaponName) bool { return reach && from == r.y && to == r.x })
+			if tc.public {
+				changeStatus(r.s, r.x, effectOf(r.x, statuseffect.KindOpenGuard, statuseffect.Params{}))
+			}
+			a := openFeint30(t, r, false)
+			strike := counterChoice(r.y, a.GetID())
+			if tc.paidRepel {
+				strike = repelTo(r.y, a.GetID(), [2]int{9, 9})
+				r.attach(t, r.py, strike)
+				setFeintReading(t, r, a, 39)
+				if res := r.s.ResolveOpenTurn(); res.CharacterResults[0].ReactionTotal != 18 {
+					t.Fatalf("perdeu a reação já paga = %+v", res)
+				}
+			}
+			setFeintReading(t, r, a, 42)
+			if !tc.paidRepel {
+				r.attach(t, r.py, strike)
+			}
+			live, res, err := r.s.OpenReaction(strike.GetID())
+			if err != nil || len(res.Counterattacks) != 1 || live.ReactionKind != action.ReactCounterattack {
+				t.Fatalf("contra-ataque = %+v, erro = %v", res, err)
+			}
+			if len(res.DiceShort) != 0 || res.CharacterResults[0].Dodge.SkillName != "" {
+				t.Error("contra-ataque gerou uma esquiva ao acerto falso")
+			}
+			defense := res.Counterattacks[0].Result
+			if defense.Dodge.SkillName != "" || defense.Defense.Passive || defense.Defense.SkillName == "" {
+				t.Fatalf("defesa sem Guarda = %+v", defense)
+			}
+			if _, err := r.s.AttachReaction(r.px, dodgeTo(r.x, strike.GetID(), action.ReactDodge)); err == nil {
+				t.Fatal("esquiva por reflexo aceita")
+			}
+			escape := escapeTo(r.x, strike.GetID(), 2, 3)
+			res = r.attach(t, r.px, escape)
+			live = r.liveReaction(t, strike.GetID())
+			if len(escape.Move.Speed.Attempts.Extra) != 1 || res.Counterattacks[0].Result.Dodge.Bias != -1 {
+				t.Fatalf("desvantagem no escape = %+v, %+v", escape.Move.Speed, res.Counterattacks)
+			}
+			before := src.rolls
+			reach = false
+			if got := r.s.ResolveOpenTurn(); !live.StrikeSuspended || len(got.Counterattacks) != 0 {
+				t.Fatal("golpe fora de alcance")
+			}
+			reach = true
+			setFeintReading(t, r, a, 24)
+			res = r.s.ResolveOpenTurn()
+			if len(res.Counterattacks) != 0 || !r.liveReaction(t, escape.GetID()).StrikeSuspended || live.StrikeSuspended == tc.paidRepel {
+				t.Fatalf("reconciliação = %+v", live)
+			}
+			if tc.paidRepel && (live.ReactionKind != action.ReactRepel || res.CharacterResults[0].ReactionTotal != 18) {
+				t.Fatal("perdeu o repelir convertido")
+			}
+			if tc.public && len(r.s.StatusEffectsOf(r.x)) != 1 {
+				t.Fatal("fechar a brecha removeu a Guarda pública")
+			}
+			setFeintReading(t, r, a, 42)
+			res = r.s.ResolveOpenTurn()
+			if _, acts := r.s.BarState(r.y, action.BarAction); len(acts) != 1 || before != src.rolls || len(res.Counterattacks) != 1 || res.Counterattacks[0].Result.ReactionID != escape.GetID() {
+				t.Fatalf("dados, custo ou defesa alterados = %+v", res)
+			}
+			closed, err := r.s.CloseOpenTurn()
+			if err != nil || len(closed.ClosedResolution.Counterattacks) != 1 || closed.ClosedResolution.Counterattacks[0].Result.Dodge.Bias != -1 {
+				t.Fatalf("fechamento = %+v, erro = %v", closed, err)
+			}
+		})
+	}
+}
+
+func TestFeintExposureOnlyAgainstReader(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	a := openFeint30(t, r, false)
+	setFeintReading(t, r, a, 42)
+	next := fakeAttack(r.x, r.y)
+	next.Feint.Context.Condition = &action.RollCondition{Modifier: 50}
+	r.enqueue(t, r.px, next)
+	for _, enemy := range []struct {
+		actor, player uuid.UUID
+		restricted    bool
+	}{{r.z, r.pz, false}, {r.y, r.py, true}} {
+		q := r.enqueue(t, enemy.player, presetAttack(enemy.actor, [2]int{6, 6}, r.x))
+		tr, err := r.s.PullAction(q.GetID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		kinds := r.s.ReactionChoices(r.x, q.GetID(), true)
+		for _, k := range []action.ReactionKind{action.ReactRepel, action.ReactClosedDodge, action.ReactDodge} {
+			if slices.Contains(kinds, k) == enemy.restricted {
+				t.Errorf("restrição incorreta para %s", k)
+			}
+		}
+		cr := tr.OpenedResolution.CharacterResults[0]
+		if cr.Defense.Passive == enemy.restricted || (cr.Dodge.SkillName == "") != enemy.restricted {
+			t.Fatalf("defesa = %+v", cr)
+		}
+		if enemy.restricted {
+			if _, err := r.s.AttachReaction(r.px, repelTo(r.x, q.GetID(), [2]int{8, 7})); err == nil || !r.s.IsQueued(next.GetID()) {
+				t.Fatal("repelir na brecha foi aceito ou consumiu a ação seguinte")
+			}
+		}
+	}
+}

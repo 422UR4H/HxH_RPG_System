@@ -125,6 +125,15 @@ type ResolveInput struct {
 	// nas rolagens que a resolução deriva (statuseffect.RollEffectOf): o acerto lê os do
 	// atacante, a reação os do alvo. nil, ou uma entrada ausente, é "sem efeitos".
 	Effects map[uuid.UUID][]statuseffect.Effect
+	// DefenseEffects inclui a Guarda particular só contra o autor deste golpe.
+	DefenseEffects func(defender, attacker uuid.UUID) []statuseffect.Effect
+}
+
+func (in ResolveInput) defenseEffects(defender, attacker uuid.UUID) []statuseffect.Effect {
+	if in.DefenseEffects != nil {
+		return in.DefenseEffects(defender, attacker)
+	}
+	return in.Effects[defender]
 }
 
 // TurnResolution is the snapshot of a Turn's result — character combat, wall
@@ -660,7 +669,7 @@ func (tr TurnResolver) resolveCharacterStep(
 		FreeRound:     in.FreeRound,
 		HitTotal:      cr.Hit.Total,
 		Rules:         in.Rules,
-		Effects:       in.Effects[step.targetID],
+		Effects:       in.defenseEffects(step.targetID, a.GetActorID()),
 	})
 	short = append(short, out.DiceShort...)
 	cr.ReactionKind = string(out.Kind)

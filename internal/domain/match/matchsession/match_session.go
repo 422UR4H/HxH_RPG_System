@@ -133,6 +133,9 @@ type MatchSession struct {
 	// mudança de status, ResolveTurn, o desfazer, OpenReaction); a sala o recolhe
 	// (TakeChainHappening).
 	chainPending      ChainHappening
+	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
+	feintPreview      *feintReading
+	perceivedFeint    map[uuid.UUID]bool             // fichas que reconheceram a finta deste turno, inclusive NPCs
 	parkedFeintChecks map[uuid.UUID]*skilltest.Check // alvos anteriores da finta no turno aberto
 	// statusVersion conta as mudanças de efeito de status e de Vida (charge.go): uma prévia da
 	// cobrança guarda a versão em que foi simulada e a confirmação a recusa se ela mudou.
@@ -1730,7 +1733,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
 	s.strikes = nil
-	s.parkedFeintChecks = nil
+	s.settleFeint()
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
 	// O que os atos do turno gastaram já foi lido pela resolução final: nenhum ato aberto sobra.
@@ -1827,7 +1830,8 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 		Weapons:    s.weapons,
 		// Lido, nunca escrito: a resolução roda sob a trava da sala (ResolveTurn na de escrita,
 		// PeekTurnResolution na de leitura), e quem muda um efeito segura a de escrita.
-		Effects: s.statusEffects,
+		Effects:        s.statusEffects,
+		DefenseEffects: s.defenseEffects,
 	})
 }
 
@@ -2925,7 +2929,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 		// No ledger on the move bar: the accumulated difference is an actionSpeed bonus.
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
-		Status:     s.statusRoll(a.GetActorID(), moveTest),
+		Status:     service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest),
 		Bonus:      a.RecoveryBonus.Move,
 	}).Total
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity

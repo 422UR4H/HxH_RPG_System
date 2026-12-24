@@ -104,9 +104,22 @@ func (s *MatchSession) CounterattackAvailable(actorID, parentID uuid.UUID, reach
 	return true
 }
 
+// HasCounterattackOpeningFor distingue a queda pública da oportunidade
+// particular. Uma Guarda mantida por uma falta menor não dá novo golpe.
+func (s *MatchSession) HasCounterattackOpeningFor(parent *action.Action, actor uuid.UUID) bool {
+	if parent == nil || !slices.Contains(parent.TargetID, actor) {
+		return false
+	}
+	if parent.Feint == nil {
+		return s.HasCounterattackOpening(parent)
+	}
+	p := s.feintPreview
+	return parent.Attack != nil && p != nil && p.actor == parent.GetActorID() && p.target == actor && p.edge.Margin <= -10
+}
+
 func (s *MatchSession) canCounter(parent *action.Action, actor uuid.UUID) bool {
 	return parent.GetActorID() != actor && s.charSheets[actor] != nil && slices.Contains(parent.TargetID, actor) &&
-		s.HasCounterattackOpening(parent) && s.strikeAllowed(actor, action.ReactCounterattack)
+		s.HasCounterattackOpeningFor(parent, actor) && s.strikeAllowed(actor, action.ReactCounterattack)
 }
 
 // A posição e a brecha podem ter mudado desde a última prévia.
@@ -128,11 +141,18 @@ func (s *MatchSession) strikeAllowed(actor uuid.UUID, kind action.ReactionKind) 
 	return statusBlock(s.StatusSummaryOf(actor), &action.Action{ReactionKind: kind}) == nil
 }
 
+func (s *MatchSession) canRepel(parent *action.Action, actor uuid.UUID) bool {
+	return !parent.Chain.Skipped && (parent.Feint == nil || (parent.Attack != nil && !s.perceivedFeint[actor]))
+}
+
 func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 	switch r.ReactionKind {
 	case action.ReactRepel:
 		if parent.Chain.Skipped {
 			return errtext.Sentence("O golpe caiu e não pode ser repelido.")
+		}
+		if !s.canRepel(parent, r.GetActorID()) {
+			return errtext.Sentence("Não é possível repelir agora.")
 		}
 		if r.Attack != nil {
 			return errtext.Sentence("Só o contra-ataque leva um ataque.")
@@ -156,9 +176,10 @@ func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 // reactionStrike mantém os componentes alternativos do mesmo golpe até o
 // fechamento. Só o componente em uso aparece na reação viva.
 type reactionStrike struct {
-	attack *action.Attack
-	repel  *action.Repel
-	charge *skilltest.Check
+	paidRepel bool
+	attack    *action.Attack
+	repel     *action.Repel
+	charge    *skilltest.Check
 }
 
 func copyStrikeRoll(rc action.RollCheck) action.RollCheck {
@@ -179,7 +200,7 @@ func (s *MatchSession) prepareStrike(parent, r *action.Action, pending []*action
 	}
 	actor := parent.GetActorID()
 	weapon := strikeWeapon(r)
-	b := &reactionStrike{attack: r.Attack, repel: r.Repel}
+	b := &reactionStrike{paidRepel: r.ReactionKind == action.ReactRepel, attack: r.Attack, repel: r.Repel}
 	if b.attack == nil {
 		b.attack = &action.Attack{Weapon: weapon}
 	}
@@ -247,7 +268,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 				r.Attack, r.Repel, r.TargetID = b.attack, nil, []uuid.UUID{parent.GetActorID()}
 				s.rollStrikeDice(r)
 			}
-		case !parent.Chain.Skipped && slices.Contains(parent.TargetID, actor) && s.mayRestoreRepel(r):
+		case s.canRestoreRepel(parent, r, b):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
 				r.ReactionKind = action.ReactRepel
@@ -297,15 +318,29 @@ func (s *MatchSession) syncRush(t *turn.Turn, r *action.Action, ck *skilltest.Ch
 // quando nenhum golpe de reação depende das posições.
 func (s *MatchSession) HasReactionStrikes() bool { return len(s.strikes) > 0 }
 
+// Na finta, só um repelir enviado enquanto o alvo estava enganado
+// conserva a resolução. Um contra-ataque direto não inventa um repelir.
+// Se a brecha persiste, falta de alcance ou impedimento suspende o golpe.
+func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStrike) bool {
+	actor := r.GetActorID()
+	if parent.Chain.Skipped || !slices.Contains(parent.TargetID, actor) {
+		return false
+	}
+	if parent.Feint != nil && (!b.paidRepel || s.HasCounterattackOpeningFor(parent, actor)) {
+		return false
+	}
+	return s.mayRestoreRepel(r)
+}
+
 // A Guarda aberta causada pela própria Carga não pode impedir a troca
 // que vai retirá-la. Os impedimentos externos continuam valendo.
 func (s *MatchSession) mayRestoreRepel(r *action.Action) bool {
 	if c := s.chains[r.GetID()]; c != nil && c.GuardEffectID != nil {
-		effects := slices.Clone(s.statusEffects[r.GetActorID()])
+		effects := slices.Clone(s.reactionEffects(r.GetActorID(), r.ReactToID))
 		effects = slices.DeleteFunc(effects, func(e statuseffect.Effect) bool { return e.ID == *c.GuardEffectID })
 		return statusBlock(statuseffect.Summarize(effects), &action.Action{ReactionKind: action.ReactRepel}) == nil
 	}
-	return s.strikeAllowed(r.GetActorID(), action.ReactRepel)
+	return statusBlock(s.reactionSummary(r.GetActorID(), r.ReactToID), &action.Action{ReactionKind: action.ReactRepel}) == nil
 }
 
 // ReadWithdrawnCharge permite avisar quem já via o teste que saiu,
@@ -368,12 +403,12 @@ func (s *MatchSession) ReactionChoices(actorID, parentID uuid.UUID, reachable bo
 		return kinds
 	}
 	displaced := slices.ContainsFunc(t.GetReactions(), func(r action.Action) bool { return r.GetActorID() == actorID && r.ReactionKind.Displaces() })
-	sum := s.StatusSummaryOf(actorID)
+	sum := s.reactionSummary(actorID, parentID)
 	for _, kind := range []action.ReactionKind{
 		action.ReactNothing, action.ReactDefault, action.ReactDodge, action.ReactClosedDodge,
 		action.ReactEscape, action.ReactEscapeGuard, action.ReactClosedEscape, action.ReactRepel,
 	} {
-		if (kind.Displaces() && displaced) || (kind == action.ReactRepel && (!root || parent.Chain.Skipped)) {
+		if (kind.Displaces() && displaced) || (kind == action.ReactRepel && (!root || !s.canRepel(parent, actorID))) {
 			continue
 		}
 		if statusBlock(sum, &action.Action{ReactionKind: kind}) == nil {
