@@ -202,6 +202,8 @@ type reactionStrike struct {
 	freeAtOpening bool
 	// dodge é o reflexo da reação padrão em que o golpe caiu, com os dados e as edições dele.
 	dodge *action.Dodge
+	// defense é a Defesa padrão editada pelo mestre, guardada enquanto a resposta volta ao golpe.
+	defense *action.RollCheck
 }
 
 func copyStrikeRoll(rc action.RollCheck) action.RollCheck {
@@ -286,7 +288,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.canStrike(parent, actor, b.attack.Weapon):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactCounterattack {
-				s.turnStrikeInto(r, action.ReactCounterattack)
+				s.turnStrikeInto(r, b, action.ReactCounterattack)
 				r.Attack, r.TargetID = b.attack, []uuid.UUID{parent.GetActorID()}
 				s.rollStrikeDice(r)
 			}
@@ -296,7 +298,7 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 		case s.canRestoreRepel(parent, r, b):
 			r.StrikeSuspended = false
 			if r.ReactionKind != action.ReactRepel {
-				s.turnStrikeInto(r, action.ReactRepel)
+				s.turnStrikeInto(r, b, action.ReactRepel)
 				r.Repel = b.repel
 				s.rollStrikeDice(r)
 			}
@@ -306,12 +308,15 @@ func (s *MatchSession) reconcileStrikes(t *turn.Turn) {
 			r.StrikeSuspended = false
 			if isStrikeReaction(r) || !t.IsOpened(r.GetID()) {
 				seat := seatedReactionUnder(statuseffect.Summarize(s.strikeEffects(parent, r)), actor, parent.GetID())
-				s.turnStrikeInto(r, seat.ReactionKind)
+				s.turnStrikeInto(r, b, seat.ReactionKind)
 				if seat.Dodge != nil {
 					if b.dodge == nil {
 						b.dodge = seat.Dodge
 					}
 					r.Dodge = b.dodge
+				}
+				if r.DefaultDefense == nil {
+					r.DefaultDefense = b.defense
 				}
 				r.WithoutReflexDodge, r.WithoutDefaultDefense = seat.WithoutReflexDodge, seat.WithoutDefaultDefense
 			}
@@ -335,8 +340,12 @@ func (s *MatchSession) fallsToDefault(parent *action.Action, actor uuid.UUID) bo
 
 // turnStrikeInto troca o tipo do golpe pago e tira os componentes do anterior. A reação padrão
 // não lê velocidade, então quem volta dela a relê, com os mesmos dados.
-func (s *MatchSession) turnStrikeInto(r *action.Action, kind action.ReactionKind) {
+func (s *MatchSession) turnStrikeInto(r *action.Action, b *reactionStrike, kind action.ReactionKind) {
 	fromDefault := !isStrikeReaction(r)
+	// Com testes na corrente, a Defesa padrão também serve ao golpe que cai e fica onde está.
+	if fromDefault && r.Chain.Tests == 0 {
+		b.defense, r.DefaultDefense = r.DefaultDefense, nil
+	}
 	r.ReactionKind = kind
 	r.Attack, r.Repel, r.Dodge, r.TargetID = nil, nil, nil, nil
 	r.WithoutReflexDodge, r.WithoutDefaultDefense = false, false

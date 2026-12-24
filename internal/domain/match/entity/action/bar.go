@@ -1,5 +1,7 @@
 package action
 
+import "github.com/google/uuid"
+
 // Bar names one of the two clocks a character runs on. They have independent prices but
 // share a single clock, and both live on the same scale — skill + the dice set — so the
 // engine compares value against value with no conversion.
@@ -39,6 +41,13 @@ func (a *Action) Bars() []Bar {
 
 // HasRealMove indica um movimento que participa da fila, das barras e do mapa.
 func (a *Action) HasRealMove() bool { return a.Move != nil && a.Feint == nil }
+
+// PaidStrike indica o repelir ou o contra-ataque, inclusive o que caiu na reação padrão e guarda
+// a velocidade que já pagou. Uma reação padrão comum não tem velocidade.
+func (a *Action) PaidStrike() bool {
+	return a.ReactionKind == ReactRepel || a.ReactionKind == ReactCounterattack ||
+		(a.ReactToID != uuid.Nil && a.ReactionKind.IsFree() && a.Speed.SkillName != "")
+}
 
 // FakesMoveSpeed indica a finta que imita um ataque com movimento. Ela rola uma velocidade de
 // movimento só para a mesa ver: duas velocidades iguais denunciariam a imitação (PO, 2026-12-24).

@@ -46,7 +46,10 @@ func (r *Room) followAnchorsLocked() []uuid.UUID {
 		// mesmo quando todos a viam. Retirar um alvo só move a âncora.
 		if readers, opened := w.reactionHiddenFrom[mv.From]; opened {
 			delete(w.reactionHiddenFrom, mv.From)
-			if t := r.session.GetActiveRound().CurrentTurn(); t != nil && t.GetID() == mv.TurnID && t.IsOpened(mv.To) {
+			// O contra-ataque que fica no lugar da defesa ociosa é de outro personagem e já tem o
+			// próprio registro.
+			_, recorded := w.reactionHiddenFrom[mv.To]
+			if t := r.session.GetActiveRound().CurrentTurn(); !recorded && t != nil && t.GetID() == mv.TurnID && t.IsOpened(mv.To) {
 				w.reactionHiddenFrom[mv.To] = readers
 			}
 		}

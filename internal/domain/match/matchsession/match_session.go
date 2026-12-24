@@ -1256,7 +1256,9 @@ func (s *MatchSession) overridesOn(a action.Action) []match.OverriddenValue {
 	var out []match.OverriddenValue
 	for field, ov := range s.overrides[a.GetID()] {
 		key, isCondition := strings.CutSuffix(field, ".condition")
-		if isCondition && !strings.HasPrefix(key, "skill:") {
+		// A velocidade paga pelo golpe continua valendo depois que ele cai na reação padrão.
+		paidSpeed := key == string(action.FieldSpeed) && a.PaidStrike()
+		if isCondition && !paidSpeed && !strings.HasPrefix(key, "skill:") {
 			if _, err := resolveRollCheck(&a, action.ConditionEdit{Field: action.ConditionField(key)}); err != nil {
 				continue
 			}

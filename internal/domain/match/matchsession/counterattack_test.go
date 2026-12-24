@@ -1236,3 +1236,49 @@ func TestCloseDropsIdleDefaultDefense(t *testing.T) {
 		}
 	}
 }
+
+// As edições gravadas são só as do que a resposta é agora: a da Defesa padrão não acompanha o
+// golpe que voltou, e a da velocidade fica, porque ela já foi paga.
+func TestDefaultFallbackKeepsOnlyItsOwnEdits(t *testing.T) {
+	f := newChainFixture(t)
+	parent, ck, _ := incomingBlow(t, f, true)
+	low, actor := ck.Outcome.Total, f.chars[0]
+	r := counterChoice(actor, parent.GetID())
+	if _, err := f.s.AttachReaction(f.players[0], r); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(field action.ConditionField, by int) {
+		t.Helper()
+		if _, err := f.s.ApplyMasterAction(conditionOn(r.GetID(), field, action.RollCondition{Modifier: by}), f.master); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fields := func() []string {
+		var out []string
+		for _, o := range f.s.PeekOverridesFor(f.s.GetActiveRound().CurrentTurn()) {
+			out = append(out, o.Field)
+		}
+		slices.Sort(out)
+		return out
+	}
+	edit(action.FieldSpeed, 3)
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	setChainCD(t, f, ck.ID, low)
+	f.s.ResolveOpenTurn()
+	edit(action.FieldDefense, 7)
+	want := f.s.ResolveOpenTurn().CharacterResults[0].Defense.Total
+	if got := fields(); !slices.Equal(got, []string{"defense.condition", "speed.condition"}) {
+		t.Errorf("na padrão = %v", got)
+	}
+	setChainCD(t, f, ck.ID, low+10)
+	changeStatus(f.s, actor)
+	f.s.ResolveOpenTurn()
+	if got := fields(); !slices.Equal(got, []string{"speed.condition"}) {
+		t.Errorf("de volta ao golpe = %v", got)
+	}
+	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+	setChainCD(t, f, ck.ID, low)
+	if got := f.s.ResolveOpenTurn().CharacterResults[0].Defense.Total; got != want {
+		t.Errorf("a edição da Defesa se perdeu: %d, esperada %d", got, want)
+	}
+}
