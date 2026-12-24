@@ -827,7 +827,7 @@ independente — mande só o que muda.
 > | `defense` | reação `escape`, `closedEscape`, `repel`, `nothing` | — | recusado, `Esse teste não existe nessa ação.`: a reação desiste da defesa padrão, a menos que tenha declarado um `Defense` |
 > | `moveSpeed` | reação de fuga | sim — decide se a fuga escapa | rolada no `escape`/`escapeGuard` (Dash); **passiva** no `closedEscape` (Shift) |
 > | `skillName: "Evasion"` | reação fechada | sim — entra na esquiva fechada e na reserva | rolada |
-> | `speed` | qualquer | **não** — move a economia, que não se refaz | passiva fora do regime Race |
+> | `speed` | qualquer | sim para o saldo do repelir, preservando a média paga | passiva fora do regime Race |
 > | `moveSpeed` | a ação | **não** — a peça já andou na abertura, e nada testa contra o movimento de uma ação | — |
 > | `feint` | a ação | **não** — a resolução da finta não existe ainda | — |
 > | outro `skillName` | qualquer | **não** — ninguém lê o resultado das perícias (corrente de testes) | — |
@@ -2060,13 +2060,13 @@ junto é de turno aberto.
     "targets": [
       {
         "targetId": "22222222-2222-4222-8222-222222222222",
-        "avoided": false,
+        "avoided": true,
         "defended": true,
-        "dodgeTotal": 12,
-        "defenseTotal": 15,
-        "rawDamage": 10,
-        "defenseApplied": 3,
-        "projectedDamage": 7,
+        "dodgeTotal": 0,
+        "defenseTotal": 0,
+        "rawDamage": 0,
+        "defenseApplied": 0,
+        "projectedDamage": 0,
         "reaction": {
           "kind": "repel",
           "total": 17,
@@ -2086,7 +2086,7 @@ junto é de turno aberto.
             "againstKind": "anyone",
             "againstId": "00000000-0000-0000-0000-000000000000",
             "expiresAt": "next_own_act",
-            "reason": "repel: near miss penalty"
+            "reason": "repel: speed penalty"
           }
         ]
       }
@@ -2134,8 +2134,8 @@ junto é de turno aberto.
 | `targets[].stun` | O teste de Tenacidade contra o dano final (fase 3, PR 2): só o mestre com o turno aberto; no liquidado, o mestre com o `outcome` e o jogador que lê o teste com a forma cortada. Ver [Mudanças da fase 3, PR 2](#resolution_updatedtargetsstun--o-atordoamento-depois-do-dano). **Ausente** sem dano final. |
 | `targets[].reaction` | A reação **deste alvo, aberta ou não** — a `default` que o servidor sentou para quem não respondeu inclusive (2026-10-12). **Ausente** só quando o turno não tem reação nenhuma para o alvo (o servidor senta uma para todo personagem que o ataque nomeia, então isso não acontece ao vivo; resoluções gravadas antes de 2026-10-12 não têm a chave para as passivas) — `omitempty` **omite a chave**, não emite `null`; em TypeScript, `reaction?: ReactionResultPayload`. |
 | `reaction.opened` | `true` quando o mestre deu a palavra a ela. Uma não aberta entra no cálculo do mesmo jeito, depois de todas as abertas. |
-| `reaction.rung` | `great_success` · `success` · `near_miss` · `failure` — **snake_case**, diferente de todo o resto do wire. Ausente fora de um aparo. |
-| `reaction.margin` / `difference` | Valor zero **fora de um aparo** — todos os outros tipos leem contra CD plana, não contra a escada. |
+| `reaction.rung` | `success` para toda margem ≥ 0, `near_miss` para aparo e `failure` quando o golpe entra. Ausente fora de repelir. O histórico antigo também aceita `great_success`. |
+| `reaction.margin` / `difference` | `margin` é Repelir menos acerto. `difference` é o módulo da falta no aparo e zero nos demais resultados atuais. Para o saldo assinado, ler `payouts`. |
 | `targets[].escape` | O veredito de uma **fuga** (`escape`, `escapeGuard`, `closedEscape`) — **ausente** fora delas. `escaped` = `movePassed` **e** `dodgePassed` (os dois contra o acerto do atacante); só aí `avoided` é `true`. Ver [`open_reaction`](#open_reaction). |
 | `escape.awaitsMaster` | `true` = falhou **e** o mestre não escolheu onde a peça cai: no fechamento, ela fica onde está. Num payload liquidado (e no histórico), lê-se "ficou". |
 | `escape.landing` | Onde o mestre pôs a peça ([`edit_action`](#edit_action) `escapeLanding`), `[col, row, z]` — **presente só enquanto a fuga falha** e há escolha. Uma fuga que escapa não o mostra, mesmo com escolha guardada: vai ao destino. **No payload liquidado, sujeito à fog** — ausente para quem não é mestre nem dono do personagem e não enxerga a casa onde a peça caiu (ver §6, item 5). |
@@ -3063,8 +3063,8 @@ aquela CD recebe a resolução sem os números que a entregariam por conta. **O 
 
    | Reação | `reaction.kind` | `payouts` |
    |---|---|---|
-   | `repel` (near miss) | `repel` | **chega** — a penalidade |
-   | `repel` (great success) | `repel` | **chega** — o bônus, `againstKind: "only"` |
+   | `repel` (near miss) | `repel` | **chega** — saldo positivo ou negativo, se houver |
+   | `repel` (success) | `repel` | **chega** — saldo positivo ou negativo, se houver |
    | `closedDodge` | `dodge` | **some** |
    | `closedEscape` | `escape` | **some** |
 
@@ -3580,3 +3580,17 @@ separadamente. A resolução inclui a falta da Carga no acerto e o bônus no
 dano bruto, inclusive para o cálculo do dano que volta no punho. A Guarda aberta
 por falta de 10 ou mais aparece em `status_effects_updated` na abertura.
 Os campos legados `attack.charge` e `move.charge` não declaram pontos.
+
+
+## Repelir e velocidade de ação (23/12/2026)
+
+`attach_reaction` mantém a forma de `repel`. A velocidade vem da ação identificada em
+`consumedActionIds`, se houver, com os mesmos dados e condição do mestre. Troca e cancelamento
+juntos pedem no máximo um nível de desvantagem do sistema. A arma e o oponente da reação
+determinam o uso do bônus anterior. Sem pendente na barra de ação vale Ligeireza.
+
+O front lê o dano pela resolução e o saldo em `targets[].payouts[]` com `applies: "action_speed"`.
+`amount` positivo vale contra o repelido com a mesma arma, negativo vale contra qualquer um.
+O saldo vale tanto para sucesso como para aparo. Por exemplo, margem +2 com atraso de 3
+gera −1. Saldo zero, golpe que entrou ou regime livre não geram essa entrada. Preserve a
+ausência pelo corte de visibilidade. A margem bruta e o rótulo não bastam para inferir saldo.

@@ -15,8 +15,8 @@ func TestClimbLadder(t *testing.T) {
 		wantRung service.LadderRung
 		wantDiff int
 	}{
-		{"a full step over is a great success", 10, service.RungGreatSuccess, 10},
-		{"well over is a great success", 27, service.RungGreatSuccess, 27},
+		{"a full step over still stops the attack", 10, service.RungSuccess, 0},
+		{"well over is a success", 27, service.RungSuccess, 0},
 		{"one under the step is a plain success", 9, service.RungSuccess, 0},
 		{"landing exactly on the CD is a success", 0, service.RungSuccess, 0},
 		{"one under the CD is a near miss", -1, service.RungNearMiss, 1},
@@ -44,18 +44,18 @@ func TestClimbLadder(t *testing.T) {
 func TestClimbLadder_StepIsAMatchRule(t *testing.T) {
 	// The step size is configurable; the shape of the ladder is not. With a step of 5 the
 	// same margin lands on a different rung.
-	if got := service.ClimbLadder(6, 5); got.Rung != service.RungGreatSuccess {
-		t.Errorf("with step 5, margin 6 should be a great success, got %q", got.Rung)
+	if got := service.ClimbLadder(-6, 5); got.Rung != service.RungFailure {
+		t.Errorf("with step 5, margin -6 should be a failure, got %q", got.Rung)
 	}
-	if got := service.ClimbLadder(6, 10); got.Rung != service.RungSuccess {
-		t.Errorf("with step 10, margin 6 should be a plain success, got %q", got.Rung)
+	if got := service.ClimbLadder(-6, 10); got.Rung != service.RungNearMiss {
+		t.Errorf("with step 10, margin -6 should be a parry, got %q", got.Rung)
 	}
 }
 
 func TestClimbLadder_NonPositiveStepDegradesToPassFail(t *testing.T) {
 	// Defensive: a zero step must not collapse every margin onto one rung silently.
-	if got := service.ClimbLadder(3, 0); got.Rung != service.RungGreatSuccess {
-		t.Errorf("with step 0, any success is a great success, got %q", got.Rung)
+	if got := service.ClimbLadder(3, 0); got.Rung != service.RungSuccess {
+		t.Errorf("with step 0, a positive margin is a success, got %q", got.Rung)
 	}
 	if got := service.ClimbLadder(-3, 0); got.Rung != service.RungFailure {
 		t.Errorf("with step 0, any miss is a failure, got %q", got.Rung)

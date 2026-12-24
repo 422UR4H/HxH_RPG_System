@@ -11,43 +11,27 @@ package service
 type LadderRung string
 
 const (
-	// RungGreatSuccess: cleared the CD by a full step or more. Zero damage, plus a bonus
-	// equal to the difference — and that bonus is specific to the opponent read.
+	// RungGreatSuccess permanece para a leitura dos turnos antigos.
 	RungGreatSuccess LadderRung = "great_success"
-	// RungSuccess: cleared the CD. Zero damage.
-	RungSuccess LadderRung = "success"
-	// RungNearMiss: missed by less than a full step. Parried, which is zero damage, not
-	// reduced damage — the price is a penalty equal to the difference, and that penalty is
-	// general, because being off balance is something anyone can exploit.
-	RungNearMiss LadderRung = "near_miss"
-	// RungFailure: missed by a full step or more. The attack lands.
-	RungFailure LadderRung = "failure"
+	RungSuccess      LadderRung = "success"
+	RungNearMiss     LadderRung = "near_miss"
+	RungFailure      LadderRung = "failure"
 )
 
-// LadderOutcome is a margin read against the ladder.
+// LadderOutcome descreve o contato. O saldo de velocidade está em Payouts.
 type LadderOutcome struct {
 	Rung   LadderRung
 	Margin int
-	// Difference is the size of the bonus on RungGreatSuccess and of the penalty on
-	// RungNearMiss — the only two rungs that pay out into the ModifierLedger. It is zero
-	// on the other two.
+	// Difference é a falta no aparo. No histórico antigo também podia ser
+	// a sobra em great_success.
 	Difference int
 }
 
-// ClimbLadder reads margin against a ladder of the given step.
-//
-// margin is the defender's total minus the CD, so a margin of 0 — landing exactly on the CD
-// — is a success: ties favour the defender, the same way the repel table treats CD itself as
-// a defender's row.
-//
-// Nothing is wired into this yet. Phase 4 hands it the repel reaction; Phase 2 only needs it
-// to exist and be right.
+// ClimbLadder compara a margem bruta do repelir ao patamar de falha.
+// O empate favorece o defensor e qualquer sucesso interrompe o golpe.
 func ClimbLadder(margin, step int) LadderOutcome {
 	out := LadderOutcome{Margin: margin}
 	switch {
-	case margin >= step:
-		out.Rung = RungGreatSuccess
-		out.Difference = margin
 	case margin >= 0:
 		out.Rung = RungSuccess
 	case margin > -step:

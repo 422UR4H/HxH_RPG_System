@@ -23,16 +23,16 @@ import (
 // que ela responde (o oponente repelido de um repelir é quem o atacou). Uma ação com vários
 // alvos, entre eles o oponente repelido, recebe o bônus dele.
 func (s *MatchSession) speedTargets(a *action.Action) []uuid.UUID {
-	out := slices.Clone(a.TargetID)
 	if a.ReactToID == uuid.Nil {
-		return out
+		return slices.Clone(a.TargetID)
 	}
+	// Os alvos declarados na reação não podem ativar o bônus contra um terceiro.
 	if t := s.openTurn(); t != nil {
-		if act := t.ActionRef(); act.GetID() == a.ReactToID && !slices.Contains(out, act.GetActorID()) {
-			out = append(out, act.GetActorID())
+		if act := t.ActionRef(); act.GetID() == a.ReactToID {
+			return []uuid.UUID{act.GetActorID()}
 		}
 	}
-	return out
+	return nil
 }
 
 // ledgerFor é o ledger que as velocidades do ato leem: o que ele usou, se já agiu (uma nova

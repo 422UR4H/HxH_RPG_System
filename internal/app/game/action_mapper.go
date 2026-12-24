@@ -205,13 +205,9 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	a.ReactionKind = kind
 	a.GrabResistance = p.GrabResistance
 	a.ReleaseEffectID = p.ReleaseEffectID
-	// actionSpeed is Legerity, and only an action that charges the action bar has one: a pure
-	// move (and a move-only escape) is ordered by its moveSpeed alone. Whatever the payload
-	// carried is discarded: the player picks a move type or an attack, never the skill behind
-	// its speed. ActionSpeedPayload.Bar is likewise ignored — which bar an action pays from is
-	// derived from its content by Action.Bars(), never trusted from the client. This runs after
-	// Repel and ReactionKind are set because Bars() reads both.
-	if a.ChargesActionBar() {
+	// A barra e a perícia nunca vêm do cliente. A sessão escolhe a velocidade
+	// do repelir depois de identificar qual ação da fila ele substitui.
+	if a.ChargesActionBar() && kind != action.ReactRepel {
 		a.Speed = action.ActionSpeed{RollCheck: action.RollCheck{SkillName: enum.Legerity.String()}}
 	}
 	return a, nil

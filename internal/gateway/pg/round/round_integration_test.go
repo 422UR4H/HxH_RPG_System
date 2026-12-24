@@ -4183,3 +4183,56 @@ func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
 		t.Fatalf("the ended battle still locks after a restart: %+v, %v", data, err)
 	}
 }
+
+func TestFindMatchHistoryKeepsRepelBalance(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	repo := roundrepo.NewRepository(pool)
+	for _, tc := range []struct {
+		name   string
+		ladder service.LadderOutcome
+		amount int
+	}{
+		{"success with penalty", service.LadderOutcome{Rung: service.RungSuccess, Margin: 2}, -1},
+		{"parry with bonus", service.LadderOutcome{Rung: service.RungNearMiss, Margin: -3, Difference: 3}, 2},
+		{"legacy great success", service.LadderOutcome{Rung: service.RungGreatSuccess, Margin: 12, Difference: 12}, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			fx := seedMatchAndSheets(t, pool)
+			act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+			tn := turnentity.NewTurn(*act)
+			rep := action.NewAction(fx.victimSheet, nil, act.GetID(), nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+			rep.ReactionKind = action.ReactRepel
+			rep.Repel = &action.Repel{RollCheck: action.RollCheck{SkillName: enum.Repel.String()}}
+			tn.AddReaction(rep)
+			tn.Close(time.Now())
+			scope := match.ScopeAnyone()
+			if tc.amount > 0 {
+				scope = match.ScopeOnly(fx.attackerSheet)
+			}
+			payout := match.Modifier{Amount: tc.amount, Applies: match.DimActionSpeed, Source: match.SourceSystem, Against: scope, ExpiresAt: match.LifetimeNextOwnAct}
+			res := &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{
+				TargetID: fx.victimSheet, ReactionID: rep.GetID(), ReactionKind: string(action.ReactRepel), Avoided: true,
+				Ladder: tc.ladder, Payouts: []match.Modifier{payout},
+			}}}
+			if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
+				Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID, Resolution: res,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := scenes[0].Rounds[0].Turns[0].Resolution
+			if got == nil || len(got.CharacterResults) != 1 {
+				t.Fatalf("resolução perdida: %+v", got)
+			}
+			cr := got.CharacterResults[0]
+			if cr.Ladder != tc.ladder || len(cr.Payouts) != 1 || cr.Payouts[0] != payout {
+				t.Fatalf("resultado alterado: %+v", cr)
+			}
+		})
+	}
+}

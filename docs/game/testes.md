@@ -194,7 +194,9 @@ rola; se havia um movimento antes do salto, ele aconteceu.
 - O personagem **fica com Guarda aberta** quando o teste que caiu **compromete o corpo**: um ataque,
   uma reação ou um teste de perícia física, como Acrobacia (dono, 2026-12-22). Num teste de perícia
   mental (percepção, conhecimento), de perícia espiritual (Nen) ou numa finta de movimento, o corpo
-  continua firme e a guarda não abre. Exemplo: o Killua erra por 12 uma cambalhota no meio do ataque
+  continua firme e a guarda não abre. Atributos físicos, Cura e Tato no equilíbrio comprometem
+  o corpo. Visão, Audição, Olfato, Paladar e Tato no toque ou na preempção não comprometem.
+  É o teste que derrubou a corrente que decide, mesmo dentro de uma reação. Exemplo: o Killua erra por 12 uma cambalhota no meio do ataque
   e se desequilibra; o Gon erra por 12 ao olhar o terreno antes de atacar e só não viu uma coisa.
 - Com a Guarda aberta, os alvos de um ataque que caiu podem
   **[contra-atacar](combate/reacoes.md#contra-atacar)**.
@@ -321,7 +323,7 @@ corrente. Quem está escondido não se denuncia pela margem da disputa.
 **Esmagamento.** Só a diferença positiva a favor de quem agarra vira dano. A Defesa do corpo
 reduz esse dano mesmo que a reação tenha aberto mão da defesa padrão. Use o valor passivo,
 role com a Guarda aberta e desconte zero se a Defesa estiver bloqueada. Quando a corrente
-da reação cai, a Guarda abre e a Defesa contra o esmagamento já é rolada. Um crítico no acerto
+da reação cai, só role essa Defesa se a Guarda abrir ou outra condição exigir. Um crítico no acerto
 dobra o dano final. Um crítico no Agarrar dobra só o total daquele teste. Não há golpe de arma
 adicional nem [dano que volta](combate/acoes.md#o-dano-que-volta).
 
@@ -341,40 +343,57 @@ falso. O golpe de verdade, se houver, é **a ação seguinte**, com a configura�
 Kuroro finta um soco, o Hisoka defende, e o golpe de verdade é um chute por trás na nuca. Contra um
 Transformador, que defende quase todo o dano, fintar é o que garante golpes que machucam.
 
-**Montar.** O jogador marca a Finta nos testes e envia a ação com o que ela imita: um ataque, um ataque
-com movimento ou só movimento (como o crossover do basquete). Quando a Stamina entrar no jogo, fintar
-vai custar Stamina, e ninguém vai fintar à toa.
+**Montar.** Só se finta no round disputado. A finta não inicia uma batalha nem muda o regime.
+Escolha **um único personagem** como alvo, inclusive para fingir um movimento. Marque a Finta e
+imite um ataque comum, um ataque com movimento ou só movimento. Por enquanto, não combine a
+finta com Carga, Agarrar, interação ou testes com efeitos reais.
+
+O movimento fingido não desloca a peça nem gasta a barra de movimento. Mesmo se imitar um ataque
+com movimento, você paga só a barra de ação. Quando a Stamina entrar no jogo, fintar também vai
+custar Stamina.
 
 **Os dados da finta** (dono, 2026-12-23):
 
 - **O teste de Finta é também a velocidade da ação**, no lugar da Ligeireza. Status, desvantagem e
   crítico pesam nele por inteiro, e o crítico segue a regra geral.
-- **Um acerto falso**, rolado como o do golpe que ela imita. Ele não dá dano. Sem ele, o acerto e a
+- **Um acerto falso**, se houver ataque, rolado como o do golpe que ela imita. Ele não dá dano. Sem ele, o acerto e a
   velocidade seriam o mesmo número, e a mesa logo perceberia qual golpe é finta.
+
+**Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
+finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o
+repelido com a mesma arma. Outro ato segue a regra normal do [repelir](combate/reacoes.md#repelir).
+Uma penalidade geral de velocidade continua valendo.
 
 #### Quem vê através da finta
 
-Cada alvo que é um personagem resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta
+O alvo resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta
 como dificuldade; o mestre pode trocar a perícia desse teste.
 
-- Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não precisa reagir a ela como
-  se fosse de verdade.
+- Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não pode repelir um golpe que sabe ser falso. No empate ele percebe, e a diferença é zero.
 - Se **não passa**, ele vê só o golpe e reage ao **acerto falso** como a um golpe de verdade, com tudo
   o que a reação traz: o bônus e a penalidade do repelir, a ação da fila gasta. Um crítico no acerto
   falso **não dobra nada**.
+- Com a Visão anulada, o alvo é enganado, mas não há diferença numérica a transferir.
+- Quem percebeu continua sabendo, mesmo se o mestre mudar o teste. A nova leitura decide a
+  diferença e a brecha. Uma reação enviada por quem estava enganado mantém o custo e o resultado,
+  salvo se o repelir virar contra-ataque.
 - Quando o turno fecha, **todos** que veem a ação ficam sabendo que houve uma finta.
 
 #### O golpe de verdade vem logo depois
 
 - **A ação seguinte entra logo depois da finta**, sem esperar a vez dela na barra, desde que tenha
-  sido enviada **antes de o mestre abrir a próxima ação**.
+  sido enviada **antes de o mestre abrir a próxima ação**. Vale a primeira declaração do mesmo
+  personagem depois da declaração da finta, ainda que já estivesse na fila quando a finta abriu.
+  Fechar o turno sem abrir outro mantém essa oportunidade. Se a ação ligada for cancelada ou
+  consumida, uma terceira ação não toma o lugar dela.
 - **O atraso:** a Finta é rolada contra a velocidade da ação seguinte. Se faltar, a ação seguinte
   espera a falta. Quem finta mal atrasa o próprio golpe, como o Freio contra a própria Aceleração.
   Quem tem a vez dentro do atraso age antes e pode quebrar a sequência, e o alvo também pode reagir à
   própria finta.
 - **A barra:** vale a regra de sempre. Cada finta é uma ação e paga o preço do round, e a média do
   round entra com a velocidade de cada finta. Quem finta bem paga pouco; muitas fintas deixam dívida
-  para o round seguinte ([Barra de Ação](combate/barra-de-acao.md)).
+  para o round seguinte ([Barra de Ação](combate/barra-de-acao.md)). A continuação pode sair sem
+  saldo de ação. As restrições de movimento continuam valendo.
 - **Se nada vem na sequência**, a finta foi um golpe que não acertou. Quase sempre não serve para nada,
   mas pode servir, conforme o momento da batalha. O próximo golpe é uma ação comum, e o alvo reage a
   ele normalmente.
@@ -389,7 +408,7 @@ enganado, e vai para a próxima ação de verdade:
 
 - **ataque:** entra no acerto contra o alvo enganado;
 - **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do movimento
-  e a da ação;
+  e a da ação, por inteiro em cada uma, sem somar de novo no acerto;
 - **só movimento:** não gasta a diferença, que espera o próximo golpe;
 - **a falha** (diferença negativa) também espera e tira do acerto, mesmo que ele tenha se movido no
   meio. Se ele não atacar, ela não faz nada.
@@ -398,6 +417,10 @@ Exemplo: o Kuroro tira 30 na Finta contra a Visão 24 do Hisoka, e o acerto fals
 o soco falso com 34 e gasta a ação que tinha na fila. O chute na nuca vem com **+6 no acerto**. O
 Hisoka também leva o bônus do repelir para o chute, porque reagiu bem ao que viu: as reações já cuidam
 disso, sem regra à parte.
+
+O movimento sozinho aproveita a vez logo depois da finta, mas não adianta outra vez o próximo
+golpe. Atacar outro personagem descarta a diferença. Uma ação de verdade sem ataque nem movimento
+também encerra a sequência.
 
 #### Várias fintas seguidas
 
@@ -411,6 +434,13 @@ mesma mecânica:
   bônus (ou penalidade) **no teste da finta seguinte**, e a diferença dessa, que já carrega a anterior,
   é a que passa adiante. **Não se soma:** o soco falso vence por 4; a finta de movimento seguinte rola
   com +4 e vence por 3; a próxima ação de verdade recebe **+3**, não +7.
+
+**Exemplo de atraso.** Uma Finta de 24 abre na prioridade 24. A seguinte tira 28 e espera
+4, entrando em 20. O golpe de velocidade 31 espera mais 3 e entra em 17. Quem tem prioridade
+19 age entre a segunda finta e o golpe. Em empate a sequência vem primeiro. Se a prioridade
+chegar a zero ou menos, o atraso que sobrou sai da nova prioridade do round seguinte, uma vez.
+Para uma ação composta compare com a menor das velocidades finais. A Carga desconta seu próprio
+atraso uma vez, à parte.
 
 Exemplo: o Gon finta um soco e depois faz uma série de fintas de movimento, como se fosse atacar de
 outra direção. A diferença do soco entra na primeira finta de movimento, a dela entra na seguinte, e
@@ -433,9 +463,17 @@ O alvo leu a finta com folga.
 - **A finta de movimento nunca deixa a Guarda aberta:** a guarda se abre no momento do ataque, e nela
   não há ataque. Ela também não pune o oponente: só passa a diferença adiante.
 
-**Quanto dura:** a finta é uma mecânica do fluxo disputado, como o bônus do repelir. Qualquer
-interrupção do fluxo a faz se perder; continuando a corrente de fintas, ela vale até a próxima ação de
-verdade.
+Uma brecha que ainda existe em −9 continua limitando a defesa contra aquele alvo, mas não
+oferece outro contra-ataque. Só outra finta de ataque que falhe por 10 ou mais dá nova oportunidade.
+Uma finta de movimento que alcance zero também fecha a brecha. A Guarda aberta que todos veem
+continua independente.
+
+**Quanto dura.** A vez de outra pessoa, uma reação neutra ou a tentativa de contra-atacar você
+não interrompem a sequência por si sós. Ela acaba quando você usa a diferença, perde a ação
+seguinte, fica impedido de continuar, faz outra ação fora da sequência ou gasta ação para reagir.
+A brecha particular acaba junto. Sem continuação no prazo, o próximo golpe é comum. A sequência
+também se perde nas mesmas pausas do [bônus do repelir](combate/reacoes.md#repelir), inclusive
+na troca de cena, no fim da batalha e no fim da partida.
 
 ## O que ainda vem
 

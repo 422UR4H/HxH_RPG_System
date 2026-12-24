@@ -853,8 +853,6 @@ func (s *MatchSession) discardEdits(a *action.Action) {
 		restoreOriginal(a, ov)
 	}
 	s.dropEdits(a.GetID())
-	s.deriveSpeeds(a, a.SystemBias)
-	s.deriveSkills(a)
 }
 
 // restoreOriginal writes one capture's original back onto the action. The field keys are the
@@ -1674,7 +1672,7 @@ func newDefaultReaction(actorID, reactToID uuid.UUID) *action.Action {
 //
 // A corrente de testes da ação segue o mesmo caminho: sai da sessão junto (dropChain). Todo
 // caminho que tira ação da fila ou reação do turno sem fechamento passa por aqui — cancelar,
-// consumir, status/morte (dropFromQueue→discardEdits), reação trocada, sentada tirada e
+// consumir, status/morte (consumeFromQueue→discardEdits), reação trocada, sentada tirada e
 // desentada (ReplaceSeated, Unseat, DropUnopened). A saída por status guarda a corrente no retrato
 // (StatusDrop, ReactionDrop) e o desfazer a devolve com os mesmos dados.
 func (s *MatchSession) dropEdits(id uuid.UUID) {
@@ -1786,9 +1784,10 @@ func (s *MatchSession) PeekTurnResolution(t *turn.Turn) *service.TurnResolution 
 // resolveOnce é uma passada pura do resolvedor sobre t.
 func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 	return s.turnResolver.Resolve(service.ResolveInput{
-		Turn:     t,
-		Sheets:   s.charSheets,
-		Statuses: s.statuses,
+		FreeRound: s.activeRound.GetMode() == enum.Free,
+		Turn:      t,
+		Sheets:    s.charSheets,
+		Statuses:  s.statuses,
 		// O que cada reação enviada gastou: ela continua lendo isso (a reserva da esquiva
 		// fechada que uma fuga gastou ainda pesa na esquiva dela). Lido, nunca escrito.
 		ActLedgers: s.spent,
@@ -1993,6 +1992,11 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		r.DefaultDefense = &action.RollCheck{SkillName: enum.Defense.String()}
 	}
 
+	// Escolha única, antes de rolar e antes de consumeFromQueue desfazer as edições.
+	pending := s.pendingFor(r)
+	if r.ReactionKind == action.ReactRepel && len(pending) > 0 {
+		s.inheritRepelSpeed(pending[0], r)
+	}
 	s.rollActionDice(r)
 	// skills[] ganha o total em toda reação, livre ou não: é um teste declarado, não uma
 	// velocidade.
@@ -2002,8 +2006,8 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	// discount: done in the exact instant, without opening the guard, it gives the action back.
 	var cancelled []*action.Action
 	if !r.ReactionKind.IsFree() {
-		var consumed []*action.Action
-		r.ConsumedActionIDs, consumed, cancelled = s.consumePendingFor(r)
+		swapped := len(pending) > 0 && !keepsQueuedIntent(r, pending, act.GetActorID())
+		r.ConsumedActionIDs, cancelled = s.consumePendingFor(r, pending)
 		// Trocar o que ia fazer custa uma Desvantagem — um nível: o motor tira um dado a mais
 		// (deriveCheck, em deriveSpeeds) e mantém o pior par do monte. É um MODO de ler os
 		// dados, nunca um Amount.
@@ -2012,7 +2016,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// nunca duas. Fazer mais cedo o que a fila já dizia NÃO é troca (keepsQueuedIntent:
 		// fugir para onde o movimento da fila ia, repelir quem o ataque da fila mirava).
 		systemBias := 0
-		if (len(consumed) > 0 && !keepsQueuedIntent(r, consumed, act.GetActorID())) || s.swapBias(r.GetActorID()) < 0 {
+		if swapped || s.swapBias(r.GetActorID()) < 0 || r.SystemBias < 0 {
 			systemBias = -1
 		}
 		s.deriveSpeeds(r, systemBias)
@@ -2083,8 +2087,33 @@ func (s *MatchSession) inheritSeatedDefaultDefense(seated, r *action.Action) {
 	if seated.DefaultDefense != nil {
 		r.DefaultDefense = seated.DefaultDefense
 	}
-	field := conditionFieldKey(action.ConditionEdit{Field: action.FieldDefense})
-	ov, ok := s.overrides[seated.GetID()][field]
+	s.inheritConditionOverride(seated, r, action.FieldDefense)
+}
+
+// inheritRepelSpeed copia o teste de velocidade. O total será calculado para a arma,
+// o oponente, os status e as barras da reação, sem somar de novo o bônus da fila.
+func (s *MatchSession) inheritRepelSpeed(queued, r *action.Action) {
+	rc := queued.Speed.RollCheck
+	r.Speed.RollCheck = action.RollCheck{
+		SkillName: rc.SkillName,
+		Attempts: action.RollAttempts{
+			Primary: slices.Clone(rc.Attempts.Primary),
+			Extra:   slices.Clone(rc.Attempts.Extra),
+		},
+	}
+	if rc.Context.Condition != nil {
+		cond := *rc.Context.Condition
+		r.Speed.Context.Condition = &cond
+	}
+	r.SystemBias = queued.SystemBias
+	s.inheritConditionOverride(queued, r, action.FieldSpeed)
+}
+
+// A captura acompanha a condição até o fechamento. A original ainda é
+// necessária para restaurar a ação consumida quando ela sair da fila.
+func (s *MatchSession) inheritConditionOverride(from, r *action.Action, name action.ConditionField) {
+	field := conditionFieldKey(action.ConditionEdit{Field: name})
+	ov, ok := s.overrides[from.GetID()][field]
 	if !ok {
 		return
 	}
@@ -2093,15 +2122,10 @@ func (s *MatchSession) inheritSeatedDefaultDefense(seated, r *action.Action) {
 		s.overrides[r.GetID()] = map[string]match.OverriddenValue{}
 	}
 	s.overrides[r.GetID()][field] = ov
-	delete(s.overrides[seated.GetID()], field)
 }
 
-// consumePendingFor pulls this character's about-to-open action off the queue, once per bar the
-// reaction charges, and returns what it took — in the order of ReactionKind.Bars(), nil when
-// nothing was there.
-//
-// A combined action sits on both bars and is counted once — the first bar that finds it takes it
-// and the second skips it.
+// pendingFor escolhe sem consumir, pela ordem das barras da reação.
+// Uma ação combinada ocupa duas barras, mas entra só uma vez na seleção.
 //
 // Movimentos empilhados (spec 2026-11-06 D6; a reação gasta um só movimento da pilha):
 //
@@ -2110,17 +2134,13 @@ func (s *MatchSession) inheritSeatedDefaultDefense(seated, r *action.Action) {
 //  2. só então, nas barras que ficaram vazias, o fallback — qualquer pendente na barra —, que
 //     nunca pega o que está empilhado (direta ou transitivamente) num consumido por esta mesma
 //     reação: esses seguem só a regra abaixo. Um bloqueado cujo anterior NÃO foi consumido por ela
-//     continua valendo (um repelir sobre um combinado empilhado num movimento puro o consome);
-//  3. por fim, cada consumido com empilhados: se a reação vai para onde ele ia (samePlace, o teste
-//     de sameMoveAsQueued), o primeiro deles passa a apontar para o StackedOn do consumido —
-//     quase sempre uuid.Nil — e vira a cabeça; senão eles saem pela cascata do D5 e voltam no
-//     terceiro retorno, em ordem de cadeia. Um sobrevivente nunca entra numa cascata.
-//
-// A reação gasta UM movimento da cadeia: tudo é escolhido antes de qualquer coisa sair da fila,
-// então um sobrevivente nunca vira candidato da outra barra da mesma reação.
-func (s *MatchSession) consumePendingFor(r *action.Action) ([]uuid.UUID, []*action.Action, []*action.Action) {
-	in := s.scheduleInput()
+//     continua valendo (um repelir sobre um combinado empilhado num movimento puro o consome).
+func (s *MatchSession) pendingFor(r *action.Action) []*action.Action {
 	bars := r.ReactionKind.Bars()
+	if len(bars) == 0 {
+		return nil
+	}
+	in := s.scheduleInput()
 	picks := make([]*action.Action, len(bars))
 	chosen := map[uuid.UUID]bool{}
 	// downstream: o que está empilhado num já escolhido — fora do fallback (regra 2).
@@ -2148,22 +2168,22 @@ func (s *MatchSession) consumePendingFor(r *action.Action) ([]uuid.UUID, []*acti
 		}
 	}
 
+	return slices.DeleteFunc(picks, func(a *action.Action) bool { return a == nil })
+}
+
+// consumePendingFor retira a seleção sem escolher de novo. Se a reação chega
+// ao mesmo destino, preserva os empilhados. Senão cancela a cascata uma vez,
+// sem levar sobreviventes nem outra ação consumida pela mesma reação.
+func (s *MatchSession) consumePendingFor(r *action.Action, picks []*action.Action) ([]uuid.UUID, []*action.Action) {
 	var ids []uuid.UUID
-	var victims, cancelled []*action.Action
+	var cancelled []*action.Action
 	spared := map[uuid.UUID]bool{}
 	for _, victim := range picks {
-		if victim == nil {
-			continue
-		}
-		// O que está empilhado nele é lido antes de ele sair da fila; sobrevivente ou consumido
-		// por esta reação nunca entra na cascata (regra 4).
 		stacked := slices.DeleteFunc(s.stackedAfter(victim), func(a *action.Action) bool {
-			return spared[a.GetID()] || chosen[a.GetID()]
+			return spared[a.GetID()] || slices.Contains(picks, a)
 		})
-		// The reaction took its place: whatever the master edited on it goes with it.
-		s.dropFromQueue(victim)
+		s.consumeFromQueue(victim)
 		ids = append(ids, victim.GetID())
-		victims = append(victims, victim)
 		if len(stacked) == 0 {
 			continue
 		}
@@ -2179,7 +2199,7 @@ func (s *MatchSession) consumePendingFor(r *action.Action) ([]uuid.UUID, []*acti
 		}
 		cancelled = append(cancelled, stacked...)
 	}
-	return ids, victims, cancelled
+	return ids, cancelled
 }
 
 // samePlace compara dois destinos por (col, row) — z nunca é lido pelo servidor.
@@ -2629,9 +2649,16 @@ func (s *MatchSession) stackedAfter(a *action.Action) []*action.Action {
 	return out
 }
 
-// dropFromQueue tira da fila e descarta as edições do mestre — o caminho de toda action que sai
-// sem abrir (cancelada ou consumida).
+// dropFromQueue restaura também os totais da ação cancelada para o histórico.
 func (s *MatchSession) dropFromQueue(a *action.Action) {
+	s.consumeFromQueue(a)
+	s.deriveSpeeds(a, a.SystemBias)
+	s.deriveSkills(a)
+}
+
+// A ação consumida sai sem recalcular seus totais. Só a reação pode pedir dados
+// faltantes, inclusive quando o round passou de livre para disputado.
+func (s *MatchSession) consumeFromQueue(a *action.Action) {
 	s.activeQueue.ExtractByID(a.GetID())
 	// A corrente sai com a ação (dropEdits); o efeito dela na ação também. Quem pode voltar
 	// (StatusDrop) já guardou a corrente e o Chain.Tests antes desta saída.
@@ -2726,7 +2753,7 @@ func (s *MatchSession) PendingActions() []*action.Action { return s.activeQueue.
 // cada nível tira um dado extra (deriveCheck) e o Derive mantém o melhor ou o pior par do monte.
 //
 // Os status do ator pesam aqui como em todo teste (statuseffect.RollEffectOf): a actionSpeed é
-// lida como um teste de Legerity sem domínio (o Enfraquecido físico a alcança), o moveSpeed
+// lida como Ligeireza sem domínio ou como a Finta da ação consumida. O moveSpeed
 // como um teste de movimento (o Lento, a lesão de movimento) e, numa fuga, também como a
 // restrição "escape" (o Caído e a Guarda aberta põem a desvantagem nos dois testes dela). Uma
 // mudança de status volta aqui pelo rederiveForStatus.
@@ -2761,15 +2788,19 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 	}
 
 	if a.ChargesActionBar() {
-		// actionSpeed: Legerity, only for an action that charges the action bar. Passive in Free,
-		// rolled in Race. A pure move has none (it is ordered by its moveSpeed).
+		// A velocidade de ação usa Ligeireza, exceto a herdada de uma Finta.
+		// No livre é passiva. O movimento puro usa só a velocidade de movimento.
 		//
 		// The duel reserve (repel/parry) lives on this dimension and is read here — it is what
 		// makes the repel ladder produce a duel, two characters facing each other speed up
 		// against each other, without anyone programming duels. The closed dodge's reserve is a
 		// different dimension (DimDodge) and is read elsewhere, inside ResolveReaction, not here.
-		a.Speed.SkillName = enum.Legerity.String()
-		a.Speed.SkillValue = skillValueOn(sheet, enum.Legerity)
+		speedTest := actionSpeedTest
+		if a.ReactionKind == action.ReactRepel && a.Speed.SkillName == enum.Feint.String() {
+			speedTest = statuseffect.Test{Skill: enum.Feint, Domains: []statuseffect.Domain{statuseffect.DomainAttack}}
+		}
+		a.Speed.SkillName = speedTest.Skill.String()
+		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
 		// The system's bias makes a passive reading roll against the base value, like the master's:
 		// os dados que ele pede caem aqui, na primeira vez que os pede (deriveCheck).
 		a.Speed.Result = s.deriveCheck(&a.Speed.RollCheck, service.RollInput{
@@ -2781,7 +2812,7 @@ func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
 			Dimension:  match.DimActionSpeed,
 			SystemBias: systemBias,
 			AgainstIDs: against,
-			Status:     s.statusRoll(a.GetActorID(), actionSpeedTest),
+			Status:     s.statusRoll(a.GetActorID(), speedTest),
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action,
 		}).Total
@@ -2969,9 +3000,8 @@ func (s *MatchSession) rollActionDice(a *action.Action) {
 		rc.Attempts = calc.Roll(s.rules, s.rollSource)
 	}
 
-	// A Free round takes the passive value for actionSpeed — there is no dispute over who
-	// acts first, so there is nothing to roll for.
-	// A move that does not charge the action bar has no actionSpeed at all: no dice.
+	// No livre a velocidade é passiva. No disputado, test preserva os dados
+	// herdados pelo repelir. O movimento puro nunca rola velocidade de ação.
 	if s.activeRound.GetMode() == enum.Race && a.ChargesActionBar() {
 		test(&a.Speed.RollCheck)
 	}

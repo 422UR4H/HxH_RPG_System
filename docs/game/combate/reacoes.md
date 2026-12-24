@@ -54,7 +54,7 @@ Escolher **Não fazer nada** deixa a resistência em zero. Quem reage ativamente
 | **Esquiva fechada** | Esquiva sem abrir brecha nenhuma, com **Evasão** embutida. | nenhum |
 | **Escape fechado** | Escapa sem abrir brecha. | só a de **movimento** |
 | **Repelir** | "Ataca o ataque" — desvia o golpe com sua arma. | só a de **ação** |
-| **Contra-atacar** | Ataca quem errou feio e ficou de Guarda aberta. Só quando a corrente do atacante cai. | só a de **ação** |
+| **Contra-atacar** | Ataca quem errou feio e ficou de Guarda aberta. Quando uma queda corporal impede o golpe ou uma finta de ataque falha por 10 ou mais. | só a de **ação** |
 
 > É aqui que as esquivas fechadas se pagam: o **escape padrão custa as duas barras**, o
 > **fechado custa só a de movimento**. Fazer no instante exato, sem abrir guarda, devolve a
@@ -89,6 +89,10 @@ Se você **não** tinha ação declarada, a reação simplesmente vira a sua aç
   essa pessoa — o golpe que você ia dar vira a resposta.
 
 O mestre pode impor a Desvantagem mesmo assim, se achar que a cena pede.
+
+Ao aproveitar a velocidade de uma ação, mantenha os dados e o ajuste do mestre. Se a troca
+pedir Desvantagem, complete só o dado que faltar. Cancelamento e troca juntos continuam valendo
+uma única Desvantagem. Confira o bônus pela arma e pelo oponente da resposta, uma vez só.
 
 **Com vários movimentos na fila, a reação gasta o primeiro deles.** Uma fuga para onde esse
 primeiro ia mantém o resto da sequência; uma fuga para outro lugar cancela os movimentos que vinham
@@ -152,8 +156,8 @@ O teste de Repelir decide o **dano**, comparado só com o acerto do atacante:
 | Faltou **menos de 10** | Não repeliu, mas **aparou**: dano zero |
 | Faltou **10 ou mais** | O ataque acerta |
 
-Repare que **aparar não é dano reduzido — é dano zero**. O preço é chegar mais lento à sua
-próxima ação.
+Repare que **aparar não é dano reduzido — é dano zero**. Mesmo aparando, quem chegou
+rápido o bastante pode terminar com saldo zero ou ganhar velocidade para a próxima ação.
 
 **O bônus e a penalidade** (dono, 2026-12-23). Depois de passar ou de aparar, vale a diferença do
 seu teste contra o acerto **menos o quanto você perdeu na velocidade** (a velocidade da ação do
@@ -178,6 +182,11 @@ velocidade 24, o Killua com 21. O Gon age primeiro, e o Killua perde por 3.
 virou o repelir, e o repelir não rola outra velocidade. Se você não tinha nada na fila, o repelir
 rola a velocidade com a Ligeireza, como qualquer ação. Se você era o mais rápido dos dois, a
 diferença soma em vez de descontar.
+
+Compare as velocidades de ação atuais, inclusive as edições do mestre até o fechamento.
+A média já paga fica como estava. A posição na fila, o atraso da Carga, a velocidade do
+movimento e a velocidade do golpe carregado não entram nessa diferença. Um movimento sozinho
+continua na fila. No round livre vale a Ligeireza normalmente passiva e não se ganha saldo de duelo.
 
 **O bônus vale para a próxima ação, seja ela um ataque ou outro repelir** (dono, 2026-12-23).
 Como ele é de velocidade, ele entra no repelir seguinte pela perda: o Killua leva +7 para um ataque
@@ -208,7 +217,7 @@ enquanto o fluxo da batalha não para para ele.
   - **Usa** (e o bônus acaba): um **ataque** que inclui o oponente repelido (um ataque em área que
     o inclua conta), feito **com a mesma arma** do repelir; ou **repelir de novo** um ataque desse
     oponente, com a mesma arma. Mãos nuas contam como a mesma "arma" de mãos nuas.
-  - **Deixa como está:** a reação padrão, **Esquivar**, a **esquiva fechada** e **Não fazer nada**.
+  - **Deixa como está:** a finta (não ganha velocidade com ele), a reação padrão, **Esquivar**, a **esquiva fechada** e **Não fazer nada**.
   - **Perde** (o bônus some sem ser usado, e não conta nesse ato): qualquer outra coisa — atacar
     só outra pessoa, atacar com outra arma, repelir outra pessoa ou com outra arma, qualquer
     escape (inclusive o escape fechado), um movimento sozinho, interagir, um teste.
@@ -264,7 +273,41 @@ Gon, que era o alvo, vê isso quando o mestre abre a ação, e responde com um s
   pode contra-atacar ([A finta](../testes.md#a-finta)).
 - Reagir de outro jeito a um golpe que caiu continua sendo escolha sua.
 
-O repelir **nunca** se chama contra-ataque: são duas reações diferentes.
+**O golpe preparado.** Mantenha a arma, o acerto, o dano e os ajustes compatíveis do golpe
+preparado, com os mesmos dados que já caíram. O golpe vai só contra o autor da ação que caiu.
+Não leve junto o movimento, outros alvos ou efeitos da ação consumida. Agarrar, finta ou mudar
+de arma contam como troca. Sem golpe preparado, faça o ataque comum da arma. Os testes da
+própria reação vêm antes do acerto.
+
+**Carga às pressas.** Se o ataque na fila contra quem caiu estava carregado, o contra-ataque
+**mantém a Carga**, mesmo se passou por um repelir antes de virar contra-ataque. Faça o teste de
+Carga com **uma Desvantagem**. Mesmo uma Carga que passaria sem dado passa a ser rolada.
+O atraso da Carga só existia na fila e não atrasa a reação. O restante segue a regra do
+[golpe carregado](../testes.md#golpe-carregado).
+
+**Alcance.** Vale a posição depois do movimento que realmente aconteceu. Corpo a corpo exige a
+mesma casa ou uma casa vizinha, mesmo com arma longa. À distância, a trajetória precisa estar
+livre. Se uma parede impedir o golpe ou faltar uma posição para conferir, não há contra-ataque.
+
+**Edições do mestre.** A queda precisa comprometer o corpo, impedir o ataque e deixar a Guarda
+aberta. A Carga que falha mas deixa o golpe sair não dá essa oportunidade. Se o ataque voltar,
+o contra-ataque volta a ser repelir quando permitido. Se nenhuma das respostas couber, o golpe
+fica suspenso. O mestre e quem reagiu ficam sabendo. Uma nova edição pode reativá-lo. Dados,
+custos, respostas e o que já aconteceu são preservados.
+
+**Vários contra-ataques.** Quando o mestre abre cada um, o atacante original pode responder
+separadamente, pagando o custo de cada reação. Sem escolha, a Defesa já vale rolada, inclusive
+se o turno fechar sem abrir a reação. A Guarda aberta impede também a esquiva fechada que
+depende do reflexo. O escape fechado mantém Evasão e há desvantagem nos dois testes do escape.
+Só cabe um deslocamento de escape no turno.
+
+Resolva os golpes pela ordem de abertura, depois os que ficaram sem abrir pela ordem de chegada.
+Cada golpe tem Defesa, crítico, eventual dano que volta e teste de Tenacidade próprios.
+Os efeitos do fechamento não mudam testes já resolvidos. Some a perda de Vida de cada
+personagem e verifique a morte uma vez.
+
+Se a corrente do contra-ataque também cair, pode abrir a Guarda, mas não oferece outro
+contra-ataque. Se os dois erraram, a barra decide quem se recupera primeiro.
 
 ## As esquivas fechadas
 
@@ -337,10 +380,10 @@ esquivar sem.
 - A **margem** passa à reação (a sobra vira bônus, a falta vira penalidade): vai para a **esquiva**
   (nas esquivas e nas fugas) ou para o **repelir**. Ela não vai para a defesa padrão nem para o
   movimento da fuga.
-- **Faltar 10 ou mais** num teste faz a reação **falhar**. Você fica com a guarda aberta e **leva o
-  golpe**, sem esquivar nem repelir. **A defesa do corpo ainda reduz o dano**, como em todo golpe que
-  pega, e, por causa da guarda aberta, ela é **rolada**. Se fosse de outro jeito, o mesmo golpe
-  machucaria mais só porque você tentou esquivar.
+- **Faltar 10 ou mais** num teste faz a reação **falhar**. Você leva o golpe sem esquivar
+  nem repelir. A Defesa do corpo ainda reduz o dano, se disponível. Se a queda comprometer
+  o corpo, a Guarda abre e você rola a Defesa. Se a queda for de percepção, por exemplo,
+  a Defesa permanece passiva, salvo se outra condição exigir rolagem.
 - O mestre pode mudar, acrescentar ou tirar testes da sua reação, como faz na ação.
 
 Enquanto você configura a reação, o mestre vê um aviso de que você está configurando. Se fechar sem
@@ -371,10 +414,3 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
 > - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque), o painel já abre com a configuração do golpe pronta: o jogador só envia.
 > - TODO (contra-ataque, regra de 2026-12-23): não existe no código. Reação nova, oferecida só aos alvos de uma ação cuja corrente caiu com Guarda aberta (na finta de ataque com falha ≥10, só ao alvo que a viu), no lugar do repelir; exige alcance sem movimento; paga a barra de ação; consome a ação da fila pela regra do repelir ao contrário (`keepsQueuedIntent`: ataque na fila contra quem falhou vira o contra-ataque sem desvantagem); um repelir já enviado antes de a queda existir (teste acrescentado, CD editada) vira contra-ataque com a mesma configuração. O contra-ataque é um ataque contra quem falhou: ele reage com as limitações da Guarda aberta (uma reação a uma reação, que hoje não existe).
-> - TODO (bônus do repelir sem patamar, regra de 2026-12-23): hoje o bônus só nasce com o repelir
->   passando por 10 ou mais e vale a diferença inteira, e a penalidade do aparar vale a falta. Passa
->   a ser: diferença do repelir contra o acerto **menos** (velocidade da ação do atacante − velocidade
->   de quem repele), positiva = bônus contra o repelido, negativa = penalidade contra qualquer um,
->   depois de passar ou de aparar; golpe que entra não dá penalidade. A velocidade de quem repele é a
->   da ação que o repelir consumiu da fila (sem rolar outra); sem ação na fila, rola Ligeireza como
->   hoje (`action_mapper.go`). O dano continua decidido só pelo teste contra o acerto.

@@ -694,17 +694,18 @@ posturas não existir, o desconto **vale sem essa condição**.
 O patamar de **10** é o padrão do sistema, mas **não é universal**. A razão é de design:
 *"deve ser mais fácil aparar do que acertar o alvo — este sistema já é muito punitivo."*
 
-Repelir, com CD = resultado do ataque:
+No repelir, a margem é o total de Repelir menos o acerto do ataque. Quem empata ou
+supera o acerto interrompe o golpe. Falta de 1 a 9 apara e conserva a transmissão reduzida ao próximo
+alvo. Nos dois casos o dano local é zero. Falta de 10 ou mais deixa o golpe entrar inteiro,
+sem modificador. O patamar negativo continua respeitando `MatchRules.LadderStep`.
 
-| Margem | Desfecho |
-|---|---|
-| `≥ CD + 10` | dano zero **e** bônus = a diferença, contra **aquele alvo**, até a próxima ação ou reação dele |
-| `CD … CD+9` | dano zero |
-| `CD−9 … CD−1` | aparou: **dano zero** + penalidade = a diferença, contra **qualquer um** |
-| `≤ CD − 10` | recebe o ataque |
-
-**Assimetria intencional:** bônus é específico do alvo (você leu *aquele* oponente);
-penalidade é geral (você ficou desequilibrado).
+Em round disputado, depois de repelir ou aparar, calcule
+`saldo = margem + velocidade de quem repele − velocidade do atacante`.
+Use a velocidade de ação atual de cada lado, inclusive edições. A chave da fila, a média,
+o movimento e a velocidade do golpe carregado não entram. Saldo positivo vira bônus com
+`MadeWith` e `ScopeOnly`, negativo vira penalidade com `ScopeAnyone`, zero não gera entrada.
+Exemplo com velocidades 21 contra 24 e acerto 20, um repelir 25 dá +2 e um 22 dá −1.
+O fechamento grava uma vez e refaz a ordem antes de escolher a próxima ação.
 
 **O bônus do repelir e a penalidade do aparar são de `actionSpeed`, nunca de acerto.**
 
@@ -901,7 +902,10 @@ que cobra o preço sem registrar velocidade faria o personagem pagar por uma aç
 a média enxerga.
 
 **Decisão:** reação que cobra barra passa por `deriveSpeeds` como qualquer action e registra a
-velocidade que **ela mesma** rolou, em cada barra que ela cobra. Reação grátis não deriva nada
+velocidade em cada barra que ela cobra. Para repelir, a sessão seleciona a pendente
+da barra de ação antes de descartar edições e corrente. Conserva os dados e a condição de
+velocidade, recalcula o viés de troca e os modificadores para o oponente e arma atuais.
+Só completa dados faltantes. Sem pendente, usa Ligeireza. Um movimento puro fica na fila. Reação grátis não deriva nada
 e não registra nada.
 
 #### (b) O porteiro NÃO se aplica à reação
@@ -1160,7 +1164,8 @@ condição que o `edit_action` aceita e que muda um desfecho**. O contrato
 | `defense` | `ResolveReaction` | a defesa **padrão**, passiva |
 | `skillName: "Evasion"` | `deriveEvasion` | rolada; entra na esquiva fechada e na reserva |
 | `moveSpeed` de fuga | `deriveSpeeds` | rolada no Dash, passiva no Shift; decide `movePassed` |
-| `speed`, `moveSpeed` da ação, `feint`, outras perícias | — | aceitas e guardadas; **não mudam o desfecho** |
+| `speed` | saldo do repelir | a edição altera a comparação, sem reabrir a média paga |
+| `moveSpeed` da ação, `feint`, outras perícias | — | aceitas e guardadas; **não mudam o desfecho** |
 | testes da corrente (`edit_chain_test`, não `edit_action`) | `skilltest.Chain.Walk` → `ChainEffect` | mudam o desfecho pela margem e pelo patamar do 10; ver "A corrente de testes" |
 
 `speed` mexeria na economia, que não se refaz (acima); o `moveSpeed` da própria ação já gastou o
@@ -2078,7 +2083,7 @@ código, então adicionar e remover skills muda uma lista que não decide nada.
 | Onde mora a diferença acumulada | ✅ Fase 1 — `ModifierLedger` no `CharacterStatus`, com `AgainstID`, `ExpiresAt` e `Source` |
 | Conflito no `Bias` | ✅ Fase 1 — `RollCondition.Bias` é do mestre; o viés do sistema é um `Modifier` de `Source: system`, e o `RollCalculator` soma os dois em `Derive` |
 | Tela de enviar action | **não existe no front** — Fase 6 |
-| Escada de margem | ✅ Fase 2 — `service.ClimbLadder` como função pura, sem reação ligada nela. ✅ Fase 4 — `resolveRepel` liga o repelir; os quatro degraus são alcançáveis (antes, `RungFailure` era o único possível) |
+| Escada de margem | ✅ Fase 2 — `service.ClimbLadder` como função pura, sem reação ligada nela. ✅ Fase 4 — `resolveRepel` liga o repelir; sucesso, aparo e falha decidem contato. O saldo considera também as velocidades |
 | Aplicação do dano na ficha | ✅ Fase 2 — dry-run em toda resolução, aplicado uma vez no fechamento do turno e persistido via `UpdateStatusBars`, na transação do turno (`PersistTurnClose`) |
 | `PriorityQueue` | ✅ Fase 3 — deixou de ser heap; virou lista simples, chave calculada em `RoundScheduler` na hora da seleção |
 | `BarEconomy` / `RoundScheduler` | ✅ Fase 3 — preço por barra, média sem truncar, porteiro duplo (`IsEligible`), chave (`Key`), carry-over com teto (`CloseBalance`), projeção da ordem (`ProjectOrder`) |

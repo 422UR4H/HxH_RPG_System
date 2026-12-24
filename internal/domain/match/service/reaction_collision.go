@@ -21,14 +21,16 @@ import (
 // once, at turn close, by MatchSession.applyResolution — never from inside this pure
 // function.
 type ReactionInput struct {
-	Grab       bool // a Defesa do corpo só entra depois da disputa
-	Kind       action.ReactionKind
-	Reaction   *action.Action // nil = the turn holds no reaction for this target; the passives apply
-	Target     *csSheet.CharacterSheet
-	Ledger     *match.ModifierLedger // the target's; nil = empty
-	AttackerID uuid.UUID
-	HitTotal   int // the CD every defensive test is read against
-	Rules      match.MatchRules
+	Grab          bool // a Defesa do corpo só entra depois da disputa
+	Kind          action.ReactionKind
+	Reaction      *action.Action // nil = the turn holds no reaction for this target; the passives apply
+	Target        *csSheet.CharacterSheet
+	Ledger        *match.ModifierLedger // the target's; nil = empty
+	AttackerID    uuid.UUID
+	AttackerSpeed int // velocidade atual de ação, sem atraso da fila nem movimento
+	FreeRound     bool
+	HitTotal      int // the CD every defensive test is read against
+	Rules         match.MatchRules
 	// Effects são os efeitos de status do ALVO (quem reage): pesam em cada teste da reação
 	// (statuseffect.RollEffectOf). nil = nenhum.
 	Effects []statuseffect.Effect
@@ -329,22 +331,15 @@ func isClosedKind(k action.ReactionKind) bool {
 	return k == action.ReactClosedDodge || k == action.ReactClosedEscape
 }
 
-// resolveRepel reads the repel roll against the ladder built off the attack's hit total, and
-// pays out per rung. The bonus on a great success is specific to the attacker read — you
-// learned to read THAT opponent — while the penalty on a near miss is general: being left off
-// balance is something anyone can exploit.
-//
-// A near miss is zero damage, not reduced damage — Avoided is true on every rung but
-// RungFailure — and it also sets Defended, because it is the "defended" row of the chain
-// table: the blow travels on reduced by the repelling weapon's defense. Only the two clearing
-// rungs set StopsAttack. On RungFailure the passives do not apply either: repelling commits the
-// weapon to the incoming blow instead of also ducking.
+// resolveRepel decide o contato pela margem contra o acerto. O aparo evita o dano
+// e transmite o golpe reduzido pela arma. Só o sucesso interrompe o golpe.
+// A diferença de velocidades afeta apenas o saldo para o próximo ato.
 func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 	out := ReactionOutcome{Kind: in.Kind}
 
 	var attempts action.RollAttempts
 	var cond *action.RollCondition
-	// madeWith é com o que o repelir foi feito: o bônus do sucesso grande só é usado por um golpe
+	// madeWith é com o que o repelir foi feito: o saldo positivo só é usado por um golpe
 	// contra o mesmo oponente com a mesma arma (dono, 2026-12-19; match.ModifierLedger.Act).
 	var madeWith match.MadeWith
 	if in.Reaction != nil && in.Reaction.Repel != nil {
@@ -371,35 +366,36 @@ func resolveRepel(in ReactionInput, calc RollCalculator) ReactionOutcome {
 	out.Ladder = ClimbLadder(out.Repel.Total-in.HitTotal, in.Rules.LadderStep)
 
 	switch out.Ladder.Rung {
-	case RungGreatSuccess:
-		out.Avoided = true
-		out.StopsAttack = true
-		out.Payouts = append(out.Payouts, match.Modifier{
-			Amount:    out.Ladder.Difference,
-			Applies:   match.DimActionSpeed,
-			Source:    match.SourceSystem,
-			Against:   match.ScopeOnly(in.AttackerID),
-			ExpiresAt: match.LifetimeNextOwnAct,
-			Reason:    "repel: great success bonus",
-			MadeWith:  &madeWith,
-		})
-	case RungSuccess:
-		out.Avoided = true
-		out.StopsAttack = true
-	case RungNearMiss:
-		out.Avoided = true
-		out.Defended = true
-		out.Payouts = append(out.Payouts, match.Modifier{
-			Amount:    -out.Ladder.Difference,
-			Applies:   match.DimActionSpeed,
-			Source:    match.SourceSystem,
-			Against:   match.ScopeAnyone(),
-			ExpiresAt: match.LifetimeNextOwnAct,
-			Reason:    "repel: near miss penalty",
-		})
 	case RungFailure:
-		// Avoided and Defended stay false: the attack lands whole, and repelling gave up the
-		// passives too.
+		// O golpe entra inteiro, sem defesa passiva nem saldo de duelo.
+		return out
+	case RungNearMiss:
+		out.Defended = true
+	case RungSuccess:
+		out.StopsAttack = true
 	}
+	out.Avoided = true
+	if in.FreeRound || in.Reaction == nil {
+		return out
+	}
+
+	balance := out.Ladder.Margin - (in.AttackerSpeed - in.Reaction.Speed.Result)
+	if balance == 0 {
+		return out
+	}
+	m := match.Modifier{
+		Amount:    balance,
+		Applies:   match.DimActionSpeed,
+		Source:    match.SourceSystem,
+		ExpiresAt: match.LifetimeNextOwnAct,
+		Against:   match.ScopeAnyone(),
+		Reason:    "repel: speed penalty",
+	}
+	if balance > 0 {
+		m.Against = match.ScopeOnly(in.AttackerID)
+		m.MadeWith = &madeWith
+		m.Reason = "repel: speed bonus"
+	}
+	out.Payouts = append(out.Payouts, m)
 	return out
 }
