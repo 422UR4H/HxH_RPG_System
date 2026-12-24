@@ -41,11 +41,17 @@ type ScheduleInput struct {
 	// Provisional is the price an UNFROZEN bar is going to freeze at. When set, keyOnBar scores
 	// (key and gate) against it instead of treating the bar as price-less. Projections set it, and
 	// so does OpenNextAction: it selects against the price it will freeze only once an action opens.
-	Provisional map[action.Bar]int
-	Feints      map[uuid.UUID]FeintLink
-	// Na simulação, deriva a próxima ação a partir da Visão prevista.
+	Provisional   map[action.Bar]int
+	Feints        map[uuid.UUID]FeintLink
+	NewProjection func() QueueProjection
+}
+
+// QueueProjection acompanha os modificadores durante uma única simulação.
+// As ações recalculadas substituem apenas as cópias na fila simulada.
+type QueueProjection interface {
+	SpendOwnAct(opened *action.Action, remaining []*action.Action)
 	// Origem nil retira a margem se o próprio ator interromper a sequência.
-	ProjectFeint func(origin, next *action.Action) *action.Action
+	ProjectFeint(origin, next *action.Action) *action.Action
 }
 
 // OrderSlot is one entry of the projected order: who acts, which clocks it charges, and where
@@ -204,6 +210,10 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 	}
 
 	remaining := in.Queue.All() // already a copy — reshaping it cannot touch the queue
+	var effects QueueProjection
+	if in.NewProjection != nil {
+		effects = in.NewProjection()
+	}
 	var proj RoundProjection
 	for len(remaining) > 0 {
 		idx, key := rs.best(simIn, remaining)
@@ -216,7 +226,10 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 		proj.Order = append(proj.Order, slot)
 		sim.open(a)
 		remaining = append(remaining[:idx], remaining[idx+1:]...)
-		simIn.advanceFeints(a, key, remaining, idx)
+		if effects != nil {
+			effects.SpendOwnAct(a, remaining)
+		}
+		simIn.advanceFeints(a, key, remaining, idx, effects)
 	}
 	for _, a := range remaining {
 		proj.Deferred = append(proj.Deferred, slotOf(a))
@@ -239,7 +252,7 @@ func (in ScheduleInput) precedes(a *action.Action, key float64, b *action.Action
 
 // Só a cópia da simulação anda. O mesmo ator pode ter outra ação
 // independente na fila, inclusive uma anterior à finta.
-func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action, index int) {
+func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action, index int, effects QueueProjection) {
 	if len(in.Feints) == 0 {
 		return
 	}
@@ -260,8 +273,8 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 		default:
 			continue
 		}
-		if in.ProjectFeint != nil {
-			remaining[i] = in.ProjectFeint(origin, next)
+		if effects != nil {
+			remaining[i] = effects.ProjectFeint(origin, next)
 		}
 	}
 	// Após retirar o movimento, o índice dele inicia a parte da fila que
@@ -270,8 +283,8 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 		for i := index; i < len(remaining); i++ {
 			if remaining[i].GetActorID() == a.GetActorID() {
 				in.Feints[remaining[i].GetID()] = FeintLink{MarginOnly: true}
-				if in.ProjectFeint != nil {
-					remaining[i] = in.ProjectFeint(a, remaining[i])
+				if effects != nil {
+					remaining[i] = effects.ProjectFeint(a, remaining[i])
 				}
 				break
 			}

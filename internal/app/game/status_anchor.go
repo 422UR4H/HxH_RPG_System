@@ -42,6 +42,14 @@ func (r *Room) followAnchorsLocked() []uuid.UUID {
 		if !ok {
 			continue
 		}
+		// A substituta aberta herda o instante e os leitores da padrão,
+		// mesmo quando todos a viam. Retirar um alvo só move a âncora.
+		if readers, opened := w.reactionHiddenFrom[mv.From]; opened {
+			delete(w.reactionHiddenFrom, mv.From)
+			if t := r.session.GetActiveRound().CurrentTurn(); t != nil && t.GetID() == mv.TurnID && t.IsOpened(mv.To) {
+				w.reactionHiddenFrom[mv.To] = readers
+			}
+		}
 		for i := range w.statusEffects {
 			ev := w.statusEffects[i].Event
 			if ev == nil || ev.ActionID == nil || *ev.ActionID != mv.From {

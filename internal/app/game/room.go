@@ -1708,6 +1708,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		if err == nil {
 			// A copy, under the lock: result.Opened aliases the turn's own reaction.
 			opened = *result.Opened
+			// A resposta pode substituir a padrão assim que a trava sair.
+			// Registre os leitores junto com a abertura.
+			r.recordReactionSightLocked(turnID, opened)
 		}
 		// A corrente da reação aconteceu ao abrir (OpenReaction a deixa pendente): Guarda,
 		// leitores e action_chain_updated, anunciados depois do reaction_opened.
@@ -2703,6 +2706,18 @@ func (r *Room) recordActionSightLocked(turnID uuid.UUID, targetedAt time.Time, c
 	}
 }
 
+// A primeira abertura fixa a lista de quem via o reator. Uma entrada
+// vazia também conta, inclusive se o mestre reabrir a reação.
+func (r *Room) recordReactionSightLocked(turnID uuid.UUID, react action.Action) {
+	w := r.turnWritesLocked(turnID)
+	if w.reactionHiddenFrom == nil {
+		w.reactionHiddenFrom = map[uuid.UUID]appmatch.HiddenFrom{}
+	}
+	if _, recorded := w.reactionHiddenFrom[react.GetID()]; !recorded {
+		w.reactionHiddenFrom[react.GetID()] = r.hiddenFromOfLocked(react.GetActorID())
+	}
+}
+
 // recordOpenedReactionMoveViews records what each session player saw of an opened reaction's
 // destination — the verdict reactionWireLocked's gate reached for them — and holds it with the
 // turn (turnWrites.reactionMoveViews), to be written with the reaction's row at the close.
@@ -2714,13 +2729,6 @@ func (r *Room) recordOpenedReactionMoveViews(turnID uuid.UUID, react action.Acti
 	if r.openTurnIDLocked() != turnID {
 		return
 	}
-	// O registro do reator Escondido na abertura da reação; a entrada fica mesmo vazia, e é ela
-	// que diz ao fechamento que esta reação já foi registrada.
-	hw := r.turnWritesLocked(turnID)
-	if hw.reactionHiddenFrom == nil {
-		hw.reactionHiddenFrom = map[uuid.UUID]appmatch.HiddenFrom{}
-	}
-	hw.reactionHiddenFrom[react.GetID()] = r.hiddenFromOfLocked(react.GetActorID())
 	if react.Move == nil {
 		return
 	}
@@ -3361,8 +3369,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// future change to attach timing cannot silently reintroduce a master-only leak here — but
 	// the guard, not the routing, is what keeps this comment true.
 	r.publishResolution(turnID, result.Resolution, resAge)
-	// The reaction's speed was charged on attach: the master's bars changed. A player's do not
-	// (the speed stays secret until the reaction opens), but every snapshot goes to everyone.
+	// A cobrança já aparece para o mestre. Se a reação herdou a abertura
+	// da padrão, a velocidade também já aparece para os jogadores.
 	// A fila re-descrita vai antes das barras, como na mudança de status.
 	r.announceRequeued(requeued)
 	r.broadcastBars(session)

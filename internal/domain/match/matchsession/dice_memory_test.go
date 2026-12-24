@@ -314,3 +314,38 @@ func addChainTest(t *testing.T, f *chainFixture, id uuid.UUID, sub skilltest.Sub
 	}
 	return slices.Clone(ck.Attempts.Primary)
 }
+
+func TestCounterattackDefenseRemovedTestDiceExpireAtClose(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, _ := incomingBlow(t, f, true)
+	a, b := openCounterattacks(t, f, parent)
+	tn := f.s.GetActiveRound().CurrentTurn()
+	var defenses []*action.Action
+	for _, counter := range []*action.Action{a, b} {
+		defense := tn.SeatedForParent(parent.GetActorID(), counter.GetID())
+		if defense == nil {
+			t.Fatal("faltou defesa do contra-ataque")
+		}
+		_, ck, _, err := f.s.AddChainTest(defense.GetID(), skilltest.Subject{Skill: enum.Acrobatics}, 0, matchsession.ChainTestEdit{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := f.s.RemoveChainTest(ck.ID); err != nil {
+			t.Fatal(err)
+		}
+		if !f.s.HasParkedChainDiceForTest(defense) {
+			t.Fatal("dados perdidos antes do fechamento")
+		}
+		defenses = append(defenses, defense)
+	}
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.TakeOverridesFor(tr.Closed)
+	for _, defense := range defenses {
+		if f.s.HasParkedChainDiceForTest(defense) {
+			t.Errorf("dados da defesa ainda guardados para o golpe %s", defense.ReactToID)
+		}
+	}
+}

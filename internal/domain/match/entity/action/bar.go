@@ -48,8 +48,8 @@ func (a *Action) chargesActionBar() bool {
 		a.Chain.Tests > 0
 }
 
-// ChargesActionBar reports whether the action is paid from the action bar. Only such an
-// action carries an actionSpeed (Legerity); a pure move and a move-only escape carry none.
+// ChargesActionBar indica se o ato paga a barra de ação. A velocidade
+// usa Ligeireza ou Finta. Mesmo imitando só movimento, a finta paga ação.
 func (a *Action) ChargesActionBar() bool {
 	for _, b := range a.Bars() {
 		if b == BarAction {

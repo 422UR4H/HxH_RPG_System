@@ -1183,3 +1183,73 @@ func TestFeintSequenceMarginOnlyLosesTie(t *testing.T) {
 	openSequence(t, r, b)
 	openSequence(t, r, g)
 }
+
+func TestFeintSequenceProjectsOwnActOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		penalty, bonus int
+		second         bool
+	}{
+		{"parry penalty", 3, 0, false},
+		{"repel bonus", 0, 7, false},
+		{"both over two feints", 3, 7, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sequenceRig(t)
+			if tc.penalty > 0 {
+				r.grant(t, r.x, parryPenalty(tc.penalty))
+			}
+			if tc.bonus > 0 {
+				r.grant(t, r.x, repelBonusWith(r.y, tc.bonus, nil))
+			}
+			f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24+tc.penalty, true))
+			var g *action.Action
+			keys := []float64{24, 19, 17}
+			if tc.second {
+				g = r.enqueue(t, r.px, sequenceAction(r.x, r.y, 15, true)) // 15 + 13 contra Visão 11
+				keys = []float64{24, 20, 19, 17}
+			}
+			a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 31-tc.bonus, false))
+			b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 19, false))
+			for range 2 {
+				expectSequence(t, r.s, keys...)
+				if a.Speed.Result != 31-tc.penalty || f.Speed.Result != 24 || !r.holdsOwnAct(t, r.x) {
+					t.Fatalf("prévia alterou velocidades ou gastou o saldo: %d e %d", f.Speed.Result, a.Speed.Result)
+				}
+			}
+			openSequence(t, r, f)
+			expectSequence(t, r.s, keys[1:]...)
+			if g != nil {
+				if got := openSequence(t, r, g).Opened.ActionRef().Speed.Result; got != 28 {
+					t.Fatalf("segunda finta = %d", got)
+				}
+				expectSequence(t, r.s, 19, 17)
+			}
+			openSequence(t, r, b)
+			expectSequence(t, r.s, 17)
+			if got := openSequence(t, r, a).Opened.ActionRef().Speed.Result; got != 31 || r.holdsOwnAct(t, r.x) {
+				t.Fatalf("golpe = %d, saldo restante = %v", got, r.holdsOwnAct(t, r.x))
+			}
+		})
+	}
+}
+
+func TestFeintSequenceProjectsBonusLostByEarlierMove(t *testing.T) {
+	r := sequenceRig(t)
+	r.grant(t, r.x, repelBonusWith(r.y, 7, nil))
+	move := dashBy(r.x)
+	move.Move.Speed = &action.RollCheck{Context: action.RollContext{Condition: &action.RollCondition{Modifier: 20}}}
+	r.enqueue(t, r.px, move)
+	f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true))
+	a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, false))
+	b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 19, false))
+	expectSequence(t, r.s, 32, 24, 24, 19)
+	if a.Speed.Result != 31 {
+		t.Fatalf("prévia gastou o bônus da fila: %d", a.Speed.Result)
+	}
+	openSequence(t, r, move)
+	expectSequence(t, r.s, 24, 24, 19)
+	openSequence(t, r, f)
+	openSequence(t, r, a)
+	openSequence(t, r, b)
+}

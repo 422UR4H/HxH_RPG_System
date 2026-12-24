@@ -81,8 +81,10 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 			Charge: charge,
 			Grab:   p.Attack.Grab,
 		}
-		if attack.Grab != "" {
+		if attack.Grab != "" || feint != nil {
 			attack.Spread = action.AttackSpread(p.Attack.Spread)
+		}
+		if attack.Grab != "" {
 			skill, err := attack.GrabHitSkill()
 			if err != nil {
 				return nil, err

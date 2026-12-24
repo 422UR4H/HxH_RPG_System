@@ -1057,14 +1057,14 @@ func resolveRollCheck(a *action.Action, e action.ConditionEdit) (*action.RollChe
 		}
 		return &a.Dodge.RollCheck, nil
 	case action.FieldDefense:
-		// On a reaction that keeps the default defense, "defense" names THAT one — the passive
-		// the resolver actually reads — and its carrier is created on first edit. Everywhere
-		// else it keeps naming the declared Defense component, as before. Uma reação que caiu na
-		// corrente (Chain.Skipped) também a lê — rolada, para qualquer tipo menos o "nada" —, então
-		// "defense" nela endereça a DefaultDefense. O endereço não pode depender de a corrente
-		// estar caída agora: a marca "derruba" do mestre vira Skipped depois da edição, e o
-		// desfazer dela (a captura) tem de achar o mesmo portador. Por isso vale para toda
-		// reação com corrente (Chain.Tests) e para a que já tem o portador.
+		// Nas reações que conservam a defesa padrão, "defense" edita a
+		// DefaultDefense, criada na primeira edição. Uma reação que caiu na
+		// corrente (Chain.Skipped) também a usa se ainda puder defender.
+		// A Guarda aberta exige rolagem. Uma queda de percepção, por si só,
+		// mantém a Defesa passiva.
+		// A marca "derruba" do mestre vira Skipped depois da edição. Desfazer
+		// precisa encontrar o mesmo portador, por isso a edição usa a
+		// DefaultDefense enquanto houver corrente ou o portador já existir.
 		// No agarrão o portador também serve à Defesa do corpo, até em "Não fazer nada".
 		if a.ReactionKind != "" && (a.ReactionKind.KeepsDefault() || a.DefaultDefense != nil ||
 			((a.Chain.Skipped || a.Chain.Tests > 0) && a.ReactionKind != action.ReactNothing)) {
@@ -1288,8 +1288,10 @@ func (s *MatchSession) TakeOverridesFor(t *turn.Turn) []match.OverriddenValue {
 		}
 		delete(s.overrides, id)
 		delete(s.removedSkillDice, id)
+		// Os dados de uma defesa ficam sob o id do golpe a que responde,
+		// inclusive quando esse golpe é um contra-ataque.
+		s.forgetChainDice(id)
 	}
-	s.forgetChainDice(t.ActionRef().GetID())
 	// Stable order, so a failing integration test names the same row twice in a row.
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ActionID != out[j].ActionID {
@@ -1489,7 +1491,7 @@ func (s *MatchSession) CharacterIDs() []uuid.UUID {
 
 // scheduleInput assembles what one scheduling decision reads.
 func (s *MatchSession) scheduleInput() service.ScheduleInput {
-	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s, Feints: s.scheduleFeints(), ProjectFeint: s.projectFeint}
+	return service.ScheduleInput{Queue: &s.activeQueue, Round: s.activeRound, Bars: s, Feints: s.scheduleFeints(), NewProjection: s.newQueueProjection}
 }
 
 func (s *MatchSession) OpenNextAction() (*TurnTransition, error) {
@@ -1993,7 +1995,9 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		return nil, nil, service.ErrReactionNotCompatible
 	}
 	act := *parent
-	if !slices.Contains(act.TargetID, r.GetActorID()) {
+	// O alvo da finta de movimento só faz a leitura. Permitir uma
+	// reação aqui revelaria o blefe até a quem não o percebeu.
+	if (act.Feint != nil && act.Attack == nil) || !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
 	}
 	if r.Feint != nil {
@@ -2104,7 +2108,13 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 			systemBias = -1
 		}
 		s.deriveSpeeds(r, systemBias)
-		s.chargeReactionBars(r)
+		// A resposta herda a abertura da reação padrão. Nesse caso,
+		// a velocidade já é pública no instante da cobrança.
+		if t.IsOpened(seatedID) {
+			s.recordActed(r)
+		} else {
+			s.chargeReactionBars(r)
+		}
 	}
 	if err := s.roundOrch.AttachReaction(s.activeRound, r); err != nil {
 		return nil, nil, err
@@ -2859,11 +2869,11 @@ func (s *MatchSession) PendingActions() []*action.Action { return s.activeQueue.
 // restrição "escape" (o Caído e a Guarda aberta põem a desvantagem nos dois testes dela). Uma
 // mudança de status volta aqui pelo rederiveForStatus.
 func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
-	s.readSpeeds(a, systemBias, false)
+	s.readSpeeds(a, systemBias, nil)
 }
 
 // A projeção usa a cópia da ação e nunca completa dados ou publica mudanças.
-func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projecting bool) {
+func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger) {
 	if a == nil {
 		return
 	}
@@ -2876,6 +2886,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projecting b
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
 	derive := s.deriveCheck
+	projecting := projected != nil
 	if projecting {
 		derive = func(rc *action.RollCheck, in service.RollInput) service.RollOutcome {
 			return service.RollCalculator{}.Derive(s.rules, rc.Attempts, in)
@@ -2893,7 +2904,10 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projecting b
 	// O ledger do ato: o que ele usou, se já agiu (uma ação aberta, uma reação enviada), senão a
 	// vista do vivo do ator — o de uma ação na fila, que já carrega o bônus do repelir enquanto
 	// espera se for usá-lo (golpe no repelido com a mesma arma; ModifierLedger.ViewFor).
-	ledger := s.ledgerFor(a)
+	ledger := projected
+	if !projecting {
+		ledger = s.ledgerFor(a)
+	}
 
 	// Contra quem esta actionSpeed é lida. O bônus do repelir é guardado ScopeOnly(quem foi
 	// repelido) — ver resolveRepel — e conta quando o ato mira esse oponente: um dos alvos da ação
@@ -3058,13 +3072,10 @@ func (s *MatchSession) deriveSkillList(actorID uuid.UUID, skills []action.Skill)
 	}
 }
 
-// rederiveForStatus refaz, depois de uma mudança de status do personagem, o que a sessão deriva
-// das ações dele que ainda não abriram — as da fila e as reações dele no turno aberto: as
-// velocidades (com o mesmo viés do sistema com que cada uma chegou) e skills[]; da ação do
-// próprio turno aberto, só skills[] (a velocidade já foi usada para abri-la). É o caminho de
-// uma speed editada (ApplyMasterAction → deriveSpeeds): o agendador lê a velocidade na hora de
-// escolher, então uma penalidade nova já reordena a fila. Nenhum dado cai de novo; um viés que
-// cresce tira só os que faltam, uma vez.
+// rederiveForStatus relê os testes e as velocidades da fila, do ataque
+// aberto e das reações do personagem com o viés original de cada ato.
+// Uma penalidade nova já reordena a fila. Se o viés crescer, só caem
+// os dados que faltam.
 func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	// As correntes do personagem leem os status dele: andam de novo (sem dado novo além do TopUp).
 	for _, id := range slices.Clone(s.chainOrder) {
@@ -3093,9 +3104,12 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	if t == nil {
 		return
 	}
-	// A ação do próprio turno aberto já não deriva velocidade (abriu), mas skills[] segue os
-	// status como em toda edição.
 	if open := t.ActionRef(); open.GetActorID() == charID {
+		// O saldo do repelir usa a velocidade atual do ataque. A média
+		// conserva o valor pago na abertura. A corrente já releu a Finta.
+		if open.Attack != nil && open.Feint == nil {
+			s.deriveSpeeds(open, open.SystemBias)
+		}
 		s.deriveSkills(open)
 	}
 	for _, r := range t.GetReactions() {

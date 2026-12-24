@@ -224,20 +224,12 @@ func (s *MatchSession) scheduleFeints() map[uuid.UUID]service.FeintLink {
 
 // Na projeção de uma finta ainda na fila, a Visão passiva já é conhecida.
 // Se o status exigir dados, só na abertura teremos a diferença.
-func (s *MatchSession) projectFeint(origin, next *action.Action) *action.Action {
-	a := *next
-	if a.Move != nil {
-		m := *a.Move
-		a.Move = &m
-		if m.Speed != nil {
-			v := *m.Speed
-			m.Speed = &v
-		}
-	}
-	a.Chain.Feint = action.FeintMargin{}
+func (p *queueProjection) ProjectFeint(origin, next *action.Action) *action.Action {
+	var margin action.FeintMargin
 	if origin != nil && origin.Feint == nil {
-		a.Chain.Feint = origin.Chain.Feint
+		margin = origin.Chain.Feint
 	} else if origin != nil {
+		s := p.session
 		id := origin.TargetID[0]
 		sub := skilltest.Subject{Skill: enum.Vision}
 		out := service.RollCalculator{}.Derive(s.rules, action.RollAttempts{}, service.RollInput{
@@ -245,11 +237,10 @@ func (s *MatchSession) projectFeint(origin, next *action.Action) *action.Action 
 			Status: s.statusRoll(id, sub.StatusTest()),
 		})
 		if !out.AutoFailed && out.Short == 0 {
-			a.Chain.Feint = action.FeintMargin{Target: id, Amount: origin.Speed.Result - out.Total}
+			margin = action.FeintMargin{Target: id, Amount: origin.Speed.Result - out.Total}
 		}
 	}
-	s.readSpeeds(&a, a.SystemBias, true)
-	return &a
+	return p.projectSpeed(next, margin)
 }
 
 func (s *MatchSession) refreshSuccessor(actor uuid.UUID) {

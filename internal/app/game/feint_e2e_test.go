@@ -11,6 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/google/uuid"
 )
 
@@ -609,5 +610,77 @@ func TestFeintAudiencePrivateCounterattack(t *testing.T) {
 		if !res.IsSettled || res.FeintActionID != id || len(res.Counterattacks) != 1 || res.Counterattacks[0].ActionID != rid || res.Counterattacks[0].Result.TargetID != f.attackerID {
 			t.Errorf("liquidação %+v", res)
 		}
+	}
+}
+
+func TestFeintMoveRefusesReactionsLikeAnUntargetedMove(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		feint bool
+	}{{"move", false}, {"feint", true}} {
+		for _, kind := range []string{"nothing", "escape"} {
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
+				f := newSkillTestFixture(t, nil, nil)
+				if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+					t.Fatal(err)
+				}
+				f.setRollSource(topFaceSource{})
+				master, player, other, mc, pc, bc := f.connectNoBoard(t)
+				defer master.Close()
+				defer player.Close()
+				defer other.Close()
+				move := game.ActionPayload{ActorID: f.attackerID, Move: &game.MovePayload{Category: string(enum.Dash), Position: [3]int{4, 5}}}
+				if tc.feint {
+					move.Feint = &game.RollCheckPayload{}
+					move.TargetID = []uuid.UUID{f.bystanderID}
+				}
+				sendWS(t, player, "enqueue_action", move)
+				if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+					t.Fatal(errorCodes(t, pc))
+				}
+				openNext(t, master, mc)
+				chatBarrier(t, master, mc, bc)
+				open := lastTurnOpened(t, bc)
+				if open.Action.Feint != nil || len(open.Action.TargetID) != 0 {
+					t.Fatal("o movimento revelou a intenção")
+				}
+				enqueueChainAttack(t, other, f.bystanderID, f.attackerID, nil)
+				chatBarrier(t, other, mc, bc)
+				pending := lastActionQueuedID(t, mc)
+				var before matchsession.BarsView
+				f.inRoomLock(t, func() { before = f.session.BarsView(true) })
+				r := game.ActionPayload{ActorID: f.bystanderID, ReactToID: open.ActionID, ReactionKind: kind}
+				if kind == "escape" {
+					r.Dodge = &game.DodgePayload{}
+					r.Move = &game.MovePayload{Category: string(enum.Dash), Position: [3]int{5, 6}}
+				}
+				sendWS(t, other, "attach_reaction", r)
+				chatBarrier(t, other, mc, bc)
+				if bc.count(game.MsgTypeReactionAttached) != 0 || !slices.Equal(errorCodes(t, bc), []string{"game_error"}) || lastError(t, bc).Message != matchsession.ErrReactorNotTargeted.Error() {
+					t.Errorf("reação ao movimento: %v", messageTypes(bc.snapshotMessages()))
+				}
+				f.inRoomLock(t, func() {
+					if !f.session.IsQueued(pending) || !reflect.DeepEqual(before, f.session.BarsView(true)) {
+						t.Error("reação alterou fila ou barras")
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestFeintAttackRejectsSpreadWithoutGrab(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	master, player, other, mc, pc, _ := f.connectNoBoard(t)
+	defer master.Close()
+	defer player.Close()
+	defer other.Close()
+	enqueueChainAttack(t, player, f.attackerID, f.bystanderID, map[string]any{"feint": map[string]any{}, "attack": game.AttackPayload{Spread: "simultaneous"}})
+	chatBarrier(t, player, pc, mc)
+	if !slices.Equal(errorCodes(t, pc), []string{"game_error"}) || mc.count(game.MsgTypeActionQueued) != 0 {
+		t.Fatalf("finta com spread avulso: %v", messageTypes(pc.snapshotMessages()))
 	}
 }
