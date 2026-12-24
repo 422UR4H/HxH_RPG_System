@@ -1138,3 +1138,48 @@ func TestFeintSequenceInterruptedOpening(t *testing.T) {
 		}
 	}
 }
+
+func TestFeintSequenceProjectionInterruptedAfterMove(t *testing.T) {
+	r := sequenceRig(t)
+	breaker := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 21, false))
+	f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 23, true))
+	m := r.enqueue(t, r.px, dashBy(r.x))
+	g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 4, true))
+	b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 10, false))
+	// A Finta de 4 aguardaria com +12, mas o ataque já declarado
+	// interrompe a sequência antes de ela poder aproveitar a margem.
+	expectSequence(t, r.s, 23, 23, 18, 10, 8)
+	openSequence(t, r, f)
+	expectSequence(t, r.s, 23, 18, 10, 8)
+	openSequence(t, r, m)
+	expectSequence(t, r.s, 18, 10, 8)
+	if g.Speed.Result != 16 {
+		t.Fatalf("a simulação mudou a finta na fila para %d", g.Speed.Result)
+	}
+	openSequence(t, r, breaker)
+	expectSequence(t, r.s, 10, 8)
+	if g.Speed.Result != 4 {
+		t.Fatalf("a margem sobreviveu à interrupção: %d", g.Speed.Result)
+	}
+	openSequence(t, r, b)
+	expectSequence(t, r.s, 8)
+	openSequence(t, r, g)
+}
+
+func TestFeintSequenceMarginOnlyLosesTie(t *testing.T) {
+	r := sequenceRig(t)
+	f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 23, true))
+	m := r.enqueue(t, r.px, dashBy(r.x))
+	b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 12, false))
+	g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 11, true))
+	// Após a Finta de 23, a próxima recebe +12. Média 23, preço 11.
+	// No empate de 12 a declaração anterior mantém o lugar.
+	expectSequence(t, r.s, 23, 23, 12, 12)
+	openSequence(t, r, f)
+	openSequence(t, r, m)
+	if order := r.s.BarsView(true).Order; len(order) != 2 || order[0].ActorID != r.z {
+		t.Fatalf("ordem no empate = %+v", order)
+	}
+	openSequence(t, r, b)
+	openSequence(t, r, g)
+}

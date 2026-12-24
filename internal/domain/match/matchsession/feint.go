@@ -167,7 +167,6 @@ func (s *MatchSession) FeintReader(actionID, playerID uuid.UUID) bool {
 type feintSequence struct {
 	origin, next uuid.UUID
 	link         service.FeintLink
-	marginOnly   bool
 	turnsAtEarn  int
 	acted        bool
 }
@@ -215,7 +214,7 @@ func (s *MatchSession) scheduleFeints() map[uuid.UUID]service.FeintLink {
 		}
 	}
 	for _, seq := range s.feintSequences {
-		if seq.next != uuid.Nil && !seq.marginOnly {
+		if seq.next != uuid.Nil {
 			links[seq.next] = seq.link
 		}
 	}
@@ -278,12 +277,13 @@ func (s *MatchSession) refreshSuccessor(actor uuid.UUID) {
 func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 	actor, id := a.GetActorID(), a.GetID()
 	for owner, seq := range s.feintSequences {
-		if seq.next == uuid.Nil && !seq.marginOnly || owner == actor && seq.next != id {
+		if seq.next == uuid.Nil && !seq.link.MarginOnly || owner == actor && seq.next != id {
 			s.stopFeint(owner)
 		}
 	}
 	if seq := s.feintSequences[actor]; seq != nil && a.HasRealMove() && !a.ChargesActionBar() {
-		seq.marginOnly, seq.acted, seq.next = true, true, uuid.Nil
+		seq.link = service.FeintLink{MarginOnly: true}
+		seq.acted, seq.next = true, uuid.Nil
 		for _, q := range s.activeQueue.All() {
 			if q.GetActorID() == actor && s.arrivals[q.GetID()] > s.arrivals[id] {
 				seq.next = q.GetID()
@@ -359,7 +359,7 @@ func (s *MatchSession) closeFeintRound(in service.ScheduleInput, actor uuid.UUID
 		return
 	}
 	seq.acted, seq.turnsAtEarn = false, 0
-	if seq.marginOnly || seq.link.Carried {
+	if seq.link.MarginOnly || seq.link.Carried {
 		return
 	}
 	if next := s.queuedAction(seq.next); next != nil {

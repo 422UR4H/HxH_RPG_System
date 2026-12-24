@@ -30,6 +30,7 @@ type FeintLink struct {
 	Speed         int
 	Carried       bool
 	Late          bool // a origem atravessou o round sem sucessora
+	MarginOnly    bool // o movimento já aproveitou a vez
 }
 
 // ScheduleInput is everything one scheduling decision reads.
@@ -223,28 +224,26 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 	return proj
 }
 
+// A simulação ainda acompanha a margem depois de um movimento, para
+// retirá-la em caso de interrupção. A prioridade e os portões são comuns.
+func (in ScheduleInput) priorityLink(a *action.Action) (FeintLink, bool) {
+	link, ok := in.Feints[a.GetID()]
+	return link, ok && !link.MarginOnly
+}
+
 func (in ScheduleInput) precedes(a *action.Action, key float64, b *action.Action, other float64) bool {
-	_, linked := in.Feints[a.GetID()]
-	_, current := in.Feints[b.GetID()]
+	_, linked := in.priorityLink(a)
+	_, current := in.priorityLink(b)
 	return key > other || (key == other && linked && !current)
 }
 
 // Só a cópia da simulação anda. O mesmo ator pode ter outra ação
 // independente na fila, inclusive uma anterior à finta.
 func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action, index int) {
-	// Após retirar o movimento, o índice dele inicia a parte da fila que
-	// chegou depois. Só a margem alcança o primeiro ato posterior do autor.
-	if a.HasRealMove() && !a.ChargesActionBar() && a.Chain.Feint.Target != uuid.Nil && in.ProjectFeint != nil {
-		for i := index; i < len(remaining); i++ {
-			if remaining[i].GetActorID() == a.GetActorID() {
-				remaining[i] = in.ProjectFeint(a, remaining[i])
-				break
-			}
-		}
-	}
 	if len(in.Feints) == 0 {
 		return
 	}
+	_, linked := in.Feints[a.GetID()]
 	delete(in.Feints, a.GetID())
 	for i, next := range remaining {
 		link, ok := in.Feints[next.GetID()]
@@ -263,6 +262,19 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 		}
 		if in.ProjectFeint != nil {
 			remaining[i] = in.ProjectFeint(origin, next)
+		}
+	}
+	// Após retirar o movimento, o índice dele inicia a parte da fila que
+	// chegou depois. Só a margem alcança o primeiro ato posterior do autor.
+	if linked && a.HasRealMove() && !a.ChargesActionBar() {
+		for i := index; i < len(remaining); i++ {
+			if remaining[i].GetActorID() == a.GetActorID() {
+				in.Feints[remaining[i].GetID()] = FeintLink{MarginOnly: true}
+				if in.ProjectFeint != nil {
+					remaining[i] = in.ProjectFeint(a, remaining[i])
+				}
+				break
+			}
 		}
 	}
 }
@@ -320,7 +332,7 @@ func (s *simulatedBars) open(a *action.Action) {
 // Priority devolve a chave efetiva mesmo sem saldo, inclusive para a
 // escolha manual. Só a continuação dispensa o portão da barra de ação.
 func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, bool) {
-	link, linked := in.Feints[a.GetID()]
+	link, linked := in.priorityLink(a)
 	key := math.Inf(1)
 	admitted := link.PendingOrigin == uuid.Nil
 	speed := math.MaxInt
@@ -415,7 +427,7 @@ func (rs RoundScheduler) BestPendingWhere(in ScheduleInput, actorID uuid.UUID, b
 		// to distrust here. bestKey still starts at -Inf rather than 0, on the same principle:
 		// nothing scored here should be able to lose to an arbitrary constant.
 		key, _ := rs.keyOnBar(in, a, bar)
-		if _, linked := in.Feints[a.GetID()]; linked {
+		if _, linked := in.priorityLink(a); linked {
 			key, _ = rs.Priority(in, a)
 		}
 		if best == nil || in.precedes(a, key, best, bestKey) {
