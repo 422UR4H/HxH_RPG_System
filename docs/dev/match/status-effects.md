@@ -167,8 +167,11 @@ pede dados.
 
 **Mudou um status → re-deriva.** `MatchSession.rederiveForStatus` (chamado ao fim de
 `SetStatusEffects`/`ReplaceStatusEffects`) refaz as velocidades das ações **na fila** do
-personagem e das reações dele no turno aberto, e o `skills[]` de todas (a fila é reordenada pelo mesmo caminho de uma velocidade editada). Com
-turno aberto, a sala republica o cálculo (`turnTouched`).
+personagem e das reações dele no turno aberto, além de `skills[]`. A velocidade
+do ataque já aberto também acompanha o status para calcular o saldo do repelir.
+Aplicar ou tirar Lento pode mudar esse saldo na hora. A velocidade já paga na
+barra continua na média original. A fila é reordenada pelo mesmo caminho de
+uma velocidade editada. Com turno aberto, a sala republica o cálculo (`turnTouched`).
 
 **Invariante: ler nunca rola, e todo comando que muda o viés resolve sob a trava de escrita.**
 `Derive` e `TurnResolver.Resolve` nunca rolam: um teste que pede mais dados do que existem

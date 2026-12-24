@@ -2252,6 +2252,11 @@ a próxima ação. Um turno de terceiro durante o atraso não rompe um vínculo 
 mestre e a consulta à fila para reagir usam a mesma prioridade. Na simulação,
 a Visão passiva permite prever a próxima diferença. Se a leitura precisar de
 uma rolagem, o valor só fica conhecido na abertura. Simular não sorteia dados.
+A simulação também precisa acompanhar os modificadores já gastos. Por exemplo,
+uma Finta de 27 com penalidade de 3 abre em 24. O golpe de 31 espera 7 e
+entra em 17. Descontar 3 também do golpe o faria passar indevidamente à
+frente de quem tem 19. O bônus positivo do repelir continua disponível para o
+golpe compatível.
 
 - Compare a Finta à velocidade final da sucessora. Use a menor das duas
   velocidades quando houver ação e movimento. Tire a falta positiva da

@@ -736,6 +736,8 @@ personagem:
   de cada um; os presos à ação escondida somem com ela. Os que caem **continuam com o `turnId`**
   (de propósito): o front **não pode assumir que esse turno existe** na árvore deste leitor.
 - **Reator escondido** → aquela **reação é descartada** (e o resultado dele sai da resolução).
+  Se o mestre abriu a reação padrão e o jogador a substituiu, o registro
+  continua sendo o da abertura original. Vale também na defesa de um contra-ataque.
 - **Alvo escondido** → o id sai de `action.targetId` e o `targets[]` dele (com golpes e fuga) sai
   da resolução. Se o golpe **acertou** esse alvo (não esquivou, aparou nem foi barrado antes na
   cadeia), `resolution.hiddenTargetsHit` conta quantos: **só o número**, sem id, valor, reação ou

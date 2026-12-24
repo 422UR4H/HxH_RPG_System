@@ -377,6 +377,10 @@ Fintar não inicia o round disputado.
   A peça fica onde estava. O movimento imitado não se empilha nem usa a barra de
   movimento. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
   sem dano. O alvo enganado pode reagir ao acerto e paga pela reação.
+  Omita `attack.spread`, reservado ao Agarrar.
+- Quando a imitação é só de movimento, o alvo serve para o teste de Visão.
+  Não há golpe ao qual reagir. O servidor recusa até `nothing` com a mesma
+  resposta que daria a quem tenta reagir a um movimento sem alvo.
 - Envie a continuação em outro `enqueue_action` do mesmo personagem, antes da
   próxima abertura. Ela pode ser outra finta. A primeira declaração posterior já
   enfileirada vale. `close_turn` sozinho mantém a oportunidade. Se essa declaração
@@ -403,6 +407,11 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > explicitamente mantém o registro sentado — os mesmos dados e as edições do mestre, nada rola de
 > novo — sob o ID da reação que chegou. Um alvo que o mestre tira de `targetIds` perde a sentada;
 > um que entra ganha uma. A Defesa sob Guarda aberta usa dados já na prévia.
+>
+> Se o mestre já abriu a reação padrão, a substituta continua aberta e a
+> velocidade que ela gastar já aparece na barra pública de quem vê o reator.
+> O registro de quem viu a reação abrir acompanha a troca de id, inclusive
+> na defesa de um contra-ataque.
 
 **Responder ao contra-ataque.** Quando o mestre abre o contra-ataque, o atacante
 original pode substituir a resposta padrão desse golpe. Reutilize `attach_reaction`
