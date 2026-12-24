@@ -93,7 +93,8 @@ func strikeWeapon(r *action.Action) *enum.WeaponName {
 // confere o alcance de novo, para a arma efetivamente escolhida.
 func (s *MatchSession) CounterattackAvailable(actorID, parentID uuid.UUID, reachable bool) bool {
 	t := s.openTurn()
-	if !reachable || t == nil || t.ActionRef().GetID() != parentID || !s.canCounter(t.ActionRef(), actorID) {
+	if !reachable || t == nil || t.ActionRef().GetID() != parentID ||
+		!s.offersCounterattack(t.ActionRef()) || !s.canCounter(t.ActionRef(), actorID) {
 		return false
 	}
 	for _, r := range t.GetReactions() {
@@ -107,6 +108,23 @@ func (s *MatchSession) CounterattackAvailable(actorID, parentID uuid.UUID, reach
 // HasCounterattackOpeningFor distingue a queda pública da oportunidade
 // particular. Uma Guarda mantida por uma falta menor não dá novo golpe.
 func (s *MatchSession) HasCounterattackOpeningFor(parent *action.Action, actor uuid.UUID) bool {
+	return s.offersCounterattack(parent) && s.counterOpening(parent, actor)
+}
+
+func (s *MatchSession) offersCounterattack(parent *action.Action) bool {
+	if parent == nil {
+		return false
+	}
+	if parent.Feint == nil {
+		return true
+	}
+	seq := s.feintSequences[parent.GetActorID()]
+	return seq != nil && seq.origin == parent.GetID()
+}
+
+// A interrupção retira a oferta, mas a leitura do confronto ainda é
+// necessária às reedições e às defesas de golpes já pagos.
+func (s *MatchSession) counterOpening(parent *action.Action, actor uuid.UUID) bool {
 	if parent == nil || !slices.Contains(parent.TargetID, actor) {
 		return false
 	}
@@ -119,7 +137,7 @@ func (s *MatchSession) HasCounterattackOpeningFor(parent *action.Action, actor u
 
 func (s *MatchSession) canCounter(parent *action.Action, actor uuid.UUID) bool {
 	return parent.GetActorID() != actor && s.charSheets[actor] != nil && slices.Contains(parent.TargetID, actor) &&
-		s.HasCounterattackOpeningFor(parent, actor) && s.strikeAllowed(actor, action.ReactCounterattack)
+		s.counterOpening(parent, actor) && s.strikeAllowed(actor, action.ReactCounterattack)
 }
 
 // A posição e a brecha podem ter mudado desde a última prévia.
@@ -166,7 +184,7 @@ func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
 			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
 		}
-		if !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon) {
+		if !s.offersCounterattack(parent) || !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon) {
 			return errtext.Sentence("Não é possível contra-atacar agora.")
 		}
 	}
@@ -326,7 +344,7 @@ func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStri
 	if parent.Chain.Skipped || !slices.Contains(parent.TargetID, actor) {
 		return false
 	}
-	if parent.Feint != nil && (!b.paidRepel || s.HasCounterattackOpeningFor(parent, actor)) {
+	if parent.Feint != nil && (!b.paidRepel || s.counterOpening(parent, actor)) {
 		return false
 	}
 

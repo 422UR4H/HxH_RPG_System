@@ -1036,3 +1036,105 @@ func TestFeintSequenceDeepDebt(t *testing.T) {
 	expectSequence(t, r.s, -33)
 	openSequence(t, r, last)
 }
+
+func TestFeintSequenceAfterRoundWithoutSuccessor(t *testing.T) {
+	for _, tc := range []struct {
+		speed, charge int
+		key           float64
+	}{{29, 0, 24}, {24, 0, 24}, {18, 0, 6}, {29, 10, 14}} {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+		openSequence(t, r, f)
+		if !openNextOrCloseRound(t, r.s) {
+			t.Fatal("o round deveria fechar sem sucessora")
+		}
+		a := sequenceAction(r.x, r.y, tc.speed, false)
+		if tc.charge == 0 {
+			r.enqueue(t, r.px, a)
+		} else {
+			spec := &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Charge}}, ChargePoints: []*int{intPtr(tc.charge)}}
+			if err := r.s.EnqueueActionWithChain(r.px, a, spec); err != nil {
+				t.Fatal(err)
+			}
+		}
+		expectSequence(t, r.s, tc.key)
+		openSequence(t, r, a)
+	}
+}
+
+func TestFeintSequenceRestorePendingOrigin(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		r := sequenceRig(t)
+		f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 11, true))
+		r.s.ReplaceStatusEffects(r.x, []statuseffect.Effect{paralyzedIn(r.x, statuseffect.DomainAttack)})
+		drops := r.s.DropRefusedByStatus(r.x)
+		m := r.enqueue(t, r.px, dashBy(r.x))
+		if cancel {
+			if _, err := r.s.CancelAction(r.px, m.GetID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.s.ReplaceStatusEffects(r.x, nil)
+		if restored, _ := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 {
+			t.Fatal("a finta deveria voltar")
+		}
+		if !cancel {
+			if _, err := r.s.PullAction(m.GetID()); err == nil {
+				t.Fatal("o movimento ultrapassou a finta restaurada")
+			}
+		}
+		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 10, false))
+		openSequence(t, r, f)
+		if cancel {
+			expectSequence(t, r.s)
+		} else {
+			expectSequence(t, r.s, 10)
+			openSequence(t, r, m)
+		}
+	}
+}
+
+func TestFeintSequenceProjectionAfterMove(t *testing.T) {
+	r := sequenceRig(t)
+	f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 24, true))
+	m := r.enqueue(t, r.px, dashBy(r.x))
+	g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 12, true))
+	b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 12, false))
+	expectSequence(t, r.s, 24, 24, 12.5, 12)
+	openSequence(t, r, f)
+	expectSequence(t, r.s, 24, 12.5, 12)
+	openSequence(t, r, m)
+	expectSequence(t, r.s, 12.5, 12)
+	openSequence(t, r, g)
+	openSequence(t, r, b)
+}
+
+func TestFeintSequenceInterruptedOpening(t *testing.T) {
+	for _, paid := range []bool{false, true} {
+		r := sequenceRig(t)
+		r.s.SetStrikeReach(func(uuid.UUID, uuid.UUID, *enum.WeaponName) bool { return true })
+		f := openFeint30(t, r, false)
+		setFeintReading(t, r, f, 42)
+		a := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 25, false))
+		counter := counterChoice(r.y, f.GetID())
+		if paid {
+			r.attach(t, r.py, counter)
+		}
+		if _, err := r.s.CancelAction(r.px, a.GetID()); err != nil {
+			t.Fatal(err)
+		}
+		setFeintReading(t, r, f, 43)
+		if r.s.HasCounterattackOpeningFor(f, r.y) || r.s.CounterattackAvailable(r.y, f.GetID(), true) {
+			t.Error("a oferta sobreviveu à interrupção")
+		}
+		if !paid {
+			if _, err := r.s.AttachReaction(r.py, counter); err == nil {
+				t.Fatal("novo contra-ataque aceito")
+			}
+		} else {
+			if _, res, err := r.s.OpenReaction(counter.GetID()); err != nil || len(res.Counterattacks) != 1 {
+				t.Fatalf("perdeu o golpe pago: %v", err)
+			}
+		}
+	}
+}

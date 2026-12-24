@@ -172,21 +172,28 @@ type feintSequence struct {
 	acted        bool
 }
 
-// A fila mantém a ordem de chegada, até no desfazer de um status. Nunca
-// substituímos um id ligado por outro, mesmo que o primeiro saia da fila.
+// O vínculo recebe o id uma única vez, na primeira chegada posterior do
+// ator. O StatusDrop conserva o mesmo vínculo enquanto a origem está fora,
+// mesmo se a sucessora também sair antes do desfazer.
+type feintBinding struct{ next uuid.UUID }
+
 func (s *MatchSession) linkFeint(a *action.Action) {
 	actor, id := a.GetActorID(), a.GetID()
 	if seq := s.feintSequences[actor]; seq != nil && seq.next == uuid.Nil {
 		seq.next = id
 		s.refreshSuccessor(actor)
 	}
-	if s.feintNext == nil {
-		s.feintNext = make(map[uuid.UUID]uuid.UUID)
+	if waiting := s.unboundFeint[actor]; waiting != nil {
+		waiting.next = id
+		delete(s.unboundFeint, actor)
 	}
-	for _, q := range s.activeQueue.All() {
-		if q.GetActorID() == actor && q.Feint != nil && q.GetID() != id && s.feintNext[q.GetID()] == uuid.Nil {
-			s.feintNext[q.GetID()] = id
+	if a.Feint != nil {
+		if s.feintNext == nil {
+			s.feintNext = make(map[uuid.UUID]*feintBinding)
+			s.unboundFeint = make(map[uuid.UUID]*feintBinding)
 		}
+		binding := &feintBinding{}
+		s.feintNext[id], s.unboundFeint[actor] = binding, binding
 	}
 }
 
@@ -202,8 +209,10 @@ func (s *MatchSession) scheduleFeints() map[uuid.UUID]service.FeintLink {
 		return nil
 	}
 	links := make(map[uuid.UUID]service.FeintLink)
-	for origin, next := range s.feintNext {
-		links[next] = service.FeintLink{PendingOrigin: origin}
+	for origin, binding := range s.feintNext {
+		if binding.next != uuid.Nil {
+			links[binding.next] = service.FeintLink{PendingOrigin: origin}
+		}
 	}
 	for _, seq := range s.feintSequences {
 		if seq.next != uuid.Nil && !seq.marginOnly {
@@ -226,7 +235,9 @@ func (s *MatchSession) projectFeint(origin, next *action.Action) *action.Action 
 		}
 	}
 	a.Chain.Feint = action.FeintMargin{}
-	if origin != nil {
+	if origin != nil && origin.Feint == nil {
+		a.Chain.Feint = origin.Chain.Feint
+	} else if origin != nil {
 		id := origin.TargetID[0]
 		sub := skilltest.Subject{Skill: enum.Vision}
 		out := service.RollCalculator{}.Derive(s.rules, action.RollAttempts{}, service.RollInput{
@@ -292,7 +303,11 @@ func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 	if s.feintSequences == nil {
 		s.feintSequences = make(map[uuid.UUID]*feintSequence)
 	}
-	next := s.feintNext[id]
+	binding := s.feintNext[id]
+	if s.unboundFeint[actor] == binding {
+		delete(s.unboundFeint, actor)
+	}
+	next := binding.next
 	delete(s.feintNext, id)
 	s.feintSequences[actor] = &feintSequence{origin: id, next: next, turnsAtEarn: s.activeRound.TurnCount(),
 		link: service.FeintLink{Priority: priority, Speed: a.Speed.Result}}
@@ -350,6 +365,8 @@ func (s *MatchSession) closeFeintRound(in service.ScheduleInput, actor uuid.UUID
 	if next := s.queuedAction(seq.next); next != nil {
 		key, _ := s.scheduler.Priority(in, next)
 		seq.link = service.FeintLink{Carried: true, Priority: min(0, key)}
+	} else {
+		seq.link.Late = true
 	}
 }
 
@@ -360,6 +377,7 @@ func (s *MatchSession) endFeints() {
 	}
 	clear(s.feintGuards)
 	clear(s.feintNext)
+	clear(s.unboundFeint)
 	s.feintPreview = nil
 	for _, a := range s.activeQueue.All() {
 		if a.Feint != nil {

@@ -29,6 +29,7 @@ type FeintLink struct {
 	Priority      float64
 	Speed         int
 	Carried       bool
+	Late          bool // a origem atravessou o round sem sucessora
 }
 
 // ScheduleInput is everything one scheduling decision reads.
@@ -214,7 +215,7 @@ func (rs RoundScheduler) ProjectRound(in ScheduleInput) RoundProjection {
 		proj.Order = append(proj.Order, slot)
 		sim.open(a)
 		remaining = append(remaining[:idx], remaining[idx+1:]...)
-		simIn.advanceFeints(a, key, remaining)
+		simIn.advanceFeints(a, key, remaining, idx)
 	}
 	for _, a := range remaining {
 		proj.Deferred = append(proj.Deferred, slotOf(a))
@@ -230,7 +231,17 @@ func (in ScheduleInput) precedes(a *action.Action, key float64, b *action.Action
 
 // Só a cópia da simulação anda. O mesmo ator pode ter outra ação
 // independente na fila, inclusive uma anterior à finta.
-func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action) {
+func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining []*action.Action, index int) {
+	// Após retirar o movimento, o índice dele inicia a parte da fila que
+	// chegou depois. Só a margem alcança o primeiro ato posterior do autor.
+	if a.HasRealMove() && !a.ChargesActionBar() && a.Chain.Feint.Target != uuid.Nil && in.ProjectFeint != nil {
+		for i := index; i < len(remaining); i++ {
+			if remaining[i].GetActorID() == a.GetActorID() {
+				remaining[i] = in.ProjectFeint(a, remaining[i])
+				break
+			}
+		}
+	}
 	if len(in.Feints) == 0 {
 		return
 	}
@@ -336,8 +347,13 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 		// personagem pode agir, sem um ciclo infinito de rounds vazios.
 		return key + link.Priority, admitted
 	}
-	key = link.Priority - float64(max(0, speed-link.Speed)) - float64(a.QueueDelay(action.BarAction))
-	return key, admitted && key > 0
+	priority := link.Priority - float64(max(0, speed-link.Speed)) - float64(a.QueueDelay(action.BarAction))
+	if link.Late && priority <= 0 {
+		// Sem sucessora na virada, o excedente só é conhecido na
+		// declaração. Ele já inclui a Carga, como no caso Carried.
+		return key + priority, admitted
+	}
+	return priority, admitted && priority > 0
 }
 
 // Admits usa os mesmos portões da seleção, sem o empilhamento de movimento.

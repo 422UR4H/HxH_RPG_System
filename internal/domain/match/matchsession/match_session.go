@@ -136,8 +136,9 @@ type MatchSession struct {
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
 	feintSequences    map[uuid.UUID]*feintSequence
-	feintNext         map[uuid.UUID]uuid.UUID // origem pendente → primeira posterior, mesmo que já tenha saído
-	feintGuards       map[uuid.UUID]uuid.UUID // só para o confronto em curso
+	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
+	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
+	feintGuards       map[uuid.UUID]uuid.UUID     // só para o confronto em curso
 	battleEpoch       uint64
 	battleFeints      []*action.Action
 	perceivedFeint    map[uuid.UUID]bool             // fichas que reconheceram a finta deste turno, inclusive NPCs

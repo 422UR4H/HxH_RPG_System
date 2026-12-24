@@ -521,7 +521,7 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 // saiu da fila; depois da saída só o desfazer o segura.
 type StatusDrop struct {
 	battleEpoch uint64
-	feintNext   uuid.UUID
+	feintNext   *feintBinding
 	Action      *action.Action
 	// Kinds são os tipos de status que recusaram a ação (a base, no caso de um empilhado).
 	Kinds      []statuseffect.Kind
@@ -979,7 +979,7 @@ func (s *MatchSession) RestoreCancelledByStatus(drops []StatusDrop) (restored []
 		restoreDerived(a, d.derived)
 		s.rederiveIfReadingMoved(a, d)
 		s.insertByArrival(a, d.arrival)
-		if d.feintNext != uuid.Nil {
+		if d.feintNext != nil {
 			s.feintNext[a.GetID()] = d.feintNext
 		}
 		if d.chain != nil {
