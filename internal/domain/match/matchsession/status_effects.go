@@ -137,7 +137,10 @@ func (s *MatchSession) StatusSummaryOf(charID uuid.UUID) statuseffect.Summary {
 // A Guarda de uma finta existe apenas nesta leitura da defesa. Ela não
 // entra no livro de status, nos cancelamentos nem nos eventos da mesa.
 func (s *MatchSession) defenseEffects(actor, attacker uuid.UUID) []statuseffect.Effect {
-	es := s.statusEffects[actor]
+	return s.withFeintGuard(s.statusEffects[actor], actor, attacker)
+}
+
+func (s *MatchSession) withFeintGuard(es []statuseffect.Effect, actor, attacker uuid.UUID) []statuseffect.Effect {
 	edge, _ := s.FeintAgainst(actor, attacker)
 	if !edge.Exposed || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
 		return es

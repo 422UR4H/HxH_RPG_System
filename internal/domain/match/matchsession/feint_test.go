@@ -543,3 +543,96 @@ func TestFeintExposureOnlyAgainstReader(t *testing.T) {
 		}
 	}
 }
+
+func TestFeintExposureRestoresEditedEscapeSpeed(t *testing.T) {
+	for _, opened := range []bool{false, true} {
+		r := newDuelRig(t, enum.Race)
+		src := &countingSource{face: 6}
+		r.s.SetRollSource(src)
+		r.s.SetStrikeReach(func(uuid.UUID, uuid.UUID, *enum.WeaponName) bool { return true })
+		a := openFeint30(t, r, false)
+		setFeintReading(t, r, a, 42)
+		counter := counterChoice(r.y, a.GetID())
+		r.attach(t, r.py, counter)
+		if _, _, err := r.s.OpenReaction(counter.GetID()); err != nil {
+			t.Fatal(err)
+		}
+
+		// A troca e a Guarda dão uma desvantagem cada. Com ambas o
+		// movimento usa 7 e 1. Sem a Guarda, usaria 7 e 8.
+		r.enqueue(t, r.px, dashBy(r.x))
+		escape := escapeTo(r.x, counter.GetID(), 4, 5)
+		escape.Move.Speed = &action.RollCheck{Attempts: action.RollAttempts{Primary: []int{9, 8}, Extra: []int{7, 1}}}
+		r.attach(t, r.px, escape)
+		if opened {
+			if _, _, err := r.s.OpenReaction(escape.GetID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		live := r.liveReaction(t, escape.GetID())
+		if live.SystemBias != -1 || live.Move.FinalSpeed != 8 {
+			t.Fatalf("velocidade inicial = %d, viés = %d", live.Move.FinalSpeed, live.SystemBias)
+		}
+		before := src.rolls
+		setFeintReading(t, r, a, 24)
+		r.s.ResolveOpenTurn()
+		if !live.StrikeSuspended {
+			t.Fatal("a fuga deveria ter sido suspensa")
+		}
+		edit := conditionOn(escape.GetID(), action.FieldMoveSpeed, action.RollCondition{Modifier: 1})
+		if _, err := r.s.ApplyMasterAction(edit, uuid.Nil); err != nil {
+			t.Fatal(err)
+		}
+		setFeintReading(t, r, a, 42)
+		res := r.s.ResolveOpenTurn()
+		cr := res.Counterattacks[0].Result
+		if live.StrikeSuspended || live.Move.FinalSpeed != 9 || live.SystemBias != -1 || cr.Dodge.Bias != -1 || cr.Escape == nil || cr.Escape.MovePassed || src.rolls != before {
+			t.Errorf("aberta = %t, movimento = %d, viés = %d, fuga = %+v, dados novos = %d", opened, live.Move.FinalSpeed, live.SystemBias, cr.Escape, src.rolls-before)
+		}
+	}
+}
+
+// Ao gastar a continuação no contra-ataque, a Guarda particular ainda
+// limita a defesa contra o golpe em curso, inclusive após editar a queda.
+func TestFeintExposureSurvivesRushGuardRemoval(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	r.s.SetStrikeReach(func(uuid.UUID, uuid.UUID, *enum.WeaponName) bool { return true })
+	a := openFeint30(t, r, false)
+	setFeintReading(t, r, a, 42)
+	r.s.SetRollSource(fixedSource{face: 5})
+	q := attackOn(r.x, r.y)
+	q.Speed.Context.Condition = &action.RollCondition{Modifier: 50}
+	spec := &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Charge}}, ChargePoints: []*int{intPtr(10)}}
+	if err := r.s.EnqueueActionWithChain(r.px, q, spec); err != nil {
+		t.Fatal(err)
+	}
+	attack := attackOn(r.y, r.x)
+	if err := r.s.EnqueueActionWithChain(r.py, attack, &matchsession.ChainSpec{Tests: []skilltest.Subject{{Skill: enum.Acrobatics}}}); err != nil {
+		t.Fatal(err)
+	}
+	fall := r.s.Chain(attack.GetID()).Tests[0]
+	if _, _, err := r.s.EditChainTest(fall.ID, matchsession.ChainTestEdit{Difficulty: &skilltest.Difficulty{Value: 20}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.PullAction(attack.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	assertFeintEdge(t, r, -12, true)
+	counter := counterChoice(r.x, attack.GetID())
+	r.attach(t, r.px, counter)
+	if _, _, err := r.s.OpenReaction(counter.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	live := r.liveReaction(t, counter.GetID())
+	if live.Chain.ChargeShortfall != 10 || len(r.s.StatusEffectsOf(r.x)) != 1 || r.s.Chain(counter.GetID()).GuardEffectID == nil {
+		t.Fatal("a Carga às pressas deveria ter aberto a Guarda pública")
+	}
+	if _, _, err := r.s.EditChainTest(fall.ID, matchsession.ChainTestEdit{Difficulty: &skilltest.Difficulty{Value: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	res := r.s.ResolveOpenTurn()
+	if !live.StrikeSuspended || live.ReactionKind == action.ReactRepel || len(res.Counterattacks) != 0 || len(r.s.StatusEffectsOf(r.x)) != 0 {
+		t.Fatalf("reação após retirar a Carga = %s, suspensa = %t", live.ReactionKind, live.StrikeSuspended)
+	}
+}

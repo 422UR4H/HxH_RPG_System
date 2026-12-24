@@ -329,18 +329,15 @@ func (s *MatchSession) canRestoreRepel(parent, r *action.Action, b *reactionStri
 	if parent.Feint != nil && (!b.paidRepel || s.HasCounterattackOpeningFor(parent, actor)) {
 		return false
 	}
-	return s.mayRestoreRepel(r)
-}
 
-// A Guarda aberta causada pela própria Carga não pode impedir a troca
-// que vai retirá-la. Os impedimentos externos continuam valendo.
-func (s *MatchSession) mayRestoreRepel(r *action.Action) bool {
+	// Ao voltar a repelir, a Guarda pública da Carga sai. Só depois
+	// incorporamos a particular, que pode continuar limitando este golpe.
+	effects := s.statusEffects[actor]
 	if c := s.chains[r.GetID()]; c != nil && c.GuardEffectID != nil {
-		effects := slices.Clone(s.reactionEffects(r.GetActorID(), r.ReactToID))
-		effects = slices.DeleteFunc(effects, func(e statuseffect.Effect) bool { return e.ID == *c.GuardEffectID })
-		return statusBlock(statuseffect.Summarize(effects), &action.Action{ReactionKind: action.ReactRepel}) == nil
+		effects = slices.DeleteFunc(slices.Clone(effects), func(e statuseffect.Effect) bool { return e.ID == *c.GuardEffectID })
 	}
-	return statusBlock(s.reactionSummary(r.GetActorID(), r.ReactToID), &action.Action{ReactionKind: action.ReactRepel}) == nil
+	effects = s.withFeintGuard(effects, actor, parent.GetActorID())
+	return statusBlock(statuseffect.Summarize(effects), &action.Action{ReactionKind: action.ReactRepel}) == nil
 }
 
 // ReadWithdrawnCharge permite avisar quem já via o teste que saiu,
@@ -373,8 +370,13 @@ func (s *MatchSession) syncCounterDefenses(t *turn.Turn) {
 			// A Guarda pode ter saído enquanto o golpe estava suspenso.
 			s.applyStatusPassives(r)
 		}
-		if !r.StrikeSuspended && v.StrikeSuspended && t.IsOpened(r.GetID()) {
-			if c := s.chains[r.GetID()]; c != nil {
+		if !r.StrikeSuspended && v.StrikeSuspended {
+			// A edição durante a suspensão pode ter relido a velocidade
+			// sem a Guarda. Reaplique a desvantagem com os dados guardados.
+			if r.ReactionKind.Displaces() {
+				s.deriveSpeeds(r, r.SystemBias)
+			}
+			if c := s.chains[r.GetID()]; c != nil && t.IsOpened(r.GetID()) {
 				s.resumeChain(r, c)
 				continue
 			}
