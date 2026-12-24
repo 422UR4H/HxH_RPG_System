@@ -160,9 +160,7 @@ func (r *Room) syncReactionOptions() {
 	for pair, card := range r.configuring {
 		if len(r.session.ReactionChoices(pair.actor, pair.parent, false)) == 0 {
 			delete(r.configuring, pair)
-			if master, msg := r.configuringNewsLocked(card.turnID, pair, false); master != nil {
-				master.SendMessage(*msg)
-			}
+			r.sendConfiguringLocked(card.turnID, pair, false)
 		}
 	}
 	for pid, c := range r.clients {

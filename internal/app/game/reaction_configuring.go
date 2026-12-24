@@ -29,27 +29,24 @@ func (r *Room) handleConfiguringReaction(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido do card de reação."))
 		return
 	}
-	var master *Client
-	var out *Message
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	pair := reactionPair{p.ActorID, r.resolveReactionParentLocked(client.userUUID, p.ActorID, p.ReactToID)}
 	if r.session != nil && r.session.GetActiveRound() != nil && r.session.GetActiveRound().HasOpenTurn() && pair.parent == uuid.Nil {
 		pair.parent = r.session.GetActiveRound().CurrentTurn().ActionRef().GetID()
 	}
 	switch {
 	case r.session == nil:
-		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
 	case !p.Configuring:
 		if card, on := r.configuring[pair]; on && card.owner == client.userUUID {
 			delete(r.configuring, pair)
-			master, out = r.configuringNewsLocked(card.turnID, pair, false)
+			r.sendConfiguringLocked(card.turnID, pair, false)
 		}
 	default:
 		turnID := r.session.CurrentTurnID()
 		if r.session.GetCharToPlayer()[p.ActorID.String()] != client.userUUID || len(r.session.ReactionChoices(pair.actor, pair.parent, false)) == 0 {
-			r.mu.Unlock()
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(matchsession.ErrReactorNotTargeted)))
 			return
 		}
@@ -60,47 +57,32 @@ func (r *Room) handleConfiguringReaction(client *Client, raw json.RawMessage) {
 			r.configuring = map[reactionPair]configuringCard{}
 		}
 		r.configuring[pair] = configuringCard{turnID: turnID, owner: client.userUUID}
-		master, out = r.configuringNewsLocked(turnID, pair, true)
-	}
-	r.mu.Unlock()
-	if master != nil && out != nil {
-		master.SendMessage(*out)
+		r.sendConfiguringLocked(turnID, pair, true)
 	}
 }
 
-// configuringNewsLocked monta o reaction_configuring ao mestre conectado; nil sem ele. O
-// chamador segura r.mu.
-func (r *Room) configuringNewsLocked(turnID uuid.UUID, pair reactionPair, on bool) (*Client, *Message) {
-	c, ok := r.clients[r.masterUUID]
-	if !ok {
-		return nil, nil
+// A troca do card e o aviso ao mestre ficam sob a mesma trava de escrita.
+// Assim o true não pode chegar depois do false de uma suspensão.
+func (r *Room) sendConfiguringLocked(turnID uuid.UUID, pair reactionPair, on bool) {
+	if c := r.clients[r.masterUUID]; c != nil {
+		c.SendMessage(NewServerMessage(MsgTypeReactionConfiguring,
+			ReactionConfiguringPayload{TurnID: turnID, ActorID: pair.actor, ReactToID: pair.parent, Configuring: on}))
 	}
-	msg := NewServerMessage(MsgTypeReactionConfiguring,
-		ReactionConfiguringPayload{TurnID: turnID, ActorID: pair.actor, ReactToID: pair.parent, Configuring: on})
-	return c, &msg
 }
 
 // dropConfiguringOf apaga os cards ligados por userID, que saiu, e avisa o mestre de cada um
 // (configuring: false). O chamador NÃO segura r.mu.
 func (r *Room) dropConfiguringOf(userID uuid.UUID) {
-	type news struct {
-		c   *Client
-		msg Message
-	}
-	var out []news
 	r.mu.Lock()
-	for actor, card := range r.configuring {
+	defer r.mu.Unlock()
+	for pair, card := range r.configuring {
 		if card.owner != userID {
 			continue
 		}
-		delete(r.configuring, actor)
-		if c, msg := r.configuringNewsLocked(card.turnID, actor, false); c != nil && c.userUUID != userID {
-			out = append(out, news{c, *msg})
+		delete(r.configuring, pair)
+		if userID != r.masterUUID {
+			r.sendConfiguringLocked(card.turnID, pair, false)
 		}
-	}
-	r.mu.Unlock()
-	for _, n := range out {
-		n.c.SendMessage(n.msg)
 	}
 }
 
