@@ -220,28 +220,19 @@ Notas sobre os campos de `action`/`reactions`:
   **consumida**, não perdida.
 - `move.from` e `move.position` da **action do turno** chegam a cada leitor **como ele os viu
   ao vivo** (decisão do dono do produto, 2026-10-01) — ver "O movimento como foi visto ao
-  vivo" abaixo. `move.category` chega sempre.
+  vivo" abaixo. `move.category` chega sempre. Na finta, as coordenadas
+  representam o movimento anunciado, com a origem e o corte de visão da
+  abertura. A peça não percorreu esse trecho.
 - `trigger` é omitido por completo quando o viewer não é dono nem mestre; quando presente, é
   um objeto vazio (o domínio ainda não tem campos em `action.Trigger`).
-- `feint` segue uma regra **temporal**, não de classe: `ProjectAction`
-  (`internal/domain/match/service/projection.go`) só o esconde de quem não é dono/mestre
-  enquanto **aquele turno** ainda está **aberto** (`isSettled: false`, calculado por turno a
-  partir de `FinishedAt` — não é uma constante global) — quem caiu na finta descobre dentro
-  da resolução do MESMO turno, porque o sucesso dele foi contra um ataque falso e o de
-  verdade vem em seguida; esconder depois do fechamento esconderia para sempre, que não é a
-  regra. **Na prática de hoje**, todo turno que chega a este endpoint já está fechado
-  (`FindMatchHistory` lê da tabela que `PersistTurnClose` grava, o único caminho de escrita
-  atual) — então `feint`, quando presente na action, chega a todo viewer, não só a
-  dono/mestre. Mas isso é uma consequência de `isSettled` ser sempre `true` aqui hoje, não
-  uma regra separada codificada no endpoint: o dia em que um turno aberto atravessar este
-  caminho (não acontece agora), a finta dele voltaria a ficar restrita a dono/mestre, turno a
-  turno. Quando presente, `feint` é o `RollCheck` da finta. Ver
-  [`match-combat-ws.md`](match-combat-ws.md), onde a mesma regra passou a valer também do lado
-  do WebSocket desde B2 (design spec §4.2, PR de fechamento da Fase 6): `turn_opened.action`
-  agora projeta a declaração de uma action de jogador, e `feint` segue exatamente este eixo
-  do TEMPO ali — escondida de um terceiro enquanto o turno está aberto, visível (com ou sem
-  números, conforme o destinatário) para o mestre e para o dono. Ver a seção de `turn_opened`
-  nesse contrato.
+- `feint` é o teste de Finta. Cada turno deste histórico já fechou.
+  Quem vê a ação descobre a imitação, mesmo se caiu no blefe. Nos turnos
+  novos, `resolution.feintActionId` identifica a ação imitada. Nos registros
+  anteriores, a marca na ação continua válida. O acerto do
+  ataque imitado serviu para a reação. Ele não feriu ninguém. As reações e
+  o eventual contra-ataque são reais e têm seus próprios resultados.
+  A ação seguinte, se houver, ocupa outro turno. Leia o resultado gravado.
+  Não recalcule a margem pela ficha atual nem reaplique o atraso.
 - `reactToId` só aparece em uma reaction (uma action raiz não reage a nada).
 - `systemBias` é o viés que o **próprio motor** impôs: `0` numa ação comum, `-1` numa reação
   que deslocou uma ação enfileirada (trocar o que você ia fazer custa Desvantagem). Vai para
@@ -270,11 +261,11 @@ Notas sobre os campos de `action`/`reactions`:
   [`match-combat-ws.md`](match-combat-ws.md).
 - `actionwire.RollCheck.attempts` (`primary` e, quando existirem, `extra` — os dados extras de
   vantagem/desvantagem, um por nível; **substitui o antigo `secondary`**, e uma linha gravada com
-  `secondary` lê sem extras) vai para **todo** viewer, sem deny-list própria — isso não viola a
-  política de visibilidade porque o viés é público por omissão: nada esconde QUAIS dados o motor
-  leu, então mostrar todos não vaza mais do que o total já vaza. Mas é uma superfície de dados
-  estritamente maior que o WebSocket: `resolution_updated` só emite `diceRolled`, os dados
-  **mantidos** — `attempts` do REST é o único lugar onde os dados NÃO lidos também aparecem.
+  `secondary` lê sem extras) normalmente inclui as tentativas completas. Na
+  velocidade de um repelir ou contra-ataque, só mestre e dono recebem o detalhe.
+  Para terceiros, o servidor informa `Legerity` e o total. O golpe pode ter
+  consumido uma finta ainda secreta na fila. No WebSocket,
+  `resolution_updated` informa em `diceRolled` só os dados mantidos.
   Regra dos dados em [`match-combat-ws.md`](match-combat-ws.md#o-teste-de-dados-vantagem-desvantagem-e-crítico).
 - `actionwire.RollCheck.result` agora também existe em `skills[].rollCheck` (o total derivado com
   condição e status), com o mesmo corte de números dos demais testes.
@@ -304,6 +295,11 @@ Notas sobre `resolution`:
   `turns.resolution`.
 
 Notas sobre `resolution.targets[]`:
+
+- `hitTotal` é o acerto efetivo contra o alvo quando a diferença de Finta
+  alterou só o confronto dele. O acerto comum continua em `resolution.action.total`.
+  A CD oculta pode impedir a leitura do número. Registros anteriores sem o campo
+  continuam válidos.
 
 - `avoided` vale `true` também quando um aparo anterior na corrente já tinha parado o golpe; `attackStopped`
   (`true`, ausente quando `false`) diz que foi isso. Mesma semântica do `resolution_updated`. Registros
@@ -398,7 +394,9 @@ perícia, descritos nas suas seções):
   master actions: sem turno aberto, no instante; com turno aberto, no fechamento dele (e um
   reinício no meio do turno a perde junto com o turno). Vai **sempre** em `rounds[].events` —
   mesmo cancelada com um turno aberto, ela nunca foi daquele turno. Só o mestre e o
-  dono do ator a recebem: ver "A ação cancelada" abaixo.
+  dono do ator a recebem. O fim da batalha também cancela as fintas pendentes.
+  Nessa transição, o registro identifica o mestre que pediu a mudança de regime.
+  Não há penalidade de troca. Ver “A ação cancelada” abaixo.
 
 **`edit_action` não é master action** e não aparece em lugar nenhum desta resposta: a edição
 do mestre continua registrada só em `overridden_action_values` (o valor que ela deslocou), e
@@ -787,11 +785,9 @@ Isso significa, na prática:
   dono de uma action ou reaction vê tudo que é seu; qualquer outro participante vê tudo
   **menos** a deny-list. Não existe uma "verdade única" que o front possa cachear e
   reutilizar entre usuários.
-- **O alvo de um ataque não é uma classe privilegiada.** Uma finta contra você não avisa
-  que era finta **enquanto aquele turno ainda está aberto**. A regra que esconde `feint` de
-  quem não é dono/mestre é **temporal** (`isSettled`, por turno), não de classe — e como hoje
-  todo turno que chega a este endpoint já está fechado, `feint`, quando presente, chega **a
-  todo viewer** na prática atual. Ver a nota sobre `feint` mais acima.
+- **Percepção da finta.** Durante o turno aberto o alvo precisa perceber a
+  finta para conhecê-la. Depois da liquidação ela fica visível a quem pode
+  ver a ação. A lista de testes contra ela continua restrita ao mestre.
 - **A esquiva fechada chega a terceiros indistinguível de uma esquiva comum.**
   `reactionKind: "closedDodge"` vira `"dodge"` (e `"closedEscape"` vira `"escape"`) para
   quem não é dono nem mestre — o rótulo é o vazamento; ver a nota em

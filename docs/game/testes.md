@@ -403,8 +403,8 @@ como dificuldade; o mestre pode trocar a perícia desse teste.
 
 #### A diferença vai para o golpe de verdade
 
-A diferença da Finta contra a Visão (de sucesso, ou de falha por menos de 10) mede o quanto o alvo foi
-enganado, e vai para a próxima ação de verdade:
+A diferença entre Finta e Visão passa para a próxima ação de verdade. Vale também
+uma diferença negativa, inclusive se a falta chegar a 10 e a sequência continuar.
 
 - **ataque:** entra no acerto contra o alvo enganado;
 - **movimento junto de outra coisa** (uma ação composta): entra nas duas velocidades, a do movimento
@@ -494,15 +494,5 @@ físico**.
 > Spec de produto: `docs/superpowers/specs/2026-12-06-skill-tests-design.pt-br.md` (§3, §4, §5, §16, §17).
 > Código-fonte: `internal/domain/skilltest/`.
 >
-> - TODO (finta, regras de 2026-12-22/23): hoje a finta vai num ataque, só decide quem a vê
->   (`feint_perceived`) e não pesa no golpe (`TODO(finta)` em `turn_resolver.go`). Passa a ser: a ação
->   marcada com Finta é toda falsa; a velocidade dela é o teste de Finta (não a Ligeireza); ela rola um
->   acerto falso (sem dano) que é a dificuldade da reação do alvo enganado (crítico nele não dobra); a
->   ação seguinte do mesmo ator, enviada antes de o mestre abrir a próxima, entra logo depois da finta,
->   atrasada pela falta da Finta contra a velocidade dela (atrasos somam; pode cair no round seguinte);
->   cada finta paga a barra como ação; a diferença Finta × Visão vai para a próxima ação de verdade
->   (acerto; ação composta: as duas velocidades; só movimento: espera), passando pela corrente de
->   fintas (vale a última); falha ≥10 numa finta de ataque: Guarda aberta vista só pelo alvo, corrente
->   segue, fecha quando uma finta seguinte passa; tudo se perde quando o fluxo disputado para.
 > - TODO [dono] (ação composta): a diferença da finta nas duas velocidades precisa ser enriquecida
 >   quando existirem a ordem das partes de uma ação e as ações compostas.

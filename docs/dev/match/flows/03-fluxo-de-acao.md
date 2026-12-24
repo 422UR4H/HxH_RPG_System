@@ -23,6 +23,11 @@ que mata a latência de mesa.
 > `handleReaction`. Os dois campos viajam juntos ou nenhum — `reactToId` diz *"isto é reação"*
 > e `reactionKind` diz *o que custa*.
 
+Na [finta](../../api/match-combat-ws.md#finta), o primeiro `enqueue_action`
+declara uma imitação. O seguinte, do mesmo ator, declara outra finta ou a ação
+de verdade. Cada uma tem seu próprio turno, uso de barra e abertura. O servidor
+vincula a continuação pela ordem em que o personagem declarou as ações.
+
 ## Visão geral
 
 ```mermaid
@@ -155,7 +160,7 @@ escolher e de medir o preço provisório (ver `combat-engine.md`, "Até quando v
 duelo").
 
 **`pull_action` reusa a mesma operação, sem porteiro.** Antecipar uma action é prerrogativa do
-mestre.
+mestre. A sessão preserva as dependências de movimentos empilhados e de fintas ainda na fila.
 
 ## Tempo 3 — reagir
 

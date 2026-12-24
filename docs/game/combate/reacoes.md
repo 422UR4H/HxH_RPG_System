@@ -270,7 +270,9 @@ Gon, que era o alvo, vê isso quando o mestre abre a ação, e responde com um s
 - **O atacante reage ao contra-ataque** como a qualquer golpe, com o que a Guarda aberta deixa: sem
   esquiva por reflexo, sem repelir, a defesa só vale rolada e o escape tem desvantagem.
 - **A finta:** numa finta de ataque que falha por 10 ou mais, só o alvo vê a Guarda aberta, e só ele
-  pode contra-atacar ([A finta](../testes.md#a-finta)).
+  pode contra-atacar ([A finta](../testes.md#a-finta)). Quem percebe o blefe sem essa
+  brecha pode deixar passar. Só quem acreditou no golpe pode repeli-lo. Nesse caso,
+  compare o repelir ao acerto falso e use o teste de Finta como velocidade do atacante.
 - Reagir de outro jeito a um golpe que caiu continua sendo escolha sua.
 
 **O golpe preparado.** Mantenha a arma, o acerto, o dano e os ajustes compatíveis do golpe

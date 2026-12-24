@@ -143,9 +143,11 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
   Visão anulada → 1 nível (não 2); Lesionado só no ataque → 1 nível; Lesionado no ataque e na
   defesa → 1 nível; Visão anulada + Lesionado no ataque → 2 níveis (dois status); Tato no
   equilíbrio com penalidade N → −N uma vez. Num teste de um conjunto só nada muda.
-- **Finta (R5).** O que pesa no ataque pesa na finta — mas a finta ainda não tem total derivado
-  (o motor não a resolve), então hoje não recebe nada. `TODO(finta)` em `turn_resolver.go`, ao
-  lado do `Test` do acerto.
+- **Finta.** O teste pertence ao conjunto de ataque. O viés de Lento alcança a
+  perícia Finta. A velocidade lê o mesmo teste e o mesmo viés uma única vez.
+  A brecha da finta limita a defesa contra o alvo que a percebeu. Ela fica na
+  sessão, separada do status público. Quando as duas Guardas estão abertas,
+  aplique a restrição uma vez. A percepção da fase 5 continua fora.
 
 O Debilitado pesa em **todo** teste da aptidão (acerto, reflexo, evasão, defesa, repelir,
 `actionSpeed`, `moveSpeed` e `skills[]`). **`skills[]`** ganhou o total derivado

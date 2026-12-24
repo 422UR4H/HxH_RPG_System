@@ -58,7 +58,7 @@ castigo — às vezes é a jogada certa. Mas é uma escolha.
 Cada ação que você envia rola a sua própria **velocidade de ação**. É ela que define sua
 posição na fila.
 
-**Um movimento puro não rola velocidade de ação**: ele vale pela sua própria velocidade de
+**Um movimento puro de verdade não rola velocidade de ação**: ele vale pela sua própria velocidade de
 movimento. Uma ação que ataca, usa uma habilidade, defende ou esquiva rola a velocidade de ação
 normalmente, e uma ação que move e ataca ao mesmo tempo vale pela **menor** das duas. O round
 livre segue a mesma regra: abre primeiro quem tem a maior velocidade.
@@ -183,6 +183,31 @@ sistema não volta atrás para reordenar o que já foi jogado.
 > Se você quer recuar e atacar mas **na sua ordem**, não use o cait: mande as duas ações
 > separadas. O cait existe justamente para quando tanto faz — ou quando você quer as duas ao
 > mesmo tempo.
+
+## A vez depois de uma finta
+
+Cada [finta](../testes.md#a-finta) paga o preço de uma ação. O total do teste de
+Finta entra na média, mesmo quando você só finge se mover. A ação seguinte pode
+sair sem saldo de ação. Ela também paga o preço e entra na média quando abre.
+Um movimento de verdade ainda precisa passar pela barra de movimento.
+
+Compare o total da Finta com a velocidade final da próxima ação. Se faltar,
+desconte a falta da prioridade em que a finta abriu. Em uma ação combinada,
+compare com a menor velocidade. Um golpe carregado paga também o atraso da Carga
+uma vez. Em empate, a continuação tem a vez.
+
+Por exemplo, uma finta de 24 abre em 24. A próxima finta tira 28 e entra em
+20, pois faltaram 4. Para um golpe de 31 faltam mais 3. Ele entra em 17 e
+alguém com prioridade 19 age antes dele. Quando a prioridade chega a zero
+ou menos, o atraso que sobra passa uma vez ao round seguinte.
+
+Isso vale também se o mestre encerrou o round sem abrir outra ação. Por
+exemplo, uma finta de 12 abre em 12 e o golpe de 29 chega depois da virada,
+antes da primeira abertura. Faltaram 17. O atraso passou 5 da prioridade
+anterior. Se o golpe entraria em 29 no novo round, entra em 24.
+
+No fim da batalha, as fintas que ainda esperavam na fila saem sem penalidade
+por troca. As outras ações continuam na fila, sem a vantagem da sequência.
 
 ## Enxergando a barra
 

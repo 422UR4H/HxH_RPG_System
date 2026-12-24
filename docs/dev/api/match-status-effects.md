@@ -587,8 +587,9 @@ que cada efeito faz a qual teste, para a UI poder explicar:
 (ataque e defesa) e recebe o que pesa em cada um; mas um efeito que alcança os dois (a Visão
 anulada, o Tato no equilíbrio, um `injured` no ataque e na defesa) pesa **uma vez**, pela parte
 mais forte — a Visão anulada dá 1 desvantagem no repelir, não 2. Efeitos diferentes somam (Visão
-anulada + `injured` no ataque = 2). Num teste de um domínio só nada muda. A finta não tem total
-derivado e não recebe nada (quando tiver, será teste de ataque).
+anulada + `injured` no ataque = 2). Num teste de um domínio só nada muda. O teste de Finta recebe
+os efeitos de ataque e os de sua perícia uma vez. Seu total já é a velocidade da ação.
+Aplique os efeitos do acerto falso na própria rolagem dele.
 
 Como entram: cada nível de desvantagem é **um nível** de viés, que se soma aos do mestre e do sistema (cada
 nível cancela um do sinal oposto; teto de 10). A penalidade soma ao modificador. A falha

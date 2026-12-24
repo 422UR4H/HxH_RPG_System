@@ -29,21 +29,31 @@ Cada ação também é feita de uma ou mais destas quatro coisas — **ataque**,
 completa (e por que o repelir é ataque **e** defesa) está em [Reações › Do que cada ação é
 feita](reacoes.md#do-que-cada-ação-é-feita).
 
+## Fintar
+
+No round disputado, escolha um personagem e finja um ataque comum, um movimento ou
+os dois juntos. O teste de Finta dá a velocidade. Você paga a barra de ação uma vez.
+A peça fica no lugar e a barra de movimento fica livre. Se imitar um ataque, role um
+acerto separado. Quem cair no blefe reage a esse acerto e paga pela reação que fizer.
+
+Declare o golpe de verdade em outra ação. Para aproveitar a sequência, envie essa
+ação antes que o mestre abra a próxima. Veja [A finta](../testes.md#a-finta).
+
 ## Velocidade da Ação
 
 A velocidade determina a **ordem de resolução** das ações no round. Composta por:
 - **Barra** — valor base de velocidade
 - **Rolagem de Verificação** — resultado da rolagem de velocidade
 
-O resultado final define a posição na fila de prioridade.
+A fila usa o resultado final, os saldos das barras e os atrasos aplicáveis.
 
 ## Fila de Prioridade
 
 O sistema usa uma fila de prioridade ordenada por velocidade para resolver as ações:
 
-- **Ação com maior velocidade** é processada primeiro
+- A ação elegível de **maior prioridade** vem primeiro
 - Ações são adicionadas à fila mantendo a ordenação
-- A ação mais rápida é processada e removida da fila
+- Ao abrir uma ação, o mestre a tira da fila
 - É possível consultar a próxima ação sem removê-la
 - Uma ação específica pode ser cancelada e removida da fila
 

@@ -24,8 +24,9 @@ o tempo real e atualiza o limite do relógio. Repetir o regime atual não tem ef
 
 Nos dois regimes, o desempate segue a ordem de entrada. Um movimento empilhado
 espera o movimento anterior sair da fila. O mestre pode antecipar uma ação por
-UUID com `pull_action`, mesmo sem saldo suficiente. A dependência entre movimentos
-continua valendo e a sessão recusa a antecipação nesse caso antes de fechar o turno.
+UUID com `pull_action`, mesmo sem saldo suficiente. Uma ação não pode ultrapassar o
+movimento do qual depende nem a finta que a antecede. A sessão recusa a
+antecipação nesses casos antes de fechar o turno.
 
 ### Preço e ordem no round disputado
 
@@ -44,6 +45,23 @@ Por exemplo, com preço 11 e saldo inicial zero, uma ação de velocidade 23 dei
 12. A próxima, de velocidade 17, pode abrir porque sobraram 12. Sua chave é
 `(23 + 17) / 2 − 11 = 9`. Ela pode ficar atrás de outra ação de chave 11 e
 ainda assim acontecer no mesmo round.
+
+## Continuação de uma finta
+
+A primeira declaração posterior do mesmo ator fica ligada à finta. A sequência
+pode começar com as duas na fila ou receber a segunda até a próxima abertura,
+mesmo após um `close_turn`. O cancelamento ou consumo da sucessora desfaz o
+vínculo. A declaração seguinte não herda o lugar deixado por ela.
+
+Uma continuação pode abrir sem saldo na barra de ação. O preço, a média e as
+restrições da barra de movimento continuam valendo. A ordem considera a diferença
+de velocidade e parte da prioridade na qual a finta abriu. Assim, a sequência
+pode ter uma ação de outro personagem no meio ou passar para o round seguinte.
+Veja [a conta na barra](../../game/combate/barra-de-acao.md#a-vez-depois-de-uma-finta).
+
+No fim da batalha, a sessão encerra as sequências e tira da fila as fintas ainda
+pendentes. O mestre e o dono acompanham o cancelamento sem penalidade de troca.
+Não restaure uma finta de uma batalha anterior ao desfazer um status.
 
 ## Abertura, reações e fechamento
 
