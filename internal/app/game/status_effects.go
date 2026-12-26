@@ -709,7 +709,7 @@ func (r *Room) stampStatusEventsLocked(writes []statuseffect.Write, in statusIns
 		if !in.keepActionID {
 			ev.ActionID = cloneUUIDPtr(in.actionID)
 		}
-		ev.Listing = statuseffect.ResolveListing(e, subject, pcPublic)
+		ev.Listing = statuseffect.ResolveListing(r.session.PerceivedEffect(e), subject, pcPublic)
 		ev.Views = r.sessionPlayerViewsLocked(owner, func(pid uuid.UUID) (masteraction.View, bool) {
 			return masteraction.ViewFull, in.sight[charID][pid] || r.seesCharacterLocked(pid, charID)
 		})
@@ -913,6 +913,7 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 	viewer := statuseffect.Viewer{UserID: pid, IsMaster: isMaster}
 	list = []StatusEffectPayload{}
 	for _, e := range session.StatusEffectsOf(charID) {
+		e = session.PerceivedEffect(e)
 		if !statuseffect.Listed(e, viewer, subject, pcPublic) {
 			continue
 		}

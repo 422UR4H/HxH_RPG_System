@@ -197,7 +197,8 @@ type Room struct {
 	persistMu sync.Mutex
 	// pendingTurns is what happened inside each open turn and is written only with that turn's
 	// close (turnWrites, owner decision 2026-10-01), keyed by turn. Guarded by mu.
-	pendingTurns map[uuid.UUID]*turnWrites
+	pendingTurns          map[uuid.UUID]*turnWrites
+	unwrittenObservations []skilltest.Observation
 	// unwrittenSheets and unwrittenRoundEnds are what a failed write left for the next one to
 	// carry (unwritten.go). Guarded by mu.
 	unwrittenSheets    map[uuid.UUID]*pendingSheet
@@ -1171,6 +1172,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// A cobrança do round que o mesmo comando fechou (I-1), depois do fechamento do turno.
 				charge = r.recordChargeLocked(result.RoundCharge, result.ClosedRound, result.ClosedTurn, nil)
 				// As correntes que aconteceram no fechamento e na abertura, na mesma seção crítica.
+				if result.OpenedTurn != nil {
+					r.pendAmbushLocked(result.OpenedTurn.ActionRef())
+				}
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
@@ -1432,6 +1436,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
 					restraints: result.Restraints, restraintDrops: result.RestraintDrops,
 				})
+				if result.OpenedTurn != nil {
+					r.pendAmbushLocked(result.OpenedTurn.ActionRef())
+				}
 				closedChains, openedChains = r.transitionChainsLocked(
 					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
@@ -1685,11 +1692,13 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		resAge := r.stampResolutionLocked()
 		turnID := session.CurrentTurnID()
 		var opened action.Action
+		var perception perceptionChange
 		if err == nil {
 			// A copy, under the lock: result.Opened aliases the turn's own reaction.
 			opened = *result.Opened
 			// A resposta pode substituir a padrão assim que a trava sair.
 			// Registre os leitores junto com a abertura.
+			perception = r.attackPerceptionLocked(opened, turnID)
 			r.recordReactionSightLocked(turnID, opened)
 		}
 		// A corrente da reação aconteceu ao abrir (OpenReaction a deixa pendente): Guarda,
@@ -1701,6 +1710,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(err)))
 			return
 		}
+		r.announcePerception(perception)
 		// No escape displaces here, not even the Shift one that rolls nothing: every escape can
 		// FAIL — it clears its test only if the movement AND the dodge both beat the attacker's
 		// hit — and whether it did is only known when the turn closes. Opening one shows the
@@ -2254,7 +2264,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// Piece: the master's drag, place or take-off (spec §4.3, "Master action de peça"). Before
 		// the Interact branch: a piece action names a character, not a wall.
 		if ma.Move != nil || payload.Remove != nil {
-			r.applyMasterPieceAction(client, ma, payload.Remove != nil)
+			r.applyMasterPieceAction(client, ma, payload.Remove != nil, payload.Move != nil && payload.Move.Forced)
 			r.refreshStrikeReach()
 			return
 		}
@@ -2370,6 +2380,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	case MsgTypeRelinkStatusEffect:
 		r.handleRelinkStatusEffect(client, incoming.Payload)
 
+	case MsgTypeSetPerceptionViewers, MsgTypeEditStealth, MsgTypeRequestSearch:
+		r.handlePerception(client, incoming.Type, incoming.Payload)
 	case MsgTypeSetPerceptionRules:
 		r.handleSetPerceptionRules(client, incoming.Payload)
 
@@ -2867,7 +2879,7 @@ func (r *Room) announceOpenedTurn(
 	}
 	r.mu.RUnlock()
 	if !moveSkipped {
-		origin = r.applyOpenedMove(act)
+		origin = r.applyOpenedMove(act, opened.GetID())
 	} else {
 		r.mu.Lock()
 		r.rebaseMovesLocked()
@@ -2878,6 +2890,7 @@ func (r *Room) announceOpenedTurn(
 	// from each recipient's projection below, but nothing can move a piece or change anyone's
 	// sight in between: every message that can (master drags, wall changes, a close) comes from
 	// the master, on the same read pump that is running this open.
+	r.openingPerception(opened.GetID(), act)
 	r.recordOpenedMoveViews(opened, origin, moveSkipped)
 
 	turnID, actorID, actionID := opened.GetID(), act.GetActorID(), act.GetID()
@@ -3011,6 +3024,11 @@ func (r *Room) persistClosedTurn(
 	// own transaction, or lost with it.
 	r.followAnchorsLocked()
 	inTurn := r.takeTurnWritesLocked(t.GetID())
+	observations := slices.Clone(r.unwrittenObservations)
+	r.unwrittenObservations = nil
+	for _, o := range inTurn.observations {
+		observations = putObservation(observations, o)
+	}
 	// O cancelledActionIds também: o registro do desfazer morre com o turno.
 	anchored = uniqueIDs(append(anchoredChars(inTurn.statusEffects), inTurn.statusCancelChars()...))
 	// Para quem cada reator estava Escondido: o da abertura, ou — reação nunca aberta — agora,
@@ -3068,6 +3086,7 @@ func (r *Room) persistClosedTurn(
 	err := r.deps.RoundRepo.PersistTurnClose(context.Background(), appmatch.TurnCloseData{
 		Scene: activeScene, Round: activeRound, Turn: t, Action: &act,
 		MatchUUID: matchUUID, Resolution: res, Overrides: overrides,
+		Observations:  observations,
 		MasterActions: inTurn.masterActions, CancelledActions: inTurn.cancelledActions, Board: board, Memories: memories,
 		MoveViews: inTurn.moveViews, LandingViews: landingViews, ReactionMoveViews: inTurn.reactionMoveViews, StatusBars: statusBars,
 		NextRound: nextRound, UnwrittenRoundEnds: roundEnds, Clock: &clockSnap,
@@ -3099,6 +3118,17 @@ func (r *Room) persistClosedTurn(
 		// já estavam (a ordem em que aconteceram), e a próxima gravação os leva.
 		r.mu.Lock()
 		r.markSheetsUnwrittenLocked(damaged)
+		// Uma tentativa vigente continua ligada à ficha. O turno que falhou não virou linha.
+		for _, o := range observations {
+			if o.TurnID == t.GetID() {
+				o.TurnID = uuid.Nil
+				o.ActionID = uuid.Nil
+			}
+			r.unwrittenObservations = putObservation(r.unwrittenObservations, o)
+			if current, ok := session.CurrentStealth(o.ActorID); ok && current.ID == o.ID {
+				session.RememberObservation(o)
+			}
+		}
 		// O que era do turno virou sobra de uma gravação que falhou: vai com a próxima, inteiro.
 		for id := range sheets {
 			delete(r.turnSheets, id)
@@ -4097,6 +4127,7 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}
 	r.statusViews[playerID] = views
+	payload.Observations = r.observationsForLocked(playerID)
 	r.skillTestsForFullStateLocked(payload, playerID, isMaster)
 	r.chainsForFullStateLocked(payload, playerID, isMaster)
 	if isMaster {
@@ -4681,7 +4712,7 @@ func (r *Room) playerOwnsExistingPiece(
 // A imitação grava a mesma origem para projeção e histórico, sem mover a peça.
 //
 // The caller must NOT hold r.mu — applyMove takes it.
-func (r *Room) applyOpenedMove(a action.Action) *[3]int {
+func (r *Room) applyOpenedMove(a action.Action, turn uuid.UUID) *[3]int {
 	if a.Move == nil {
 		return nil
 	}
@@ -4691,7 +4722,7 @@ func (r *Room) applyOpenedMove(a action.Action) *[3]int {
 		a.Move.From, _ = r.pieceSlotOf(a.GetActorID().String())
 		return a.Move.From
 	}
-	return r.applyMove(a.GetActorID(), a.Move, true)
+	return r.applyMove(a, a.Move, true, turn)
 }
 
 // applyClosedEscapes puts on the board what the close decided about every escape of the turn
@@ -4735,7 +4766,7 @@ func (r *Room) applyClosedEscapes(closed *turnentity.Turn, res *domainservice.Tu
 			continue
 		}
 		if mv := closedEscapeMove(reaction, cr); mv != nil {
-			r.applyMove(reaction.GetActorID(), mv, false)
+			r.applyMove(*reaction, mv, false, closed.GetID())
 			r.sendPendingMoves()
 		}
 	}
@@ -4808,7 +4839,8 @@ func escapeLandingEditOf(p EditActionPayload) *appmatch.EscapeLandingEdit {
 //
 // The caller must NOT hold r.mu — this takes it, and applyAndRelayPieceMove's relay takes it
 // again afterwards.
-func (r *Room) applyMove(actor uuid.UUID, move *action.Move, relative bool) *[3]int {
+func (r *Room) applyMove(a action.Action, move *action.Move, relative bool, turn uuid.UUID) *[3]int {
+	actor, act := a.GetActorID(), a.GetID()
 	if move == nil {
 		return nil
 	}
@@ -4853,10 +4885,20 @@ func (r *Room) applyMove(actor uuid.UUID, move *action.Move, relative bool) *[3]
 	// here would drop an elevated piece to the ground on any horizontal step whose z is 0.
 	// Preserving it is always right for a horizontal move; the vertical case belongs to
 	// whoever writes the contract.
+	_, hidden := r.hiddenEffectOfLocked(actor)
+	renew := a.Stealth || hidden && (oa != move.Position[0] || ob != move.Position[1])
+	var before statusBefore
+	if renew {
+		before = r.statusBeforeLocked(r.session, &act)
+	}
 	r.pieces[pieceID] = moved
 	r.rebaseMovesLocked()
+	var change perceptionChange
+	if renew {
+		change = r.hideLocked(before, actor, turn, act, false)
+	}
 	r.mu.Unlock()
-
+	r.announcePerception(change)
 	// origin is uuid.Nil: the server moved this one and nobody's browser predicted it, so
 	// nobody is skipped and the message goes out as a server message.
 	r.relayPieceMove(moved, old, true, uuid.Nil)

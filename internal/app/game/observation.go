@@ -1,0 +1,395 @@
+package game
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
+)
+
+const (
+	MsgTypeSetPerceptionViewers MessageType = "set_perception_viewers"
+	MsgTypeEditStealth          MessageType = "edit_stealth"
+	MsgTypeRequestSearch        MessageType = "request_search"
+	MsgTypePerceptionUpdated    MessageType = "perception_updated"
+)
+
+type observationWriter interface {
+	SaveObservations(context.Context, []skilltest.Observation) error
+}
+
+type ObservationPayload struct {
+	ID         uuid.UUID                      `json:"id"`
+	ActorID    uuid.UUID                      `json:"actorId"`
+	Kind       string                         `json:"kind"`
+	At         time.Time                      `json:"at"`
+	Stealth    any                            `json:"stealth,omitempty"`
+	EffectID   *uuid.UUID                     `json:"effectId,omitempty"`
+	ActionID   *uuid.UUID                     `json:"actionId,omitempty"`
+	TurnID     *uuid.UUID                     `json:"turnId,omitempty"`
+	Readings   *[]readingPayload              `json:"readings,omitempty"`
+	Visibility *StatusEffectVisibilityPayload `json:"visibility,omitempty"`
+}
+type readingPayload struct {
+	TargetID uuid.UUID                `json:"targetId"`
+	Check    skilltestwire.MasterTest `json:"check"`
+	Grade    string                   `json:"grade"`
+}
+
+func (r *Room) observationForLocked(o skilltest.Observation, pid uuid.UUID) (ObservationPayload, bool) {
+	p := ObservationPayload{ID: o.ID, ActorID: o.ActorID, Kind: o.Kind, At: o.At}
+	if pid != r.masterUUID {
+		if o.Kind != "stealth" || o.Stealth == nil || r.ownerOfLocked(o.ActorID) != pid {
+			return p, false
+		}
+		v, ok := skilltest.ViewFor(o.Stealth, skilltest.DisplayAfterRoll, true)
+		if !ok {
+			return p, false
+		}
+		p.Stealth = skilltestwire.PlayerTestOf(v, []string{})
+		return p, true
+	}
+	if o.ActionID != uuid.Nil {
+		p.ActionID = &o.ActionID
+	}
+	if o.TurnID != uuid.Nil {
+		p.TurnID = &o.TurnID
+	}
+	if o.EffectID != uuid.Nil {
+		p.EffectID = &o.EffectID
+	}
+	if o.Stealth != nil {
+		p.Stealth = skilltestwire.MasterTestOf(o.Stealth)
+		p.Visibility = &StatusEffectVisibilityPayload{Mode: "players", PlayerIDs: slices.Collect(maps.Keys(o.Grants))}
+		if o.Everyone {
+			p.Visibility.Mode = "public"
+		}
+	}
+	readings := make([]readingPayload, 0, len(o.Readings))
+	for _, v := range o.Readings {
+		readings = append(readings, readingPayload{TargetID: v.TargetID, Check: skilltestwire.MasterTestOf(&v.Check), Grade: v.Grade})
+	}
+	p.Readings = &readings
+	return p, true
+}
+
+func (r *Room) observationsForLocked(pid uuid.UUID) []ObservationPayload {
+	var out []ObservationPayload
+	for _, id := range r.session.CharacterIDs() {
+		if o, ok := r.session.CurrentStealth(id); ok {
+			if p, show := r.observationForLocked(o, pid); show {
+				out = append(out, p)
+			}
+		}
+	}
+	if w := r.pendingTurns[r.openTurnIDLocked()]; w != nil {
+		for _, o := range w.observations {
+			if o.Kind == "stealth" {
+				continue
+			}
+			if p, show := r.observationForLocked(o, pid); show {
+				out = append(out, p)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b ObservationPayload) int { return a.At.Compare(b.At) })
+	return out
+}
+
+// A geometria é a da ficha. Uma parede que só bloqueia movimento não corta a visão.
+func (r *Room) perceptionPathLocked(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
+	if !r.hasBoardLocked() {
+		return matchsession.PerceptionTarget{CanSee: true}, true
+	}
+	a, ok := r.pieceSlotOf(from.String())
+	if !ok {
+		return matchsession.PerceptionTarget{}, false
+	}
+	b, ok := r.pieceSlotOf(to.String())
+	if !ok {
+		return matchsession.PerceptionTarget{}, false
+	}
+	grid := r.session.GetGrid()
+	ax, ay := mapservice.SlotCenterToLocal(a[0], a[1], grid)
+	bx, by := mapservice.SlotCenterToLocal(b[0], b[1], grid)
+	poly := r.session.VisibilityFrom(service.Point2D{X: ax, Y: ay})
+	sight := service.IsVisible(service.Point2D{X: bx, Y: by}, []service.VisibilityPolygon{poly})
+	piece := r.pieces[r.pieceOfLocked(to.String())]
+	return matchsession.PerceptionTarget{Distance: mapservice.SlotDistance(a[0], a[1], b[0], b[1], grid), Wall: !sight, CanSee: sight && (piece.Visible == nil || *piece.Visible)}, true
+}
+
+func putObservation(list []skilltest.Observation, o skilltest.Observation) []skilltest.Observation {
+	for i := range list {
+		if list[i].ID == o.ID {
+			list[i] = o
+			return list
+		}
+	}
+	return append(list, o)
+}
+
+// Escreve na transação do turno que causou o teste, inclusive na fuga que acaba de pousar.
+// Entre turnos, um comando do mestre só instala a nova lista se a gravação funcionar.
+func (r *Room) saveObservationLocked(o skilltest.Observation, turn uuid.UUID) error {
+	if turn != uuid.Nil {
+		w := r.turnWritesLocked(turn)
+		w.observations = putObservation(w.observations, o)
+		return nil
+	}
+	if repo, ok := r.deps.SkillTestRepo.(observationWriter); ok {
+		return repo.SaveObservations(context.Background(), []skilltest.Observation{o})
+	}
+	return nil
+}
+
+type perceptionCommand struct {
+	AttemptID   uuid.UUID                      `json:"attemptId"`
+	Visibility  *StatusEffectVisibilityPayload `json:"visibility"`
+	CharacterID uuid.UUID                      `json:"characterId"`
+	Sense       enum.SkillName                 `json:"sense"`
+	Bias        int                            `json:"bias"`
+	Modifier    int                            `json:"modifier"`
+}
+
+func (r *Room) handlePerception(client *Client, kind MessageType, raw json.RawMessage) {
+	if !r.IsMaster(client.userUUID) {
+		client.SendMessage(NewErrorMessage("forbidden", "Só o mestre pode fazer isso."))
+		return
+	}
+	var p perceptionCommand
+	if json.Unmarshal(raw, &p) != nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido de percepção."))
+		return
+	}
+	r.persistMu.Lock()
+	r.mu.Lock()
+	if r.session == nil {
+		r.mu.Unlock()
+		r.persistMu.Unlock()
+		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
+		return
+	}
+	change, err := r.perceptionCommandLocked(kind, p)
+	r.mu.Unlock()
+	r.persistMu.Unlock()
+	if err != nil {
+		r.refuseSkillTest(client, err)
+		return
+	}
+	r.announcePerception(change)
+}
+
+func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (perceptionChange, error) {
+	var o skilltest.Observation
+	var err error
+	var change perceptionChange
+	s := r.session
+	turn := r.openTurnIDLocked()
+	switch kind {
+	case MsgTypeRequestSearch:
+		o, err = s.Search(p.CharacterID, turn, uuid.Nil, p.Sense, r.perceptionPathLocked)
+	case MsgTypeEditStealth:
+		current, e := s.StealthAttempt(p.AttemptID)
+		if e != nil {
+			return change, e
+		}
+		if current.TurnID != turn || turn == uuid.Nil {
+			return change, errtext.Sentence("Só é possível editar a Furtividade no turno da tentativa.")
+		}
+		if p.Bias < -match.MaxBiasLevels || p.Bias > match.MaxBiasLevels {
+			return change, errtext.Sentence("Confira os níveis de vantagem ou desvantagem.")
+		}
+		o, err = s.ReviseStealth(p.AttemptID, action.RollCondition{Modifier: p.Modifier, Bias: p.Bias})
+	case MsgTypeSetPerceptionViewers:
+		if p.Visibility == nil {
+			return change, errtext.Sentence("Informe quem pode ver o personagem.")
+		}
+		a, e := audienceOf(*p.Visibility)
+		if e != nil {
+			return change, e
+		}
+		o, err = appmatch.PerceptionReaders(s, r.masterUUID, p.AttemptID, a, r.now())
+		if err == nil {
+			change.before = r.pieceSightLocked()
+		}
+	}
+	if err != nil {
+		return change, err
+	}
+	if err = r.saveObservationLocked(o, turn); err != nil {
+		return change, err
+	}
+	if kind == MsgTypeSetPerceptionViewers {
+		s.RememberObservation(o)
+		change.refreshLocked(r, o.ActorID)
+	}
+	change.report = &o
+	change.masterOnly = kind == MsgTypeSetPerceptionViewers
+	return change, nil
+}
+
+type perceptionChange struct {
+	before, after     map[uuid.UUID]map[string]bool
+	actor             uuid.UUID
+	report            *skilltest.Observation
+	masterOnly, flush bool
+}
+
+func (c *perceptionChange) refreshLocked(r *Room, actor uuid.UUID) {
+	c.actor = actor
+	c.after = r.pieceSightLocked()
+	r.refreshNPCCardsLocked()
+}
+
+func (r *Room) announcePerception(change perceptionChange) {
+	if change.flush {
+		r.flushStatusEffects()
+	}
+	if change.actor != uuid.Nil {
+		r.relayHiddenChange(change.before, change.after)
+		r.pushMasterPieceView()
+		r.syncSight()
+		r.syncStatusViews([]uuid.UUID{change.actor})
+		r.refreshStrikeReach()
+	}
+	if change.report == nil {
+		return
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for pid, c := range r.clients {
+		if change.masterOnly && pid != r.masterUUID {
+			continue
+		}
+		if p, ok := r.observationForLocked(*change.report, pid); ok {
+			c.SendMessage(NewServerMessage(MsgTypePerceptionUpdated, p))
+		}
+	}
+}
+
+func (r *Room) recordPerceptionLocked(before statusBefore, actor, turn uuid.UUID, o *skilltest.Observation, writes []statuseffect.Write) perceptionChange {
+	change := perceptionChange{report: o}
+	if o != nil {
+		if err := r.saveObservationLocked(*o, turn); err != nil {
+			log.Printf("Gravação da percepção %s pendente: %v", o.ID, err)
+			r.unwrittenObservations = putObservation(r.unwrittenObservations, *o)
+		}
+	}
+	if len(writes) > 0 {
+		change.before = before.pieces
+		change.refreshLocked(r, actor)
+		if turn != uuid.Nil {
+			before.instant.turnID = &turn
+		}
+		r.stampStatusEventsLocked(writes, before.instant)
+		if turn != uuid.Nil {
+			w := r.turnWritesLocked(turn)
+			w.statusEffects = append(w.statusEffects, writes...)
+		} else {
+			change.flush = r.holdStatusEffectWritesLocked(writes)
+		}
+	}
+	return change
+}
+
+func (r *Room) hideLocked(before statusBefore, actor, turn, act uuid.UUID, forced bool) perceptionChange {
+	o, w, err := r.session.Hide(actor, turn, act, forced, r.perceptionPathLocked)
+	if err != nil {
+		log.Printf("Erro no teste de Furtividade da ficha %s: %v", actor, err)
+		return perceptionChange{}
+	}
+	return r.recordPerceptionLocked(before, actor, turn, &o, w)
+}
+
+// A trava cobre também o intervalo entre o fechamento anterior e a chegada das peças.
+func (r *Room) pendAmbushLocked(a *action.Action) {
+	if a == nil || a.Attack == nil || !matchsession.IsMeleeWeapon(a.Attack.Weapon) {
+		return
+	}
+	if o, ok := r.session.CurrentStealth(a.GetActorID()); ok && o.Stealth != nil {
+		r.session.MarkSurprisePending(a)
+	}
+}
+
+func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptionChange {
+	if a.Attack == nil || a.Feint != nil {
+		return perceptionChange{}
+	}
+	s := r.session
+	actor, act := a.GetActorID(), a.GetID()
+	melee := matchsession.IsMeleeWeapon(a.Attack.Weapon)
+	if melee {
+		for _, id := range a.TargetID {
+			s.SetSurprised(act, id, false)
+		}
+	}
+	if a.Chain.Skipped || a.StrikeSuspended {
+		return perceptionChange{}
+	}
+	if _, hidden := r.hiddenEffectOfLocked(actor); !hidden {
+		return perceptionChange{}
+	}
+	policy := s.HiddenAttackPolicy(act)
+	current, ok := s.CurrentStealth(actor)
+	measured := ok && current.Stealth != nil
+	if !measured && policy != "remove" {
+		return perceptionChange{}
+	}
+	before := r.statusBeforeLocked(s, &act)
+	var report *skilltest.Observation
+	if melee && measured {
+		o, err := s.Ambush(actor, turn, act, a.TargetID, r.perceptionPathLocked)
+		if err != nil {
+			log.Printf("Erro na leitura da emboscada %s: %v", act, err)
+			return perceptionChange{}
+		}
+		for _, v := range o.Readings {
+			s.SetSurprised(act, v.Check.CharacterID, v.Grade == string(skilltest.GradeNone))
+		}
+		report = &o
+	}
+	var writes []statuseffect.Write
+	if policy == "remove" || melee && policy != "keep" {
+		writes = s.Expose(actor)
+	}
+	return r.recordPerceptionLocked(before, actor, turn, report, writes)
+}
+
+func (r *Room) openingPerception(turn uuid.UUID, a action.Action) {
+	if a.Attack == nil && a.Search == "" && (!a.Stealth || a.Move != nil) {
+		return
+	}
+	r.mu.Lock()
+	var change perceptionChange
+	actor, act := a.GetActorID(), a.GetID()
+	switch {
+	case a.Search != "":
+		o, err := r.session.Search(actor, turn, act, enum.SkillName(a.Search), r.perceptionPathLocked)
+		if err != nil {
+			log.Printf("Erro na busca da ficha %s: %v", actor, err)
+		} else {
+			change = r.recordPerceptionLocked(statusBefore{}, actor, turn, &o, nil)
+		}
+	case a.Stealth:
+		change = r.hideLocked(r.statusBeforeLocked(r.session, &act), actor, turn, act, false)
+	default:
+		change = r.attackPerceptionLocked(a, turn)
+	}
+	r.mu.Unlock()
+	r.announcePerception(change)
+}
