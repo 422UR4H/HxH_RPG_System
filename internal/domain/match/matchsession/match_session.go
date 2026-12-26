@@ -75,6 +75,11 @@ type MatchSession struct {
 	pieceSource    PiecePositionSource
 	strikeReach    StrikeReach
 	strikes        map[uuid.UUID]*reactionStrike
+
+	// A decisão e a surpresa pertencem ao golpe, inclusive se for um contra-ataque.
+	surprises            map[surpriseKey]surpriseState
+	lastAttackPolicies   map[uuid.UUID]string
+	hiddenAttackPolicies map[uuid.UUID]string
 	// rules is the per-match configuration. The embedded defaults are used until the REST
 	// surface for the master to choose them exists — that is a slice of its own.
 	rules           match.MatchRules
@@ -1758,6 +1763,7 @@ func newDefaultReaction(actorID, reactToID uuid.UUID) *action.Action {
 // desentada (ReplaceSeated, Unseat, DropUnopened). A saída por status guarda a corrente no retrato
 // (StatusDrop, ReactionDrop) e o desfazer a devolve com os mesmos dados.
 func (s *MatchSession) dropEdits(id uuid.UUID) {
+	delete(s.hiddenAttackPolicies, id)
 	delete(s.overrides, id)
 	delete(s.removedSkillDice, id)
 	s.forgetChainDice(id)
@@ -1787,6 +1793,8 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
+	s.surprises = nil
+	s.closeHiddenAttackPolicies(tr.Closed)
 	s.settleFeint()
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
@@ -2034,6 +2042,9 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	// reação aqui revelaria o blefe até a quem não o percebeu.
 	if (act.Feint != nil && act.Attack == nil) || !slices.Contains(act.TargetID, r.GetActorID()) {
 		return nil, nil, ErrReactorNotTargeted
+	}
+	if err := s.surpriseRefusal(r, spec); err != nil {
+		return nil, nil, err
 	}
 	if r.Feint != nil {
 		return nil, nil, errtext.Sentence("A finta só pode ser declarada como ação.")
@@ -2465,7 +2476,7 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 	}
 	// Reconciliar antes de marcar a abertura. A corrente que abre agora
 	// deve devolver seus efeitos ao chamador, sem passar pela retomada.
-	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || !s.activeParent(t, r.ReactToID) {
+	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || s.surprises[surpriseKey{r.ReactToID, r.GetActorID()}] == surprisePending || !s.activeParent(t, r.ReactToID) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	s.reconcileStrikes(t)
