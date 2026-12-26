@@ -936,3 +936,31 @@ func TestInitMatchSession_LoadsOpenSkillTests(t *testing.T) {
 		}
 	})
 }
+
+type vitalReader struct {
+	state matchsession.VitalViewers
+	err   error
+}
+
+func (r vitalReader) LoadVitalViewers(context.Context, uuid.UUID) (matchsession.VitalViewers, error) {
+	return r.state, r.err
+}
+
+func TestInitRestoresVitalViewers(t *testing.T) {
+	pc, player, viewer := uuid.New(), uuid.New(), uuid.New()
+	repo := &mockMatchRepo{participants: []*matchDomain.Participant{
+		{Sheet: csEntity.Summary{UUID: pc, PlayerUUID: &player}},
+		{Sheet: csEntity.Summary{UUID: uuid.New(), PlayerUUID: &viewer}},
+	}}
+	uc := match.NewInitMatchSessionUC(repo, &mockSheetLoader{sheet: &csSheet.CharacterSheet{}}, &noopRoundRepo{}, nil, nil, nil)
+	uc.WithVitalViewers(vitalReader{state: matchsession.VitalViewers{AllPCs: true}})
+	s, err := uc.Init(context.Background(), uuid.New())
+	if err != nil || !s.CanReadVitals(viewer, pc) {
+		t.Fatalf("expected restored access: %v", err)
+	}
+	boom := errors.New("read failed")
+	uc.WithVitalViewers(vitalReader{err: boom})
+	if _, err := uc.Init(context.Background(), uuid.New()); !errors.Is(err, boom) {
+		t.Fatalf("expected a load failure: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package game_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -12,6 +13,10 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -309,5 +314,292 @@ func assertCurrentHP(t *testing.T, c *collector, want int) {
 		if change.HP != want {
 			t.Fatalf("obsolete HP=%d, want %d", change.HP, want)
 		}
+	}
+}
+
+func TestSetVitalViewersRefusesInvalidSelection(t *testing.T) {
+	f := newStatusFixture(t)
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	sendWS(t, owner, "set_vital_viewers", map[string]any{"allPcs": true})
+	awaitErrorWithCode(t, oc, "forbidden", time.Second)
+	for i, p := range []map[string]any{
+		{"allPcs": true, "characterId": f.victimID},
+		{"allPcs": true, "allNpcs": true},
+		{"characterId": f.npcID, "visibility": map[string]any{"mode": "all"}},
+		{"characterId": f.npcID, "visibility": map[string]any{"mode": "public", "playerIds": []uuid.UUID{f.playerUUID}}},
+		{"characterId": uuid.New(), "visibility": map[string]any{"mode": "public"}},
+		{"characterId": f.npcID, "visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.bystanderUUID, uuid.New()}}},
+		{"characterId": f.npcID, "visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.masterUUID}}},
+	} {
+		sendWS(t, m, "set_vital_viewers", p)
+		if !awaitCount(mc, game.MsgTypeError, i+1, time.Second) || lastError(t, mc).Code != "invalid_payload" {
+			t.Fatalf("selection %v was not rejected: %v", p, errorCodes(t, mc))
+		}
+	}
+	chatBarrier(t, m, mc, oc, tc)
+	if mc.count("vital_viewers_updated") != 0 || oc.count(game.MsgTypeCharacterVitalsUpdated)+tc.count(game.MsgTypeCharacterVitalsUpdated) != 0 {
+		t.Fatal("part of a refused selection was applied")
+	}
+}
+
+func TestSharedVitalsShortcutAndIndividualNPC(t *testing.T) {
+	f := newStatusFixture(t)
+	second := uuid.New()
+	if err := f.session.AddNPC(second, newSturdyCombatSheet(t), f.masterUUID); err != nil {
+		t.Fatal(err)
+	}
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	sendWS(t, m, "set_vital_viewers", map[string]any{"allPcs": true})
+	sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": f.npcID, "visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.bystanderUUID}}})
+	chatBarrier(t, m, mc, oc, tc)
+	if mc.count("vital_viewers_updated") != 2 || oc.count("vital_viewers_updated")+tc.count("vital_viewers_updated") != 0 || oc.count(game.MsgTypeCharacterVitalsUpdated) != 1 || tc.count(game.MsgTypeCharacterVitalsUpdated) != 3 {
+		t.Fatalf("master=%v owner=%v third=%v", messageTypes(mc.snapshotMessages()), messageTypes(oc.snapshotMessages()), messageTypes(tc.snapshotMessages()))
+	}
+	if v := awaitVitals(t, tc, 3); v.CharacterID != f.npcID || v.Vitals.HP == nil || v.Vitals.SP == nil {
+		t.Fatalf("NPC grant=%+v", v)
+	}
+	if v := awaitVitals(t, oc, 1); v.CharacterID != f.bystanderID {
+		t.Fatalf("wrong sheet %v", v)
+	}
+	f.openAttackTurn(t, m, owner, mc)
+	closeTurnAndWait(t, m, mc)
+	chatBarrier(t, m, mc, oc, tc)
+	if hp := hpChangesFor(t, tc, f.victimID); len(hp) != 1 || hp[0].HPChange >= 0 {
+		t.Fatalf("missing damage: %+v", hp)
+	}
+	full := reconnectMatchFullState(t, f, other, f.bystanderUUID)
+	if len(full.Vitals) != 4 || full.Vitals[second].HP != nil || full.Vitals[f.npcID].HP == nil || full.Vitals[f.victimID].HP.Current != f.victimHP(t) {
+		t.Fatalf("wrong reconnect projection: %v", full.Vitals)
+	}
+	if rawMatchFullState(t, oc)["vitalViewers"] != nil || rawMatchFullState(t, mc)["vitalViewers"] == nil {
+		t.Fatal("the selection belongs to the master alone")
+	}
+}
+
+func TestSharedVitalsAuraAndNegativeHealth(t *testing.T) {
+	f := newStatusFixture(t)
+	conscience := f.victim.GetSpiritualAttributes()[enum.Conscience]
+	if err := f.victim.IncreaseExpForSkill(experience.NewUpgradeCascade(conscience.GetNextLvlBaseExp()), enum.Coa); err != nil {
+		t.Fatal(err)
+	}
+	bars := f.victim.GetAllStatusBar()
+	bars[enum.Aura].(*status.AuraPoints).Bar = status.ReconstructBar(0, 0, 40)
+	bars[enum.Stamina].(*status.StaminaPoints).Bar = status.ReconstructBar(0, 15, 25)
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": f.victimID, "visibility": map[string]any{"mode": "public"}})
+	if v := awaitVitals(t, tc, 1); v.Vitals.Aura == nil || v.Vitals.Aura.Current != 0 || v.Vitals.SP != nil {
+		t.Fatalf("stack=%+v", v)
+	}
+	adjust := func(resource string, from, to int) {
+		sendWS(t, m, "adjust_status_bar", map[string]any{"characterId": f.victimID, "resource": resource, "operation": "set", "value": to, "expectedCurrent": from, "requestId": "private"})
+		chatBarrier(t, m, mc, oc, tc)
+	}
+	adjust("sp", 15, 0)
+	if tc.count(game.MsgTypeCharacterVitalsUpdated) != 1 || awaitVitals(t, oc, 1).Vitals.SP.Current != 0 || awaitVitals(t, mc, 1).Vitals.SP.Current != 0 {
+		t.Fatal("hidden SP update was leaked, or lost by master or owner")
+	}
+	assertVitalDelta(t, oc, "sp", -15)
+	adjust("aura", 0, 5)
+	assertVitalDelta(t, tc, "aura", 5)
+	if v := awaitVitals(t, tc, 2); v.RequestID != "" || v.Vitals.SP != nil || v.Vitals.Aura.Current != 5 {
+		t.Fatalf("aura update=%+v", v)
+	}
+	hp := f.victimHP(t)
+	adjust("hp", hp, -1)
+	if v := awaitVitals(t, tc, 3); v.RequestID != "" || v.Vitals.HP.Current != -1 || v.Vitals.SP != nil {
+		t.Fatalf("negative HP update=%+v", v)
+	}
+	if h := hpChangesFor(t, tc, f.victimID); len(h) != 1 || h[0].HPChange != -1-hp || h[0].HP != -1 {
+		t.Fatalf("delta=%v", h)
+	}
+	full := reconnectMatchFullState(t, f, other, f.bystanderUUID)
+	if v := full.Vitals[f.victimID]; v.Aura == nil || v.SP != nil || v.HP.Current != -1 {
+		t.Fatalf("reconnect stack=%v", v)
+	}
+}
+
+func TestSharedVitalsRespectSightAndRevokeOutsideIt(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCBehindWall, moveBoardWall)
+	m, owner, other, mc, oc, tc := f.connectTable(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	grant := func(mode string) {
+		sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": f.npcID, "visibility": map[string]any{"mode": mode}})
+		chatBarrier(t, m, mc, oc, tc)
+	}
+	move := func(at [2]int) {
+		sendMasterMove(t, m, f.npcID, [3]int{at[0], at[1], 0})
+		chatBarrier(t, m, mc, oc, tc)
+	}
+	grant("public")
+	if tc.count(game.MsgTypeCharacterVitalsUpdated)+tc.count(game.MsgTypeNPCCards) != 0 {
+		t.Fatal("unseen NPC was revealed")
+	}
+	move(statusNPCInSight)
+	hp := awaitVitals(t, tc, 1).Vitals.HP.Current
+	move(statusNPCBehindWall)
+	sendWS(t, m, "adjust_status_bar", map[string]any{"characterId": f.npcID, "resource": "hp", "operation": "set", "value": 0, "expectedCurrent": hp})
+	chatBarrier(t, m, mc, oc, tc)
+	if tc.count(game.MsgTypeCharacterVitalsUpdated) != 1 || tc.count(game.MsgTypeCharacterHpChanged) != 0 {
+		t.Fatal("lost sight must leave the previous value alone")
+	}
+	move(statusNPCInSight)
+	if v := awaitVitals(t, tc, 2); v.Vitals.HP.Current != 0 {
+		t.Fatal("sight did not restore the updated HP")
+	}
+	move(statusNPCBehindWall)
+	grant("owner")
+	v := lastOf[struct {
+		Revoked bool
+		Vitals  game.CharacterVitals
+	}](t, tc, game.MsgTypeCharacterVitalsUpdated)
+	if !v.Revoked || v.Vitals.HP != nil || v.Vitals.SP != nil {
+		t.Fatalf("no out-of-sight removal: %+v", v)
+	}
+	move(statusNPCInSight)
+	if tc.count(game.MsgTypeCharacterVitalsUpdated) != 3 {
+		t.Fatal("revoked stack returned on sight")
+	}
+}
+
+func TestSharedVitalsRevivalAndClock(t *testing.T) {
+	f := newClockFixture(t, false, time.Hour, withBystander, withNPCTarget, withStatusEffects)
+	f.bleedOn(t, f.victimID, 10)
+	dead, _, before := f.npcDead(t)
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	for _, id := range []uuid.UUID{f.victimID, f.npcID} {
+		sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": id, "visibility": map[string]any{"mode": "public"}})
+	}
+	sendWS(t, m, "remove_status_effect", map[string]any{"statusEffectId": dead, "hp": 3})
+	sendWS(t, m, "adjust_clock", map[string]any{"deltaSeconds": 1})
+	pv := lastOf[game.ClockJumpPreviewPayload](t, mc, game.MsgTypeClockJumpPreview)
+	sendWS(t, m, "adjust_clock", map[string]any{"deltaSeconds": 1, "confirmPreview": pv.PreviewID})
+	awaitClockChanged(t, tc, 1)
+	chatBarrier(t, m, mc, oc, tc)
+	if h := hpChangesFor(t, tc, f.victimID); len(h) != 1 || h[0].HPChange != -1 {
+		t.Fatalf("clock delta=%+v", h)
+	}
+	if h := hpChangesFor(t, tc, f.npcID); len(h) != 1 || h[0].HPChange != 3-before {
+		t.Fatalf("revival delta=%+v", h)
+	}
+}
+
+func assertVitalDelta(t *testing.T, c *collector, resource string, delta int) {
+	t.Helper()
+	v := lastOf[struct {
+		Change struct {
+			Resource string
+			Delta    int
+		}
+	}](t, c, game.MsgTypeCharacterVitalsUpdated)
+	if v.Change.Resource != resource || v.Change.Delta != delta {
+		t.Fatalf("change=%+v, want %s %d", v.Change, resource, delta)
+	}
+}
+
+type failingVitalStore struct{}
+
+func (failingVitalStore) SaveVitalViewers(context.Context, uuid.UUID, matchsession.VitalViewers) error {
+	return errors.New("write failed")
+}
+
+func TestSharedVitalsWriteFailure(t *testing.T) {
+	f := newStatusFixture(t, withRoomDeps(func(d *game.RoomDeps) { d.VitalViewersRepo = failingVitalStore{} }))
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	sendWS(t, m, "set_vital_viewers", map[string]any{"allPcs": true})
+	awaitErrorWithCode(t, mc, "game_error", time.Second)
+	chatBarrier(t, m, mc, oc, tc)
+	full := reconnectMatchFullState(t, f, other, f.bystanderUUID)
+	if mc.count("vital_viewers_updated") != 0 || tc.count(game.MsgTypeCharacterVitalsUpdated) != 0 || len(full.Vitals) != 1 {
+		t.Fatal("failed grant was published or installed")
+	}
+}
+
+func TestSharedVitalsSightChangesDuringWrite(t *testing.T) {
+	writing, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	store := &fakeStatusEffectStore{beforeBarWrite: func() { close(writing); <-release }}
+	f := newStatusFixture(t, withStatusEffectStore(store))
+	m, owner, other, mc, oc, tc := f.connectNoBoard(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	defer unblock()
+	sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": f.victimID, "visibility": map[string]any{"mode": "public"}})
+	hp := awaitVitals(t, tc, 1).Vitals.HP.Current
+	sendWS(t, m, "adjust_status_bar", map[string]any{"characterId": f.victimID, "resource": "hp", "operation": "set", "value": 0, "expectedCurrent": hp})
+	select {
+	case <-writing:
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing write")
+	}
+	f.inRoomLock(t, func() {
+		f.session.ReplaceStatusEffects(f.victimID, []statuseffect.Effect{{ID: uuid.New(), Kind: statuseffect.KindHidden, CharacterID: f.victimID}})
+	})
+	unblock()
+	chatBarrier(t, m, mc, oc, tc)
+	if oc.count(game.MsgTypeCharacterHpChanged) != 1 || tc.count(game.MsgTypeCharacterHpChanged) != 0 || tc.count(game.MsgTypeCharacterVitalsUpdated) != 1 {
+		t.Fatal("adjustment used the sight from before the write")
+	}
+}
+
+func TestSharedVitalsDoNotGateWallHP(t *testing.T) {
+	f := newCombatFixture(t, withBystander)
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece("attacker", f.attackerID, 3, 4), squarePiece("other", f.bystanderID, 3, 5)}, []mapentity.WallSegment{reachDoor(false)})
+	m, owner, other, mc, oc, tc := f.connectTable(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	sendWS(t, m, "set_vital_viewers", map[string]any{"allPcs": false})
+	sendWS(t, m, "enqueue_master_action", map[string]any{"targetIds": []string{reachDoorID}, "interact": map[string]any{"kind": "destroy"}})
+	for _, c := range []*collector{mc, oc, tc} {
+		if v := awaitWallHp(t, c, reachDoorID, time.Second); !v.Destroyed || v.HP != 0 {
+			t.Fatalf("wall HP=%v", v)
+		}
+	}
+}
+
+func TestSharedVitalsReturnOnMapRevisit(t *testing.T) {
+	store := &liveMapStore{snapshots: map[uuid.UUID]*matchboard.Board{}}
+	f := newStatusFixture(t, withRoomDeps(func(d *game.RoomDeps) { d.MapDestination = store; d.MapWriter = store }))
+	store.boards = f.boards
+	f.seedStatusBoard(t, statusNPCInSight)
+	m, owner, other, mc, oc, tc := f.connectTable(t)
+	defer m.Close()     //nolint:errcheck
+	defer owner.Close() //nolint:errcheck
+	defer other.Close() //nolint:errcheck
+	origin := lastOf[game.MapFullStatePayload](t, mc, game.MsgTypeMapFullState).MapUUID
+	sendWS(t, m, "set_vital_viewers", map[string]any{"characterId": f.npcID, "visibility": map[string]any{"mode": "public"}})
+	hp := awaitVitals(t, tc, 1).Vitals.HP.Current
+	sendWS(t, m, "change_map", map[string]any{"mapUuid": uuid.New(), "expectedRevision": 0})
+	sendWS(t, m, "adjust_status_bar", map[string]any{"characterId": f.npcID, "resource": "hp", "operation": "set", "value": 1, "expectedCurrent": hp})
+	chatBarrier(t, m, mc, oc, tc)
+	if tc.count(game.MsgTypeCharacterVitalsUpdated) != 1 || tc.count(game.MsgTypeCharacterHpChanged) != 0 {
+		t.Fatal("out-of-sight change leaked on new map")
+	}
+	sendWS(t, m, "change_map", map[string]any{"mapUuid": origin, "expectedRevision": 1})
+	if v := awaitVitals(t, tc, 2); v.CharacterID != f.npcID || v.Vitals.HP.Current != 1 {
+		t.Fatalf("wrong stack on return: %+v", v)
+	}
+	full := reconnectMatchFullState(t, f, m, f.masterUUID)
+	if full.VitalViewers == nil || full.VitalViewers.Characters[f.npcID].Mode != "public" {
+		t.Fatalf("master lost selection: %+v", full.VitalViewers)
 	}
 }

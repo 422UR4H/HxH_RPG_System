@@ -43,6 +43,9 @@ type Client struct {
 	npcCards *npcCardLedger
 	// chains guarda a última leitura enviada de cada corrente (chain_ledger.go).
 	chains chainLedger
+	// Barras compartilhadas já enviadas a esta conexão. false indica perda de visão,
+	// sem revogação. Somente sob a trava da sala.
+	vitalSight map[uuid.UUID]bool
 }
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {

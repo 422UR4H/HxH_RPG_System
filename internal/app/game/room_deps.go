@@ -8,6 +8,7 @@ import (
 	matchboarduc "github.com/422UR4H/HxH_RPG_System/internal/application/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/cancelledaction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -53,6 +54,11 @@ type ISkillTestRepo interface {
 type IUserPrefRepo interface {
 	SkillTestRollMissing(ctx context.Context, userUUID uuid.UUID) (bool, error)
 	SetSkillTestRollMissing(ctx context.Context, userUUID uuid.UUID, v bool) error
+}
+
+// IVitalViewersWriter grava a configuração de acesso às barras da partida.
+type IVitalViewersWriter interface {
+	SaveVitalViewers(context.Context, uuid.UUID, matchsession.VitalViewers) error
 }
 
 // RoomDeps is everything a Room needs from the outside, in one place.
@@ -140,6 +146,7 @@ type RoomDeps struct {
 	// um NPC que entra ao vivo. nil: nada é gravado fora de turno nem acumulado para depois (as
 	// mudanças com turno aberto seguem com o fechamento do mesmo jeito, pelo RoundRepo).
 	StatusEffectRepo IStatusEffectRepo
+	VitalViewersRepo IVitalViewersWriter
 	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
 	// troca, concluir). nil: a sala recusa esses comandos (game_error).
 	SkillTestsUC appmatch.ISkillTests

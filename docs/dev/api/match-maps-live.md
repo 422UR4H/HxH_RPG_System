@@ -52,6 +52,10 @@ A troca aguarda confirmação, mesmo com `hpLost: 0` se `dies` for `true`. Com o
 [`match-status-effects.md`](match-status-effects.md#mudanças-da-fase-3-pr-2)) → `scene_changed` (com cena
 nova) → `clock_changed` (pausa, depois o salto).
 
+A troca preserva a [configuração das barras](match-status-effects.md#set_vital_viewers).
+Quem volta a enxergar uma ficha compartilhada recebe os valores atuais em
+`character_vitals_updated`.
+
 **Erros novos** (`error` com `sentType: "change_map"`):
 
 | `code` | `message` | Quando |

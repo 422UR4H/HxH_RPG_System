@@ -108,6 +108,7 @@ type MatchSession struct {
 	// statusEffects são os efeitos de status por ficha (a mesma chave de charSheets), em ordem.
 	// Mexido sempre sob o r.mu de quem chama; ver status_effects.go.
 	statusEffects map[uuid.UUID][]statuseffect.Effect
+	vitalViewers  VitalViewers
 	// everDead guarda quem teve o Morto em algum momento desta partida (ao carregar ou ao morrer):
 	// no fim, quem estava aqui e não o tem mais teve a morte desfeita (ver DeadMarks).
 	everDead map[uuid.UUID]bool

@@ -111,6 +111,8 @@ autorização usa o `userUUID` do `Client`; `senderId` e `timestamp` de uma mens
 carimbados pelo servidor (`NewServerMessage`/`NewClientMessage`), e os do cliente são ignorados.
 **Reconexão** é uma conexão nova na mesma sala: recebe o estado atual (`room_state`,
 `map_full_state` e, com a partida iniciada, `match_full_state`), sem replay de mensagens perdidas.
+As [barras compartilhadas](api/match-status-effects.md#set_vital_viewers) voltam
+conforme a permissão da partida e a visão atual. A configuração só vai ao mestre.
 5. **Client** — cria `Client` com `userUUID`, `nickname`, `conn`, canal `send`.
 6. **Registro** — registra client na Room (canal `register`).
 7. **Goroutines** — inicia `go ReadPump()` e `go WritePump()`.

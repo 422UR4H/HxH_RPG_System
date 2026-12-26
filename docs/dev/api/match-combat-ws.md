@@ -114,6 +114,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`enqueue_master_action`](#enqueue_master_action) | mestre |
 | [`add_npc`](#add_npc) | mestre |
 | [`adjust_status_bar`](match-status-effects.md#adjust_status_bar) | mestre |
+| [`set_vital_viewers`](match-status-effects.md#set_vital_viewers) | mestre |
 | `apply_status_effect`, `edit_status_effect`, `remove_status_effect` | mestre — ver [`match-status-effects.md`](match-status-effects.md) |
 | `set_perception_rules` | mestre, [regras de percepção da partida](match-skill-tests.md#regras-de-percepção) |
 | `request_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch` (mestre) · `roll_skill_test` (o dono do personagem do teste) | testes de perícia — ver [`match-skill-tests.md`](match-skill-tests.md) |
@@ -138,8 +139,9 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`action_edited`](#action_edited) | só o mestre |
 | [`close_turn_refused`](#close_turn_refused) | só o mestre |
 | [`turn_closed`](#turn_closed) | mesa inteira |
-| [`character_vitals_updated`](match-status-effects.md#character_vitals_updated) | mestre e dono da ficha |
-| [`character_hp_changed`](#character_hp_changed) | **mestre + dono da ficha** |
+| [`vital_viewers_updated`](match-status-effects.md#set_vital_viewers) | só o mestre |
+| [`character_vitals_updated`](match-status-effects.md#character_vitals_updated) | mestre, dono e terceiros com permissão e visão. A revogação chega mesmo fora da visão |
+| [`character_hp_changed`](#character_hp_changed) | quem vê a barra de Vida |
 | [`round_closed`](#round_closed) | mesa inteira |
 | [`round_mode_changed`](#round_mode_changed) | mesa inteira |
 | [`scene_changed`](#scene_changed) | mesa inteira |
@@ -2507,8 +2509,8 @@ estado de mesa, e a mesma mensagem vai para todo mundo (nada aqui é projetado).
 
 ### `character_hp_changed`
 
-**Direção:** servidor → cliente. **Destino:** **projetado** — o **mestre** e o **dono da
-ficha** que mudou, e mais ninguém.
+O servidor envia ao mestre, ao dono e aos jogadores que têm [permissão para
+acompanhar as barras](match-status-effects.md#set_vital_viewers) e enxergam o personagem no envio.
 
 ```json
 {
@@ -2534,23 +2536,15 @@ ficha** que mudou, e mais ninguém.
 desenha a barra de vida escuta esta mensagem, não aquela.
 
 O [ajuste manual de Vida](match-status-effects.md#adjust_status_bar) também envia
-`character_hp_changed` ao mestre e ao dono. O ajuste vale na hora, inclusive durante um
+`character_hp_changed` a quem vê a barra. O ajuste vale na hora, inclusive durante um
 turno aberto. Nesse caso, a gravação espera o fechamento e a prévia de morte é recalculada.
 Se outro pedido já tiver mudado a Vida antes do envio, o aviso desatualizado é descartado.
 Use `hp` para atualizar a barra, pois `hpChange` descreve apenas a mudança que gerou o aviso.
 
-**Por que projetado:** o HP exato de terceiro não é estado de mesa. A mesa fica sabendo que
-alguém se machucou pela narração e pelo `resolution_updated` liquidado (que já é projetado,
-§6), não por um número. É o mesmo eixo mestre/dono que `resolution_updated` aplica — não há
-um segundo mecanismo.
-
-**NPC não tem dono**, então o mestre recebe uma cópia só. Um jogador comum não é avisado do
-HP de NPC nenhum por aqui — nem precisaria: ele não consegue nem buscar a ficha por REST
-(ver a nota de permissão em [`npc_added`](#npc_added)).
-
-**Uma mensagem por personagem que levou dano.** Um golpe em área fecha o turno com vários
-alvos e sai um `character_hp_changed` para cada um — para o mestre todos, para cada jogador
-só o(s) dele(s).
+Cada leitor recebe uma mensagem por personagem afetado que pode acompanhar.
+O mestre recebe uma cópia por ficha, inclusive para NPCs. O acesso às barras
+de um NPC é individual e preserva as restrições da ficha por REST. A Vida
+de uma parede continua pública para quem a enxerga.
 
 **Disparado por:** [`close_turn`](#close_turn), [`open_next_action`](#open_next_action) e
 [`pull_action`](#pull_action) — os **três** verbos que fecham um turno, exatamente como
@@ -2560,7 +2554,7 @@ banco ainda não tem) e **antes** do `turn_closed` do mesmo fechamento. Quando o
 `status_effects_updated` (o `dead`) → `turn_closed`.
 
 **Também sai de [`remove_status_effect`](match-status-effects.md#desfazer-a-morte-remove_status_effect-com-hp)
-do `dead`** com o HP com que o personagem volta (só quando o HP mudou), ao mestre e ao dono, depois de
+do `dead`** com o HP com que o personagem volta (só quando o HP mudou), a quem vê a barra, depois de
 tentar gravar. Fora de turno a gravação é a **mesma transação** da remoção; dentro de um turno, vai
 com o fechamento. A mesma regra vale para uma ficha cujo fechamento anterior **falhou** ao gravar: a
 próxima gravação fora de turno (inclusive uma mudança de status) a leva junto.
@@ -2923,7 +2917,8 @@ continuam, porque isso o dono já sabia que declarou.
 | `clock` | O estado do relógio da história (`seq`, `storyAt`, `running`, `limitAt`, `limitReason`), o mesmo de `clock_changed.clock`, com o `seq` corrente. **`storyAt: null` = hora não definida** (o mestre recebe o diálogo obrigatório). Tempos naïve, sem fuso — nunca passe por `Date`. Ver [`match-clock.md`](match-clock.md#3-o-estado-do-relógio). Ausente sem sessão. |
 | `passiveValue` | O valor base do conjunto de dados — o que um teste passivo lê em vez de rolar (**11** no 2D10, **10** no D20). O editor do mestre o nomeia ao avisar que um viés faz o teste passivo rolar contra ele. Ausente sem sessão. (2026-10-12.) |
 | `bars` | O `bars_updated` **inteiro**, reaproveitado — não é uma segunda forma para manter em sincronia com a primeira. **Projetado para este destinatário**: o mestre recebe a visão dele, o jogador a de jogador (ver [`bars_updated`](#bars_updated)) — **e `bars.characters` é por jogador**: só os personagens que ele é dono ou enxerga. |
-| `vitals` | [Barras da ficha](match-status-effects.md#barras-da-ficha-no-mapa) em uso na sessão, por personagem. O mestre recebe todas e o jogador somente as suas. |
+| `vitals` | [Barras da ficha](match-status-effects.md#barras-da-ficha-no-mapa) em uso na sessão, por personagem. O mestre recebe todas. Cada jogador recebe as suas e as compartilhadas que vê. |
+| `vitalViewers` | [Configuração das barras](match-status-effects.md#set_vital_viewers), só para o mestre. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
 | `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `perceptionRules` | **Só o mestre.** [Regras de percepção da partida](match-skill-tests.md#regras-de-percepção) e sentidos por ficha. |
@@ -3330,7 +3325,7 @@ a CD oculta impedir a leitura. Não deduza o valor por outras parcelas.
 | `invalid_message` | `"Não entendi a mensagem. Recarregue a página."` — o envelope não parseou. | Qualquer mensagem. |
 | `unknown_type` | `"Não reconheço essa operação."` | `type` fora do catálogo. |
 | `invalid_payload` | O `payload` não casa com a struct daquele `type`. A mensagem nomeia qual. | Todas. |
-| `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `adjust_status_bar`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
+| `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `adjust_status_bar`, `set_vital_viewers`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). | `piece_moved`, `piece_removed`. |
 | `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
 | `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |

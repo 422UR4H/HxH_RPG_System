@@ -248,7 +248,7 @@ func (r *Room) seesPieceLocked(pid uuid.UUID, p PieceMovedPayload) bool {
 
 // syncSight reacerta, depois de tudo o que pode mudar a visão de alguém (uma peça andou ou
 // saiu, uma parede mudou, um NPC entrou, um Escondido mudou), as barras e os status de cada
-// um: broadcastBars (cada jogador só recebe se a vista dele mudou) e syncStatusSight.
+// um: broadcastBars (cada jogador só recebe se a vista dele mudou) e syncStatusSight. A pilha compartilhada volta quando a peça reaparece.
 //
 // O chamador NÃO segura nenhuma trava.
 func (r *Room) syncSight() {
@@ -260,6 +260,7 @@ func (r *Room) syncSight() {
 	}
 	r.broadcastBars(session)
 	r.syncStatusSight()
+	r.syncVitalSight()
 }
 
 // syncStatusSight é a metade de status do syncSight: todo personagem com efeitos, cada um

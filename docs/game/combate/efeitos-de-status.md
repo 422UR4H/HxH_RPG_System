@@ -12,7 +12,7 @@ personagens de jogador e para NPCs do mesmo jeito. As ideias por trás dele est�
 Três palavras parecidas, três coisas diferentes:
 
 - **Status** (ou efeito de status) é o assunto desta página: Atordoado, Caído, Sangrando…
-- **Barras de status** são a Vida, a Stamina e a Aura. No mapa, ficam junto dos efeitos na [mesma caixa](o-mestre.md#barras-da-ficha-no-mapa).
+- **Barras de status** são a Vida, a Stamina e a Aura. No mapa, ficam junto dos efeitos na [mesma caixa](o-mestre.md#barras-da-ficha-no-mapa). O mestre escolhe [quem acompanha as barras](o-mestre.md#quem-acompanha-as-barras) separadamente dos efeitos.
 - **Condição** é o ajuste que o mestre faz numa rolagem (um viés ou um número somado). Também é outra coisa.
 
 Mais cinco regras:
@@ -856,8 +856,6 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 > - TODO (Compelido e Controlado): teste de Resiliência ou Força de Vontade pedido pelo mestre; o Controlado faz o outro declarar as ações (spec §5.3).
 >
 > - TODO (Escondido): Furtividade contra a percepção de cada observador; hoje o mestre esconde e revela na mão. Visibilidade por jogador (quem percebe) é futura (spec §5.3, §9, §17).
->
-> - TODO (revelar barras): o mestre revelar a Vida e a Stamina de um personagem a outros jogadores, por personagem, com atalho para todos os jogadores (NPCs um a um) (spec §11, §16.3 itens 24 e 25).
 >
 > - TODO (Fadiga): em espera; status posto a partir da Stamina (spec §13).
 >

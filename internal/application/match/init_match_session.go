@@ -51,17 +51,27 @@ type IPerceptionRulesReader interface {
 	LoadPerceptionRules(context.Context, uuid.UUID) (skilltest.PerceptionRules, error)
 }
 
+type IVitalViewersReader interface {
+	LoadVitalViewers(context.Context, uuid.UUID) (matchsession.VitalViewers, error)
+}
+
+func (uc *InitMatchSessionUC) WithVitalViewers(r IVitalViewersReader) *InitMatchSessionUC {
+	uc.vitalViewers = r
+	return uc
+}
+
 type InitMatchSessionUC struct {
-	perception  IPerceptionRulesReader
-	matchRepo   IRepository
-	sheetLoader ICharSheetLoader
-	roundRepo   IRoundRepository
-	board       IBoardReader
-	npcs        INPCEnroller
-	clocks      IClockRepository
-	effects     IStatusEffectReader
-	skillTests  ISkillTestLoader
-	ticks       IStatusTickRepository
+	perception   IPerceptionRulesReader
+	vitalViewers IVitalViewersReader
+	matchRepo    IRepository
+	sheetLoader  ICharSheetLoader
+	roundRepo    IRoundRepository
+	board        IBoardReader
+	npcs         INPCEnroller
+	clocks       IClockRepository
+	effects      IStatusEffectReader
+	skillTests   ISkillTestLoader
+	ticks        IStatusTickRepository
 }
 
 // NewInitMatchSessionUC wires the session loader. board and npcs are optional — nil for
@@ -170,6 +180,14 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 		return nil, err
 	}
 
+	var viewers matchsession.VitalViewers
+	if uc.vitalViewers != nil {
+		viewers, err = uc.vitalViewers.LoadVitalViewers(ctx, matchUUID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	data, err := uc.roundRepo.FindActiveSession(ctx, matchUUID)
 	if err != nil {
 		return nil, err
@@ -201,6 +219,7 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 			return nil, err
 		}
 	}
+	session.LoadVitalViewers(viewers)
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
 	uc.adoptSkillTests(ctx, matchUUID, session)

@@ -127,3 +127,74 @@ func TestAdjustStatusBarHPStalesChargePreview(t *testing.T) {
 		t.Fatal("hp adjust left the status version alone: a pending clock preview would apply stale HP")
 	}
 }
+
+func TestVitalViewers(t *testing.T) {
+	owner, viewer, other, master := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	s, ids := raceSessionWithSheets(t, enum.Free, owner, viewer, other)
+	pc, npc, second := ids[0], uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{npc, second} {
+		if err := s.AddNPC(id, buildPlainSheet(t), master); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.CanReadVitals(owner, pc) || s.CanReadVitals(viewer, pc) || s.CanReadVitals(viewer, npc) {
+		t.Fatal("unexpected default access")
+	}
+	grant := func(id uuid.UUID, a *statuseffect.Audience, all *bool) {
+		t.Helper()
+		next, err := s.PlanVitalViewers(id, a, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.LoadVitalViewers(next)
+	}
+	grant(npc, &statuseffect.Audience{Players: []uuid.UUID{viewer}}, nil)
+	on, off := true, false
+	grant(uuid.Nil, nil, &on)
+	if !s.CanReadVitals(other, pc) || !s.CanReadVitals(viewer, npc) || s.CanReadVitals(other, npc) || s.CanReadVitals(viewer, second) || s.CanReadVitals(uuid.New(), pc) {
+		t.Fatal("the shortcut must cover PCs alone, for participants only")
+	}
+	grant(pc, &statuseffect.Audience{Players: []uuid.UUID{viewer}}, nil)
+	if _, _, _, err := s.ChangeScene(enum.Roleplay, "outra cena", matchsession.SceneClose{}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetMapUUID(uuid.New())
+	if !s.CanReadVitals(owner, pc) || !s.CanReadVitals(viewer, pc) || s.CanReadVitals(other, pc) {
+		t.Fatal("individual selection lost on scene or map change")
+	}
+	next, fresh := raceSessionWithSheets(t, enum.Free, owner, viewer)
+	next.LoadVitalViewers(s.VitalViewers())
+	if !next.CanReadVitals(viewer, fresh[0]) {
+		t.Fatal("a new PC did not inherit the shortcut")
+	}
+	grant(uuid.Nil, nil, &off)
+	if s.CanReadVitals(viewer, pc) || !s.CanReadVitals(viewer, npc) {
+		t.Fatal("turning off the shortcut must reset only PCs")
+	}
+}
+
+func TestVitalViewersRejectInvalidSelection(t *testing.T) {
+	owner, viewer := uuid.New(), uuid.New()
+	s, ids := raceSessionWithSheets(t, enum.Free, owner, viewer)
+	pc, all := ids[0], true
+	for _, tc := range []struct {
+		name string
+		id   uuid.UUID
+		a    *statuseffect.Audience
+		all  *bool
+	}{
+		{"unknown sheet", uuid.New(), &statuseffect.Audience{Everyone: true}, nil},
+		{"unknown viewer", pc, &statuseffect.Audience{Players: []uuid.UUID{viewer, uuid.New()}}, nil},
+		{"duplicate viewer", pc, &statuseffect.Audience{Players: []uuid.UUID{viewer, viewer}}, nil},
+		{"null viewer", pc, &statuseffect.Audience{Players: []uuid.UUID{uuid.Nil}}, nil},
+		{"missing selection", pc, nil, nil},
+		{"empty selection", pc, &statuseffect.Audience{}, nil},
+		{"mixed shortcut", pc, &statuseffect.Audience{Everyone: true}, &all},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := s.PlanVitalViewers(tc.id, tc.a, tc.all); err == nil || s.CanReadVitals(viewer, pc) {
+				t.Fatal("expected refusal without granting access")
+			}
+		})
+	}
+}

@@ -287,6 +287,7 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 	r.announceRequeued(requeued)
 	r.sendPendingMoves()
 	r.syncStatusViews(chars)
+	r.syncVitalSight()
 	r.broadcastBars(s)
 	return nil, nil
 }

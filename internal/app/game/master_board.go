@@ -316,7 +316,7 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// poderia apagar o NPC da tela.
 	r.sendToMaster(NewServerMessage(MsgTypeNPCAdded, NPCAddedPayload{CharacterID: sheetUUID}))
 	if session != nil {
-		r.publishVitals(sheetUUID, "", true)
+		r.publishVitals(sheetUUID, nil, 0)
 		// Efeitos e card do NPC já estão na sessão e no catálogo (acima); o syncSight é a
 		// primeira mensagem a citá-lo aos jogadores.
 		r.syncSight()

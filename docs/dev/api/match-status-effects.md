@@ -50,6 +50,7 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 | Mensagem | O que faz |
 |---|---|
+| [`set_vital_viewers`](#set_vital_viewers) | define quem acompanha as barras de uma ficha ou de todos os PJs |
 | [`adjust_status_bar`](#adjust_status_bar) | retira, soma ou define Vida, Stamina ou Aura na ficha |
 | [`apply_status_effect`](#apply_status_effect) | aplica um efeito a um ou mais personagens (tudo ou nada) |
 | [`edit_status_effect`](#edit_status_effect) | troca parâmetros, apelido e/ou lista de quem vê de um efeito |
@@ -60,7 +61,8 @@ Lista completa em [§10](#10-o-que-ainda-não-existe).
 
 | Mensagem | Destino |
 |---|---|
-| [`character_vitals_updated`](#character_vitals_updated) e [`match_full_state.vitals`](#barras-da-ficha-no-mapa) | mestre e dono da ficha |
+| [`character_vitals_updated`](#character_vitals_updated) e [`match_full_state.vitals`](#barras-da-ficha-no-mapa) | mestre, dono e terceiros com permissão e visão |
+| [`vital_viewers_updated`](#set_vital_viewers) e `match_full_state.vitalViewers` | só o mestre |
 | [`status_effects_updated`](#8-status_effects_updated) | **por destinatário**: o mestre sempre; cada jogador só dos personagens que enxerga e só do que a lista dele inclui |
 | `match_full_state.statusEffects` | quem conecta/reconecta — ver [§9](#9-reconexão) |
 | [`action_queued.statusNotes`](#statusnotes-em-action_queued) | só o mestre |
@@ -430,7 +432,7 @@ O personagem volta com o HP que o mestre disser:
 
 - **Só no `dead`.** `hp` em qualquer outro tipo é `status_effect_invalid`.
 - **Dispara**, além do `status_effects_updated` da remoção, um
-  [`character_hp_changed`](match-combat-ws.md#character_hp_changed) ao mestre e ao dono **quando o
+  [`character_hp_changed`](match-combat-ws.md#character_hp_changed) a quem vê a barra **quando o
   HP mudou**, com `hpChange` **positivo** (`HP de agora − HP de antes`: voltar de −40 para 5 manda
   `hpChange: 45`). Com um turno aberto, o `resolution_updated` do mestre é refeito (`dies` depende do
   HP).
@@ -960,12 +962,67 @@ completo; o `statusEffects` mais antigo fica na tela até a próxima mudança do
 ## Barras da ficha no mapa
 
 `match_full_state.vitals` traz um mapa de `characterId` para as barras atuais da sessão, mesmo
-durante um turno ainda sem gravação. O mestre recebe todas as fichas e o jogador somente as suas.
+durante um turno ainda sem gravação. Substitua o mapa anterior na reconexão. O mestre vê todas
+as barras, e o jogador sempre vê as de suas fichas. Terceiros recebem apenas as fichas compartilhadas
+que enxergam agora, com `hp` e `sp` ou, quando liberada, `aura` no lugar de `sp`.
 O mapa vazio é omitido. Ao entrar um NPC, o mestre recebe também `character_vitals_updated`.
 
 Nos dois eventos, `aura` só aparece a partir do nível 1 do Nen da Consciência (`Conscience`).
 Uma barra liberada continua presente com `current: 0`. Use as barras do evento para montar
 o mapa e o popover, pois a ficha completa por REST inclui também os valores de cálculo.
+
+### `set_vital_viewers`
+
+Só o mestre, com a partida ativa. O comando substitui a escolha para uma ficha.
+
+```json
+{
+  "type": "set_vital_viewers",
+  "payload": {
+    "characterId": "7a77eef9-ec59-4a77-bbf2-1b95bc9265fd",
+    "visibility": {
+      "mode": "players",
+      "playerIds": ["99999999-9999-4999-8999-999999999999"]
+    }
+  }
+}
+```
+
+| `visibility.mode` | Quem recebe além do mestre e do dono |
+|---|---|
+| `players` | Os jogadores em `playerIds`, lista não vazia de UUIDs de usuário da partida, inclusive desconectados |
+| `public` | Todos os jogadores, inclusive futuros. Omita `playerIds` |
+| `owner` | Ninguém. Omita `playerIds`. No NPC fica só o mestre |
+
+O atalho recebe apenas o booleano `allPcs`. Ele substitui as escolhas de todos os PJs,
+inclusive para quem entrar depois. `true` compartilha com todos e `false` devolve ao
+mestre e ao dono. Uma escolha individual posterior prevalece. Os NPCs são configurados
+um a um e preservam suas escolhas.
+
+```json
+{ "type": "set_vital_viewers", "payload": { "allPcs": true } }
+```
+
+A configuração dura a partida, inclusive através de cena, mapa, reconexão e reinício.
+No sucesso só o mestre recebe `vital_viewers_updated`. Substitua a configuração inteira
+pelo `payload`, também presente em `match_full_state.vitalViewers` do mestre.
+`characters` contém apenas escolhas individuais, inclusive as exceções ao atalho.
+
+```json
+{
+  "type": "vital_viewers_updated",
+  "payload": {
+    "allPcs": true,
+    "characters": { "7a77eef9-ec59-4a77-bbf2-1b95bc9265fd": { "mode": "owner" } }
+  }
+}
+```
+
+Erros voltam só ao remetente. `forbidden` para o jogador, `match_not_started` antes de iniciar
+e `match_already_ended` após encerrar. `invalid_payload` recusa o pedido inteiro se misturar
+atalho e ficha, pedir todos os NPCs, faltar a ficha ou a seleção, usar modo desconhecido
+ou nomear jogador repetido, nulo, de fora da partida ou o mestre. Em falha de gravação,
+`game_error` mantém a configuração anterior.
 
 ### `adjust_status_bar`
 
@@ -1017,6 +1074,29 @@ Exemplo de recusa de uma prévia que usava um valor antigo.
 ### `character_vitals_updated`
 
 O mestre e o dono recebem o resultado completo. Só a resposta ao mestre ecoa `requestId`.
+Um terceiro autorizado recebe a pilha visível inteira ao ganhar acesso, ao recuperar
+a visão e ao ajustar uma das barras que vê. O ajuste de Stamina de quem já tem Aura
+não gera aviso para terceiros. Em ajustes de Stamina e Aura, `change` traz a variação
+aplicada, por exemplo `{"resource":"sp","delta":-5}` ou `{"resource":"aura","delta":2}`.
+Para Vida, leia [`character_hp_changed`](match-combat-ws.md#character_hp_changed).
+
+A névoa, a peça oculta ou ausente do tabuleiro e o Escondido impedem novas leituras.
+Sem tabuleiro vale o Escondido. Conserve o último valor durante a perda de visão.
+A volta traz os valores atuais sem repetir as variações perdidas. A revogação remove
+imediatamente as barras de quem já as recebeu nessa conexão, inclusive fora de visão.
+Ao receber `revoked: true`, apague a entrada inteira. A revogação de uma ficha que
+nunca apareceu para o jogador fica silenciosa.
+
+```json
+{
+  "type": "character_vitals_updated",
+  "payload": { "characterId": "7a77eef9-ec59-4a77-bbf2-1b95bc9265fd", "vitals": {}, "revoked": true }
+}
+```
+
+Compartilhar barras não altera os efeitos, as barras do round (`bars_updated`),
+o acesso REST à ficha ou o histórico.
+
 O exemplo mostra uma ficha com o Nen da Consciência liberado.
 
 ```json
@@ -1063,7 +1143,7 @@ Para o front não procurar. **Nada disto está no fio**:
 - **Os testes de `skills[]` ainda não decidem desfecho**: ganham o total derivado
   (`rollCheck.result`, com condição e status), mas nada o lê até a corrente de testes.
 - **Morte e névoa**: o `dead` é público e segue a névoa como todo status público; a mesa não recebe
-  nenhum aviso próprio ("quem morreu") além do status e do HP que o mestre/dono já veem.
+  nenhum aviso próprio ("quem morreu") além do status e do HP para quem vê a barra.
 - **"Não usa habilidades"** (Atônito/Atordoado/Paralisado): espera o Nen (TODO).
 - **Revelar a um jogador só**: a revelação do histórico é **para todos** (ver [§14](#14-histórico)); por jogador é futuro.
 - **Push no WebSocket depois de uma revelação**: não existe; o front relê o histórico.
@@ -1243,7 +1323,7 @@ sobra em `leftover`.
 
 | Mensagem | Para quem | Quando |
 |---|---|---|
-| [`character_hp_changed`](match-combat-ws.md#character_hp_changed) | o mestre e o dono | Vida perdida (uma por personagem por cobrança, com o total perdido nela) |
+| [`character_hp_changed`](match-combat-ws.md#character_hp_changed) | quem vê a barra | Vida perdida (uma por personagem por cobrança, com o total perdido nela) |
 | `action_cancelled` (`byStatus`) | o mestre e o dono da ação | quem morreu perde a fila, como no fechamento do turno |
 | [`status_effects_updated`](#8-status_effects_updated) | por destinatário, como sempre | `intensity`, `points` ou `reserve` mudaram, um efeito saiu, o Morto entrou |
 | [`automatic_tests`](match-skill-tests.md#automatic_tests) | por leitor | os testes da cobrança |
@@ -1305,7 +1385,7 @@ teste ([`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2)) 
 
 - `edit_status_effect` com `intensity: 0` num Sangrando, Queimando ou Envenenado tira o efeito **com o
   último desconto** (`reserve` 5–9 → −1 de Vida). Grava **um** evento `removed`, com o efeito como ficou
-  (`intensity: 0`). Se houve desconto: `character_hp_changed` (mestre e dono) antes do
+  (`intensity: 0`). Se houve desconto: `character_hp_changed` (quem vê a barra) antes do
   `status_effects_updated`; se ele matou, o Morto entra como no fechamento do turno.
 - `intensity: 0` no `apply_status_effect` e no `freezing` continua recusado
   (`A intensidade precisa ser 1 ou mais.`).

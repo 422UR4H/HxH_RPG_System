@@ -126,10 +126,12 @@ Uma coisa parece lacuna e é **deliberada**:
   `docs/dev/api/match-combat-ws.md` §6).
 
 **HP ao vivo existe** desde a dívida P2 (documento mestre do front, §4.10): o fechamento de turno — pelos três verbos — emite
-`character_hp_changed` projetado para o mestre e para o dono da ficha, com o HP aplicado, o
-máximo da barra e a variação. O ajuste de Vida por `adjust_status_bar` usa a mesma mensagem
-(`broadcastHpChanges` em `room.go`). Vida, Stamina e Aura vão só ao mestre e ao dono em
-`match_full_state.vitals` e `character_vitals_updated` (ver `docs/dev/api/match-status-effects.md`). Ver `docs/dev/api/match-combat-ws.md` §5.
+`character_hp_changed` com o HP aplicado, o máximo da barra e a variação.
+O ajuste de Vida usa a mesma mensagem (`broadcastHpChanges` em `room.go`).
+`vitalAccessLocked` protege esse aviso, `match_full_state.vitals` e
+`character_vitals_updated`. Mestre e dono veem tudo. Um terceiro precisa de
+`set_vital_viewers` e de visão. Ele recebe Vida e Stamina ou Vida e Aura.
+Ver `docs/dev/api/match-status-effects.md` e `docs/dev/api/match-combat-ws.md` §5.
 
 **Cancelar ação existe** (spec 2026-10-10): `cancel_action` tira da fila uma ação ainda não aberta; quem declarou cancela (o NPC é do mestre); nada é devolvido, e a cancelada é gravada em `cancelled_actions` pela regra das master actions (com turno aberto, no fechamento dele). Ver `docs/dev/api/match-combat-ws.md`.
 

@@ -112,7 +112,7 @@ o mestre vê sempre tudo.
 Toque nas barras de uma peça para ajustar Vida, Stamina ou Aura, mesmo sem efeitos ativos.
 A barra de Aura aparece quando o personagem desperta o Nen da Consciência.
 Escolha a barra e use **Retirar**, **Somar** ou **Definir**. Confira o valor final na prévia
-e toque em **Aplicar**. Só o mestre e o dono da ficha veem os valores exatos.
+e toque em **Aplicar**.
 
 Ao trocar de operação na mesma barra, o seletor lembra o número que você escolheu.
 Se você digitou 30 em **Retirar** e só falta 1 para completar a Vida, **Somar** mostra
@@ -123,6 +123,36 @@ Para trazer um Morto de volta, remova o efeito Morto e escolha a Vida com que el
 
 A faixa de efeitos abre a mesma caixa com os ajustes recolhidos. Também dá para aplicar o
 primeiro efeito pela caixa que se abre ao tocar nas barras.
+
+### Quem acompanha as barras
+
+O mestre vê todas as barras. Cada jogador sempre vê as dos próprios personagens.
+Só o mestre pode compartilhar as de um personagem com jogadores escolhidos ou com
+a mesa inteira. Para retirar o acesso de todos os outros, deixe as barras só
+com o dono. Para retirar de uma pessoa, escolha de novo quem continua vendo.
+
+- **Atalho para os personagens de jogador.** O mestre pode mostrar todos os PJs a todos,
+  inclusive os que entrarem depois. Depois pode mudar qualquer PJ individualmente.
+  Ligar ou desligar o atalho de novo substitui as escolhas dos PJs. Ao desligar,
+  cada um volta a ver só as próprias barras entre os PJs.
+- **NPCs.** O mestre escolhe um por vez. Se mostrou as barras de um guarda a um jogador,
+  as de outro guarda continuam privadas. O atalho dos PJs preserva essas escolhas.
+- **O que aparece.** Quem acompanha outra ficha vê Vida e Stamina juntas. Se o personagem
+  despertou o Nen da Consciência, vê Vida e Aura, mesmo com Aura em zero. O mestre e o dono
+  conservam a Stamina e também veem a Aura liberada. Quem vê a barra acompanha suas
+  variações, inclusive Vida negativa, dano, recuperação e perda pelo tempo da história.
+- **Visão.** Compartilhar as barras não revela a peça nem os efeitos. Se o personagem
+  desaparece na névoa ou fica Escondido, o último valor visto fica parado. Ao voltar
+  à vista, as barras mostram o valor atual. Se o mestre retirar a permissão nesse
+  intervalo, as barras somem na hora. Sem mapa, continua valendo o Escondido.
+- **Duração.** As escolhas valem na partida inteira, inclusive ao reconectar, trocar de cena
+  ou trocar de mapa. Outra partida começa com as barras privadas. A Vida de uma parede
+  continua visível a todos que a enxergam, independentemente dessas escolhas.
+
+Por exemplo, a curandeira vê o guarda com 8 de Vida e o perde de vista. Ele leva 12 de dano.
+A curandeira continua com a última leitura de 8. Quando o guarda reaparece, ela vê −4.
+Se o mestre retirou a permissão enquanto ele estava fora de vista, a leitura de 8 já sumiu
+e ela não recebe o novo valor.
 
 ## Efeitos de status na mão
 
