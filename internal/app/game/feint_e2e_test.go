@@ -85,11 +85,11 @@ func TestReactionOptionsKeepUnseenAuthorDistance(t *testing.T) {
 			openNext(t, master, mc)
 			chatBarrier(t, master, mc, pc, bc)
 			mine := optionsIn(t, rawLast(t, "target", bc, game.MsgTypeTurnOpened))
-			if len(mine) != 1 || !slices.Contains(mine[0].Kinds, "counterattack") || (mine[0].MeleeReachable != nil) != tc.visible || (mine[0].RangedReachable != nil) != tc.visible {
+			if len(mine) != 1 || slices.Contains(mine[0].Kinds, "counterattack") != tc.visible || (mine[0].MeleeReachable != nil) != tc.visible || (mine[0].RangedReachable != nil) != tc.visible {
 				t.Errorf("oferta ao alvo = %+v", mine)
 			}
 			all := optionsIn(t, rawLast(t, "master", mc, game.MsgTypeTurnOpened))
-			if len(all) != 1 || all[0].MeleeReachable == nil || *all[0].MeleeReachable != (tc.col == 4) {
+			if len(all) != 1 || slices.Contains(all[0].Kinds, "counterattack") != tc.visible || (all[0].MeleeReachable != nil) != tc.visible {
 				t.Errorf("oferta ao mestre = %+v", all)
 			}
 		})

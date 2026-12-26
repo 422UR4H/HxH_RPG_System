@@ -33,8 +33,10 @@ import (
 // Guarda com as correntes a visão do autor da finta registrada na
 // abertura. A persistência pode drenar turnWrites antes do anúncio.
 type settledChains struct {
-	chains       []skilltest.Chain
-	hiddenAtOpen appmatch.HiddenFrom
+	chains          []skilltest.Chain
+	hiddenAtOpen    appmatch.HiddenFrom
+	hiddenReactions map[uuid.UUID]appmatch.HiddenFrom
+	rootReactions   map[uuid.UUID]uuid.UUID
 }
 
 // hiddenTotals escreve em v os totais da resolução final que este jogador não pode ver
@@ -499,9 +501,14 @@ func (r *Room) playerChainFormLocked(
 		return ActionChainUpdatedPayload{}, false
 	}
 	owners := r.session.GetCharToPlayer()
+	v := r.viewerFor(pid, false)
+	perceives := v.Perceives(ch.ActorID)
+	if ch.Origin == skilltest.OriginReaction {
+		perceives = !v.HiddenReactions[ch.ActionID]
+	}
 	proj, ok := skilltest.ProjectChainFor(ch, skilltest.ChainReader{
 		Player:    pid,
-		Perceives: r.viewerFor(pid, false).Perceives(ch.ActorID),
+		Perceives: perceives,
 		Owns:      func(c uuid.UUID) bool { return owners[c.String()] == pid },
 		WasReader: wasReader, Gone: gone,
 	})
@@ -665,6 +672,13 @@ func (r *Room) transitionChainsLocked(
 		closedNews.settled.chains = r.closedTurnChainsLocked(closed)
 		if w := r.pendingTurns[closed.GetID()]; w != nil {
 			closedNews.settled.hiddenAtOpen = w.actionHiddenFrom
+			closedNews.settled.hiddenReactions = r.closedReactionsHiddenFromLocked(closed, w.reactionHiddenFrom)
+			closedNews.settled.rootReactions = map[uuid.UUID]uuid.UUID{}
+			for _, re := range closed.GetReactions() {
+				if re.ReactToID == closed.ActionRef().GetID() {
+					closedNews.settled.rootReactions[re.GetID()] = re.GetActorID()
+				}
+			}
 		}
 	}
 	if opened != nil {

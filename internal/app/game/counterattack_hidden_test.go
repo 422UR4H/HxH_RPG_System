@@ -1,6 +1,7 @@
 package game_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,4 +55,63 @@ func TestIdleDefenseKeepsTheHiddenRecordOfTheCounterattack(t *testing.T) {
 		player.Close() //nolint:errcheck
 		blind.Close()  //nolint:errcheck
 	}
+}
+
+func TestInvisibleCounterattackNeverProbesReach(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		row           int
+		wall, missing bool
+	}{
+		{"adjacent", 5, false, false}, {"far", 9, false, false}, {"behind wall", 5, true, false}, {"absent", 0, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
+			pieces := []mapentity.Piece{squarePiece(victimPieceID, f.victimID, 3, 4)}
+			if !tc.missing {
+				pieces = append(pieces, squarePiece(attackerPieceID, f.npcID, 3, tc.row))
+			}
+			var walls []mapentity.WallSegment
+			if tc.wall {
+				walls = []mapentity.WallSegment{reachDoor(true)}
+			}
+			seedGeomBoard(t, f, squareGeomGrid, pieces, walls)
+			master, player, blind, mc, pc, bc := f.connectTable(t)
+			defer func() { _ = master.Close(); _ = player.Close(); _ = blind.Close() }()
+			h := hiddenTable{f: f, master: master, player: player, blind: blind, mc: mc, pc: pc, bc: bc}
+			h.hide(t, f.npcID, nil)
+			enqueueChainAttack(t, master, f.npcID, f.victimID, map[string]any{"tests": chainTests("Acrobatics")})
+			awaitChainCount(t, "master", mc, 1)
+			m := lastChainUpdate(t, "master", mc)
+			chatBarrier(t, master, mc, pc, bc)
+			f.setMargin(t, m, -10)
+			openNext(t, master, mc)
+			chatBarrier(t, master, mc, pc, bc)
+			opts := optionsIn(t, rawLast(t, "owner", pc, "reaction_options_updated"))
+			if len(opts) != 1 {
+				t.Fatalf("options: %+v", opts)
+			}
+			opt := opts[0]
+			if slices.Contains(opt.Kinds, "counterattack") || opt.MeleeReachable != nil || opt.RangedReachable != nil || opt.Attack != nil || opt.ReactToID == m.ActionID {
+				t.Errorf("leaked offer: %+v", opt)
+			}
+			for _, w := range []string{"Sword", "Bow"} {
+				sendWS(t, player, "attach_reaction", game.ActionPayload{ActorID: f.victimID, ReactToID: opt.ReactToID, ReactionKind: "counterattack", Attack: &game.AttackPayload{Weapon: &w}})
+				chatBarrier(t, player, mc, pc, bc)
+			}
+			if pc.count(game.MsgTypeReactionAttached) != 0 || !slices.Equal(errorCodes(t, pc), []string{"game_error", "game_error"}) {
+				t.Errorf("probe result %v", errorCodes(t, pc))
+			}
+		})
+	}
+}
+
+func TestGrantDoesNotRewriteOpenTurn(t *testing.T) {
+	h := newHiddenTable(t)
+	hid := h.hide(t, h.f.npcID, nil)
+	h.openNPCAttack(t)
+	n := h.mc.count(game.MsgTypeStatusEffectsUpdated)
+	sendWS(t, h.master, "edit_status_effect", map[string]any{"statusEffectId": hid, "visibility": map[string]any{"mode": "public"}})
+	awaitStatusCount(t, "master", h.mc, n+1)
+	assertReduced(t, "bystander", h.f.reconnectOpenTurn(t, h.blind, h.f.bystanderUUID), "actorId", "actionId", "action")
 }

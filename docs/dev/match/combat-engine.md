@@ -2190,6 +2190,11 @@ acontecida, o ataque suprimido e a Guarda vigente. O teste é o que caiu, mesmo 
 o mestre altera apenas a perícia. A Carga com falta de 10 abre a Guarda, mas por si
 só preserva o golpe. A margem do repelir não cria uma queda.
 
+`canSeeStrikeLocked` verifica a visão do dono da ficha que responde antes de medir
+alcance na oferta e em `StrikeReach`. A perda de visão suspende o golpe. Para projetar
+identidades, `applySightRecord` usa os registros da abertura, inclusive quando o comando
+já abriu outro turno. A visão atual da peça continua regendo o mapa.
+
 `PreparedStrike` lê a pendente pela mesma seleção usada no envio. A sala instala
 `StrikeReach` ao iniciar e reidratar a sessão. A consulta roda sob a trava da sala e
 lê o mapa a cada validação. Guardar apenas a distância que chegou no envio deixaria

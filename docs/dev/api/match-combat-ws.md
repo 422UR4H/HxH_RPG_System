@@ -1627,7 +1627,7 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 |---|---|
 | `actorId`, `reactToId` | Identificam a ficha que responde e o golpe. Copie os dois no envio. Uma ficha pode ter várias escolhas no turno, uma por golpe. |
 | `kinds` | Ofereça só os tipos listados. Quando uma queda corporal impede o golpe e abre a Guarda, `counterattack` ocupa o lugar de `repel` se houver alcance e o status permitir. |
-| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. Faltam quando o jogador não vê a peça do atacante (Escondido, oculta no mapa ou fora da visão): ofereça todas as armas. O servidor confere novamente no envio. |
+| `meleeReachable`, `rangedReachable` | Quando presentes, filtre a arma por alcance. Sem visão da peça (Escondido, oculta no mapa ou fora da visão), faltam os dois campos e a opção de contra-ataque. Não oferecer armas para esse golpe. O envio direto falha com `game_error` antes de medir o alcance. Um golpe pago pode ficar `suspended` e voltar sem nova cobrança. |
 | `attack`, `repel` | Configuração para abrir o painel já preenchido. Copie apenas o componente do tipo escolhido. A mera presença do componente não autoriza o envio. |
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
@@ -2084,6 +2084,14 @@ de ser.
 > Antes de B2 só `piece_moved` e `resolution_updated` (settled) estavam na pista direta;
 > `turn_closed` e `turn_opened` ainda saíam por `r.broadcast` — nenhum dos dois, `turn_opened`
 > incluído — e a ordem entre eles e o resto não era prometida.
+
+#### Identidade na reconexão e na liquidação
+
+A visão da peça agora decide as opções de contra-ataque. A identidade mostrada na ação
+fica fixada na abertura, a de cada alvo na primeira inclusão e a de cada resposta na
+abertura dela (se nunca abriu, no fechamento). Editar a lista durante o turno não reescreve
+esses instantes em `openTurn` ou na liquidação. O vínculo opaco continua válido para
+responder ao autor não identificado na abertura.
 
 #### Ator Escondido: a mensagem reduzida
 

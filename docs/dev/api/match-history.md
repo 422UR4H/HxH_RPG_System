@@ -719,6 +719,10 @@ nascem com todos os leitores no pedido, então o resultado deles não mudou. Ver
 
 ### Ações de quem estava Escondido
 
+Na reconexão e na liquidação ao vivo valem os mesmos instantes de identificação.
+O alvo acrescentado depois da abertura tem seu próprio instante de inclusão.
+Liberar a peça agora não identifica uma ação antiga. A revelação pública só muda o histórico.
+
 Com o efeito **Escondido** ([`match-status-effects.md`](match-status-effects.md#hidden-escondido)),
 o personagem some da mesa para quem não está na lista dele. O histórico respeita o que cada
 leitor viu ao vivo. O servidor grava, na linha da action no instante da abertura do turno
