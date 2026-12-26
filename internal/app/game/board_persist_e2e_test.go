@@ -10,7 +10,6 @@ import (
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/google/uuid"
-	"github.com/gorilla/websocket"
 )
 
 // This file is the end-to-end guarantee for B3: the match board and every player's fog
@@ -24,36 +23,7 @@ import (
 // §4.3, "Quando persiste") — the board in the STORE (not just in the room's own memory)
 // shows the piece where the close left it.
 func TestE2E_AClosedTurnPersistsTheBoard(t *testing.T) {
-	cases := []struct {
-		name    string
-		close   func(t *testing.T, master *websocket.Conn)
-		barrier game.MessageType
-	}{
-		{
-			name: "close_turn",
-			close: func(t *testing.T, master *websocket.Conn) {
-				sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
-			},
-			barrier: game.MsgTypeTurnClosed,
-		},
-		{
-			name: "open_next_action on an empty queue",
-			close: func(t *testing.T, master *websocket.Conn) {
-				sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
-			},
-			barrier: game.MsgTypeError,
-		},
-		{
-			name: "pull_action for an action that is not queued",
-			close: func(t *testing.T, master *websocket.Conn) {
-				sendWS(t, master, string(game.MsgTypePullAction),
-					game.PullActionPayload{ActionID: uuid.New()})
-			},
-			barrier: game.MsgTypeError,
-		},
-	}
-
-	for _, c := range cases {
+	for _, c := range turnClosers {
 		t.Run(c.name, func(t *testing.T) {
 			f := newCombatFixture(t)
 			f.seedBoard(t)
@@ -80,7 +50,7 @@ func TestE2E_AClosedTurnPersistsTheBoard(t *testing.T) {
 				t.Fatal("no turn_opened: the Dash never opened, so there is nothing to close")
 			}
 
-			c.close(t, master)
+			closeWith(t, c.name, f, master, player, masterMsgs)
 			if !masterMsgs.await(c.barrier, 3*time.Second) {
 				t.Fatalf("the turn never closed; the master received: %v",
 					messageTypes(masterMsgs.snapshotMessages()))

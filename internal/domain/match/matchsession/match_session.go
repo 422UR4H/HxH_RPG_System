@@ -1633,20 +1633,27 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	if link := s.scheduleFeints()[id]; link.PendingOrigin != uuid.Nil {
 		return &TurnTransition{}, errtext.Sentence("Abra primeiro a finta que antecede esta ação.")
 	}
-	if a := s.queuedAction(id); a != nil && a.IsBlockedIn(s.activeQueue.All()) {
+	a := s.queuedAction(id)
+	if a == nil {
+		return &TurnTransition{}, service.ErrActionNotFound
+	}
+	if a.IsBlockedIn(s.activeQueue.All()) {
 		return &TurnTransition{}, ErrStackedOnPending
 	}
 	// Fecha antes de medir o preço, pela mesma razão do OpenNextAction: o que o fechamento aplica
 	// (o bônus que nasce, a ação de quem morreu) muda a fila. O preço provisório continua medido
 	// antes de a puxada sair da fila, para ela contar no mínimo.
 	tr := s.closeOpenTurn()
+	// A ação era válida. Se o próprio fechamento a cancelou, só há o turno
+	// fechado e suas consequências para anunciar. A rodada continua.
+	a = s.queuedAction(id)
+	if a == nil {
+		return tr, nil
+	}
 	in := s.scheduleInput()
 	prov := s.scheduler.ProvisionalPrices(in)
 	in.Provisional = prov
-	var priority float64
-	if a := s.queuedAction(id); a != nil {
-		priority, _ = s.scheduler.Priority(in, a)
-	}
+	priority, _ := s.scheduler.Priority(in, a)
 	opened, err := s.roundOrch.PullAction(s.activeRound, &s.activeQueue, id)
 	if err != nil {
 		return tr, err

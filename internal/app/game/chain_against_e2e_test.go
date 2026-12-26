@@ -160,8 +160,9 @@ func TestEscapeHoldOverTheWire(t *testing.T) {
 			var payload any = game.CloseTurnPayload{Confirm: true}
 			switch verb {
 			case "pull_action":
+				before := mc.count(game.MsgTypeActionQueued)
 				f.enqueueAttackAt(t, player, f.victimID, f.npcID)
-				if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+				if !awaitCount(mc, game.MsgTypeActionQueued, before+1, 2*time.Second) {
 					t.Fatal("second action not queued")
 				}
 				payload = game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)}

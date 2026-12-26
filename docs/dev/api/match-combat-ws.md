@@ -689,8 +689,10 @@ Abre uma ação específica **fora de ordem**. Antecipar é prerrogativa do mest
 > é secreta. Um ID que o cliente não consegue aprender é uma operação que o cliente não
 > consegue invocar; `action_queued` existe exatamente para fechar esse buraco.
 
-**Dispara:** o mesmo conjunto de `open_next_action` (passos 1, 2 e 4), o passo 1 também quando
-falha — mas um `actionId` velho **não** congela o preço (só congela quando a ação abre).
+**Dispara** os passos 1, 2 e 4 de `open_next_action` no sucesso. Uma recusa envia apenas
+`error` ao solicitante. Se o fechamento válido cancelar a própria ação (morte, atordoamento
+ou Preso), há cancelamento e fechamento sem erro nem abertura. Espere nova ordem do mestre.
+Só uma abertura congela o preço.
 **Nunca** fecha a rodada — `round_closed` só sai de `open_next_action`.
 
 **Erros:** `forbidden` · `invalid_payload` (`"Não entendi o pedido para antecipar a ação."`) ·
@@ -700,8 +702,7 @@ falha — mas um `actionId` velho **não** congela o preço (só congela quando 
 > **`Abra antes o movimento de que este depende.`** (2026-11-06, D4): a ação é um
 > [movimento empilhado](#movimentos-empilhados) num movimento do mesmo personagem que ainda está
 > na fila. O segundo movimento nunca acontece antes do primeiro — puxe o primeiro. A recusa vem
-> **antes de tudo**: o turno aberto não fecha, nenhum preço congela, a fila não muda (o
-> `bars_updated` que sai em toda saída do `pull_action` repete o estado de antes).
+> **antes de tudo**: o turno aberto não fecha, nenhum preço congela, a fila não muda.
 
 > O `game_error` `Essa ação não está mais na fila.` também ocorre quando o dono da ação a
 > [cancelou](#cancel_action) no meio-tempo; o mestre fica sabendo por
@@ -1851,7 +1852,7 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 
 **Disparado por:** qualquer coisa que mova as barras — `start_match` (um `bars_updated` assim
 que a sessão nasce), `enqueue_action`, [`cancel_action`](#cancel_action), `open_next_action` e
-`pull_action` (também quando falham: o preço pode ter congelado antes), [`attach_reaction`](#attach_reaction)
+`pull_action` (somente no sucesso da antecipação), [`attach_reaction`](#attach_reaction)
 aceito, [`open_reaction`](#open_reaction), [`edit_action`](#edit_action), `close_turn`,
 `change_round_mode`, [`change_scene`](#change_scene) e [`add_npc`](#add_npc) com sessão viva.
 

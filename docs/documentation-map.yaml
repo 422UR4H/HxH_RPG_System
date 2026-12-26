@@ -20,6 +20,15 @@
 #   - Changes to docs/ files themselves don't trigger this check
 
 mappings:
+  - code_path: internal/application/match/pull_action.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
   - code_path: internal/app/game/feint.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md

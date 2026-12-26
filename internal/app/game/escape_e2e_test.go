@@ -182,38 +182,6 @@ func movedTo(t *testing.T, c *collector) (col, row int) {
 	return *mp.Slot.Col, *mp.Slot.Row
 }
 
-// closingVerbs are the three ways room.go closes a turn. close_turn is the explicit one; the
-// other two close the open turn on their way to opening the next — with the queue empty
-// (open_next_action) or the action unknown (pull_action) they still close first and only then
-// report the failure, which is what makes the master's error message a safe barrier.
-var closingVerbs = []struct {
-	name    string
-	close   func(t *testing.T, master *websocket.Conn)
-	barrier game.MessageType
-}{
-	{
-		name: "close_turn",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
-		},
-		barrier: game.MsgTypeTurnClosed,
-	},
-	{
-		name: "open_next_action on an empty queue",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
-		},
-		barrier: game.MsgTypeError,
-	},
-	{
-		name: "pull_action for an action that is not queued",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypePullAction), game.PullActionPayload{ActionID: uuid.New()})
-		},
-		barrier: game.MsgTypeError,
-	},
-}
-
 // Any escape can fail, so none of them moves when the master gives it the floor — not even the
 // Shift one, which used to step there because it rolls nothing. Both set up to PASS: only an
 // escape that would clear its test can prove the gate is the opening, not the outcome.
@@ -319,7 +287,7 @@ func TestE2E_TheCloseDecidesWhereTheEscapingPieceEndsUp(t *testing.T) {
 		},
 	}
 
-	for _, v := range closingVerbs {
+	for _, v := range turnClosers {
 		for _, sc := range scenarios {
 			t.Run(v.name+"/"+sc.name, func(t *testing.T) {
 				f := newCombatFixture(t, withVictimPiece)
@@ -336,7 +304,7 @@ func TestE2E_TheCloseDecidesWhereTheEscapingPieceEndsUp(t *testing.T) {
 					t.Fatalf("the piece moved %d time(s) before the turn closed", n)
 				}
 
-				v.close(t, master)
+				closeWith(t, v.name, f, master, player, masterMsgs)
 				if !masterMsgs.await(v.barrier, 3*time.Second) {
 					t.Fatalf("the turn never closed; the master received: %v",
 						messageTypes(masterMsgs.snapshotMessages()))

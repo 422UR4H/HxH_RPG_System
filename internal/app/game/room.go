@@ -1420,6 +1420,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			// Como no open_next_action: a fila de antes, para re-descrever o que o comando mudou.
 			queuedBefore := r.queuedSnapshotLocked(session)
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
+			if err != nil {
+				r.mu.Unlock()
+				r.announceChainNews(pendingChains)
+				client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
+				return
+			}
 			resAge = r.stampResolutionLocked()
 			r.clearClockMergeLocked()
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
@@ -1441,19 +1447,6 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			return
 		}
 
-		// The closed half of the transition is handled BEFORE the error is reported, even when
-		// Execute also failed — same reason as open_next_action: PullActionUC.Execute only
-		// returns a non-nil result alongside a non-nil error when the previous turn already
-		// closed and its damage already applied (tr.Closed != nil) before the pull itself
-		// failed. That closed turn still needs PersistTurnClose and its settled
-		// resolution_updated — losing them here would silently drop a real turn from the table
-		// and from the Action History. The master still learns the pull failed, just after the
-		// table has the turn that actually ended.
-		//
-		// The bars go out on every exit past Execute, the failed ones included — same reason as
-		// open_next_action: PullAction freezes the prices before it looks the action up, so a
-		// stale id fails with a price already frozen.
-		// A fila re-descrita vai antes das barras, como no open_next_action.
 		r.announceRequeued(requeued)
 		r.broadcastBars(session)
 		if result != nil {
@@ -1495,15 +1488,6 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					r.publishResolutionWithChain(closedTurn.GetID(), result.ClosedResolution, resAge, closedChains.settled)
 				}
 			}
-		}
-
-		if err != nil {
-			// O turno fechado subiu o limite: o painel do mestre fica sabendo mesmo sem abertura.
-			if result != nil && result.ClosedTurn != nil {
-				r.announceClockLimit(session)
-			}
-			client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
-			return
 		}
 
 		// Belt and braces: a successful call that opened nothing has nothing to announce.
@@ -3610,7 +3594,7 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 // D1), and only for the characters that player owns or sees (seesCharacterLocked — decisão do
 // dono 5). Called after anything that moves them: an action enqueued, a turn opened, a reaction
 // attached or opened, a round closed, a regime switched, a scene changed — and a failed open
-// or pull, which may have frozen a price before it failed — and, through syncSight, after
+// (open_next_action), que pode ter fechado um turno — e, via syncSight, após
 // anything that changes who sees whom.
 //
 // A player gets it only when THEIR view CHANGED (see playerBars): an enqueue or an attach

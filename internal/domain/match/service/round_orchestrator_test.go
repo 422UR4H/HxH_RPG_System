@@ -95,7 +95,13 @@ func TestRoundOrchestrator_PullAction(t *testing.T) {
 		r := round.NewRound(enum.Free)
 		q := newQueue(makeActionWithSpeed(5))
 
+		if _, err := orch.NextAction(r, &q); err != nil {
+			t.Fatal(err)
+		}
 		_, err := orch.PullAction(r, &q, uuid.New())
+		if !r.HasOpenTurn() {
+			t.Fatal("a missing action closed the turn")
+		}
 
 		if !errors.Is(err, service.ErrActionNotFound) {
 			t.Errorf("expected ErrActionNotFound, got %v", err)

@@ -2017,6 +2017,14 @@ apaga a linha, `TestOverrideCapture/editing_back_to_the_original_erases_the_capt
 `TakeOverridesFor` drena as duas listas — overrides e dados-estacionados — no fechamento do
 turno, sob o mesmo `r.mu.Lock()` que já protegia o resto do `persistClosedTurn`.
 
+### Antecipação e fechamento
+
+`MatchSession.pullAction` valida a existência e as dependências sob a trava da sala antes de
+`closeOpenTurn`. A recusa não produz transição, gravação ou anúncio de barras. O fechamento
+válido pode retirar a pendente. Nesse caso, `Closed` sem `Opened` é sucesso, com os descartes do
+status. Caso contrário a prioridade e os preços já consideram os modificadores do duelo que
+acabou e ainda incluem a ação escolhida.
+
 ### `action_queued` fecha o buraco do `pull_action`
 
 `pull_action` sempre existiu, mas era inalcançável por um cliente real: nada nunca disse ao
