@@ -637,7 +637,7 @@ Contrato: [`../api/match-history.md`](../api/match-history.md).
 
 **Gravação.** Cada mudança de status carrega um `statuseffect.Event`. A sala fixa o
 instante e os leitores antes de gravar o evento na transação do efeito. As migrações
-`20261226000000` e `20261226000001` substituem as listas embutidas por relações.
+`20261226001100` e `20261226001101` substituem as listas embutidas por relações.
 A implantação requer atualizar API e servidor de jogo junto com o banco. Uma lista
 ilegível ou ambígua cancela a migração e identifica a linha. O `Down` guarda em
 `snapshot.visibilityV5` as referências e provas que o leitor antigo não consegue

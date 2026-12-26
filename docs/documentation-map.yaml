@@ -1071,7 +1071,7 @@ mappings:
       - path: docs/dev/api/character-sheet.md
         confidence: possibly_affected
     notes: Renomeia as perícias de Força (Push→Force, Carry→Charge) nas colunas de experiência e nos valores gravados no histórico (SkillName, damageSkill)
-  - code_path: migrations/20261226000000_visibility.sql
+  - code_path: migrations/20261226001100_visibility.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
@@ -1087,7 +1087,7 @@ mappings:
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
     notes: Leitores por ação, personagem, efeito, evento e Preso. Revelação pública e referências ocultas.
-  - code_path: migrations/20261226000001_projection_viewers.sql
+  - code_path: migrations/20261226001101_projection_viewers.sql
     dev_docs:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
