@@ -5,11 +5,14 @@ package match_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 
 	entityMatch "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -727,4 +730,50 @@ func TestStartAfterConcurrentAttachment(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT active_map_uuid FROM matches WHERE uuid=$1", match).Scan(&got); err != nil || got != mid {
 		t.Fatalf("active %v %v", got, err)
 	}
+}
+
+func TestPerceptionRulesByMatch(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	pgtest.TruncateAll(t, pool)
+	repo := pgMatch.NewRepository(pool)
+	ctx := context.Background()
+	master := pgtest.InsertTestUser(t, pool, "sense", "sense@test.com", "pass")
+	campaign := pgtest.InsertTestCampaign(t, pool, master, "Campaign")
+	first := mustParseUUID(t, pgtest.InsertTestMatch(t, pool, master, campaign, "First"))
+	second := mustParseUUID(t, pgtest.InsertTestMatch(t, pool, master, campaign, "Second"))
+	character := mustParseUUID(t, pgtest.InsertTestCharacterSheet(t, pool, nil, &master, &campaign, "Observer"))
+	pgtest.InsertTestMatchParticipant(t, pool, first.String(), character.String(), time.Now())
+	check := func(id uuid.UUID, want skilltest.PerceptionRules) {
+		t.Helper()
+		got, err := repo.LoadPerceptionRules(ctx, id)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("rules %+v want %+v error=%v", got, want, err)
+		}
+	}
+	defaults := skilltest.DefaultPerceptionRules()
+	check(first, defaults)
+	rules := skilltest.DefaultPerceptionRules()
+	rules.Cuts = [3]int{2, 5, 9}
+	rules.Steps = [4]int{0, 1, 2, 3}
+	rules.Walls = [3]int{8, 4, 6}
+	rules.Senses[character] = skilltest.BestSense
+	if err := repo.SavePerceptionRules(ctx, first, rules); err != nil {
+		t.Fatal(err)
+	}
+	check(first, rules)
+	check(second, defaults)
+	if err := repo.SavePerceptionRules(ctx, second, rules); err == nil {
+		t.Fatal("accepted a character in a different match")
+	}
+	check(second, defaults)
+	invalid := skilltest.DefaultPerceptionRules()
+	invalid.Senses[uuid.New()] = enum.Hearing
+	if err := repo.SavePerceptionRules(ctx, first, invalid); err == nil {
+		t.Fatal("accepted an unknown character")
+	}
+	check(first, rules)
+	if err := repo.SavePerceptionRules(ctx, first, defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(first, defaults)
 }

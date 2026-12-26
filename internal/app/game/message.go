@@ -191,6 +191,9 @@ const (
 
 	// Cliente → servidor: o mestre pede um lote de testes de perícia/atributo; o dono do
 	// personagem rola o teste que aguarda.
+	MsgTypeSetPerceptionRules     MessageType = "set_perception_rules"
+	MsgTypePerceptionRulesUpdated MessageType = "perception_rules_updated"
+
 	MsgTypeRequestSkillTest MessageType = "request_skill_test"
 	MsgTypeRollSkillTest    MessageType = "roll_skill_test"
 	// Cliente → servidor, só o mestre: decide a troca de perícia pedida e conclui um lote.
@@ -1379,6 +1382,8 @@ type MatchFullStatePayload struct {
 	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).
 	// Sempre presente: [] quando não há nenhum.
 	SkillTestBatches []any `json:"skillTestBatches"`
+	// PerceptionRules só aparece no estado privado do mestre.
+	PerceptionRules *PerceptionRulesPayload `json:"perceptionRules,omitempty"`
 	// SkillTestRollMissing é a preferência do mestre para "rolar por quem falta" ao concluir.
 	// SÓ O MESTRE; ausente para o jogador.
 	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`

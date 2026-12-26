@@ -1,4 +1,4 @@
-# Testes de perícia — desenho (fases 1, 2 e 3)
+# Testes de perícia — desenho
 
 Contrato do fio: [`../api/match-skill-tests.md`](../api/match-skill-tests.md). Histórico REST:
 [`../api/match-history.md`](../api/match-history.md#testes-de-perícia-no-histórico--kind-skilltestbatch-e-turnsskilltestbatches).
@@ -216,7 +216,7 @@ vivo e manda `[]` (falha fechada).
 | 2 — corrente, reação, finta | `Check` com `Origin` (`OriginAction`/`OriginReaction`); a margem como parcela do modificador no `Derive`; `Producer = system` para o teste que o mestre acrescenta na ação; `skill_test_viewers` com `granted_at` para a **finta** | a lista ordenada de `Check`s por ação; `Margin() <= -10`; **ler `granted_at` no histórico** (pendência acima); a ordem da corrente (§5.4) — **feito**, ver Fase 2 |
 | 3 — testes automáticos, saídas dos status | `Check` com `Producer = system`, `OriginAutomatic`; a consequência (status + dano) do `SkillTestsUC.settle`; o atordoamento depois do dano (L3) | o gatilho dos testes (resistência, equilíbrio, Recuperação); a soma de intensidade na reaplicação (D6) |
 | 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | PR 1 aplica o total da Defesa contra punho (D7) |
-| 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | a escala de percepção (§4.4), o botão do mestre, as barras para outros jogadores |
+| 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | [cálculo e configurações por ficha](#percepção-por-ficha), barras para outros jogadores |
 | armazenamento do teste fora de lote | o domínio já cumpria D1 (`Origin`, `Producer`) | **feito** na fase 2: migração `20261212000000` (`batch_uuid` nulo, `origin_kind`, `action_uuid`, `actions.chain`); `findSkillTest` procura também na corrente |
 | futuro — dado físico/digitado, tempo-limite | `Producer`; `Attempts` independente do `RollSource` | a configuração da partida |
 
@@ -545,3 +545,27 @@ apenas a escolha e a identificação do teste. Ao remover o último teste de uma
 ação que continua na fila ou de uma reação ainda fechada, a sessão mantém
 `Declared` para a reconexão. A corrente sem testes ativos fica fora de `Chains()`
 e sai ao acontecer ou quando a ação é descartada.
+
+## Percepção por ficha
+
+`MatchSession.ResolveStealth` deriva um teste ativo sem CD (`NoDifficulty`) com o total
+final da Furtividade. `ResolvePerception` recebe a geometria da sala em `PerceptionTarget`.
+`CanSee` indica a visão da casa pela ficha, ignorando a ocultação do próprio alvo.
+A dificuldade é o total da Furtividade mais o ajuste de parede e
+`floor(log2(max(1, casas))) × passo`. A percepção é secreta e passiva, salvo busca ativa.
+
+`SelectPerception` não rola. Uma escolha explícita da busca precede a preferência do
+mestre por ficha. Sem ambas, vale Visão. `best` compara o valor efetivo da perícia
+depois de descontar as penalidades e os acréscimos de dificuldade. No empate vence
+a menor desvantagem, depois a ordem de `LocatingSenses`. A Visão indisponível por parede
+ou falta de linha de visão dá lugar ao melhor sentido restante. Se todos estiverem anulados,
+registre a falha automática sem dados. A edição conserva o `Check`, o instante e os dados.
+Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
+podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
+
+A migração `20261226001000` separa os números em `match_perception_rules` e os sentidos
+em `match_perception_senses`, com vínculo à ficha participante. O [comando do mestre](../api/match-skill-tests.md#regras-de-percepção)
+grava a preferência da partida na hora, independentemente do turno. A sala segura
+`persistMu`, solta `r.mu` para gravar e só aplica a configuração após a confirmação.
+`InitMatchSessionUC` lê as escolhas na criação e na retomada. Sem registro valem os
+padrões. Um erro de leitura interrompe a carga para evitar uma troca silenciosa de regra.

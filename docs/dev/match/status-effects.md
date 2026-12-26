@@ -147,7 +147,12 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
   perícia Finta. A velocidade lê o mesmo teste e o mesmo viés uma única vez.
   A brecha da finta limita a defesa contra o alvo que a percebeu. Ela fica na
   sessão, separada do status público. Quando as duas Guardas estão abertas,
-  aplique a restrição uma vez. A percepção da fase 5 continua fora.
+  aplique a restrição uma vez.
+- **Percepção.** A peça `testPenalty` com `Scope.Perception` aplica um nível de
+  desvantagem da Guarda aberta em Visão, Audição, Olfato e Tato nas faces
+  `preemption` e `balance`. Isso alcança lotes, correntes e a Visão passiva contra
+  finta. A mesma Guarda não dobra a desvantagem se o teste também for de escape.
+  Tato sem face equivale a toque. A publicidade e a queda corporal seguem independentes.
 
 O Debilitado pesa em **todo** teste da aptidão (acerto, reflexo, evasão, defesa, repelir,
 `actionSpeed`, `moveSpeed` e `skills[]`). **`skills[]`** ganhou o total derivado

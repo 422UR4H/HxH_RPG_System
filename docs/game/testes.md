@@ -483,12 +483,67 @@ A brecha particular acaba junto. Sem continuação no prazo, o próximo golpe é
 também se perde nas mesmas pausas do [bônus do repelir](combate/reacoes.md#repelir), inclusive
 na troca de cena, no fim da batalha e no fim da partida.
 
+## Perceber quem se esconde
+
+O **total final da Furtividade**, com os ajustes e o crítico, dá a dificuldade de perceber
+quem se esconde. A Furtividade em si não tem dificuldade nem passa diferença para a corrente.
+Compare cada observador separadamente, inclusive os NPCs e os personagens de jogadores ausentes.
+Quem se esconde não testa contra si mesmo.
+
+A percepção habitual é **passiva**. Quem procura de propósito rola. A Guarda aberta dá uma
+desvantagem nos dois casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
+vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+
+### Distância e parede
+
+Cada casa mede um metro. Na mesma casa ou a um metro, a distância não aumenta a dificuldade.
+A partir de dois metros, cada vez que a distância dobra, some mais uma vez o ajuste do sentido.
+Não há alcance máximo. Some o ajuste de parede uma única vez.
+
+| Sentido | 0–1 m | 2–3 m | 4–7 m | 8–15 m | 16–31 m | Com parede |
+|---|---:|---:|---:|---:|---:|---|
+| Visão | +0 | +2 | +4 | +6 | +8 | bloqueada |
+| Audição | +0 | +3 | +6 | +9 | +12 | +10 |
+| Olfato | +0 | +4 | +8 | +12 | +16 | +5 |
+| Tato na preempção | +0 | +6 | +12 | +18 | +24 | +10 |
+
+O mestre pode ajustar esses números por partida. Por padrão vale Visão. O mestre pode
+trocar o sentido de cada ficha ou pedir o melhor. Para isso, desconte as penalidades,
+a distância e a parede antes de comparar os valores. Ignore sentidos anulados. Se empatar,
+prefira a menor desvantagem e, persistindo o empate, a ordem da tabela. Sem visão da casa,
+substitua a Visão pelo melhor sentido restante. Paladar, toque e equilíbrio não localizam.
+O equilíbrio sofre a desvantagem da Guarda aberta mesmo assim.
+
+### O que o mestre percebe pelo resultado
+
+Subtraia a dificuldade ajustada do total do observador. **Só o mestre recebe a sugestão**
+e decide o que contar. Mesmo saber o lugar exato não revela a peça por si só.
+
+| Sobra | Sugestão |
+|---|---|
+| Menos de 0 ou falha automática | Nenhuma |
+| 0 a 4 | Há alguém por perto |
+| 5 a 9 | Uma noção da direção |
+| 10 a 14 | Direção e distância mais precisas |
+| 15 ou mais | Lugar exato |
+
+O empate já indica presença. O mestre pode trocar os três cortes positivos da partida,
+mantendo-os em ordem crescente. O primeiro, zero, continua fixo.
+
+- **Gon e Killua.** Gon tira 50 em Olfato e Killua tira 45 em Furtividade. A dois metros
+  a dificuldade é 49. Sobra 1 e Gon nota uma presença. A quatro metros a dificuldade
+  sobe para 53 e ele não percebe nada.
+- **Preempção.** Tato 40 contra Furtividade 35 a um metro deixa 5 de sobra, o bastante
+  para ter uma noção da direção. A dois metros a dificuldade vira 41.
+- **Leorio.** Com Visão 40 contra Furtividade 30 a 16 metros, a dificuldade chega
+  a 38. Sobram 2 e Leorio nota a presença.
+
 ## O que ainda vem
 
 O sistema já rola sozinho os testes de recuperação dos status, a Cura de quem sangra desacordado e a
 Tenacidade contra o dano (ver [O tempo dos status](combate/efeitos-de-status.md#o-tempo-dos-status)).
 Ainda não existem: os outros testes que o **sistema** pediria sozinho (resistir a um efeito ao entrar,
-equilibrar-se), a **percepção** contra quem está escondido, o salto com queda calculada, e **dado
+equilibrar-se), o salto com queda calculada, e **dado
 físico**.
 
 ---

@@ -143,6 +143,8 @@ type RoomDeps struct {
 	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
 	// troca, concluir). nil: a sala recusa esses comandos (game_error).
 	SkillTestsUC appmatch.ISkillTests
+	// Sem gravador o mestre recebe game_error e as regras ficam intactas.
+	PerceptionRulesRepo IPerceptionRulesRepo
 	// ChainTestsUC são os comandos do mestre sobre a corrente de testes de uma ação ou reação
 	// (editar, tirar, acrescentar, reordenar). nil: a sala recusa esses comandos (game_error).
 	ChainTestsUC appmatch.IChainTests

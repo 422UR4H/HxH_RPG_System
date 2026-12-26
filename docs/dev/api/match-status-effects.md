@@ -582,13 +582,13 @@ que cada efeito faz a qual teste, para a UI poder explicar:
 |---|---|
 | `injured` (`hurt` ou `disabled`) | 1 desvantagem em **todo** teste do domínio ferido (o repelir é teste de ataque **e** de defesa). |
 | `slowed` | `disadvantage` níveis em **todo** teste de **Agilidade** (Rapidez, Aceleração, Freio) e de **Celeridade** (Ligeireza, Repelir, Finta), inclusive os testes de atributo Agilidade e Celeridade. Na prática: a velocidade de ação (Ligeireza), a de movimento (Aceleração no dash, Freio no shift — inclusive a de uma fuga), o repelir e a finta. **Não** pesa em Destreza (Reflexo, Precisão, Furtividade). |
-| `sense` **prejudicado** | a `disadvantage` (os níveis) e a `penalty` nos testes da perícia do sentido. No Tato só a face **toque** pesa: um teste de Tato declarado numa ação é lido como toque (provisório, spec §16.4 item 38). |
+| `sense` **prejudicado** | a `disadvantage` (os níveis) e a `penalty` nos testes da perícia do sentido. No Tato pesa a face do teste. Sem face, vale `touch`. |
 | `sense` **anulado** | **falha automática** nos testes da perícia do sentido (não rola, `total` 0, `autoFailed`). A **Visão** anulada põe também 1 desvantagem no acerto, na defesa e na esquiva. |
 | `sense` Tato com a face `balance` | os níveis/penalidade (anulado: 1 desvantagem) pesam em **todo** teste de ataque, defesa, esquiva e movimento. Não há teste de equilíbrio automático ([§10](#10-o-que-ainda-não-existe)). |
 | `weakened` | `disadvantage` (os níveis) e `penalty` em **toda** perícia da aptidão: acerto, esquiva por reflexo, evasão, defesa, repelir, velocidade de ação, de movimento e `skills[]`. As perícias do conjunto espiritual (Focus, WillPower, SelfKnowledge, Coa, Mop, Aop) são espirituais; **toda outra perícia é física**; não há perícia mental. |
 | `stunned`, `unconscious`, `dead` | falha automática em **todo** teste de perícia de sentido (os cinco). |
 | `prone` | 1 desvantagem na esquiva por reflexo e no repelir, e nos **dois** testes (reflexo e movimento) dos três escapes. **Provisório** (TODO até o redesenho do movimento: a regra por tipo de escape — "rolar" talvez sem penalidade — é só um ponto possível desse desenho, não regra). |
-| `openGuard` | **sem** esquiva por reflexo e **sem** repelir (proibidos); a defesa padrão passa a ser **só rolada** (nunca passiva); 1 desvantagem nos dois testes dos três escapes. |
+| `openGuard` | **sem** esquiva por reflexo e **sem** repelir (proibidos); a defesa padrão passa a ser **só rolada** (nunca passiva); 1 desvantagem nos dois testes dos três escapes. Também dá uma desvantagem em `Vision`, `Hearing`, `Smell` e `Tact` com `preemption` ou `balance`, inclusive ao reconhecer uma finta. `Taste`, `touch` e Tato sem face ficam de fora. |
 
 **Um status pesa uma vez só no mesmo teste.** O repelir é **um teste só** em dois domínios
 (ataque e defesa) e recebe o que pesa em cada um; mas um efeito que alcança os dois (a Visão

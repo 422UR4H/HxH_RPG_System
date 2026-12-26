@@ -689,7 +689,10 @@ mestre. O que cada um faz:
 - **Debilitado:** os níveis de desvantagem e/ou o número pesam em todo teste de perícia da Aptidão marcada: acerto, esquiva, defesa, repelir, as velocidades e os testes avulsos. Foco, Força de Vontade, Autoconhecimento, CoA, MOP e AOP são espirituais; as demais perícias são físicas; a Aptidão Mental não tem perícias.
 - **Atordoado, Inconsciente e Morto:** todo teste de sentido falha sozinho.
 - **Caído:** uma desvantagem na esquiva por reflexo e no repelir, e nos dois testes do escape (provisório).
-- **Guarda aberta:** sem esquiva por reflexo e sem repelir; a defesa padrão só vale rolada; uma desvantagem nos dois testes do escape.
+- **Guarda aberta.** Impede a esquiva por reflexo e o repelir. A defesa padrão só vale rolada.
+  Dê uma desvantagem em cada teste do escape e em Visão, Audição, Olfato, preempção e equilíbrio.
+  Isso inclui a Visão para reconhecer uma finta e a [percepção de quem se esconde](../testes.md#perceber-quem-se-esconde).
+  Paladar e toque ficam de fora. Se o jogador declarar Tato sem indicar a face, vale o toque.
 
 **Um status pesa uma vez só em cada teste** (com o número de níveis que o mestre escolheu), mesmo que alcance mais de uma coisa que o teste é (a
 Visão anulada no repelir dá uma desvantagem, não duas). **Status diferentes somam:** Caído e
@@ -829,8 +832,6 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 > - TODO (Caído): só rolar ou deslizar; levantar-se com o movimento; a desvantagem no escape é provisória até o redesenho (spec §5.3, §16.4 itens 33 e 37).
 >
 > - TODO (No ar): aplicado pelo sistema durante o salto, até pousar; não se aplica ao dash (spec §5.3).
->
-> - TODO (Guarda aberta na percepção, regra de 2026-12-23): a desvantagem nos testes de percepção não existe no código. Vale para Visão, Audição, Olfato e Tato nas faces preempção e equilíbrio; não para Tato toque nem Paladar. Entra junto da fase 5 (percepção).
 >
 > - TODO (manter a guarda): o jogador mantém a guarda por um botão (`Stance`); aí a Guarda aberta deixa de sair no fim da batalha (spec §5.3).
 >
