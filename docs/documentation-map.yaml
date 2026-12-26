@@ -1145,6 +1145,13 @@ mappings:
       - path: docs/dev/api/character-sheet.md
         confidence: possibly_affected
     notes: Renomeia as perícias de Força (Push→Force, Carry→Charge) nas colunas de experiência e nos valores gravados no histórico (SkillName, damageSkill)
+  - code_path: migrations/20261226002001_action_intents.sql
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: possibly_affected
+    notes: Declaração de Furtividade e sentido da busca nas ações fechadas, sem o resultado secreto.
   - code_path: migrations/20261226001100_visibility.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md

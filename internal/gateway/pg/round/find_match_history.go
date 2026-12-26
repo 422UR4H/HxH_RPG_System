@@ -55,7 +55,7 @@ func (r *Repository) FindMatchHistory(
 		        a.speed, a.skills, a.move, a.attack, a.defense, a.dodge, a.repel, a.feint,
 		        a.trigger, a.interact, a.system_bias, CASE WHEN a.move_recorded THEN COALESCE(moves.views,'{}') END, a.consumed_action_ids,
 		        CASE WHEN a.react_to_uuid IS NULL THEN landings.views END,
-		        concealed.records, a.opened_at
+		        concealed.records, a.opened_at, COALESCE(a.stealth,false), COALESCE(a.search,'')
 		 FROM scenes s
 		 LEFT JOIN rounds  ro ON ro.scene_uuid = s.uuid
 		 LEFT JOIN turns   t  ON t.round_uuid = ro.uuid
@@ -163,6 +163,8 @@ func (r *Repository) FindMatchHistory(
 			hiddenFromRaw []byte
 			// openedAt é a abertura da linha; NULL = reação nunca aberta (ou linha antiga).
 			openedAt *time.Time
+			stealth  bool
+			search   string
 		)
 
 		if err := rows.Scan(
@@ -173,7 +175,7 @@ func (r *Repository) FindMatchHistory(
 			&actionUUID, &actorUUID, &reactToUUID, &targetIDs, &actionType, &reactionKind, &grabResistance, &releaseEffectID,
 			&speedRaw, &skillsRaw, &moveRaw, &attackRaw, &defenseRaw, &dodgeRaw, &repelRaw,
 			&feintRaw, &triggerRaw, &interactRaw, &systemBias, &moveViewsRaw, &consumed,
-			&landings, &hiddenFromRaw, &openedAt,
+			&landings, &hiddenFromRaw, &openedAt, &stealth, &search,
 		); err != nil {
 			return nil, fmt.Errorf("FindMatchHistory scan: %w", err)
 		}
@@ -238,7 +240,7 @@ func (r *Repository) FindMatchHistory(
 			speedRaw: speedRaw, skillsRaw: skillsRaw, moveRaw: moveRaw, attackRaw: attackRaw,
 			defenseRaw: defenseRaw, dodgeRaw: dodgeRaw, repelRaw: repelRaw,
 			feintRaw: feintRaw, triggerRaw: triggerRaw, interactRaw: interactRaw,
-			consumed: consumed,
+			consumed: consumed, stealth: stealth, search: search,
 		}
 		if systemBias != nil {
 			row.systemBias = *systemBias
@@ -339,6 +341,8 @@ func (r *Repository) FindMatchHistory(
 // actionRow is one actions row as FindMatchHistory scanned it, bundled so the two branches
 // that decode one (the turn's action, a reaction) do not repeat sixteen arguments each.
 type actionRow struct {
+	stealth                                 bool
+	search                                  string
 	actionUUID, actorUUID                   uuid.UUID
 	reactToUUID                             *uuid.UUID
 	targetIDs                               []uuid.UUID
@@ -388,6 +392,7 @@ func (a actionRow) decode() (*action.Action, error) {
 		ID: a.actionUUID, ActorID: a.actorUUID, ReactToID: a.reactToUUID, TargetIDs: a.targetIDs,
 		ReactionKind: a.reactionKind, GrabResistance: a.grabResistance, ReleaseEffectID: a.releaseEffectID,
 		SystemBias: a.systemBias, ConsumedActionIDs: a.consumed,
+		Stealth: a.stealth, Search: a.search,
 		Columns: actioncodec.Columns{
 			Speed: a.speedRaw, Skills: a.skillsRaw, Move: a.moveRaw, Attack: a.attackRaw,
 			Defense: a.defenseRaw, Dodge: a.dodgeRaw, Repel: a.repelRaw, Feint: a.feintRaw,

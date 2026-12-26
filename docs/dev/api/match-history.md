@@ -225,6 +225,15 @@ Notas sobre os campos de `action`/`reactions`:
   abertura. A peça não percorreu esse trecho.
 - `trigger` é omitido por completo quando o viewer não é dono nem mestre; quando presente, é
   um objeto vazio (o domínio ainda não tem campos em `action.Trigger`).
+- `stealth: true` registra a intenção de usar Furtividade, inclusive junto de
+  um movimento. Só o mestre e o dono do ator recebem o campo. Revelar o
+  Escondido de quem agiu não mostra a tentativa a terceiros.
+- `search` registra o sentido usado para procurar (`Vision`, `Hearing`, `Smell`
+  ou `Tact` para Tato preempção). Quem vê a ação vê o sentido, mesmo quando
+  ninguém podia ser encontrado. O campo não indica alvo, quantidade de
+  candidatos, CD nem resultado. Sem a respectiva intenção, os campos
+  `stealth` e `search` são omitidos, inclusive nas ações antigas.
+  Em `actionCancelled`, o mestre e o dono recebem a declaração cancelada.
 - `feint` é o teste de Finta. Cada turno deste histórico já fechou.
   Quem vê a ação descobre a imitação, mesmo se caiu no blefe. Nos turnos
   novos, `resolution.feintActionId` identifica a ação imitada. Nos registros
