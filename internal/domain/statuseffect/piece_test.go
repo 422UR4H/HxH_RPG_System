@@ -165,6 +165,7 @@ func TestPieces_Composition(t *testing.T) {
 			{Kind: se.PieceReactionRestricted, Reaction: se.ReactionEscape, Restriction: se.RestrictionForbidden},
 		}},
 		{"openGuard", se.Effect{Kind: se.KindOpenGuard}, []se.Piece{
+			{Kind: se.PieceTestPenalty, Scope: se.Scope{Perception: true}, Disadvantage: 1},
 			{Kind: se.PieceReactionRestricted, Reaction: se.ReactionReflexDodge, Restriction: se.RestrictionForbidden},
 			{Kind: se.PieceReactionRestricted, Reaction: se.ReactionRepel, Restriction: se.RestrictionForbidden},
 			{Kind: se.PieceReactionRestricted, Reaction: se.ReactionDefense, Restriction: se.RestrictionRolledOnly},

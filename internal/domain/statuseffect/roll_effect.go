@@ -55,6 +55,7 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 	sense, isSense := SenseOfSkill(t.Skill)
 	for _, e := range effects {
 		var domainHit bool
+		var disadvantage int
 		var domainDis, domainPen int
 		for _, p := range e.Pieces() {
 			switch p.Kind {
@@ -68,7 +69,7 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 					continue
 				}
 				if scopeReaches(p.Scope, apt, attr, sense, isSense, t.Face) {
-					r.Bias -= p.Disadvantage
+					disadvantage = max(disadvantage, p.Disadvantage)
 					r.Penalty -= p.Penalty
 					r.Kinds = addKind(r.Kinds, e.Kind)
 				}
@@ -84,7 +85,7 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 				}
 				switch p.Restriction {
 				case RestrictionDisadvantage:
-					r.Bias--
+					disadvantage = max(disadvantage, 1)
 					r.Kinds = addKind(r.Kinds, e.Kind)
 				case RestrictionRolledOnly:
 					r.RolledOnly = true
@@ -92,6 +93,8 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 				}
 			}
 		}
+		// Um teste de percepção num escape recebe a desvantagem da Guarda uma única vez.
+		r.Bias -= disadvantage
 		if domainHit {
 			r.Bias -= domainDis
 			r.Penalty -= domainPen
@@ -105,6 +108,9 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 // à parte, uma vez por efeito — R4 em RollEffectOf).
 func scopeReaches(s Scope, apt Aptitude, attr enum.AttributeName, sense Sense, isSense bool, face TouchFace) bool {
 	switch {
+	case s.Perception:
+		return sense == SenseVision || sense == SenseHearing || sense == SenseSmell ||
+			sense == SenseTact && (face == FacePreemption || face == FaceBalance)
 	case s.Aptitude != "":
 		return s.Aptitude == apt
 	case s.Sense != "":

@@ -318,3 +318,37 @@ func TestAttributeOfSkill(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenGuardPerception(t *testing.T) {
+	guard := se.Effect{Kind: se.KindOpenGuard}
+	for _, tc := range []struct {
+		test se.Test
+		bias int
+	}{
+		{se.Test{Skill: enum.Vision}, -1},
+		{se.Test{Skill: enum.Hearing}, -1},
+		{se.Test{Skill: enum.Smell}, -1},
+		{se.Test{Skill: enum.Tact, Face: se.FacePreemption}, -1},
+		{se.Test{Skill: enum.Tact, Face: se.FaceBalance}, -1},
+		{se.Test{Skill: enum.Tact, Face: se.FaceTouch}, 0},
+		{se.Test{Skill: enum.Tact}, 0},
+		{se.Test{Skill: enum.Taste}, 0},
+		{se.Test{Attribute: enum.Sense}, 0},
+		{se.Test{Skill: enum.Vision, Reaction: se.ReactionEscape}, -1},
+	} {
+		t.Run(string(tc.test.Skill)+string(tc.test.Face)+string(tc.test.Attribute)+string(tc.test.Reaction), func(t *testing.T) {
+			got := se.RollEffectOf([]se.Effect{guard}, tc.test)
+			if got.Bias != tc.bias || (tc.bias != 0) != slices.Contains(got.Kinds, se.KindOpenGuard) {
+				t.Errorf("%+v got %+v, want bias %d", tc.test, got, tc.bias)
+			}
+		})
+	}
+	got := se.RollEffectOf([]se.Effect{guard, sense(se.SenseHearing, se.SenseImpaired, 2, 3)}, se.Test{Skill: enum.Hearing})
+	if got.Bias != -3 || got.Penalty != -3 {
+		t.Fatalf("stacked effects = %+v", got)
+	}
+	got = se.RollEffectOf([]se.Effect{guard, sense(se.SenseHearing, se.SenseNullified, 0, 0)}, se.Test{Skill: enum.Hearing})
+	if !got.AutoFail || !slices.Equal(got.AutoFailKinds, []se.Kind{se.KindSense}) {
+		t.Fatalf("auto failure = %+v", got)
+	}
+}

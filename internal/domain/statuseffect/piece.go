@@ -55,10 +55,11 @@ const (
 
 // Scope delimita o alcance de uma peça; só um campo é usado por vez.
 type Scope struct {
-	Domain   Domain
-	Aptitude Aptitude
-	Sense    Sense
-	Face     TouchFace // junto de Sense = Tact
+	Perception bool
+	Domain     Domain
+	Aptitude   Aptitude
+	Sense      Sense
+	Face       TouchFace // junto de Sense = Tact
 	// Attributes alcança os testes de perícia desses atributos e os testes desses atributos.
 	Attributes []enum.AttributeName
 }
@@ -138,6 +139,7 @@ func (e Effect) Pieces() []Piece {
 		}
 	case KindOpenGuard:
 		return []Piece{
+			{Kind: PieceTestPenalty, Scope: Scope{Perception: true}, Disadvantage: 1},
 			restrict(ReactionReflexDodge, RestrictionForbidden),
 			restrict(ReactionRepel, RestrictionForbidden),
 			restrict(ReactionDefense, RestrictionRolledOnly),
