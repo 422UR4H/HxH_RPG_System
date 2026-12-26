@@ -538,6 +538,14 @@ mantendo-os em ordem crescente. O primeiro, zero, continua fixo.
 - **Leorio.** Com Visão 40 contra Furtividade 30 a 16 metros, a dificuldade chega
   a 38. Sobram 2 e Leorio nota a presença.
 
+### A tempo de reagir
+
+Num [ataque corpo a corpo de alguém Escondido](combate/reacoes.md#surpresa),
+a percepção passiva decide quem pode escolher a reação. Imagine que a dificuldade
+já ajustada seja 35 para os dois alvos. Gon chega a 35 e pode reagir. Leorio chega
+a 34 e fica só com a reação padrão contra esse golpe. Quando o atacante aparece,
+os dois podem vê-lo, mas Leorio já perdeu a chance de escolher outra resposta.
+
 ## O que ainda vem
 
 O sistema já rola sozinho os testes de recuperação dos status, a Cura de quem sangra desacordado e a

@@ -32,6 +32,11 @@ As [regras de percepção da partida](api/match-skill-tests.md#regras-de-percep�
 voltam ao mestre em `match_full_state.perceptionRules`. A sala grava a troca pelo
 `RoomDeps.PerceptionRulesRepo` antes de confirmar em `perception_rules_updated`.
 
+A decisão sobre um golpe fica na sessão. Só o mestre recebe
+[`hidden_attack_policy_updated`](api/match-combat-ws.md#set_hidden_attack_policy)
+e o mapa `match_full_state.hiddenAttackPolicies`. A trava da sala ordena o comando
+e a abertura para impedir a alteração de um golpe já aberto.
+
 ## Máquina de Estados
 
 ```

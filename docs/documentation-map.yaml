@@ -628,6 +628,34 @@ mappings:
         confidence: directly_affected
     notes: Eventos de status, ações de quem estava Escondido, concealedBy/revealed, horários reais; lotes de testes de perícia por leitor (skillTestBatches, kind skillTestBatch)
   # ─── Percepção por ficha ───
+  - code_path: internal/domain/match/matchsession/surprise.go
+    dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+      - path: docs/game/testes.md
+        confidence: directly_affected
+    notes: Surpresa por ficha e golpe e decisão sobre Escondido antes da abertura.
+  - code_path: internal/app/game/surprise.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+    notes: set_hidden_attack_policy e projeção exclusiva do mestre.
   - code_path: internal/domain/match/matchsession/perception.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md

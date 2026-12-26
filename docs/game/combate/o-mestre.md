@@ -87,6 +87,18 @@ vantagem ou somar um ajuste. Se ele mexe na **velocidade**, a
 ação muda de lugar na fila. O jogador que declarou a ação não vê o ajuste. Se a ação for
 cancelada, ou trocada por uma reação, o ajuste vai embora com ela.
 
+## Atacar Escondido
+
+Antes de abrir um ataque ou contra-ataque de alguém Escondido, o mestre pode escolher
+**manter** ou **tirar** o efeito para esse golpe. Se mudar de ideia, pode retirar a
+escolha antes da abertura. Volta a valer a regra normal da arma.
+
+Por padrão o golpe à distância mantém Escondido. O corpo a corpo pede
+[percepção passiva de cada alvo](reacoes.md#surpresa) e tira Escondido para todos.
+Manter o efeito no corpo a corpo preserva o teste de surpresa. Tirar o efeito num
+tiro não transforma o tiro em golpe corpo a corpo. Se o mestre aplicou Escondido
+à mão e ainda não há dificuldade de Furtividade, cabe a ele julgar a situação.
+
 ## Ver pelos olhos de um personagem
 
 O mestre enxerga o tabuleiro inteiro, sem névoa. Mas às vezes ele precisa saber o que um

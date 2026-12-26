@@ -706,12 +706,18 @@ A [escala de percepção](../../game/testes.md#perceber-quem-se-esconde) sugere 
 `none`, `presence`, `direction`, `distance` ou `exact`. A falha automática produz
 `none`. Nenhum grau concede acesso por conta própria.
 
+Em ataques corpo a corpo, a percepção passiva de cada alvo decide as
+[reações disponíveis](match-combat-ws.md#attach_reaction) para aquele golpe.
+O mestre escolhe se o golpe tira Escondido em
+[`set_hidden_attack_policy`](match-combat-ws.md#set_hidden_attack_policy).
+A escolha não altera os cortes de percepção.
+
 ## 13. O que ainda não existe
 
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
-- **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
-  percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
+- **Testes que o sistema pede sozinho** de resistência ao entrar num status e de
+  equilíbrio do Tato. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.

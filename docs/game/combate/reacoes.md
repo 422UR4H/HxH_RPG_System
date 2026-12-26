@@ -42,6 +42,28 @@ Contra um [agarrão](../testes.md#agarrar), a Defesa só reduz o esmagamento. Qu
 reação ainda tem a esquiva por reflexo e resiste com Forçar passivo se houver contato.
 Escolher **Não fazer nada** deixa a resistência em zero. Quem reage ativamente escolhe Forçar ou Deslizar.
 
+## Surpresa
+
+Quando alguém [Escondido](efeitos-de-status.md#presença) ataca **corpo a corpo**,
+cada alvo tenta [perceber o atacante](../testes.md#perceber-quem-se-esconde)
+no instante em que o mestre abre o golpe. A percepção é passiva. Vale a dificuldade
+da última Furtividade, ajustada pelo sentido, pela distância e pelas paredes.
+
+- **Percebeu a tempo.** Você pode escolher qualquer reação que a situação permita.
+  Se houver uma brecha, pode até [contra-atacar](#contra-atacar).
+- **Foi surpreendido.** Fica só a reação padrão nesse golpe. Você ainda conta com
+  a esquiva por reflexo e a Defesa que seus status permitirem. Não pode incluir
+  testes, escapar, repelir, contra-atacar nem escolher Não fazer nada.
+
+Em regra, o ataque corpo a corpo tira Escondido para todos, mesmo se ninguém passou.
+Ver o atacante depois não devolve a chance de reagir a tempo. O ataque à distância
+mantém Escondido e não provoca esse teste de surpresa. O [mestre](o-mestre.md#atacar-escondido)
+pode decidir se o efeito continua em qualquer dos dois casos.
+
+Um contra-ataque também é um golpe, seja de um jogador ou de um NPC. Se dois
+adversários contra-atacarem você no mesmo turno, a surpresa diante de um deles
+não limita sua resposta ao outro.
+
 ## O catálogo
 
 | Reação | O que faz | Custo |
@@ -425,4 +447,6 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
+> - TODO (PO, 26/12/2026) Revisar a perda de Escondido e o teste de surpresa quando
+>   existirem os tipos de arma e de dano.
 > - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque), o painel já abre com a configuração do golpe pronta: o jogador só envia.

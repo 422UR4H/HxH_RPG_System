@@ -593,6 +593,11 @@ registre a falha automática sem dados. A edição conserva o `Check`, o instant
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
 
+No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa o resultado
+passivo por ficha contra a CD vigente. A margem zero já permite reagir, mesmo que
+o grau só sugira presença. A decisão de manter ou retirar Escondido é separada
+do resultado. Sem CD, a arbitragem fica com o mestre.
+
 A migração `20261226001000` separa os números em `match_perception_rules` e os sentidos
 em `match_perception_senses`, com vínculo à ficha participante. O [comando do mestre](../api/match-skill-tests.md#regras-de-percepção)
 grava a preferência da partida na hora, independentemente do turno. A sala segura

@@ -116,6 +116,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`adjust_status_bar`](match-status-effects.md#adjust_status_bar) | mestre |
 | [`set_vital_viewers`](match-status-effects.md#set_vital_viewers) | mestre |
 | `apply_status_effect`, `edit_status_effect`, `remove_status_effect` | mestre — ver [`match-status-effects.md`](match-status-effects.md) |
+| [`set_hidden_attack_policy`](#set_hidden_attack_policy) | mestre, antes de abrir o ataque ou contra-ataque |
 | `set_perception_rules` | mestre, [regras de percepção da partida](match-skill-tests.md#regras-de-percepção) |
 | `request_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch` (mestre) · `roll_skill_test` (o dono do personagem do teste) | testes de perícia — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `set_clock_start`, `adjust_clock`, `set_clock`, `play_clock`, `pause_clock`, `get_combat_summary`, `end_match` | mestre — ver [`match-clock.md`](match-clock.md) |
@@ -151,6 +152,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
 | `action_chain_updated` · `feint_perceived` · `reaction_configuring` | a corrente de testes (fase 2): por destinatário / dono do alvo / só o mestre — ver [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação) |
+| [`hidden_attack_policy_updated`](#set_hidden_attack_policy) | apenas o mestre, decisão para um golpe |
 | `perception_rules_updated` | apenas o mestre, [configuração inteira](match-skill-tests.md#regras-de-percepção) |
 | `skill_test_batch_updated` | por destinatário (mestre sempre, lote inteiro; jogador só os testes que lê) — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
@@ -394,6 +396,38 @@ Fintar não inicia o round disputado.
   [leitura de Visão](match-skill-tests.md#166-a-finta) e as
   [opções de reação](#reaction_options_updated) recebidas.
 
+### `set_hidden_attack_policy`
+
+O mestre decide se o ataque ou contra-ataque tira Escondido. Envie antes de abrir
+o golpe, com o ID da ação na fila ou da reação que contra-ataca.
+
+```json
+{
+  "type": "set_hidden_attack_policy",
+  "payload": {
+    "actionId": "44444444-4444-4444-8444-444444444444",
+    "policy": "keep"
+  }
+}
+```
+
+`keep` mantém Escondido e `remove` o retira. A cadeia vazia `""` remove a decisão
+e restaura o padrão da arma. Por padrão o alcance à distância mantém o efeito e
+o corpo a corpo o retira. Com CD vigente, o corpo a corpo testa cada alvo mesmo
+se o mestre escolher `keep`. Sem CD o mestre arbitra.
+
+A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
+o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
+na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
+a ação. A escolha se perde se a sala for recriada.
+
+| Código | Quando |
+|---|---|
+| `forbidden` | Jogador tentou decidir, inclusive pelo próprio personagem. |
+| `invalid_payload` | Falta a escolha, o objeto é inválido ou o UUID é ausente, nulo ou inválido. |
+| `game_error` | Escolha desconhecida ou golpe inexistente, incompatível ou já aberto. |
+| `match_not_started`, `match_already_ended` | Fora da partida ativa. |
+
 ### `attach_reaction`
 
 Cliente → servidor. Pode reagir o dono de um personagem alvo, ou o mestre pelo NPC.
@@ -416,6 +450,14 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > velocidade que ela gastar já aparece na barra pública de quem vê o reator.
 > O registro de quem viu a reação abrir acompanha a troca de id, inclusive
 > na defesa de um contra-ataque.
+
+**Surpresa.** Para o alvo surpreendido, `reactionOptions[].kinds` contém só
+`["default"]`, ou `[]` se nem as passivas estiverem disponíveis. Pode deixar a
+reação padrão que o servidor já colocou. A confirmação explícita só leva a
+esquiva por Reflexo, sem testes adicionais. Outra reação, inclusive `nothing`,
+recebe `game_error` antes de rolar ou cobrar. A restrição vale apenas para
+esse par de ficha e golpe, inclusive em um contra-ataque. O jogador não recebe
+o resultado da percepção, o grau sugerido nem a decisão do mestre.
 
 **Responder ao contra-ataque.** Quando o mestre abre o contra-ataque, o atacante
 original pode substituir a resposta padrão desse golpe. Reutilize `attach_reaction`
@@ -2921,6 +2963,7 @@ continuam, porque isso o dono já sabia que declarou.
 | `vitalViewers` | [Configuração das barras](match-status-effects.md#set_vital_viewers), só para o mestre. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
 | `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
+| `hiddenAttackPolicies` | Só o mestre. Objeto opcional de UUID de golpe para `keep` ou `remove`. Ausente quando não há escolhas. |
 | `perceptionRules` | **Só o mestre.** [Regras de percepção da partida](match-skill-tests.md#regras-de-percepção) e sentidos por ficha. |
 | `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `skillTestPrivateByDefault` | **Só o mestre** (ausente para o jogador). A tabela dos assuntos de teste que nascem com "Público" desligado: `{ skills, attributes, tactFaces }`. Ver [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público). |

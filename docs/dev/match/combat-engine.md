@@ -2231,6 +2231,28 @@ perda de Vida por ficha antes de aplicar a morte. A sala percorre
 `AllCharacterResults` para aplicar o pouso do escape e registrar quem viu o
 destino. Há no máximo um deslocamento de escape do atacante original.
 
+### Surpresa por golpe
+
+A sala usa a trava da sessão para marcar a abertura do corpo a corpo de um
+Escondido com CD. Se precisar aplicar os deslocamentos anteriores antes do teste,
+`MarkSurprisePending` impede a oferta, o envio e a abertura da resposta nesse intervalo.
+`SetSurprised(parentID, actorID, failed)` termina a espera de cada alvo, inclusive em
+caso de sucesso. A chave distingue cada golpe pelo próprio ID, inclusive quando
+`parentID` é um contra-ataque de PJ ou NPC. A leitura vale para o turno aberto.
+
+`ReactionChoices` cruza a falha com os status da ficha. Só cabe `default`, se restar
+alguma passiva. `AttachReactionWithChain` confere também os componentes e recusa
+testes ativos antes de ler a fila, cobrar ou rolar. A restauração de uma reação
+cancelada por status passa pela mesma restrição. A consulta de alcance e a oferta
+de golpe preparado ignoram o alvo surpreendido.
+
+`SetHiddenAttackPolicy` aceita uma decisão do mestre para um ataque na fila ou
+contra-ataque ainda fechado. A escolha sai com a ação cancelada ou consumida.
+`HiddenAttackPolicy` ainda atende o anúncio do último fechamento para os golpes
+que ninguém abriu. `HiddenAttackPolicies` omite essas escolhas encerradas e entrega
+uma cópia apenas para a [reconexão do mestre](../api/match-combat-ws.md#set_hidden_attack_policy).
+A decisão fica na memória da sessão.
+
 ## Finta, leitura e brecha
 
 Em `Race`, `feint` declara a imitação com um outro personagem como alvo.

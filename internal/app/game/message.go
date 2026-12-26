@@ -193,8 +193,10 @@ const (
 
 	// Cliente → servidor: o mestre pede um lote de testes de perícia/atributo; o dono do
 	// personagem rola o teste que aguarda.
-	MsgTypeSetPerceptionRules     MessageType = "set_perception_rules"
-	MsgTypePerceptionRulesUpdated MessageType = "perception_rules_updated"
+	MsgTypeSetHiddenAttackPolicy     MessageType = "set_hidden_attack_policy"
+	MsgTypeHiddenAttackPolicyUpdated MessageType = "hidden_attack_policy_updated"
+	MsgTypeSetPerceptionRules        MessageType = "set_perception_rules"
+	MsgTypePerceptionRulesUpdated    MessageType = "perception_rules_updated"
 
 	MsgTypeRequestSkillTest MessageType = "request_skill_test"
 	MsgTypeRollSkillTest    MessageType = "roll_skill_test"
@@ -1385,10 +1387,11 @@ type MatchFullStatePayload struct {
 	// skill_test_batch_updated: o mestre, cada lote inteiro (MasterSkillTestBatchPayload); o
 	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).
 	// Sempre presente: [] quando não há nenhum.
-	SkillTestBatches []any                `json:"skillTestBatches"`
 	Observations     []ObservationPayload `json:"observations,omitempty"`
-	// PerceptionRules só aparece no estado privado do mestre.
-	PerceptionRules *PerceptionRulesPayload `json:"perceptionRules,omitempty"`
+	SkillTestBatches []any                `json:"skillTestBatches"`
+	// Só o mestre recebe as regras e as escolhas sobre os golpes.
+	HiddenAttackPolicies map[uuid.UUID]string    `json:"hiddenAttackPolicies,omitempty"`
+	PerceptionRules      *PerceptionRulesPayload `json:"perceptionRules,omitempty"`
 	// SkillTestRollMissing é a preferência do mestre para "rolar por quem falta" ao concluir.
 	// SÓ O MESTRE; ausente para o jogador.
 	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`

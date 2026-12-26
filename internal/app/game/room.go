@@ -2382,6 +2382,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 
 	case MsgTypeSetPerceptionViewers, MsgTypeEditStealth, MsgTypeRequestSearch:
 		r.handlePerception(client, incoming.Type, incoming.Payload)
+	case MsgTypeSetHiddenAttackPolicy:
+		r.handleSetHiddenAttackPolicy(client, incoming.Payload)
 	case MsgTypeSetPerceptionRules:
 		r.handleSetPerceptionRules(client, incoming.Payload)
 
@@ -4133,6 +4135,7 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 	if isMaster {
 		payload.ConfiguringReactions = r.configuringForFullStateLocked()
 		payload.PerceptionRules = perceptionRulesPayload(r.session.PerceptionRules())
+		payload.HiddenAttackPolicies = r.session.HiddenAttackPolicies()
 		// O aviso de morte volta enquanto o relógio está parado por ele (fase 3, PR 2).
 		payload.DyingWarning = r.dyingWarningPayloadLocked()
 	}
