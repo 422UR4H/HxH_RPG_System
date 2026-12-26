@@ -40,12 +40,12 @@ type turnWrites struct {
 	// cancelled (holdCancelledActionLocked; spec 2026-10-10 §8.1 P7).
 	cancelledActions []cancelledaction.Record
 	// moveViews is what each session player saw of the turn's opened move, recorded at the
-	// opening (recordOpenedMoveViews) and written with the action (actions.move_views): the
+	// opening (recordOpenedMoveViews) and written with the action (action_move_viewers): the
 	// history shows each reader the move as they saw it then. nil when the action has no move.
 	moveViews map[uuid.UUID]masteraction.View
 	// reactionMoveViews is, per opened reaction that moves (an escape), what each session
 	// player saw of its destination when the master opened it (recordOpenedReactionMoveViews) —
-	// written with the reaction's own row (actions.move_views): the history shows each reader
+	// written with the reaction's own row (action_move_viewers): the history shows each reader
 	// a reaction's move as they saw it then (Phase 7, item 1). Absent for a reaction never
 	// opened: it was never shown.
 	reactionMoveViews map[uuid.UUID]map[uuid.UUID]masteraction.View
@@ -63,7 +63,7 @@ type turnWrites struct {
 	skillTests map[uuid.UUID]skilltest.Batch
 	// actionHiddenFrom é, para o ator e cada alvo da action Escondido na abertura do turno
 	// (recordOpenedMoveViews), o efeito e quem o percebia (hiddenRecordLocked) — gravado com a
-	// action (actions.hidden_from). nil = nenhum.
+	// action (action_concealments). nil = nenhum.
 	actionHiddenFrom appmatch.HiddenFrom
 	// Inclui quem estava visível na primeira vez, mesmo após troca de alvo.
 	actionSeen map[uuid.UUID]bool

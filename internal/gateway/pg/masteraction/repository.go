@@ -33,25 +33,24 @@ func (r *Repository) Insert(ctx context.Context, rec masteraction.Record) error 
 		content = json.RawMessage("{}")
 	}
 
-	// uuid.UUID implements encoding.TextMarshaler/TextUnmarshaler, so json handles
-	// map[uuid.UUID]View directly as a {"<uuid>": "<view>"} object.
-	views := []byte("{}")
-	if len(rec.Views) > 0 {
-		var err error
-		views, err = json.Marshal(rec.Views)
-		if err != nil {
-			return fmt.Errorf("marshal master action views: %w", err)
-		}
+	// Pai e vereditos são atômicos mesmo fora de turno.
+	views := rec.Views
+	if views == nil {
+		views = map[uuid.UUID]masteraction.View{}
 	}
-
 	const q = `
-		INSERT INTO master_actions
-			(uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, master_uuid, kind, content, views, happened_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		WITH fact AS (
+			INSERT INTO master_actions
+			    (uuid,match_uuid,scene_uuid,round_uuid,turn_uuid,master_uuid,kind,content,happened_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			RETURNING uuid,match_uuid,happened_at
+		)
+		INSERT INTO master_action_viewers(master_action_uuid,match_uuid,player_uuid,granted_at,verdict)
+		SELECT uuid,match_uuid,key::uuid,happened_at,value FROM fact CROSS JOIN jsonb_each_text($10::jsonb)
 	`
 	_, err := r.q.Exec(ctx, q,
 		rec.UUID, rec.MatchUUID, rec.SceneUUID, rec.RoundUUID, rec.TurnUUID, rec.MasterUUID,
-		string(rec.Kind), []byte(content), views, rec.HappenedAt,
+		string(rec.Kind), []byte(content), rec.HappenedAt, views,
 	)
 	if err != nil {
 		return fmt.Errorf("insert master action: %w", err)
@@ -61,8 +60,10 @@ func (r *Repository) Insert(ctx context.Context, rec masteraction.Record) error 
 
 func (r *Repository) ListByMatch(ctx context.Context, matchUUID uuid.UUID) ([]masteraction.Record, error) {
 	const q = `
-		SELECT uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, master_uuid, kind, content, views, happened_at
-		FROM master_actions
+		SELECT uuid, match_uuid, scene_uuid, round_uuid, turn_uuid, master_uuid, kind, content,
+			COALESCE((SELECT jsonb_object_agg(player_uuid,verdict) FROM master_action_viewers
+				WHERE master_action_uuid=m.uuid AND granted_at<=m.happened_at),'{}'), happened_at
+		FROM master_actions m
 		WHERE match_uuid = $1
 		ORDER BY happened_at, uuid
 	`

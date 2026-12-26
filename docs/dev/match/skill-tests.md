@@ -83,8 +83,7 @@ skill_test_viewers (test_uuid, player_uuid, match_uuid, granted_at)
 ```
 
 `granted_at` é o **"quem vê daqui para frente"** do spec §11. **Por quê:** o dono previu que a
-visibilidade por jogador "tende a crescer muito"; uma lista dentro da linha (`actions.hidden_from`, as
-listas JSON dos status) não é consultável por jogador, não tem chave estrangeira nem índice. A tabela
+visibilidade por jogador "tende a crescer muito"; uma lista dentro da linha não é consultável por jogador, não tem chave estrangeira nem índice. A tabela
 **não amarra quem vê ao instante do pedido**: uma linha pode ser concedida depois, com o próprio
 `granted_at`.
 
@@ -97,9 +96,9 @@ personagem naquele instante** (`seesCharacterLocked`: névoa + Escondido). O mes
 - **Finta (fase 2, spec §16):** o alvo só vê a finta de um ataque se **passa** no teste contra ela. É uma
   linha concedida **depois** do resultado, com o próprio `granted_at` — e é por isso que a tabela não
   fixa o instante do pedido.
-- **Fase 5:** cria as tabelas irmãs para **ações e eventos de status**, no mesmo formato, e migra
-  `actions.hidden_from` e as listas JSON. A tabela é **específica dos testes** de propósito: uma tabela
-  genérica ("qualquer coisa × quem vê") perderia a chave estrangeira.
+- A fase 5 usa tabelas próprias para os leitores das ações, dos eventos, dos efeitos ativos e
+  das disputas. Veja [Histórico de status](status-effects.md#histórico-eventos-listas-revelações-e-âncoras).
+  `skill_test_viewers` continua específico de testes e mantém a audiência da finta.
 - **Fica de fora:** revelar a todos (e compactar as linhas depois de revelado) não existe para testes.
 
 > **Fechada na fase 2 (T13).** O histórico lê `granted_at`: `skilltest.SeesInHistory` é a regra única,
@@ -509,8 +508,13 @@ quando o mestre edita a corrente.
 
 `grantChainViewersLocked` fixa em `Hold.Viewers` apenas os leitores do teste
 que estão na lista do Preso e para quem quem segura não está Escondido
-(`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O codec de
-`pg/skilltest` conserva a oposição e os leitores no corpo do teste, e
+(`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O corpo guarda a oposição.
+`skill_hold_viewers` guarda os leitores com o instante da resolução. No legado sem
+`resolvedAt` vale a abertura registrada ou, se não houve abertura, o fechamento.
+As listas de `failure.statuses[].audience` são instruções para efeitos futuros e
+continuam no rascunho. A consequência contém os ids dos efeitos e o resultado do
+dano. Revelar um status não concede acesso à disputa nem ao teste.
+
 `ProjectChainFor` usa essa lista no WS, na recarga e no histórico. Fora dela, a CD da
 disputa é uma CD oculta como as outras. A sala guarda uma cópia das correntes no
 fechamento (`settledChains`) para cortar os totais da resolução depois de

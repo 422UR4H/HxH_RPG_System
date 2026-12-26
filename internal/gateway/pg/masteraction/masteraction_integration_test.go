@@ -35,8 +35,8 @@ func TestMasterAction(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		masterUUID, matchUUID, sceneUUID, roundUUID := setup(t)
 
-		player1 := uuid.New()
-		player2 := uuid.New()
+		player1 := uuid.MustParse(pgtest.InsertTestUser(t, pool, "ma-1", "ma1@test.com", "pass"))
+		player2 := uuid.MustParse(pgtest.InsertTestUser(t, pool, "ma-2", "ma2@test.com", "pass"))
 
 		moveContent, err := json.Marshal(masteraction.PieceContent{
 			CharacterID: "char-1",
@@ -83,6 +83,11 @@ func TestMasterAction(t *testing.T) {
 		}
 		if err := repo.Insert(ctx, withoutTurn); err != nil {
 			t.Fatalf("insert withoutTurn: %v", err)
+		}
+
+		var verdict string
+		if err := pool.QueryRow(ctx, `SELECT verdict FROM master_action_viewers WHERE master_action_uuid=$1 AND player_uuid=$2 AND granted_at=$3`, withTurn.UUID, player2, withTurn.HappenedAt).Scan(&verdict); err != nil || verdict != "left" {
+			t.Fatalf("saída parcial %q, %v", verdict, err)
 		}
 
 		got, err := repo.ListByMatch(ctx, matchUUID)

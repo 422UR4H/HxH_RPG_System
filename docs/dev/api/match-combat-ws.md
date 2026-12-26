@@ -2039,7 +2039,7 @@ ator se move é mecânica pública; **onde** não é. Os demais campos de `move`
 **O histórico segue esta mesma regra.** No `turn_opened` ao vivo, o servidor grava o veredito
 deste gate para **todo jogador da sessão** (conectado ou não; mestre e dono do ator não são
 gravados), com a mesma origem julgada, e o grava com o fechamento do turno
-(`actions.move_views`). O [`GET /history`](match-history.md#o-movimento-como-foi-visto-ao-vivo--movefrom-moveposition-escapelanding)
+(`action_move_viewers`). O [`GET /history`](match-history.md#o-movimento-como-foi-visto-ao-vivo--movefrom-moveposition-escapelanding)
 mostra a cada leitor o `move` da action exatamente como esta tabela o deu a ele ao vivo — nada
 é recalculado com o fog da hora da leitura; um turno gravado antes disso falha fechado (só
 `category`).
@@ -2666,7 +2666,7 @@ Nas ações de peça é o que foi **aplicado**: `targetIds` e `move: { "position
 ### `master_action_recorded`
 
 **Direção:** servidor → cliente. **Destino:** o mestre e cada jogador que **pode ler** o
-registro no histórico (`masteraction.Record.ProjectFor`: quem tem entrada em `views` — quem viu
+registro no histórico (`masteraction.Record.ProjectFor`: quem tem entrada em `master_action_viewers` — quem viu
 a ação ao vivo). Mais ninguém: um jogador que não viu nada não fica sabendo que o mestre agiu.
 
 ```json
@@ -3294,7 +3294,7 @@ aquela CD recebe a resolução sem os números que a entregariam por conta. **O 
    `dodgePassed`, `awaitsMaster`) continua chegando: é público depois de liquidado. Note que
    `awaitsMaster: false` com `escaped: false` e sem `landing` quer dizer "o mestre escolheu
    uma queda que você não vê", não "ficou". O veredito deste gate é gravado no fechamento
-   para todo jogador da sessão (`landingViews`, dentro do `escape` em `turns.resolution`), e
+   para todo jogador da sessão (`turn_landing_viewers`), e
    o [`GET /history`](match-history.md#o-movimento-como-foi-visto-ao-vivo--movefrom-moveposition-escapelanding)
    mostra o `landing` só a quem o viu aqui — linhas antigas, a ninguém além de mestre e dono.
    O mesmo gate, sobre o destino de uma fuga que **escapou** (o `piece_moved` dela), decide

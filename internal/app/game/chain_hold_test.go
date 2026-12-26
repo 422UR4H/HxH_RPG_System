@@ -77,13 +77,13 @@ func TestHoldRemovalReadersAreIndependentOfChainReaders(t *testing.T) {
 		Delete: true, Event: &statuseffect.Event{Change: statuseffect.ChangeRemoved},
 		Effect: statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindRestrained, Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}},
 	}
-	r.grantHolderViewersLocked(removed)
+	r.stampStatusEventsLocked([]statuseffect.Write{removed}, statusInstant{at: time.Now()})
 	if !slices.Equal(removed.Event.HolderViewers, []uuid.UUID{owner}) {
 		t.Fatalf("a holder in the fog is still known, got %v", removed.Event.HolderViewers)
 	}
 	conceal(r, holder)
 	removed.Event = &statuseffect.Event{Change: statuseffect.ChangeRemoved}
-	r.grantHolderViewersLocked(removed)
+	r.stampStatusEventsLocked([]statuseffect.Write{removed}, statusInstant{at: time.Now()})
 	if v := removed.Event.HolderViewers; v == nil || len(v) != 0 {
 		t.Fatalf("expected no reader for a concealed holder, got %#v", v)
 	}

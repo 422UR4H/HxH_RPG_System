@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -760,7 +761,7 @@ func TestPersistTurnCloseWritesTheTurnsMasterActions(t *testing.T) {
 			UUID: uuid.New(), MatchUUID: fx.matchUUID, SceneUUID: fx.scene.GetID(),
 			RoundUUID: fx.round.GetID(), TurnUUID: &turnID, MasterUUID: masterUUID,
 			Kind: masteraction.KindMovePiece, Content: []byte(`{"characterId":"c","pieceId":"p"}`),
-			Views:      map[uuid.UUID]masteraction.View{uuid.New(): masteraction.ViewFull},
+			Views:      map[uuid.UUID]masteraction.View{fx.masterUUID: masteraction.ViewFull},
 			HappenedAt: time.Now().UTC().Truncate(time.Microsecond),
 		}
 	}
@@ -791,7 +792,7 @@ func TestPersistTurnCloseWritesTheTurnsMasterActions(t *testing.T) {
 			t.Fatalf("master_actions rows for the turn = %d, want 2", n)
 		}
 		var views []byte
-		if err := pool.QueryRow(ctx, `SELECT views FROM master_actions WHERE uuid = $1`, recs[0].UUID).Scan(&views); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT jsonb_object_agg(player_uuid,verdict) FROM master_action_viewers WHERE master_action_uuid=$1`, recs[0].UUID).Scan(&views); err != nil {
 			t.Fatalf("read views: %v", err)
 		}
 		if len(views) <= 2 {
@@ -2607,8 +2608,8 @@ func TestFindActiveSessionIsDeterministic(t *testing.T) {
 
 // TestPersistTurnCloseRoundTripsTheViewsRecordedLive is the persistence half of "the history
 // shows each reader a move as they saw it live" (owner decision, 2026-10-01): the opened move's
-// per-player verdicts go to actions.move_views, each landed escape's to its escape entry
-// (landingViews), and FindMatchHistory reads both back. A turn closed without them — what every
+// os vereditos ficam em action_move_viewers e turn_landing_viewers.
+// FindMatchHistory lê ambos. A turn closed without them — what every
 // row written before this column existed looks like — reads back with neither, and decodes.
 func TestPersistTurnCloseRoundTripsTheViewsRecordedLive(t *testing.T) {
 	ctx := context.Background()
@@ -2617,7 +2618,10 @@ func TestPersistTurnCloseRoundTripsTheViewsRecordedLive(t *testing.T) {
 	repo := roundrepo.NewRepository(pool)
 	fx := seedMatchAndSheets(t, pool)
 
-	sawAll, sawLeave, sawLanding := uuid.New(), uuid.New(), uuid.New()
+	player := func(name string) uuid.UUID {
+		return uuid.MustParse(pgtest.InsertTestUser(t, pool, name, name+"@test.com", "pass"))
+	}
+	sawAll, sawLeave, sawLanding := player("all"), player("left"), player("land")
 	landing := [3]int{7, 6, 0}
 	escapeRes := func() *service.TurnResolution {
 		return &service.TurnResolution{IsSettled: true, CharacterResults: []service.CharacterResult{{
@@ -2655,8 +2659,12 @@ func TestPersistTurnCloseRoundTripsTheViewsRecordedLive(t *testing.T) {
 		t.Fatalf("PersistTurnClose turn 2: %v", err)
 	}
 
+	var verdict string
+	if err := pool.QueryRow(ctx, `SELECT verdict FROM turn_landing_viewers WHERE turn_uuid=$1 AND character_uuid=$2 AND player_uuid=$3`, tn1.GetID(), fx.victimSheet, sawLanding).Scan(&verdict); err != nil || verdict != "full" {
+		t.Fatalf("veredito de pouso %q, %v", verdict, err)
+	}
 	var raw []byte
-	if err := pool.QueryRow(ctx, `SELECT move_views FROM actions WHERE uuid = $1`, act2.GetID()).Scan(&raw); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT jsonb_object_agg(player_uuid,verdict) FROM action_move_viewers WHERE action_uuid=$1`, act2.GetID()).Scan(&raw); err != nil {
 		t.Fatalf("read move_views of turn 2: %v", err)
 	}
 	if raw != nil {
@@ -2705,7 +2713,7 @@ func TestPersistTurnCloseKeepsWhoSawAnEscapedEscapeArrive(t *testing.T) {
 	tn := turnentity.NewTurn(*act)
 	tn.Close(time.Now())
 	stayed := uuid.New()
-	saw := uuid.New()
+	saw := uuid.MustParse(pgtest.InsertTestUser(t, pool, "saw", "saw@test.com", "pass"))
 	landingViews := map[uuid.UUID]map[uuid.UUID]masteraction.View{
 		fx.victimSheet: {saw: masteraction.ViewFull},
 		stayed:         {saw: masteraction.ViewFull}, // not a move: must not be written
@@ -2821,7 +2829,7 @@ func TestFindMatchHistoryReturnsTheRealInstant(t *testing.T) {
 
 // TestPersistTurnClose_WritesTheReactionsConsumedActionsAndMoveViews: what a charged reaction
 // consumed (actions.consumed_action_ids) and what each player saw of an opened reaction's
-// destination (that reaction's own move_views) are written with the turn and read back
+// destination (action_move_viewers) are written with the turn and read back
 // unprojected. A reaction that consumed nothing reads back with a nil list.
 func TestPersistTurnClose_WritesTheReactionsConsumedActionsAndMoveViews(t *testing.T) {
 	ctx := context.Background()
@@ -2830,7 +2838,7 @@ func TestPersistTurnClose_WritesTheReactionsConsumedActionsAndMoveViews(t *testi
 	repo := roundrepo.NewRepository(pool)
 	fx := seedMatchAndSheets(t, pool)
 
-	bystander, consumedID := uuid.New(), uuid.New()
+	bystander, consumedID := uuid.MustParse(pgtest.InsertTestUser(t, pool, "outside", "outside@test.com", "pass")), uuid.New()
 	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
 	mkReaction := func(consumed []uuid.UUID) *action.Action {
 		r := action.NewAction(fx.victimSheet, nil, act.GetID(), nil, action.ActionSpeed{}, nil,
@@ -2855,7 +2863,7 @@ func TestPersistTurnClose_WritesTheReactionsConsumedActionsAndMoveViews(t *testi
 
 	var freeRaw []byte
 	var freeConsumed []uuid.UUID
-	if err := pool.QueryRow(ctx, `SELECT move_views, consumed_action_ids FROM actions WHERE uuid = $1`,
+	if err := pool.QueryRow(ctx, `SELECT (SELECT jsonb_object_agg(player_uuid,verdict) FROM action_move_viewers WHERE action_uuid=$1), consumed_action_ids FROM actions WHERE uuid=$1`,
 		free.GetID()).Scan(&freeRaw, &freeConsumed); err != nil {
 		t.Fatalf("read the free reaction's row: %v", err)
 	}
@@ -3362,10 +3370,8 @@ func TestEnsureFillsSceneStoryStartLater(t *testing.T) {
 	}
 }
 
-// TestPersistTurnClose_HiddenFrom: o registro do ator, de cada alvo e de cada reator Escondido
-// (actions.hidden_from: efeito + quem o percebia) é gravado com o turno e lido de volta;
-// nenhum = SQL NULL (nunca '{}'), que volta nil; um valor ilegível falha fechado (a sentinela,
-// que esconde de todo leitor).
+// Uma restrição vazia continua escondendo o personagem. A ausência de restrição
+// volta como nil, e nenhuma lista com usuário inválido pode gravar o turno.
 func TestPersistTurnClose_HiddenFrom(t *testing.T) {
 	ctx := context.Background()
 	pool := pgtest.SetupTestDB(t)
@@ -3388,18 +3394,9 @@ func TestPersistTurnClose_HiddenFrom(t *testing.T) {
 		tn.Close(time.Now())
 		return fx, act, hiddenReact, plainReact, tn
 	}
-	readRaw := func(t *testing.T, id uuid.UUID) []byte {
-		t.Helper()
-		var raw []byte
-		if err := pool.QueryRow(ctx, `SELECT hidden_from FROM actions WHERE uuid = $1`, id).Scan(&raw); err != nil {
-			t.Fatalf("read hidden_from: %v", err)
-		}
-		return raw
-	}
-
-	t.Run("hidden_from round-trips on action and reaction", func(t *testing.T) {
+	t.Run("concealment round-trips on action and reaction", func(t *testing.T) {
 		fx, act, hiddenReact, plainReact, tn := setup(t)
-		player, hid, hid2 := uuid.New(), uuid.New(), uuid.New()
+		player, hid, hid2 := uuid.MustParse(pgtest.InsertTestUser(t, pool, "hf", "hf@test.com", "pass")), uuid.New(), uuid.New()
 		actionHF := appmatch.HiddenFrom{
 			fx.attackerSheet: {Effect: hid, PerceivedBy: []uuid.UUID{}},
 			fx.victimSheet:   {Effect: hid2, PerceivedBy: []uuid.UUID{player}},
@@ -3426,20 +3423,13 @@ func TestPersistTurnClose_HiddenFrom(t *testing.T) {
 		if _, ok := turn.ReactionHiddenFrom[plainReact.GetID()]; ok || len(turn.ReactionHiddenFrom) != 1 {
 			t.Fatalf("ReactionHiddenFrom = %v, want only the hidden reactor's", turn.ReactionHiddenFrom)
 		}
-		// A forma gravada: por personagem, o efeito e quem o percebia ([] = ninguém).
-		var stored map[string]map[string]any
-		if err := json.Unmarshal(readRaw(t, act.GetID()), &stored); err != nil {
-			t.Fatalf("decode stored hidden_from: %v", err)
-		}
-		got := stored[fx.attackerSheet.String()]
-		if got["effect"] != hid.String() || fmt.Sprint(got["perceivedBy"]) != "[]" {
-			t.Fatalf("stored hidden_from = %v, want {effect, perceivedBy: []}", stored)
+		if !turn.ActionHiddenFrom.Conceals(fx.attackerSheet, player, turn.CreatedAt, nil) {
+			t.Fatal("uma restrição vazia virou pública")
 		}
 	})
 
-	t.Run("NULL reads as nil", func(t *testing.T) {
+	t.Run("no restriction reads as nil", func(t *testing.T) {
 		fx, act, hiddenReact, plainReact, tn := setup(t)
-		// Mapas vazios são "nenhum": NULL, nunca '{}'.
 		if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
 			Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID,
 			ActionHiddenFrom: appmatch.HiddenFrom{},
@@ -3448,11 +3438,6 @@ func TestPersistTurnClose_HiddenFrom(t *testing.T) {
 			},
 		}); err != nil {
 			t.Fatalf("PersistTurnClose: %v", err)
-		}
-		for _, id := range []uuid.UUID{act.GetID(), hiddenReact.GetID(), plainReact.GetID()} {
-			if raw := readRaw(t, id); raw != nil {
-				t.Fatalf("hidden_from of %s = %s, want SQL NULL", id, raw)
-			}
 		}
 		scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
 		if err != nil {
@@ -3464,32 +3449,17 @@ func TestPersistTurnClose_HiddenFrom(t *testing.T) {
 		}
 	})
 
-	t.Run("an unreadable value fails closed", func(t *testing.T) {
-		fx, act, hiddenReact, _, tn := setup(t)
-		if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
+	t.Run("unknown viewer rolls back the entire turn", func(t *testing.T) {
+		fx, act, _, _, tn := setup(t)
+		err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
 			Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID,
-		}); err != nil {
-			t.Fatalf("PersistTurnClose: %v", err)
+			ActionHiddenFrom: appmatch.HiddenFrom{fx.attackerSheet: {Effect: uuid.New(), PerceivedBy: []uuid.UUID{uuid.New()}}},
+		})
+		if err == nil {
+			t.Fatal("aceitou leitor inexistente")
 		}
-		for _, id := range []uuid.UUID{act.GetID(), hiddenReact.GetID()} {
-			if _, err := pool.Exec(ctx, `UPDATE actions SET hidden_from = '"not-a-map"'::jsonb WHERE uuid = $1`, id); err != nil {
-				t.Fatalf("corrupt hidden_from: %v", err)
-			}
-		}
-		scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
-		if err != nil {
-			t.Fatalf("FindMatchHistory: %v", err)
-		}
-		turn := scenes[0].Rounds[0].Turns[0]
-		sentinel := func(m appmatch.HiddenFrom, c uuid.UUID) bool {
-			h, ok := m[c]
-			return ok && len(m) == 1 && h.Effect == uuid.Nil && len(h.PerceivedBy) == 0
-		}
-		if !sentinel(turn.ActionHiddenFrom, fx.attackerSheet) {
-			t.Fatalf("ActionHiddenFrom = %v, want the actor's sentinel", turn.ActionHiddenFrom)
-		}
-		if !sentinel(turn.ReactionHiddenFrom[hiddenReact.GetID()], fx.victimSheet) {
-			t.Fatalf("ReactionHiddenFrom = %v, want the reactor's sentinel", turn.ReactionHiddenFrom)
+		if scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID); err != nil || len(scenes) != 0 {
+			t.Fatalf("turno parcial: %+v, %v", scenes, err)
 		}
 	})
 }
@@ -4348,5 +4318,121 @@ func TestFeintAudience(t *testing.T) {
 	ck := got.Action.Chain.FeintChecks[0]
 	if ck.ID != check.ID || ck.Margin == nil || *ck.Margin != 12 || !strings.Contains(resp.Body.String(), `"feintActionId":"`+root.GetID().String()+`"`) || strings.Contains(resp.Body.String(), "feintGuards") {
 		t.Error(resp.Body.String())
+	}
+}
+
+func TestRevealCompactsOnlyCoveredSubjects(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late write %t", late), func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			fx := seedMatchAndSheets(t, pool)
+			reader := uuid.MustParse(pgtest.InsertTestUser(t, pool, "reader", "reader@test.com", "pass"))
+			hid, other := uuid.New(), uuid.New()
+			at := time.Now().UTC().Truncate(time.Microsecond)
+			act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+			react := action.NewAction(fx.victimSheet, nil, act.GetID(), nil, action.ActionSpeed{}, nil, nil, nil, nil, &action.Dodge{}, nil, nil)
+			react.ReactionKind = action.ReactDodge
+			tn := turnentity.NewTurn(*act)
+			tn.SetOpenedAt(at)
+			tn.AddReaction(react)
+			tn.Close(at.Add(2 * time.Second))
+			reveal := func() {
+				t.Helper()
+				if err := pgstatuseffect.NewRepository(pool).InsertReveal(ctx, fx.matchUUID, hid, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if late {
+				reveal()
+			}
+			repo := roundrepo.NewRepository(pool)
+			if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{
+				Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID,
+				ActionHiddenFrom: appmatch.HiddenFrom{
+					fx.attackerSheet: {Effect: hid, PerceivedBy: []uuid.UUID{reader}},
+					fx.victimSheet:   {Effect: other, PerceivedBy: []uuid.UUID{reader}, TargetedAt: at.Add(time.Second)},
+				},
+				ReactionHiddenFrom: map[uuid.UUID]appmatch.HiddenFrom{react.GetID(): {fx.victimSheet: {Effect: hid, PerceivedBy: []uuid.UUID{reader}}}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if !late {
+				reveal()
+			}
+			check := func() {
+				t.Helper()
+				var n, public, readers int
+				if err := pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE c.revealed AND c.effect_uuid=$1 AND c.effective_at=$2),count(v.player_uuid)
+					FROM action_concealments c LEFT JOIN action_viewers v USING(action_uuid,character_uuid)
+					WHERE c.match_uuid=$3`, hid, at, fx.matchUUID).Scan(&n, &public, &readers); err != nil || n != 3 || public != 1 || readers != 2 {
+					t.Fatalf("proteções=%d públicas=%d leitores=%d, %v", n, public, readers, err)
+				}
+				scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				turn := scenes[0].Rounds[0].Turns[0]
+				if turn.ActionHiddenFrom.Conceals(fx.attackerSheet, uuid.New(), at, nil) || !turn.ActionHiddenFrom[fx.victimSheet].TargetedAt.Equal(at.Add(time.Second)) || !turn.ReactionHiddenFrom[react.GetID()].Conceals(fx.victimSheet, uuid.New(), at, nil) {
+					t.Fatalf("corte por personagem falhou %+v", turn)
+				}
+			}
+			check()
+			reveal()
+			check()
+		})
+	}
+}
+
+func TestActionVisibilityMigration(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	fx := seedMatchAndSheets(t, pool)
+	reader := uuid.MustParse(pgtest.InsertTestUser(t, pool, "witness", "witness@test.com", "pass"))
+	other := uuid.MustParse(pgtest.InsertTestUser(t, pool, "excluded", "excluded@test.com", "pass"))
+	act := buildAttackAction(t, fx.attackerSheet, fx.victimSheet)
+	tn := turnentity.NewTurn(*act)
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	tn.SetOpenedAt(at)
+	tn.Close(at.Add(2 * time.Second))
+	repo := roundrepo.NewRepository(pool)
+	if err := repo.PersistTurnClose(ctx, appmatch.TurnCloseData{MatchUUID: fx.matchUUID, Scene: fx.scene, Round: fx.round, Action: act, Turn: tn}); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MigrateTo(t, 20261223000004)
+	late := at.Add(time.Second)
+	hid, another := uuid.New(), uuid.New()
+	raw := fmt.Sprintf(`{"%s":{"effect":"%s","perceivedBy":[]},"%s":{"effect":"%s","perceivedBy":["%s"],"targetedAt":"%s"}}`, fx.attackerSheet, hid, fx.victimSheet, another, reader, late.Format(time.RFC3339Nano))
+	if _, err := pool.Exec(ctx, `UPDATE actions SET hidden_from=$1, move_views=jsonb_build_object($2::text,'left') WHERE uuid=$3`, raw, reader.String(), act.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	resolution := fmt.Sprintf(`{"characters":[{"targetId":"%s","escape":{"landing":[1,2,0],"landingViews":{"%s":"full"}}}],"counterattacks":[{"result":{"targetId":"%s","escape":{"escaped":true,"landingViews":{"%s":"full"}}}}]}`, fx.victimSheet, other, fx.attackerSheet, reader)
+	if _, err := pool.Exec(ctx, `UPDATE turns SET resolution=$1 WHERE uuid=$2`, resolution, tn.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MigrateTo(t, math.MaxInt64)
+	scenes, err := repo.FindMatchHistory(ctx, fx.matchUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := scenes[0].Rounds[0].Turns[0]
+	if !got.ActionHiddenFrom.Conceals(fx.attackerSheet, reader, at, nil) || got.ActionHiddenFrom.Conceals(fx.victimSheet, reader, at, nil) || !got.ActionHiddenFrom.Conceals(fx.victimSheet, other, at, nil) || !got.ActionHiddenFrom.Conceals(fx.victimSheet, uuid.New(), at, nil) || !got.ActionHiddenFrom[fx.victimSheet].TargetedAt.Equal(late) {
+		t.Fatalf("restrições %+v", got.ActionHiddenFrom)
+	}
+	if got.MoveViews[reader] != masteraction.ViewLeft || got.LandingViews[fx.victimSheet][other] != masteraction.ViewFull || got.LandingViews[fx.attackerSheet][reader] != masteraction.ViewFull {
+		t.Fatalf("vereditos %+v %+v", got.MoveViews, got.LandingViews)
+	}
+	var grants int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM action_viewers WHERE player_uuid=$1 AND granted_at=$2`, reader, late).Scan(&grants); err != nil || grants != 1 {
+		t.Fatalf("instante do alvo: %d, %v", grants, err)
+	}
+	pgtest.MigrateTo(t, 20261223000004)
+	var ok bool
+	if err := pool.QueryRow(ctx, `SELECT resolution=$1::jsonb FROM turns WHERE uuid=$2`, resolution, tn.GetID()).Scan(&ok); err != nil || !ok {
+		t.Fatalf("pousos após a volta: %t, %v", ok, err)
 	}
 }

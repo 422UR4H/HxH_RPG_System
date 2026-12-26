@@ -81,22 +81,22 @@ type TurnCloseData struct {
 	// opened — turn_opened's own move gate, run for every session player, connected or not
 	// (owner decision, 2026-10-01): full, left, or no entry for "saw nothing". The master and
 	// the actor's owner are not in it. Recorded the instant the move was shown and held with
-	// the turn (turnWrites) like MasterActions; written to actions.move_views. nil when the
+	// the turn (turnWrites) like MasterActions; written to action_move_viewers. nil when the
 	// action has no move.
 	MoveViews map[uuid.UUID]masteraction.View
 	// LandingViews is, per escaping character (the CharacterResult's TargetID), who saw where
 	// that escape's piece ended — a failed escape's landing, or an escaped one's own
 	// destination — by the settled resolution_updated's landing gate, run at this close for
-	// every session player. Written inside the resolution's escape entry. nil when no escape of
+	// every session player. Gravado em turn_landing_viewers. nil when no escape of
 	// the turn moved its piece.
 	LandingViews map[uuid.UUID]map[uuid.UUID]masteraction.View
 	// ReactionMoveViews is, per opened reaction that moves (an escape), what each session player
 	// saw of its destination when the master opened it (reaction_opened's own gate, Phase 7) —
-	// held with the turn (turnWrites) and written to that reaction's actions.move_views. A
+	// held with the turn (turnWrites) and written to that reaction's action_move_viewers. A
 	// reaction never opened has no entry: it was never shown. Same keys and rules as MoveViews.
 	ReactionMoveViews map[uuid.UUID]map[uuid.UUID]masteraction.View
 	// ActionHiddenFrom é, para o ator e cada alvo da action que estava Escondido na abertura do
-	// turno, o efeito e quem o percebia então (actions.hidden_from da action). nil = nenhum.
+	// turno, o efeito e quem o percebia então (action_concealments da action). nil = nenhum.
 	ActionHiddenFrom HiddenFrom
 	// ReactionHiddenFrom é, por reação (pelo id), o registro do reator Escondido na
 	// abertura dela — ou no fechamento, se nunca foi aberta. Só as reações com reator Escondido;
@@ -463,7 +463,7 @@ type HistoryTurn struct {
 	CounterStuns map[uuid.UUID]map[uuid.UUID]HistoryStun
 
 	// MoveViews is what each player of the session saw LIVE of the action's move — the
-	// verdict turn_opened's move gate reached for them at the opening (actions.move_views):
+	// verdict turn_opened's move gate reached for them at the opening (action_move_viewers):
 	// full (from and position), left (from only), no entry (neither). The master and the
 	// actor's owner have no entry: they always see it all. nil on a row written before the
 	// column existed — read as "nobody saw it" (fails closed). Read side only: the use case
@@ -472,16 +472,15 @@ type HistoryTurn struct {
 	// LandingViews is, per escaping character (the CharacterResult's TargetID), who saw
 	// where that escape's piece ENDED live — a failed escape's landing, or an escape that
 	// escaped's own destination (its reaction's move.position) — judged at the close by the
-	// same gate as the settled resolution_updated's landing (the escape entry's landingViews in
-	// turns.resolution). Same rules as MoveViews: master and the escaper's owner not stored,
+	// same gate as the settled resolution_updated's landing (turn_landing_viewers). Same rules as MoveViews: master and the escaper's owner not stored,
 	// absent fails closed, cleared by the use case.
 	LandingViews map[uuid.UUID]map[uuid.UUID]masteraction.View
 	// ReactionMoveViews is, per reaction (by its id), what each session player saw of its
-	// destination when the master opened it (that reaction's actions.move_views). Same rules as
+	// destination when the master opened it (that reaction's action_move_viewers). Same rules as
 	// MoveViews: absent fails closed. Read side only: the use case turns it into
 	// ShownReactionMoves and clears it.
 	ReactionMoveViews map[uuid.UUID]map[uuid.UUID]masteraction.View
-	// ActionHiddenFrom e ReactionHiddenFrom são o actions.hidden_from da action e de cada
+	// ActionHiddenFrom e ReactionHiddenFrom são as restrições da ação e de cada
 	// reação (pelo id), como TurnCloseData os grava. nil = ninguém. Só leitura: o caso de uso os
 	// transforma no que o leitor perde do turno e os limpa.
 	ActionHiddenFrom   HiddenFrom

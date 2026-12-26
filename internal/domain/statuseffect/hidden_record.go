@@ -23,13 +23,18 @@ type HiddenRecord struct {
 	PerceivedBy []uuid.UUID `json:"perceivedBy"`
 }
 
+// EffectiveAt devolve a primeira inclusão do alvo tardio ou o instante da ação ou reação.
+func (h HiddenRecord) EffectiveAt(at time.Time) time.Time {
+	if !h.TargetedAt.IsZero() {
+		return h.TargetedAt
+	}
+	return at
+}
+
 // CoveredBy compara a revelação com a inclusão do alvo ou, para os demais
 // registros e o histórico antigo, com o instante fornecido pelo chamador.
 func (h HiddenRecord) CoveredBy(reveals RevealLookup, at time.Time) bool {
-	if !h.TargetedAt.IsZero() {
-		at = h.TargetedAt
-	}
-	return h.Effect != uuid.Nil && reveals.Covers(h.Effect, at)
+	return h.Effect != uuid.Nil && reveals.Covers(h.Effect, h.EffectiveAt(at))
 }
 
 // Conceals diz se o registro esconde o personagem de reader no instante at: reader não o
@@ -43,8 +48,7 @@ func (h HiddenRecord) Conceals(reader uuid.UUID, at time.Time, reveals RevealLoo
 }
 
 // HiddenFrom é, por personagem, o registro do Escondido dele no instante (HiddenRecord); só os
-// personagens Escondidos com lista que não é "todos". nil = nenhum. É a forma de
-// actions.hidden_from.
+// personagens Escondidos com lista que não é "todos". nil = nenhum. O banco guarda uma restrição por par de ação e personagem.
 type HiddenFrom map[uuid.UUID]HiddenRecord
 
 // Conceals diz se o personagem c fica escondido de reader no instante at; sem registro, não.

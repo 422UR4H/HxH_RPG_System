@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/application/testutil"
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	matchEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
@@ -37,6 +39,7 @@ func (f *fakeRoundTree) FindMatchHistory(context.Context, uuid.UUID) ([]match.Hi
 type fakeRevealStore struct {
 	mu      sync.Mutex
 	hasHid  uuid.UUID
+	records []statuseffect.EventRecord
 	reveals map[uuid.UUID]time.Time
 	// eventSheet (efeito → ficha dos eventos dele, em qualquer partida) e participants (partida →
 	// fichas) ligam a regra do RevealableInMatch real; nil = só hasHid é revelável.
@@ -45,10 +48,14 @@ type fakeRevealStore struct {
 }
 
 func (f *fakeRevealStore) ListEventsByMatch(context.Context, uuid.UUID) ([]statuseffect.EventRecord, error) {
-	return nil, nil
+	return f.records, nil
 }
 func (f *fakeRevealStore) LatestListings(context.Context, []uuid.UUID) (map[uuid.UUID]statuseffect.Audience, error) {
-	return map[uuid.UUID]statuseffect.Audience{}, nil
+	out := map[uuid.UUID]statuseffect.Audience{}
+	for _, r := range f.records {
+		out[r.Effect.ID] = r.Event.Listing
+	}
+	return out, nil
 }
 func (f *fakeRevealStore) RevealableInMatch(_ context.Context, m, eff uuid.UUID) (bool, error) {
 	if f.eventSheet == nil {
@@ -228,4 +235,40 @@ func TestRevealStatusEffectFromAnotherMatch(t *testing.T) {
 	if n := turnsB(); n != 1 {
 		t.Fatalf("after: B's history shows %d turns, want 1", n)
 	}
+}
+
+func TestHistoryProtectsControllerAndCard(t *testing.T) {
+	master, reader, npc, pc, mid, rid, effect := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	store := &fakeRevealStore{hasHid: effect, reveals: map[uuid.UUID]time.Time{}, records: []statuseffect.EventRecord{{
+		Effect: statuseffect.Effect{ID: effect, Kind: statuseffect.KindControlled, CharacterID: pc, Params: statuseffect.Params{ControllerID: &npc}},
+		Event:  statuseffect.Event{ID: uuid.New(), RoundID: rid, Change: statuseffect.ChangeApplied, HappenedAt: time.Now().Add(-time.Hour), Listing: statuseffect.Audience{Everyone: true}, Views: map[uuid.UUID]masteraction.View{reader: masteraction.ViewFull}},
+	}}}
+	repo := &testutil.MockMatchRepo{
+		GetMatchFn: func(context.Context, uuid.UUID) (*matchEntity.Match, error) {
+			return &matchEntity.Match{UUID: mid, MasterUUID: master, IsPublic: true}, nil
+		},
+		ListParticipantsByMatchUUIDFn: func(context.Context, uuid.UUID) ([]*matchEntity.Participant, error) {
+			return []*matchEntity.Participant{{Sheet: csEntity.Summary{UUID: npc, NickName: "Sigilo"}}}, nil
+		},
+	}
+	tree := &fakeRoundTree{scenes: []match.HistoryScene{{UUID: uuid.New(), Rounds: []match.HistoryRound{{UUID: rid}}}}}
+	uc := match.NewGetMatchHistoryUC(repo, tree, nil, nil, nil, nil).WithStatusEffectEvents(store).WithStatusEffectReveals(store)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/matches/{matchUuid}/status-effects/{effectUuid}/reveal", DefaultStatus: http.StatusNoContent}, apiMatch.RevealStatusEffectHandler(match.NewRevealStatusEffectUC(repo, store, store)))
+	as := func(id uuid.UUID) context.Context { return context.WithValue(context.Background(), auth.UserIDKey, id) }
+	check := func(id uuid.UUID, want bool) {
+		t.Helper()
+		resp := api.GetCtx(as(id), "/matches/"+mid.String()+"/history")
+		raw := resp.Body.String()
+		if resp.Code != 200 || !strings.Contains(raw, effect.String()) || strings.Contains(raw, "Sigilo") != want || strings.Contains(raw, npc.String()) != want {
+			t.Fatalf("histórico %s", raw)
+		}
+	}
+	check(reader, false)
+	check(master, true)
+	if resp := api.PostCtx(as(master), "/matches/"+mid.String()+"/status-effects/"+effect.String()+"/reveal"); resp.Code != 204 {
+		t.Fatal(resp.Body.String())
+	}
+	check(reader, true)
 }

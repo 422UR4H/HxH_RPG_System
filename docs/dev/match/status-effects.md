@@ -635,39 +635,42 @@ direta: o mestre recebe `npc_added` **antes** dos efeitos do NPC.
 
 Contrato: [`../api/match-history.md`](../api/match-history.md).
 
-**Eventos.** Cada mudança (`applied`/`edited`/`removed`) carrega um `statuseffect.Event`
-(`Write.Event`), carimbado pela sala no instante e gravado **na mesma operação** do efeito
-(`status_effect_events`: `snapshot`, `listing`, `views`, `hidden_from`, `action_uuid`, `seq` para
-desempatar). O caso de uso continua sem I/O. `ResolveListing` resolve a lista do instante (o
-padrão do tipo já aplicado, nunca "padrão"); `views` = jogadores que enxergavam o personagem logo
-antes ou logo depois, mais o dono (o mestre nunca entra).
+**Gravação.** Cada mudança de status carrega um `statuseffect.Event`. A sala fixa o
+instante e os leitores antes de gravar o evento na transação do efeito. As migrações
+`20261226000000` e `20261226000001` substituem as listas embutidas por relações.
+A implantação requer atualizar API e servidor de jogo junto com o banco. Uma lista
+ilegível ou ambígua cancela a migração e identifica a linha. O `Down` guarda em
+`snapshot.visibilityV5` as referências e provas que o leitor antigo não consegue
+projetar em segurança. A subida as recupera.
 
-**Quem vê um evento** é uma regra só, `statuseffect.VisibleInHistory`: mestre; ou (âncora visível
-**e** (revelação do efeito cobre o instante **ou** (leitor em `views`, ou em `hidden_from` com o
-Escondido já revelado, **e** a última lista do efeito inclui o leitor))). A última lista
-(`LatestListings`) vem de qualquer partida; sem evento anterior, nenhuma → falha fechada.
+| Relação | O que a leitura usa |
+|---|---|
+| `status_effect_viewers` | Escolhas explícitas da ficha. `character_status_effects.audience_mode` distingue `default`, `everyone`, `owner` e `selected`. O último pode não ter jogadores. |
+| `status_event_viewers` | Uma linha por evento e jogador. `granted_at` prova a visão antes ou depois da mudança. `hidden_by` registra o bloqueio. As posições da lista explícita, da resolvida e das referências são independentes. Só estar numa lista não prova visão. |
+| `action_concealments` e `action_viewers` | Uma restrição por ação e ficha protegida e uma linha por leitor. A restrição sem leitores mantém apenas mestre e dono. Uma ação pública não cria linhas. |
+| `action_move_viewers`, `turn_landing_viewers` e `master_action_viewers` | Vereditos de movimento, pouso e ato do mestre. `full` inclui o destino, `left` conserva apenas a saída. `move_recorded` distingue registro vazio de ausência. |
+| `skill_hold_viewers` | Leitores da oposição do Preso. A revelação de status não altera permissões de testes. |
 
-**`hidden_from`** (sala → banco): esparso, `NULL` = ninguém. `cancelled_actions` **não tem**
-`hidden_from`: a action cancelada só chega ao mestre e ao dono do ator (dono do produto,
-2026-11-20), que enxergam através do Escondido, então nenhum leitor dependeria de uma lista ali.
-Em `status_effect_events` é
-`{playerId: hiddenEffectId}` (jogadores da sessão para quem o personagem estava Escondido) — lá
-ele só **abre** o evento a quem estava de fora; a lista de permissão do evento é `views`, então
-nomear só a sessão não vaza nada. Em `actions` é uma **lista de permissão**
-(`statuseffect.HiddenFrom`, `hiddenRecordLocked`): `{charId: {effect, perceivedBy: [playerId…]}}`,
-por personagem Escondido com lista que não é "todos", com a lista resolvida do instante
-(`ResolveListing`) — quem não está nela não o percebia, inclusive quem não era jogador da sessão
-(leitor de fora da partida pública, membro da campanha não inscrito, inscrito depois). O dono e o
-mestre são decididos na leitura. Cobre o ator e cada alvo na linha da action (abertura do turno)
-e o reator na da reação (na abertura dela; nunca aberta, no fechamento). A sentinela de linha
-ilegível é o registro zero (efeito `uuid.Nil`, ninguém): esconde de todos e não é revelável. O
-codec é um só (`actioncodec.EncodeHiddenFrom`/`DecodeHiddenFrom`). Nunca sai no wire.
+**Leitura.** `VisibleInHistory` libera sempre para o mestre. O jogador precisa ver
+a âncora e ter uma revelação que cubra o evento ou combinar a visão no instante com a
+lista aplicável. A revelação do Escondido que o bloqueava pode suprir a visão. Para
+o ícone de Escondido, vale a lista resolvida na hora. Para outros efeitos,
+`LatestListings` lê o maior `seq` entre partidas. Um status privado continua privado.
 
-**Revelações** (`status_effect_reveals`, `reveals.go`): só o REST do mestre insere, e só um efeito
-revelável na partida (`RevealableInMatch`: evento em qualquer partida + ficha participante desta —
-um Escondido trazido de outra partida também); o histórico lê
-o `MAX(revealed_at)` por efeito (`RevealedAt`) uma vez por requisição, junto de `LatestListings`.
-`RevealLookup.Covers` = revelado em ou depois do instante. Ampliar a lista nunca revela.
+O histórico usa a abertura para o ator, a primeira inclusão para cada alvo
+(`HiddenRecord.TargetedAt` no alvo tardio) e a abertura ou o fechamento para cada
+reação. O mestre e o dono sempre percebem o próprio personagem. Uma permissão só
+vale se `granted_at` não superar o instante do fato. A migração usa o próprio fato
+como prova. Um recém-chegado não herda acesso. O banco agrupa os leitores por ação
+antes de juntar os turnos. As canceladas continuam restritas ao mestre e ao dono.
+
+**Revelações.** O REST verifica se houve evento em qualquer partida e se a ficha
+participa desta. O corte é o maior `revealed_at` do efeito entre partidas, inclusive.
+Cada gravação toma uma trava consultiva compartilhada por efeito até o fim da
+transação. A revelação toma a exclusiva e `compact_visibility` marca os fatos cobertos,
+descarta os leitores redundantes e preserva âncoras, listas e referências independentes.
+A gravação tardia consulta o corte depois da trava e já insere o fato compacto.
+A sala não recebe aviso. O front relê o histórico.
 
 **Âncoras** (`actionId`, a causa; `status_anchor.go` + `matchsession/anchor_moves.go`). Só o mestre
 informa, e só uma action/reação do turno aberto. Enquanto o turno está aberto a sala as mantém
@@ -675,7 +678,7 @@ sob `r.mu`: **seguem** (reação sentada substituída pela do jogador, ou refeit
 sentada que sai sem substituta → a action do turno); **relink** (`relink_status_effect`) as troca
 à mão; o mestre vê a âncora viva em `turnActionId`. **Desfazer** (`remove_status_effect` de um
 efeito aplicado neste mesmo turno) apaga todas as gravações e eventos pendentes dele e tira o id
-dele de `hidden_from` das ações/eventos do turno (`purgeEffectFromTurnLocked`: nas ações, a
+dele das restrições de ações e eventos do turno (`purgeEffectFromTurnLocked`: nas ações, a
 entrada do personagem sai inteira); as ações da fila
 que ele cancelou continuam canceladas, a não ser que o mestre peça a devolução (abaixo). Depois
 do fechamento o histórico é definitivo.
@@ -770,7 +773,7 @@ Para a reação, a sala monta essa prévia depois de `ResolveOpenTurn`.
 trocadas). Um futuro ctrl+Z deve chamar este caminho, nunca escrever a sua própria reversão: a
 reversão revalida contra o estado de agora, sob `r.mu`, e recusa com motivo o que não cabe mais.
 **O que o inverso cobre:** as gravações e eventos pendentes do efeito (nada dele é gravado), o
-`hidden_from` dele no turno, as ações da fila que ele cancelou (lugar, edições, velocidades de
+as restrições dele no turno, as ações da fila que ele cancelou (lugar, edições, velocidades de
 antes; o registro de cancelada some), a sequência da finta que ele interrompeu
 (`suspendedFeints`, `ResumeFeint`) e as reações não abertas que ele trocou (a mesma reação, as
 âncoras de volta; a barra cobrada volta a ser coerente). **O que não cobre:** a janela de fusão do
@@ -817,15 +820,14 @@ O mestre pode remover o efeito pelo comando habitual, inclusive quando o
 aviso aparece. A incapacidade de quem segura zera sua oposição e preserva
 o efeito até a saída ou a soltura.
 
-A sala fixa em `Event.HolderViewers` os jogadores que podiam saber quem segurava:
-todos, menos aqueles para quem ele estava Escondido (a névoa não conta). Faz isso
-na aplicação automática (`recordTurnCloseLocked`) e na remoção (`applyAgainstLocked`).
-A lista protege o evento mesmo se a persistência perder a ação e o turno. O histórico do evento precisa
-dessa lista própria porque o mestre pode apagar o teste e a soltura não tem
-teste. `status_effect_events.snapshot.holderViewers` guarda uma lista vazia
-quando ele estava Escondido para todos. O campo fica ausente nos demais eventos, inclusive
-nas remoções manuais. Para um jogador fora da lista, `statusEventFor`
-retira `HolderID` da cópia do efeito antes da resposta.
+`stampStatusEventsLocked` fixa a percepção de quem segura ou controla em toda
+mudança, inclusive manual, sem considerar a névoa. `HolderViewers` e
+`ControllerViewers` distinguem lista vazia de ausência de registro. O id do
+Escondido de cada referência decide qual revelação pode liberá-la. Para eventos
+antigos sem prova, `statusEventFor` omite essa identidade de terceiros até o
+mestre revelar o evento. A remoção independe do teste e sobrevive à perda do
+turno. `historyCharacters` só cria cartões para referências de ficha presentes
+na resposta já projetada, ignorando texto livre.
 
 ## Carga e Guarda aberta
 

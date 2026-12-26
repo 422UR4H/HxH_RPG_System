@@ -6,17 +6,46 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
-// InsertReveal grava uma revelação do mestre (status_effect_reveals): a partir de at, o que o
-// efeito escondeu até at fica visível a todos. Cada chamada é uma linha nova.
+// LockVisibility serializa o registro do fato com a revelação pública. Duas
+// escritas podem coexistir, a revelação espera ambas. A consulta do corte é
+// uma instrução posterior para enxergar o commit que liberou a trava.
+func LockVisibility(ctx context.Context, tx pgx.Tx, effectID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1::uuid::text, 5))`, effectID)
+	if err != nil {
+		return fmt.Errorf("travar visibilidade do efeito %s: %w", effectID, err)
+	}
+	return nil
+}
+
+// InsertReveal torna públicos os fatos cobertos e compacta apenas os leitores
+// redundantes na mesma transação. O corte máximo vale entre partidas.
 func (r *Repository) InsertReveal(ctx context.Context, matchUUID, effectUUID uuid.UUID, at time.Time) error {
-	const q = `
-		INSERT INTO status_effect_reveals (uuid, effect_uuid, match_uuid, revealed_at)
-		VALUES ($1, $2, $3, $4)
-	`
-	if _, err := r.q.Exec(ctx, q, uuid.New(), effectUUID, matchUUID, at); err != nil {
-		return fmt.Errorf("insert status effect reveal: %w", err)
+	tx, err := r.q.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("iniciar revelação: %w", err)
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback(ctx)
+			panic(p)
+		}
+		_ = tx.Rollback(ctx)
+	}()
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 5))`, effectUUID); err != nil {
+		return fmt.Errorf("travar revelação: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO status_effect_reveals (uuid,effect_uuid,match_uuid,revealed_at)
+		VALUES($1,$2,$3,$4)`, uuid.New(), effectUUID, matchUUID, at.UTC().Truncate(time.Microsecond)); err != nil {
+		return fmt.Errorf("gravar revelação: %w", err)
+	}
+	if _, err = tx.Exec(ctx, `SELECT compact_visibility($1, max(revealed_at)) FROM status_effect_reveals WHERE effect_uuid=$1`, effectUUID); err != nil {
+		return fmt.Errorf("compactar leitores: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("confirmar revelação: %w", err)
 	}
 	return nil
 }

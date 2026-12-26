@@ -64,6 +64,15 @@ func writeChainCheck(
 	if tag.RowsAffected() == 0 { // ficha apagada: o teste é pulado
 		return nil
 	}
+	if c.Hold != nil && len(c.Hold.Viewers) > 0 {
+		// A oposição tem leitores próprios. O teste pode ser público e a CD secreta.
+		if _, err := tx.Exec(ctx, `INSERT INTO skill_hold_viewers(test_uuid,match_uuid,player_uuid,granted_at,ordinal)
+			SELECT $1,$2,p,COALESCE($3,a.opened_at,t.finished_at),pos FROM actions a JOIN turns t ON t.uuid=a.turn_uuid
+			CROSS JOIN unnest($4::uuid[]) WITH ORDINALITY readers(p,pos)
+			WHERE a.uuid=$5 ON CONFLICT(test_uuid,player_uuid) DO NOTHING`, c.ID, matchUUID, c.ResolvedAt, c.Hold.Viewers, ch.ActionID); err != nil {
+			return fmt.Errorf("gravar leitores da disputa %s: %w", c.ID, err)
+		}
+	}
 	return writeViewers(ctx, tx, matchUUID, c)
 }
 
@@ -110,8 +119,10 @@ func (r *Repository) ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID
 	}
 
 	trows, err := r.q.Query(ctx, `
-		SELECT uuid, action_uuid, character_sheet_uuid, body
-		FROM skill_tests
+		SELECT uuid, action_uuid, character_sheet_uuid, body,
+		       ARRAY(SELECT player_uuid FROM skill_hold_viewers v WHERE v.test_uuid=t.uuid AND
+		                 v.granted_at<=COALESCE((t.body->>'resolvedAt')::timestamptz,v.granted_at) ORDER BY v.ordinal)
+		FROM skill_tests t
 		WHERE action_uuid = ANY($1) AND origin_kind <> 'automatic'
 		ORDER BY action_uuid, ordinal`, ids)
 	if err != nil {
@@ -124,11 +135,15 @@ func (r *Repository) ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID
 		c := &skilltest.Check{}
 		var actionID uuid.UUID
 		var body []byte
-		if err := trows.Scan(&c.ID, &actionID, &c.CharacterID, &body); err != nil {
+		var readers []uuid.UUID
+		if err := trows.Scan(&c.ID, &actionID, &c.CharacterID, &body, &readers); err != nil {
 			return nil, fmt.Errorf("scan chain skill test: %w", err)
 		}
 		if err := decodeCheck(body, c); err != nil {
 			return nil, fmt.Errorf("decode chain skill test %s: %w", c.ID, err)
+		}
+		if c.Hold != nil && len(readers) > 0 {
+			c.Hold.Viewers = readers
 		}
 		c.Origin.ActionID = actionID
 		ch := out[actionID]

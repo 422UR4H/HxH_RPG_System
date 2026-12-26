@@ -206,9 +206,9 @@ O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura
 (Escondido para ele), o Preso chega **sem `holderId`**. O mestre sempre o recebe. No [histórico](match-history.md#saída-do-agarrão-e-soltura),
-a aplicação automática, a saída e a soltura omitem `holderId` para quem não viu
-quem segurava no instante de cada evento. Os eventos manuais continuam com a pendência de
-visibilidade que afeta o `controllerId`.
+os eventos automáticos e manuais omitem `holderId` para quem não percebia
+quem segurava no instante da mudança, salvo o próprio dono ou revelação que
+cubra essa referência. A mesma proteção vale para `controllerId` e para os cards.
 
 **O aviso "Soltar"** é o campo `releaseSuggested` do efeito (só o mestre) — ver
 [§8](#8-status_effects_updated).
@@ -223,7 +223,7 @@ que está sendo controlado ("Você está sendo controlado."). Quando passa a per
 (o Escondido sai ou a lista o inclui), a lista chega de novo, com o `controllerId`, e o
 [`npc_cards`](match-combat-ws.md#npc_cards) do controlador NPC vem antes dela; com o id e o nome,
 "Você está sendo controlado por Fulano." O mestre sempre recebe o `controllerId`. O histórico
-(`GET /history`) ainda não faz esse corte (pendência conhecida, ver `match-history.md`).
+(`GET /history`) aplica a percepção do instante da mudança, conforme `match-history.md`.
 
 **Sobre os padrões de `params` na entrada de edição:** `edit_status_effect.params` **substitui o
 conjunto inteiro** (não é um merge) e é normalizado do mesmo jeito: reenvie os campos
@@ -1159,6 +1159,9 @@ pode vê-las, e esconde as ações de quem estava Escondido de quem não o perce
 inteiro — formato do evento, `actionId` (a causa), regra de visibilidade, "Ações de quem estava
 Escondido" e o endpoint do mestre `POST /matches/{matchUuid}/status-effects/{effectUuid}/reveal`
 — está em [`match-history.md`](match-history.md#efeitos-de-status-no-histórico--kind-statuseffect-e-turnsstatuseffects).
+O ícone de Escondido conserva a lista do instante do evento. Para os outros efeitos
+vale a última lista. Revelar um efeito não torna públicos os testes secretos.
+
 Do lado do fio WS: `actionId` nos três comandos, `relink_status_effect`, `turnActionId` e
 `cancelledActionIds`/`swappedReactionIds` (só o mestre) e o desfazer no turno (com a devolução
 das ações e das reações trocadas), em §5 e §8.

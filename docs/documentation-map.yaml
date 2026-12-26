@@ -544,14 +544,14 @@ mappings:
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: character_status_effects (audience JSONB anulável), ListBySheets, Write; events.go (status_effect_events), reveals.go (status_effect_reveals, InsertReveal/RevealedAt/RevealableInMatch)
+    notes: character_status_effects (audience_mode e status_effect_viewers), ListBySheets, Write; events.go (status_effect_events), reveals.go (status_effect_reveals, InsertReveal/RevealedAt/RevealableInMatch)
   - code_path: internal/gateway/pg/statuseffect/events.go
     dev_docs:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Eventos de status gravados com o efeito (snapshot, listing, views, hidden_from, action_uuid), ListEventsByMatch, LatestListings
+    notes: Eventos de status gravados com o efeito (snapshot, status_event_viewers, action_uuid), ListEventsByMatch, LatestListings
   - code_path: internal/gateway/pg/statuseffect/reveals.go
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -1071,6 +1071,31 @@ mappings:
       - path: docs/dev/api/character-sheet.md
         confidence: possibly_affected
     notes: Renomeia as perícias de Força (Push→Force, Carry→Charge) nas colunas de experiência e nos valores gravados no histórico (SkillName, damageSkill)
+  - code_path: migrations/20261226000000_visibility.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: Leitores por ação, personagem, efeito, evento e Preso. Revelação pública e referências ocultas.
+  - code_path: migrations/20261226000001_projection_viewers.sql
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Preserva as decisões sobre movimentos, pousos e ações do mestre por jogador.
   - code_path: migrations/20261118000000_status_effect_events.sql
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -2782,8 +2807,7 @@ mappings:
       gateways pgsheet, pgmasteraction, pgcancelledaction, pgmatchboard e fog rodando no tx —,
       numa transação) e FindMatchHistory (a árvore Cena→Rodada→Turno→Ação,
       uma query só). Os vereditos de quem viu o movimento ao vivo vão em
-      actions.move_views (só a ação do turno) e em landingViews dentro do escape do
-      resolution_record (onde a peça da fuga parou: pouso ou destino de quem escapou); FindMatchHistory os devolve em HistoryTurn (MoveViews,
+      action_move_viewers (ação e reações) e em turn_landing_viewers (onde a peça da fuga parou: pouso ou destino de quem escapou); FindMatchHistory os devolve em HistoryTurn (MoveViews,
       LandingViews) e o use case os consome — nunca vão ao wire. resolution_record.go é um record EXPLÍCITO, não json.Marshal em
       service.TurnResolution: battle.Blow e match.Scope têm campos privados e
       serializariam como {} em silêncio. Toda omissão desse record é escolhida e tem

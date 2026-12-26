@@ -18,7 +18,7 @@ func TestResolutionRecord_RollOutcomeRoundTrip(t *testing.T) {
 			Dodge: service.RollOutcome{AutoFailed: true},
 		}},
 	}
-	raw, err := encodeResolution(res, nil)
+	raw, err := encodeResolution(res)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestResolutionRecord_KeepsCriticalDamageAndDies(t *testing.T) {
 		ActionResult:     service.RollResult{AutoFailed: true},
 		CharacterResults: []service.CharacterResult{{EffectiveDamage: 40, CriticalDamage: true, Dies: true}},
 	}
-	raw, err := encodeResolution(res, nil)
+	raw, err := encodeResolution(res)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestPhase4HistoryReturnedDamageRecord(t *testing.T) {
 		IsSettled:        true,
 		CharacterResults: []service.CharacterResult{{Returned: &service.ReturnedDamage{Raw: 30, Defense: service.RollOutcome{Total: 22, Dice: []int{8, 4}}, Final: 8}}},
 		Return:           &service.ReturnResult{Final: 8, Dies: true},
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestPhase4GrabResolutionRecord(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := DecodeResolution([]byte(`{"isSettled":true,"characters":[` + tc.record + `]}`))
-			raw, err := encodeResolution(res, nil)
+			raw, err := encodeResolution(res)
 			if err != nil {
 				t.Fatal(err)
 			}

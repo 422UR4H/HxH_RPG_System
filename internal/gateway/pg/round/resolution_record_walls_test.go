@@ -17,7 +17,7 @@ func TestResolutionRecord_WallResultsRoundTrip(t *testing.T) {
 			{UpdatedWall: mapentity.WallSegment{ID: "secret", WallType: mapentity.WallTypeSecretDoor}, Kind: service.WallResultKindAttack, EffectiveDamage: 4},
 		},
 	}
-	raw, err := encodeResolution(res, nil)
+	raw, err := encodeResolution(res)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,8 +38,7 @@ type coldRow struct {
 	UnconsciousRises int    `json:"unconsciousRises,omitempty"`
 }
 
-// paramsRow e audienceRow são o formato de armazenamento (JSON camelCase); ficam aqui para o
-// domínio não precisar de tags. Campos zerados são omitidos.
+// paramsRow guarda os parâmetros em JSON. A lista de leitores fica em relações próprias.
 type paramsRow struct {
 	Cold         *coldRow          `json:"cold,omitempty"`
 	ColdSource   uuid.UUID         `json:"coldSource,omitzero"`
@@ -124,13 +123,6 @@ type difficultyRow struct {
 	Rolled []int `json:"rolled,omitempty"`
 }
 
-// audienceRow: Players é ponteiro para que a lista vazia (só o mestre) seja gravada como [].
-type audienceRow struct {
-	Everyone bool         `json:"everyone,omitempty"`
-	Owner    bool         `json:"owner,omitempty"`
-	Players  *[]uuid.UUID `json:"players,omitempty"`
-}
-
 func encodeParams(p statuseffect.Params) ([]byte, error) {
 	row := paramsRow{
 		ColdSource: p.ColdSource, ColdTouch: p.ColdTouch,
@@ -204,38 +196,30 @@ func decodeParams(kind statuseffect.Kind, raw []byte) (statuseffect.Params, erro
 	return p, nil
 }
 
-// encodeAudience devolve nil (SQL NULL) para o padrão do tipo.
-func encodeAudience(a *statuseffect.Audience) ([]byte, error) {
-	if a == nil {
-		return nil, nil
+func audienceOf(a *statuseffect.Audience) (string, []uuid.UUID) {
+	switch {
+	case a == nil:
+		return "default", nil
+	case a.Everyone:
+		return "everyone", nil
+	case a.Owner:
+		return "owner", nil
+	default:
+		return "selected", a.Players
 	}
-	row := audienceRow{Everyone: a.Everyone, Owner: a.Owner}
-	if !a.Everyone && !a.Owner {
-		players := a.Players
-		if players == nil {
-			players = []uuid.UUID{}
-		}
-		row.Players = &players
-	}
-	return json.Marshal(row)
 }
 
-func decodeAudience(raw []byte) (*statuseffect.Audience, error) {
-	if raw == nil {
-		return nil, nil
+func readAudience(mode string, players []uuid.UUID) *statuseffect.Audience {
+	switch mode {
+	case "default":
+		return nil
+	case "everyone":
+		return &statuseffect.Audience{Everyone: true}
+	case "owner":
+		return &statuseffect.Audience{Owner: true}
+	default:
+		return &statuseffect.Audience{Players: players}
 	}
-	var row audienceRow
-	if err := json.Unmarshal(raw, &row); err != nil {
-		return nil, err
-	}
-	a := &statuseffect.Audience{Everyone: row.Everyone, Owner: row.Owner}
-	if !row.Everyone && !row.Owner {
-		a.Players = []uuid.UUID{}
-		if row.Players != nil {
-			a.Players = *row.Players
-		}
-	}
-	return a, nil
 }
 
 // Write aplica as operações na ordem, numa transação só: ou todas ou nenhuma.
@@ -307,10 +291,7 @@ func writeOp(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 	if err != nil {
 		return fmt.Errorf("marshal status effect params: %w", err)
 	}
-	audience, err := encodeAudience(e.Audience)
-	if err != nil {
-		return fmt.Errorf("marshal status effect audience: %w", err)
-	}
+	mode, players := audienceOf(e.Audience)
 	// Última gravação ganha: outra linha com a mesma identidade (ficha viva em duas salas)
 	// sai antes, senão o índice único recusaria para sempre.
 	if _, err := tx.Exec(ctx, `
@@ -323,18 +304,31 @@ func writeOp(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 	// insert não gravar nada, em vez de a FK recusar a transação inteira.
 	const q = `
 		INSERT INTO character_status_effects
-			(uuid, character_sheet_uuid, kind, variant, params, alias, audience, applied_at, updated_at)
+			(uuid, character_sheet_uuid, kind, variant, params, alias, audience_mode, applied_at, updated_at)
 		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
 		WHERE EXISTS (SELECT 1 FROM character_sheets WHERE uuid = $2)
 		ON CONFLICT (uuid) DO UPDATE SET
 			params = EXCLUDED.params, alias = EXCLUDED.alias,
-			audience = EXCLUDED.audience, updated_at = EXCLUDED.updated_at
+			audience_mode = EXCLUDED.audience_mode, updated_at = EXCLUDED.updated_at
 	`
-	if _, err := tx.Exec(ctx, q,
-		e.ID, e.CharacterID, string(e.Kind), e.Identity().Variant, params, e.Alias, audience,
+	tag, err := tx.Exec(ctx, q,
+		e.ID, e.CharacterID, string(e.Kind), e.Identity().Variant, params, e.Alias, mode,
 		e.AppliedAt, e.UpdatedAt,
-	); err != nil {
-		return fmt.Errorf("upsert status effect %s: %w", e.ID, err)
+	)
+	if err != nil {
+		return fmt.Errorf("gravar efeito %s: %w", e.ID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM status_effect_viewers WHERE effect_uuid=$1`, e.ID); err != nil {
+		return fmt.Errorf("limpar leitores do efeito %s: %w", e.ID, err)
+	}
+	if len(players) > 0 {
+		if _, err = tx.Exec(ctx, `INSERT INTO status_effect_viewers(effect_uuid,player_uuid,ordinal)
+			SELECT $1,p,pos FROM unnest($2::uuid[]) WITH ORDINALITY AS readers(p,pos)`, e.ID, players); err != nil {
+			return fmt.Errorf("gravar leitores do efeito %s: %w", e.ID, err)
+		}
 	}
 	return nil
 }
@@ -349,8 +343,9 @@ func (r *Repository) ListBySheets(
 		return out, nil
 	}
 	const q = `
-		SELECT uuid, character_sheet_uuid, kind, variant, params, alias, audience, applied_at, updated_at
-		FROM character_status_effects
+		SELECT uuid, character_sheet_uuid, kind, variant, params, alias, audience_mode, applied_at, updated_at,
+			ARRAY(SELECT player_uuid FROM status_effect_viewers WHERE effect_uuid=e.uuid ORDER BY ordinal)
+		FROM character_status_effects e
 		WHERE character_sheet_uuid = ANY($1)
 		ORDER BY applied_at, uuid
 	`
@@ -363,9 +358,11 @@ func (r *Repository) ListBySheets(
 	for rows.Next() {
 		var e statuseffect.Effect
 		var kind, variant string
-		var params, audience []byte
-		if err := rows.Scan(&e.ID, &e.CharacterID, &kind, &variant, &params, &e.Alias, &audience,
-			&e.AppliedAt, &e.UpdatedAt); err != nil {
+		var params []byte
+		var mode string
+		var players []uuid.UUID
+		if err := rows.Scan(&e.ID, &e.CharacterID, &kind, &variant, &params, &e.Alias, &mode,
+			&e.AppliedAt, &e.UpdatedAt, &players); err != nil {
 			return nil, fmt.Errorf("scan status effect: %w", err)
 		}
 		e.Kind = statuseffect.Kind(kind)
@@ -378,9 +375,7 @@ func (r *Repository) ListBySheets(
 		if e.Params, err = decodeParams(e.Kind, params); err != nil {
 			return nil, fmt.Errorf("decode params of status effect %s: %w", e.ID, err)
 		}
-		if e.Audience, err = decodeAudience(audience); err != nil {
-			return nil, fmt.Errorf("decode audience of status effect %s: %w", e.ID, err)
-		}
+		e.Audience = readAudience(mode, players)
 		e.AppliedAt, e.UpdatedAt = e.AppliedAt.UTC(), e.UpdatedAt.UTC()
 		out[e.CharacterID] = append(out[e.CharacterID], e)
 	}

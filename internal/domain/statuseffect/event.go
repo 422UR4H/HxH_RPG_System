@@ -39,11 +39,13 @@ type Event struct {
 	// HiddenFrom são os jogadores (nunca o mestre nem o dono) para quem o personagem estava
 	// Escondido no instante, com o id do efeito Escondido; quem está em Views não entra.
 	HiddenFrom map[uuid.UUID]uuid.UUID
-	// HolderViewers fixa quem podia saber quem segurava (não Escondido para ele) ao agarrar, sair ou
-	// soltar.
-	// Vazio = ninguém. Nil = evento sem esse corte, como a remoção manual.
-	HolderViewers []uuid.UUID
-	HappenedAt    time.Time
+	// Leitores de cada referência no instante da mudança, independentes da lista
+	// do status. Nil indica que o evento antigo não registrou essa informação.
+	HolderViewers, ControllerViewers   []uuid.UUID
+	HolderHiddenBy, ControllerHiddenBy *uuid.UUID
+	// Revealed conserva a decisão pública mesmo após a compactação dos leitores.
+	Revealed   bool
+	HappenedAt time.Time
 }
 
 // EventRecord é um evento lido do histórico: Effect é o efeito como ficou (removido: como
@@ -130,7 +132,7 @@ func (h HistoryReading) revealedBy(effectID uuid.UUID, at time.Time) bool {
 //	|| ( âncora visível
 //	     && ( o efeito foi revelado depois do evento
 //	          || ( (leitor em Views || (leitor em HiddenFrom e o Escondido revelado depois do evento))
-//	               && a última lista do efeito inclui o leitor ) ) )
+//	               && a lista aplicável inclui o leitor (do instante para Escondido, última nos demais) ) ) )
 func VisibleInHistory(rec EventRecord, h HistoryReading) bool {
 	if h.IsMaster {
 		return true
@@ -139,7 +141,7 @@ func VisibleInHistory(rec EventRecord, h HistoryReading) bool {
 		return false
 	}
 	at := rec.Event.HappenedAt
-	if h.revealedBy(rec.Effect.ID, at) {
+	if rec.Event.Revealed || h.revealedBy(rec.Effect.ID, at) {
 		return true
 	}
 	_, inViews := rec.Event.Views[h.Reader]
@@ -148,6 +150,9 @@ func VisibleInHistory(rec EventRecord, h HistoryReading) bool {
 		if !hidden || !h.revealedBy(hid, at) {
 			return false
 		}
+	}
+	if rec.Effect.Kind == KindHidden {
+		return rec.Event.Listing.Lists(h.Reader)
 	}
 	return h.HasLatest && h.Latest.Lists(h.Reader)
 }

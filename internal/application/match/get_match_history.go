@@ -749,12 +749,6 @@ func (uc *GetMatchHistoryUC) stitch(
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
 		anchor := storedAnchor(se.Event, cut)
-		// Um fechamento antigo pode ter perdido o turno e conservado o Preso.
-		// Sem âncora nem leitores gravados, não há prova de quem podia saber dele.
-		if anchor == nil && se.Event.ActionID != nil && se.Event.TurnID != nil &&
-			se.Effect.Params.HolderID != nil && se.Event.Change == statuseffect.ChangeApplied && se.Event.HolderViewers == nil {
-			se.Event.HolderViewers = []uuid.UUID{}
-		}
 		se.Event.ActionID = anchor
 		h := statuseffect.HistoryReading{
 			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,
@@ -789,7 +783,7 @@ func (uc *GetMatchHistoryUC) stitch(
 	}
 
 	for _, se := range visibleEvents {
-		hs := statusEventFor(se, userUUID, viewer.IsMaster, sd.reveals)
+		hs := statusEventFor(se, userUUID, viewer, sd.reveals)
 		// O que uma cobrança causou vai sempre nos eventos do round, como a cobrança (contrato,
 		// "tickId"): mesmo carimbado com um turno aberto, não é do turno.
 		if se.Event.TurnID != nil && se.Event.TickID == nil {
@@ -887,7 +881,7 @@ type statusData struct {
 
 // readStatusData lê os eventos de status da partida e, numa chamada só cada, a última lista dos
 // efeitos que eles nomeiam e a última revelação de todo efeito que o histórico usa: os dos
-// eventos, os Escondidos de HiddenFrom deles e os dos hidden_from das actions e reações da
+// eventos, os Escondidos de HiddenFrom deles e os das restrições das ações e reações da
 // árvore. Sem o leitor de revelações, nada é revelado. A sentinela uuid.Nil (linha ilegível,
 // escondida de todos) nunca entra: nunca é revelável.
 func (uc *GetMatchHistoryUC) readStatusData(
@@ -932,6 +926,12 @@ func (uc *GetMatchHistoryUC) readStatusData(
 	}
 	for _, r := range sd.recs {
 		add(r.Effect.ID)
+		if r.Event.HolderHiddenBy != nil {
+			add(*r.Event.HolderHiddenBy)
+		}
+		if r.Event.ControllerHiddenBy != nil {
+			add(*r.Event.ControllerHiddenBy)
+		}
 		for _, eff := range r.Event.HiddenFrom {
 			add(eff)
 		}
@@ -981,7 +981,7 @@ func storedAnchor(ev statuseffect.Event, cut concealment) *uuid.UUID {
 
 // statusEventFor é o evento como este leitor o recebe: a lista de quem vê (Audience e Public)
 // e se uma revelação o cobre (Revealed) só vão ao mestre.
-func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, isMaster bool, reveals statuseffect.RevealLookup) HistoryStatusEffect {
+func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, viewer service.Viewer, reveals statuseffect.RevealLookup) HistoryStatusEffect {
 	e := se.Effect.Clone()
 	out := HistoryStatusEffect{
 		UUID: se.Event.ID, Change: se.Event.Change, Effect: e,
@@ -999,20 +999,33 @@ func statusEventFor(se statuseffect.EventRecord, reader uuid.UUID, isMaster bool
 		id := *se.Event.TickID
 		out.TickID = &id
 	}
-	if isMaster {
+	if viewer.IsMaster {
 		public := se.Event.Listing.Everyone
 		// Só a revelação do PRÓPRIO efeito conta: é nele que o botão "revelar" age, e revelar o
 		// Escondido não abre a lista de um status secreto.
-		revealed := reveals.Covers(se.Effect.ID, se.Event.HappenedAt)
+		revealed := se.Event.Revealed || reveals.Covers(se.Effect.ID, se.Event.HappenedAt)
 		out.Public, out.Revealed = &public, &revealed
 	} else {
 		out.Effect.Audience = nil
-		// TODO(status-history): o controlador Escondido para o leitor ainda sai em controllerId (e o nome em characters); cortar como no WS (decisão do dono 2026-12-06).
-		// O agarrão, a saída e a soltura separam quem podia saber do portador de quem
-		// viu o preso. Eventos manuais ainda não têm esse registro.
-		if readers := se.Event.HolderViewers; readers != nil && !slices.Contains(readers, reader) {
+		// A revelação de outro efeito não libera uma referência protegida.
+		// No legado sem prova, só o dono e a revelação pública do evento dão acesso.
+		ev := se.Event
+		canName := func(id *uuid.UUID, readers []uuid.UUID, hiddenBy *uuid.UUID) bool {
+			if id == nil || viewer.Owns[*id] || slices.Contains(readers, reader) {
+				return true
+			}
+			if hiddenBy != nil {
+				return reveals.Covers(*hiddenBy, ev.HappenedAt)
+			}
+			return ev.Revealed || reveals.Covers(se.Effect.ID, ev.HappenedAt)
+		}
+		if !canName(e.Params.HolderID, ev.HolderViewers, ev.HolderHiddenBy) {
 			out.Effect.Params.HolderID = nil
 		}
+		if !canName(e.Params.ControllerID, ev.ControllerViewers, ev.ControllerHiddenBy) {
+			out.Effect.Params.ControllerID = nil
+		}
+
 	}
 	return out
 }

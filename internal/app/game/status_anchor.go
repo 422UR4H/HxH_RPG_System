@@ -401,7 +401,7 @@ func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 }
 
 // purgeEffectFromTurnLocked tira effectID (um Escondido desfeito) de todo registro do turno
-// que será gravado: o hidden_from da action e das reações e o
+// que será gravado: a restrição da ação e das reações e o
 // HiddenFrom das mudanças pendentes. Desfazer é "como se nunca tivesse existido" (controlador):
 // um id sem evento nunca poderia ser revelado. No registro das actions, a entrada do personagem
 // com esse Escondido sai inteira (efeito e quem o percebia); o mapa vazio vira nil (NULL). A
@@ -416,6 +416,12 @@ func purgeEffectFromTurnLocked(w *turnWrites, effectID uuid.UUID) {
 		ev := w.statusEffects[i].Event
 		if ev == nil {
 			continue
+		}
+		if ev.HolderHiddenBy != nil && *ev.HolderHiddenBy == effectID {
+			ev.HolderHiddenBy = nil
+		}
+		if ev.ControllerHiddenBy != nil && *ev.ControllerHiddenBy == effectID {
+			ev.ControllerHiddenBy = nil
 		}
 		for pid, eff := range ev.HiddenFrom {
 			if eff == effectID {
