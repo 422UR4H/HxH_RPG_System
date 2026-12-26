@@ -87,6 +87,18 @@ vantagem ou somar um ajuste. Se ele mexe na **velocidade**, a
 ação muda de lugar na fila. O jogador que declarou a ação não vê o ajuste. Se a ação for
 cancelada, ou trocada por uma reação, o ajuste vai embora com ela.
 
+## Mostrar quem foi percebido
+
+Ao receber os [resultados de percepção](../testes.md#perceber-quem-se-esconde),
+decida o que narrar e quem vai enxergar o personagem. Uma pista pode bastar.
+Se quiser mostrar a peça, escolha os jogadores ou mostre a todos. Também pode
+voltar atrás. A escolha vale dali em diante, até a próxima Furtividade.
+
+Por exemplo, se Killua age sem que Leorio o perceba, mostrar Killua para o
+jogador de Leorio durante o turno não identifica o autor daquela ação.
+Na próxima ação ele já pode reconhecê-lo. Para mostrar o que aconteceu antes,
+revele o efeito no histórico. Essa revelação vale para a mesa inteira.
+
 ## Atacar Escondido
 
 Antes de abrir um ataque ou contra-ataque de alguém Escondido, o mestre pode escolher
@@ -289,5 +301,5 @@ Falta decidir com o dono (entre parênteses, a recomendação de quem levantou a
 > · Efeitos de status: [`docs/dev/api/match-status-effects.md`](../../dev/api/match-status-effects.md)
 >
 > - TODO (tela do mestre): fora do texto do jogador até o front ter a tela. O servidor já aceita aplicar, editar, tirar, escolher quem vê e revelar; falta a tela do mestre para isso (fases do front).
-> - TODO (Escondido por jogador): fora do texto do jogador até existir. Um jogador perceber um Escondido enquanto os outros não, e revelar o histórico a um jogador só, estão definidos (spec §16.2, itens 13–14, e §17); hoje a revelação vale para todos.
+> - TODO (histórico) A revelação individual do passado continua fora desta fase. A percepção atual por jogador já vale para a peça e o ícone.
 > - TODO (configuração da mesa): fora do texto do jogador até existir o ajuste. A mesa poderá escolher que os status de personagem de jogador sejam públicos por padrão (spec §9); ainda não há como mudar isso.

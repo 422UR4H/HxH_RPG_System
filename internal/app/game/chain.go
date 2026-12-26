@@ -60,6 +60,7 @@ func (s settledChains) hiddenTotals(v *domainservice.Viewer, pid uuid.UUID) {
 
 // chainNews é o que applyChainHappeningLocked deixou para anunciar sem a trava.
 type chainNews struct {
+	perceptions []perceptionChange
 	// settled são as correntes do turno que fechou. Elas podem sair da sessão antes de a resolução
 	// final ser publicada, e é por elas que cada jogador perde o total que não pode ver.
 	settled settledChains
@@ -79,12 +80,13 @@ type chainNews struct {
 }
 
 func (n chainNews) empty() bool {
-	return len(n.deliveries) == 0 && len(n.statuses) == 0 && len(n.closedChars) == 0 &&
+	return len(n.perceptions) == 0 && len(n.deliveries) == 0 && len(n.statuses) == 0 && len(n.closedChars) == 0 &&
 		len(n.closedHP) == 0 && len(n.closedCancelled) == 0
 }
 
 // merge junta duas notícias na ordem: as correntes de n antes das de o.
 func (n chainNews) merge(o chainNews) chainNews {
+	n.perceptions = append(n.perceptions, o.perceptions...)
 	n.deliveries = append(n.deliveries, o.deliveries...)
 	n.closedChars = append(n.closedChars, o.closedChars...)
 	n.statuses = append(n.statuses, o.statuses...)
@@ -97,6 +99,9 @@ func (n chainNews) merge(o chainNews) chainNews {
 // (status_effects_updated e o que mais a mudança de status anuncia). O chamador NÃO segura
 // nenhuma trava.
 func (r *Room) announceChainNews(n chainNews) {
+	for _, c := range n.perceptions {
+		r.announcePerception(c)
+	}
 	for _, d := range n.deliveries {
 		d.client.SendMessage(d.msg)
 		if d.msg.Type == MsgTypeFeintPerceived {
@@ -504,7 +509,19 @@ func (r *Room) playerChainFormLocked(
 	v := r.viewerFor(pid, false)
 	perceives := v.Perceives(ch.ActorID)
 	if ch.Origin == skilltest.OriginReaction {
-		perceives = !v.HiddenReactions[ch.ActionID]
+		// O turno já pode ter mudado. Uma reação ainda sem registro usa a
+		// percepção de agora. Uma lista gravada vazia significa reação pública.
+		perceives = !r.hiddenFromLocked(pid, ch.ActorID)
+		for _, w := range r.pendingTurns {
+			if record, fixed := w.reactionHiddenFrom[ch.ActionID]; fixed {
+				h, hidden := record[ch.ActorID]
+				perceives = !hidden || owners[ch.ActorID.String()] == pid || slices.Contains(h.PerceivedBy, pid)
+				break
+			}
+		}
+	}
+	if !perceives {
+		return ActionChainUpdatedPayload{}, false
 	}
 	proj, ok := skilltest.ProjectChainFor(ch, skilltest.ChainReader{
 		Player:    pid,
@@ -668,7 +685,21 @@ func (r *Room) transitionChainsLocked(
 	if closed != nil {
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
-		closedNews = r.applyChainHappeningLocked(closedH, closed)
+		// Uma reação que não abriu acontece agora. Fixar os leitores antes de
+		// projetar a corrente, ainda com a identidade do turno que fechou.
+		for _, a := range closed.GetReactions() {
+			if closed.IsOpened(a.GetID()) {
+				continue
+			}
+			if closed.Counterattack(a.GetID()) != nil {
+				change := r.attackPerceptionLocked(a, closed.GetID())
+				if change.report != nil || change.actor != uuid.Nil {
+					closedNews.perceptions = append(closedNews.perceptions, change)
+				}
+			}
+			r.recordReactionSightLocked(closed.GetID(), a)
+		}
+		closedNews = closedNews.merge(r.applyChainHappeningLocked(closedH, closed))
 		closedNews.settled.chains = r.closedTurnChainsLocked(closed)
 		if w := r.pendingTurns[closed.GetID()]; w != nil {
 			closedNews.settled.hiddenAtOpen = w.actionHiddenFrom

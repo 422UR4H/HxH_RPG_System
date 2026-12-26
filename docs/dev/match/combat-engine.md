@@ -2355,3 +2355,19 @@ quando a lista muda. A liquidação identifica a finta pelo id da ação. O hist
 grava também o acerto de cada confronto, para preservar a diferença aplicada
 só contra um dos alvos do golpe real. Consulte [o contrato de combate](../api/match-combat-ws.md#quem-descobre-a-finta)
 para os cortes da declaração, das reações e da resolução.
+
+
+### Abertura e chegada de quem se esconde
+
+`applyMove` renova Furtividade na posição final, antes de distribuir a nova posição,
+inclusive no pouso de uma fuga frustrada. A escrita usa o turno da fuga mesmo quando
+`pull_action` já abriu o seguinte. Um empurrão identifica-se por `move.forced` na ação
+do mestre. A continuação de uma mesma corrida deve conservar a tentativa. A fila
+do personagem nunca recebe a indicação de empurrão.
+
+A abertura do ataque corpo a corpo lê a CD vigente antes de retirar o efeito.
+`MarkSurprisePending` impede a entrada de uma reação entre o fechamento anterior
+e o processamento da abertura. Mesmo se o ataque cair na corrente, a comparação
+decide a resposta permitida à brecha. `transitionChainsLocked` resolve o contra-ataque
+que acontece no fechamento e fixa os leitores das reações não abertas antes de projetar
+as correntes. Abrir uma reação e depois fechar o turno não repete a comparação.

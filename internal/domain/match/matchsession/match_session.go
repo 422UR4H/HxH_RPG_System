@@ -721,6 +721,9 @@ func (s *MatchSession) ApplyMasterAction(
 	if s.strikes[target.GetID()] != nil && ma.TargetID != nil {
 		return nil, errtext.Sentence("Esse golpe só pode responder ao autor da ação.")
 	}
+	if (target.Stealth || target.Search != "") && (ma.TargetID != nil || ma.Skills != nil) {
+		return nil, chainInvalid("Essa tentativa não aceita alvos ou outros testes.")
+	}
 	if target.ReleaseEffectID != nil && (ma.TargetID != nil || ma.Skills != nil) {
 		return nil, chainInvalid(releaseOnly)
 	}

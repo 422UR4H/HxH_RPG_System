@@ -1,12 +1,13 @@
 package match_test
 
 import (
+	"testing"
+	"time"
+
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
-	"testing"
-	"time"
 )
 
 func TestPerceptionReadersRequireCurrentAttemptAndPlayers(t *testing.T) {

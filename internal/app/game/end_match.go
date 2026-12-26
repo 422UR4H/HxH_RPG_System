@@ -96,6 +96,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		log.Printf("end_match: match %s written as ended but the session refused the end: %v", r.matchUUID, err)
 	}
 	r.forgetRoundEndsWrittenLocked(data.UnwrittenRoundEnds)
+	r.unwrittenObservations = nil
 	r.unwrittenSheets = nil
 	r.turnSheets = nil
 	r.dropWrittenStatusEffectsLocked(len(data.StatusEffects))
@@ -169,7 +170,8 @@ func (r *Room) matchEndDataLocked(
 		// E, pelo mesmo motivo, as mudanças de status que uma gravação anterior não gravou.
 		StatusEffects: append([]statuseffect.Write(nil), r.unwrittenStatusEffects...),
 		// E os retratos de lotes de testes pendentes. Lote aberto vai como está (D11).
-		SkillTests: orderedSkillTests(r.unwrittenSkillTests),
+		Observations: r.unwrittenObservations,
+		SkillTests:   orderedSkillTests(r.unwrittenSkillTests),
 		// E a cobrança pendente (livro, testes automáticos, canceladas), com os efeitos dela.
 		Automatic: r.automaticToWriteLocked(),
 	}

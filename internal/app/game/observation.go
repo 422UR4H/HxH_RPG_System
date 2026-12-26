@@ -45,6 +45,7 @@ type ObservationPayload struct {
 	Readings   *[]readingPayload              `json:"readings,omitempty"`
 	Visibility *StatusEffectVisibilityPayload `json:"visibility,omitempty"`
 }
+
 type readingPayload struct {
 	TargetID uuid.UUID                `json:"targetId"`
 	Check    skilltestwire.MasterTest `json:"check"`
@@ -74,7 +75,7 @@ func (r *Room) observationForLocked(o skilltest.Observation, pid uuid.UUID) (Obs
 		p.EffectID = &o.EffectID
 	}
 	if o.Stealth != nil {
-		p.Stealth = skilltestwire.MasterTestOf(o.Stealth)
+		p.Stealth = skilltestwire.StealthOf(o.Stealth)
 		p.Visibility = &StatusEffectVisibilityPayload{Mode: "players", PlayerIDs: slices.Collect(maps.Keys(o.Grants))}
 		if o.Everyone {
 			p.Visibility.Mode = "public"
@@ -99,7 +100,7 @@ func (r *Room) observationsForLocked(pid uuid.UUID) []ObservationPayload {
 	}
 	if w := r.pendingTurns[r.openTurnIDLocked()]; w != nil {
 		for _, o := range w.observations {
-			if o.Kind == "stealth" {
+			if o.Kind == "stealth" && o.Stealth != nil && !o.Stealth.Outcome.AutoFailed {
 				continue
 			}
 			if p, show := r.observationForLocked(o, pid); show {
@@ -130,7 +131,10 @@ func (r *Room) perceptionPathLocked(from, to uuid.UUID) (matchsession.Perception
 	poly := r.session.VisibilityFrom(service.Point2D{X: ax, Y: ay})
 	sight := service.IsVisible(service.Point2D{X: bx, Y: by}, []service.VisibilityPolygon{poly})
 	piece := r.pieces[r.pieceOfLocked(to.String())]
-	return matchsession.PerceptionTarget{Distance: mapservice.SlotDistance(a[0], a[1], b[0], b[1], grid), Wall: !sight, CanSee: sight && (piece.Visible == nil || *piece.Visible)}, true
+	return matchsession.PerceptionTarget{
+		Distance: mapservice.SlotDistance(a[0], a[1], b[0], b[1], grid),
+		Wall:     !sight, CanSee: sight && (piece.Visible == nil || *piece.Visible),
+	}, true
 }
 
 func putObservation(list []skilltest.Observation, o skilltest.Observation) []skilltest.Observation {
@@ -152,7 +156,11 @@ func (r *Room) saveObservationLocked(o skilltest.Observation, turn uuid.UUID) er
 		return nil
 	}
 	if repo, ok := r.deps.SkillTestRepo.(observationWriter); ok {
-		return repo.SaveObservations(context.Background(), []skilltest.Observation{o})
+		pending := putObservation(slices.Clone(r.unwrittenObservations), o)
+		if err := repo.SaveObservations(context.Background(), pending); err != nil {
+			return err
+		}
+		r.unwrittenObservations = nil
 	}
 	return nil
 }
@@ -208,8 +216,8 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 		if e != nil {
 			return change, e
 		}
-		if current.TurnID != turn || turn == uuid.Nil {
-			return change, errtext.Sentence("Só é possível editar a Furtividade no turno da tentativa.")
+		if current.TurnID != turn {
+			return change, errtext.Sentence("Edite a tentativa no turno em que ela surgiu ou entre turnos, se foi um empurrão fora de turno.")
 		}
 		if p.Bias < -match.MaxBiasLevels || p.Bias > match.MaxBiasLevels {
 			return change, errtext.Sentence("Confira os níveis de vantagem ou desvantagem.")
@@ -234,8 +242,10 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 	if err = r.saveObservationLocked(o, turn); err != nil {
 		return change, err
 	}
-	if kind == MsgTypeSetPerceptionViewers {
+	if kind == MsgTypeEditStealth || kind == MsgTypeSetPerceptionViewers {
 		s.RememberObservation(o)
+	}
+	if kind == MsgTypeSetPerceptionViewers {
 		change.refreshLocked(r, o.ActorID)
 	}
 	change.report = &o
@@ -338,7 +348,7 @@ func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptio
 			s.SetSurprised(act, id, false)
 		}
 	}
-	if a.Chain.Skipped || a.StrikeSuspended {
+	if a.StrikeSuspended {
 		return perceptionChange{}
 	}
 	if _, hidden := r.hiddenEffectOfLocked(actor); !hidden {

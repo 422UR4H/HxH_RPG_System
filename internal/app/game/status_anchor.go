@@ -123,7 +123,18 @@ func (r *Room) undoInTurnAppliesLocked(writes []statuseffect.Write) (kept []stat
 	}
 	kept = writes[:0:0]
 	for _, op := range writes {
-		if !op.Delete || !appliedIn(w.statusEffects, op.Effect.ID) {
+		// Uma Furtividade já aconteceu. Retirar Escondido termina o efeito,
+		// mas a abertura e os eventos dele continuam com os leitores originais.
+		measured := false
+		if op.Effect.Kind == statuseffect.KindHidden {
+			for _, o := range w.observations {
+				if o.Kind == "stealth" && o.EffectID == op.Effect.ID {
+					measured = true
+					break
+				}
+			}
+		}
+		if measured || !op.Delete || !appliedIn(w.statusEffects, op.Effect.ID) {
 			kept = append(kept, op)
 			continue
 		}

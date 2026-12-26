@@ -23,7 +23,10 @@ func validateSenses(a *action.Action, spec *ChainSpec) error {
 	if a.Search != "" && (!skilltest.IsLocatingSense(enum.SkillName(a.Search)) || a.Stealth || a.Move != nil) {
 		return skillTestInvalid("Procurar exige um sentido de localização e uma ação própria.")
 	}
-	if len(a.TargetID) != 0 || a.Attack != nil || a.Feint != nil || a.Defense != nil || a.Repel != nil || a.Dodge != nil || a.Trigger != nil || a.Interact != nil || a.ReleaseEffectID != nil || len(a.Skills) > 0 || spec != nil && (len(spec.Tests) > 0 || len(spec.Steps) > 0) {
+	if len(a.TargetID) != 0 || a.Attack != nil || a.Feint != nil || a.Defense != nil ||
+		a.Repel != nil || a.Dodge != nil || a.Trigger != nil || a.Interact != nil ||
+		a.ReleaseEffectID != nil || len(a.Skills) > 0 ||
+		spec != nil && (len(spec.Tests) > 0 || len(spec.Steps) > 0) {
 		return skillTestInvalid("Envie a tentativa sem alvo nem outros testes.")
 	}
 	return nil
@@ -57,6 +60,13 @@ func (s *MatchSession) RememberObservation(o skilltest.Observation) {
 	if s.observations == nil {
 		s.observations = make(map[uuid.UUID]skilltest.Observation)
 	}
+	// A saída ainda usa a última lista ao carimbar o evento. Uma nova
+	// instância não precisa mais da anterior, nem das suas comparações.
+	for id, previous := range s.observations {
+		if previous.ActorID == o.ActorID && id != o.EffectID {
+			delete(s.observations, id)
+		}
+	}
 	s.observations[o.EffectID] = o
 }
 
@@ -86,7 +96,10 @@ func sortCharacters(ids []uuid.UUID) {
 }
 
 func (s *MatchSession) newObservation(kind string, actor, turn, act uuid.UUID) skilltest.Observation {
-	return skilltest.Observation{ID: uuid.New(), Kind: kind, MatchID: s.matchUUID, ActorID: actor, TurnID: turn, ActionID: act, At: s.now().Truncate(time.Microsecond)}
+	return skilltest.Observation{
+		ID: uuid.New(), Kind: kind, MatchID: s.matchUUID, ActorID: actor,
+		TurnID: turn, ActionID: act, At: s.now().Truncate(time.Microsecond),
+	}
 }
 
 func (s *MatchSession) Hide(actor, turn, act uuid.UUID, forced bool, path PerceptionPath) (skilltest.Observation, []statuseffect.Write, error) {
@@ -171,7 +184,8 @@ func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID, p
 		return o, nil
 	}
 	o.EffectID = current.EffectID
-	return o, s.observeHidden(&o, targets, current.Stealth.Outcome.Total, path)
+	err := s.observeHidden(&o, targets, current.Stealth.Outcome.Total, path)
+	return o, err
 }
 
 // Search reutiliza a tentativa inclusive quando a parede muda o sentido de uma comparação.
@@ -215,7 +229,7 @@ func (s *MatchSession) Search(actor, turn, act uuid.UUID, sense enum.SkillName, 
 func (s *MatchSession) StealthAttempt(id uuid.UUID) (skilltest.Observation, error) {
 	for _, o := range s.observations {
 		if o.ID == id {
-			if _, ok := s.CurrentStealth(o.ActorID); ok {
+			if current, ok := s.CurrentStealth(o.ActorID); ok && current.ID == id {
 				return o, nil
 			}
 		}
@@ -223,7 +237,7 @@ func (s *MatchSession) StealthAttempt(id uuid.UUID) (skilltest.Observation, erro
 	return skilltest.Observation{}, skillTestInvalid("Esta tentativa de Furtividade já não está em vigor.")
 }
 
-// ReviseStealth muda só a CD. Preserva geometria, observadores e dados do instante da tentativa.
+// ReviseStealth prepara a edição para o chamador instalar depois de gravar. Muda só a CD. Preserva geometria, observadores e dados do instante da tentativa.
 func (s *MatchSession) ReviseStealth(id uuid.UUID, cond action.RollCondition) (skilltest.Observation, error) {
 	o, err := s.StealthAttempt(id)
 	if err != nil {
@@ -247,6 +261,5 @@ func (s *MatchSession) ReviseStealth(id uuid.UUID, cond action.RollCondition) (s
 			r.Grade = string(skilltest.PerceptionGrade(m, s.perceptionRules.Cuts))
 		}
 	}
-	s.RememberObservation(o)
 	return o, nil
 }

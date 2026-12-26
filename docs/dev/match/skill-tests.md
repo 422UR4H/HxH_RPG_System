@@ -587,8 +587,8 @@ A dificuldade é o total da Furtividade mais o ajuste de parede e
 `SelectPerception` não rola. Uma escolha explícita da busca precede a preferência do
 mestre por ficha. Sem ambas, vale Visão. `best` compara o valor efetivo da perícia
 depois de descontar as penalidades e os acréscimos de dificuldade. No empate vence
-a menor desvantagem, depois a ordem de `LocatingSenses`. A Visão indisponível por parede
-ou falta de linha de visão dá lugar ao melhor sentido restante. Se todos estiverem anulados,
+a menor desvantagem, depois a ordem de `LocatingSenses`. Sem visão da casa, a ficha escolhe o melhor sentido restante mesmo que a
+preferência seja outra. O atalho `bestForAll` preenche `best` para as fichas da sessão. Se todos estiverem anulados,
 registre a falha automática sem dados. A edição conserva o `Check`, o instante e os dados.
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
@@ -604,3 +604,35 @@ grava a preferência da partida na hora, independentemente do turno. A sala segu
 `persistMu`, solta `r.mu` para gravar e só aplica a configuração após a confirmação.
 `InitMatchSessionUC` lê as escolhas na criação e na retomada. Sem registro valem os
 padrões. Um erro de leitura interrompe a carga para evitar uma troca silenciosa de regra.
+
+
+### Tentativas, busca e leitores na sala
+
+`action.Action.Stealth` e `Search` entram no escalonador normal. Sem movimento,
+ambos custam a barra de ação. A tentativa com movimento puro conserva a barra de
+movimento. As declarações são mutuamente exclusivas e não levam alvos, ataques,
+reações ou testes da corrente. A edição posterior respeita os mesmos limites.
+
+Na abertura, `Room` cruza a posição das duas peças usando `SlotDistance` e o
+polígono de `VisibilityFrom` da ficha observadora. O cálculo ignora o próprio
+Escondido. Uma partida sem mapa usa distância zero e visão livre. No tabuleiro, sem
+as duas peças não há comparação. O jogador vê pelas suas fichas após a decisão do mestre.
+
+`MatchSession.Hide` aplica ou renova Escondido e compara o total com cada ficha,
+mesmo desconectada. Cada ocorrência tem identidade própria. A CD e as permissões
+atuais só valem para aquele efeito naquela partida. `PerceivedEffect` projeta a
+audiência no momento da leitura sem gravá-la na ficha global. `Search` reutiliza
+os dados da busca contra todos os escondidos com CD vigente. Uma lista vazia é um
+resultado privado válido. A projeção de uma Furtividade para o dono usa `ViewFor`.
+
+`turnWrites.observations` substitui pelo id o retrato de uma tentativa editada
+ou liberada. `PersistTurnClose` escreve as observações depois das ações na mesma
+transação. Se falhar, a sala retém as tentativas sem as referências que não viraram
+linha. A próxima gravação leva a seleção mais recente de cada id. `PersistMatchEnd`
+também leva as pendências. Fora de turno, a concessão só entra em memória depois
+de gravada. `CurrentObservations` recupera a última Furtividade por efeito daquela
+partida. A sessão descarta efeitos inativos e não lança dados na recarga.
+
+O contrato de [Furtividade e busca](../api/match-skill-tests.md#furtividade-e-busca)
+descreve a lista atual. No [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)
+valem os leitores registrados em cada fato. Uma permissão posterior não altera os fatos anteriores.

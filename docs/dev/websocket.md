@@ -37,6 +37,11 @@ A decisão sobre um golpe fica na sessão. Só o mestre recebe
 e o mapa `match_full_state.hiddenAttackPolicies`. A trava da sala ordena o comando
 e a abertura para impedir a alteração de um golpe já aberto.
 
+A [Furtividade e a busca](api/match-skill-tests.md#furtividade-e-busca) entram por
+`enqueue_action`. O mestre usa `request_search`, `edit_stealth` e `set_perception_viewers`.
+O servidor separa `perception_updated` por leitor e recompõe `match_full_state.observations`
+na entrada. A posição e as barras passam pelos filtros normais da sala.
+
 ## Máquina de Estados
 
 ```

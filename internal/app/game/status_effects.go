@@ -282,6 +282,13 @@ func (r *Room) handleEditStatusEffect(client *Client, raw json.RawMessage) {
 	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
 	// aplicação do mesmo turno: o mestre editou, não tirou.
 	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+		if patch.SetAudience {
+			if e, ok := s.FindStatusEffect(p.StatusEffectID); ok && e.Kind == statuseffect.KindHidden {
+				if _, active := s.CurrentStealth(e.CharacterID); active {
+					return appmatch.StatusEffectChange{}, statusPayloadErr("Escolha os leitores na tentativa de Furtividade vigente.")
+				}
+			}
+		}
 		return r.deps.StatusEffectsUC.Edit(s, r.masterUUID, client.userUUID, p.StatusEffectID, patch, now)
 	})
 }

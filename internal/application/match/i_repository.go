@@ -556,7 +556,8 @@ type IStatusTickRepository interface {
 
 // MatchEndData é tudo o que o end_match grava, numa transação (spec 2026-11-08 §5).
 type MatchEndData struct {
-	MatchUUID uuid.UUID
+	Observations []skilltest.Observation
+	MatchUUID    uuid.UUID
 	// GameEndAt é o instante REAL do fim (matches.game_end_at).
 	GameEndAt time.Time
 	// StoryAt é o instante final da história (ingênuo): a data vira matches.story_end_at, avança

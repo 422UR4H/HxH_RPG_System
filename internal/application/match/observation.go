@@ -1,11 +1,12 @@
 package match
 
 import (
+	"time"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
-	"time"
 )
 
 // PerceptionReaders prepara a substituição da lista sem alterar o estado da sessão.

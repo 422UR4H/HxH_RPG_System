@@ -1,14 +1,15 @@
 package matchsession_test
 
 import (
+	"slices"
+	"testing"
+	"time"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
-	"slices"
-	"testing"
-	"time"
 )
 
 func TestStealthRefreshResetsReadersAndKeepsDiceOnEdits(t *testing.T) {
@@ -39,6 +40,7 @@ func TestStealthRefreshResetsReadersAndKeepsDiceOnEdits(t *testing.T) {
 		t.Error("stale edit allowed")
 	}
 }
+
 func TestSearchSharesOneRollAcrossHiddenSubjects(t *testing.T) {
 	f := newSkillTestFixture(t, 4, 5, 6, 7, 8, 9, 10)
 	near := func(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
@@ -58,6 +60,7 @@ func TestSearchSharesOneRollAcrossHiddenSubjects(t *testing.T) {
 		t.Fatal("expected one secret roll")
 	}
 }
+
 func TestSearchAndStealthQueueCosts(t *testing.T) {
 	f := newSkillTestFixture(t)
 	a := bareAction(f.chars[0])
@@ -74,5 +77,23 @@ func TestSearchAndStealthQueueCosts(t *testing.T) {
 	move.Stealth = true
 	if err := f.s.EnqueueAction(f.players[1], move); err != nil || !slices.Equal(move.Bars(), []action.Bar{action.BarMove}) {
 		t.Fatal(err)
+	}
+}
+
+func TestReapplyingHiddenNeverRevivesOldAttempt(t *testing.T) {
+	f := newSkillTestFixture(t)
+	near := func(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
+		return matchsession.PerceptionTarget{CanSee: true}, true
+	}
+	old, _, err := f.s.Hide(f.chars[0], uuid.Nil, uuid.Nil, false, near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.Expose(f.chars[0])
+	if _, _, err := f.s.Hide(f.chars[0], uuid.Nil, uuid.Nil, false, near); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.StealthAttempt(old.ID); err == nil {
+		t.Fatal("old attempt accepted")
 	}
 }

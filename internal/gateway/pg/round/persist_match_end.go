@@ -105,6 +105,16 @@ func (r *Repository) PersistMatchEnd(ctx context.Context, d appmatch.MatchEndDat
 	}
 
 	// Os lotes de testes de perícia que uma gravação anterior não gravou, depois dos efeitos.
+	if len(d.Observations) > 0 {
+		for _, o := range d.Observations {
+			if o.MatchID != d.MatchUUID {
+				return fmt.Errorf("observação de outra partida no encerramento")
+			}
+		}
+		if err := pgskilltest.NewRepository(tx).SaveObservations(ctx, d.Observations); err != nil {
+			return fmt.Errorf("gravar observações no fim da partida: %w", err)
+		}
+	}
 	if len(d.SkillTests) > 0 {
 		if err := pgskilltest.NewRepository(tx).Write(ctx, d.SkillTests, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 			return fmt.Errorf("PersistMatchEnd skill tests: %w", err)

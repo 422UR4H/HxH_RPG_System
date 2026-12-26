@@ -47,10 +47,11 @@ func (r *Room) handleSetPerceptionRules(client *Client, raw json.RawMessage) {
 		return
 	}
 	var p struct {
-		Cuts   []*int                       `json:"cuts"`
-		Steps  []*int                       `json:"steps"`
-		Walls  []*int                       `json:"walls"`
-		Senses map[uuid.UUID]enum.SkillName `json:"senses"`
+		BestForAll bool                         `json:"bestForAll"`
+		Cuts       []*int                       `json:"cuts"`
+		Steps      []*int                       `json:"steps"`
+		Walls      []*int                       `json:"walls"`
+		Senses     map[uuid.UUID]enum.SkillName `json:"senses"`
 	}
 	var rules skilltest.PerceptionRules
 	if err := json.Unmarshal(raw, &p); err != nil || p.Senses == nil ||
@@ -71,6 +72,16 @@ func (r *Room) handleSetPerceptionRules(client *Client, raw json.RawMessage) {
 		r.mu.RUnlock()
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
+	}
+	if p.BestForAll {
+		if len(p.Senses) > 0 {
+			r.mu.RUnlock()
+			client.SendMessage(NewErrorMessage("invalid_payload", "Para preencher a percepção mais forte de todos, envie a lista de sentidos vazia."))
+			return
+		}
+		for _, id := range s.CharacterIDs() {
+			rules.Senses[id] = skilltest.BestSense
+		}
 	}
 	err := s.ValidatePerceptionRules(rules)
 	r.mu.RUnlock()
