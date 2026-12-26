@@ -226,6 +226,16 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 			return fmt.Errorf("PersistTurnClose skill tests: %w", err)
 		}
 	}
+	if len(d.Observations) > 0 {
+		for _, o := range d.Observations {
+			if o.MatchID != d.MatchUUID {
+				return fmt.Errorf("observação de outra partida no fechamento do turno")
+			}
+		}
+		if err := pgskilltest.NewRepository(tx).SaveObservations(ctx, d.Observations); err != nil {
+			return fmt.Errorf("gravar observações no fechamento do turno: %w", err)
+		}
+	}
 
 	// As correntes de testes da ação e das reações vão depois das linhas de actions: o teste
 	// referencia a ação (action_uuid) e actions.chain é escrito sobre a linha já existente.

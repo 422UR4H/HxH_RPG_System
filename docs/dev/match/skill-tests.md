@@ -530,6 +530,32 @@ A sessão lê os modificadores dos degraus anteriores na própria simulação. A
 reutiliza os dados da prévia. Os testes vão na ordem da cobrança, com `Origin.TickID` e
 leitores do status. Ver [testes automáticos](../api/match-skill-tests.md#automatic_tests).
 
+## Furtividade, busca e emboscada na persistência
+
+`skilltest.Observation` guarda a ocorrência inteira em `perception_observations`.
+`kind` distingue `stealth`, `search` e `ambush`. As referências à partida, à
+ficha e, se houver, ao turno e à ação ficam nas colunas. O identificador do
+efeito é histórico e continua disponível depois da remoção de Escondido. A
+rolagem de Furtividade e cada comparação usam o mesmo formato de teste dos
+lotes, dentro de `body`. Assim a busca vazia também tem registro e os testes
+automáticos de `skill_tests` conservam a restrição de origem.
+
+`SaveObservations` grava as ocorrências e substitui as concessões de cada
+tentativa numa transação. `perception_grants` relaciona a tentativa, a partida,
+o jogador e o instante da liberação. `everyone` habilita todos, inclusive quem
+entrar depois. Cada nova tentativa tem seu próprio identificador. Editar uma
+anterior preserva o turno e a posição original. No fechamento, o mesmo código
+grava `TurnCloseData.Observations` após a ação e na transação do turno. Uma
+falha em qualquer concessão desfaz a gravação inteira.
+
+`CurrentObservations` seleciona a última Furtividade de cada efeito da
+partida pelo instante e, em empate no microssegundo, pela ordem de inserção.
+A sessão cruza esses resultados com os efeitos ativos antes de reutilizar os
+dados. Escondido manual pode ter concessões sem CD. Se a primeira tentativa
+falhou automaticamente, ela permanece no histórico sem efeito e não entra na
+carga das tentativas vigentes. A leitura do [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)
+projeta o resultado por destinatário independentemente das concessões.
+
 ## Golpe carregado
 
 O [contrato](../api/match-skill-tests.md#golpe-carregado) separa Carga comum

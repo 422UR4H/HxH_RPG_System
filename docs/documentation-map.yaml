@@ -657,6 +657,35 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: set_perception_rules e projeção exclusiva do mestre em perception_rules_updated e match_full_state.
+  - code_path: internal/application/match/history_observations.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: Furtividade do dono e comparações secretas do mestre no histórico
+  - code_path: internal/app/api/match/history_observations.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: observations e readings na resposta REST por leitor
+  - code_path: internal/domain/skilltest/observation.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: Tentativa de Furtividade, busca e emboscada
+  - code_path: internal/gateway/pg/skilltest/observation.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: Ocorrências, concessões por tentativa e recuperação da CD vigente
+  - code_path: migrations/20261226002000_observations.sql
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: perception_observations e perception_grants
   # ─── Match: Testes de perícia (fase 1) ───
   - code_path: internal/domain/skilltest/
     dev_docs:

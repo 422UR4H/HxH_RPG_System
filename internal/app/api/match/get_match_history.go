@@ -30,7 +30,8 @@ type GetMatchHistoryRequest struct {
 // service.ProjectAction/ProjectResolution, which is the ONE deny-list both this surface and
 // the WebSocket path run.
 type GetMatchHistoryResponseBody struct {
-	Scenes []HistorySceneResponse `json:"scenes"`
+	Scenes       []HistorySceneResponse       `json:"scenes"`
+	Observations []HistoryObservationResponse `json:"observations,omitempty"`
 	// Characters é nome e avatar dos personagens que a árvore deste leitor já nomeia. Sempre
 	// presente — {} quando vazio.
 	Characters map[uuid.UUID]HistoryCharacterResponse `json:"characters"`
@@ -45,13 +46,13 @@ type HistoryCharacterResponse struct {
 // historyCharacters só associa nomes às referências de ficha da árvore
 // projetada. Um id em texto livre ou numa lista de efeitos não concede cartão.
 func historyCharacters(
-	scenes []HistorySceneResponse, cards map[uuid.UUID]matchUC.HistoryCharacter,
+	scenes []HistorySceneResponse, observations []HistoryObservationResponse, cards map[uuid.UUID]matchUC.HistoryCharacter,
 ) map[uuid.UUID]HistoryCharacterResponse {
 	out := make(map[uuid.UUID]HistoryCharacterResponse)
 	if len(cards) == 0 {
 		return out
 	}
-	raw, err := json.Marshal(scenes)
+	raw, err := json.Marshal([]any{scenes, observations})
 	if err != nil {
 		return out
 	}
@@ -509,9 +510,10 @@ func GetMatchHistoryHandler(
 		for _, s := range result.Scenes {
 			scenes = append(scenes, toHistorySceneResponse(s))
 		}
+		observations := toHistoryObservations(result.Observations)
 		return &GetMatchHistoryResponse{
 			Body: GetMatchHistoryResponseBody{
-				Scenes: scenes, Characters: historyCharacters(scenes, result.Characters),
+				Scenes: scenes, Observations: observations, Characters: historyCharacters(scenes, observations, result.Characters),
 			},
 		}, nil
 	}

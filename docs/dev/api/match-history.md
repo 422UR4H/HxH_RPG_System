@@ -362,7 +362,7 @@ Objeto de topo, **sempre presente** (`{}` quando o histórico está vazio), `id 
 ```
 
 `avatarUrl` é omitido quando o personagem não tem avatar. As chaves são os ids de personagem
-referenciados em campos de personagem na árvore **deste leitor**, depois da projeção.
+referenciados em campos de personagem na árvore **deste leitor** (`scenes` e `observations`), depois da projeção.
 Um UUID que só aparece em texto livre ou num campo omitido não gera card.
 O histórico protege `controllerId` e `holderId` inclusive em eventos manuais.
 O mestre e o dono do personagem referenciado podem identificá-lo. Para os demais,
@@ -643,6 +643,39 @@ Dentro de `rounds[].events` o item é `{ uuid, kind: "statusEffect", createdAt, 
   não aparece para jogador algum.
 - **Lacuna conhecida:** um evento fora de turno num round que nunca virou linha (reinício antes
   de a linha do round ser garantida) não tem onde ficar na árvore e sai do histórico, com log.
+
+### Furtividade e percepção no histórico — `observations`
+
+A lista na raiz inclui também ocorrências fora de turno. A ordem segue `at` e,
+nos empates, a ordem de gravação. A chave só aparece se o leitor tiver ao menos
+uma ocorrência para ver. A permissão de enxergar a peça ou o ícone Escondido e
+a revelação pública de um efeito não liberam as comparações.
+
+| Leitor | Conteúdo de cada item |
+|---|---|
+| Mestre | `id`, `kind`, `at`, `actorId`, `readings` e, quando houver, `turnId`, `actionId`, `effectId` e `stealth` |
+| Dono da ficha | Apenas a própria Furtividade rolada, com `kind: "stealth"`, `at`, `actorId` e `stealth` |
+| Demais leitores | Nenhuma ocorrência dessa ficha, mesmo quem percebeu o personagem |
+
+O mestre distingue `stealth` (quem se esconde), `search` (quem procura) e
+`ambush` (quem ataca) por `kind`. Cada entrada de `readings` carrega `targetId`,
+`grade` e `check` no formato do teste completo do mestre. Uma busca sem
+comparações traz `readings: []`. A busca e a emboscada ficam restritas ao mestre
+inclusive quando foi o próprio jogador que as iniciou. As concessões de
+percepção ficam fora da resposta.
+
+A Furtividade do mestre traz `id`, `characterId`, `subject`, `state`, `producer`,
+`bias`, `modifier` e, quando houver, `outcome`, `resolvedAt` e `autoFailedBy`.
+O total define a CD para os observadores. A própria Furtividade não tem CD,
+margem ou comparação de sucesso. Escondido manual sem rolagem aparece para
+o mestre sem `stealth`. Uma falha automática antes de nascer o efeito fica
+registrada sem `effectId`.
+
+O dono recebe `stealth` no formato de teste do jogador, com o resultado em
+`total`, sem identificadores de alvo, ação, turno ou efeito. Em falha automática
+recebe `autoFailed: true` e `autoFailedBy: []`, pois a ocorrência não registra
+quais causas ele podia ver naquele instante. Nenhum cartão de personagem é
+criado a partir de uma comparação omitida.
 
 ### Corrente de testes — `turns[].action.chain` e `turns[].reactions[].chain` (fase 2)
 

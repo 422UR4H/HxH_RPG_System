@@ -67,6 +67,8 @@ type TurnCloseData struct {
 	// gravação que falhou traz só o retrato mais novo de cada lote. Esvaziado da sala junto com
 	// StatusEffects.
 	SkillTests []skilltest.Batch
+	// Observations são as tentativas, buscas e emboscadas que o fechamento torna duráveis.
+	Observations []skilltest.Observation
 	// Chains são as correntes de testes das ações e reações do turno (com os testes de finta),
 	// gravadas nesta transação DEPOIS das linhas de actions (o teste referencia a ação). Só o
 	// que aconteceu com o turno: a fila nunca é gravada.
