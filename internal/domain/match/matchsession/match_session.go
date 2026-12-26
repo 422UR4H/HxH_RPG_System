@@ -79,6 +79,7 @@ type MatchSession struct {
 	// surface for the master to choose them exists — that is a slice of its own.
 	rules           match.MatchRules
 	perceptionRules skilltest.PerceptionRules
+	observations    map[uuid.UUID]skilltest.Observation
 	// weapons is the static weapon catalogue, the source of the damage dice.
 	weapons *item.WeaponsManager
 	// rollSource is where the dice come from. nil means production. Tests set it so a
@@ -2006,6 +2007,9 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if !ok || owner != playerUUID {
 		return nil, nil, ErrReactionActorMismatch
 	}
+	if r.Stealth || r.Search != "" {
+		return nil, nil, skillTestInvalid("A tentativa deve entrar pela fila.")
+	}
 	t := s.activeRound.CurrentTurn()
 	if t == nil {
 		return nil, nil, service.ErrNoCurrentTurn
@@ -2658,6 +2662,9 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 			return ErrParticipantNotFound
 		}
 		return ErrActionActorMismatch
+	}
+	if err := validateSenses(a, spec); err != nil {
+		return err
 	}
 	if a.Feint != nil {
 		if err := s.validateFeint(a, spec); err != nil {

@@ -222,6 +222,17 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 	session.LoadVitalViewers(viewers)
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
+	if loader, ok := uc.skillTests.(interface {
+		CurrentObservations(context.Context, uuid.UUID) ([]skilltest.Observation, error)
+	}); ok {
+		current, err := loader.CurrentObservations(ctx, matchUUID)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range current {
+			session.RememberObservation(o)
+		}
+	}
 	uc.adoptSkillTests(ctx, matchUUID, session)
 	uc.adoptCharges(ctx, matchUUID, session)
 	return session, nil

@@ -9,6 +9,8 @@ import (
 type Action struct {
 	id        uuid.UUID
 	actorID   uuid.UUID
+	Stealth   bool
+	Search    string
 	TargetID  []uuid.UUID
 	ReactToID uuid.UUID // maybe change to *Action
 

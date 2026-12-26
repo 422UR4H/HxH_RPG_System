@@ -313,6 +313,7 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 		return a
 	}
 	out := a
+	out.Stealth = false
 	out.StrikeSuspended = false
 	// A soltura identifica um efeito que pode estar oculto para terceiros.
 	out.ReleaseEffectID = nil
