@@ -353,8 +353,13 @@ fios, escombros, gelo.
 ele decide).
 - **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e
   defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão.
-- **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). Vale para a
-  parte machucada e para a inutilizada.
+- **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). O mestre
+  escolhe o número só na parte machucada. A parte inutilizada fica com os níveis que tinha quando
+  estava machucada; se já entrou inutilizada, vale 1. Esse peso conta quando o mestre deixa a ação
+  passar [dono, 2026-12-28].
+- **Por que o sistema não faz falhar sozinho:** ele não sabe qual braço segura a arma. Se o Gon tem
+  o braço direito inutilizado e ataca com o esquerdo, o mestre deixa passar. O sentido anulado é
+  diferente: um teste de Visão é sempre do olho, então ele falha sozinho.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** só com cura (habilidade, item, cura depois da partida). Socorro na hora não devolve o uso.
   Até haver cura, o mestre decide quando sai.
@@ -754,9 +759,9 @@ como movimentos, então a linha do Caído se completa quando o movimento for red
 ## O que pesa nos testes
 
 Quando um status afeta um teste, o sistema soma isso ao cálculo da rolagem, junto da condição do
-mestre. O que cada um faz:
+mestre. Na tela, isso se chama **Peso nos testes** [dono, 2026-12-28]. O que cada um faz:
 
-- **Lesionado:** uma desvantagem em todo teste da parte machucada (o repelir é teste de ataque **e** de defesa).
+- **Lesionado:** os níveis de cada parte marcada em todo teste dela (o repelir é teste de ataque **e** de defesa). A parte inutilizada também avisa o mestre, que decide se a ação passa.
 - **Lento:** os níveis de desvantagem em todo teste de Agilidade e de Celeridade, inclusive a velocidade de uma fuga.
 - **Sentido prejudicado:** os níveis de desvantagem e/ou o número do status nos testes daquele sentido.
 - **Sentido anulado:** o teste do sentido falha sozinho. A Visão anulada ainda dá uma desvantagem no ataque, na defesa e na esquiva.
