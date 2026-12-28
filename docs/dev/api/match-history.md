@@ -684,6 +684,11 @@ O contra-ataque que substitui uma reação padrão já aberta pode produzir uma
 `ambush` nesse instante. O `actionId` é o da substituta. Reabrir o mesmo golpe
 preserva a única ocorrência. Quando um ataque expõe o autor após uma aproximação
 oculta, a ação pode identificar o atacante sem mostrar o movimento anterior.
+O mesmo vale para quem passou na surpresa com `keep`. A concessão preserva os
+leitores das ações e dos ícones anteriores. O mestre recebe os dados da surpresa
+em `readings[].check.outcome` com `passive: false`, inclusive os dados extras
+quando houver. Uma falha automática dispensa dados. Comparações antigas
+preservam a modalidade e o resultado que tinham quando ocorreram.
 
 Um evento ligado a um golpe oculto permanece protegido também durante uma
 consulta simultânea ao fechamento. Se o evento ainda não entrou na leitura,

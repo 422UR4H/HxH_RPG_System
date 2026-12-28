@@ -188,3 +188,12 @@ func TestPerceptionCustomRulesAndInvalidRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestActivePerceptionAdvantageUsesDiceEvenBelowPassiveValue(t *testing.T) {
+	f := newSkillTestFixture(t, 1, 2, 3)
+	c := &st.Check{CharacterID: f.npc, Condition: action.RollCondition{Bias: 1}}
+	grade, err := f.s.ResolvePerception(c, ms.PerceptionTarget{CanSee: true, Active: true, Difficulty: 6}, skillTestNow)
+	if err != nil || grade != st.GradeNone || c.Outcome.Total != 5 || !slices.Equal(c.Outcome.Dice, []int{2, 3}) {
+		t.Fatalf("rolled advantage: %+v, grade %s, err %v", c.Outcome, grade, err)
+	}
+}

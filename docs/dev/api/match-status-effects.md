@@ -1534,6 +1534,12 @@ vale para a peça e o ícone. Outros efeitos, Vida, Stamina e Aura continuam com
 próprias regras de acesso. Retirar o efeito no turno da Furtividade não desfaz a
 observação nem a proteção do registro original.
 
+No corpo a corpo com [`keep`](match-combat-ws.md#set_hidden_attack_policy), a
+percepção bem-sucedida acrescenta o jogador à lista dessa tentativa na abertura.
+A lista de `hidden` e o ícone seguem a mesma regra de uma liberação do mestre.
+Se uma fuga tirar a peça de vista no fechamento, o servidor respeita o mapa da
+chegada ao enviar os avisos de mudança de visibilidade.
+
 Em `enqueue_master_action`, `move.forced: true` identifica um empurrão de peça já
 presente. O destino em `move.position` é absoluto. Trocar de casa gera Furtividade
 com `bias: -1` em quem estava Escondido. A correção pelo mestre usa `edit_stealth`.

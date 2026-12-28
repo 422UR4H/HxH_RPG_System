@@ -110,6 +110,10 @@ type IEditAction = appmatch.IEditAction
 type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
+	// A reconexão troca o socket, mas a conexão anterior pode ainda estar
+	// abrindo o turno. A transição exclui outros comandos do mestre. Fora
+	// dela, o relógio e o ajuste de barras podem prosseguir em paralelo.
+	masterTurnMu sync.RWMutex
 	// Commands normally run concurrently. A switch spans validation, I/O, installation
 	// and direct delivery, so no command can operate on a half-replaced board.
 	transitionMu    sync.RWMutex
@@ -409,6 +413,7 @@ func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
 	r.session.SyncMapState(wallSlice, r.grid)
 	r.session.SetPieceSource(r)
 	r.session.SetStrikeReach(r.strikeReachableLocked)
+	r.session.SetPerceptionPath(r.perceptionPathLocked)
 	// fogMode fixo em explored: PENDENTE de configurações de partida.
 	// FogMode é real e usado (filter_map_state.go decide memória de parede por ele), mas
 	// o valor persistido em maps.fog_mode nunca chega aqui porque não existe ainda o
@@ -943,6 +948,7 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	r.session.SyncMapState(wallSlice, r.grid)
 	r.session.SetPieceSource(r)
 	r.session.SetStrikeReach(r.strikeReachableLocked)
+	r.session.SetPerceptionPath(r.perceptionPathLocked)
 	r.session.SetMapUUID(mapUUID)
 	// fogMode fixo em explored: PENDENTE de configurações de partida.
 	// FogMode é real e usado (filter_map_state.go decide memória de parede por ele), mas
@@ -1078,6 +1084,21 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	if err := json.Unmarshal(rawMsg, &incoming); err != nil {
 		client.SendMessage(NewErrorMessage("invalid_message", "Não entendi a mensagem. Recarregue a página."))
 		return
+	}
+	if r.IsMaster(client.userUUID) {
+		switch incoming.Type {
+		case MsgTypeOpenNextAction, MsgTypePullAction, MsgTypeCloseTurn:
+			r.masterTurnMu.Lock()
+			defer r.masterTurnMu.Unlock()
+		default:
+			r.masterTurnMu.RLock()
+			defer r.masterTurnMu.RUnlock()
+		}
+		select {
+		case <-client.done:
+			return
+		default:
+		}
 	}
 	if incoming.Type == MsgTypeChangeMap {
 		r.transitionMu.Lock()
@@ -1707,15 +1728,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		result, err := r.deps.OpenReactionUC.Execute(context.Background(), session, client.userUUID, payload.ReactionID)
 		resAge := r.stampResolutionLocked()
 		turnID := session.CurrentTurnID()
-		var opened action.Action
+		var notices map[*Client]Message
 		var perception perceptionChange
 		if err == nil {
-			// A copy, under the lock: result.Opened aliases the turn's own reaction.
-			opened = *result.Opened
-			// A resposta pode substituir a padrão assim que a trava sair.
-			// Registre os leitores junto com a abertura.
+			opened := *result.Opened
 			perception = r.attackPerceptionLocked(opened, turnID)
 			r.recordReactionSightLocked(turnID, opened)
+			r.recordOpenedReactionMoveViews(turnID, opened)
+			// A resposta do jogador pode substituir a padrão e levar os leitores
+			// para outro ID assim que a trava sair. Projete a abertura agora.
+			notices = r.openedReactionMessagesLocked(turnID, opened)
 		}
 		// A corrente da reação aconteceu ao abrir (OpenReaction a deixa pendente): Guarda,
 		// leitores e action_chain_updated, anunciados depois do reaction_opened.
@@ -1726,41 +1748,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(err)))
 			return
 		}
+		// A percepção também pode recalcular o alcance e publicar
+		// resolution_updated. Primeiro o mestre precisa conhecer a reação.
+		for c, msg := range notices {
+			c.SendMessage(msg)
+		}
 		r.announcePerception(perception)
-		// No escape displaces here, not even the Shift one that rolls nothing: every escape can
-		// FAIL — it clears its test only if the movement AND the dodge both beat the attacker's
-		// hit — and whether it did is only known when the turn closes. Opening one shows the
-		// intention; applyClosedEscapes puts the piece where the close decides
-		// (front-combat-phases.md §6A.5, B13).
-		//
-		// What each session player sees of the escape's destination — the verdict the dispatch
-		// below applies — recorded for the history, held with the turn until it closes. A
-		// separate lock section from each recipient's projection, as in announceOpenedTurn, and
-		// for the same reason nothing can change the verdict in between: every message that
-		// could comes from the master, on the read pump that is running this open.
-		r.recordOpenedReactionMoveViews(turnID, opened)
-		// Who narrates next, and with what, is public — cut per recipient, so on the direct lane;
-		// the master's resolution_updated below goes after it on the same lane, from this same
-		// goroutine, which is what makes "reaction_opened, then the recomputed resolution" a
-		// promise rather than luck.
-		r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
-			// viewerFor AND the projection both run inside this RLock: opened is a copy of the
-			// reaction's struct, but its pointer fields still point at live session memory
-			// (see announceOpenedTurn).
-			r.mu.RLock()
-			defer r.mu.RUnlock()
-			v := r.viewerFor(pid, isMaster)
-			if v.HiddenReactions[opened.GetID()] {
-				// Reator Escondido para este leitor: só que uma reação abriu.
-				msg := NewServerMessage(MsgTypeReactionOpened, ReactionOpenedPayload{TurnID: turnID, ActorHidden: true})
-				return &msg
-			}
-			msg := NewServerMessage(MsgTypeReactionOpened, ReactionOpenedPayload{
-				TurnID: turnID, ReactionID: payload.ReactionID,
-				Reaction: r.reactionWireLocked(opened, pid, v),
-			})
-			return &msg
-		})
 		r.announceChainNews(chains)
 		r.publishResolution(turnID, result.Resolution, resAge)
 		// The reactor's speed just turned public: the players' bars show it from here on.
@@ -2691,14 +2684,27 @@ func (r *Room) recordReactionSightLocked(turnID uuid.UUID, react action.Action) 
 	}
 }
 
-// recordOpenedReactionMoveViews records what each session player saw of an opened reaction's
-// destination — the verdict reactionWireLocked's gate reached for them — and holds it with the
-// turn (turnWrites.reactionMoveViews), to be written with the reaction's row at the close.
-// Only while that turn is still the open one, like recordOpenedMoveViews. The caller must NOT
-// hold r.mu.
+// O chamador segura r.mu desde a abertura. A mensagem já leva uma cópia
+// serializada, inclusive dos campos que apontam para a reação do turno.
+func (r *Room) openedReactionMessagesLocked(turnID uuid.UUID, opened action.Action) map[*Client]Message {
+	notices := make(map[*Client]Message, len(r.clients))
+	for pid, c := range r.clients {
+		v := r.viewerFor(pid, r.IsMaster(pid))
+		p := ReactionOpenedPayload{TurnID: turnID, ActorHidden: v.HiddenReactions[opened.GetID()]}
+		if !p.ActorHidden {
+			p.ReactionID = opened.GetID()
+			p.Reaction = r.reactionWireLocked(opened, pid, v)
+		}
+		notices[c] = NewServerMessage(MsgTypeReactionOpened, p)
+	}
+	return notices
+}
+
+// Na abertura, o escape mostra a intenção. Mesmo sem rolar movimento, ele
+// pode falhar e só applyClosedEscapes desloca a peça no fechamento (B13).
+// Guarde o que cada jogador viu do destino para o histórico. O chamador
+// segura r.mu para registrar e projetar a mesma leitura.
 func (r *Room) recordOpenedReactionMoveViews(turnID uuid.UUID, react action.Action) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.openTurnIDLocked() != turnID {
 		return
 	}
@@ -3321,11 +3327,12 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 			masterChain = nil
 		}
 	}
+	// Depois do aviso de remoção da sentada, a substituta herda as âncoras
+	// e os leitores da abertura antes de projetarmos a primeira corrente.
+	followed := r.followAnchorsLocked()
 	// A reação já aberta pode ter resolvido um teste contra um status.
 	// Registre a escrita neste turno antes que o mestre possa abrir outro.
 	news := r.drainChainHappeningLocked()
-	// A reação do personagem substituiu a sentada: as âncoras presas a ela a seguem.
-	followed := r.followAnchorsLocked()
 	// Enfileire a confirmação e as correntes na ordem da mudança, antes que
 	// uma edição do mestre ou outro turno possa publicar uma leitura mais nova.
 	// SendMessage só enfileira. A escrita no socket fica com o cliente.

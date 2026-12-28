@@ -78,7 +78,8 @@ type MatchSession struct {
 
 	// A decisão e a surpresa pertencem ao golpe, inclusive se for um contra-ataque.
 	surprises            map[surpriseKey]surpriseState
-	lastAttackPolicies   map[uuid.UUID]string
+	closedAttacks        map[uuid.UUID]closedAttack
+	perceptionPath       PerceptionPath
 	hiddenAttackPolicies map[uuid.UUID]string
 	// rules is the per-match configuration. The embedded defaults are used until the REST
 	// surface for the master to choose them exists — that is a slice of its own.
@@ -1797,7 +1798,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
 	s.surprises = nil
-	s.closeHiddenAttackPolicies(tr.Closed)
+	s.closeHiddenAttacks(tr.Closed)
 	s.settleFeint()
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)

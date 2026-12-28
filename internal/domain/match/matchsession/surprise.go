@@ -7,6 +7,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
 
@@ -97,7 +98,7 @@ func (s *MatchSession) HiddenAttackPolicy(actionID uuid.UUID) string {
 	if policy := s.hiddenAttackPolicies[actionID]; policy != "" {
 		return policy
 	}
-	return s.lastAttackPolicies[actionID]
+	return s.closedAttacks[actionID].policy
 }
 
 // HiddenAttackPolicies entrega uma cópia apenas ao estado privado do mestre.
@@ -107,20 +108,36 @@ func (s *MatchSession) HiddenAttackPolicies() map[uuid.UUID]string {
 
 // O anúncio do fechamento ainda processa os contra-ataques que ninguém abriu.
 // Conservar só esse turno, sem devolver as escolhas encerradas na reconexão.
-func (s *MatchSession) closeHiddenAttackPolicies(t *turn.Turn) {
-	s.lastAttackPolicies = nil
-	if len(s.hiddenAttackPolicies) == 0 {
-		return
-	}
-	s.lastAttackPolicies = make(map[uuid.UUID]string)
-	archive := func(id uuid.UUID) {
-		if p := s.hiddenAttackPolicies[id]; p != "" {
-			s.lastAttackPolicies[id] = p
-			delete(s.hiddenAttackPolicies, id)
+type closedAttack struct {
+	policy string
+	ambush *skilltest.Observation
+	err    error
+}
+
+func (s *MatchSession) SetPerceptionPath(path PerceptionPath) { s.perceptionPath = path }
+
+// O contra-ataque fechado acontece antes do dano. Um Atordoado causado pelo
+// próprio golpe não pode anular a percepção da vítima retroativamente.
+func (s *MatchSession) closeHiddenAttacks(t *turn.Turn) {
+	s.closedAttacks = nil
+	archive := func(a *action.Action) {
+		id := a.GetID()
+		c := closedAttack{policy: s.hiddenAttackPolicies[id]}
+		delete(s.hiddenAttackPolicies, id)
+		if !t.IsOpened(id) && t.Counterattack(id) != nil && IsMeleeWeapon(a.Attack.Weapon) {
+			if o, ok := s.CurrentStealth(a.GetActorID()); ok && o.Stealth != nil {
+				c.ambush, c.err = s.rollAmbush(o, t.GetID(), id, a.TargetID)
+			}
+		}
+		if c.policy != "" || c.ambush != nil || c.err != nil {
+			if s.closedAttacks == nil {
+				s.closedAttacks = make(map[uuid.UUID]closedAttack)
+			}
+			s.closedAttacks[id] = c
 		}
 	}
-	archive(t.ActionRef().GetID())
+	archive(t.ActionRef())
 	for _, r := range t.GetReactions() {
-		archive(r.GetID())
+		archive(&r)
 	}
 }

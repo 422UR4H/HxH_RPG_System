@@ -115,3 +115,31 @@ func TestGrantDoesNotRewriteOpenTurn(t *testing.T) {
 	awaitStatusCount(t, "master", h.mc, n+1)
 	assertReduced(t, "bystander", h.f.reconnectOpenTurn(t, h.blind, h.f.bystanderUUID), "actorId", "actionId", "action")
 }
+
+func TestCounterattackRequiresVisiblePieceEvenWhenBothCharactersShareAnOwner(t *testing.T) {
+	f := newSkillTestFixture(t, nil, nil)
+	hidden := squarePiece(attackerPieceID, f.attackerID, 3, 4)
+	hidden.Visible = false
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{hidden, squarePiece(victimPieceID, f.victimID, 4, 4)}, nil)
+	master, player, blind, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = master.Close(); _ = player.Close(); _ = blind.Close() }()
+	if hasPiece(lastMapFullState(t, pc).Pieces, attackerPieceID) {
+		t.Fatal("manually hidden piece on the map")
+	}
+	attack := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+	chatBarrier(t, master, mc, pc, bc)
+	f.setMargin(t, attack, -10)
+	openNext(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	opts := optionsIn(t, rawLast(t, "owner", pc, game.MsgTypeTurnOpened))
+	if len(opts) != 1 || slices.Contains(opts[0].Kinds, "counterattack") || opts[0].MeleeReachable != nil || opts[0].RangedReachable != nil {
+		t.Errorf("offered a strike at a hidden piece: %+v", opts)
+	}
+	sword := "Sword"
+	sendWS(t, player, "attach_reaction", game.ActionPayload{ActorID: f.victimID, ReactToID: attack.ActionID,
+		ReactionKind: "counterattack", Attack: &game.AttackPayload{Weapon: &sword}})
+	chatBarrier(t, player, mc, pc, bc)
+	if pc.count(game.MsgTypeReactionAttached) != 0 || !slices.Equal(errorCodes(t, pc), []string{"game_error"}) {
+		t.Errorf("counterattack accepted against a hidden piece: %v", errorCodes(t, pc))
+	}
+}

@@ -426,6 +426,14 @@ e restaura o padrão da arma. Por padrão o alcance à distância mantém o efei
 o corpo a corpo o retira. Com CD vigente, o corpo a corpo testa cada alvo mesmo
 se o mestre escolher `keep`. Sem CD o mestre arbitra.
 
+Na abertura o sistema rola a surpresa por alvo. Com `keep`, o jogador de quem
+passou vê o atacante e o ícone até a próxima Furtividade, respeitadas a névoa e
+a ocultação manual. Se houver brecha, alcance e visão, o contra-ataque fica
+disponível já nesse golpe. O trajeto anterior continua oculto. O mestre recebe
+a lista atualizada no [aviso da tentativa](match-skill-tests.md#perception_updated).
+O jogador recebe as mudanças de mapa e opções, sem pedido de rolagem.
+Fora do golpe a percepção habitual continua passiva.
+
 A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
 o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
 na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
@@ -464,7 +472,13 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 Quando a substituta já aberta é um contra-ataque corpo a corpo de alguém
 Escondido com CD, o mestre recebe um único `perception_updated` de tipo `ambush`
 com o ID do contra-ataque. Repetir `open_reaction` preserva a surpresa e os
-dados da primeira abertura, inclusive com `policy: "keep"`.
+dados da primeira abertura, inclusive com `policy: "keep"`. Se o golpe só
+acontecer no fechamento, a percepção precede o dano do próprio golpe.
+
+A substituta de uma reação já aberta conserva os leitores do primeiro anúncio,
+mesmo com a entrega em andamento. Quem só passou a ver depois não recebe
+a corrente dessa reação. Quem perdeu a visão conserva a identificação da
+reação e não recebe os novos testes que a visão atual lhe oculta.
 
 **Surpresa.** Para o alvo surpreendido, `reactionOptions[].kinds` contém só
 `["default"]`, ou `[]` se nem as passivas estiverem disponíveis. Pode deixar a
@@ -1697,6 +1711,10 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
 | `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Quando a brecha acaba e nem o repelir cabe, o mesmo id passa a `default` (ou `nothing`, se o personagem não pode reagir) e pode voltar ao golpe. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
+
+A peça com `visible: false` fica fora da oferta e do envio de contra-ataque
+mesmo quando um jogador possui as duas fichas. Receber a própria ficha não
+autoriza deduzir a posição de uma peça oculta.
 
 Quando o atacante está Escondido para o jogador, o `turn_opened` reduzido
 continua com `turnId` e `actorHidden`. As opções chegam à parte, sem as armas

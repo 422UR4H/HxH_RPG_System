@@ -40,7 +40,16 @@ e a abertura para impedir a alteração de um golpe já aberto.
 A [Furtividade e a busca](api/match-skill-tests.md#furtividade-e-busca) entram por
 `enqueue_action`. O mestre usa `request_search`, `edit_stealth` e `set_perception_viewers`.
 O servidor separa `perception_updated` por leitor e recompõe `match_full_state.observations`
-na entrada. A posição e as barras passam pelos filtros normais da sala.
+na entrada. A posição e as barras passam pelos filtros normais da sala. Na
+surpresa com `keep`, o sucesso atualiza a lista da tentativa para o mestre.
+A reação abre antes da nova resolução, inclusive quando a percepção muda o alcance.
+
+Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. O servidor
+reconstrói a sessão antes de publicar a sala. Falha ao ler a partida ou recuperar
+suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
+O desligamento cancela as leituras pendentes. A nova conexão do mestre pode
+receber o estado enquanto a anterior conclui uma transição, mas seus comandos
+aguardam o término da abertura.
 
 ## Máquina de Estados
 

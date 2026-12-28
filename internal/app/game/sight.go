@@ -315,39 +315,30 @@ func (r *Room) relayHiddenChange(before, after map[uuid.UUID]map[string]bool) {
 	if before == nil || after == nil {
 		return
 	}
-	type send struct {
-		c    *Client
-		msgs []Message
-	}
+	// Entre a mudança e o aviso, uma fuga pode ter trocado o campo de
+	// visão. Não desfaça o mapa novo com uma posição ou remoção antiga.
+	// SendMessage só enfileira, sob a mesma leitura que confere a peça.
 	r.mu.RLock()
-	var out []send
+	defer r.mu.RUnlock()
 	for pid, now := range after {
-		c, ok := r.clients[pid]
-		if !ok {
+		c := r.clients[pid]
+		if c == nil {
 			continue
 		}
 		was := before[pid]
-		var msgs []Message
 		for id := range was {
 			if !now[id] {
-				msgs = append(msgs, NewServerMessage(MsgTypePieceRemoved, PieceRemovedPayload{PieceID: id}))
+				if p, ok := r.pieces[id]; !ok || !r.seesPieceLocked(pid, p) {
+					c.SendMessage(NewServerMessage(MsgTypePieceRemoved, PieceRemovedPayload{PieceID: id}))
+				}
 			}
 		}
 		for id := range now {
 			if !was[id] {
-				if p, ok := r.pieces[id]; ok {
-					msgs = append(msgs, NewServerMessage(MsgTypePieceMoved, p))
+				if p, ok := r.pieces[id]; ok && r.seesPieceLocked(pid, p) {
+					c.SendMessage(NewServerMessage(MsgTypePieceMoved, p))
 				}
 			}
-		}
-		if len(msgs) > 0 {
-			out = append(out, send{c: c, msgs: msgs})
-		}
-	}
-	r.mu.RUnlock()
-	for _, s := range out {
-		for _, m := range s.msgs {
-			s.c.SendMessage(m)
 		}
 	}
 }

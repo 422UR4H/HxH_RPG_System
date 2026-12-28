@@ -176,3 +176,33 @@ func TestPendingSurpriseBlocksAllReplies(t *testing.T) {
 		t.Fatal("missing default after failure")
 	}
 }
+
+func TestUnopenedCounterattackReadsPerceptionBeforeDamage(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SetPerceptionPath(unobstructedSight)
+	parent, _, _ := incomingBlow(t, f, true)
+	if _, _, err := f.s.Hide(f.npc, uuid.New(), uuid.New(), false, unobstructedSight); err != nil {
+		t.Fatal(err)
+	}
+	counter := counterChoice(f.npc, parent.GetID())
+	if _, err := f.s.AttachReaction(f.master, counter); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetHiddenAttackPolicy(counter.GetID(), "keep"); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Uma condição adquirida depois do golpe não pode transformar em falha
+	// automática a leitura de quem tinha a Guarda aberta na hora do ataque.
+	victim := f.chars[1]
+	f.s.ReplaceStatusEffects(victim, []statuseffect.Effect{{Kind: statuseffect.KindStunned}})
+	rolls := f.src.rolls
+	o, readers, err := f.s.Ambush(f.npc, tr.Closed.GetID(), counter.GetID(), []uuid.UUID{victim})
+	if err != nil || len(o.Readings) != 1 || !o.Readings[0].Check.Passed() || len(o.Readings[0].Check.Outcome.Rolled) != 3 ||
+		f.src.rolls != rolls || f.s.Surprised(counter.GetID(), victim) || readers == nil || readers.Grants[f.players[1]].IsZero() {
+		t.Fatalf("late perception: %+v, readers %v, extra dice %d, err %v", o.Readings, readers, f.src.rolls-rolls, err)
+	}
+}

@@ -888,6 +888,10 @@ lista da peça. `status_event_viewers` conserva a audiência original.
 
 A lista efetiva inclui o dono de PJ, além dos jogadores escolhidos. O mestre
 vê todos os NPCs por função e não entra nessa contagem nem em `onlyYou`.
+Com Escondido mantido, o sucesso na [surpresa](combat-engine.md#surpresa-por-golpe)
+amplia a mesma lista por jogador. Não há evento de aplicação de status nem
+mudança nos leitores antigos. `relayHiddenChange` confere a visão de novo ao
+enfileirar uma peça. Uma fuga já pode ter mudado a névoa desde a comparação.
 
 O desfazer de uma aplicação manual continua disponível. Já remover Escondido depois
 da Furtividade no mesmo turno registra a saída e mantém o evento inicial. Assim

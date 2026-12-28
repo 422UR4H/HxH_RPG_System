@@ -582,7 +582,7 @@ e sai ao acontecer ou quando a ação é descartada.
 final da Furtividade. `ResolvePerception` recebe a geometria da sala em `PerceptionTarget`.
 `CanSee` indica a visão da casa pela ficha, ignorando a ocultação do próprio alvo.
 A dificuldade é o total da Furtividade mais o ajuste de parede e
-`floor(log2(max(1, casas))) × passo`. A percepção é secreta e passiva, salvo busca ativa.
+`floor(log2(max(1, casas))) × passo`. A percepção é secreta. A habitual é passiva. A busca e a surpresa são roladas.
 
 `SelectPerception` não rola. Uma escolha explícita da busca precede a preferência do
 mestre por ficha. Sem ambas, vale Visão. `best` compara o valor efetivo da perícia
@@ -593,10 +593,19 @@ registre a falha automática sem dados. A edição conserva o `Check`, o instant
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
 
-No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa o resultado
-passivo por ficha contra a CD vigente. A margem zero já permite reagir, mesmo que
-o grau só sugira presença. A decisão de manter ou retirar Escondido é separada
-do resultado. Sem CD, a arbitragem fica com o mestre.
+No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa
+`PerceptionTarget.Active` com o conjunto da partida (2D10), uma rolagem por
+ficha distinta, inclusive quando há vários alvos do mesmo jogador. O servidor
+rola em segredo. Aplicam-se os dados extras, o crítico e a falha crítica comuns,
+sem piso ou teto passivo. Em falha automática não há dados. Sem CD, a arbitragem
+fica com o mestre.
+
+`Check.Passed()` decide a reação e a liberação de `keep` independentemente do
+grau sugerido. Empate passa. `Ambush` preserva a lista pública ou copia a lista
+anterior e soma os jogadores dos alvos bem-sucedidos, sem trocar as datas já
+registradas. O mestre e o dono do atacante já têm acesso. A transação do golpe
+grava a comparação e a lista da tentativa original juntas. A consulta de
+tentativas vigentes usa a ordem original. Uma nova Furtividade reinicia a lista.
 
 A migração `20261226001000` separa os números em `match_perception_rules` e os sentidos
 em `match_perception_senses`, com vínculo à ficha participante. O [comando do mestre](../api/match-skill-tests.md#regras-de-percepção)

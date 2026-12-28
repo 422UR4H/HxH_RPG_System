@@ -168,15 +168,20 @@ func (s *MatchSession) Expose(id uuid.UUID) []statuseffect.Write {
 }
 
 func (s *MatchSession) observeHidden(o *skilltest.Observation, observers []uuid.UUID, dc int, path PerceptionPath) error {
+	seen := make(map[uuid.UUID]bool, len(observers))
 	for _, id := range observers {
-		if id == o.ActorID || s.charSheets[id] == nil {
+		if id == o.ActorID || s.charSheets[id] == nil || seen[id] {
 			continue
 		}
+		seen[id] = true
 		t, ok := path(id, o.ActorID)
 		if !ok {
 			continue
 		}
 		t.Difficulty = dc
+		// A surpresa é automática como a observação habitual, mas usa dados
+		// próprios de cada alvo, sem comparar a rolagem ao valor passivo.
+		t.Active = o.Kind == "ambush"
 		c := skilltest.Check{CharacterID: id}
 		g, err := s.ResolvePerception(&c, t, o.At)
 		if err != nil {
@@ -187,15 +192,60 @@ func (s *MatchSession) observeHidden(o *skilltest.Observation, observers []uuid.
 	return nil
 }
 
-func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID, path PerceptionPath) (skilltest.Observation, error) {
-	o := s.newObservation("ambush", actor, turn, act)
+func (s *MatchSession) rollAmbush(current skilltest.Observation, turn, act uuid.UUID, targets []uuid.UUID) (*skilltest.Observation, error) {
+	o := s.newObservation("ambush", current.ActorID, turn, act)
+	o.EffectID = current.EffectID
+	if s.perceptionPath == nil {
+		return nil, skillTestInvalid("Falta a geometria da percepção para abrir o golpe.")
+	}
+	err := s.observeHidden(&o, targets, current.Stealth.Outcome.Total, s.perceptionPath)
+	return &o, err
+}
+
+// Ambush resolve cada defesa apenas para este golpe. Com Escondido mantido,
+// devolve também a tentativa vigente se ela ganhou algum leitor. A sala grava
+// as duas observações no fechamento do golpe, sem alterar a abertura anterior.
+func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID) (*skilltest.Observation, *skilltest.Observation, error) {
 	current, ok := s.CurrentStealth(actor)
 	if !ok || current.Stealth == nil {
-		return o, nil
+		return nil, nil, nil
 	}
-	o.EffectID = current.EffectID
-	err := s.observeHidden(&o, targets, current.Stealth.Outcome.Total, path)
-	return o, err
+	closed := s.closedAttacks[act]
+	o, err := closed.ambush, closed.err
+	if o == nil && err == nil {
+		o, err = s.rollAmbush(current, turn, act, targets)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	keep := !current.Everyone && s.HiddenAttackPolicy(act) == "keep"
+	owner := s.charToPlayer[actor.String()]
+	var updated *skilltest.Observation
+	for _, v := range o.Readings {
+		id, passed := v.Check.CharacterID, v.Check.Passed()
+		if closed.ambush == nil {
+			s.SetSurprised(act, id, !passed)
+		}
+		if !keep || !passed {
+			continue
+		}
+		player := s.charToPlayer[id.String()]
+		if _, seen := current.Grants[player]; seen || player == owner || !s.IsPlayerParticipant(player) {
+			continue
+		}
+		if updated == nil {
+			// A gravação do turno anterior pode ainda usar a lista antiga.
+			grants := make(map[uuid.UUID]time.Time, len(current.Grants)+1)
+			maps.Copy(grants, current.Grants)
+			current.Grants = grants
+			updated = &current
+		}
+		current.Grants[player] = o.At
+	}
+	if updated != nil {
+		s.RememberObservation(current)
+	}
+	return o, updated, nil
 }
 
 // Search reutiliza a tentativa inclusive quando a parede muda o sentido de uma comparação.

@@ -127,3 +127,101 @@ func TestReapplyingHiddenNeverRevivesOldAttempt(t *testing.T) {
 		t.Fatal("old attempt accepted")
 	}
 }
+
+func unobstructedSight(_, _ uuid.UUID) (matchsession.PerceptionTarget, bool) {
+	return matchsession.PerceptionTarget{CanSee: true}, true
+}
+
+func TestAmbushRollsOncePerTargetWithoutChangingOrdinaryPerception(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SetPerceptionPath(unobstructedSight)
+	hidden, _, err := f.s.Hide(f.npc, uuid.New(), uuid.New(), false, unobstructedSight)
+	if err != nil || len(hidden.Readings) != 3 || f.src.rolls != 2 {
+		t.Fatalf("hide: %v, %d readings, %d dice", err, len(hidden.Readings), f.src.rolls)
+	}
+	for _, r := range hidden.Readings {
+		if !r.Check.Outcome.Passive || !r.Check.Attempts.IsEmpty() {
+			t.Fatalf("ordinary perception: %+v", r.Check.Outcome)
+		}
+	}
+	// Os dois primeiros alvos têm resultados opostos. A Guarda aberta faz
+	// o terceiro guardar 7 e 8, sem o teto de 11 da percepção passiva.
+	f.s.ReplaceStatusEffects(f.chars[2], []statuseffect.Effect{{Kind: statuseffect.KindOpenGuard}})
+	dice := &scriptedFaces{faces: []int{10, 10, 1, 1, 9, 7, 8, 5, 5}}
+	f.s.SetRollSource(dice)
+	targets := append(slices.Clone(f.chars), f.chars[0])
+	report, _, err := f.s.Ambush(f.npc, uuid.New(), uuid.New(), targets)
+	if err != nil || len(report.Readings) != 3 || dice.i != 7 {
+		t.Fatalf("ambush: %v, %d readings, %d dice", err, len(report.Readings), dice.i)
+	}
+	for i, total := range []int{40, 1, 15} {
+		c := report.Readings[i].Check
+		if c.CharacterID != f.chars[i] || c.Display != skilltest.DisplaySecret || c.Public || c.Producer != skilltest.ProducerSystem ||
+			c.Outcome.Passive || c.Outcome.Total != total || c.Difficulty.Value != 10 || c.Outcome.IsCritical != (i == 0) ||
+			c.Outcome.IsCriticalFailure != (i == 1) || c.Passed() != (i != 1) || len(c.Attempts.Primary) != 2 {
+			t.Errorf("target %d: %+v, want rolled total %d", i, c.Outcome, total)
+		}
+	}
+	if got := report.Readings[2].Check.Outcome; got.Bias != -1 || !slices.Equal(got.Rolled, []int{9, 7, 8}) {
+		t.Fatalf("open guard: %+v", got)
+	}
+}
+
+func TestAmbushAutomaticFailuresNeverRoll(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SetPerceptionPath(unobstructedSight)
+	if _, _, err := f.s.Hide(f.npc, uuid.New(), uuid.New(), false, unobstructedSight); err != nil {
+		t.Fatal(err)
+	}
+	f.s.ReplaceStatusEffects(f.chars[0], []statuseffect.Effect{{Kind: statuseffect.KindStunned}})
+	f.s.ReplaceStatusEffects(f.chars[1], []statuseffect.Effect{{Kind: statuseffect.KindSense, Sense: statuseffect.SenseVision,
+		Params: statuseffect.Params{Level: statuseffect.SenseNullified}}})
+	report, _, err := f.s.Ambush(f.npc, uuid.New(), uuid.New(), f.chars[:2])
+	if err != nil || len(report.Readings) != 2 || f.src.rolls != 2 {
+		t.Fatalf("ambush: %v, %d readings, %d dice", err, len(report.Readings), f.src.rolls)
+	}
+	for _, r := range report.Readings {
+		if r.Check.Outcome.Passive || !r.Check.Outcome.AutoFailed || !r.Check.Attempts.IsEmpty() || r.Grade != string(skilltest.GradeNone) {
+			t.Errorf("automatic failure: %+v", r.Check.Outcome)
+		}
+	}
+}
+
+func TestAmbushKeepAddsOnlySuccessfulPlayerAndPreservesPastGrants(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SetPerceptionPath(unobstructedSight)
+	actor := f.chars[0]
+	targets := []uuid.UUID{f.chars[1], f.chars[2], f.npc}
+	a := attackOn(actor, targets...)
+	if err := f.s.EnqueueAction(f.players[0], a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetHiddenAttackPolicy(a.GetID(), "keep"); err != nil {
+		t.Fatal(err)
+	}
+	initial, _, err := f.s.Hide(actor, uuid.New(), uuid.New(), false, unobstructedSight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// O segundo jogador já via o atacante. Falhar neste golpe não tira o acesso anterior.
+	initial.Grants = map[uuid.UUID]time.Time{f.players[2]: skillTestNow}
+	f.s.RememberObservation(initial)
+	f.s.SetRollSource(&scriptedFaces{faces: []int{5, 5, 2, 2, 7, 8}})
+	o, changed, err := f.s.Ambush(actor, uuid.New(), a.GetID(), targets)
+	if err != nil || changed == nil || changed.ID != initial.ID || len(o.Readings) != 3 {
+		t.Fatalf("ambush: %+v, %v", o, err)
+	}
+	got, ok := f.s.CurrentStealth(actor)
+	if !ok || got.ID != initial.ID || got.Everyone || len(got.Grants) != 2 ||
+		!got.Grants[f.players[1]].Equal(o.At) || !got.Grants[f.players[2]].Equal(skillTestNow) || len(initial.Grants) != 1 {
+		t.Fatalf("grants: before %v, after %v", initial.Grants, got.Grants)
+	}
+	for i, target := range targets {
+		if f.s.Surprised(a.GetID(), target) != (i == 1) {
+			t.Fatalf("wrong surprise for target %d", i)
+		}
+	}
+	if next, _, err := f.s.Hide(actor, uuid.New(), uuid.New(), false, unobstructedSight); err != nil || len(next.Grants) != 0 || next.ID == got.ID {
+		t.Fatalf("next attempt: %+v, %v", next, err)
+	}
+}
