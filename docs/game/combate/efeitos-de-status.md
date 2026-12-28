@@ -23,9 +23,11 @@ Mais cinco regras:
 - **Existe um Sangrando, nunca dois.** Se duas fontes fazem o mesmo personagem sangrar, elas somam
   no número do Sangrando. Status diferentes convivem.
 - **Aplicar de novo soma** no Sangrando, Queimando, Envenenado (a intensidade) e Atordoado (os
-  pontos), venha do mestre, da falha de um teste ou do atordoamento depois do dano. O status que já
-  estava fica com o apelido e com quem o vê; só o número cresce. Nos outros status, aplicar de novo
-  é recusado: o mestre edita o que já está lá.
+  pontos), venha do mestre, da falha de um teste ou do atordoamento depois do dano. Na soma que vem
+  da falha ou do atordoamento, o status que já estava fica com o apelido e com quem o vê; só o número
+  cresce. Quando é o mestre quem aplica de novo, ele pode trocar no mesmo pedido o apelido e quem vê;
+  o que ele não mexer fica como está, em cada personagem [dono, 2026-12-28]. Nos outros status,
+  aplicar de novo é recusado: o mestre edita o que já está lá.
 - **Um status dura até sair.** Ele continua valendo fora da batalha e entre uma sessão e outra. Mudar
   de cena não tira nenhum. A única exceção é a Guarda aberta, que sai quando a batalha acaba.
 - **Quem aplica:** hoje, **o mestre**. Ele escolhe o personagem, o status, preenche o que aquele
@@ -104,6 +106,9 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
   precisa vencê-la num teste só. O que a muda é o mundo: alguém cortando a corda aos poucos, alguém
   somando força. Por enquanto, **só o mestre a muda**, editando o status. O mestre a digita ou a
   rola (rolada, vale até ele editar) e escolhe quem a vê: todos, só depois da tentativa, ou ninguém.
+  Na tela, ele pode rolar, ver o resultado e rolar de novo antes de confirmar; ou confirmar sem rolar,
+  e o sistema rola na hora. O mesmo vale para a CD de um teste pedido e para a do teste dentro de uma
+  ação [dono, 2026-12-28].
   ⏳ Regras automáticas podem vir depois.
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
 - **Barra de frio** (Congelando): **sobe** no frio, pela intensidade, e **desce** enquanto o
@@ -886,6 +891,10 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >
 > - TODO (Lento): pesa nos testes de Agilidade e Celeridade desde a fase 3 dos testes (PR 1). Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
+>
+> - TODO (somar com apelido e quem vê): ao aplicar de novo um status que soma, o pedido do mestre troca o apelido e a visibilidade enviados; o campo ausente fica como está, por personagem. A soma automática (falha de teste, atordoamento depois do dano) não mexe neles (dono, 2026-12-28).
+>
+> - Nada a mudar no back (CD rolada na tela, dono, 2026-12-28): rolou na tela, o front envia o número; não rolou, envia os dados e o servidor rola, como hoje. No primeiro caminho, o histórico não sabe que a CD saiu de dados.
 >
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >
