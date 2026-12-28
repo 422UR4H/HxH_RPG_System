@@ -9,14 +9,9 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 )
 
-// A player can win the race against the master's rehydration after a server restart: the
-// handler creates the room (GetOrCreateRoom) and only then reads the database to rebuild the
-// session, so a player arriving in that window registers in a room with no session and is
-// greeted with no match_full_state. When the master's register lands, the table must hear it
-// — the same way it already hears the re-pushed map_full_state.
-
-// lateMasterTable stands up a hub whose room already exists, sessionless — the state right
-// after GetOrCreateRoom on a freshly started server — behind the real handler.
+// lateMasterTable cria explicitamente uma sala sem sessão. Se já houver um jogador
+// nela, a entrada do mestre deve atualizar a mesa. A primeira entrada após reinício
+// aguarda a sessão antes de publicar a sala (rehydration_e2e_test.go).
 func lateMasterTable(t *testing.T, f *combatFixture) {
 	t.Helper()
 	hub := game.NewHub()
