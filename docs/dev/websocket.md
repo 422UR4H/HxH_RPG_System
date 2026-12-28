@@ -123,6 +123,11 @@ carimbados pelo servidor (`NewServerMessage`/`NewClientMessage`), e os do client
 `map_full_state` e, com a partida iniciada, `match_full_state`), sem replay de mensagens perdidas.
 As [barras compartilhadas](api/match-status-effects.md#set_vital_viewers) voltam
 conforme a permissão da partida e a visão atual. A configuração só vai ao mestre.
+
+Se o mapa falhou ao carregar, a sala aguarda a recuperação da visão antes de
+atualizar barras compartilhadas. Se a Furtividade da ação ainda está sendo
+resolvida, a conexão recebe a abertura pelo fluxo normal, depois que a sala
+fixar [quem a percebeu](api/match-combat-ws.md).
 5. **Client** — cria `Client` com `userUUID`, `nickname`, `conn`, canal `send`.
 6. **Registro** — registra client na Room (canal `register`).
 7. **Goroutines** — inicia `go ReadPump()` e `go WritePump()`.

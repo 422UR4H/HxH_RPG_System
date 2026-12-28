@@ -494,6 +494,9 @@ zero. Com tabuleiro, a comparação precisa das duas peças no mapa.
 A percepção habitual é **passiva**. Quem procura de propósito rola. A Guarda aberta dá uma
 desvantagem nos dois casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
 vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+Se a percepção falhou automaticamente, mudar a dificuldade não cria uma pista.
+Por exemplo, quem estava Atordoado continua sem perceber nada mesmo que o mestre
+corrija a Furtividade para zero.
 
 ### Procurar de propósito
 

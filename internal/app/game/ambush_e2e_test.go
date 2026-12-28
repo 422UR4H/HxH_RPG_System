@@ -142,6 +142,9 @@ func TestAmbushWhenAttackFalls(t *testing.T) {
 			openNext(t, h.master, h.mc)
 			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
 			checkAmbush(t, h, edited, m.ActionID, tc.failed)
+			if h.pc.count(game.MsgTypeActionChainUpdated) != 1 {
+				t.Error("visible attacker missing from the opening chain")
+			}
 			opts := optionsIn(t, rawLast(t, "target", h.pc, game.MsgTypeTurnOpened))
 			if len(opts) != 1 || slices.Contains(opts[0].Kinds, "counterattack") == tc.failed {
 				t.Fatalf("counterattack options %+v", opts)
@@ -159,9 +162,15 @@ func TestAmbushWhenAttackFalls(t *testing.T) {
 
 func TestAmbushCounterattack(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		open bool
-	}{{"opened", true}, {"at close", false}} {
+		name                          string
+		open, inherited, reopen, keep bool
+	}{
+		{name: "opened", open: true},
+		{name: "at close"},
+		{name: "inherits open seat", inherited: true},
+		{name: "reopening preserves surprise", open: true, reopen: true},
+		{name: "reopening while hidden never rerolls", open: true, reopen: true, keep: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, edited := prepareAmbush(t, 6)
 			enqueueChainAttack(t, h.player, h.f.victimID, h.f.npcID, map[string]any{"tests": chainTests("Acrobatics")})
@@ -169,20 +178,33 @@ func TestAmbushCounterattack(t *testing.T) {
 			m := lastChainUpdate(t, "master", h.mc)
 			h.f.setMargin(t, m, -10)
 			openNext(t, h.master, h.mc)
+			if tc.inherited {
+				chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+				h.openReaction(t, seatedOf(t, h, h.f.npcID))
+			}
 			sword := "Sword"
 			sendWS(t, h.master, "attach_reaction", game.ActionPayload{ActorID: h.f.npcID, ReactToID: m.ActionID, ReactionKind: "counterattack", Attack: &game.AttackPayload{Weapon: &sword}})
 			if !h.mc.await(game.MsgTypeReactionAttached, 2*time.Second) {
 				t.Fatal(errorCodes(t, h.mc))
 			}
 			id := lastReactionAttached(t, h.mc).ReactionID
+			if tc.keep {
+				sendWS(t, h.master, "set_hidden_attack_policy", map[string]any{"actionId": id, "policy": "keep"})
+			}
 			if tc.open {
 				h.openReaction(t, id)
 			}
+			if tc.reopen {
+				h.openReaction(t, id)
+				if !awaitCount(h.mc, game.MsgTypeReactionOpened, 2, 2*time.Second) {
+					t.Fatal(errorCodes(t, h.mc))
+				}
+			}
 			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
-			if tc.open {
+			if tc.open || tc.inherited {
 				checkAmbush(t, h, edited, id, true)
 				opts := optionsIn(t, rawLast(t, "target", h.pc, game.MsgTypeReactionOptionsUpdated))
-				if len(opts) != 1 || opts[0].ReactToID != id || !slices.Equal(opts[0].Kinds, []string{"default"}) {
+				if len(opts) != 1 || !tc.keep && !tc.inherited && opts[0].ReactToID != id || !slices.Equal(opts[0].Kinds, []string{"default"}) {
 					t.Fatalf("counterattack options %+v", opts)
 				}
 			}
@@ -193,5 +215,46 @@ func TestAmbushCounterattack(t *testing.T) {
 			}
 			checkAmbush(t, h, edited, id, true)
 		})
+	}
+}
+
+func TestAmbushRevealsAttackerWithoutRevealingHiddenMove(t *testing.T) {
+	f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
+	f.seedStatusBoard(t, statusNPCBehindWall, moveBoardWall)
+	master, player, other, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = master.Close(); _ = player.Close(); _ = other.Close() }()
+	h := hiddenTable{f, master, player, other, mc, pc, bc}
+	h.hide(t, f.npcID, map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.playerUUID}})
+	from, to := [3]int{16, 4, 0}, [3]int{17, 4, 0}
+	sendMasterMove(t, master, f.npcID, from)
+	chatBarrier(t, master, mc, pc, bc)
+	if pc.count(game.MsgTypePieceMoved) != 1 || bc.count(game.MsgTypePieceMoved) != 0 {
+		t.Fatal("only the chosen player should see the starting position")
+	}
+
+	// A chegada renova a Furtividade. Só o ataque seguinte revela a peça.
+	enqueueChainAttack(t, master, f.npcID, f.victimID, map[string]any{
+		"move": map[string]any{"category": "Shift", "position": to},
+	})
+	turn := h.openNext(t)
+	for name, c := range map[string]*collector{"former reader": pc, "bystander": bc} {
+		piece := lastPieceMoved(t, c)
+		if piece.CharacterID != f.npcID.String() || piece.Slot.Col == nil || *piece.Slot.Col != to[0] {
+			t.Fatalf("%s: expected the exposed attacker at the destination, got %+v", name, piece)
+		}
+		open := rawLast(t, name, c, game.MsgTypeTurnOpened)
+		assertWhole(t, name, open, "actorId", "actionId", "action")
+		assertMoveShape(t, name, rawMoveAt(t, open["action"], "move"), moveShape{}, from, to)
+	}
+	open := rawLast(t, "master", mc, game.MsgTypeTurnOpened)
+	assertMoveShape(t, "master", rawMoveAt(t, open["action"], "move"), moveShape{from: true, position: true}, from, to)
+	reconnected := f.reconnectOpenTurn(t, other, f.bystanderUUID)
+	assertMoveShape(t, "reconnect", rawMoveAt(t, reconnected["action"], "move"), moveShape{}, from, to)
+
+	closeTurnAndWait(t, master, mc)
+	f.awaitPersistedTurn(t, turn)
+	for _, id := range []uuid.UUID{f.playerUUID, f.bystanderUUID} {
+		history := f.historyTurnJSON(t, id)
+		assertMoveShape(t, "history", rawMoveAt(t, history["action"], "move"), moveShape{}, from, to)
 	}
 }

@@ -573,3 +573,21 @@ func TestChangeMapRelativeMovesReconnectAndRevisit(t *testing.T) {
 		}
 	}
 }
+
+func TestOtherPlayerNeverGetsWallChecksForAnUnownedPiece(t *testing.T) {
+	f := newCombatFixture(t, withNPCTarget)
+	x1, y1 := mapservice.SlotCenterToLocal(4, 4, squareGeomGrid)
+	x2, y2 := mapservice.SlotCenterToLocal(5, 4, squareGeomGrid)
+	wall := bandWall("band", (x1+x2)/2, (y1+y2)/2, squareGeomGrid.CellSize)
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{squarePiece("npc", f.npcID, 4, 4)}, []mapentity.WallSegment{wall})
+	m, p := f.connect(t)
+	defer func() { _ = m.Close(); _ = p.Close() }()
+	mc, pc := collectFrom(m), collectFrom(p)
+	for _, col := range []int{5, 3} {
+		sendGeomDash(t, p, f.npcID, [3]int{}, [3]int{col, 4})
+	}
+	chatBarrier(t, p, mc, pc)
+	if codes := errorCodes(t, pc); len(codes) != 2 || codes[0] != "game_error" || codes[1] != "game_error" {
+		t.Errorf("room checked an unowned piece before ownership: %v", codes)
+	}
+}

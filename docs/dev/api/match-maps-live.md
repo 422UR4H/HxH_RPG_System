@@ -14,6 +14,10 @@ Em Livre, o mesmo comando admite os campos opcionais de `change_scene` no própr
 
 O servidor revalida a campanha, a revisão, o turno fechado, o regime e o horário. Disputado permite somente a troca simples. A fila pode ter ações. Não repetir automaticamente. Falhas chegam em `error` com `sentType: "change_map"`, `code` e `message` para exibição. Códigos incluem `forbidden`, `invalid_payload`, `match_not_started`, `match_already_ended`, `stale_map`, `invalid_map`, `game_error` e os do relógio.
 
+Antes de guardar o mapa de saída, a sala tenta gravar permissões de Furtividade
+e mudanças de Escondido que ficaram pendentes. Se a falha persistir, responde
+`game_error` antes de cobrar o relógio e conserva o mapa e a revisão atuais.
+
 O sucesso e a reconexão usam `map_full_state`. O payload contém `mapUuid` (ausente sem mapa), `mapRevision` numérica (começa em zero, cresce a cada troca), e, apenas para o mestre, `visitedMapUuids` (UUIDs dos retratos, incluindo o atual quando existe). Uma sala sem mapa começa na revisão zero. Substitua todo o tabuleiro, inclusive listas vazias, névoa e fundo nulo. Descarte revisões anteriores. Os comandos espaciais da mesa levam `mapRevision` no envelope, obrigatório depois da primeira troca. O vínculo REST de abertura não acompanha a mudança.
 
 A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. A revisita restaura o retrato e a exploração individual. O relógio para na confirmação. A troca simples conserva cena, round e recursos. O histórico recebe `mapEntered` na chegada.

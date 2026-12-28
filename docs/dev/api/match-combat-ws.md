@@ -318,6 +318,10 @@ parede sobre a aresta da grade, são as casas dos dois lados dela, sem as que s�
 - A checagem é no enfileiramento, como o `move_blocked`. Se a peça for movida depois (fuga, arrasto
   do mestre) antes de o turno abrir, a ação não é checada de novo.
 
+A sala só confere o trajeto e o alcance de uma ação para o dono da ficha ou
+para o mestre pelo NPC. Tentar enviar por outra ficha produz a recusa de autoria
+independentemente das paredes e da posição da peça.
+
 **Tranca.** `open` (e `toggle` que abriria) de um **personagem** numa passagem **trancada** não
 abre: o turno resolve sem mudar a parede — sem `wall_state_changed`. Não é recusado no
 enfileiramento de propósito: quem tenta abrir descobre que está trancada **tentando**. `close`
@@ -456,6 +460,11 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > velocidade que ela gastar já aparece na barra pública de quem vê o reator.
 > O registro de quem viu a reação abrir acompanha a troca de id, inclusive
 > na defesa de um contra-ataque.
+
+Quando a substituta já aberta é um contra-ataque corpo a corpo de alguém
+Escondido com CD, o mestre recebe um único `perception_updated` de tipo `ambush`
+com o ID do contra-ataque. Repetir `open_reaction` preserva a surpresa e os
+dados da primeira abertura, inclusive com `policy: "keep"`.
 
 **Surpresa.** Para o alvo surpreendido, `reactionOptions[].kinds` contém só
 `["default"]`, ou `[]` se nem as passivas estiverem disponíveis. Pode deixar a
@@ -3009,6 +3018,13 @@ logo depois de `room_state` e do `map_full_state` (sempre que a sala tem tabulei
 sem nenhuma peça nem parede, só com grade e fundo: o tabuleiro é o mapa da partida, e sem ele
 o cliente não tem o que desenhar), e antes do `player_joined` que avisa os demais da chegada.
 
+Se a próxima ação depende da Furtividade do ator, a reconexão pode cair entre
+o fechamento anterior e a definição dos leitores. Nesse intervalo o retrato
+omite `openTurn` e a corrente da ação. Aguarde `turn_opened` e, quando couber,
+`action_chain_updated`. Se o golpe revelou o ator depois do movimento, o destino
+e a origem do trajeto oculto continuam fora de `action.move`. A posição atual da
+peça segue as mensagens do mapa.
+
 Quem já estava conectado também recebe `match_full_state` (logo depois do `map_full_state` reenviado) quando a sessão é restaurada depois de um reinício do servidor, e **só no registro do mestre** (é ele que segue a reidratação; a retentativa de carga de um jogador, ver [`board_unavailable`](#board_unavailable), jamais reenvia `match_full_state` aos demais, ou a UI armada de todos seria zerada) — o jogador que chegou antes da reidratação foi recebido sem sessão e, sem isso, ficaria sem ele.
 
 ### `piece_moved` (também servidor → cliente, na ABERTURA do turno)
@@ -3213,6 +3229,15 @@ se registrar; só se ela também falhar a mensagem é enviada. Uma partida sem m
 falha: o carregamento "volta vazio" e nada é enviado. Uma sala que tem tabuleiro agora nunca manda
 isto, mesmo que uma recarga posterior (reconexão do mestre no lobby, `start_match`) falhe: ela
 segue com o que tem, e uma conexão de jogador jamais recarrega um tabuleiro instalado.
+
+Durante `board_unavailable`, apenas mestre e dono recebem as barras da ficha.
+Faltam as posições para comparar percepções. Quando o mapa volta, quem já tinha
+permissão e agora enxerga a peça recebe as barras atuais, sem as variações anteriores.
+
+Enquanto faltar o mapa, `board_unavailable` também recusa `request_search`
+e, em `enqueue_action`, Furtividade, busca ou golpe corpo a corpo de quem está
+Escondido com CD. A fila, as barras e a tentativa vigente ficam intactas.
+Quando a sala confirma que a partida não tem mapa, vale a comparação a distância zero.
 
 **A conexão continua aberta**, e o `match_full_state` segue sendo enviado como sempre. Se uma
 tentativa disparada por outra conexão der certo depois, quem está conectado recebe o

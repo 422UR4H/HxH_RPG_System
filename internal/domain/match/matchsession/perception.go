@@ -123,10 +123,14 @@ func (s *MatchSession) ResolvePerception(c *skilltest.Check, target PerceptionTa
 	c.Display = skilltest.DisplaySecret
 	c.Public = false
 	s.readPerceptionCheck(c, !target.Active, now)
-	if c.Outcome.AutoFailed {
-		return skilltest.GradeNone, nil
+	return s.perceptionGrade(c), nil
+}
+
+func (s *MatchSession) perceptionGrade(c *skilltest.Check) skilltest.Grade {
+	if !c.Passed() {
+		return skilltest.GradeNone
 	}
-	return skilltest.PerceptionGrade(c.Outcome.Total-c.Difficulty.Value, s.perceptionRules.Cuts), nil
+	return skilltest.PerceptionGrade(c.Outcome.Total-c.Difficulty.Value, s.perceptionRules.Cuts)
 }
 
 // ResolveStealth produz a CD com o crítico já aplicado. Não há oposição nesta

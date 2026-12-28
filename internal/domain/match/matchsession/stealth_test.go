@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -38,6 +39,35 @@ func TestStealthRefreshResetsReadersAndKeepsDiceOnEdits(t *testing.T) {
 	}
 	if _, err := f.s.ReviseStealth(o.ID, action.RollCondition{}); err == nil {
 		t.Error("stale edit allowed")
+	}
+}
+
+func TestReviseStealthKeepsAutomaticPerceptionFailure(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.ReplaceStatusEffects(f.npc, []statuseffect.Effect{{Kind: statuseffect.KindStunned}})
+	near := func(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
+		return matchsession.PerceptionTarget{CanSee: true}, from == f.npc || from == f.chars[1]
+	}
+	o, _, err := f.s.Hide(f.chars[0], uuid.New(), uuid.New(), false, near)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Furtividade 10, percepção passiva 11. Mesmo com CD zero, o Atordoado falha.
+	edited, err := f.s.ReviseStealth(o.ID, action.RollCondition{Modifier: -10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edited.Readings) != 2 || f.src.rolls != 2 {
+		t.Fatalf("readings=%d rolls=%d", len(edited.Readings), f.src.rolls)
+	}
+	for _, r := range edited.Readings {
+		want := skilltest.GradeDistance
+		if r.Check.CharacterID == f.npc {
+			want = skilltest.GradeNone
+		}
+		if r.Check.Difficulty.Value != 0 || r.Grade != string(want) {
+			t.Errorf("CD=%d autoFailed=%t grade=%q, want %q", r.Check.Difficulty.Value, r.Check.Outcome.AutoFailed, r.Grade, want)
+		}
 	}
 }
 

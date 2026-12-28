@@ -78,6 +78,7 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 			}},
 		}}
 	}
+	var afterTree func()
 	newUC := func(l match.IStatusEffectEventLister) *match.GetMatchHistoryUC {
 		uc := match.NewGetMatchHistoryUC(
 			&testutil.MockMatchRepo{
@@ -89,7 +90,11 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 				},
 			},
 			&mockHistoryRoundRepo{fn: func(_ context.Context, _ uuid.UUID) ([]match.HistoryScene, error) {
-				return tree(), nil
+				scenes := tree()
+				if afterTree != nil {
+					afterTree()
+				}
+				return scenes, nil
 			}},
 			&mockParticipationChecker{}, nil, nil, nil,
 		)
@@ -309,6 +314,21 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 		if got[1].ActionID != nil {
 			t.Fatalf("unanchored event got an action: %v", got[1].ActionID)
 		}
+	})
+
+	t.Run("a concurrent hidden close cannot publish an anchored event in the round", func(t *testing.T) {
+		// A gravação do novo turno e do evento é uma transação. Enquanto
+		// o turno não apareceu nesta leitura, sua âncora ainda é desconhecida.
+		eff, nextTurn, hiddenAction := uuid.New(), uuid.New(), uuid.New()
+		a := rec(eff, statuseffect.ChangeApplied, 200, everyone, []uuid.UUID{inSight}, &nextTurn)
+		a.Event.ActionID = &hiddenAction
+		a.AnchorStored = true
+		l := &fakeStatusEventLister{latest: map[uuid.UUID]statuseffect.Audience{eff: everyone}}
+		afterTree = func() { l.recs = []statuseffect.EventRecord{a} }
+		defer func() { afterTree = nil }()
+		ro := get(t, newUC(l), inSight)
+		assertIDs(t, "round", roundStatus(ro))
+		assertIDs(t, "turn", ro.Turns[0].StatusEffects)
 	})
 
 	t.Run("turn not in the tree falls to the round's events", func(t *testing.T) {

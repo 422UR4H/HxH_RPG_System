@@ -2240,6 +2240,18 @@ Escondido com CD. Se precisar aplicar os deslocamentos anteriores antes do teste
 caso de sucesso. A chave distingue cada golpe pelo próprio ID, inclusive quando
 `parentID` é um contra-ataque de PJ ou NPC. A leitura vale para o turno aberto.
 
+Uma reação pode herdar a abertura da padrão ou virar um contra-ataque depois
+de uma edição. `drainChainHappeningLocked` confere os contra-ataques abertos
+e `turnWrites.perceivedStrikes` registra cada golpe uma vez. Reabrir, suspender
+ou retomar o mesmo golpe preserva a surpresa. Uma reação que nunca abriu
+continua sendo lida no fechamento.
+
+Na troca de turno, `pendingSight` adia a publicação da ação de quem está
+Escondido ou tenta se esconder. O cliente pode reconectar durante a gravação
+anterior. A corrente e a identidade só saem com os leitores da abertura.
+A sala fixa a visão do movimento na chegada, antes da eventual exposição
+pelo golpe, e a visão do ator e dos alvos depois dela.
+
 `ReactionChoices` cruza a falha com os status da ficha. Só cabe `default`, se restar
 alguma passiva. `AttachReactionWithChain` confere também os componentes e recusa
 testes ativos antes de ler a fila, cobrar ou rolar. A restauração de uma reação

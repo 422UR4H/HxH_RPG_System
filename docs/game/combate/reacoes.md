@@ -62,7 +62,11 @@ pode decidir se o efeito continua em qualquer dos dois casos.
 
 Um contra-ataque também é um golpe, seja de um jogador ou de um NPC. Se dois
 adversários contra-atacarem você no mesmo turno, a surpresa diante de um deles
-não limita sua resposta ao outro.
+não limita sua resposta ao outro. Se o mestre já abriu a reação padrão e
+você a substitui por um contra-ataque, o golpe abre nessa troca. Se você estava
+Escondido, seu adversário testa a percepção nesse instante. Reabrir o mesmo
+golpe ou retomá-lo depois de uma suspensão preserva o resultado. Quem falhou
+continua surpreendido.
 
 ## O catálogo
 

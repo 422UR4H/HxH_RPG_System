@@ -46,6 +46,9 @@ func TestObservationHistoryAndCurrentAttempt(t *testing.T) {
 	// Uma nova tentativa no mesmo microssegundo também substitui a antiga.
 	last := hiddenAttempt(fx, at)
 	last.EffectID = first.EffectID
+	// O fechamento anterior falhou. Sem turno gravado, a tentativa deve
+	// continuar distinta de um empurrão entre turnos, mesmo ao editar leitores.
+	last.TurnNotPersisted = true
 	last.Stealth.Outcome.Total = 7
 	last.Grants = nil
 	last.Readings = []skilltest.Reading{{

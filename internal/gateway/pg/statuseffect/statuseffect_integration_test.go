@@ -1332,7 +1332,7 @@ func TestRevealRacePreservesEventRoles(t *testing.T) {
 				t.Fatalf("eventos %v, %v", events, err)
 			}
 			got := events[0]
-			if !got.Event.Revealed || len(got.Event.Views) != 0 || got.Event.ActionID == nil || *got.Event.ActionID != anchor ||
+			if got.AnchorStored || !got.Event.Revealed || len(got.Event.Views) != 0 || got.Event.ActionID == nil || *got.Event.ActionID != anchor ||
 				got.Event.ControllerHiddenBy == nil || *got.Event.ControllerHiddenBy != hiddenBy ||
 				!reflect.DeepEqual(got.Event.ControllerViewers, ev.ControllerViewers) || !reflect.DeepEqual(got.Effect.Audience, e.Audience) {
 				t.Fatalf("perdeu papéis da referência: %+v", got)
@@ -1393,6 +1393,34 @@ func TestVisibilityDowngradeKeepsReferencesPrivate(t *testing.T) {
 	got, err := repo.ListEventsByMatch(ctx, f.match)
 	if err != nil || len(got) != 2 || got[0].Effect.Params.ControllerID == nil || *got[0].Effect.Params.ControllerID != controller || got[0].Event.ControllerViewers == nil || got[0].Event.ControllerHiddenBy == nil || *got[0].Event.ControllerHiddenBy != hiddenBy {
 		t.Fatalf("perdeu o registro da referência: %+v, %v", got, err)
+	}
+}
+
+func TestVisibilityMigrationRepeatsOnSameConnection(t *testing.T) {
+	pgtest.SetupTestDB(t).Close()
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	pgtest.MigrateTo(t, 20261226001000)
+
+	// As funções de pg_temp sobrevivem ao commit enquanto a conexão estiver aberta.
+	db, err := sql.Open("pgx", pgtest.GetDatabaseURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	db.SetMaxOpenConns(1)
+
+	const dir = "../../../../migrations"
+	for i := range 2 {
+		if err := goose.UpTo(db, dir, 20261226001100); err != nil {
+			t.Fatalf("subida %d: %v", i+1, err)
+		}
+		if err := goose.Down(db, dir); err != nil {
+			t.Fatalf("descida %d: %v", i+1, err)
+		}
 	}
 }
 

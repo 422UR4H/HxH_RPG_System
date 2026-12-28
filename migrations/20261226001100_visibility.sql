@@ -97,7 +97,7 @@ $$;
 -- Conversores temporários estritos. UUID inválido, leitor inexistente ou formato
 -- ambíguo aborta a transação com a identificação do registro de origem.
 -- +goose StatementBegin
-CREATE FUNCTION pg_temp.visibility_mode(a jsonb) RETURNS text LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.visibility_mode(a jsonb) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
     IF a IS NULL THEN RETURN 'default';
     ELSIF a='{"everyone":true}' THEN RETURN 'everyone';
@@ -108,7 +108,7 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 -- +goose StatementBegin
-CREATE FUNCTION pg_temp.visibility_ids(a jsonb) RETURNS uuid[] LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.visibility_ids(a jsonb) RETURNS uuid[] LANGUAGE plpgsql AS $$
 DECLARE ids uuid[];
 BEGIN
     ids := ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(a));
@@ -251,7 +251,7 @@ ALTER TABLE actions ADD COLUMN hidden_from jsonb;
 ALTER TABLE character_status_effects ADD COLUMN audience jsonb;
 ALTER TABLE status_effect_events ADD COLUMN listing jsonb, ADD COLUMN views jsonb, ADD COLUMN hidden_from jsonb;
 -- +goose StatementBegin
-CREATE FUNCTION pg_temp.old_audience(mode text, ids uuid[]) RETURNS jsonb LANGUAGE sql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.old_audience(mode text, ids uuid[]) RETURNS jsonb LANGUAGE sql AS $$
     SELECT CASE mode WHEN 'owner' THEN '{"owner":true}'::jsonb WHEN 'everyone' THEN '{"everyone":true}'::jsonb
         WHEN 'selected' THEN jsonb_build_object('players',COALESCE(ids,'{}'::uuid[])) END;
 $$;

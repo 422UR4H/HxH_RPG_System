@@ -2677,7 +2677,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 		}
 		return ErrActionActorMismatch
 	}
-	if err := validateSenses(a, spec); err != nil {
+	if err := s.validateSenses(a, spec); err != nil {
 		return err
 	}
 	if a.Feint != nil {

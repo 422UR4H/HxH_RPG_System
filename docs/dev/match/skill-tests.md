@@ -613,6 +613,10 @@ ambos custam a barra de ação. A tentativa com movimento puro conserva a barra 
 movimento. As declarações são mutuamente exclusivas e não levam alvos, ataques,
 reações ou testes da corrente. A edição posterior respeita os mesmos limites.
 
+A sessão verifica a autoria antes de comparar a casa do destino com `MoveChainTail`
+ou, no primeiro trecho, `move.from`. Só mudar a altura não basta. A abertura
+confere o deslocamento real novamente, inclusive se a peça já saiu do tabuleiro.
+
 Na abertura, `Room` cruza a posição das duas peças usando `SlotDistance` e o
 polígono de `VisibilityFrom` da ficha observadora. O cálculo ignora o próprio
 Escondido. Uma partida sem mapa usa distância zero e visão livre. No tabuleiro, sem
@@ -632,6 +636,18 @@ linha. A próxima gravação leva a seleção mais recente de cada id. `PersistM
 também leva as pendências. Fora de turno, a concessão só entra em memória depois
 de gravada. `CurrentObservations` recupera a última Furtividade por efeito daquela
 partida. A sessão descarta efeitos inativos e não lança dados na recarga.
+
+A tentativa encerrada que perdeu os vínculos de turno e ação recebe
+`TurnNotPersisted` no corpo da observação. Isso preserva a recusa de edição
+após reidratar e distingue o caso de um empurrão realizado entre turnos.
+Ocorrências antigas sem esses vínculos nem a marca seguem o tratamento legado.
+
+Entre turnos, o empurrão acrescenta uma tentativa às pendências.
+`flushPendingObservations` conserva a ordem com `persistMu` e solta a trava da sala
+durante a escrita. A gravação do tabuleiro e a troca de mapa tentam recuperar
+as pendências. Se ainda faltar gravar a tentativa ou o efeito Escondido, a
+posição nova não substitui a antiga no banco. Isso evita reabrir uma posição
+nova para leitores antigos após reiniciar.
 
 O contrato de [Furtividade e busca](../api/match-skill-tests.md#furtividade-e-busca)
 descreve a lista atual. No [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)

@@ -25,7 +25,9 @@ func (r *Room) seesCharacterLocked(pid uuid.UUID, charID uuid.UUID) bool {
 		return false
 	}
 	if !r.hasBoardLocked() {
-		return true
+		// Sem mapa todos se veem. Se a carga falhou, ainda não sabemos
+		// quem está na névoa nem quais peças o mestre ocultou.
+		return !r.boardLoadFailed
 	}
 	if r.session == nil {
 		return false

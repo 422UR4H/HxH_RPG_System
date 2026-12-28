@@ -680,6 +680,15 @@ margem ou comparação de sucesso. Escondido manual sem rolagem aparece para
 o mestre sem `stealth`. Uma falha automática antes de nascer o efeito fica
 registrada sem `effectId`.
 
+O contra-ataque que substitui uma reação padrão já aberta pode produzir uma
+`ambush` nesse instante. O `actionId` é o da substituta. Reabrir o mesmo golpe
+preserva a única ocorrência. Quando um ataque expõe o autor após uma aproximação
+oculta, a ação pode identificar o atacante sem mostrar o movimento anterior.
+
+Um evento ligado a um golpe oculto permanece protegido também durante uma
+consulta simultânea ao fechamento. Se o evento ainda não entrou na leitura,
+ele poderá aparecer em uma consulta seguinte conforme os leitores do golpe.
+
 O dono recebe `stealth` no formato de teste do jogador, com o resultado em
 `total`, sem identificadores de alvo, ação, turno ou efeito. Em falha automática
 recebe `autoFailed: true` e `autoFailedBy: []`, pois a ocorrência não registra

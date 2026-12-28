@@ -16,7 +16,7 @@ import (
 // PerceptionPath lê a posição de duas fichas, sem juntar a visão do jogador.
 type PerceptionPath func(observer, subject uuid.UUID) (PerceptionTarget, bool)
 
-func validateSenses(a *action.Action, spec *ChainSpec) error {
+func (s *MatchSession) validateSenses(a *action.Action, spec *ChainSpec) error {
 	if !a.Stealth && a.Search == "" {
 		return nil
 	}
@@ -28,6 +28,16 @@ func validateSenses(a *action.Action, spec *ChainSpec) error {
 		a.ReleaseEffectID != nil || len(a.Skills) > 0 ||
 		spec != nil && (len(spec.Tests) > 0 || len(spec.Steps) > 0) {
 		return skillTestInvalid("Envie a tentativa sem alvo nem outros testes.")
+	}
+	if m := a.Move; m != nil && m.From != nil {
+		// O movimento só paga a tentativa se ela sair da casa de origem do trecho.
+		origin := *m.From
+		if tail := s.MoveChainTail(a.GetActorID()); tail != nil {
+			origin = tail.Move.Position
+		}
+		if origin[0] == m.Position[0] && origin[1] == m.Position[1] {
+			return chainInvalid("Para se esconder parado, envie a tentativa sem movimento.")
+		}
 	}
 	return nil
 }
@@ -82,7 +92,7 @@ func (s *MatchSession) PerceivedEffect(e statuseffect.Effect) statuseffect.Effec
 	a := &statuseffect.Audience{Everyone: o.Everyone}
 	if !o.Everyone {
 		a.Players = slices.Collect(maps.Keys(o.Grants))
-		if owner := s.charToPlayer[e.CharacterID.String()]; owner != uuid.Nil && !slices.Contains(a.Players, owner) {
+		if owner := s.charToPlayer[e.CharacterID.String()]; s.IsPlayerParticipant(owner) && !slices.Contains(a.Players, owner) {
 			a.Players = append(a.Players, owner)
 		}
 		sortCharacters(a.Players)
@@ -257,9 +267,7 @@ func (s *MatchSession) ReviseStealth(id uuid.UUID, cond action.RollCondition) (s
 	for i := range o.Readings {
 		r := &o.Readings[i]
 		r.Check.Difficulty.Value += delta
-		if m, ok := r.Check.Margin(); ok {
-			r.Grade = string(skilltest.PerceptionGrade(m, s.perceptionRules.Cuts))
-		}
+		r.Grade = string(s.perceptionGrade(&r.Check))
 	}
 	return o, nil
 }

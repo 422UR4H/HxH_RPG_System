@@ -327,6 +327,9 @@ func TestSetVitalViewersRefusesInvalidSelection(t *testing.T) {
 	awaitErrorWithCode(t, oc, "forbidden", time.Second)
 	for i, p := range []map[string]any{
 		{"allPcs": true, "characterId": f.victimID},
+		{"allPcs": true, "characterId": uuid.Nil},
+		{"allPcs": true, "visibility": nil},
+		{"allPcs": nil, "characterId": f.npcID, "visibility": map[string]any{"mode": "public"}},
 		{"allPcs": true, "allNpcs": true},
 		{"characterId": f.npcID, "visibility": map[string]any{"mode": "all"}},
 		{"characterId": f.npcID, "visibility": map[string]any{"mode": "public", "playerIds": []uuid.UUID{f.playerUUID}}},
@@ -470,6 +473,72 @@ func TestSharedVitalsRespectSightAndRevokeOutsideIt(t *testing.T) {
 	move(statusNPCInSight)
 	if tc.count(game.MsgTypeCharacterVitalsUpdated) != 3 {
 		t.Fatal("revoked stack returned on sight")
+	}
+}
+
+func TestSharedVitalsRequireSightAfterBoardLoadFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		npcAt   [2]int
+		visible bool
+	}{
+		{"behind wall", statusNPCBehindWall, false},
+		{"in sight", statusNPCInSight, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Falha na retomada do mestre e na tentativa do primeiro jogador.
+			loader := &flakyBoardLoader{outcomes: []bool{true, true}}
+			f := newStatusFixture(t, withRoomDeps(func(d *game.RoomDeps) { d.LoadBoardUC = loader }))
+			f.seedStatusBoard(t, tc.npcAt, moveBoardWall)
+			var err error
+			loader.board, err = f.boards.Load(t.Context(), f.matchUUID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.session.LoadVitalViewers(matchsession.VitalViewers{Characters: map[uuid.UUID]matchsession.VitalGrant{
+				f.npcID: {Audience: statuseffect.Audience{Everyone: true}},
+			}})
+			master, player := f.connect(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			mc, pc := collectFrom(master), collectFrom(player)
+			all, _ := fullStateFrom(t, "master", mc)
+			own, _ := fullStateFrom(t, "player", pc)
+			if countBoardUnavailable(t, pc.snapshotMessages()) != 1 || all.Vitals[f.npcID].HP == nil || own.Vitals[f.victimID].HP == nil {
+				t.Fatal("master and owner must retain their bars while the board is unavailable")
+			}
+			if _, ok := own.Vitals[f.npcID]; ok {
+				t.Error("shared NPC bars leaked before the board was available")
+			}
+			sendWS(t, master, "adjust_status_bar", map[string]any{
+				"characterId": f.npcID, "resource": "hp", "operation": "set", "value": 1,
+				"expectedCurrent": all.Vitals[f.npcID].HP.Current,
+			})
+			awaitVitals(t, mc, 1)
+			chatBarrier(t, master, mc, pc)
+			if pc.count(game.MsgTypeCharacterVitalsUpdated) != 0 || pc.count(game.MsgTypeCharacterHpChanged) != 0 {
+				t.Error("shared HP update leaked while the board was unavailable")
+			}
+
+			// A entrada de outro jogador recupera o mapa sem reiniciar a interface do primeiro.
+			other := connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+			defer other.Close() //nolint:errcheck
+			fullStateFrom(t, "bystander", collectFrom(other))
+			chatBarrier(t, master, mc, pc)
+			if pc.count(game.MsgTypeMapFullState) != 1 || pc.count(game.MsgTypeMatchFullState) != 1 {
+				t.Fatal("board recovery should only resend the map")
+			}
+			if !tc.visible {
+				if pc.count(game.MsgTypeCharacterVitalsUpdated) != 0 {
+					t.Error("NPC behind the wall was revealed after recovery")
+				}
+				return
+			}
+			got := awaitVitals(t, pc, 1)
+			if got.CharacterID != f.npcID || got.Vitals.HP == nil || got.Vitals.HP.Current != 1 || got.Change != nil || pc.count(game.MsgTypeCharacterHpChanged) != 0 {
+				t.Errorf("expected a fresh stack without past changes, got %+v", got)
+			}
+		})
 	}
 }
 

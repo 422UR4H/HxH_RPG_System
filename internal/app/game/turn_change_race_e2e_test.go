@@ -343,3 +343,66 @@ func TestOpenGuard_StillPendingIsWrittenInTheTurnThatCloses(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectWhileStealthIsOpening(t *testing.T) {
+	for _, verb := range []string{"open_next_action", "pull_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f, slow := slowCloseFixture(t)
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			h.openPCAttackOnNPC(t)
+			intent := attemptPayload(f.npcID)
+			intent["stealth"] = true
+			sendWS(t, m, "enqueue_action", intent)
+			if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+				t.Fatal(errorCodes(t, mc))
+			}
+			entered, unlock := slow.arm()
+			release := sync.OnceFunc(unlock)
+			defer release()
+			sendWS(t, m, verb, game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)})
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal(errorCodes(t, mc))
+			}
+			_ = b.Close()
+			b = connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+			bc = collectFrom(b)
+			if !bc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+				t.Fatal("reconnect blocked on previous turn")
+			}
+			before := rawLast(t, "third", bc, game.MsgTypeMatchFullState)
+			if v := before["openTurn"]; len(v) > 0 && string(v) != "null" {
+				t.Errorf("premature opening in snapshot: %s", v)
+			}
+			release()
+			if !bc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+				t.Fatal("missing opening")
+			}
+			assertReduced(t, "third", rawLast(t, "third", bc, game.MsgTypeTurnOpened), "actorId", "actionId", "action")
+		})
+	}
+}
+
+func TestChainReadersFollowStealthAtOpening(t *testing.T) {
+	f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
+	f.seedStatusBoard(t, statusNPCInSight)
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	h := hiddenTable{f, m, p, b, mc, pc, bc}
+	h.hide(t, f.attackerID, map[string]any{"mode": "public"})
+	intent := attemptPayload(f.attackerID)
+	intent["move"] = map[string]any{"category": "Shift", "position": [3]int{15, 4}}
+	intent["tests"] = chainTests("Acrobatics")
+	sendWS(t, p, "enqueue_action", intent)
+	awaitChainCount(t, "master", mc, 1)
+	f.setMargin(t, lastChainUpdate(t, "master", mc), 1)
+	openNext(t, m, mc)
+	chatBarrier(t, m, mc, pc, bc)
+	assertReduced(t, "third", rawLast(t, "third", bc, game.MsgTypeTurnOpened), "actorId", "actionId", "action")
+	if bc.count(game.MsgTypeActionChainUpdated) != 0 || pc.count(game.MsgTypeActionChainUpdated) == 0 {
+		t.Fatalf("chain after stealth renewal: third %d, owner %d", bc.count(game.MsgTypeActionChainUpdated), pc.count(game.MsgTypeActionChainUpdated))
+	}
+}

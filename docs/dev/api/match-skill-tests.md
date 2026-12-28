@@ -689,6 +689,16 @@ Não envie alvo, ataque, finta, reação nem outros testes. A busca aceita `Visi
 só segue para mestre e dono. A fila do mestre e a do próprio jogador mantêm a intenção
 declarada. Os dados de Furtividade só saem quando a tentativa acontece.
 
+Em `stealth` com `move`, o destino precisa mudar a casa da peça. Se já há
+deslocamentos na fila, a origem é a última casa planejada. Repetir essa casa
+gera `skill_test_invalid` antes da cobrança, mesmo alterando apenas a altura.
+Para tentar de novo parado, omita `move`. Se a peça sair do mapa ou o movimento
+não a deslocar na abertura, a Furtividade anterior e seus leitores continuam valendo.
+
+A falha de carga do mapa impede as comparações. Nesse caso, aguarde a recuperação
+antes de repetir a tentativa ou a busca, inclusive por `request_search`.
+Veja [mapa indisponível](match-combat-ws.md#board_unavailable).
+
 ### Comandos do mestre
 
 | Comando | Conteúdo de `payload` | Efeito |
@@ -720,6 +730,11 @@ fora, o mestre na lista ou uma duplicação geram recusa sem mudar a seleção.
 O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre turnos.
 A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
 dados extras. Cada comparação conserva o ajuste de distância e de parede original.
+
+Fechar o turno encerra a edição mesmo se a gravação precisar de nova tentativa.
+Editar uma Furtividade vigente de turno já encerrado gera `game_error`.
+Em uma falha automática do observador, `grade` continua `none` mesmo se a nova
+dificuldade chegar a zero ou ficar negativa.
 
 ### `perception_updated`
 

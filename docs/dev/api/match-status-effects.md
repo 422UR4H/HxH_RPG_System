@@ -999,6 +999,10 @@ inclusive para quem entrar depois. `true` compartilha com todos e `false` devolv
 mestre e ao dono. Uma escolha individual posterior prevalece. Os NPCs são configurados
 um a um e preservam suas escolhas.
 
+Envie exatamente uma das duas formas. Misturar `allPcs` com `characterId` ou
+`visibility` gera `invalid_payload`, inclusive com UUID zerado ou campo nulo.
+A recusa mantém a configuração anterior.
+
 ```json
 { "type": "set_vital_viewers", "payload": { "allPcs": true } }
 ```
@@ -1128,6 +1132,10 @@ No `status_effects_updated` e no `match_full_state.statusEffects`, um jogador re
 `onlyYou: true` se for o único jogador da lista efetiva do efeito, inclusive em outra ficha.
 A névoa ainda filtra quem recebe o efeito, sem transformar uma lista compartilhada em exclusiva.
 Nos demais casos a chave é omitida. A lista e o campo `public` continuam exclusivos do mestre.
+
+Por exemplo, ao liberar um NPC Escondido só para Ana, a lista contém apenas Ana
+e ela recebe `onlyYou: true`. O mestre enxerga o NPC pelo papel dele e fica fora da
+contagem. Se o Escondido é um PJ de outro jogador, o dono também conta.
 
 ## 10. O que ainda não existe
 

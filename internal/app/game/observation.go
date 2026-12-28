@@ -115,6 +115,9 @@ func (r *Room) observationsForLocked(pid uuid.UUID) []ObservationPayload {
 // A geometria é a da ficha. Uma parede que só bloqueia movimento não corta a visão.
 func (r *Room) perceptionPathLocked(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
 	if !r.hasBoardLocked() {
+		if r.boardLoadFailed {
+			return matchsession.PerceptionTarget{}, false
+		}
 		return matchsession.PerceptionTarget{CanSee: true}, true
 	}
 	a, ok := r.pieceSlotOf(from.String())
@@ -165,6 +168,31 @@ func (r *Room) saveObservationLocked(o skilltest.Observation, turn uuid.UUID) er
 	return nil
 }
 
+// O empurrão entre turnos cria uma tentativa nova. Ela só acrescenta à fila,
+// enquanto edições, concessões e gravações de turno passam por persistMu.
+// Descartar apenas o prefixo gravado preserva um segundo empurrão simultâneo.
+func (r *Room) flushPendingObservations() {
+	repo, ok := r.deps.SkillTestRepo.(observationWriter)
+	if !ok {
+		return
+	}
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.mu.RLock()
+	pending := slices.Clone(r.unwrittenObservations)
+	r.mu.RUnlock()
+	if len(pending) == 0 {
+		return
+	}
+	if err := repo.SaveObservations(context.Background(), pending); err != nil {
+		log.Printf("Não foi possível salvar a percepção da partida %s: %v", r.matchUUID, err)
+		return
+	}
+	r.mu.Lock()
+	r.unwrittenObservations = slices.Clone(r.unwrittenObservations[len(pending):])
+	r.mu.Unlock()
+}
+
 type perceptionCommand struct {
 	AttemptID   uuid.UUID                      `json:"attemptId"`
 	Visibility  *StatusEffectVisibilityPayload `json:"visibility"`
@@ -192,6 +220,12 @@ func (r *Room) handlePerception(client *Client, kind MessageType, raw json.RawMe
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
 	}
+	if kind == MsgTypeRequestSearch && r.boardLoadFailed && !r.hasBoardLocked() {
+		r.mu.Unlock()
+		r.persistMu.Unlock()
+		client.SendMessage(NewErrorMessage("board_unavailable", boardUnavailableMessage))
+		return
+	}
 	change, err := r.perceptionCommandLocked(kind, p)
 	r.mu.Unlock()
 	r.persistMu.Unlock()
@@ -216,7 +250,7 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 		if e != nil {
 			return change, e
 		}
-		if current.TurnID != turn {
+		if current.TurnNotPersisted || current.TurnID != turn {
 			return change, errtext.Sentence("Edite a tentativa no turno em que ela surgiu ou entre turnos, se foi um empurrão fora de turno.")
 		}
 		if p.Bias < -match.MaxBiasLevels || p.Bias > match.MaxBiasLevels {
@@ -268,6 +302,7 @@ func (c *perceptionChange) refreshLocked(r *Room, actor uuid.UUID) {
 
 func (r *Room) announcePerception(change perceptionChange) {
 	if change.flush {
+		r.flushPendingObservations()
 		r.flushStatusEffects()
 	}
 	if change.actor != uuid.Nil {
@@ -295,9 +330,12 @@ func (r *Room) announcePerception(change perceptionChange) {
 func (r *Room) recordPerceptionLocked(before statusBefore, actor, turn uuid.UUID, o *skilltest.Observation, writes []statuseffect.Write) perceptionChange {
 	change := perceptionChange{report: o}
 	if o != nil {
-		if err := r.saveObservationLocked(*o, turn); err != nil {
-			log.Printf("Gravação da percepção %s pendente: %v", o.ID, err)
-			r.unwrittenObservations = putObservation(r.unwrittenObservations, *o)
+		if turn != uuid.Nil {
+			w := r.turnWritesLocked(turn)
+			w.observations = putObservation(w.observations, *o)
+		} else if _, ok := r.deps.SkillTestRepo.(observationWriter); ok {
+			r.unwrittenObservations = append(r.unwrittenObservations, *o)
+			change.flush = true
 		}
 	}
 	if len(writes) > 0 {
@@ -311,7 +349,7 @@ func (r *Room) recordPerceptionLocked(before statusBefore, actor, turn uuid.UUID
 			w := r.turnWritesLocked(turn)
 			w.statusEffects = append(w.statusEffects, writes...)
 		} else {
-			change.flush = r.holdStatusEffectWritesLocked(writes)
+			change.flush = r.holdStatusEffectWritesLocked(writes) || change.flush
 		}
 	}
 	return change
@@ -337,19 +375,26 @@ func (r *Room) pendAmbushLocked(a *action.Action) {
 }
 
 func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptionChange {
-	if a.Attack == nil || a.Feint != nil {
+	if a.Attack == nil || a.Feint != nil || a.StrikeSuspended {
 		return perceptionChange{}
 	}
 	s := r.session
 	actor, act := a.GetActorID(), a.GetID()
+	if a.ReactToID != uuid.Nil {
+		w := r.turnWritesLocked(turn)
+		if w.perceivedStrikes[act] {
+			return perceptionChange{}
+		}
+		if w.perceivedStrikes == nil {
+			w.perceivedStrikes = make(map[uuid.UUID]bool)
+		}
+		w.perceivedStrikes[act] = true
+	}
 	melee := matchsession.IsMeleeWeapon(a.Attack.Weapon)
 	if melee {
 		for _, id := range a.TargetID {
 			s.SetSurprised(act, id, false)
 		}
-	}
-	if a.StrikeSuspended {
-		return perceptionChange{}
 	}
 	if _, hidden := r.hiddenEffectOfLocked(actor); !hidden {
 		return perceptionChange{}

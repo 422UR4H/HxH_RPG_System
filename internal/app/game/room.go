@@ -195,6 +195,10 @@ type Room struct {
 	// were taken, not the order their DB round trips happened to finish. Lock order: persistMu,
 	// then r.mu. r.mu is only ever held for the snapshot half, never across the write.
 	persistMu sync.Mutex
+	// A ação que depende do resultado da Furtividade antes de anunciar seus leitores.
+	// A conexão pode entrar enquanto a sala ainda grava o turno anterior.
+	pendingSight uuid.UUID
+
 	// pendingTurns is what happened inside each open turn and is written only with that turn's
 	// close (turnWrites, owner decision 2026-10-01), keyed by turn. Guarded by mu.
 	pendingTurns          map[uuid.UUID]*turnWrites
@@ -571,8 +575,9 @@ func (r *Room) Run() {
 			// boardLoaded stays true after a lobby board is cleared (map detached over REST), and
 			// a load that fails after that would otherwise leave the table waiting forever.
 			noBoard := !r.hasBoardLocked()
+			retryBoard := r.boardLoadFailed && noBoard
 			shouldLoadBoard := (isMaster && (r.session == nil || !r.boardLoaded)) ||
-				(r.boardLoadFailed && noBoard) || (r.session != nil && !r.boardLoaded && r.deps.MapDestination != nil)
+				retryBoard || (r.session != nil && !r.boardLoaded && r.deps.MapDestination != nil)
 			r.mu.Unlock()
 
 			var boardCleared bool
@@ -642,7 +647,7 @@ func (r *Room) Run() {
 			// The connection stays open; a later map_full_state replaces this state.
 			if boardUnavailable {
 				client.SendMessage(NewErrorMessage(
-					"board_unavailable", "Não foi possível carregar o mapa. Entre de novo na partida.",
+					"board_unavailable", boardUnavailableMessage,
 				))
 			}
 			// map_full_state above covers the board and nothing else. A client that connects
@@ -656,6 +661,10 @@ func (r *Room) Run() {
 			r.mu.Lock()
 			sent := r.sendMatchFullStateLocked(client)
 			r.mu.Unlock()
+			if !isMaster && retryBoard && !boardUnavailable {
+				// O mapa voltou para quem já estava na mesa, mas só o recém-chegado recebeu o retrato.
+				r.syncSight()
+			}
 			if sent {
 				r.sendPendingMoves()
 			}
@@ -855,6 +864,8 @@ func (r *Room) installBoardLocked(board *matchboard.Board, mems []fogentity.Play
 
 // hasBoardLocked reports whether the room holds a board right now: a map's board (mapUUID is
 // always set by loadBoard) or one seeded in memory with pieces/walls only. Caller holds r.mu.
+const boardUnavailableMessage = "Não foi possível carregar o mapa. Entre de novo na partida."
+
 func (r *Room) hasBoardLocked() bool {
 	return r.mapUUID != uuid.Nil || len(r.pieces) > 0 || len(r.walls) > 0
 }
@@ -1567,7 +1578,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// (sendEnqueuedLocked): after the unlock the master could open this very action first and
 		// be told about it in the queue afterwards.
 		r.mu.Lock()
-		refusalCode, refusal := r.enqueueRefusalLocked(session, a)
+		var refusalCode, refusal string
+		// Para outra ficha, deixe a sessão recusar a autoria sem consultar a
+		// peça, as paredes ou a Furtividade que o remetente pode desconhecer.
+		if r.ownerOfLocked(a.GetActorID()) == client.userUUID {
+			refusalCode, refusal = r.enqueueRefusalLocked(session, a)
+		}
 		var errEnqueue error
 		var errText string
 		moves := a.HasRealMove()
@@ -2629,12 +2645,8 @@ func (r *Room) recordOpenedMoveViews(opened *turnentity.Turn, origin *[3]int, mo
 	}
 	// Under the lock: the copy's Move points at live session memory (announceOpenedTurn).
 	act := opened.GetAction()
-	// O registro do ator e de cada alvo Escondido agora (efeito e quem o percebe), na abertura —
-	// o mesmo instante do corte do turn_opened abaixo. Antes do retorno de "sem movimento": vale para toda action.
-	chars := append([]uuid.UUID{act.GetActorID()}, act.TargetID...)
-	r.recordActionSightLocked(turnID, time.Time{}, chars...)
 	// Um movimento que a corrente derrubou não aconteceu (§17.3d): ninguém o viu, e o histórico
-	// não pode mostrar um movimento que não houve. O registro de quem percebia a ação fica.
+	// não pode mostrar um movimento que não houve.
 	// A imitação também teve origem e destino visíveis, embora a peça tenha ficado.
 	if act.Move == nil || act.Move.Unplaced || moveSkipped {
 		return
@@ -2887,17 +2899,26 @@ func (r *Room) announceOpenedTurn(
 		r.rebaseMovesLocked()
 		r.mu.Unlock()
 	}
-	// What each session player sees of the move — the verdict the dispatch below applies —
-	// recorded for the history, held with the turn until it closes. A separate lock section
-	// from each recipient's projection below, but nothing can move a piece or change anyone's
-	// sight in between: every message that can (master drags, wall changes, a close) comes from
-	// the master, on the same read pump that is running this open.
-	r.openingPerception(opened.GetID(), act)
+	// A Furtividade na chegada já definiu quem viu o trajeto. O ataque pode revelar a peça
+	// em seguida sem revelar de onde ela veio.
 	r.recordOpenedMoveViews(opened, origin, moveSkipped)
+	r.openingPerception(opened.GetID(), act)
 
 	turnID, actorID, actionID := opened.GetID(), act.GetActorID(), act.GetID()
 
 	r.mu.Lock()
+	// O registro de quem percebe o ator e os alvos considera a exposição na abertura.
+	if r.openTurnIDLocked() == turnID {
+		chars := append([]uuid.UUID{actorID}, act.TargetID...)
+		r.recordActionSightLocked(turnID, time.Time{}, chars...)
+	}
+	if r.pendingSight == actionID {
+		r.pendingSight = uuid.Nil
+		if ch := session.Chain(actionID); ch != nil && ch.HappenedAt != nil {
+			r.grantChainViewersLocked(ch, r.now().Truncate(time.Microsecond))
+			chains.deliveries = append(chains.deliveries, r.chainDeliveryLocked(ch, nil, false)...)
+		}
+	}
 	if r.optionViews == nil {
 		r.optionViews = map[uuid.UUID]ReactionOptionsUpdatedPayload{}
 	}
@@ -3125,6 +3146,7 @@ func (r *Room) persistClosedTurn(
 			if o.TurnID == t.GetID() {
 				o.TurnID = uuid.Nil
 				o.ActionID = uuid.Nil
+				o.TurnNotPersisted = true
 			}
 			r.unwrittenObservations = putObservation(r.unwrittenObservations, o)
 			if current, ok := session.CurrentStealth(o.ActorID); ok && current.ID == o.ID {
@@ -4184,7 +4206,7 @@ func (r *Room) buildMatchFullStateLocked(playerID uuid.UUID, isMaster bool) *Mat
 		// A bare nil check would hand a late joiner a stale OpenTurn for a turn that already
 		// settled — and would hand the master a Resolution for it too, which is table state
 		// they were already sent when it closed, not something this snapshot owes them again.
-		if round.HasOpenTurn() {
+		if round.HasOpenTurn() && r.pendingSight == uuid.Nil {
 			t := round.CurrentTurn()
 			// GetAction returns a COPY (turn.go is explicit about this — ActionRef is the one
 			// that hands out a pointer, deliberately narrower, for the one caller that mutates
@@ -4889,7 +4911,7 @@ func (r *Room) applyMove(a action.Action, move *action.Move, relative bool, turn
 	// Preserving it is always right for a horizontal move; the vertical case belongs to
 	// whoever writes the contract.
 	_, hidden := r.hiddenEffectOfLocked(actor)
-	renew := a.Stealth || hidden && (oa != move.Position[0] || ob != move.Position[1])
+	renew := (a.Stealth || hidden) && (oa != move.Position[0] || ob != move.Position[1])
 	var before statusBefore
 	if renew {
 		before = r.statusBeforeLocked(r.session, &act)
@@ -4996,6 +5018,14 @@ func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
 // that is the space wall P1/P2 live in: comparing transformed centers against local walls put the
 // path somewhere else on any rotated or squashed grid.
 func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *action.Action) (code, msg string) {
+	if r.boardLoadFailed && !r.hasBoardLocked() {
+		// Sem a geometria, a emboscada perderia a comparação de cada alvo.
+		o, measured := session.CurrentStealth(a.GetActorID())
+		ambush := measured && o.Stealth != nil && a.Attack != nil && a.Feint == nil && matchsession.IsMeleeWeapon(a.Attack.Weapon)
+		if a.Stealth || a.Search != "" || ambush {
+			return "board_unavailable", boardUnavailableMessage
+		}
+	}
 	if a.HasRealMove() {
 		from, hasPiece := r.pieceSlotOf(a.GetActorID().String())
 		a.Move.From = from
