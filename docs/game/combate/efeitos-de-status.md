@@ -354,9 +354,12 @@ ele decide).
 - **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e
   defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão.
 - **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). O mestre
-  escolhe o número só na parte machucada. A parte inutilizada fica com os níveis que tinha quando
-  estava machucada; se já entrou inutilizada, vale 1. Esse peso conta quando o mestre deixa a ação
-  passar [dono, 2026-12-28].
+  escolhe o número só na parte machucada. A parte inutilizada pesa **3 níveis**, ou os da parte
+  machucada se eram mais. Esse peso conta quando o mestre deixa a ação passar [dono, 2026-12-28].
+  Por quê: 3 desvantagens ficam com os 2 piores de 5 dados, que dão em média 6 em vez de 11. Usar
+  uma parte inutilizada rende mais ou menos metade dos dados, bem mais que o 1 nível padrão do
+  machucado (média perto de 8,5). Exemplo: o Leorio com o braço machucado 1 que quebra fica com 3;
+  um machucado 5 que piora continua 5.
 - **Por que o sistema não faz falhar sozinho:** ele não sabe qual braço segura a arma. Se o Gon tem
   o braço direito inutilizado e ataca com o esquerdo, o mestre deixa passar. O sentido anulado é
   diferente: um teste de Visão é sempre do olho, então ele falha sozinho.
