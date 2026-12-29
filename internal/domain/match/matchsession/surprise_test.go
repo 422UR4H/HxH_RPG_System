@@ -176,3 +176,119 @@ func TestPendingSurpriseBlocksAllReplies(t *testing.T) {
 		t.Fatal("missing default after failure")
 	}
 }
+
+func TestUnopenedCounterattackReadsPerceptionBeforeDamage(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SetPerceptionPath(unobstructedSight)
+	parent, _, _ := incomingBlow(t, f, true)
+	if _, _, err := f.s.Hide(f.npc, uuid.New(), uuid.New(), false, unobstructedSight); err != nil {
+		t.Fatal(err)
+	}
+	counter := counterChoice(f.npc, parent.GetID())
+	if _, err := f.s.AttachReaction(f.master, counter); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetHiddenAttackPolicy(counter.GetID(), "keep"); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := f.s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Uma condição adquirida depois do golpe não pode transformar em falha
+	// automática a leitura de quem tinha a Guarda aberta na hora do ataque.
+	victim := f.chars[1]
+	f.s.ReplaceStatusEffects(victim, []statuseffect.Effect{{Kind: statuseffect.KindStunned}})
+	rolls := f.src.rolls
+	o, readers, err := f.s.Ambush(f.npc, tr.Closed.GetID(), counter.GetID(), []uuid.UUID{victim})
+	if err != nil || len(o.Readings) != 1 || !o.Readings[0].Check.Passed() || len(o.Readings[0].Check.Outcome.Rolled) != 3 ||
+		f.src.rolls != rolls || f.s.Surprised(counter.GetID(), victim) || readers == nil || readers.Grants[f.players[1]].IsZero() {
+		t.Fatalf("late perception: %+v, readers %v, extra dice %d, err %v", o.Readings, readers, f.src.rolls-rolls, err)
+	}
+}
+
+func TestLateAmbushTargetRollsOnceAgainstOpeningStealth(t *testing.T) {
+	for _, mode := range []string{"exposed", "keep", "renewed", "removed"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newChainFixture(t)
+			f.s.SetPerceptionPath(unobstructedSight)
+			gon, leorio := f.chars[0], f.chars[1]
+			attack := attackOn(f.npc, gon)
+			if err := f.s.EnqueueAction(f.master, attack); err != nil {
+				t.Fatal(err)
+			}
+			if mode != "exposed" {
+				if err := f.s.SetHiddenAttackPolicy(attack.GetID(), "keep"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first, _, err := f.s.Hide(f.npc, uuid.New(), uuid.New(), false, unobstructedSight)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turn := mustOpen(t, f.s)
+			opening, _, err := f.s.Ambush(f.npc, turn.GetID(), attack.GetID(), attack.TargetID)
+			if err != nil || len(opening.Readings) != 1 || !opening.Readings[0].Check.Passed() {
+				t.Fatalf("opening: %+v, %v", opening, err)
+			}
+			switch mode {
+			case "exposed", "removed":
+				f.s.Expose(f.npc)
+			case "renewed":
+				// O efeito é o mesmo, mas a nova CD 18 não é a CD 10 da abertura.
+				f.src.face = 9
+				next, _, err := f.s.Hide(f.npc, turn.GetID(), uuid.New(), false, unobstructedSight)
+				if err != nil || first.ID == next.ID || first.EffectID != next.EffectID {
+					t.Fatalf("renewal: %+v, %v", next, err)
+				}
+			}
+			fail := mode == "exposed"
+			f.src.face = 5
+			if fail {
+				f.src.face = 4
+			}
+			before := f.src.rolls
+			edit := &action.MasterAction{TargetID: []uuid.UUID{gon, leorio, leorio},
+				Conditions: []action.ConditionEdit{{Field: action.FieldDamage, Condition: action.RollCondition{Bias: 1}}}}
+			if _, err := f.s.ApplyMasterAction(edit, f.master); err == nil || f.src.rolls != before {
+				t.Fatalf("invalid edit rolled or succeeded: %v", err)
+			}
+			edit.Conditions = nil
+			if _, err := f.s.ApplyMasterAction(edit, f.master); err != nil {
+				t.Fatal(err)
+			}
+			if f.src.rolls != before+2 || f.s.Surprised(attack.GetID(), leorio) != fail || f.s.Surprised(attack.GetID(), gon) {
+				t.Fatalf("late target rolled %d dice, surprised=%t, want %t", f.src.rolls-before, f.s.Surprised(attack.GetID(), leorio), fail)
+			}
+			update := f.s.TakeAmbushUpdate()
+			if update == nil || update.Report.ID != opening.ID || len(update.Report.Readings) != 2 ||
+				update.Report.Readings[1].Check.Difficulty.Value != first.Stealth.Outcome.Total {
+				t.Fatalf("lost opening difficulty or roll: %+v", update)
+			}
+			if mode == "keep" {
+				if update.Readers == nil || !slices.Equal(update.Viewers, []uuid.UUID{f.players[1]}) {
+					t.Fatalf("wrong new viewer: %+v", update)
+				}
+			} else if update.Readers != nil || len(update.Viewers) != 0 {
+				t.Fatal("granted sight despite a different or expired attempt")
+			}
+			current, active := f.s.CurrentStealth(f.npc)
+			_, revealed := current.Grants[f.players[1]]
+			if active != (mode == "keep" || mode == "renewed") || revealed != (mode == "keep") {
+				t.Fatalf("wrong attempt or grants: active=%t, grants=%v", active, current.Grants)
+			}
+			if len(opening.Readings) != 1 {
+				t.Fatal("edit changed the earlier snapshot")
+			}
+			f.src.face = 10
+			for _, targets := range [][]uuid.UUID{{}, {leorio, gon}, {gon, leorio}} {
+				if _, err := f.s.ApplyMasterAction(&action.MasterAction{ActionID: attack.GetID(), TargetID: targets}, f.master); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if f.src.rolls != before+2 || f.s.Surprised(attack.GetID(), leorio) != fail || f.s.TakeAmbushUpdate() != nil {
+				t.Fatal("re-adding the target changed the first roll")
+			}
+		})
+	}
+}

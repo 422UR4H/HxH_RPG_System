@@ -2,10 +2,12 @@ package game_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/google/uuid"
 )
 
@@ -38,6 +40,70 @@ func TestStealthReportsAndPerceptionGrantsStayPrivate(t *testing.T) {
 	chatBarrier(t, h.master, h.mc, h.bc)
 	if h.mc.count("perception_updated") != 3 || h.bc.count("perception_updated") != 0 || h.bc.count(game.MsgTypeStatusEffectsUpdated) == 0 {
 		t.Fatalf("grants missing or leaked %+v", rawLast(t, "master", h.mc, "perception_updated"))
+	}
+}
+
+func TestStealthFailedTurnCloseDoesNotReopenEditing(t *testing.T) {
+	h := newHiddenTable(t)
+	intent := attemptPayload(h.f.attackerID)
+	intent["stealth"] = true
+	sendWS(t, h.player, "enqueue_action", intent)
+	h.openNext(t)
+	report := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+	h.f.roundRepo.setFailPersist(errors.New("connection reset"))
+	closeTurnAndWait(t, h.master, h.mc)
+
+	sendWS(t, h.master, "edit_stealth", map[string]any{"attemptId": report.ID, "modifier": 30})
+	chatBarrier(t, h.master, h.mc, h.pc)
+	if got := h.mc.count(game.MsgTypePerceptionUpdated); got != 1 || errorCodesSince(t, h.mc, 0, "game_error") != 1 {
+		t.Fatalf("after failed close got %d reports and errors %v, want only the original report and a refused edit", got, errorCodes(t, h.mc))
+	}
+}
+
+func TestStealthCountsOnlyPlayersForExclusiveVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		npc     bool
+		onlyYou bool
+	}{
+		{"NPC has one reader", true, true},
+		{"player character keeps its owner", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHiddenTable(t)
+			actor, sender := h.f.attackerID, h.player
+			if tc.npc {
+				actor, sender = h.f.npcID, h.master
+			}
+			intent := attemptPayload(actor)
+			intent["stealth"] = true
+			sendWS(t, sender, "enqueue_action", intent)
+			h.openNext(t)
+			report := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+			sendWS(t, h.master, "set_perception_viewers", map[string]any{
+				"attemptId":  report.ID,
+				"visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{h.f.bystanderUUID}},
+			})
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			readers := lastStatusUpdateFor(t, h.mc, actor).StatusEffects
+			assertKinds(t, "master", readers, "hidden")
+			if tc.npc {
+				vis := readers[0].Visibility
+				if vis == nil || len(vis.PlayerIDs) != 1 || vis.PlayerIDs[0] != h.f.bystanderUUID {
+					t.Errorf("NPC readers = %+v, want only the selected player", vis)
+				}
+			}
+			got := lastStatusUpdateFor(t, h.bc, actor).StatusEffects
+			assertKinds(t, "chosen", got, "hidden")
+			if got[0].OnlyYou != tc.onlyYou {
+				t.Errorf("onlyYou = %t, want %t", got[0].OnlyYou, tc.onlyYou)
+			}
+			full := reconnectMatchFullState(t, h.f, h.blind, h.f.bystanderUUID)
+			assertKinds(t, "reconnect", full.StatusEffects[actor], "hidden")
+			if full.StatusEffects[actor][0].OnlyYou != tc.onlyYou {
+				t.Errorf("onlyYou on reconnect = %t, want %t", full.StatusEffects[actor][0].OnlyYou, tc.onlyYou)
+			}
+		})
 	}
 }
 
@@ -199,6 +265,71 @@ func TestFailedEscapeOnlyRenewsStealthAfterDisplacement(t *testing.T) {
 	}
 }
 
+func TestStealthMoveRequiresLeavingItsStartingSlot(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	move := func(category string, to [3]int) {
+		t.Helper()
+		intent := attemptPayload(f.attackerID)
+		intent["stealth"] = true
+		intent["move"] = map[string]any{"category": category, "position": to}
+		sendWS(t, p, "enqueue_action", intent)
+	}
+	// A peça está em (14,4). O deslocamento seguinte parte da ponta da fila.
+	move("Shift", [3]int{14, 4})
+	move("Shift", [3]int{15, 4})
+	move("Dash", [3]int{15, 4, 1})
+	move("Dash", [3]int{14, 4})
+	chatBarrier(t, p, mc, pc, bc)
+	if codes := errorCodes(t, pc); len(codes) != 2 || codes[0] != "skill_test_invalid" || codes[1] != "skill_test_invalid" {
+		t.Errorf("refusals = %v, want both stationary attempts rejected", codes)
+	}
+	queued := queuedMoves(t, mc)
+	if len(queued) != 2 || !samePos(queued[0].from, ptrPos([3]int{14, 4})) || !samePos(queued[1].from, ptrPos([3]int{15, 4})) {
+		t.Fatalf("queued moves = %+v, want only the outward and return moves", queued)
+	}
+}
+
+func TestStationaryMoveDoesNotRenewStealth(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		remove bool
+	}{
+		{"same slot with an unrelated skill test", false},
+		{"piece removed after a stealth move was queued", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
+			f.seedStatusBoard(t, statusNPCInSight)
+			m, p, b, mc, pc, bc := f.connectTable(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			h.hide(t, f.attackerID, map[string]any{"mode": "public"})
+			intent := attemptPayload(f.attackerID)
+			if tc.remove {
+				intent["move"] = map[string]any{"category": "Shift", "position": [3]int{15, 4}}
+				intent["stealth"] = true
+			} else {
+				intent["move"] = map[string]any{"category": "Shift", "position": [3]int{14, 4}}
+				intent["tests"] = chainTests("Acrobatics")
+			}
+			sendWS(t, p, "enqueue_action", intent)
+			chatBarrier(t, p, mc, pc, bc)
+			if tc.remove {
+				sendMasterRemove(t, m, f.attackerID)
+			}
+			h.openNext(t)
+			chatBarrier(t, m, mc, pc, bc)
+			if mc.count(game.MsgTypePerceptionUpdated) != 0 || mc.count(game.MsgTypeError) != 0 || pc.count(game.MsgTypeError) != 0 {
+				t.Fatalf("stationary move produced a new attempt or error: %v %v", errorCodes(t, mc), errorCodes(t, pc))
+			}
+			assertWhole(t, "bystander", rawLast(t, "bystander", bc, game.MsgTypeTurnOpened), "actorId")
+		})
+	}
+}
+
 func TestStealthOnTheMoveOnlyRollsOnceAndRejectsGlobalVisibility(t *testing.T) {
 	f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
 	f.seedStatusBoard(t, statusNPCInSight)
@@ -227,4 +358,42 @@ func TestStealthOnTheMoveOnlyRollsOnceAndRejectsGlobalVisibility(t *testing.T) {
 	if bc.count(game.MsgTypePieceMoved) != prev+1 {
 		t.Fatal("did not reveal piece")
 	}
+}
+
+func TestUnavailableBoardDoesNotConsumePerceptionActions(t *testing.T) {
+	loader := &flakyBoardLoader{outcomes: []bool{true, true}}
+	f := newStatusFixture(t, withRoomDeps(func(d *game.RoomDeps) { d.LoadBoardUC = loader }))
+	f.setRollSource(faceSource(3))
+	previous, _, err := f.session.Hide(f.npcID, uuid.Nil, uuid.Nil, false, func(_, _ uuid.UUID) (matchsession.PerceptionTarget, bool) {
+		return matchsession.PerceptionTarget{CanSee: true}, true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, p := f.connect(t)
+	defer func() { _ = m.Close(); _ = p.Close() }()
+	mc, pc := collectFrom(m), collectFrom(p)
+	fullStateFrom(t, "master", mc)
+	fullStateFrom(t, "player", pc)
+	enqueueChainAttack(t, m, f.npcID, f.victimID, nil)
+	sendWS(t, m, "request_search", map[string]any{"characterId": f.victimID, "sense": "Hearing"})
+	for _, intent := range []string{"stealth", "search"} {
+		a := attemptPayload(f.attackerID)
+		a[intent] = true
+		if intent == "search" {
+			a[intent] = "Hearing"
+		}
+		sendWS(t, p, "enqueue_action", a)
+	}
+	chatBarrier(t, p, mc, pc)
+	chatBarrier(t, m, mc, pc)
+	if countBoardUnavailable(t, mc.snapshotMessages()) != 3 || countBoardUnavailable(t, pc.snapshotMessages()) != 3 ||
+		mc.count(game.MsgTypeActionQueued) != 0 || mc.count(game.MsgTypePerceptionUpdated) != 0 {
+		t.Fatalf("actions queued without map: %d, master errors %v, player errors %v", mc.count(game.MsgTypeActionQueued), errorCodes(t, mc), errorCodes(t, pc))
+	}
+	f.inRoomLock(t, func() {
+		if current, ok := f.session.CurrentStealth(f.npcID); !ok || current.ID != previous.ID {
+			t.Error("lost stealth on unavailable board")
+		}
+	})
 }

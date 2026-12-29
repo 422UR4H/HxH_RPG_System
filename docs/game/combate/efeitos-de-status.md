@@ -59,6 +59,9 @@ uma revelação para descobrir aquilo que os demais já sabiam.
 - Para quem age, vale o começo do turno. Para cada alvo, conta a primeira vez que entrou
   na mira. Tirar o alvo e voltar a escolhê-lo mantém essa primeira impressão.
 - Para quem reage, conta a abertura da reação. Se ninguém a abriu, vale o fim do turno.
+  Trocar uma reação padrão já aberta conserva quem a reconheceu. Se você passou
+  a ver o personagem só depois, a troca não revela quem reagiu. Se perdeu a
+  visão, você ainda reconhece a reação, mas pode deixar de ver os testes novos.
 - Você pode saber que alguém está Preso ou Controlado sem descobrir quem o segura ou controla.
   Vale a percepção no instante de cada mudança, inclusive quando o mestre a faz à mão.
   Se o registro antigo não diz quem sabia, a identidade fica com o mestre e com o jogador
@@ -614,6 +617,12 @@ A mesma corrida vale uma vez só, por mais trechos que tenha. Finta, movimento p
 peça que ficou na mesma casa, correção de posição pelo mestre e troca de mapa não
 renovam a tentativa.
 
+Por exemplo, se Killua já planejou andar até a ponte, escolher a mesma casa da
+ponte outra vez não lhe dá uma tentativa pelo preço de um passo. Para tentar de
+novo ali, ele gasta uma ação de teste. Se voltar por onde veio, a volta conta
+como outro deslocamento. Se o movimento não acontecer, a lista de quem o via
+continua valendo.
+
 **Quem percebe.** Cada ficha observa por si. O mestre pode mostrar o personagem a todos
 ou liberar só alguns jogadores. Cada jogador vê pelo conjunto dos seus personagens.
 Se Gon percebeu Killua e o mestre o liberou para o jogador de Gon, esse jogador vê
@@ -628,7 +637,14 @@ a permissão a qualquer momento. Cada nova Furtividade recomeça a lista, até a
 Um golpe corpo a corpo o tira para todos na abertura, com
 [um teste de surpresa por alvo](reacoes.md#surpresa). O mestre pode mudar essa escolha
 para qualquer golpe. Mesmo se o ataque cair e abrir a chance de contra-atacar, vale
-a percepção daquela abertura.
+a percepção daquela abertura. Se o mestre mantiver Escondido no corpo a corpo,
+o sistema rola a percepção em segredo e o jogador de quem passou ganha a
+liberação até a próxima Furtividade. A névoa e a ocultação manual continuam valendo.
+
+Se Killua se aproxima escondido e ataca corpo a corpo, quem só o viu quando
+ele atacou descobre onde ele está. A casa de onde ele saiu e o caminho que
+percorreu continuam em segredo. Se uma fuga deixar uma parede entre os dois,
+a peça de Killua fica fora de vista enquanto a parede cortar a visão.
 
 **O que já passou.** Ver o personagem agora não mostra a ação, a reação ou o ícone que
 ficou oculto antes. Se o mestre retirar Escondido assim que a tentativa abrir, a identidade

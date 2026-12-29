@@ -40,7 +40,16 @@ e a abertura para impedir a alteração de um golpe já aberto.
 A [Furtividade e a busca](api/match-skill-tests.md#furtividade-e-busca) entram por
 `enqueue_action`. O mestre usa `request_search`, `edit_stealth` e `set_perception_viewers`.
 O servidor separa `perception_updated` por leitor e recompõe `match_full_state.observations`
-na entrada. A posição e as barras passam pelos filtros normais da sala.
+na entrada. A posição e as barras passam pelos filtros normais da sala. Na
+surpresa com `keep`, o sucesso atualiza a lista da tentativa para o mestre.
+A reação abre antes da nova resolução, inclusive quando a percepção muda o alcance.
+
+Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. O servidor
+reconstrói a sessão antes de publicar a sala. Falha ao ler a partida ou recuperar
+suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
+O desligamento cancela as leituras pendentes. A nova conexão do mestre pode
+receber o estado enquanto a anterior conclui uma transição, mas seus comandos
+aguardam o término da abertura.
 
 ## Máquina de Estados
 
@@ -123,6 +132,11 @@ carimbados pelo servidor (`NewServerMessage`/`NewClientMessage`), e os do client
 `map_full_state` e, com a partida iniciada, `match_full_state`), sem replay de mensagens perdidas.
 As [barras compartilhadas](api/match-status-effects.md#set_vital_viewers) voltam
 conforme a permissão da partida e a visão atual. A configuração só vai ao mestre.
+
+Se o mapa falhou ao carregar, a sala aguarda a recuperação da visão antes de
+atualizar barras compartilhadas. Se a Furtividade da ação ainda está sendo
+resolvida, a conexão recebe a abertura pelo fluxo normal, depois que a sala
+fixar [quem a percebeu](api/match-combat-ws.md).
 5. **Client** — cria `Client` com `userUUID`, `nickname`, `conn`, canal `send`.
 6. **Registro** — registra client na Room (canal `register`).
 7. **Goroutines** — inicia `go ReadPump()` e `go WritePump()`.

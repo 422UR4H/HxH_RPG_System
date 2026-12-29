@@ -51,8 +51,11 @@ type Event struct {
 // EventRecord é um evento lido do histórico: Effect é o efeito como ficou (removido: como
 // era), com o CharacterID dentro.
 type EventRecord struct {
-	Event  Event
-	Effect Effect
+	// AnchorStored distingue uma ação confirmada junto com o evento de
+	// uma reação trocada ou um turno cuja gravação falhou.
+	AnchorStored bool
+	Event        Event
+	Effect       Effect
 }
 
 // Lists diz se esta lista (já resolvida) inclui userID.

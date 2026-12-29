@@ -78,7 +78,9 @@ type MatchSession struct {
 
 	// A decisão e a surpresa pertencem ao golpe, inclusive se for um contra-ataque.
 	surprises            map[surpriseKey]surpriseState
-	lastAttackPolicies   map[uuid.UUID]string
+	openAmbush           *openingAmbush
+	closedAttacks        map[uuid.UUID]closedAttack
+	perceptionPath       PerceptionPath
 	hiddenAttackPolicies map[uuid.UUID]string
 	// rules is the per-match configuration. The embedded defaults are used until the REST
 	// surface for the master to choose them exists — that is a slice of its own.
@@ -770,6 +772,13 @@ func (s *MatchSession) ApplyMasterAction(
 		}
 	}
 
+	// Só depois de validar a edição inteira. Um alvo novo decide a surpresa
+	// antes da defesa e da releitura das oportunidades de contra-ataque.
+	if ma.TargetID != nil && t != nil && target == t.ActionRef() {
+		if err := s.includeAmbushTargets(target.GetID(), ma.TargetID); err != nil {
+			return nil, err
+		}
+	}
 	if ma.HitSkill != nil {
 		s.captureOverride(target.GetID(), "hit.skillName", match.OriginSystem, masterUUID, target.Attack.Hit.SkillName, *ma.HitSkill)
 		target.Attack.Hit.SkillName = *ma.HitSkill
@@ -1797,7 +1806,8 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
 	s.surprises = nil
-	s.closeHiddenAttackPolicies(tr.Closed)
+	s.openAmbush = nil
+	s.closeHiddenAttacks(tr.Closed)
 	s.settleFeint()
 	var earned []uuid.UUID
 	tr.Damaged, earned = s.applyResolution(tr.ClosedResolution)
@@ -2677,7 +2687,7 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 		}
 		return ErrActionActorMismatch
 	}
-	if err := validateSenses(a, spec); err != nil {
+	if err := s.validateSenses(a, spec); err != nil {
 		return err
 	}
 	if a.Feint != nil {

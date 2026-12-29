@@ -106,10 +106,17 @@ Antes de abrir um ataque ou contra-ataque de alguém Escondido, o mestre pode es
 escolha antes da abertura. Volta a valer a regra normal da arma.
 
 Por padrão o golpe à distância mantém Escondido. O corpo a corpo pede
-[percepção passiva de cada alvo](reacoes.md#surpresa) e tira Escondido para todos.
-Manter o efeito no corpo a corpo preserva o teste de surpresa. Tirar o efeito num
+[uma rolagem secreta de percepção por alvo](reacoes.md#surpresa) e tira Escondido
+para todos. Se você mantiver o efeito, o jogador de quem passou ganha a permissão
+de ver o atacante até a próxima Furtividade. Você não precisa liberar a peça à mão.
+A névoa e a ocultação manual da peça continuam valendo. Tirar o efeito num
 tiro não transforma o tiro em golpe corpo a corpo. Se o mestre aplicou Escondido
 à mão e ainda não há dificuldade de Furtividade, cabe a ele julgar a situação.
+
+Se você acrescentar um alvo depois de abrir o golpe, o sistema
+[rola a surpresa dele](reacoes.md#surpresa) contra a Furtividade da abertura.
+Cada alvo testa uma vez, mesmo se sair da lista e voltar. Um sucesso só dá
+visão do atacante se você manteve Escondido e aquela tentativa ainda vale.
 
 ## Ver pelos olhos de um personagem
 

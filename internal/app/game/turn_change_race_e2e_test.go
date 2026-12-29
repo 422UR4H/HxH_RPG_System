@@ -343,3 +343,154 @@ func TestOpenGuard_StillPendingIsWrittenInTheTurnThatCloses(t *testing.T) {
 		})
 	}
 }
+
+func TestReconnectWhileStealthIsOpening(t *testing.T) {
+	for _, verb := range []string{"open_next_action", "pull_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f, slow := slowCloseFixture(t)
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			h.openPCAttackOnNPC(t)
+			intent := attemptPayload(f.npcID)
+			intent["stealth"] = true
+			sendWS(t, m, "enqueue_action", intent)
+			if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+				t.Fatal(errorCodes(t, mc))
+			}
+			entered, unlock := slow.arm()
+			release := sync.OnceFunc(unlock)
+			defer release()
+			sendWS(t, m, verb, game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)})
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal(errorCodes(t, mc))
+			}
+			_ = b.Close()
+			b = connectWS(t, f.server.URL, f.bystanderUUID, f.matchUUID)
+			bc = collectFrom(b)
+			if !bc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+				t.Fatal("reconnect blocked on previous turn")
+			}
+			before := rawLast(t, "third", bc, game.MsgTypeMatchFullState)
+			if v := before["openTurn"]; len(v) > 0 && string(v) != "null" {
+				t.Errorf("premature opening in snapshot: %s", v)
+			}
+			release()
+			if !bc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+				t.Fatal("missing opening")
+			}
+			assertReduced(t, "third", rawLast(t, "third", bc, game.MsgTypeTurnOpened), "actorId", "actionId", "action")
+		})
+	}
+}
+
+func TestChainReadersFollowStealthAtOpening(t *testing.T) {
+	f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
+	f.seedStatusBoard(t, statusNPCInSight)
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	h := hiddenTable{f, m, p, b, mc, pc, bc}
+	h.hide(t, f.attackerID, map[string]any{"mode": "public"})
+	intent := attemptPayload(f.attackerID)
+	intent["move"] = map[string]any{"category": "Shift", "position": [3]int{15, 4}}
+	intent["tests"] = chainTests("Acrobatics")
+	sendWS(t, p, "enqueue_action", intent)
+	awaitChainCount(t, "master", mc, 1)
+	f.setMargin(t, lastChainUpdate(t, "master", mc), 1)
+	openNext(t, m, mc)
+	chatBarrier(t, m, mc, pc, bc)
+	assertReduced(t, "third", rawLast(t, "third", bc, game.MsgTypeTurnOpened), "actorId", "actionId", "action")
+	if bc.count(game.MsgTypeActionChainUpdated) != 0 || pc.count(game.MsgTypeActionChainUpdated) == 0 {
+		t.Fatalf("chain after stealth renewal: third %d, owner %d", bc.count(game.MsgTypeActionChainUpdated), pc.count(game.MsgTypeActionChainUpdated))
+	}
+}
+
+// Duas conexões sucessivas do mestre podem ter comandos em andamento.
+// Mesmo na nova conexão, fechar só pode gravar o turno depois da abertura.
+func TestMasterReconnectCannotCloseBeforeOpeningStealth(t *testing.T) {
+	f, _ := slowCloseFixture(t)
+	m, p, b, mc, pc, bc := f.connectNoBoard(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	h := hiddenTable{f, m, p, b, mc, pc, bc}
+	first := h.openPCAttackOnNPC(t)
+	intent := attemptPayload(f.bystanderID)
+	intent["stealth"] = true
+	sendWS(t, b, "enqueue_action", intent)
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal(errorCodes(t, bc))
+	}
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	release := sync.OnceFunc(room.PauseResolutionForTest())
+	defer release()
+	sendWS(t, m, "open_next_action", struct{}{})
+	f.awaitPersistedTurn(t, first)
+	var second uuid.UUID
+	f.inRoomLock(t, func() { second = f.session.CurrentTurnID() })
+	if second == uuid.Nil || second == first {
+		t.Fatal("missing second turn")
+	}
+	next := connectWS(t, f.server.URL, f.masterUUID, f.matchUUID)
+	defer func() { _ = next.Close() }()
+	c := collectFrom(next)
+	if !c.await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("master failed to reconnect")
+	}
+	sendWS(t, next, "close_turn", game.CloseTurnPayload{Confirm: true})
+	// O turno anterior já foi gravado, mas a primeira conexão ainda deve
+	// anunciar sua resolução e abrir o seguinte antes que a nova o feche.
+	if c.await(game.MsgTypeTurnClosed, 150*time.Millisecond) {
+		t.Error("second connection closed the turn before stealth was resolved")
+	}
+	release()
+	f.awaitPersistedTurn(t, second)
+	data := lastClose(t, f)
+	if len(data.Observations) != 1 || data.Observations[0].ActorID != f.bystanderID ||
+		data.Observations[0].TurnID != second || data.Observations[0].Kind != "stealth" {
+		t.Errorf("lost stealth on reconnect: %+v", data.Observations)
+	}
+}
+
+func TestMovingFromManualHiddenDefersRepliesUntilAmbush(t *testing.T) {
+	f, slow := slowCloseFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	h := hiddenTable{f, m, p, b, mc, pc, bc}
+	h.hide(t, f.attackerID, nil)
+	search := attemptPayload(f.npcID)
+	search["search"] = "Hearing"
+	sendWS(t, m, "enqueue_action", search)
+	h.openNext(t)
+	enqueueChainAttack(t, p, f.attackerID, f.victimID, map[string]any{
+		"move": map[string]any{"category": "Shift", "position": [3]int{15, 4, 0}},
+	})
+	if !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal(errorCodes(t, pc))
+	}
+	id := lastActionQueuedID(t, mc)
+	entered, unlock := slow.arm()
+	release := sync.OnceFunc(unlock)
+	defer release()
+	sendWS(t, m, "pull_action", game.PullActionPayload{ActionID: id})
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal(errorCodes(t, mc))
+	}
+	// O jogador já conhece o ID pela ficha que atacou. A eventual
+	// Furtividade do deslocamento ainda não foi rolada para a outra ficha.
+	sendWS(t, p, "attach_reaction", game.ActionPayload{ActorID: f.victimID, ReactToID: id, ReactionKind: "dodge", Dodge: &game.DodgePayload{}})
+	chatBarrier(t, p, mc, pc, bc)
+	if pc.count(game.MsgTypeReactionAttached) != 0 || errorCodesSince(t, pc, 0, "game_error") != 1 {
+		t.Errorf("unexpected early reaction: %v", errorCodes(t, pc))
+	}
+	release()
+	if !awaitCount(mc, game.MsgTypeTurnOpened, 2, 2*time.Second) {
+		t.Fatal("attack did not open")
+	}
+	if o := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated); o.Kind != "ambush" || len(o.Readings) != 1 || o.Readings[0].Grade != "none" {
+		t.Fatalf("expected an ambush after movement: %+v", o)
+	}
+}

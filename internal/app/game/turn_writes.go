@@ -25,6 +25,9 @@ import (
 // TurnCloseData; a new kind of in-turn data adds a field here and its drain there.
 type turnWrites struct {
 	observations []skilltest.Observation
+	// Um contra-ataque pode herdar uma abertura, ser reaberto ou voltar de uma suspensão.
+	// Só a primeira abertura efetiva do golpe decide a surpresa e a perda de Escondido.
+	perceivedStrikes map[uuid.UUID]bool
 	// automaticTests são os testes do atordoamento do golpe (cause hit) que o fechamento deste
 	// turno rolou, já com os leitores: gravados na transação dele, depois da linha da ação (o
 	// contêiner). Perdidos com o turno se o fechamento falha (a ação não vira linha).

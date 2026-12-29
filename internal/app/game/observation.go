@@ -115,6 +115,9 @@ func (r *Room) observationsForLocked(pid uuid.UUID) []ObservationPayload {
 // A geometria é a da ficha. Uma parede que só bloqueia movimento não corta a visão.
 func (r *Room) perceptionPathLocked(from, to uuid.UUID) (matchsession.PerceptionTarget, bool) {
 	if !r.hasBoardLocked() {
+		if r.boardLoadFailed {
+			return matchsession.PerceptionTarget{}, false
+		}
 		return matchsession.PerceptionTarget{CanSee: true}, true
 	}
 	a, ok := r.pieceSlotOf(from.String())
@@ -165,6 +168,31 @@ func (r *Room) saveObservationLocked(o skilltest.Observation, turn uuid.UUID) er
 	return nil
 }
 
+// O empurrão entre turnos cria uma tentativa nova. Ela só acrescenta à fila,
+// enquanto edições, concessões e gravações de turno passam por persistMu.
+// Descartar apenas o prefixo gravado preserva um segundo empurrão simultâneo.
+func (r *Room) flushPendingObservations() {
+	repo, ok := r.deps.SkillTestRepo.(observationWriter)
+	if !ok {
+		return
+	}
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.mu.RLock()
+	pending := slices.Clone(r.unwrittenObservations)
+	r.mu.RUnlock()
+	if len(pending) == 0 {
+		return
+	}
+	if err := repo.SaveObservations(context.Background(), pending); err != nil {
+		log.Printf("Não foi possível salvar a percepção da partida %s: %v", r.matchUUID, err)
+		return
+	}
+	r.mu.Lock()
+	r.unwrittenObservations = slices.Clone(r.unwrittenObservations[len(pending):])
+	r.mu.Unlock()
+}
+
 type perceptionCommand struct {
 	AttemptID   uuid.UUID                      `json:"attemptId"`
 	Visibility  *StatusEffectVisibilityPayload `json:"visibility"`
@@ -192,6 +220,12 @@ func (r *Room) handlePerception(client *Client, kind MessageType, raw json.RawMe
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
 	}
+	if kind == MsgTypeRequestSearch && r.boardLoadFailed && !r.hasBoardLocked() {
+		r.mu.Unlock()
+		r.persistMu.Unlock()
+		client.SendMessage(NewErrorMessage("board_unavailable", boardUnavailableMessage))
+		return
+	}
 	change, err := r.perceptionCommandLocked(kind, p)
 	r.mu.Unlock()
 	r.persistMu.Unlock()
@@ -216,7 +250,7 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 		if e != nil {
 			return change, e
 		}
-		if current.TurnID != turn {
+		if current.TurnNotPersisted || current.TurnID != turn {
 			return change, errtext.Sentence("Edite a tentativa no turno em que ela surgiu ou entre turnos, se foi um empurrão fora de turno.")
 		}
 		if p.Bias < -match.MaxBiasLevels || p.Bias > match.MaxBiasLevels {
@@ -247,17 +281,18 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 	}
 	if kind == MsgTypeSetPerceptionViewers {
 		change.refreshLocked(r, o.ActorID)
+		change.readers = &o
+	} else {
+		change.report = &o
 	}
-	change.report = &o
-	change.masterOnly = kind == MsgTypeSetPerceptionViewers
 	return change, nil
 }
 
 type perceptionChange struct {
-	before, after     map[uuid.UUID]map[string]bool
-	actor             uuid.UUID
-	report            *skilltest.Observation
-	masterOnly, flush bool
+	before, after   map[uuid.UUID]map[string]bool
+	actor           uuid.UUID
+	report, readers *skilltest.Observation
+	flush           bool
 }
 
 func (c *perceptionChange) refreshLocked(r *Room, actor uuid.UUID) {
@@ -268,6 +303,7 @@ func (c *perceptionChange) refreshLocked(r *Room, actor uuid.UUID) {
 
 func (r *Room) announcePerception(change perceptionChange) {
 	if change.flush {
+		r.flushPendingObservations()
 		r.flushStatusEffects()
 	}
 	if change.actor != uuid.Nil {
@@ -277,15 +313,21 @@ func (r *Room) announcePerception(change perceptionChange) {
 		r.syncStatusViews([]uuid.UUID{change.actor})
 		r.refreshStrikeReach()
 	}
-	if change.report == nil {
+	if change.report == nil && change.readers == nil {
 		return
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	// A lista atualizada é privada do mestre. O dono do atacante já
+	// recebeu sua Furtividade e não deve descobrir quem o percebeu.
+	if c := r.clients[r.masterUUID]; change.readers != nil && c != nil {
+		p, _ := r.observationForLocked(*change.readers, r.masterUUID)
+		c.SendMessage(NewServerMessage(MsgTypePerceptionUpdated, p))
+	}
+	if change.report == nil {
+		return
+	}
 	for pid, c := range r.clients {
-		if change.masterOnly && pid != r.masterUUID {
-			continue
-		}
 		if p, ok := r.observationForLocked(*change.report, pid); ok {
 			c.SendMessage(NewServerMessage(MsgTypePerceptionUpdated, p))
 		}
@@ -295,9 +337,12 @@ func (r *Room) announcePerception(change perceptionChange) {
 func (r *Room) recordPerceptionLocked(before statusBefore, actor, turn uuid.UUID, o *skilltest.Observation, writes []statuseffect.Write) perceptionChange {
 	change := perceptionChange{report: o}
 	if o != nil {
-		if err := r.saveObservationLocked(*o, turn); err != nil {
-			log.Printf("Gravação da percepção %s pendente: %v", o.ID, err)
-			r.unwrittenObservations = putObservation(r.unwrittenObservations, *o)
+		if turn != uuid.Nil {
+			w := r.turnWritesLocked(turn)
+			w.observations = putObservation(w.observations, *o)
+		} else if _, ok := r.deps.SkillTestRepo.(observationWriter); ok {
+			r.unwrittenObservations = append(r.unwrittenObservations, *o)
+			change.flush = true
 		}
 	}
 	if len(writes) > 0 {
@@ -311,7 +356,7 @@ func (r *Room) recordPerceptionLocked(before statusBefore, actor, turn uuid.UUID
 			w := r.turnWritesLocked(turn)
 			w.statusEffects = append(w.statusEffects, writes...)
 		} else {
-			change.flush = r.holdStatusEffectWritesLocked(writes)
+			change.flush = r.holdStatusEffectWritesLocked(writes) || change.flush
 		}
 	}
 	return change
@@ -331,25 +376,34 @@ func (r *Room) pendAmbushLocked(a *action.Action) {
 	if a == nil || a.Attack == nil || !matchsession.IsMeleeWeapon(a.Attack.Weapon) {
 		return
 	}
-	if o, ok := r.session.CurrentStealth(a.GetActorID()); ok && o.Stealth != nil {
+	// Mesmo um Escondido manual pode ganhar a primeira CD na chegada
+	// da peça. Só liberamos as respostas após avaliar esse movimento.
+	if _, hidden := r.hiddenEffectOfLocked(a.GetActorID()); hidden {
 		r.session.MarkSurprisePending(a)
 	}
 }
 
 func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptionChange {
-	if a.Attack == nil || a.Feint != nil {
+	if a.Attack == nil || a.Feint != nil || a.StrikeSuspended {
 		return perceptionChange{}
 	}
 	s := r.session
 	actor, act := a.GetActorID(), a.GetID()
+	if a.ReactToID != uuid.Nil {
+		w := r.turnWritesLocked(turn)
+		if w.perceivedStrikes[act] {
+			return perceptionChange{}
+		}
+		if w.perceivedStrikes == nil {
+			w.perceivedStrikes = make(map[uuid.UUID]bool)
+		}
+		w.perceivedStrikes[act] = true
+	}
 	melee := matchsession.IsMeleeWeapon(a.Attack.Weapon)
 	if melee {
 		for _, id := range a.TargetID {
 			s.SetSurprised(act, id, false)
 		}
-	}
-	if a.StrikeSuspended {
-		return perceptionChange{}
 	}
 	if _, hidden := r.hiddenEffectOfLocked(actor); !hidden {
 		return perceptionChange{}
@@ -361,23 +415,52 @@ func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptio
 		return perceptionChange{}
 	}
 	before := r.statusBeforeLocked(s, &act)
-	var report *skilltest.Observation
+	var report, readers *skilltest.Observation
 	if melee && measured {
-		o, err := s.Ambush(actor, turn, act, a.TargetID, r.perceptionPathLocked)
+		o, updated, err := s.Ambush(actor, turn, act, a.TargetID)
 		if err != nil {
 			log.Printf("Erro na leitura da emboscada %s: %v", act, err)
 			return perceptionChange{}
 		}
-		for _, v := range o.Readings {
-			s.SetSurprised(act, v.Check.CharacterID, v.Grade == string(skilltest.GradeNone))
-		}
-		report = &o
+		report, readers = o, updated
 	}
 	var writes []statuseffect.Write
 	if policy == "remove" || melee && policy != "keep" {
 		writes = s.Expose(actor)
 	}
-	return r.recordPerceptionLocked(before, actor, turn, report, writes)
+	return r.recordAttackPerceptionLocked(before, actor, turn, report, readers, writes)
+}
+
+func (r *Room) recordAttackPerceptionLocked(before statusBefore, actor, turn uuid.UUID, report, readers *skilltest.Observation, writes []statuseffect.Write) perceptionChange {
+	change := r.recordPerceptionLocked(before, actor, turn, report, writes)
+	if readers != nil {
+		w := r.turnWritesLocked(turn)
+		w.observations = putObservation(w.observations, *readers)
+		change.readers = readers
+		change.before = before.pieces
+		change.refreshLocked(r, actor)
+	}
+	return change
+}
+
+// Na história, o alvo acrescentado percebeu o golpe na abertura. Só esse
+// golpe ganha os leitores novos. O movimento e as demais ações conservam os seus.
+func (r *Room) recordAmbushEditLocked(before statusBefore) perceptionChange {
+	update := r.session.TakeAmbushUpdate()
+	if update == nil {
+		return perceptionChange{}
+	}
+	o := &update.Report
+	w := r.turnWritesLocked(o.TurnID)
+	if h, ok := w.actionHiddenFrom[o.ActorID]; ok && h.Effect == o.EffectID {
+		for _, pid := range update.Viewers {
+			if !slices.Contains(h.PerceivedBy, pid) {
+				h.PerceivedBy = append(h.PerceivedBy, pid)
+			}
+		}
+		w.actionHiddenFrom[o.ActorID] = h
+	}
+	return r.recordAttackPerceptionLocked(before, o.ActorID, o.TurnID, o, update.Readers, nil)
 }
 
 func (r *Room) openingPerception(turn uuid.UUID, a action.Action) {

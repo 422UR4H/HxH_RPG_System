@@ -16,7 +16,7 @@ import (
 // PerceptionPath lê a posição de duas fichas, sem juntar a visão do jogador.
 type PerceptionPath func(observer, subject uuid.UUID) (PerceptionTarget, bool)
 
-func validateSenses(a *action.Action, spec *ChainSpec) error {
+func (s *MatchSession) validateSenses(a *action.Action, spec *ChainSpec) error {
 	if !a.Stealth && a.Search == "" {
 		return nil
 	}
@@ -28,6 +28,16 @@ func validateSenses(a *action.Action, spec *ChainSpec) error {
 		a.ReleaseEffectID != nil || len(a.Skills) > 0 ||
 		spec != nil && (len(spec.Tests) > 0 || len(spec.Steps) > 0) {
 		return skillTestInvalid("Envie a tentativa sem alvo nem outros testes.")
+	}
+	if m := a.Move; m != nil && m.From != nil {
+		// O movimento só paga a tentativa se ela sair da casa de origem do trecho.
+		origin := *m.From
+		if tail := s.MoveChainTail(a.GetActorID()); tail != nil {
+			origin = tail.Move.Position
+		}
+		if origin[0] == m.Position[0] && origin[1] == m.Position[1] {
+			return chainInvalid("Para se esconder parado, envie a tentativa sem movimento.")
+		}
 	}
 	return nil
 }
@@ -82,7 +92,7 @@ func (s *MatchSession) PerceivedEffect(e statuseffect.Effect) statuseffect.Effec
 	a := &statuseffect.Audience{Everyone: o.Everyone}
 	if !o.Everyone {
 		a.Players = slices.Collect(maps.Keys(o.Grants))
-		if owner := s.charToPlayer[e.CharacterID.String()]; owner != uuid.Nil && !slices.Contains(a.Players, owner) {
+		if owner := s.charToPlayer[e.CharacterID.String()]; s.IsPlayerParticipant(owner) && !slices.Contains(a.Players, owner) {
 			a.Players = append(a.Players, owner)
 		}
 		sortCharacters(a.Players)
@@ -158,15 +168,20 @@ func (s *MatchSession) Expose(id uuid.UUID) []statuseffect.Write {
 }
 
 func (s *MatchSession) observeHidden(o *skilltest.Observation, observers []uuid.UUID, dc int, path PerceptionPath) error {
+	seen := make(map[uuid.UUID]bool, len(observers))
 	for _, id := range observers {
-		if id == o.ActorID || s.charSheets[id] == nil {
+		if id == o.ActorID || s.charSheets[id] == nil || seen[id] {
 			continue
 		}
+		seen[id] = true
 		t, ok := path(id, o.ActorID)
 		if !ok {
 			continue
 		}
 		t.Difficulty = dc
+		// A surpresa é automática como a observação habitual, mas usa dados
+		// próprios de cada alvo, sem comparar a rolagem ao valor passivo.
+		t.Active = o.Kind == "ambush"
 		c := skilltest.Check{CharacterID: id}
 		g, err := s.ResolvePerception(&c, t, o.At)
 		if err != nil {
@@ -177,15 +192,84 @@ func (s *MatchSession) observeHidden(o *skilltest.Observation, observers []uuid.
 	return nil
 }
 
-func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID, path PerceptionPath) (skilltest.Observation, error) {
-	o := s.newObservation("ambush", actor, turn, act)
+func (s *MatchSession) rollAmbush(current skilltest.Observation, turn, act uuid.UUID, targets []uuid.UUID) (*skilltest.Observation, error) {
+	o := s.newObservation("ambush", current.ActorID, turn, act)
+	o.EffectID = current.EffectID
+	if s.perceptionPath == nil {
+		return nil, skillTestInvalid("Falta a geometria da percepção para abrir o golpe.")
+	}
+	err := s.observeHidden(&o, targets, current.Stealth.Outcome.Total, s.perceptionPath)
+	return &o, err
+}
+
+// Ambush resolve cada defesa apenas para este golpe. Com Escondido mantido,
+// devolve também a tentativa vigente se ela ganhou algum leitor. A sala grava
+// as duas observações no fechamento do golpe, sem alterar a abertura anterior.
+func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID) (*skilltest.Observation, *skilltest.Observation, error) {
 	current, ok := s.CurrentStealth(actor)
 	if !ok || current.Stealth == nil {
-		return o, nil
+		return nil, nil, nil
 	}
-	o.EffectID = current.EffectID
-	err := s.observeHidden(&o, targets, current.Stealth.Outcome.Total, path)
-	return o, err
+	closed := s.closedAttacks[act]
+	o, err := closed.ambush, closed.err
+	if o == nil && err == nil {
+		o, err = s.rollAmbush(current, turn, act, targets)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	// Só a ação principal aceita troca de alvos. A abertura de uma resposta
+	// no mesmo turno não pode substituir a Furtividade do golpe original.
+	if t := s.openTurn(); t != nil && t.GetID() == turn && t.ActionRef().GetID() == act {
+		s.openAmbush = &openingAmbush{
+			report: *o, attemptID: current.ID, difficulty: current.Stealth.Outcome.Total,
+			included: make(map[uuid.UUID]bool, len(targets)),
+		}
+		for _, id := range targets {
+			s.openAmbush.included[id] = true
+		}
+	}
+	updated, _ := s.applyAmbushReadings(*o, current.ID, o.Readings, closed.ambush == nil)
+	return o, updated, nil
+}
+
+// Só as novas leituras concedem visão. Reprocessar a lista inteira devolveria
+// uma permissão que o mestre já pode ter retirado de outro jogador.
+func (s *MatchSession) applyAmbushReadings(o skilltest.Observation, attemptID uuid.UUID, readings []skilltest.Reading, open bool) (*skilltest.Observation, []uuid.UUID) {
+	current, ok := s.CurrentStealth(o.ActorID)
+	keep := ok && current.ID == attemptID && s.HiddenAttackPolicy(o.ActionID) == "keep"
+	owner := s.charToPlayer[o.ActorID.String()]
+	var updated *skilltest.Observation
+	var viewers []uuid.UUID
+	for _, v := range readings {
+		id, passed := v.Check.CharacterID, v.Check.Passed()
+		if open {
+			s.SetSurprised(o.ActionID, id, !passed)
+		}
+		if !keep || !passed {
+			continue
+		}
+		player := s.charToPlayer[id.String()]
+		if player == owner || !s.IsPlayerParticipant(player) {
+			continue
+		}
+		viewers = append(viewers, player)
+		if _, seen := current.Grants[player]; seen || current.Everyone {
+			continue
+		}
+		if updated == nil {
+			// A gravação do turno anterior pode ainda usar a lista antiga.
+			grants := make(map[uuid.UUID]time.Time, len(current.Grants)+1)
+			maps.Copy(grants, current.Grants)
+			current.Grants = grants
+			updated = &current
+		}
+		current.Grants[player] = o.At
+	}
+	if updated != nil {
+		s.RememberObservation(current)
+	}
+	return updated, viewers
 }
 
 // Search reutiliza a tentativa inclusive quando a parede muda o sentido de uma comparação.
@@ -257,9 +341,7 @@ func (s *MatchSession) ReviseStealth(id uuid.UUID, cond action.RollCondition) (s
 	for i := range o.Readings {
 		r := &o.Readings[i]
 		r.Check.Difficulty.Value += delta
-		if m, ok := r.Check.Margin(); ok {
-			r.Grade = string(skilltest.PerceptionGrade(m, s.perceptionRules.Cuts))
-		}
+		r.Grade = string(s.perceptionGrade(&r.Check))
 	}
 	return o, nil
 }

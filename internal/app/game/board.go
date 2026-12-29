@@ -12,6 +12,7 @@ import (
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	fogentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -145,10 +146,35 @@ func (r *Room) persistBoardOutsideTurn(reason string) {
 	r.savePersistedBoard(reason, true)
 }
 
+// Uma retomada não pode juntar a posição nova à permissão antiga.
+// Fora da transação do turno, tente recuperar as escritas antes do mapa
+// e confira de novo com a trava do próprio retrato.
+func (r *Room) hiddenWritePendingLocked() bool {
+	for _, op := range r.unwrittenStatusEffects {
+		if op.Effect.Kind == statuseffect.KindHidden {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Room) retryBoardSight() {
+	r.mu.RLock()
+	observations, hidden := len(r.unwrittenObservations) != 0, r.hiddenWritePendingLocked()
+	r.mu.RUnlock()
+	if observations {
+		r.flushPendingObservations()
+	}
+	if hidden {
+		r.flushStatusEffects()
+	}
+}
+
 func (r *Room) savePersistedBoard(reason string, outsideTurnOnly bool) {
 	if r.deps.SaveBoardUC == nil {
 		return
 	}
+	r.retryBoardSight()
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.persistBoardLocked(reason, outsideTurnOnly)
@@ -165,6 +191,11 @@ func (r *Room) persistBoardLocked(reason string, outsideTurnOnly bool) {
 	r.mu.RLock()
 	if outsideTurnOnly && r.openTurnIDLocked() != uuid.Nil {
 		r.mu.RUnlock()
+		return
+	}
+	if len(r.unwrittenObservations) != 0 || r.hiddenWritePendingLocked() {
+		r.mu.RUnlock()
+		log.Printf("Tabuleiro da partida %s aguarda gravação da visibilidade.", r.matchUUID)
 		return
 	}
 	b, mems := r.boardSnapshotLocked()

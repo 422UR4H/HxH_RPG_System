@@ -582,7 +582,7 @@ e sai ao acontecer ou quando a ação é descartada.
 final da Furtividade. `ResolvePerception` recebe a geometria da sala em `PerceptionTarget`.
 `CanSee` indica a visão da casa pela ficha, ignorando a ocultação do próprio alvo.
 A dificuldade é o total da Furtividade mais o ajuste de parede e
-`floor(log2(max(1, casas))) × passo`. A percepção é secreta e passiva, salvo busca ativa.
+`floor(log2(max(1, casas))) × passo`. A percepção é secreta. A habitual é passiva. A busca e a surpresa são roladas.
 
 `SelectPerception` não rola. Uma escolha explícita da busca precede a preferência do
 mestre por ficha. Sem ambas, vale Visão. `best` compara o valor efetivo da perícia
@@ -593,10 +593,27 @@ registre a falha automática sem dados. A edição conserva o `Check`, o instant
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
 
-No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa o resultado
-passivo por ficha contra a CD vigente. A margem zero já permite reagir, mesmo que
-o grau só sugira presença. A decisão de manter ou retirar Escondido é separada
-do resultado. Sem CD, a arbitragem fica com o mestre.
+No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa
+`PerceptionTarget.Active` com o conjunto da partida (2D10), uma rolagem por
+ficha distinta, inclusive quando há vários alvos do mesmo jogador. O servidor
+rola em segredo. Aplicam-se os dados extras, o crítico e a falha crítica comuns,
+sem piso ou teto passivo. Em falha automática não há dados. Sem CD, a arbitragem
+fica com o mestre.
+
+`Check.Passed()` decide a reação e a liberação de `keep` independentemente do
+grau sugerido. Empate passa. `Ambush` preserva a lista pública ou copia a lista
+anterior e soma os jogadores dos alvos bem-sucedidos, sem trocar as datas já
+registradas. O mestre e o dono do atacante já têm acesso. A transação do golpe
+grava a comparação e a lista da tentativa original juntas. A consulta de
+tentativas vigentes usa a ordem original. Uma nova Furtividade reinicia a lista.
+
+Ao [acrescentar um alvo](combat-engine.md#surpresa-por-golpe), a CD base vem
+da Furtividade da abertura, mesmo se o golpe tirou Escondido. A primeira
+inclusão usa o sentido, os status, a distância e a parede daquela ficha.
+O relatório conserva o instante da abertura e todos os testes já feitos.
+Só as leituras novas podem conceder acesso. Compare o ID da tentativa, pois
+uma nova Furtividade pode reutilizar o mesmo efeito. Uma retirada de permissão
+pelo mestre não é desfeita quando outro alvo entra.
 
 A migração `20261226001000` separa os números em `match_perception_rules` e os sentidos
 em `match_perception_senses`, com vínculo à ficha participante. O [comando do mestre](../api/match-skill-tests.md#regras-de-percepção)
@@ -612,6 +629,10 @@ padrões. Um erro de leitura interrompe a carga para evitar uma troca silenciosa
 ambos custam a barra de ação. A tentativa com movimento puro conserva a barra de
 movimento. As declarações são mutuamente exclusivas e não levam alvos, ataques,
 reações ou testes da corrente. A edição posterior respeita os mesmos limites.
+
+A sessão verifica a autoria antes de comparar a casa do destino com `MoveChainTail`
+ou, no primeiro trecho, `move.from`. Só mudar a altura não basta. A abertura
+confere o deslocamento real novamente, inclusive se a peça já saiu do tabuleiro.
 
 Na abertura, `Room` cruza a posição das duas peças usando `SlotDistance` e o
 polígono de `VisibilityFrom` da ficha observadora. O cálculo ignora o próprio
@@ -632,6 +653,18 @@ linha. A próxima gravação leva a seleção mais recente de cada id. `PersistM
 também leva as pendências. Fora de turno, a concessão só entra em memória depois
 de gravada. `CurrentObservations` recupera a última Furtividade por efeito daquela
 partida. A sessão descarta efeitos inativos e não lança dados na recarga.
+
+A tentativa encerrada que perdeu os vínculos de turno e ação recebe
+`TurnNotPersisted` no corpo da observação. Isso preserva a recusa de edição
+após reidratar e distingue o caso de um empurrão realizado entre turnos.
+Ocorrências antigas sem esses vínculos nem a marca seguem o tratamento legado.
+
+Entre turnos, o empurrão acrescenta uma tentativa às pendências.
+`flushPendingObservations` conserva a ordem com `persistMu` e solta a trava da sala
+durante a escrita. A gravação do tabuleiro e a troca de mapa tentam recuperar
+as pendências. Se ainda faltar gravar a tentativa ou o efeito Escondido, a
+posição nova não substitui a antiga no banco. Isso evita reabrir uma posição
+nova para leitores antigos após reiniciar.
 
 O contrato de [Furtividade e busca](../api/match-skill-tests.md#furtividade-e-busca)
 descreve a lista atual. No [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)

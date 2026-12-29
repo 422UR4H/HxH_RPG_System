@@ -440,3 +440,31 @@ func TestBuildMapFullState_PlayerDoesNotSeePieceBehindWall(t *testing.T) {
 		t.Fatal("master must see every piece")
 	}
 }
+
+// O fim da reação pode revelar a peça antes que a fuga leve o observador
+// para o outro lado da parede. O aviso chega depois do mapa da fuga.
+func TestLateHiddenChangeCannotUndoTheNewFieldOfView(t *testing.T) {
+	r, _, player, _ := liveMatchRoom(t)
+	c := NewClient(player, nil, "observer")
+	r.clients[player] = c
+	recompute(t, r, player)
+	before := r.pieceSightLocked()
+	r.pieces["other"] = PieceMovedPayload{PieceID: "other", CharacterID: uuid.NewString(), Slot: squareSlot(2, 1)}
+	after := r.pieceSightLocked()
+	if !after[player]["other"] {
+		t.Fatal("expected the other piece in sight before the escape")
+	}
+	own := r.pieces["p1"]
+	own.Slot = squareSlot(4, 1)
+	r.pieces["p1"] = own
+	recompute(t, r, player)
+	if r.pieceSightLocked()[player]["other"] {
+		t.Fatal("expected the wall to cut sight")
+	}
+	r.relayHiddenChange(before, after)
+	select {
+	case raw := <-c.send:
+		t.Fatalf("late notification revealed the piece behind the wall: %s", raw)
+	default:
+	}
+}

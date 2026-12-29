@@ -43,6 +43,18 @@ gravou depois da primeira conferência do handler, o `ErrRoomClosed` não vira 4
 `rejectMatchEnded` em `handler.go`; o mestre relê o fim antes de criar sala nova). Quem registra
 em uma sala que já encerrou mas ainda não parou recebe o mesmo `match_ended` + 4002.
 
+#### Falha ao retomar a partida
+
+Se o servidor não conseguir confirmar o início ou recuperar a sessão, inclusive
+as permissões de visão, o mestre recebe `error` com código `game_error` e a
+mensagem “Não foi possível carregar a partida. Tente entrar de novo.” O socket
+fecha com **1013** (`try again later`). O mestre pode tentar entrar de novo.
+Nenhum estado de sala ou mapa é enviado nessa conexão.
+
+Um jogador que chega durante a inicialização aguarda a entrada do mestre.
+Se a sala não abriu, recebe `lobby_not_open` e 4001. Se a partida acabou,
+vale `match_ended` e 4002.
+
 #### `connection_replaced`
 
 The same account (master or player) opening a second connection — a second tab, a reload

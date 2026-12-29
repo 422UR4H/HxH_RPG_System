@@ -131,12 +131,14 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 		}
 		change.StoryAt = &at
 	}
+	r.retryBoardSight()
 	r.clockPersistMu.Lock()
 	defer r.clockPersistMu.Unlock()
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
 	s, rev, current, failed := r.session, r.mapRevision, r.mapUUID, r.boardLoadFailed
+	sightPending := len(r.unwrittenObservations) != 0 || r.hiddenWritePendingLocked()
 	replaced := r.clients[c.userUUID] != nil && r.clients[c.userUUID] != c
 	r.mu.RUnlock()
 	if r.isMatchEnded() {
@@ -153,6 +155,10 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 	}
 	if current == p.MapUUID {
 		fail("invalid_map", "Escolha outro mapa.")
+		return nil, nil
+	}
+	if sightPending {
+		fail("game_error", "Não foi possível salvar quem vê as peças. Tente trocar o mapa novamente.")
 		return nil, nil
 	}
 	if failed || r.deps.MapDestination == nil || r.deps.MapWriter == nil {

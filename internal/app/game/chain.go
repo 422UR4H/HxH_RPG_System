@@ -150,6 +150,19 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 		}
 		out = out.merge(r.applyChainHappeningLocked(h, nil))
 	}
+	// Uma substituição da padrão já aberta ou a conversão de um repelir
+	// também pode abrir o golpe, sem outro open_reaction do mestre.
+	if id := r.openTurnIDLocked(); id != uuid.Nil && r.session.HasReactionStrikes() {
+		t := r.session.GetActiveRound().CurrentTurn()
+		for _, rid := range t.OpenedReactionIDs() {
+			if a := t.Counterattack(rid); a != nil {
+				change := r.attackPerceptionLocked(*a, id)
+				if change.report != nil || change.actor != uuid.Nil {
+					out.perceptions = append(out.perceptions, change)
+				}
+			}
+		}
+	}
 	return out
 }
 
@@ -231,6 +244,11 @@ func (r *Room) applyChainHappeningReadersLocked(
 		}
 	}
 	out = out.merge(r.applyAgainstLocked(h, closed))
+	// A chegada pode renovar as permissões, e o golpe pode expor o ator.
+	// announceOpenedTurn entrega essa corrente com os mesmos leitores da ação.
+	if r.pendingSight != uuid.Nil {
+		ids = slices.DeleteFunc(ids, func(id uuid.UUID) bool { return id == r.pendingSight })
+	}
 	for _, id := range ids {
 		if ch := s.Chain(id); ch != nil && ch.HappenedAt != nil {
 			r.grantChainViewersLocked(ch, now)
@@ -629,6 +647,9 @@ func (r *Room) chainsForFullStateLocked(p *MatchFullStatePayload, pid uuid.UUID,
 		return
 	}
 	for _, ch := range r.session.Chains() {
+		if ch.ActionID == r.pendingSight {
+			continue
+		}
 		if isMaster {
 			p.Chains = append(p.Chains, r.masterChainLocked(ch))
 			continue
@@ -713,6 +734,10 @@ func (r *Room) transitionChainsLocked(
 		}
 	}
 	if opened != nil {
+		a := opened.ActionRef()
+		if _, hidden := r.hiddenEffectOfLocked(a.GetActorID()); hidden || a.Stealth {
+			r.pendingSight = a.GetID()
+		}
 		openedNews = r.applyChainHappeningLocked(openedH, nil)
 		openedNews = openedNews.merge(r.drainChainHappeningLocked())
 		return

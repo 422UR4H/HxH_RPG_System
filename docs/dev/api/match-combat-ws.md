@@ -318,6 +318,10 @@ parede sobre a aresta da grade, são as casas dos dois lados dela, sem as que s�
 - A checagem é no enfileiramento, como o `move_blocked`. Se a peça for movida depois (fuga, arrasto
   do mestre) antes de o turno abrir, a ação não é checada de novo.
 
+A sala só confere o trajeto e o alcance de uma ação para o dono da ficha ou
+para o mestre pelo NPC. Tentar enviar por outra ficha produz a recusa de autoria
+independentemente das paredes e da posição da peça.
+
 **Tranca.** `open` (e `toggle` que abriria) de um **personagem** numa passagem **trancada** não
 abre: o turno resolve sem mudar a parede — sem `wall_state_changed`. Não é recusado no
 enfileiramento de propósito: quem tenta abrir descobre que está trancada **tentando**. `close`
@@ -422,6 +426,14 @@ e restaura o padrão da arma. Por padrão o alcance à distância mantém o efei
 o corpo a corpo o retira. Com CD vigente, o corpo a corpo testa cada alvo mesmo
 se o mestre escolher `keep`. Sem CD o mestre arbitra.
 
+Na abertura o sistema rola a surpresa por alvo. Com `keep`, o jogador de quem
+passou vê o atacante e o ícone até a próxima Furtividade, respeitadas a névoa e
+a ocultação manual. Se houver brecha, alcance e visão, o contra-ataque fica
+disponível já nesse golpe. O trajeto anterior continua oculto. O mestre recebe
+a lista atualizada no [aviso da tentativa](match-skill-tests.md#perception_updated).
+O jogador recebe as mudanças de mapa e opções, sem pedido de rolagem.
+Fora do golpe a percepção habitual continua passiva.
+
 A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
 o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
 na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
@@ -456,6 +468,17 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > velocidade que ela gastar já aparece na barra pública de quem vê o reator.
 > O registro de quem viu a reação abrir acompanha a troca de id, inclusive
 > na defesa de um contra-ataque.
+
+Quando a substituta já aberta é um contra-ataque corpo a corpo de alguém
+Escondido com CD, o mestre recebe um único `perception_updated` de tipo `ambush`
+com o ID do contra-ataque. Repetir `open_reaction` preserva a surpresa e os
+dados da primeira abertura, inclusive com `policy: "keep"`. Se o golpe só
+acontecer no fechamento, a percepção precede o dano do próprio golpe.
+
+A substituta de uma reação já aberta conserva os leitores do primeiro anúncio,
+mesmo com a entrega em andamento. Quem só passou a ver depois não recebe
+a corrente dessa reação. Quem perdeu a visão conserva a identificação da
+reação e não recebe os novos testes que a visão atual lhe oculta.
 
 **Surpresa.** Para o alvo surpreendido, `reactionOptions[].kinds` contém só
 `["default"]`, ou `[]` se nem as passivas estiverem disponíveis. Pode deixar a
@@ -952,6 +975,13 @@ independente — mande só o que muda.
   sair e o alvo voltar no mesmo turno, a nova padrão reaproveita os dados de
   Defesa do alvo e descarta as condições da reação retirada. Na fila, o
   servidor recusa `targetIds` numa ação ainda não aberta.
+- **Surpresa ao trocar os alvos.** Se o golpe abriu com teste de surpresa,
+  cada ficha nova em `targetIds` testa uma vez contra a Furtividade da abertura,
+  inclusive se o golpe já retirou Escondido. O mestre recebe o
+  [relatório atualizado](match-skill-tests.md#perception_updated) e o jogador
+  recebe as opções de reação. Com `keep`, o sucesso só libera o atacante se a
+  tentativa original ainda estiver vigente. Reordenar, retirar ou recolocar
+  uma ficha já testada conserva a leitura e não concede a permissão de novo.
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
   como estão.
@@ -1688,6 +1718,10 @@ Neste exemplo, o mestre editou a CD e o repelir já enviado virou um contra-ataq
 | `chargePoints` | Mostre a Carga preparada. A transferência é automática. |
 | `grabResistance` | Ao responder ativamente a um Agarrar, peça a escolha de Forçar ou Deslizar e envie uma das opções. |
 | `reactionId`, `reactionKind`, `suspended` | Atualize a reação já enviada pelo mesmo id. A conversão nos dois sentidos é automática. Quando a brecha acaba e nem o repelir cabe, o mesmo id passa a `default` (ou `nothing`, se o personagem não pode reagir) e pode voltar ao golpe. Se suspensa, aguarde nova atualização. Não reenvie nem debite a barra outra vez. |
+
+A peça com `visible: false` fica fora da oferta e do envio de contra-ataque
+mesmo quando um jogador possui as duas fichas. Receber a própria ficha não
+autoriza deduzir a posição de uma peça oculta.
 
 Quando o atacante está Escondido para o jogador, o `turn_opened` reduzido
 continua com `turnId` e `actorHidden`. As opções chegam à parte, sem as armas
@@ -3009,6 +3043,13 @@ logo depois de `room_state` e do `map_full_state` (sempre que a sala tem tabulei
 sem nenhuma peça nem parede, só com grade e fundo: o tabuleiro é o mapa da partida, e sem ele
 o cliente não tem o que desenhar), e antes do `player_joined` que avisa os demais da chegada.
 
+Se a próxima ação depende da Furtividade do ator, a reconexão pode cair entre
+o fechamento anterior e a definição dos leitores. Nesse intervalo o retrato
+omite `openTurn` e a corrente da ação. Aguarde `turn_opened` e, quando couber,
+`action_chain_updated`. Se o golpe revelou o ator depois do movimento, o destino
+e a origem do trajeto oculto continuam fora de `action.move`. A posição atual da
+peça segue as mensagens do mapa.
+
 Quem já estava conectado também recebe `match_full_state` (logo depois do `map_full_state` reenviado) quando a sessão é restaurada depois de um reinício do servidor, e **só no registro do mestre** (é ele que segue a reidratação; a retentativa de carga de um jogador, ver [`board_unavailable`](#board_unavailable), jamais reenvia `match_full_state` aos demais, ou a UI armada de todos seria zerada) — o jogador que chegou antes da reidratação foi recebido sem sessão e, sem isso, ficaria sem ele.
 
 ### `piece_moved` (também servidor → cliente, na ABERTURA do turno)
@@ -3213,6 +3254,15 @@ se registrar; só se ela também falhar a mensagem é enviada. Uma partida sem m
 falha: o carregamento "volta vazio" e nada é enviado. Uma sala que tem tabuleiro agora nunca manda
 isto, mesmo que uma recarga posterior (reconexão do mestre no lobby, `start_match`) falhe: ela
 segue com o que tem, e uma conexão de jogador jamais recarrega um tabuleiro instalado.
+
+Durante `board_unavailable`, apenas mestre e dono recebem as barras da ficha.
+Faltam as posições para comparar percepções. Quando o mapa volta, quem já tinha
+permissão e agora enxerga a peça recebe as barras atuais, sem as variações anteriores.
+
+Enquanto faltar o mapa, `board_unavailable` também recusa `request_search`
+e, em `enqueue_action`, Furtividade, busca ou golpe corpo a corpo de quem está
+Escondido com CD. A fila, as barras e a tentativa vigente ficam intactas.
+Quando a sala confirma que a partida não tem mapa, vale a comparação a distância zero.
 
 **A conexão continua aberta**, e o `match_full_state` segue sendo enviado como sempre. Se uma
 tentativa disparada por outra conexão der certo depois, quem está conectado recebe o

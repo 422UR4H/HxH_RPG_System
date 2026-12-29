@@ -46,6 +46,9 @@ func TestObservationHistoryAndCurrentAttempt(t *testing.T) {
 	// Uma nova tentativa no mesmo microssegundo também substitui a antiga.
 	last := hiddenAttempt(fx, at)
 	last.EffectID = first.EffectID
+	// O fechamento anterior falhou. Sem turno gravado, a tentativa deve
+	// continuar distinta de um empurrão entre turnos, mesmo ao editar leitores.
+	last.TurnNotPersisted = true
 	last.Stealth.Outcome.Total = 7
 	last.Grants = nil
 	last.Readings = []skilltest.Reading{{
@@ -197,5 +200,59 @@ func TestObservationsCanUpdateAnEarlierTurn(t *testing.T) {
 	got, err := repo.ListObservationsForMatch(ctx, fx.match)
 	if err != nil || !reflect.DeepEqual(got, []skilltest.Observation{obs}) {
 		t.Fatalf("histórico = %+v, erro %v", got, err)
+	}
+}
+
+// Uma emboscada com Escondido mantido grava a leitura do golpe e acrescenta
+// o leitor à tentativa original. A concessão só sobrevive se o golpe fechar.
+func TestAmbushGrantCommitsWithRolledPerceptionAndKeepsOriginalAttempt(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	fx := seed(t, pool)
+	ctx, at := context.Background(), now()
+	tests, rounds := pgskilltest.NewRepository(pool), roundrepo.NewRepository(pool)
+	hidden := hiddenAttempt(fx, at)
+	hidden.ActorID, hidden.Stealth.CharacterID, hidden.Grants = fx.sheetB, fx.sheetB, nil
+	hidden.Stealth.Outcome = &service.RollOutcome{Total: 12, Dice: []int{7, 5}}
+	if err := tests.SaveObservations(ctx, []skilltest.Observation{hidden}); err != nil {
+		t.Fatal(err)
+	}
+	attack := action.NewAction(fx.sheetB, []uuid.UUID{fx.sheetA}, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+	tr := turnentity.NewTurn(*attack)
+	tr.Close(time.Now())
+	impact := at.Add(time.Second)
+	ambush := skilltest.Observation{
+		ID: uuid.New(), MatchID: fx.match, ActorID: fx.sheetB, Kind: "ambush", At: impact,
+		EffectID: hidden.EffectID, TurnID: tr.GetID(), ActionID: attack.GetID(),
+		Readings: []skilltest.Reading{{
+			TargetID: fx.sheetB, Grade: string(skilltest.GradePresence),
+			Check: skilltest.Check{
+				ID: uuid.New(), CharacterID: fx.sheetA, Subject: skilltest.Subject{Skill: enum.Smell},
+				Display: skilltest.DisplaySecret, Producer: skilltest.ProducerSystem, State: skilltest.StateRolled, ResolvedAt: &impact,
+				Difficulty: skilltest.Difficulty{Value: 12}, Attempts: action.RollAttempts{Primary: []int{7, 9}, Extra: []int{5}},
+				Outcome: &service.RollOutcome{Total: 12, DiceTotal: 12, Bias: -1, Dice: []int{7, 5}, Rolled: []int{7, 9, 5}},
+			},
+		}},
+	}
+	d := appmatch.TurnCloseData{
+		Scene: sceneentity.NewScene(enum.Battle, "Arena"), Round: roundentity.NewRound(enum.Free),
+		Turn: tr, Action: attack, MatchUUID: fx.match, Observations: []skilltest.Observation{ambush, hidden},
+	}
+	d.Observations[1].Grants = map[uuid.UUID]time.Time{uuid.New(): impact}
+	if err := rounds.PersistTurnClose(ctx, d); err == nil {
+		t.Fatal("accepted an unknown player")
+	}
+	if got, err := tests.ListObservationsForMatch(ctx, fx.match); err != nil || !reflect.DeepEqual(got, []skilltest.Observation{hidden}) {
+		t.Fatalf("rollback: %+v, %v", got, err)
+	}
+	hidden.Grants = map[uuid.UUID]time.Time{fx.player: impact}
+	d.Observations[1] = hidden
+	if err := rounds.PersistTurnClose(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tests.CurrentObservations(ctx, fx.match); err != nil || !reflect.DeepEqual(got, []skilltest.Observation{hidden}) {
+		t.Fatalf("resume: %+v, %v", got, err)
+	}
+	if got, err := tests.ListObservationsForMatch(ctx, fx.match); err != nil || !reflect.DeepEqual(got, []skilltest.Observation{hidden, ambush}) {
+		t.Fatalf("history: %+v, %v", got, err)
 	}
 }

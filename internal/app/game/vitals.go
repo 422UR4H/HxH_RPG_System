@@ -136,9 +136,23 @@ func (r *Room) handleAdjustStatusBar(client *Client, raw json.RawMessage) {
 }
 
 type SetVitalViewersPayload struct {
-	CharacterID uuid.UUID                      `json:"characterId"`
-	Visibility  *StatusEffectVisibilityPayload `json:"visibility"`
-	AllPCs      *bool                          `json:"allPcs"`
+	CharacterID uuid.UUID                      `json:"characterId,omitzero"`
+	Visibility  *StatusEffectVisibilityPayload `json:"visibility,omitempty"`
+	AllPCs      *bool                          `json:"allPcs,omitempty"`
+}
+
+// Um UUID zerado ou um campo nulo ainda conta como campo enviado.
+// Misturar a seleção individual com o atalho pode expor todos os PJs.
+func (p SetVitalViewersPayload) validTarget(raw json.RawMessage) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	if p.AllPCs != nil {
+		return len(fields) == 1 && fields["allPcs"] != nil
+	}
+	return len(fields) == 2 && fields["characterId"] != nil && fields["visibility"] != nil &&
+		p.CharacterID != uuid.Nil && p.Visibility != nil
 }
 
 type VitalViewersPayload struct {
@@ -167,7 +181,7 @@ func (r *Room) handleSetVitalViewers(c *Client, raw json.RawMessage) {
 	var p SetVitalViewersPayload
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&p) != nil || (p.AllPCs != nil && (p.CharacterID != uuid.Nil || p.Visibility != nil)) || (p.AllPCs == nil && (p.CharacterID == uuid.Nil || p.Visibility == nil)) {
+	if dec.Decode(&p) != nil || !p.validTarget(raw) {
 		refuse("invalid_payload", "Escolha um personagem ou o atalho dos personagens de jogador.")
 		return
 	}

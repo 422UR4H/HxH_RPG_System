@@ -29,7 +29,13 @@ func (r *Room) strikeReachableLocked(from, to uuid.UUID, weapon *enum.WeaponName
 // A decisão é da ficha que reage, inclusive quando o mestre consulta a oferta.
 func (r *Room) canSeeStrikeLocked(from, to uuid.UUID) bool {
 	owner := r.ownerOfLocked(from)
-	return owner == r.masterUUID || (owner != uuid.Nil && r.seesCharacterLocked(owner, to))
+	if owner == r.masterUUID {
+		return true
+	}
+	// O dono conhece a própria ficha, mas a ocultação manual da peça
+	// vale até para ele. A oferta e o envio seguem o mapa do jogador.
+	piece, ok := r.pieces[r.pieceOfLocked(to.String())]
+	return owner != uuid.Nil && ok && r.seesPieceLocked(owner, piece)
 }
 
 func (r *Room) strikeRangesLocked(from, to uuid.UUID) (melee, ranged bool) {

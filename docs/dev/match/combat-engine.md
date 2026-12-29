@@ -2234,11 +2234,50 @@ destino. Há no máximo um deslocamento de escape do atacante original.
 ### Surpresa por golpe
 
 A sala usa a trava da sessão para marcar a abertura do corpo a corpo de um
-Escondido com CD. Se precisar aplicar os deslocamentos anteriores antes do teste,
-`MarkSurprisePending` impede a oferta, o envio e a abertura da resposta nesse intervalo.
+Escondido. Mesmo um efeito manual pode ganhar a primeira CD na chegada da peça.
+`MarkSurprisePending` impede respostas antecipadas durante a gravação do turno
+anterior e o deslocamento. `masterTurnMu` serializa os três comandos de mudança
+de turno com outros comandos do mestre, inclusive ao substituir a conexão.
+Os comandos dos jogadores podem continuar, assim como os ajustes simultâneos
+de relógio e barra fora da transição.
 `SetSurprised(parentID, actorID, failed)` termina a espera de cada alvo, inclusive em
 caso de sucesso. A chave distingue cada golpe pelo próprio ID, inclusive quando
 `parentID` é um contra-ataque de PJ ou NPC. A leitura vale para o turno aberto.
+
+Uma reação pode herdar a abertura da padrão ou virar um contra-ataque depois
+de uma edição. `drainChainHappeningLocked` confere os contra-ataques abertos
+e `turnWrites.perceivedStrikes` registra cada golpe uma vez. Reabrir, suspender
+ou retomar o mesmo golpe preserva a surpresa. Uma reação que nunca abriu
+continua sendo lida no fechamento. `closeHiddenAttacks` guarda a decisão
+e a rolagem dos contra-ataques ainda não abertos antes de aplicar o dano.
+Assim o próprio Atordoado causado pelo golpe não muda a leitura. A sala usa
+essa rolagem na entrega e gravação sem reativar restrições de um turno encerrado.
+
+[Cada alvo rola em segredo](skill-tests.md#percepção-por-ficha). Com `keep`,
+um sucesso soma o jogador à tentativa em vigor antes de decidir se o atacante
+está à vista e de oferecer o contra-ataque. A peça oculta pelo mestre impede
+contra-atacar mesmo entre fichas do mesmo jogador. O servidor fixa as mensagens
+de abertura de cada reação sob a trava da sala e as enfileira antes de publicar
+a resolução recalculada. A troca da padrão transfere os leitores antes de montar
+a primeira corrente da substituta.
+
+A ação principal guarda em `openingAmbush` a CD, o ID da tentativa de
+Furtividade, a observação e as fichas já incluídas. Depois de validar toda a
+edição, `ApplyMasterAction` resolve os alvos inéditos antes de montar as defesas.
+Uma inclusão repetida, inclusive após remoção, preserva o primeiro resultado.
+O contra-ataque tem alvo fixo e não substitui esse registro. O fechamento o
+descarta junto com as restrições de surpresa.
+
+Sob a mesma trava, a sala recolhe `TakeAmbushUpdate`, substitui a observação
+pelo ID e registra os novos leitores desse golpe. Com `keep`, só a tentativa
+original ainda vigente pode ganhar leitores. A visão do trajeto, das reações
+já abertas e das ações anteriores continua a de cada abertura.
+
+Na troca de turno, `pendingSight` adia a publicação da ação de quem está
+Escondido ou tenta se esconder. O cliente pode reconectar durante a gravação
+anterior. A corrente e a identidade só saem com os leitores da abertura.
+A sala fixa a visão do movimento na chegada, antes da eventual exposição
+pelo golpe, e a visão do ator e dos alvos depois dela.
 
 `ReactionChoices` cruza a falha com os status da ficha. Só cabe `default`, se restar
 alguma passiva. `AttachReactionWithChain` confere também os componentes e recusa

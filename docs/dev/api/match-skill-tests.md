@@ -689,6 +689,16 @@ Não envie alvo, ataque, finta, reação nem outros testes. A busca aceita `Visi
 só segue para mestre e dono. A fila do mestre e a do próprio jogador mantêm a intenção
 declarada. Os dados de Furtividade só saem quando a tentativa acontece.
 
+Em `stealth` com `move`, o destino precisa mudar a casa da peça. Se já há
+deslocamentos na fila, a origem é a última casa planejada. Repetir essa casa
+gera `skill_test_invalid` antes da cobrança, mesmo alterando apenas a altura.
+Para tentar de novo parado, omita `move`. Se a peça sair do mapa ou o movimento
+não a deslocar na abertura, a Furtividade anterior e seus leitores continuam valendo.
+
+A falha de carga do mapa impede as comparações. Nesse caso, aguarde a recuperação
+antes de repetir a tentativa ou a busca, inclusive por `request_search`.
+Veja [mapa indisponível](match-combat-ws.md#board_unavailable).
+
 ### Comandos do mestre
 
 | Comando | Conteúdo de `payload` | Efeito |
@@ -721,6 +731,11 @@ O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre tur
 A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
 dados extras. Cada comparação conserva o ajuste de distância e de parede original.
 
+Fechar o turno encerra a edição mesmo se a gravação precisar de nova tentativa.
+Editar uma Furtividade vigente de turno já encerrado gera `game_error`.
+Em uma falha automática do observador, `grade` continua `none` mesmo se a nova
+dificuldade chegar a zero ou ficar negativa.
+
 ### `perception_updated`
 
 O mestre recebe `id` (o `attemptId` da ocorrência), `actorId`, `at`, `kind` e
@@ -733,7 +748,7 @@ quando o sentido encontrou o lugar exato.
 |---|---|---|
 | `stealth` | Quem se escondeu | `stealth` traz o teste sem CD própria. `visibility` é a seleção atual. |
 | `search` | Quem procurou | `readings` pode ser `[]`. Uma rolagem vale contra todas as dificuldades elegíveis. |
-| `ambush` | Quem atacou | Uma leitura passiva por alvo do corpo a corpo com CD vigente. |
+| `ambush` | Quem atacou | Um teste secreto rolado pelo servidor para cada ficha alvo do corpo a corpo com CD vigente. |
 
 O dono recebe a própria Furtividade com `id`, `actorId`, `kind`, `at` e `stealth`
 na projeção de jogador. Sem comparações, seleção ou dados de outros personagens.
@@ -781,11 +796,28 @@ A [escala de percepção](../../game/testes.md#perceber-quem-se-esconde) sugere 
 `none`, `presence`, `direction`, `distance` ou `exact`. A falha automática produz
 `none`. Nenhum grau concede acesso por conta própria.
 
-Em ataques corpo a corpo, a percepção passiva de cada alvo decide as
-[reações disponíveis](match-combat-ws.md#attach_reaction) para aquele golpe.
-O mestre escolhe se o golpe tira Escondido em
-[`set_hidden_attack_policy`](match-combat-ws.md#set_hidden_attack_policy).
-A escolha não altera os cortes de percepção.
+Na surpresa de um ataque corpo a corpo, o servidor rola por alvo sem solicitar
+`roll_skill_test`. Em `ambush`, cada `readings[].check` usa `producer: "system"` e
+`outcome.passive: false`. Leia `rolled`, `dice`, `bias`, `critical` e `criticalFailure`
+como nos demais testes rolados. Com Guarda aberta, por exemplo, 9, 7 e 8 deixam
+7 e 8. Em falha automática, `autoFailed` é verdadeiro e não há dados lançados.
+A percepção habitual em `stealth` continua passiva.
+
+O sucesso, inclusive empate, permite as [reações cabíveis](match-combat-ws.md#attach_reaction).
+Com [`keep`](match-combat-ws.md#set_hidden_attack_policy), o jogador do alvo
+ganha a liberação da tentativa vigente. Se houver novos leitores, o mestre recebe
+primeiro um `perception_updated` de tipo `stealth` com o mesmo `id` e a nova
+`visibility`, depois o de tipo `ambush` do golpe. Atualize a lista por `id`.
+O dono do atacante não recebe outra cópia por essa concessão. Nem o alvo recebe
+o resultado do teste. As permissões de outros jogadores permanecem iguais.
+Um NPC não acrescenta o mestre à lista. Uma lista pública continua pública.
+
+Se [`edit_action`](match-combat-ws.md#edit_action) acrescentar alvos à surpresa,
+o mestre recebe a `ambush` completa com os mesmos `id`, `actionId` e `at`. Substitua
+a ocorrência pelo `id`. A lista `readings` conserva as comparações anteriores e
+inclui as novas, uma por ficha, mesmo quando o mestre volta a retirar um alvo.
+O `check.resolvedAt` de cada alvo corresponde à abertura. A rolagem dispensa
+clique e só há atualização de `stealth` se a tentativa original ganhar leitores.
 
 ## 13. O que ainda não existe
 

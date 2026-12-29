@@ -755,6 +755,11 @@ func (uc *GetMatchHistoryUC) stitch(
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
 		anchor := storedAnchor(se.Event, cut)
+		// Um fechamento pode confirmar a ação entre a leitura da árvore e a
+		// dos eventos. Sem os leitores desse golpe, aguarde a próxima consulta.
+		if anchor == nil && se.AnchorStored {
+			continue
+		}
 		se.Event.ActionID = anchor
 		h := statuseffect.HistoryReading{
 			Reader: userUUID, IsMaster: viewer.IsMaster, RevealedAt: sd.reveals,

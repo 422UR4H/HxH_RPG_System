@@ -116,6 +116,7 @@ func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID)
 		SELECT e.uuid,e.effect_uuid,e.character_sheet_uuid,e.match_uuid,e.scene_uuid,e.round_uuid,e.turn_uuid,
 		       e.action_uuid,e.change,e.snapshot,e.happened_at,e.tick_uuid,e.audience_mode,e.lists_everyone,
 		       e.holder_recorded,e.controller_recorded,e.holder_hidden_by,e.controller_hidden_by,e.revealed,
+		       EXISTS (SELECT 1 FROM actions a WHERE a.uuid=e.action_uuid AND a.turn_uuid=e.turn_uuid),
 		       array_agg(v.player_uuid ORDER BY v.audience_pos) FILTER(WHERE v.audience_pos IS NOT NULL),
 		       array_agg(v.player_uuid ORDER BY v.listing_pos) FILTER(WHERE v.listing_pos IS NOT NULL),
 		       array_agg(v.player_uuid ORDER BY v.holder_pos) FILTER(WHERE v.holder_pos IS NOT NULL),
@@ -136,10 +137,10 @@ func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID)
 		var change, mode string
 		var snapshot, hidden []byte
 		var audience, listing, holders, controllers, seen []uuid.UUID
-		var hasHolder, hasController bool
+		var hasHolder, hasController, anchorStored bool
 		if err := rows.Scan(&ev.ID, &effectID, &sheetID, &ev.MatchID, &ev.SceneID, &ev.RoundID, &ev.TurnID,
 			&ev.ActionID, &change, &snapshot, &ev.HappenedAt, &ev.TickID, &mode, &ev.Listing.Everyone,
-			&hasHolder, &hasController, &ev.HolderHiddenBy, &ev.ControllerHiddenBy, &ev.Revealed,
+			&hasHolder, &hasController, &ev.HolderHiddenBy, &ev.ControllerHiddenBy, &ev.Revealed, &anchorStored,
 			&audience, &listing, &holders, &controllers, &seen, &hidden); err != nil {
 			return nil, fmt.Errorf("ler evento: %w", err)
 		}
@@ -170,7 +171,7 @@ func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID)
 				return nil, fmt.Errorf("ler bloqueio do evento %s: %w", ev.ID, err)
 			}
 		}
-		out = append(out, statuseffect.EventRecord{Event: ev, Effect: e})
+		out = append(out, statuseffect.EventRecord{Event: ev, Effect: e, AnchorStored: anchorStored})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("percorrer eventos: %w", err)

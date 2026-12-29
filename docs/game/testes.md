@@ -491,9 +491,13 @@ Compare cada observador separadamente, inclusive os NPCs e os personagens de jog
 Quem se esconde não testa contra si mesmo. Sem tabuleiro, use visão livre e distância
 zero. Com tabuleiro, a comparação precisa das duas peças no mapa.
 
-A percepção habitual é **passiva**. Quem procura de propósito rola. A Guarda aberta dá uma
-desvantagem nos dois casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
+A percepção habitual é **passiva**. Quem procura de propósito ou tenta reagir
+[a tempo de evitar uma surpresa](#a-tempo-de-reagir) rola. A Guarda aberta dá uma
+desvantagem em todos esses casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
 vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+Se a percepção falhou automaticamente, mudar a dificuldade não cria uma pista.
+Por exemplo, quem estava Atordoado continua sem perceber nada mesmo que o mestre
+corrija a Furtividade para zero.
 
 ### Procurar de propósito
 
@@ -537,7 +541,8 @@ O equilíbrio sofre a desvantagem da Guarda aberta mesmo assim.
 ### O que o mestre percebe pelo resultado
 
 Subtraia a dificuldade ajustada do total do observador. **Só o mestre recebe a sugestão**
-e decide o que contar. Mesmo saber o lugar exato não revela a peça por si só.
+e decide o que contar. Na percepção habitual e na busca, mesmo saber o lugar
+exato não revela a peça por si só.
 
 | Sobra | Sugestão |
 |---|---|
@@ -561,10 +566,28 @@ mantendo-os em ordem crescente. O primeiro, zero, continua fixo.
 ### A tempo de reagir
 
 Num [ataque corpo a corpo de alguém Escondido](combate/reacoes.md#surpresa),
-a percepção passiva decide quem pode escolher a reação. Imagine que a dificuldade
-já ajustada seja 35 para os dois alvos. Gon chega a 35 e pode reagir. Leorio chega
-a 34 e fica só com a reação padrão contra esse golpe. Quando o atacante aparece,
-os dois podem vê-lo, mas Leorio já perdeu a chance de escolher outra resposta.
+o sistema rola **2D10 em segredo para cada alvo** quando o golpe abre. Ninguém
+precisa pedir o teste. Só o mestre recebe o resultado. A percepção habitual
+continua passiva fora do golpe.
+
+Use os dados como em qualquer teste rolado, com crítico e falha crítica. Com
+uma desvantagem de Guarda aberta, por exemplo, se saírem 9, 7 e 8, ficam 7 e 8.
+Os dados somam 15, mesmo acima da base de 11. Com uma vantagem, ficariam 9 e 8.
+Se o sentido usado estiver anulado ou o alvo estiver Atordoado, a falha é
+automática e nenhum dado é lançado.
+
+Imagine que a dificuldade já ajustada seja 35 para dois alvos. Gon chega a 35
+e pode reagir. Leorio chega a 34 e fica só com a reação padrão contra esse
+golpe. Se o atacante aparecer para todos, Leorio ainda perdeu a chance de
+escolher outra resposta.
+
+Se o mestre mantiver o atacante Escondido, já basta o empate para o jogador de
+Gon passar a vê-lo até a próxima Furtividade. O jogador de Leorio continua sem
+vê-lo. Isso respeita a névoa e a ocultação manual da peça e mantém em segredo
+o trajeto anterior. Reabrir ou retomar o golpe conserva os mesmos dados.
+Se o mestre acrescentar um alvo, só o recém-chegado testa. Vale a Furtividade
+da abertura, mesmo que o atacante já tenha aparecido ou se escondido de novo.
+Se o alvo sair e voltar, vale o primeiro resultado.
 
 ## O que ainda vem
 

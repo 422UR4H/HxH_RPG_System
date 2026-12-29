@@ -46,8 +46,12 @@ Escolher **Não fazer nada** deixa a resistência em zero. Quem reage ativamente
 
 Quando alguém [Escondido](efeitos-de-status.md#presença) ataca **corpo a corpo**,
 cada alvo tenta [perceber o atacante](../testes.md#perceber-quem-se-esconde)
-no instante em que o mestre abre o golpe. A percepção é passiva. Vale a dificuldade
-da última Furtividade, ajustada pelo sentido, pela distância e pelas paredes.
+no instante em que o mestre abre o golpe. O sistema **rola 2D10 em segredo para
+cada alvo**, sem pedir um clique que denuncie o atacante. Vale a dificuldade da
+última Furtividade, ajustada pelo sentido, pela distância e pelas paredes.
+Valem o crítico, a falha crítica e os dados de vantagem e desvantagem, inclusive
+a desvantagem da Guarda aberta. Quem falha automaticamente, por exemplo por
+estar Atordoado ou com o sentido usado anulado, não rola.
 
 - **Percebeu a tempo.** Você pode escolher qualquer reação que a situação permita.
   Se houver uma brecha, pode até [contra-atacar](#contra-atacar).
@@ -60,9 +64,38 @@ Ver o atacante depois não devolve a chance de reagir a tempo. O ataque à dist�
 mantém Escondido e não provoca esse teste de surpresa. O [mestre](o-mestre.md#atacar-escondido)
 pode decidir se o efeito continua em qualquer dos dois casos.
 
+Se o mestre **mantiver Escondido** no corpo a corpo, cada jogador cujo personagem
+passou no teste vê o atacante até a próxima Furtividade dele. A névoa e a
+ocultação da peça pelo mestre continuam valendo. O jogador não descobre por
+onde o atacante veio. Quem já via o atacante continua vendo, mesmo que tenha
+falhado neste golpe. O sucesso de um NPC não revela o atacante aos jogadores.
+
+Por exemplo, Killua ataca Gon de perto. O mestre mantém Killua Escondido e Gon
+passa no Olfato. O jogador de Gon vê Killua e, se houver uma brecha, pode
+contra-atacar de imediato. O jogador de Leorio continua sem ver Killua.
+
+**Alvo acrescentado depois da abertura.** Na história, é o mesmo instante.
+Por exemplo, Killua Escondido golpeia Gon. Depois de abrir o golpe, o mestre
+acrescenta Leorio aos alvos. O sistema rola em segredo a percepção de Leorio
+contra a mesma Furtividade que valeu para Gon, mesmo que Killua já tenha
+perdido Escondido ao golpear Gon. Cada um usa seu sentido e sua distância
+até Killua.
+
+Se o mestre manteve Killua Escondido e Leorio passou, o jogador de Leorio
+também vê Killua, desde que aquela Furtividade ainda esteja valendo. Se Killua
+já se escondeu de novo, o sucesso permite a Leorio escolher a reação ao golpe
+anterior, mas não revela onde Killua está agora. Tirar Leorio da lista e
+colocá-lo de volta conserva o primeiro resultado, tenha ele passado ou falhado.
+
 Um contra-ataque também é um golpe, seja de um jogador ou de um NPC. Se dois
 adversários contra-atacarem você no mesmo turno, a surpresa diante de um deles
-não limita sua resposta ao outro.
+não limita sua resposta ao outro. Se o mestre já abriu a reação padrão e
+você a substitui por um contra-ataque, o golpe abre nessa troca. Se você estava
+Escondido, seu adversário testa a percepção nesse instante. Reabrir o mesmo
+golpe ou retomá-lo depois de uma suspensão preserva o resultado. Quem falhou
+continua surpreendido. Se o mestre fechar o turno sem abrir o contra-ataque,
+a percepção acontece antes do dano. Ficar Atordoado por esse golpe não muda
+o que você percebeu quando ele começou.
 
 ## O catálogo
 
@@ -316,7 +349,8 @@ O atraso da Carga só existia na fila e não atrasa a reação. O restante segue
 **É preciso ver o atacante para contra-atacar.** Se ele estiver Escondido para você, na
 névoa ou com a peça oculta pelo mestre, você não consegue saber se está perto ou atrás de uma
 parede tentando escolher uma arma. Por exemplo, mesmo um arco não dá essa opção contra uma
-peça fora de vista. Se perder de vista o atacante depois de pagar, o golpe fica suspenso.
+peça fora de vista. A ocultação da peça pelo mestre vale mesmo quando um jogador
+controla os dois personagens. Se perder de vista o atacante depois de pagar, o golpe fica suspenso.
 Quando ele reaparecer, confira o alcance de novo. O custo e os dados continuam os mesmos.
 
 **Alcance.** Vale a posição depois do movimento que realmente aconteceu. Corpo a corpo exige a

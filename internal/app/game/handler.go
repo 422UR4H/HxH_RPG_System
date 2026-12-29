@@ -116,10 +116,16 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		nickname = userUUID.String()[:8]
 	}
 
+	ctx, unlock := h.hub.lockEntry(r.Context(), matchUUID)
+	if unlock == nil {
+		_ = conn.Close()
+		return
+	}
+	defer unlock()
 	if !isMaster {
 		room, ok := h.hub.GetRoom(matchUUID)
 		if !ok {
-			h.rejectClosedRoom(r.Context(), conn, matchUUID)
+			h.rejectClosedRoom(ctx, conn, matchUUID)
 			return
 		}
 		client := NewClient(userUUID, conn, nickname)
@@ -131,7 +137,7 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		// ErrRoomClosed instead of hanging. A player gets the same refusal as "never opened":
 		// there is nothing to retry into, a lobby only reopens when the master reconnects.
 		if err := room.Register(client); err != nil {
-			h.rejectClosedRoom(r.Context(), conn, matchUUID)
+			h.rejectClosedRoom(ctx, conn, matchUUID)
 			return
 		}
 		go client.WritePump()
@@ -140,33 +146,19 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := NewClient(userUUID, conn, nickname)
-	room := h.hub.GetOrCreateRoom(matchUUID, masterUUID, h.deps)
 
-	// B7 (spec §4.6): at most one retry. GetOrCreateRoom can hand back a room whose Run
-	// goroutine already returned (the same closing race Register itself guards against) —
-	// unlike a player, the master always has somewhere to retry into: GetOrCreateRoom makes
-	// a fresh room the moment the one it just got is seen as closed.
+	// A última conexão pode sair entre a consulta da sala e o registro.
+	// Só o mestre pode tentar de novo e abrir outra sala nessa janela.
 	for attempt := 0; ; attempt++ {
-		// After a backend restart the Room is freshly created with nil session.
-		// If the match was already started in DB, rehydrate the session so
-		// players can take actions without a full match restart.
-		//
-		// This runs BEFORE Register below, on purpose: the board itself loads inside Room.Run's
-		// register branch (spec §4.3, "Quem carrega", B14), and that branch tells "still a lobby"
-		// from "already playing" by reading r.session — so the session has to already be set by
-		// the time this master's register reaches Run, or a live match would be mistaken for a
-		// lobby and reload its board on every reconnect instead of just at birth.
-		if room.GetSession() == nil {
-			if started, err := h.matchRepo.IsStarted(r.Context(), matchUUID); err == nil && started {
-				if session, err := h.deps.InitSessionUC.Init(r.Context(), matchUUID); err == nil {
-					room.RehydrateSession(session)
-				} else {
-					log.Printf("failed to rehydrate session for match %s: %v", matchUUID, err)
-				}
-			}
+		room, err := h.masterRoom(ctx, matchUUID, masterUUID)
+		if err != nil {
+			log.Printf("Não foi possível abrir a sala da partida %s: %v", matchUUID, err)
+			rejectWithClose(conn, NewErrorMessage("game_error", "Não foi possível carregar a partida. Tente entrar de novo."),
+				websocket.CloseTryAgainLater, "try again later")
+			return
 		}
 
-		err := room.Register(client)
+		err = room.Register(client)
 		if err == nil {
 			break
 		}
@@ -180,15 +172,40 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		// A sala pode ter fechado porque a partida acabou de ser encerrada (o fim gravou depois da
 		// conferência lá em cima): então não há sala nova para ela.
-		if end := h.readMatchEnd(r.Context(), matchUUID); end != nil {
+		if end := h.readMatchEnd(ctx, matchUUID); end != nil {
 			rejectMatchEnded(conn, matchUUID, end)
 			return
 		}
-		room = h.hub.GetOrCreateRoom(matchUUID, masterUUID, h.deps)
 	}
 
 	go client.WritePump()
 	go client.ReadPump()
+}
+
+// Só um lobby confirmado pode receber o tabuleiro sem os filtros da sessão.
+// A sala nova só é publicada depois de recuperar os efeitos e as permissões.
+func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (*Room, error) {
+	room, exists := h.hub.GetRoom(matchID)
+	if !exists {
+		room = NewRoom(matchID, masterID, h.deps)
+	}
+	if room.GetSession() == nil {
+		started, err := h.matchRepo.IsStarted(ctx, matchID)
+		if err != nil {
+			return nil, err
+		}
+		if started {
+			session, err := h.deps.InitSessionUC.Init(ctx, matchID)
+			if err != nil {
+				return nil, err
+			}
+			room.RehydrateSession(session)
+		}
+	}
+	if !exists && h.hub.publishRoom(room) == nil {
+		return nil, ErrRoomClosed
+	}
+	return room, nil
 }
 
 // readMatchEnd relê o fim da partida (nil sem MatchEndRepo, sem fim, ou com erro de leitura —
@@ -236,7 +253,7 @@ func rejectWithClose(conn *websocket.Conn, msg Message, code int, text string) {
 	// Drain in a separate goroutine so the HTTP handler returns immediately
 	// while the close handshake completes. Without this, conn.Close() may
 	// send a TCP RST before the browser receives the text frame above,
-	// causing onclose to fire with code 1006 instead of the close code (4001, 4002).
+	// causing onclose to fire with code 1006 instead of the intended close code.
 	go func() {
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		for {

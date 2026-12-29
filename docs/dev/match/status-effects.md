@@ -455,6 +455,11 @@ específicos. O repositório de partida troca o retrato numa transação e lê t
 consulta. `InitMatchSessionUC.WithVitalViewers` restaura a configuração no início e
 na reidratação. Um erro de leitura impede a instalação de uma sessão incompleta.
 
+Com `board_unavailable`, `seesCharacterLocked` protege também as barras e os
+status de terceiros. A conexão que recuperar o mapa passa por `syncSight`
+para atualizar os demais sem refazer o estado de combate. Uma sala sem mapa
+por escolha continua usando visão livre.
+
 `Room.vitalAccessLocked` é o corte único no estado inicial, nos ajustes, na volta à
 visão e em `broadcastHpChanges`. Mestre e dono têm acesso integral. Para terceiros,
 a sala exige a permissão e `seesCharacterLocked` no envio e troca Stamina por Aura
@@ -669,6 +674,9 @@ ilegível ou ambígua cancela a migração e identifica a linha. O `Down` guarda
 `snapshot.visibilityV5` as referências e provas que o leitor antigo não consegue
 projetar em segurança. A subida as recupera.
 
+As funções temporárias da migração podem ser redefinidas. Assim,
+subir, desfazer e subir novamente funciona na mesma conexão PostgreSQL.
+
 | Relação | O que a leitura usa |
 |---|---|
 | `status_effect_viewers` | Escolhas explícitas da ficha. `character_status_effects.audience_mode` distingue `default`, `everyone`, `owner` e `selected`. O último pode não ter jogadores. |
@@ -682,6 +690,12 @@ a âncora e ter uma revelação que cubra o evento ou combinar a visão no insta
 lista aplicável. A revelação do Escondido que o bloqueava pode suprir a visão. Para
 o ícone de Escondido, vale a lista resolvida na hora. Para outros efeitos,
 `LatestListings` lê o maior `seq` entre partidas. Um status privado continua privado.
+
+A consulta de eventos carrega `EventRecord.AnchorStored` quando a ação existe
+no turno indicado. Se ela ainda não constava da árvore lida pelo histórico,
+a consulta coincidiu com um fechamento e o evento aguarda a próxima leitura.
+Uma reação substituída ou um turno não gravado continuam com o tratamento
+de evento sem âncora.
 
 O histórico usa a abertura para o ator, a primeira inclusão para cada alvo
 (`HiddenRecord.TargetedAt` no alvo tardio) e a abertura ou o fechamento para cada
@@ -871,6 +885,13 @@ manual, mantendo o id do efeito. Cada nova tentativa substitui a CD, os resultad
 e os leitores atuais somente na partida dela. O mestre controla a visibilidade pela
 [tentativa](../api/match-skill-tests.md#comandos-do-mestre). O ícone passa pela mesma
 lista da peça. `status_event_viewers` conserva a audiência original.
+
+A lista efetiva inclui o dono de PJ, além dos jogadores escolhidos. O mestre
+vê todos os NPCs por função e não entra nessa contagem nem em `onlyYou`.
+Com Escondido mantido, o sucesso na [surpresa](combat-engine.md#surpresa-por-golpe)
+amplia a mesma lista por jogador. Não há evento de aplicação de status nem
+mudança nos leitores antigos. `relayHiddenChange` confere a visão de novo ao
+enfileirar uma peça. Uma fuga já pode ter mudado a névoa desde a comparação.
 
 O desfazer de uma aplicação manual continua disponível. Já remover Escondido depois
 da Furtividade no mesmo turno registra a saída e mantém o evento inicial. Assim

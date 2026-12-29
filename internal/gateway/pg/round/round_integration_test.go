@@ -4049,7 +4049,7 @@ func TestPhase4GrabHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 1 || events[0].Event.ActionID == nil || *events[0].Event.ActionID != actionID {
+	if len(events) != 1 || !events[0].AnchorStored || events[0].Event.ActionID == nil || *events[0].Event.ActionID != actionID {
 		t.Fatalf("lost grab event: %+v", events)
 	}
 }

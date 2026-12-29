@@ -122,7 +122,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Visão do dono na oferta, envio e reativação. Identidade registrada na abertura.
+    notes: A oferta, o envio e a reativação exigem visão da peça mesmo entre fichas de um jogador.
   # ─── Regra de emoji (campos de identidade) ───
   - code_path: internal/domain/emoji.go
     dev_docs:
@@ -490,7 +490,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Visão do jogador (névoa + Escondido), barras por jogador, npc_added só do mestre
+    notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa e npc_added só do mestre.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -639,7 +639,9 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
-    notes: Furtividade por ocorrência, busca compartilhada e comparação de cada alvo na emboscada.
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: Furtividade, busca e rolagem secreta por alvo com liberação por jogador em keep.
   - code_path: internal/application/match/observation.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -652,6 +654,10 @@ mappings:
     notes: Substitui a lista vigente mantendo as datas das liberações anteriores.
   - code_path: internal/app/game/observation.go
     dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
@@ -671,7 +677,9 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
-    notes: Geometria por ficha, entrega privada, leitores, renovação e gravação na partida.
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
   - code_path: internal/app/wire/skilltestwire/stealth.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -684,6 +692,10 @@ mappings:
     notes: Furtividade sem CD própria na projeção do mestre.
   - code_path: internal/domain/match/matchsession/surprise.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -697,7 +709,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
-    notes: Surpresa por ficha e golpe e decisão sobre Escondido antes da abertura.
+    notes: Uma surpresa por ficha e golpe, CD da abertura para novos alvos e leitura dos contra-ataques antes do dano.
   - code_path: internal/app/game/surprise.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -762,7 +774,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
-    notes: Ocorrências, concessões por tentativa e recuperação da CD vigente
+    notes: Ocorrências, concessões, CD vigente e tentativas encerradas sem vínculo com o turno
   - code_path: migrations/20261226002000_observations.sql
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -970,6 +982,8 @@ mappings:
     notes: 'ChainTestsUC (sem I/O): guarda do mestre e chamada à sessão; ChainChange (corrente, o que aconteceu, ação negada)'
   - code_path: internal/app/game/chain.go
     dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -1993,6 +2007,8 @@ mappings:
 
   - code_path: internal/app/game/board.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
     notes: >-
@@ -2063,6 +2079,8 @@ mappings:
 
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
@@ -2146,8 +2164,28 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/handler.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Só publicar a sala com sessão recuperada ou lobby confirmado. Erro de retomada e fechamento 1013.
+  - code_path: internal/app/game/hub.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+    notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -2316,8 +2354,9 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: >-
-      match_session.go resolve testes na reação que herdou a abertura e
-      anuncia releituras da corrente quando um status muda o resultado.
+      match_session.go resolve testes na reação que herdou a abertura,
+      aplica a surpresa na primeira inclusão de cada alvo e anuncia
+      releituras da corrente quando um status muda o resultado.
       bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
       match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain
@@ -3005,6 +3044,8 @@ mappings:
 
   - code_path: internal/app/game/change_map.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-maps-live.md
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md

@@ -16,6 +16,8 @@ type Observation struct {
 	Readings                                         []Reading
 	Everyone                                         bool
 	Grants                                           map[uuid.UUID]time.Time
+	// Sem TurnID, distingue o fechamento que falhou do empurrão entre turnos.
+	TurnNotPersisted bool
 }
 
 type Reading struct {
