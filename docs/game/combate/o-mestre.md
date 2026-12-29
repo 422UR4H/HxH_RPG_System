@@ -191,6 +191,13 @@ Afogando, Estrangulado · Lesionado — livre ("braço quebrado").
 
 ## Encerrar o turno
 
+**Antecipar uma ação exige que ela ainda esteja na fila.** Se o jogador já a cancelou ou
+consumiu em uma reação, a tentativa do mestre deixa o turno aberto, sem aplicar dano nem
+cobrar barras. Se a ação ainda estava na fila e o próprio fechamento impede o personagem
+de agir (por exemplo, ele morre, fica Atordoado ou fica Preso e perde o movimento), o
+turno fecha e a mesa recebe o cancelamento. O mestre escolhe o que abrir depois.
+Nenhuma outra ação abre sozinha e o round continua.
+
 **O turno só fecha por ordem do mestre**: quando ele encerra o turno ou quando abre a próxima
 ação, com ou sem reações. Não há confirmação de ação: abrir já vale como aval, e passar a vez é o
 que confirma as edições.

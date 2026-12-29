@@ -33,31 +33,11 @@ func TestPullActionUC(t *testing.T) {
 	})
 }
 
-// TestPullActionUC_ClosedTurnSurvivesAPullFailure mirrors
-// TestOpenNextActionUC_ClosedTurnSurvivesAnOpenFailure: PullAction's Execute has the identical
-// shape and the identical bug. session.PullAction always closes the currently open turn
-// FIRST, before it can fail to find the requested action — so an unknown actionID against a
-// session with an open turn and nothing else queued must still report that turn closed.
-func TestPullActionUC_ClosedTurnSurvivesAPullFailure(t *testing.T) {
+func TestPullActionUC_RejectsMissingActionWithoutAClosingResult(t *testing.T) {
 	f := newTurnFixture(t)
-	uc := match.NewPullActionUC(nil)
-
-	res, err := uc.Execute(context.Background(), f.session, f.masterUUID, f.masterUUID, uuid.New())
-
-	if !errors.Is(err, service.ErrActionNotFound) {
-		t.Fatalf("err = %v, want ErrActionNotFound", err)
-	}
-	if res == nil {
-		t.Fatal("the previous turn already closed and its damage already applied — losing the result here would strand the table")
-	}
-	if res.ClosedTurn == nil {
-		t.Error("expected the turn that was open before this call to be reported closed")
-	}
-	if res.ClosedResolution == nil {
-		t.Error("expected the settled resolution for the closed turn")
-	}
-	// The HP the close applied travels in Damaged to the room's PersistTurnClose.
-	if len(res.Damaged) != 1 || res.Damaged[0].CharacterID != f.victimChar {
-		t.Errorf("Damaged = %+v, want exactly the victim %s", res.Damaged, f.victimChar)
+	id := f.session.CurrentTurnID()
+	res, err := match.NewPullActionUC(nil).Execute(context.Background(), f.session, f.masterUUID, f.masterUUID, uuid.New())
+	if !errors.Is(err, service.ErrActionNotFound) || res != nil || f.session.CurrentTurnID() != id {
+		t.Fatalf("unexpected transition: %+v, %v", res, err)
 	}
 }

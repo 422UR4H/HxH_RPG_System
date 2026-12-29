@@ -22,35 +22,31 @@ import (
 // the board is only saved by the close. Outside a turn nothing changed: saved and recorded at
 // the instant. A restart mid-turn rolls the whole turn back to the last close.
 
-// turnClosers are the three verbs that close a turn — every one of them has to carry the
-// turn's master actions into its write, or what the master did would depend on which verb
-// they happened to use.
+// Cada verbo precisa gravar o mesmo turno. Antecipar exige uma ação ainda na fila.
 var turnClosers = []struct {
 	name    string
-	close   func(t *testing.T, master *websocket.Conn)
 	barrier game.MessageType
 }{
-	{
-		name: "close_turn",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypeCloseTurn), game.CloseTurnPayload{Confirm: true})
-		},
-		barrier: game.MsgTypeTurnClosed,
-	},
-	{
-		name: "open_next_action on an empty queue",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
-		},
-		barrier: game.MsgTypeError,
-	},
-	{
-		name: "pull_action for an action that is not queued",
-		close: func(t *testing.T, master *websocket.Conn) {
-			sendWS(t, master, string(game.MsgTypePullAction), game.PullActionPayload{ActionID: uuid.New()})
-		},
-		barrier: game.MsgTypeError,
-	},
+	{"close_turn", game.MsgTypeTurnClosed},
+	{"open_next_action", game.MsgTypeError},
+	{"pull_action", game.MsgTypeTurnClosed},
+}
+
+func closeWith(t *testing.T, verb string, f *combatFixture, master, player *websocket.Conn, mc *collector) {
+	t.Helper()
+	var payload any = game.CloseTurnPayload{Confirm: true}
+	switch verb {
+	case "open_next_action":
+		payload = struct{}{}
+	case "pull_action":
+		n := mc.count(game.MsgTypeActionQueued)
+		f.enqueueAttackAt(t, player, f.attackerID, f.victimID)
+		if !awaitCount(mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
+			t.Fatal("missing pending attack")
+		}
+		payload = game.PullActionPayload{ActionID: lastActionQueuedID(t, mc)}
+	}
+	sendWS(t, master, verb, payload)
 }
 
 // awaitPersistedTurn waits until PersistTurnClose was called for turnID.
@@ -114,7 +110,7 @@ func TestTurnScoped_AMasterDragInsideATurnIsWrittenWithTheTurnsClose(t *testing.
 				t.Fatalf("the open turn carries %d master action(s), want 1", n)
 			}
 
-			c.close(t, master)
+			closeWith(t, c.name, f, master, player, mc)
 			if !mc.await(c.barrier, 3*time.Second) {
 				t.Fatalf("the turn never closed; the master received: %v", messageTypes(mc.snapshotMessages()))
 			}
@@ -386,7 +382,7 @@ func TestTurnScoped_TheCloseHandsTheBoardToTheTurnsTransaction(t *testing.T) {
 			if !mc.await(game.MsgTypeMasterActionEnqueued, 2*time.Second) {
 				t.Fatal("the drag was never acknowledged")
 			}
-			c.close(t, master)
+			closeWith(t, c.name, f, master, player, mc)
 			if !mc.await(c.barrier, 3*time.Second) {
 				t.Fatalf("the turn never closed; the master received: %v", messageTypes(mc.snapshotMessages()))
 			}

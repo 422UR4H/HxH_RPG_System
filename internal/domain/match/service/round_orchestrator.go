@@ -31,15 +31,14 @@ func (ro RoundOrchestrator) NextAction(r *round.Round, q *action.PriorityQueue) 
 	return t, nil
 }
 
-// PullAction closes any open Turn, extracts the Action with the given UUID from
-// the queue, creates a new Turn, and appends it to the Round.
+// PullAction só fecha o turno depois de extrair a ação escolhida.
 func (ro RoundOrchestrator) PullAction(r *round.Round, q *action.PriorityQueue, id uuid.UUID) (*turn.Turn, error) {
-	if r.HasOpenTurn() {
-		r.CurrentTurn().Close(time.Now())
-	}
 	next := q.ExtractByID(id)
 	if next == nil {
 		return nil, ErrActionNotFound
+	}
+	if r.HasOpenTurn() {
+		r.CurrentTurn().Close(time.Now())
 	}
 	t := turn.NewTurn(*next)
 	r.AppendTurn(t)

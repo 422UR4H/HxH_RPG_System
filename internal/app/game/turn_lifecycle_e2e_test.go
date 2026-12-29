@@ -288,3 +288,25 @@ func hasMessage(msgs []game.Message, want game.MessageType) bool {
 	}
 	return false
 }
+
+func TestStalePullOnlyReportsError(t *testing.T) {
+	f := newCombatFixture(t)
+	master, player := f.connect(t)
+	defer func() { _ = master.Close(); _ = player.Close() }()
+	mc := newCollector(master)
+	queued := enqueueTwoFromTheSameActor(t, f, player, mc)
+	pull := func() { sendWS(t, master, "pull_action", map[string]any{"actionId": queued[0]}) }
+	pull()
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("no opening")
+	}
+	n := mc.count(game.MsgTypeBarsUpdated)
+	pull()
+	if !mc.await(game.MsgTypeError, 2*time.Second) || mc.count(game.MsgTypeTurnClosed) != 0 || mc.count(game.MsgTypeBarsUpdated) != n {
+		t.Fatal("stale pull changed the table")
+	}
+	sendWS(t, master, "pull_action", map[string]any{"actionId": queued[1]})
+	if !awaitCount(mc, game.MsgTypeTurnOpened, 2, 2*time.Second) || mc.count(game.MsgTypeTurnClosed) != 1 {
+		t.Fatal("expected one close")
+	}
+}

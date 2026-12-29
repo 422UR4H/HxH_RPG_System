@@ -59,10 +59,7 @@ type IPullAction interface {
 // PullActionUC writes nothing: the HP its close applies (Damaged) is written by the room in the
 // closed turn's own transaction (PersistTurnClose) — see OpenNextActionUC.
 type PullActionUC struct {
-	// closeRound is held, not used. PullAction never reports that no action can pay: the
-	// master named an action explicitly, so there is always something to open. It is kept for the explicit
-	// round-close path a later phase adds — removing the parameter would churn four call sites
-	// for nothing, and re-adding it later would churn them again.
+	// A antecipação nunca encerra o round, mesmo se o fechamento cancelar a pendente.
 	closeRound ICloseRound //nolint:unused // reserved for the explicit round-close path
 }
 
@@ -81,6 +78,9 @@ func (uc *PullActionUC) Execute(
 	}
 	tr, err := session.PullAction(actionID)
 
+	if err != nil {
+		return nil, err
+	}
 	res := &PullActionResult{
 		ClosedTurn:       tr.Closed,
 		OpenedTurn:       tr.Opened,
@@ -99,15 +99,5 @@ func (uc *PullActionUC) Execute(
 		LedgerChanged:    tr.LedgerChanged,
 	}
 
-	if err != nil {
-		// A non-nil result alongside a non-nil error is unusual, but tr.Closed != nil means
-		// session.PullAction already closed the previous turn and applied its damage before it
-		// failed to find the requested action — see OpenNextActionUC.Execute for why discarding
-		// res here is worse than returning both.
-		if tr.Closed != nil {
-			return res, err
-		}
-		return nil, err
-	}
 	return res, nil
 }

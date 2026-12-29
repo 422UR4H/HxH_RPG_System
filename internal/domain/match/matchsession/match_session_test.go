@@ -2837,3 +2837,29 @@ func TestMatchSession_AddNPC(t *testing.T) {
 		}
 	})
 }
+
+func TestPullMissingActionKeepsOpenTurn(t *testing.T) {
+	f := newDeathFixture(t)
+	a := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+	if _, err := f.session.CancelAction(f.playerB, a.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	hp := f.healthBar(t).GetCurrent()
+	tr, err := f.session.PullAction(a.GetID())
+	if !errors.Is(err, service.ErrActionNotFound) || tr.Closed != nil || f.session.CurrentTurnID() != f.turn.GetID() || f.healthBar(t).GetCurrent() != hp {
+		t.Fatalf("stale pull applied the turn: %v", err)
+	}
+	if f.close(t).Closed != f.turn || f.healthBar(t).GetCurrent() != hp-f.damage {
+		t.Fatal("explicit close did not settle exactly once")
+	}
+}
+
+func TestPullSucceedsWhenTheBlowKillsTheQueuedActor(t *testing.T) {
+	f := newDeathFixture(t)
+	a := mustEnqueue(t, f.session, f.playerB, moveBy(f.b))
+	f.setHP(t, f.healthBar(t).GetMin())
+	tr, err := f.session.PullAction(a.GetID())
+	if err != nil || tr.Closed != f.turn || tr.Opened != nil || len(tr.DeathDrops) != 1 || f.session.IsQueued(a.GetID()) {
+		t.Fatalf("expected only a close and cancellation, got %v, %v", tr, err)
+	}
+}
