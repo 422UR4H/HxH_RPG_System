@@ -2372,6 +2372,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	case MsgTypeRelinkStatusEffect:
 		r.handleRelinkStatusEffect(client, incoming.Payload)
 
+	case MsgTypeSetPerceptionRules:
+		r.handleSetPerceptionRules(client, incoming.Payload)
+
 	case MsgTypeRequestSkillTest:
 		r.handleRequestSkillTest(client, incoming.Payload)
 	case MsgTypeRollSkillTest:
@@ -4143,6 +4146,7 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 	r.chainsForFullStateLocked(payload, playerID, isMaster)
 	if isMaster {
 		payload.ConfiguringReactions = r.configuringForFullStateLocked()
+		payload.PerceptionRules = perceptionRulesPayload(r.session.PerceptionRules())
 		// O aviso de morte volta enquanto o relógio está parado por ele (fase 3, PR 2).
 		payload.DyingWarning = r.dyingWarningPayloadLocked()
 	}

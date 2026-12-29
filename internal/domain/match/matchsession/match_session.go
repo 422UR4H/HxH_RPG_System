@@ -77,7 +77,8 @@ type MatchSession struct {
 	strikes        map[uuid.UUID]*reactionStrike
 	// rules is the per-match configuration. The embedded defaults are used until the REST
 	// surface for the master to choose them exists — that is a slice of its own.
-	rules match.MatchRules
+	rules           match.MatchRules
+	perceptionRules skilltest.PerceptionRules
 	// weapons is the static weapon catalogue, the source of the damage dice.
 	weapons *item.WeaponsManager
 	// rollSource is where the dice come from. nil means production. Tests set it so a
@@ -178,16 +179,19 @@ func NewMatchSession(
 ) *MatchSession {
 	pMap, charToPlayer, statuses := indexParticipants(participants)
 	return &MatchSession{
-		matchUUID:     matchUUID,
-		activeScene:   scene.NewScene(enum.Roleplay, ""),
-		activeRound:   round.NewRound(enum.Free),
-		activeQueue:   action.NewActionPriorityQueue(nil),
-		charSheets:    charSheets,
-		statuses:      statuses,
-		participants:  pMap,
-		roundOrch:     service.RoundOrchestrator{},
-		scheduler:     service.RoundScheduler{},
-		rules:         match.NewDefaultMatchRules(),
+		matchUUID:    matchUUID,
+		activeScene:  scene.NewScene(enum.Roleplay, ""),
+		activeRound:  round.NewRound(enum.Free),
+		activeQueue:  action.NewActionPriorityQueue(nil),
+		charSheets:   charSheets,
+		statuses:     statuses,
+		participants: pMap,
+		roundOrch:    service.RoundOrchestrator{},
+		scheduler:    service.RoundScheduler{},
+		rules:        match.NewDefaultMatchRules(),
+
+		perceptionRules: skilltest.DefaultPerceptionRules(),
+
 		weapons:       item.NewWeaponsManagerFactory().Build(),
 		turnResolver:  service.TurnResolver{},
 		charToPlayer:  charToPlayer,
@@ -211,16 +215,19 @@ func NewMatchSessionWithState(
 ) *MatchSession {
 	pMap, charToPlayer, statuses := indexParticipants(participants)
 	return &MatchSession{
-		matchUUID:      matchUUID,
-		activeScene:    activeScene,
-		activeRound:    activeRound,
-		activeQueue:    action.NewActionPriorityQueue(nil),
-		charSheets:     charSheets,
-		statuses:       statuses,
-		participants:   pMap,
-		roundOrch:      service.RoundOrchestrator{},
-		scheduler:      service.RoundScheduler{},
-		rules:          match.NewDefaultMatchRules(),
+		matchUUID:    matchUUID,
+		activeScene:  activeScene,
+		activeRound:  activeRound,
+		activeQueue:  action.NewActionPriorityQueue(nil),
+		charSheets:   charSheets,
+		statuses:     statuses,
+		participants: pMap,
+		roundOrch:    service.RoundOrchestrator{},
+		scheduler:    service.RoundScheduler{},
+		rules:        match.NewDefaultMatchRules(),
+
+		perceptionRules: skilltest.DefaultPerceptionRules(),
+
 		weapons:        item.NewWeaponsManagerFactory().Build(),
 		turnResolver:   service.TurnResolver{},
 		scenePersisted: true,

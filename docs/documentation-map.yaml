@@ -610,6 +610,36 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: Eventos de status, ações de quem estava Escondido, concealedBy/revealed, horários reais; lotes de testes de perícia por leitor (skillTestBatches, kind skillTestBatch)
+  # ─── Percepção por ficha ───
+  - code_path: internal/domain/match/matchsession/perception.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/ficha-de-personagem/pericias.md
+        confidence: possibly_affected
+    notes: Furtividade, distância, parede, escolha de sentido por ficha e escala de percepção.
+  - code_path: internal/gateway/pg/match/perception_rules.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+    notes: Regras da partida e preferências dos participantes na mesma transação.
+  - code_path: internal/app/game/perception_rules.go
+    dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+    notes: set_perception_rules e projeção exclusiva do mestre em perception_rules_updated e match_full_state.
   # ─── Match: Testes de perícia (fase 1) ───
   - code_path: internal/domain/skilltest/
     dev_docs:
@@ -1224,6 +1254,8 @@ mappings:
   # ─── WebSocket Game Server ───
   - code_path: cmd/game/
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
     game_docs:
@@ -1422,6 +1454,8 @@ mappings:
 
   - code_path: internal/application/match/init_match_session.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
     notes: >-
@@ -1895,6 +1929,8 @@ mappings:
 
   - code_path: internal/app/game/message.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/maps.md
@@ -1946,6 +1982,8 @@ mappings:
 
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/maps.md

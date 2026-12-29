@@ -28,6 +28,10 @@ Constantes do Client:
 `maxMessageSize` era 4096 B e derrubava o mestre no meio do envio de um mapa real (~5,8 KB);
 ver [fog-of-war-postmortem.md](fog-of-war-postmortem.md), causa 4.
 
+As [regras de percepção da partida](api/match-skill-tests.md#regras-de-percepção)
+voltam ao mestre em `match_full_state.perceptionRules`. A sala grava a troca pelo
+`RoomDeps.PerceptionRulesRepo` antes de confirmar em `perception_rules_updated`.
+
 ## Máquina de Estados
 
 ```

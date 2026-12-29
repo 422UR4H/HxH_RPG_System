@@ -626,11 +626,12 @@ automática**); `outcome.bias`/`modifier` já trazem a soma deles com o que o me
 
 ## 10. Reconexão — `match_full_state`
 
-`match_full_state` ([`match-combat-ws.md`](match-combat-ws.md#match_full_state)) ganha **três campos**:
+`match_full_state` ([`match-combat-ws.md`](match-combat-ws.md#match_full_state)) inclui os campos abaixo.
 
 | Campo | Para quem | Notas |
 |---|---|---|
 | `skillTestBatches` | todos | **sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos** (não concluídos), na ordem de criação, **projetados como no `skill_test_batch_updated`**: o mestre, cada lote inteiro (`MasterBatch`); o jogador, só os lotes em que lê algum teste, com só esses testes (`PlayerBatch`). Lote `secret` **nunca** vai a jogador. |
+| `perceptionRules` | **só o mestre** | [Regras de percepção da partida](#regras-de-percepção) e sentidos por ficha. |
 | `skillTestRollMissing` | **só o mestre** | a preferência de "Rolar por quem falta" (a checkbox já nasce assim). `true` se ele nunca escolheu, ou se a leitura falhou. Ausente para o jogador. |
 | `skillTestPrivateByDefault` | **só o mestre** | a tabela de [§7](#7-quem-vê-o-teste-e-a-marca-público): `{ "skills": ["Vision", "Hearing", "Smell", "Taste", "SelfKnowledge"], "attributes": ["Resilience", "Adaptability", "Judgment", "Creativity"], "tactFaces": ["touch", "preemption"] }`. Ausente para o jogador. |
 
@@ -670,6 +671,41 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
   os pendentes.
 - Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.
 
+## Regras de percepção
+
+`set_perception_rules` é exclusivo do mestre depois do início da partida. O conteúdo
+substitui a configuração inteira. A resposta `perception_rules_updated` leva o mesmo
+objeto só ao mestre. Na reconexão, use `match_full_state.perceptionRules` do mestre.
+O campo fica ausente para jogadores.
+
+```json
+{
+  "cuts": [5, 10, 15],
+  "steps": [2, 3, 4, 6],
+  "walls": [10, 5, 10],
+  "senses": {}
+}
+```
+
+O exemplo mostra os padrões. Todos os campos são obrigatórios.
+
+| Campo | Regra |
+|---|---|
+| `cuts` | Três inteiros positivos estritamente crescentes. Zero é fixo e não é enviado. |
+| `steps` | Acréscimos por duplicação da distância em casas, na ordem Visão, Audição, Olfato e Tato na preempção. |
+| `walls` | Acréscimos únicos para Audição, Olfato e preempção. Parede bloqueia Visão. |
+| `senses` | Objeto com UUID de ficha da partida como chave e `Vision`, `Hearing`, `Smell`, `Tact` ou `best` como valor. `best` escolhe o melhor para cada comparação. Ausência da ficha restaura Visão. |
+
+Os ajustes são inteiros não negativos. Todos os números cabem em inteiro de 32 bits com sinal.
+A recusa preserva o conjunto anterior. Os códigos são `forbidden` para jogador,
+`match_not_started` antes da sessão, `match_already_ended` após o fim, `invalid_payload`
+para formato ou comprimento errado, `unknown_character` para ficha fora da sessão,
+`skill_test_invalid` para valores inválidos e `game_error` quando a gravação falha.
+
+A [escala de percepção](../../game/testes.md#perceber-quem-se-esconde) sugere ao mestre
+`none`, `presence`, `direction`, `distance` ou `exact`. A falha automática produz
+`none`. Nenhum grau concede acesso por conta própria.
+
 ## 13. O que ainda não existe
 
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
@@ -677,7 +713,6 @@ Para o front não procurar. **Nada disto está no fio** (a corrente, a reação 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
   percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
-- **A escala de percepção contra o Escondido** e o botão "melhor perícia de percepção": fase 5.
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.
 - **Dado digitado / dado físico** e a configuração "o jogador rola os testes que o sistema rola": futuro

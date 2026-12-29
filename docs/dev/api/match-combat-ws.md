@@ -115,6 +115,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`add_npc`](#add_npc) | mestre |
 | [`adjust_status_bar`](match-status-effects.md#adjust_status_bar) | mestre |
 | `apply_status_effect`, `edit_status_effect`, `remove_status_effect` | mestre — ver [`match-status-effects.md`](match-status-effects.md) |
+| `set_perception_rules` | mestre, [regras de percepção da partida](match-skill-tests.md#regras-de-percepção) |
 | `request_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch` (mestre) · `roll_skill_test` (o dono do personagem do teste) | testes de perícia — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `set_clock_start`, `adjust_clock`, `set_clock`, `play_clock`, `pause_clock`, `get_combat_summary`, `end_match` | mestre — ver [`match-clock.md`](match-clock.md) |
 
@@ -148,6 +149,7 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
 | `action_chain_updated` · `feint_perceived` · `reaction_configuring` | a corrente de testes (fase 2): por destinatário / dono do alvo / só o mestre — ver [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação) |
+| `perception_rules_updated` | apenas o mestre, [configuração inteira](match-skill-tests.md#regras-de-percepção) |
 | `skill_test_batch_updated` | por destinatário (mestre sempre, lote inteiro; jogador só os testes que lê) — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
 | [`match_full_state`](#match_full_state) | quem conecta/reconecta, enquanto há sessão viva |
@@ -2924,6 +2926,7 @@ continuam, porque isso o dono já sabia que declarou.
 | `vitals` | [Barras da ficha](match-status-effects.md#barras-da-ficha-no-mapa) em uso na sessão, por personagem. O mestre recebe todas e o jogador somente as suas. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
 | `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
+| `perceptionRules` | **Só o mestre.** [Regras de percepção da partida](match-skill-tests.md#regras-de-percepção) e sentidos por ficha. |
 | `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `skillTestPrivateByDefault` | **Só o mestre** (ausente para o jogador). A tabela dos assuntos de teste que nascem com "Público" desligado: `{ skills, attributes, tactFaces }`. Ver [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público). |
 | `bars.seq` | ⚠️ **É o contador CORRENTE, não um novo.** O cliente guarda o maior `seq` já aplicado e descarta qualquer coisa menor; estampar um número novo aqui zeraria essa guarda numa reconexão — o primeiro `bars_updated` atrasado a chegar depois seria aplicado por cima de um estado mais novo. É por isso que a proteção do cliente contra snapshot atrasado atravessa a reconexão: o contador nunca reinicia — **nem quando a sala é recriada** (o servidor reiniciou, ou a sala esvaziou e se fechou): uma sala nova começa o contador no relógio, em microssegundos, acima de qualquer `seq` da sala que ela substitui. O número é grande (ordem de 10¹⁵) e cabe exato num `number` do JavaScript. |

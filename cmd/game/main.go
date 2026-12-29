@@ -107,6 +107,7 @@ func main() {
 	initSessionUC := match.NewInitMatchSessionUC(matchRepository, sheetRepository, roundRepository, loadBoardUC, addMatchNPCUC, clockRepository).
 		WithStatusEffects(statusEffectRepository).
 		WithSkillTests(skillTestRepository).
+		WithPerceptionRules(matchRepository).
 		// O livro de cobranças dos status: as não devolvidas depois do limite do relógio voltam
 		// quando a sessão nasce (a escrita vai na transação de quem grava).
 		WithStatusTicks(pgstatustick.NewRepository(pgPool))
@@ -166,6 +167,7 @@ func main() {
 			SkillTestsUC:        match.NewSkillTestsUC(),
 			ChainTestsUC:        match.NewChainTestsUC(),
 			SkillTestRepo:       skillTestRepository,
+			PerceptionRulesRepo: matchRepository,
 			UserPrefRepo:        pguserpref.NewRepository(pgPool),
 		},
 	)

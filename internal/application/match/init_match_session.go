@@ -47,7 +47,12 @@ type ISkillTestLoader interface {
 	LoadOpen(ctx context.Context, matchUUID uuid.UUID) ([]skilltest.Batch, error)
 }
 
+type IPerceptionRulesReader interface {
+	LoadPerceptionRules(context.Context, uuid.UUID) (skilltest.PerceptionRules, error)
+}
+
 type InitMatchSessionUC struct {
+	perception  IPerceptionRulesReader
 	matchRepo   IRepository
 	sheetLoader ICharSheetLoader
 	roundRepo   IRoundRepository
@@ -76,6 +81,12 @@ func NewInitMatchSessionUC(
 // Devolve o próprio UC para encadear; o construtor tem muitos chamadores e não muda.
 func (uc *InitMatchSessionUC) WithStatusEffects(r IStatusEffectReader) *InitMatchSessionUC {
 	uc.effects = r
+	return uc
+}
+
+// WithPerceptionRules recupera as escolhas por partida inclusive na retomada.
+func (uc *InitMatchSessionUC) WithPerceptionRules(reader IPerceptionRulesReader) *InitMatchSessionUC {
+	uc.perception = reader
 	return uc
 }
 
@@ -163,21 +174,33 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 	if err != nil {
 		return nil, err
 	}
+	var session *matchsession.MatchSession
 	if data != nil {
 		sc := sceneentity.ReconstructScene(data.SceneID, enum.SceneCategory(data.Category), data.BriefInitDesc, data.SceneCreatedAt)
 		r := roundentity.ReconstructRound(data.RoundID, enum.RoundMode(data.Mode), data.RoundCreatedAt, data.RoundCounted, data.RoundDrained)
 		if data.SceneStoryStartedAt != nil {
 			sc.SetStoryStartedAt(*data.SceneStoryStartedAt)
 		}
-		session := matchsession.NewMatchSessionWithState(matchUUID, charSheets, participants, sc, r)
-		adoptClock(session, storyClock)
-		adoptStatusEffects(session, effects)
+		session = matchsession.NewMatchSessionWithState(matchUUID, charSheets, participants, sc, r)
 		session.LoadTiedHolds(data.TiedHolds)
-		uc.adoptSkillTests(ctx, matchUUID, session)
-		uc.adoptCharges(ctx, matchUUID, session)
-		return session, nil
+	} else {
+		session = matchsession.NewMatchSession(matchUUID, charSheets, participants)
 	}
-	session := matchsession.NewMatchSession(matchUUID, charSheets, participants)
+	if uc.perception != nil {
+		rules, err := uc.perception.LoadPerceptionRules(ctx, matchUUID)
+		if err != nil {
+			return nil, err
+		}
+		// Uma ficha ausente já foi ignorada ao carregar os participantes.
+		for id := range rules.Senses {
+			if charSheets[id] == nil {
+				delete(rules.Senses, id)
+			}
+		}
+		if err := session.SetPerceptionRules(rules); err != nil {
+			return nil, err
+		}
+	}
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
 	uc.adoptSkillTests(ctx, matchUUID, session)

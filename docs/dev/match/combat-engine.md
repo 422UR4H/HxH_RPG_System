@@ -110,6 +110,9 @@ aqui, o que o motor de combate precisa saber:
   que alcança os dois (Visão anulada, Tato no equilíbrio, Lesionado) pesa uma vez, pela parte mais
   forte; efeitos diferentes somam. Detalhe e exemplos em [`status-effects.md`](status-effects.md)
   (*Rolagens*, R1–R5).
+- **Guarda aberta na percepção.** A Visão passiva que reconhece uma finta também
+  lê a desvantagem da Guarda aberta. A sessão conserva os dados da primeira leitura
+  com viés e só completa os que faltarem. Veja [percepção](skill-tests.md#percepção-por-ficha).
 - **Escape (provisório):** Caído e Guarda aberta põem desvantagem nos **dois** testes de cada
   escape. TODO até o redesenho do movimento; "rolar sem penalidade" é só um ponto possível dele
   (spec §16.4 itens 33 e 37), não regra.

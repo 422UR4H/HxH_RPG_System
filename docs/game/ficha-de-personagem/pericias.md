@@ -80,6 +80,8 @@ Cada perícia física pertence a um atributo físico, primário ou secundário. 
 | Tato | Tact | Sensibilidade ao toque, equilíbrio e preempção (sentir uma presença física) |
 | Paladar | Taste | Identificação de substâncias pelo sabor |
 
+**A preempção** é sentir que alguém está perto sem vê-lo nem ouvi-lo: pelo ar que se move na pele e nos pelos, ou pela vibração do chão. Os animais mostram bem esse sentido. O gato sente com os bigodes as correntes de ar e o que está à sua volta, mesmo no escuro. O escorpião sente nas patas a vibração da areia e acha a presa a meio metro sem enxergá-la. A aranha sabe onde a presa caiu pela vibração da teia. No ser humano a preempção é fraca: sentimos o ar quando alguém passa muito perto, ou o piso quando alguém pesado corre ao lado. Por isso ela alcança pouco, e uma parede corta o ar, deixando só a vibração do chão. Quem treina o Tato vai mais longe: é o Killua sentindo alguém chegar por trás antes de se virar.
+
 #### Constituição (secundário)
 
 | Perícia | Na ficha | Descrição |
