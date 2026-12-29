@@ -4,7 +4,7 @@
 
 **Objetivo** — O mestre recebe o resultado de cada observador, decide o que contar e controla quem acompanha o personagem e suas barras. Cada jogador reencontra no histórico somente aquilo a que tem direito.
 
-**Estado** — Respostas da PO incorporadas em 26/12/2026. Base `origin/main` em `f6e96430` (#145–#147). Executar os testes de cada corte com as decisões abaixo.
+**Estado** — Respostas da PO incorporadas em 26/12/2026. Os seis cortes foram implementados em pilha. Base `origin/main` em `f6e96430` (#145–#147). Executar os testes de cada corte com as decisões abaixo.
 
 **Arquitetura** — A sessão resolve testes e regras por ficha. A sala fornece geometria, traduz ficha em jogador, registra os leitores no instante do fato e projeta por destinatário. O histórico usa esses registros e as revelações, sem consultar o mapa atual.
 
@@ -65,6 +65,34 @@
 
 **L16.** Persistir durante a partida, inclusive reconexão, cena e mapa. Atalho cobre futuros PJs. Revogar apaga imediatamente para quem perdeu, inclusive fora de visão.
 
+## Execução e verificações
+
+A ordem de entrega foi 1 → 3 → 4 → 2 → 6 → 5. A tarefa 3 preservou a interface
+dos registros de visibilidade necessária para a 2. A projeção das barras usa a mesma
+consulta de visão e pôde anteceder a produção das tentativas. A ordem das migrações
+segue a dos PRs. Os nomes de arquivos e testes abaixo são os do planejamento.
+
+| Corte | Branch e entrega |
+|---|---|
+| 1 | `feat/skill-tests-phase5`, [#148](https://github.com/422UR4H/HxH_RPG_System/pull/148) |
+| 3 | `feat/phase5-sight`, [#149](https://github.com/422UR4H/HxH_RPG_System/pull/149) |
+| 4 | `feat/phase5-rules`, [#150](https://github.com/422UR4H/HxH_RPG_System/pull/150) |
+| 2 | `feat/phase5-viewers`, [#151](https://github.com/422UR4H/HxH_RPG_System/pull/151) |
+| 6 | `feat/phase5-vitals`, [#152](https://github.com/422UR4H/HxH_RPG_System/pull/152) |
+| 5 | `feat/phase5-perception`, sobre `feat/phase5-vitals` |
+
+Os nomes definitivos são `perception_observations` e `perception_grants` para as
+tentativas e as concessões. A intenção também viaja com as ações canceladas.
+Os testes de abertura e de fechamento estão em `stealth_e2e_test.go` e
+`ambush_e2e_test.go`. Além dos casos da PO, a revisão gerou regressões para
+reaplicação do efeito, revogação depois de uma falha de gravação, reação com
+corrente fechada sem abertura e remoção de Escondido no turno da tentativa.
+
+Cada PR descreve a mesa exercitada e separa o que foi coberto pelos testes
+automatizados. O roteiro de mesa ao fim é a proposta inicial de cenários.
+Ficam fora o front, os modos de segredo em discussão, a regra geral das ações na
+névoa, a configuração coletiva de NPCs e o redesenho do movimento.
+
 ## Desenho do banco proposto
 
 Seguir D3 de `docs/dev/match/skill-tests.md`. Tabelas irmãs mantêm chaves estrangeiras reais e permitem buscar por jogador sem varrer JSON. Um registro por personagem protegido evita copiar toda a mesa para cada ação pública. Uma lista vazia precisa de um registro pai, pois ausência de restrição e ausência de leitores têm significados opostos.
@@ -89,52 +117,52 @@ Ordem proposta para empilhar sobre a base indicada. PR 1 é independente. PR 2 e
 
 ### Task 1 — Antecipação atômica (L14)
 
-- [ ] Escrever `TestPullMissingActionKeepsOpenTurn` em `internal/domain/match/matchsession/match_session_test.go` e regressão em `internal/domain/match/service/round_orchestrator_test.go`. Cancelar ou consumir uma pendente, puxar o id e comparar turno, fila, HP, preços, modificadores, dados e relógio. Reproduzir a falha com `go test ./internal/domain/match/... -run Pull`.
-- [ ] Em `match_session.go`, validar existência, dependências e finta antes de `closeOpenTurn`. Em `round_orchestrator.go`, não fechar antes de garantir extração. Respeitar L14 quando o próprio fechamento eliminar a ação. Calcular preço e prioridade após fechamento válido, antes da extração. Testar morte, atordoamento, Preso e sucesso fora de ordem.
-- [ ] Em `internal/application/match/pull_action_test.go`, substituir a expectativa de `TestPullActionUC_ClosedTurnSurvivesAPullFailure` por `ErrActionNotFound`, resultado nulo e turno intacto. Preservar `TestE2E_AFailedPullFreezesNoPrice` e `TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses`. Em `internal/application/match/pull_action.go` e `internal/app/game/room.go`, testar primeiro e retirar a transição parcial junto do erro. No WS, apenas o erro volta ao mestre na recusa. Conferir drenagem de correntes, idade da resolução, relógio, barras, persistência e ausência de anúncios. Exercitar o próximo fechamento real uma única vez em `combat_close_e2e_test.go`.
-- [ ] Atualizar `match-combat-ws.md` (§pull_action e barras), motor e regra do mestre. Validar e commitar conforme o roteiro final.
+- [x] Escrever `TestPullMissingActionKeepsOpenTurn` em `internal/domain/match/matchsession/match_session_test.go` e regressão em `internal/domain/match/service/round_orchestrator_test.go`. Cancelar ou consumir uma pendente, puxar o id e comparar turno, fila, HP, preços, modificadores, dados e relógio. Reproduzir a falha com `go test ./internal/domain/match/... -run Pull`.
+- [x] Em `match_session.go`, validar existência, dependências e finta antes de `closeOpenTurn`. Em `round_orchestrator.go`, não fechar antes de garantir extração. Respeitar L14 quando o próprio fechamento eliminar a ação. Calcular preço e prioridade após fechamento válido, antes da extração. Testar morte, atordoamento, Preso e sucesso fora de ordem.
+- [x] Em `internal/application/match/pull_action_test.go`, substituir a expectativa de `TestPullActionUC_ClosedTurnSurvivesAPullFailure` por `ErrActionNotFound`, resultado nulo e turno intacto. Preservar `TestE2E_AFailedPullFreezesNoPrice` e `TestDuelModifiers_PullOpensWithTheBonusBornInTheTurnItCloses`. Em `internal/application/match/pull_action.go` e `internal/app/game/room.go`, testar primeiro e retirar a transição parcial junto do erro. No WS, apenas o erro volta ao mestre na recusa. Conferir drenagem de correntes, idade da resolução, relógio, barras, persistência e ausência de anúncios. Exercitar o próximo fechamento real uma única vez em `combat_close_e2e_test.go`.
+- [x] Atualizar `match-combat-ws.md` (§pull_action e barras), motor e regra do mestre. Validar e commitar conforme o roteiro final.
 
 ### Task 2 — Relações de visibilidade e revelação (L11–L12)
 
-- [ ] Antes do SQL, criar casos reais em `internal/gateway/pg/{round/round_integration_test.go,statuseffect/statuseffect_integration_test.go}`. Popular banco descartável na versão anterior, migrar e comparar leituras do mestre, dono, incluído, excluído e recém-chegado. Cobrir lista vazia, dono, todos, alvo tardio, reação nunca aberta, dois efeitos, evento sem âncora visível, edição em outra partida e falha transacional.
-- [ ] Criar migrações goose em `migrations/` posteriores à última da base. Expandir, preencher e conferir cardinalidades e equivalência antes de remover colunas. Separar remoção se a implantação exigir convivência. Testar ida e volta sem ampliar acesso. Adaptar `round/{persist_turn_close,find_match_history}.go`, `actioncodec/hidden_from.go` e `statuseffect/{repository,events,reveals}.go` conforme o desenho. Usar timestamps Go em µs nas novas escritas.
-- [ ] Provar `TestRevealCompactsOnlyCoveredSubjects` antes de compactar. Preservar `concealedBy`, alvo incluído depois da revelação, revelação repetida e escrita atrasada. Em `internal/domain/statuseffect/{event,hidden_record}.go` e `internal/application/match/get_match_history.go`, manter o corte temporal, testar referências manuais de L12 e impedir reentrada de ids pelo índice `characters`. Validar REST com `internal/app/api/match/reveal_status_effect_history_test.go`.
-- [ ] Atualizar D3, status, histórico, contratos e mapa. Rodar integração serial, validar e commitar.
+- [x] Antes do SQL, criar casos reais em `internal/gateway/pg/{round/round_integration_test.go,statuseffect/statuseffect_integration_test.go}`. Popular banco descartável na versão anterior, migrar e comparar leituras do mestre, dono, incluído, excluído e recém-chegado. Cobrir lista vazia, dono, todos, alvo tardio, reação nunca aberta, dois efeitos, evento sem âncora visível, edição em outra partida e falha transacional.
+- [x] Criar migrações goose em `migrations/` posteriores à última da base. Expandir, preencher e conferir cardinalidades e equivalência antes de remover colunas. Separar remoção se a implantação exigir convivência. Testar ida e volta sem ampliar acesso. Adaptar `round/{persist_turn_close,find_match_history}.go`, `actioncodec/hidden_from.go` e `statuseffect/{repository,events,reveals}.go` conforme o desenho. Usar timestamps Go em µs nas novas escritas.
+- [x] Provar `TestRevealCompactsOnlyCoveredSubjects` antes de compactar. Preservar `concealedBy`, alvo incluído depois da revelação, revelação repetida e escrita atrasada. Em `internal/domain/statuseffect/{event,hidden_record}.go` e `internal/application/match/get_match_history.go`, manter o corte temporal, testar referências manuais de L12 e impedir reentrada de ids pelo índice `characters`. Validar REST com `internal/app/api/match/reveal_status_effect_history_test.go`.
+- [x] Atualizar D3, status, histórico, contratos e mapa. Rodar integração serial, validar e commitar.
 
 ### Task 3 — Abertura, reconexão e contra-ataque (L10–L13)
 
-- [ ] Em `internal/app/game/counterattack_hidden_test.go`, comparar mensagens para a mesma brecha com atacante adjacente, distante, atrás de parede e sem posição. Repetir no envio direto, troca de arma, edição, suspensão, reconexão e mudança de visão. Comparar também resposta, barras, ids, configuração preparada e mensagens adicionais. Fazer falhar antes da correção.
-- [ ] Em `internal/app/game/{sight,counterattack,room,turn_writes,status_anchor}.go`, separar percepção registrada da visão atual da peça. Usar a mesma autorização na oferta e no envio sob a trava, inclusive para a referência opaca. Em `internal/domain/match/matchsession/counterattack.go`, aplicar L13 sem enfraquecer `strikeReach` nem perder respostas pagas. Testar o caminho visível, mestre, dois golpes, finta e conversão repelir ↔ contra-ataque.
-- [ ] Em `hidden_actor_e2e_test.go` e `status_history_e2e_test.go`, cruzar abertura, edição de alvo, reação trocada e retorno no meio do turno com o histórico. Proteger mapa, cards de NPC, barras de round, status, correntes, margens, movimentos e contagem anônima de acertos. Manter os contratos distintos do turno reduzido ao vivo e do turno omitido no histórico.
-- [ ] Atualizar motor, contratos de combate e histórico, regra e TODO em `reacoes.md`. Validar e commitar.
+- [x] Em `internal/app/game/counterattack_hidden_test.go`, comparar mensagens para a mesma brecha com atacante adjacente, distante, atrás de parede e sem posição. Repetir no envio direto, troca de arma, edição, suspensão, reconexão e mudança de visão. Comparar também resposta, barras, ids, configuração preparada e mensagens adicionais. Fazer falhar antes da correção.
+- [x] Em `internal/app/game/{sight,counterattack,room,turn_writes,status_anchor}.go`, separar percepção registrada da visão atual da peça. Usar a mesma autorização na oferta e no envio sob a trava, inclusive para a referência opaca. Em `internal/domain/match/matchsession/counterattack.go`, aplicar L13 sem enfraquecer `strikeReach` nem perder respostas pagas. Testar o caminho visível, mestre, dois golpes, finta e conversão repelir ↔ contra-ataque.
+- [x] Em `hidden_actor_e2e_test.go` e `status_history_e2e_test.go`, cruzar abertura, edição de alvo, reação trocada e retorno no meio do turno com o histórico. Proteger mapa, cards de NPC, barras de round, status, correntes, margens, movimentos e contagem anônima de acertos. Manter os contratos distintos do turno reduzido ao vivo e do turno omitido no histórico.
+- [x] Atualizar motor, contratos de combate e histórico, regra e TODO em `reacoes.md`. Validar e commitar.
 
 ### Task 4 — Guarda aberta e cálculo de percepção (L2, L6, L8–L9)
 
-- [ ] Escrever `TestOpenGuardPerception` em `internal/domain/statuseffect/roll_effect_test.go`. Esperar viés −1 em Vision, Hearing, Smell e Tact preemption/balance, zero em Tact touch, face vazia e Taste. Em `piece.go` e `roll_effect.go`, aplicar pela regra comum. Cobrir soma, cancelamento, sentido anulado, finta, lote, corrente, escape sem duplicação e passivo com dados reutilizados. Não alterar os critérios de publicidade ou de queda corporal do Tato.
-- [ ] Em `internal/domain/skilltest/perception_test.go`, testar margens −1, 0, 4, 5, 9, 10, 14 e 15. Em `perception.go`, implementar `PerceptionGrade(margin int, cuts [3]int) Grade`. Resultados em ordem são nenhum, presença, direção, direção e distância mais precisas, localização exata. Testar cortes inválidos, falha automática sem grau, empate e seleção por ficha sem consumir dados.
-- [ ] Em `internal/domain/match/matchsession/perception.go` com testes próprios, produzir comparações secretas usando `skilltest.Check`, `RollEffectOf` e a fonte existente. Aplicar a tabela e os exemplos L6, as configurações por partida, o texto sobre preempção, Visão padrão, troca e preenchimento por ficha antes de resolver. Testar ausência de candidato e que recalcular não consome dados já produzidos.
-- [ ] Atualizar `testes.md`, Guarda aberta e TODO, docs de testes e status e seus contratos. Validar e commitar.
+- [x] Escrever `TestOpenGuardPerception` em `internal/domain/statuseffect/roll_effect_test.go`. Esperar viés −1 em Vision, Hearing, Smell e Tact preemption/balance, zero em Tact touch, face vazia e Taste. Em `piece.go` e `roll_effect.go`, aplicar pela regra comum. Cobrir soma, cancelamento, sentido anulado, finta, lote, corrente, escape sem duplicação e passivo com dados reutilizados. Não alterar os critérios de publicidade ou de queda corporal do Tato.
+- [x] Em `internal/domain/skilltest/perception_test.go`, testar margens −1, 0, 4, 5, 9, 10, 14 e 15. Em `perception.go`, implementar `PerceptionGrade(margin int, cuts [3]int) Grade`. Resultados em ordem são nenhum, presença, direção, direção e distância mais precisas, localização exata. Testar cortes inválidos, falha automática sem grau, empate e seleção por ficha sem consumir dados.
+- [x] Em `internal/domain/match/matchsession/perception.go` com testes próprios, produzir comparações secretas usando `skilltest.Check`, `RollEffectOf` e a fonte existente. Aplicar a tabela e os exemplos L6, as configurações por partida, o texto sobre preempção, Visão padrão, troca e preenchimento por ficha antes de resolver. Testar ausência de candidato e que recalcular não consome dados já produzidos.
+- [x] Atualizar `testes.md`, Guarda aberta e TODO, docs de testes e status e seus contratos. Validar e commitar.
 
 ### Task 5 — Furtividade, busca e concessões (L1–L12)
 
-- [ ] Em `matchsession/{chain_happen,perception}.go` e testes, modelar a tentativa por efeito e ocorrência, o último total e o vínculo das comparações com a tentativa. Provar que somente a abertura efetiva substitui a CD, mesmo pior. Cobrir os dois tipos de ataque, surpresa e intervenção do mestre conforme L4. Testar empurrão com desvantagem, fuga frustrada com movimento, repetição parado, movimento suprimido, fuga, ação combinada, edição e fim do efeito. Bloquear decisão do mestre para tentativa superada.
-- [ ] Em `internal/application/match/perception.go` e `internal/app/game/{perception,skill_tests,chain,room,message}.go`, testar autorização e entrada antes de ligar a sessão. Calcular candidatos por ficha, sem usar a visão agregada do jogador nem filtrar pela própria invisibilidade que está sendo testada. Integrar com `applyOpenedMove` e `applyClosedEscapes` antes de emitir posições. Nenhuma nova tentativa por round ou reconexão.
-- [ ] Propor `search` na ação do jogador, pedido do mestre com seleção de sentido, `perception` no estado privado do mestre e `set_perception_viewers` com identificação da tentativa e seleção de jogadores ou todos. Reusar a edição do efeito quando a semântica coincidir. Testar mestre, dono, terceiro e NPC, alvo inexistente, busca vazia e jogador de outra partida. Não enviar sugestão, quantidade de testes, CD ou resultado secreto ao jogador. Entregar a Furtividade ao dono somente na abertura.
-- [ ] Em `internal/gateway/pg/{skilltest,statuseffect,round}`, testar antes de persistir tentativa, comparações e concessões. Respeitar a restrição de origem de `skill_tests` (automático tem uma âncora entre lote, ação e tick). Para ocorrência independente, criar âncora própria tipada e ajustar a restrição por migração se necessário. Reidratar sem rolar. Testar turno aberto, fora de turno, falha e próxima escrita, fim de partida e desfazer do efeito no turno.
-- [ ] Em `internal/app/game/perception_e2e_test.go`, verificar escolhido, excluído e todos em WS, retorno e histórico antes/depois de liberar, revogar e revelar. Atualizar os quatro contratos, docs de testes, status, motor, capítulo do mestre, regra de Escondido e rodapés. Validar e commitar.
+- [x] Em `matchsession/{chain_happen,perception}.go` e testes, modelar a tentativa por efeito e ocorrência, o último total e o vínculo das comparações com a tentativa. Provar que somente a abertura efetiva substitui a CD, mesmo pior. Cobrir os dois tipos de ataque, surpresa e intervenção do mestre conforme L4. Testar empurrão com desvantagem, fuga frustrada com movimento, repetição parado, movimento suprimido, fuga, ação combinada, edição e fim do efeito. Bloquear decisão do mestre para tentativa superada.
+- [x] Em `internal/application/match/perception.go` e `internal/app/game/{perception,skill_tests,chain,room,message}.go`, testar autorização e entrada antes de ligar a sessão. Calcular candidatos por ficha, sem usar a visão agregada do jogador nem filtrar pela própria invisibilidade que está sendo testada. Integrar com `applyOpenedMove` e `applyClosedEscapes` antes de emitir posições. Nenhuma nova tentativa por round ou reconexão.
+- [x] Propor `search` na ação do jogador, pedido do mestre com seleção de sentido, `perception` no estado privado do mestre e `set_perception_viewers` com identificação da tentativa e seleção de jogadores ou todos. Reusar a edição do efeito quando a semântica coincidir. Testar mestre, dono, terceiro e NPC, alvo inexistente, busca vazia e jogador de outra partida. Não enviar sugestão, quantidade de testes, CD ou resultado secreto ao jogador. Entregar a Furtividade ao dono somente na abertura.
+- [x] Em `internal/gateway/pg/{skilltest,statuseffect,round}`, testar antes de persistir tentativa, comparações e concessões. Respeitar a restrição de origem de `skill_tests` (automático tem uma âncora entre lote, ação e tick). Para ocorrência independente, criar âncora própria tipada e ajustar a restrição por migração se necessário. Reidratar sem rolar. Testar turno aberto, fora de turno, falha e próxima escrita, fim de partida e desfazer do efeito no turno.
+- [x] Em `internal/app/game/perception_e2e_test.go`, verificar escolhido, excluído e todos em WS, retorno e histórico antes/depois de liberar, revogar e revelar. Atualizar os quatro contratos, docs de testes, status, motor, capítulo do mestre, regra de Escondido e rodapés. Validar e commitar.
 
 ### Task 6 — Vida e Stamina compartilhadas (L15–L16)
 
-- [ ] Em `internal/app/game/vitals_e2e_test.go` e testes da sessão, testar `set_vital_viewers` só do mestre, por ficha ou atalho de PJs. Recusar seleção inválida integralmente. Testar dois PJs, dois NPCs, revogação, zero, HP negativo, Aura desbloqueada e reconexão. Integrar a persistência e reidratação com testes de gateway.
-- [ ] Em `internal/app/game/{vitals,sight,room,message}.go`, usar uma projeção comum no estado inicial, atualizações e `broadcastHpChanges`. Testar ajuste, dano, recuperação, relógio, mudança de visão durante envio e retorno. Aura substitui SP para terceiros quando existe. Sem requestId ou informação de NPC inacessível. Testar PJ novo, parede e revogação fora da visão. Não confundir com `bars_updated` do round.
-- [ ] Atualizar contratos de status e combate, docs de status, capítulo do mestre e TODO de barras. Validar e commitar.
+- [x] Em `internal/app/game/vitals_e2e_test.go` e testes da sessão, testar `set_vital_viewers` só do mestre, por ficha ou atalho de PJs. Recusar seleção inválida integralmente. Testar dois PJs, dois NPCs, revogação, zero, HP negativo, Aura desbloqueada e reconexão. Integrar a persistência e reidratação com testes de gateway.
+- [x] Em `internal/app/game/{vitals,sight,room,message}.go`, usar uma projeção comum no estado inicial, atualizações e `broadcastHpChanges`. Testar ajuste, dano, recuperação, relógio, mudança de visão durante envio e retorno. Aura substitui SP para terceiros quando existe. Sem requestId ou informação de NPC inacessível. Testar PJ novo, parede e revogação fora da visão. Não confundir com `bars_updated` do round.
+- [x] Atualizar contratos de status e combate, docs de status, capítulo do mestre e TODO de barras. Validar e commitar.
 
 ## Roteiro obrigatório por tarefa e PR
 
-- [ ] Reexecutar `python3 codex-scope.py` na raiz para os caminhos concretos. TDD por camada conforme `.github/instructions/integration-tests.instructions.md`. Para cada caso acima, rodar `go test ./<pacote> -run <Teste>`, observar a falha esperada, implementar o mínimo e repetir até passar. Domínio puro, UCs com mocks manuais, HTTP com humatest e WS com sala real. Gateway desde o primeiro teste com PostgreSQL isolado, tag integration e `pgtest.TruncateAll` por subteste.
-- [ ] Após tarefa em `internal/`, executar `go vet -tags=integration ./internal/gateway/pg/...`. Após mudança de gateway, executar também a integração completa em série. Conferir `Close` nos testes com errcheck.
-- [ ] Atualizar `docs/documentation-map.yaml` e os documentos vivos no mesmo PR. Registrar cada borda decidida em `docs/game`, inclusive exemplos e limites. Corrigir comentários e TODOs diretamente superados, preservando os demais. Conferir referências em AGENTS e instruções que ainda descrevem o armazenamento anterior.
-- [ ] Antes de cada PR, exigir saída zero dos comandos abaixo. Em mudança ampla de wire, incluir `go vet -tags smoke ./...`. Usar banco de teste dedicado, separado da mesa e da outra sessão.
+- [x] Reexecutar `python3 codex-scope.py` na raiz para os caminhos concretos. TDD por camada conforme `.github/instructions/integration-tests.instructions.md`. Para cada caso acima, rodar `go test ./<pacote> -run <Teste>`, observar a falha esperada, implementar o mínimo e repetir até passar. Domínio puro, UCs com mocks manuais, HTTP com humatest e WS com sala real. Gateway desde o primeiro teste com PostgreSQL isolado, tag integration e `pgtest.TruncateAll` por subteste.
+- [x] Após tarefa em `internal/`, executar `go vet -tags=integration ./internal/gateway/pg/...`. Após mudança de gateway, executar também a integração completa em série. Conferir `Close` nos testes com errcheck.
+- [x] Atualizar `docs/documentation-map.yaml` e os documentos vivos no mesmo PR. Registrar cada borda decidida em `docs/game`, inclusive exemplos e limites. Corrigir comentários e TODOs diretamente superados, preservando os demais. Conferir referências em AGENTS e instruções que ainda descrevem o armazenamento anterior.
+- [x] Antes de cada PR, exigir saída zero dos comandos abaixo. Em mudança ampla de wire, incluir `go vet -tags smoke ./...`. Usar banco de teste dedicado, separado da mesa e da outra sessão.
 
 ```bash
 go vet ./...
@@ -144,5 +172,7 @@ golangci-lint run
 go test -tags=integration -p 1 ./internal/gateway/pg/...
 ```
 
-- [ ] Jogar pelo back da worktree conforme [seed](../../dev/seed.md), com API e game em portas livres e base local isolada. Executar `go run ./cmd/devseed` com `-api`, `-ws` e `-suffix` próprios. Conectar mestre e os dois jogadores por WS e consultar REST como os três. PR 1 repete id cancelado. PR 2 revela um de dois ocultos. PR 3 compara perto, longe e parede. PR 4 verifica Guarda aberta. PR 5 esconde, move, procura, libera a um e a todos, reconecta e revela o passado. PR 6 compartilha PJs e um NPC, altera Vida e Stamina, perde e recupera visão.
-- [ ] Conferir `git diff --check`, adicionar arquivos por nome, revisar o índice e commitar por entrega testada. Abrir PR contra a base correta com evidências e limitações explícitas. Nunca fazer merge.
+- [x] Jogar pelo back da worktree e relatar as limitações em cada PR conforme [seed](../../dev/seed.md), com API e game em portas livres e base local isolada. Executar `go run ./cmd/devseed` com `-api`, `-ws` e `-suffix` próprios. Conectar mestre e os dois jogadores por WS e consultar REST como os três.
+
+Cenários de referência para a mesa e a automação. O PR 1 repete id cancelado. PR 2 revela um de dois ocultos. PR 3 compara perto, longe e parede. PR 4 verifica Guarda aberta. PR 5 esconde, move, procura, libera a um e a todos, reconecta e revela o passado. PR 6 compartilha PJs e um NPC, altera Vida e Stamina, perde e recupera visão.
+- [x] Conferir `git diff --check`, adicionar arquivos por nome, revisar o índice e commitar por entrega testada. Abrir PR contra a base correta com evidências e limitações explícitas. Nunca fazer merge.

@@ -116,6 +116,10 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`adjust_status_bar`](match-status-effects.md#adjust_status_bar) | mestre |
 | [`set_vital_viewers`](match-status-effects.md#set_vital_viewers) | mestre |
 | `apply_status_effect`, `edit_status_effect`, `remove_status_effect` | mestre — ver [`match-status-effects.md`](match-status-effects.md) |
+| [`set_hidden_attack_policy`](#set_hidden_attack_policy) | mestre, antes de abrir o ataque ou contra-ataque |
+| `request_search` | mestre, procura diretamente com uma ficha e um sentido |
+| `edit_stealth` | mestre, ajusta a condição da tentativa vigente |
+| `set_perception_viewers` | mestre, substitui os leitores da tentativa |
 | `set_perception_rules` | mestre, [regras de percepção da partida](match-skill-tests.md#regras-de-percepção) |
 | `request_skill_test`, `decide_skill_test_swap`, `conclude_skill_test_batch` (mestre) · `roll_skill_test` (o dono do personagem do teste) | testes de perícia — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `set_clock_start`, `adjust_clock`, `set_clock`, `play_clock`, `pause_clock`, `get_combat_summary`, `end_match` | mestre — ver [`match-clock.md`](match-clock.md) |
@@ -151,6 +155,8 @@ Toda mensagem, nos dois sentidos, é um `Message`:
 | [`npc_cards`](#npc_cards) | **só jogador** (nunca o mestre), por conexão |
 | `status_effects_updated` | por destinatário (mestre sempre; jogador só o que vê) — ver [`match-status-effects.md`](match-status-effects.md) |
 | `action_chain_updated` · `feint_perceived` · `reaction_configuring` | a corrente de testes (fase 2): por destinatário / dono do alvo / só o mestre — ver [`match-skill-tests.md` §16](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação) |
+| [`hidden_attack_policy_updated`](#set_hidden_attack_policy) | apenas o mestre, decisão para um golpe |
+| `perception_updated` | [leitura privada do mestre ou a própria Furtividade](match-skill-tests.md#perception_updated) |
 | `perception_rules_updated` | apenas o mestre, [configuração inteira](match-skill-tests.md#regras-de-percepção) |
 | `skill_test_batch_updated` | por destinatário (mestre sempre, lote inteiro; jogador só os testes que lê) — ver [`match-skill-tests.md`](match-skill-tests.md) |
 | `clock_changed` · `combat_summary` · `match_ended` | relógio da história, resumo do combate e fim da partida — ver [`match-clock.md`](match-clock.md) |
@@ -216,6 +222,8 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
 | `tests` | **Fase 2.** Os testes da corrente, na ordem do toque: lista de `subject` (`skill` **ou** `attribute`, `face` só no `Tact`). Os dados caem no envio. Contrato: [`match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação`](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação). |
 | `chain` | **Fase 2.** A ordem dos passos (`{ kind: move\|attack\|interact\|test, test: <índice> }`); ausente = movimento, testes, ataque, interação. Recusada na reação. Até 10 testes; erro `skill_test_invalid`. O ack `action_enqueued` traz a declaração (`chain`). |
 | `speed` | **Descartado.** `bar` é derivado do conteúdo por `Action.Bars()`; a perícia é `Feint` na finta e `Legerity` nas demais ações que cobram a barra de ação (`bars` contém `action`). Numa ação que **não** a cobra (movimento puro, `closedEscape`) o `speed` sai **vazio** — `rollCheck.skillName` `""`, sem tentativas, `result` 0 — e a velocidade dela é o `move.speed`. No regime Free a fila abre pela velocidade das barras da ação (a menor das duas numa ação combinada). `edit_action` no campo `speed` de uma ação assim dá `ErrConditionTargetMissing`. |
+| `stealth` | `true` para tentar Furtividade pela fila. Pode vir com `move`. Somente o mestre e o dono leem a intenção. |
+| `search` | `Vision`, `Hearing`, `Smell` ou `Tact` em uma ação de busca sem alvo. Quem vê o autor sabe que procurou. O resultado é secreto. Consulte [Furtividade e busca](match-skill-tests.md#furtividade-e-busca). |
 | `move.category` | Só **`Dash`** e `Shift` são aceitos. `Back`, `Roll`, `Slide`, `Jump`, `FlatJump` são **recusados** — a fatia de movimento é que vai exercê-los. |
 | `move.from` | **Ignorado** (B6, spec §4.3 "B5, B6 e B10"). O servidor é dono do tabuleiro: a origem que ele checa é a **posição da PRÓPRIA peça do ator**, lida do board no instante do enfileiramento — nunca o que o payload manda aqui. Sem peça no tabuleiro, não há origem e não há checagem nenhuma. **Movimento empilhado** (2026-11-06, D3): se o personagem já tem um movimento na fila, a origem é o **destino do último deles** — ver [Movimentos empilhados](#movimentos-empilhados) logo abaixo. |
 | `move.position` | Convenção de coordenada, igual em `move.from`: `[a, b, z]`, com `(a, b) = (col, row)` numa grade quadrada ou `(q, r)` axial numa hexagonal. `z` **não é lido** pelo servidor (ver a nota de `Z` mais abaixo, em `piece_moved`). |
@@ -394,6 +402,38 @@ Fintar não inicia o round disputado.
   [leitura de Visão](match-skill-tests.md#166-a-finta) e as
   [opções de reação](#reaction_options_updated) recebidas.
 
+### `set_hidden_attack_policy`
+
+O mestre decide se o ataque ou contra-ataque tira Escondido. Envie antes de abrir
+o golpe, com o ID da ação na fila ou da reação que contra-ataca.
+
+```json
+{
+  "type": "set_hidden_attack_policy",
+  "payload": {
+    "actionId": "44444444-4444-4444-8444-444444444444",
+    "policy": "keep"
+  }
+}
+```
+
+`keep` mantém Escondido e `remove` o retira. A cadeia vazia `""` remove a decisão
+e restaura o padrão da arma. Por padrão o alcance à distância mantém o efeito e
+o corpo a corpo o retira. Com CD vigente, o corpo a corpo testa cada alvo mesmo
+se o mestre escolher `keep`. Sem CD o mestre arbitra.
+
+A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
+o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
+na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
+a ação. A escolha se perde se a sala for recriada.
+
+| Código | Quando |
+|---|---|
+| `forbidden` | Jogador tentou decidir, inclusive pelo próprio personagem. |
+| `invalid_payload` | Falta a escolha, o objeto é inválido ou o UUID é ausente, nulo ou inválido. |
+| `game_error` | Escolha desconhecida ou golpe inexistente, incompatível ou já aberto. |
+| `match_not_started`, `match_already_ended` | Fora da partida ativa. |
+
 ### `attach_reaction`
 
 Cliente → servidor. Pode reagir o dono de um personagem alvo, ou o mestre pelo NPC.
@@ -416,6 +456,14 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > velocidade que ela gastar já aparece na barra pública de quem vê o reator.
 > O registro de quem viu a reação abrir acompanha a troca de id, inclusive
 > na defesa de um contra-ataque.
+
+**Surpresa.** Para o alvo surpreendido, `reactionOptions[].kinds` contém só
+`["default"]`, ou `[]` se nem as passivas estiverem disponíveis. Pode deixar a
+reação padrão que o servidor já colocou. A confirmação explícita só leva a
+esquiva por Reflexo, sem testes adicionais. Outra reação, inclusive `nothing`,
+recebe `game_error` antes de rolar ou cobrar. A restrição vale apenas para
+esse par de ficha e golpe, inclusive em um contra-ataque. O jogador não recebe
+o resultado da percepção, o grau sugerido nem a decisão do mestre.
 
 **Responder ao contra-ataque.** Quando o mestre abre o contra-ataque, o atacante
 original pode substituir a resposta padrão desse golpe. Reutilize `attach_reaction`
@@ -1208,6 +1256,10 @@ ordem garantida entre eles.
 `game_error` (`Feche o turno aberto antes de encerrar o round.`).
 
 ### `enqueue_master_action`
+
+`move.forced` identifica o [empurrão](match-status-effects.md#leitores-de-escondido-e-empurrão).
+Quem perde a peça de vista recebe `piece_removed`. A sala fixa a nova lista antes de
+enviar o destino do movimento, inclusive quando uma fuga frustrada muda a casa no fechamento.
 
 **Direção:** cliente → servidor. **Quem:** **só o mestre** (`forbidden` para os demais).
 
@@ -2921,6 +2973,8 @@ continuam, porque isso o dono já sabia que declarou.
 | `vitalViewers` | [Configuração das barras](match-status-effects.md#set_vital_viewers), só para o mestre. |
 | `statusEffects` | **Efeitos de status.** Mapa `characterId → lista de efeitos`, a mesma lista do [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), projetada para este destinatário: só personagens que ele enxerga agora e que têm algo visível a ele. Ausente (`omitempty`) quando não há nenhum; personagem com lista vazia não entra. Ver [`match-status-effects.md`](match-status-effects.md#9-reconexão). |
 | `skillTestBatches` | **Testes de perícia.** **Sempre presente** (`[]` sem nenhum; nunca ausente nem `null`). Só os lotes **abertos**, na ordem de criação, projetados como no [`skill_test_batch_updated`](match-skill-tests.md#5-skill_test_batch_updated): o mestre recebe cada lote inteiro; o jogador, só os lotes em que lê algum teste e só esses testes (um lote secreto nunca chega a jogador). Substitua os lotes abertos do front por esta lista. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
+| `hiddenAttackPolicies` | Só o mestre. Objeto opcional de UUID de golpe para `keep` ou `remove`. Ausente quando não há escolhas. |
+| `observations` | [Tentativas vigentes por leitor](match-skill-tests.md#perception_updated), omitidas se vazias. |
 | `perceptionRules` | **Só o mestre.** [Regras de percepção da partida](match-skill-tests.md#regras-de-percepção) e sentidos por ficha. |
 | `skillTestRollMissing` | **Só o mestre** (ausente para o jogador). A preferência dele para a checkbox "Rolar por quem falta" ao concluir um lote; `true` quando ele nunca escolheu. Ver [`match-skill-tests.md` §10](match-skill-tests.md#10-reconexão--match_full_state). |
 | `skillTestPrivateByDefault` | **Só o mestre** (ausente para o jogador). A tabela dos assuntos de teste que nascem com "Público" desligado: `{ skills, attributes, tactFaces }`. Ver [`match-skill-tests.md` §7](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público). |

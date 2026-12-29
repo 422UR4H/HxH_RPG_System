@@ -4436,3 +4436,70 @@ func TestActionVisibilityMigration(t *testing.T) {
 		t.Fatalf("pousos após a volta: %t, %v", ok, err)
 	}
 }
+
+func TestHistoryKeepsSearchPublicAndStealthPrivate(t *testing.T) {
+	ctx := context.Background()
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	pgtest.TruncateAll(t, pool)
+	fx := seedMatchAndSheets(t, pool)
+	owner := pgtest.InsertTestUser(t, pool, "owner", "owner@test.com", "pass")
+	var campaign string
+	if err := pool.QueryRow(ctx, "UPDATE matches SET is_public=true WHERE uuid=$1 RETURNING campaign_uuid::text", fx.matchUUID).Scan(&campaign); err != nil {
+		t.Fatal(err)
+	}
+	sheet := pgtest.InsertTestCharacterSheet(t, pool, &owner, nil, &campaign, "explorer")
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	pgtest.InsertTestMatchParticipant(t, pool, fx.matchUUID.String(), sheet, at)
+	repo := roundrepo.NewRepository(pool)
+	hidden, reader := uuid.New(), uuid.New()
+	for i := range 3 {
+		act := action.NewAction(uuid.MustParse(sheet), nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+		switch i {
+		case 0:
+			act.Stealth = true
+		case 1:
+			act.Search = enum.Hearing.String()
+		}
+		tn := turnentity.NewTurn(*act)
+		at = at.Add(time.Second)
+		tn.SetOpenedAt(at)
+		tn.Close(at.Add(time.Millisecond))
+		data := appmatch.TurnCloseData{Scene: fx.scene, Round: fx.round, Turn: tn, Action: act, MatchUUID: fx.matchUUID}
+		if i < 2 {
+			data.ActionHiddenFrom = appmatch.HiddenFrom{act.GetActorID(): {Effect: hidden}}
+		}
+		if err := repo.PersistTurnClose(ctx, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uc := appmatch.NewGetMatchHistoryUC(matchPg.NewRepository(pool), repo, sheetPg.NewRepository(pool), nil, nil, nil)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	history := func(viewer uuid.UUID, private, visible bool) {
+		t.Helper()
+		resp := api.GetCtx(context.WithValue(ctx, auth.UserIDKey, viewer), "/matches/"+fx.matchUUID.String()+"/history")
+		var body apiMatch.GetMatchHistoryResponseBody
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &body) != nil {
+			t.Fatal(resp.Body.String())
+		}
+		turns := body.Scenes[0].Rounds[0].Turns
+		if !visible {
+			if len(turns) != 1 || strings.Contains(resp.Body.String(), `"search":`) || strings.Contains(resp.Body.String(), `"stealth":`) {
+				t.Errorf("ações ocultas reveladas a terceiro: %s", resp.Body.String())
+			}
+			return
+		}
+		if len(turns) != 3 || turns[0].Action.Stealth != private || turns[1].Action.Search != enum.Hearing.String() ||
+			strings.Count(resp.Body.String(), `"search":`) != 1 || strings.Contains(resp.Body.String(), `"stealth":`) != private || strings.Contains(resp.Body.String(), `"stealth":false`) {
+			t.Errorf("intenções incorretas para %s: %s", viewer, resp.Body.String())
+		}
+	}
+	history(fx.masterUUID, true, true)
+	history(uuid.MustParse(owner), true, true)
+	history(reader, false, false)
+	if err := pgstatuseffect.NewRepository(pool).InsertReveal(ctx, fx.matchUUID, hidden, at); err != nil {
+		t.Fatal(err)
+	}
+	history(reader, false, true)
+}

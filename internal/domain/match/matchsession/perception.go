@@ -79,7 +79,7 @@ func (s *MatchSession) SelectPerception(id uuid.UUID, target PerceptionTarget, c
 		preferred = enum.Vision
 	}
 	sight := target.CanSee && !target.Wall
-	if !target.Best && preferred != skilltest.BestSense && (preferred != enum.Vision || sight) {
+	if sight && !target.Best && preferred != skilltest.BestSense {
 		return locatingSubject(preferred), nil
 	}
 	var best, first skilltest.Subject

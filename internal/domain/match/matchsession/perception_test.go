@@ -118,6 +118,8 @@ func TestPerceptionSelection(t *testing.T) {
 		{"distance", f.chars[0], ms.PerceptionTarget{CanSee: true, Best: true, Distance: 4}, []se.Effect{{Kind: se.KindSense, Sense: se.SenseVision, Params: se.Params{Level: se.SenseImpaired, Penalty: 1}}}, enum.Vision},
 		{"wall", f.chars[0], ms.PerceptionTarget{CanSee: true, Wall: true}, nil, enum.Smell},
 		{"no sight", f.chars[0], ms.PerceptionTarget{}, nil, enum.Hearing},
+		{"no sight overrides passive preference", f.npc, ms.PerceptionTarget{Wall: true}, nil, enum.Smell},
+		{"no sight overrides declared sense", f.chars[0], ms.PerceptionTarget{Active: true, Wall: true, Sense: enum.Hearing}, nil, enum.Smell},
 		{"unavailable", f.chars[0], ms.PerceptionTarget{CanSee: true, Best: true}, []se.Effect{{Kind: se.KindSense, Sense: se.SenseVision, Params: se.Params{Level: se.SenseNullified}}}, enum.Hearing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

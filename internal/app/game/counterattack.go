@@ -89,7 +89,7 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 		}
 		reachable := false
 		if parent == root {
-			if parent.Attack != nil && parent.Attack.Grab != "" {
+			if parent.Attack != nil && parent.Attack.Grab != "" && !r.session.Surprised(re.ReactToID, actor) {
 				opt.GrabResistance = []string{enum.Force.String(), enum.Sneak.String()}
 			}
 			if r.session.HasCounterattackOpeningFor(root, actor) && r.canSeeStrikeLocked(actor, parent.GetActorID()) {

@@ -67,6 +67,8 @@ type TurnCloseData struct {
 	// gravação que falhou traz só o retrato mais novo de cada lote. Esvaziado da sala junto com
 	// StatusEffects.
 	SkillTests []skilltest.Batch
+	// Observations são as tentativas, buscas e emboscadas que o fechamento torna duráveis.
+	Observations []skilltest.Observation
 	// Chains são as correntes de testes das ações e reações do turno (com os testes de finta),
 	// gravadas nesta transação DEPOIS das linhas de actions (o teste referencia a ação). Só o
 	// que aconteceu com o turno: a fila nunca é gravada.
@@ -554,7 +556,8 @@ type IStatusTickRepository interface {
 
 // MatchEndData é tudo o que o end_match grava, numa transação (spec 2026-11-08 §5).
 type MatchEndData struct {
-	MatchUUID uuid.UUID
+	Observations []skilltest.Observation
+	MatchUUID    uuid.UUID
 	// GameEndAt é o instante REAL do fim (matches.game_end_at).
 	GameEndAt time.Time
 	// StoryAt é o instante final da história (ingênuo): a data vira matches.story_end_at, avança

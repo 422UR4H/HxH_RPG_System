@@ -671,6 +671,77 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
   os pendentes.
 - Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.
 
+## Furtividade e busca
+
+Veja a [regra de mesa](../../game/testes.md#perceber-quem-se-esconde).
+O servidor resolve as tentativas na abertura da ação. O jogador envia `enqueue_action`
+com `actorId`, os campos normais de velocidade e uma das opções abaixo.
+
+| Intenção | Campo extra | Custo |
+|---|---|---|
+| Esconder-se parado | `"stealth": true` | Uma ação |
+| Esconder-se ao andar | `"stealth": true` e `move` | Só movimento |
+| Procurar | `"search": "Hearing"` | Uma ação a cada pedido |
+
+Não envie alvo, ataque, finta, reação nem outros testes. A busca aceita `Vision`,
+`Hearing`, `Smell` e `Tact` (preempção). Quem percebe o autor da ação de busca vê
+`search`. Nenhum jogador recebe o resultado, mesmo quem procurou. O campo `stealth`
+só segue para mestre e dono. A fila do mestre e a do próprio jogador mantêm a intenção
+declarada. Os dados de Furtividade só saem quando a tentativa acontece.
+
+### Comandos do mestre
+
+| Comando | Conteúdo de `payload` | Efeito |
+|---|---|---|
+| `request_search` | `characterId`, `sense` | Busca direta pela ficha com o sentido escolhido. |
+| `edit_stealth` | `attemptId`, `bias`, `modifier` | Substitui a condição da tentativa. Campos numéricos ausentes valem zero. O viés vai de −10 a 10. |
+| `set_perception_viewers` | `attemptId`, `visibility` | Substitui a lista da tentativa vigente. O mestre e o dono continuam com acesso. |
+
+Exemplo de liberação a um jogador que vê por duas fichas. Envie o UUID do jogador uma vez.
+
+```json
+{
+  "type": "set_perception_viewers",
+  "payload": {
+    "attemptId": "3022d99b-4968-4d9a-aea2-53e7742c0e64",
+    "visibility": {
+      "mode": "players",
+      "playerIds": ["df54633d-a0de-4b1c-9768-668d965f321b"]
+    }
+  }
+}
+```
+
+Em `players`, envie a lista completa. Acrescente os escolhidos que já podiam ver
+para mantê-los. Uma lista vazia, `owner` ou `default` deixa só o mestre e o dono.
+`public` inclui quem entrar depois. Uma nova tentativa invalida o identificador anterior,
+mesmo que o efeito continue com o mesmo `effectId`. Um id superado, um jogador de
+fora, o mestre na lista ou uma duplicação geram recusa sem mudar a seleção.
+O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre turnos.
+A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
+dados extras. Cada comparação conserva o ajuste de distância e de parede original.
+
+### `perception_updated`
+
+O mestre recebe `id` (o `attemptId` da ocorrência), `actorId`, `at`, `kind` e
+`readings`. `actionId`, `turnId` e `effectId` aparecem quando existem. Cada leitura
+traz `targetId` do escondido, `check` do observador e `grade` segundo os
+[cortes da partida](#regras-de-percepção). As comparações são secretas, inclusive
+quando o sentido encontrou o lugar exato.
+
+| `kind` | Autor | Detalhes |
+|---|---|---|
+| `stealth` | Quem se escondeu | `stealth` traz o teste sem CD própria. `visibility` é a seleção atual. |
+| `search` | Quem procurou | `readings` pode ser `[]`. Uma rolagem vale contra todas as dificuldades elegíveis. |
+| `ambush` | Quem atacou | Uma leitura passiva por alvo do corpo a corpo com CD vigente. |
+
+O dono recebe a própria Furtividade com `id`, `actorId`, `kind`, `at` e `stealth`
+na projeção de jogador. Sem comparações, seleção ou dados de outros personagens.
+A troca de leitores só confirma a nova lista ao mestre. Os demais recebem as
+mudanças de peça e ícone a que tiverem direito. Na volta, `match_full_state.observations`
+repõe as tentativas vigentes e, para o mestre, as buscas e emboscadas do turno
+aberto. A chave vazia é omitida. Veja o [histórico de observações](match-history.md#furtividade-e-percepção-no-histórico--observations).
+
 ## Regras de percepção
 
 `set_perception_rules` é exclusivo do mestre depois do início da partida. O conteúdo
@@ -687,7 +758,11 @@ O campo fica ausente para jogadores.
 }
 ```
 
-O exemplo mostra os padrões. Todos os campos são obrigatórios.
+O exemplo mostra os padrões. Os quatro campos são obrigatórios. O mestre pode
+acrescentar `"bestForAll": true` com `"senses": {}`. Esse atalho preenche `best` para
+todas as fichas presentes, inclusive NPCs. A resposta traz o mapa preenchido. Quem
+entrar depois usa o padrão até o mestre alterar. Se a ficha não vê a casa, a comparação
+sempre escolhe o melhor sentido restante, mesmo que haja outra preferência declarada.
 
 | Campo | Regra |
 |---|---|
@@ -706,12 +781,18 @@ A [escala de percepção](../../game/testes.md#perceber-quem-se-esconde) sugere 
 `none`, `presence`, `direction`, `distance` ou `exact`. A falha automática produz
 `none`. Nenhum grau concede acesso por conta própria.
 
+Em ataques corpo a corpo, a percepção passiva de cada alvo decide as
+[reações disponíveis](match-combat-ws.md#attach_reaction) para aquele golpe.
+O mestre escolhe se o golpe tira Escondido em
+[`set_hidden_attack_policy`](match-combat-ws.md#set_hidden_attack_policy).
+A escolha não altera os cortes de percepção.
+
 ## 13. O que ainda não existe
 
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
-- **Testes que o sistema pede sozinho** de resistência ao entrar num status, de equilíbrio do Tato e de
-  percepção automática contra o Escondido. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
+- **Testes que o sistema pede sozinho** de resistência ao entrar num status e de
+  equilíbrio do Tato. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
   dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.

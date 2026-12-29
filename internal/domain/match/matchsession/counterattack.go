@@ -30,7 +30,7 @@ type StrikeConfig struct {
 // as escolhas de repelir e contra-atacar do dono ou do mestre.
 func (s *MatchSession) PreparedStrike(actorID, parentID uuid.UUID) *StrikeConfig {
 	t := s.openTurn()
-	if t == nil || t.ActionRef().GetID() != parentID || !slices.Contains(t.ActionRef().TargetID, actorID) {
+	if t == nil || s.Surprised(parentID, actorID) || t.ActionRef().GetID() != parentID || !slices.Contains(t.ActionRef().TargetID, actorID) {
 		return nil
 	}
 	for _, r := range t.GetReactions() {
@@ -108,7 +108,7 @@ func (s *MatchSession) CounterattackAvailable(actorID, parentID uuid.UUID, reach
 // HasCounterattackOpeningFor distingue a queda pública da oportunidade
 // particular. Uma Guarda mantida por uma falta menor não dá novo golpe.
 func (s *MatchSession) HasCounterattackOpeningFor(parent *action.Action, actor uuid.UUID) bool {
-	return s.offersCounterattack(parent) && s.counterOpening(parent, actor)
+	return s.offersCounterattack(parent) && !s.Surprised(parent.GetID(), actor) && s.counterOpening(parent, actor)
 }
 
 func (s *MatchSession) offersCounterattack(parent *action.Action) bool {
@@ -136,7 +136,7 @@ func (s *MatchSession) counterOpening(parent *action.Action, actor uuid.UUID) bo
 }
 
 func (s *MatchSession) canCounter(parent *action.Action, actor uuid.UUID) bool {
-	return parent.GetActorID() != actor && s.charSheets[actor] != nil && slices.Contains(parent.TargetID, actor) &&
+	return !s.Surprised(parent.GetID(), actor) && parent.GetActorID() != actor && s.charSheets[actor] != nil && slices.Contains(parent.TargetID, actor) &&
 		s.counterOpening(parent, actor) && s.strikeAllowed(actor, action.ReactCounterattack)
 }
 
@@ -515,6 +515,12 @@ func (s *MatchSession) ReactionChoices(actorID, parentID uuid.UUID, reachable bo
 	}
 	displaced := slices.ContainsFunc(t.GetReactions(), func(r action.Action) bool { return r.GetActorID() == actorID && r.ReactionKind.Displaces() })
 	sum := s.reactionSummary(actorID, parentID)
+	if s.Surprised(parentID, actorID) {
+		if s.surprises[surpriseKey{parentID, actorID}] == surpriseFailed && statusBlock(sum, &action.Action{ReactionKind: action.ReactDefault}) == nil {
+			kinds = append(kinds, action.ReactDefault)
+		}
+		return kinds
+	}
 	for _, kind := range []action.ReactionKind{
 		action.ReactNothing, action.ReactDefault, action.ReactDodge, action.ReactClosedDodge,
 		action.ReactEscape, action.ReactEscapeGuard, action.ReactClosedEscape, action.ReactRepel,

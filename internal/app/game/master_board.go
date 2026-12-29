@@ -40,7 +40,7 @@ import (
 // In the lobby there is no session: the master moves pieces with piece_moved there.
 //
 // The caller must NOT hold r.mu.
-func (r *Room) applyMasterPieceAction(client *Client, ma *action.MasterAction, remove bool) {
+func (r *Room) applyMasterPieceAction(client *Client, ma *action.MasterAction, remove, forced bool) {
 	r.mu.RLock()
 	session := r.session
 	r.mu.RUnlock()
@@ -68,7 +68,7 @@ func (r *Room) applyMasterPieceAction(client *Client, ma *action.MasterAction, r
 	if remove {
 		kind, content, views, ok = r.masterRemovePiece(client, charID)
 	} else {
-		kind, content, views, ok = r.masterMoveOrPlacePiece(client, session, charID, ma.Move.Position)
+		kind, content, views, ok = r.masterMoveOrPlacePiece(client, session, charID, ma.Move.Position, forced)
 	}
 	if !ok {
 		return // already answered
@@ -126,7 +126,7 @@ func (r *Room) masterRemovePiece(
 // one there, enrolling the master's NPC first when it is not a participant yet. ok false: it
 // was refused, and the master was told.
 func (r *Room) masterMoveOrPlacePiece(
-	client *Client, session *matchsession.MatchSession, charID uuid.UUID, pos [3]int,
+	client *Client, session *matchsession.MatchSession, charID uuid.UUID, pos [3]int, forced bool,
 ) (masteraction.Kind, masteraction.PieceContent, map[uuid.UUID]masteraction.View, bool) {
 	to := pos
 	// Drag: the same single critical section applyMove uses to find the piece and write it back.
@@ -136,15 +136,32 @@ func (r *Room) masterMoveOrPlacePiece(
 		moved := old
 		moved.Slot = slotKeepingKind(old.Slot, pos)
 		// Z is not touched, for the reason applyMove gives: it is metres, pos[2] a grid index.
+		fromPos := slotPosition(old.Slot)
+		_, hidden := r.hiddenEffectOfLocked(charID)
+		renew := forced && hidden && (fromPos[0] != pos[0] || fromPos[1] != pos[1])
+		var before statusBefore
+		if renew {
+			before = r.statusBeforeLocked(session, nil)
+		}
 		r.pieces[pieceID] = moved
 		r.rebaseMovesLocked()
+		var change perceptionChange
+		if renew {
+			change = r.hideLocked(before, charID, r.openTurnIDLocked(), uuid.Nil, true)
+		}
 		r.mu.Unlock()
+		r.announcePerception(change)
 
 		views := r.relayPieceMove(moved, old, true, uuid.Nil)
 		from := slotPosition(old.Slot)
 		return masteraction.KindMovePiece,
 			masteraction.PieceContent{CharacterID: old.CharacterID, PieceID: pieceID, From: &from, To: &to},
 			views, true
+	}
+	if forced {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage("invalid_action", "O empurrão exige uma peça no tabuleiro."))
+		return "", masteraction.PieceContent{}, nil, false
 	}
 	_, participant := session.GetCharToPlayer()[charID.String()]
 	r.mu.Unlock()

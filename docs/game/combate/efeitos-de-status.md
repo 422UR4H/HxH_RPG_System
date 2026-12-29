@@ -592,12 +592,48 @@ não são status:** são combinações do que já existe.
 
 ### Presença
 
-**Escondido** — quem não o percebeu não o vê em lugar nenhum.
-- **Quem vê:** o mestre e o jogador do personagem. Para quem não o percebeu, ele some do mapa, das
-  barras do round, da lista de personagens e das ações que fizer enquanto escondido.
-- **Entra:** ⏳ Furtividade contra a percepção de cada um. Hoje, o mestre esconde.
-- **Sai:** o mestre retira o efeito. Mostrar o passado no histórico mantém o efeito na mesa.
-- Vale para NPC e para jogador.
+**Escondido** — o mestre e o jogador do personagem continuam a vê-lo. Para quem ainda
+não o percebeu, ele some do mapa, das barras do round e da lista de personagens. Quando
+age, o nome dele fica oculto. Vale tanto para um personagem de jogador quanto para um NPC.
+
+**Como entrar.** O personagem pode tentar se esconder a qualquer momento. A tentativa
+espera a vez na fila e usa as barras. Parado, gasta uma ação de teste. Se andar e se
+esconder juntos, faz uma única Furtividade na chegada e paga só o movimento.
+É possível tentar de novo mesmo parado. A dificuldade de perceber o personagem é o
+[total final da Furtividade](../testes.md#perceber-quem-se-esconde). A nova tentativa
+substitui a anterior mesmo que seja pior. Uma falha automática deixa o personagem à vista.
+
+O mestre também pode esconder alguém à mão. Até a próxima Furtividade, cabe a ele
+julgar quem percebe o personagem. A dificuldade de uma partida não acompanha a ficha
+para outra.
+
+**Quando testar outra vez.** Quem já está Escondido renova a Furtividade ao chegar a
+outra casa. Uma fuga frustrada conta se a peça saiu do lugar. Um empurrão também conta,
+com um nível de desvantagem na Furtividade. O mestre pode ajustar essa desvantagem.
+A mesma corrida vale uma vez só, por mais trechos que tenha. Finta, movimento pulado,
+peça que ficou na mesma casa, correção de posição pelo mestre e troca de mapa não
+renovam a tentativa.
+
+**Quem percebe.** Cada ficha observa por si. O mestre pode mostrar o personagem a todos
+ou liberar só alguns jogadores. Cada jogador vê pelo conjunto dos seus personagens.
+Se Gon percebeu Killua e o mestre o liberou para o jogador de Gon, esse jogador vê
+Killua e o ícone de Escondido. Os outros jogadores continuam sem vê-lo. A liberação
+respeita a visão do mapa e mantém as regras próprias das barras e dos outros status.
+
+Mostrar a todos inclui quem entrar depois e mantém Escondido. O mestre pode tirar
+a permissão a qualquer momento. Cada nova Furtividade recomeça a lista, até a montada
+à mão. Corrigir uma tentativa mantém os dados e as liberações que ela já recebeu.
+
+**Como sair.** O mestre pode retirar o efeito. Um tiro mantém Escondido por padrão.
+Um golpe corpo a corpo o tira para todos na abertura, com
+[um teste de surpresa por alvo](reacoes.md#surpresa). O mestre pode mudar essa escolha
+para qualquer golpe. Mesmo se o ataque cair e abrir a chance de contra-atacar, vale
+a percepção daquela abertura.
+
+**O que já passou.** Ver o personagem agora não mostra a ação, a reação ou o ícone que
+ficou oculto antes. Se o mestre retirar Escondido assim que a tentativa abrir, a identidade
+de quem agiu continua protegida naquela abertura. Só a revelação do mestre no histórico
+mostra o passado. Ela mantém o efeito atual e preserva o segredo dos testes de percepção.
 
 ### Morto
 
@@ -855,7 +891,7 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 >
 > - TODO (Compelido e Controlado): teste de Resiliência ou Força de Vontade pedido pelo mestre; o Controlado faz o outro declarar as ações (spec §5.3).
 >
-> - TODO (Escondido): Furtividade contra a percepção de cada observador; hoje o mestre esconde e revela na mão. Visibilidade por jogador (quem percebe) é futura (spec §5.3, §9, §17).
+> Furtividade e busca seguem [os testes de percepção](../../dev/api/match-skill-tests.md#furtividade-e-busca). O empurrão é identificado pelo mestre. A continuação de uma corrida deve conservar a tentativa do mesmo movimento.
 >
 > - TODO (Fadiga): em espera; status posto a partir da Stamina (spec §13).
 >

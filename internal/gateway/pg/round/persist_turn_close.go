@@ -226,6 +226,16 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 			return fmt.Errorf("PersistTurnClose skill tests: %w", err)
 		}
 	}
+	if len(d.Observations) > 0 {
+		for _, o := range d.Observations {
+			if o.MatchID != d.MatchUUID {
+				return fmt.Errorf("observação de outra partida no fechamento do turno")
+			}
+		}
+		if err := pgskilltest.NewRepository(tx).SaveObservations(ctx, d.Observations); err != nil {
+			return fmt.Errorf("gravar observações no fechamento do turno: %w", err)
+		}
+	}
 
 	// As correntes de testes da ação e das reações vão depois das linhas de actions: o teste
 	// referencia a ação (action_uuid) e actions.chain é escrito sobre a linha já existente.
@@ -324,15 +334,15 @@ func insertAction(
 		 (uuid, turn_uuid, actor_uuid, react_to_uuid, target_ids, type,
 		  speed, skills, move, attack, defense, dodge, repel, feint, trigger,
 		  interact, system_bias, reaction_kind, created_at, move_recorded, consumed_action_ids,
-		  default_defense, opened_at, grab_resistance, release_effect_id)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NULLIF($24,''),$25)`,
+		  default_defense, opened_at, grab_resistance, release_effect_id, stealth, search)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NULLIF($24,''),$25,$26,NULLIF($27,''))`,
 		act.GetID(), turnID, act.GetActorID(), reactToUUID,
 		targetIDs, act.TypeName(),
 		cols.Speed, cols.Skills, cols.Move, cols.Attack,
 		cols.Defense, cols.Dodge, cols.Repel, cols.Feint, cols.Trigger,
 		cols.Interact, act.SystemBias,
 		reactionKind, createdAt, moveViews != nil, consumedOrNil(act.ConsumedActionIDs),
-		cols.DefaultDefense, openedAt, act.GrabResistance, act.ReleaseEffectID,
+		cols.DefaultDefense, openedAt, act.GrabResistance, act.ReleaseEffectID, act.Stealth, act.Search,
 	)
 	if err != nil {
 		return err

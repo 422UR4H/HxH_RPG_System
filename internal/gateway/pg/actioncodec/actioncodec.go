@@ -67,6 +67,8 @@ func EncodeColumns(act *action.Action) (Columns, error) {
 // Row is everything one stored action is rebuilt from: its identity, the scalar columns and
 // the JSON pieces.
 type Row struct {
+	Stealth           bool
+	Search            string
 	ID, ActorID       uuid.UUID
 	ReactToID         *uuid.UUID
 	TargetIDs         []uuid.UUID
@@ -158,6 +160,7 @@ func DecodeRow(r Row) (*action.Action, error) {
 	act.SystemBias = r.SystemBias
 	act.GrabResistance = r.GrabResistance
 	act.ReleaseEffectID = r.ReleaseEffectID
+	act.Stealth, act.Search = r.Stealth, r.Search
 	if r.ReactionKind != nil {
 		act.ReactionKind = action.ReactionKind(*r.ReactionKind)
 	}
@@ -171,6 +174,8 @@ func DecodeRow(r Row) (*action.Action, error) {
 // that creates cancelled_actions documents them. The action's own id and actor are columns of
 // the row that holds it, not keys here. An absent piece is an absent key.
 type document struct {
+	Stealth           bool            `json:"stealth,omitempty"`
+	Search            string          `json:"search,omitempty"`
 	Speed             json.RawMessage `json:"speed"`
 	Skills            json.RawMessage `json:"skills,omitempty"`
 	Move              json.RawMessage `json:"move,omitempty"`
@@ -198,6 +203,7 @@ func Marshal(act *action.Action) ([]byte, error) {
 		return nil, err
 	}
 	doc := document{
+		Stealth: act.Stealth, Search: act.Search,
 		Speed: c.Speed, Skills: c.Skills, Move: c.Move, Attack: c.Attack, Defense: c.Defense,
 		Dodge: c.Dodge, Repel: c.Repel, Feint: c.Feint, Trigger: c.Trigger, Interact: c.Interact,
 		DefaultDefense: c.DefaultDefense,
@@ -230,6 +236,7 @@ func Unmarshal(id, actorID uuid.UUID, raw []byte) (*action.Action, error) {
 	}
 	return DecodeRow(Row{
 		ID: id, ActorID: actorID, ReactToID: doc.ReactToUUID, TargetIDs: doc.TargetIDs,
+		Stealth: doc.Stealth, Search: doc.Search,
 		ReactionKind: doc.ReactionKind, SystemBias: doc.SystemBias, GrabResistance: doc.GrabResistance,
 		ReleaseEffectID:   doc.ReleaseEffectID,
 		ConsumedActionIDs: doc.ConsumedActionIDs,

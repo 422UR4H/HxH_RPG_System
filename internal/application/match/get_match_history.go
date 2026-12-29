@@ -34,7 +34,8 @@ type GetMatchHistoryResult struct {
 	Scenes []HistoryScene
 	// Characters é o cartão (nome e avatar) de TODO participante da partida. Não é projetado
 	// por leitor: o handler deriva dele só os que a árvore já projetada nomeia.
-	Characters map[uuid.UUID]HistoryCharacter
+	Characters   map[uuid.UUID]HistoryCharacter
+	Observations []HistoryObservation
 }
 
 // HistoryCharacter é o cartão de um participante no histórico.
@@ -126,6 +127,7 @@ type GetMatchHistoryUC struct {
 	statusTicks IStatusTickLister
 	// automaticTests pode ser nil: nenhum teste automático entra.
 	automaticTests IAutomaticTestLister
+	observations   IObservationLister
 }
 
 func NewGetMatchHistoryUC(
@@ -266,7 +268,11 @@ func (uc *GetMatchHistoryUC) Get(
 	if err := uc.stitch(ctx, matchUUID, projected, viewer, userUUID, cut, sd, auto); err != nil {
 		return nil, err
 	}
-	return &GetMatchHistoryResult{Scenes: projected, Characters: characters}, nil
+	observations, err := uc.readObservations(ctx, matchUUID, viewer)
+	if err != nil {
+		return nil, err
+	}
+	return &GetMatchHistoryResult{Scenes: projected, Characters: characters, Observations: observations}, nil
 }
 
 // concealment é o que a projeção da árvore decidiu esconder deste leitor e o stitch precisa

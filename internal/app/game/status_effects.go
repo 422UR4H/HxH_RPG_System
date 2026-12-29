@@ -282,6 +282,13 @@ func (r *Room) handleEditStatusEffect(client *Client, raw json.RawMessage) {
 	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
 	// aplicação do mesmo turno: o mestre editou, não tirou.
 	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+		if patch.SetAudience {
+			if e, ok := s.FindStatusEffect(p.StatusEffectID); ok && e.Kind == statuseffect.KindHidden {
+				if _, active := s.CurrentStealth(e.CharacterID); active {
+					return appmatch.StatusEffectChange{}, statusPayloadErr("Escolha os leitores na tentativa de Furtividade vigente.")
+				}
+			}
+		}
 		return r.deps.StatusEffectsUC.Edit(s, r.masterUUID, client.userUUID, p.StatusEffectID, patch, now)
 	})
 }
@@ -709,7 +716,7 @@ func (r *Room) stampStatusEventsLocked(writes []statuseffect.Write, in statusIns
 		if !in.keepActionID {
 			ev.ActionID = cloneUUIDPtr(in.actionID)
 		}
-		ev.Listing = statuseffect.ResolveListing(e, subject, pcPublic)
+		ev.Listing = statuseffect.ResolveListing(r.session.PerceivedEffect(e), subject, pcPublic)
 		ev.Views = r.sessionPlayerViewsLocked(owner, func(pid uuid.UUID) (masteraction.View, bool) {
 			return masteraction.ViewFull, in.sight[charID][pid] || r.seesCharacterLocked(pid, charID)
 		})
@@ -913,6 +920,7 @@ func (r *Room) projectStatusEffectsLocked(charID uuid.UUID, pid uuid.UUID, isMas
 	viewer := statuseffect.Viewer{UserID: pid, IsMaster: isMaster}
 	list = []StatusEffectPayload{}
 	for _, e := range session.StatusEffectsOf(charID) {
+		e = session.PerceivedEffect(e)
 		if !statuseffect.Listed(e, viewer, subject, pcPublic) {
 			continue
 		}

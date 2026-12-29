@@ -893,6 +893,9 @@ func (s *MatchSession) reactionRestoreRefusal(d ReactionDrop) (string, []statuse
 			}
 		}
 	}
+	if err := s.surpriseRefusal(&r, nil); err != nil {
+		return refusalClause(err), nil
+	}
 	if err := s.StatusRefusal(&r); err != nil {
 		var be *StatusBlockError
 		if errors.As(err, &be) {

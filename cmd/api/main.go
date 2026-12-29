@@ -231,7 +231,8 @@ func main() {
 		matchRepo, roundRepo, characterSheetRepo, matchEventRepo, masterActionRepo, cancelledActionRepo,
 	).WithStatusEffectEvents(statusEffectRepo).WithStatusEffectReveals(statusEffectRepo).
 		WithSkillTests(skillTestRepo).WithChains(skillTestRepo).
-		WithStatusTicks(pgstatustick.NewRepository(pgPool)).WithAutomaticTests(skillTestRepo)
+		WithStatusTicks(pgstatustick.NewRepository(pgPool)).WithAutomaticTests(skillTestRepo).
+		WithObservations(skillTestRepo)
 	addMatchNPCUC := match.NewAddMatchNPCUC(matchRepo, characterSheetRepo, matchRepo)
 	removeMatchNPCUC := match.NewRemoveMatchNPCUC(matchRepo, matchRepo)
 	revealStatusEffectUC := match.NewRevealStatusEffectUC(matchRepo, statusEffectRepo, statusEffectRepo)

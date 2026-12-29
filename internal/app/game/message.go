@@ -193,8 +193,10 @@ const (
 
 	// Cliente → servidor: o mestre pede um lote de testes de perícia/atributo; o dono do
 	// personagem rola o teste que aguarda.
-	MsgTypeSetPerceptionRules     MessageType = "set_perception_rules"
-	MsgTypePerceptionRulesUpdated MessageType = "perception_rules_updated"
+	MsgTypeSetHiddenAttackPolicy     MessageType = "set_hidden_attack_policy"
+	MsgTypeHiddenAttackPolicyUpdated MessageType = "hidden_attack_policy_updated"
+	MsgTypeSetPerceptionRules        MessageType = "set_perception_rules"
+	MsgTypePerceptionRulesUpdated    MessageType = "perception_rules_updated"
 
 	MsgTypeRequestSkillTest MessageType = "request_skill_test"
 	MsgTypeRollSkillTest    MessageType = "roll_skill_test"
@@ -507,6 +509,8 @@ type CloseTurnPayload struct {
 // The presence of ReactToID determines routing: non-zero means it is a reaction.
 // The presence of sub-fields (Dodge, Attack, etc.) describes the action composition.
 type ActionPayload struct {
+	Stealth         bool       `json:"stealth,omitempty"`
+	Search          string     `json:"search,omitempty"`
 	GrabResistance  string     `json:"grabResistance,omitempty"`
 	ReleaseEffectID *uuid.UUID `json:"releaseEffectId,omitempty"`
 	// ActorID is the acting character's sheet UUID — the same ID the board piece carries
@@ -579,6 +583,7 @@ type InteractPayload struct {
 }
 
 type MovePayload struct {
+	Forced   bool   `json:"forced,omitempty"`
 	Category string `json:"category"`
 	// From is IGNORED by buildAction (B6, spec §4.3 "B5, B6 e B10"): the server owns the
 	// board, so the origin it checks against is the actor's own piece position, read off
@@ -1382,9 +1387,11 @@ type MatchFullStatePayload struct {
 	// skill_test_batch_updated: o mestre, cada lote inteiro (MasterSkillTestBatchPayload); o
 	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).
 	// Sempre presente: [] quando não há nenhum.
-	SkillTestBatches []any `json:"skillTestBatches"`
-	// PerceptionRules só aparece no estado privado do mestre.
-	PerceptionRules *PerceptionRulesPayload `json:"perceptionRules,omitempty"`
+	Observations     []ObservationPayload `json:"observations,omitempty"`
+	SkillTestBatches []any                `json:"skillTestBatches"`
+	// Só o mestre recebe as regras e as escolhas sobre os golpes.
+	HiddenAttackPolicies map[uuid.UUID]string    `json:"hiddenAttackPolicies,omitempty"`
+	PerceptionRules      *PerceptionRulesPayload `json:"perceptionRules,omitempty"`
 	// SkillTestRollMissing é a preferência do mestre para "rolar por quem falta" ao concluir.
 	// SÓ O MESTRE; ausente para o jogador.
 	SkillTestRollMissing *bool `json:"skillTestRollMissing,omitempty"`

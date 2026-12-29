@@ -75,3 +75,21 @@ func TestPerceptionRulesPrivateUpdate(t *testing.T) {
 		t.Fatalf("lost rules on reconnect %+v", r)
 	}
 }
+
+func TestBestPerceptionShortcutCoversAllSheetsPrivately(t *testing.T) {
+	store := &testutil.MockPerceptionRepo{SaveFn: func(_ context.Context, _ uuid.UUID, r skilltest.PerceptionRules) error { return nil }}
+	f := newCombatFixture(t, withBystander, withNPCTarget, withRoomDeps(func(d *game.RoomDeps) { d.PerceptionRulesRepo = store }))
+	m, p, b, mc, pc, bc := f.connectNoBoard(t)
+	defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+	sendWS(t, m, "set_perception_rules", map[string]any{"cuts": []int{5, 10, 15}, "steps": []int{2, 3, 4, 6}, "walls": []int{10, 5, 10}, "senses": map[string]string{}, "bestForAll": true})
+	chatBarrier(t, m, mc, pc, bc)
+	got := lastOf[game.PerceptionRulesPayload](t, mc, game.MsgTypePerceptionRulesUpdated)
+	for _, id := range []uuid.UUID{f.attackerID, f.victimID, f.npcID, f.bystanderID} {
+		if got.Senses[id] != skilltest.BestSense {
+			t.Fatal("missing automatic sense")
+		}
+	}
+	if pc.count(game.MsgTypePerceptionRulesUpdated)+bc.count(game.MsgTypePerceptionRulesUpdated) != 0 {
+		t.Fatal("private configuration leaked")
+	}
+}

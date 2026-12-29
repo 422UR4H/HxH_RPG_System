@@ -862,3 +862,17 @@ na resposta já projetada, ignorando texto livre.
 Guarda que a corrente criou se o mestre corrigir a falta e a última causa sair.
 Uma edição de perícia pode mudar essa causa mesmo quando a corrente continua quebrada. O resultado
 da Carga não pede Tenacidade nem aplica Lesionado.
+
+
+### Escondido com Furtividade vigente
+
+O efeito da ficha pode começar à mão. A primeira Furtividade substitui sua lista
+manual, mantendo o id do efeito. Cada nova tentativa substitui a CD, os resultados
+e os leitores atuais somente na partida dela. O mestre controla a visibilidade pela
+[tentativa](../api/match-skill-tests.md#comandos-do-mestre). O ícone passa pela mesma
+lista da peça. `status_event_viewers` conserva a audiência original.
+
+O desfazer de uma aplicação manual continua disponível. Já remover Escondido depois
+da Furtividade no mesmo turno registra a saída e mantém o evento inicial. Assim
+`undoInTurnAppliesLocked` preserva também a restrição de quem viu a ação abrir.
+Uma revelação posterior pode abranger esses registros sem mostrar a percepção.

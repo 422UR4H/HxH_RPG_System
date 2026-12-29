@@ -32,6 +32,9 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 
 	var move *action.Move
 	if p.Move != nil {
+		if p.Move.Forced {
+			return nil, errtext.Sentence("Só o mestre pode declarar um empurrão pela ação de peça.")
+		}
 		category, moveSkill, err := moveSpeedSkill(p.Move.Category)
 		if err != nil {
 			return nil, err
@@ -214,6 +217,7 @@ func buildAction(actorCharID uuid.UUID, p ActionPayload) (*action.Action, error)
 	a.Repel = repel
 	a.ReactionKind = kind
 	a.GrabResistance = p.GrabResistance
+	a.Stealth, a.Search = p.Stealth, p.Search
 	a.ReleaseEffectID = p.ReleaseEffectID
 	// A barra e a perícia nunca vêm do cliente. A sessão escolhe a velocidade
 	// do repelir e do contra-ataque depois de identificar qual ação da fila ele substitui.

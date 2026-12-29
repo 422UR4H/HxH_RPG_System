@@ -488,11 +488,29 @@ na troca de cena, no fim da batalha e no fim da partida.
 O **total final da Furtividade**, com os ajustes e o crítico, dá a dificuldade de perceber
 quem se esconde. A Furtividade em si não tem dificuldade nem passa diferença para a corrente.
 Compare cada observador separadamente, inclusive os NPCs e os personagens de jogadores ausentes.
-Quem se esconde não testa contra si mesmo.
+Quem se esconde não testa contra si mesmo. Sem tabuleiro, use visão livre e distância
+zero. Com tabuleiro, a comparação precisa das duas peças no mapa.
 
 A percepção habitual é **passiva**. Quem procura de propósito rola. A Guarda aberta dá uma
 desvantagem nos dois casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
 vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+
+### Procurar de propósito
+
+Quem se esconde rola Furtividade e recebe o próprio resultado quando a tentativa
+acontece. Em segredo, o mestre recebe a comparação de cada observador com a
+dificuldade. Perceber alguém não exige gastar uma ação.
+
+**Procurar** é uma ação de teste. Escolha o sentido, mesmo sem saber se há alguém
+por perto. Pode repetir, pagando a ação a cada vez. Quem vê o personagem vê que
+ele procurou. Só o mestre recebe o resultado e decide o que narrar. Para o jogador
+a resposta é a mesma se ninguém estiver escondido.
+
+O mestre também pode pedir uma busca diretamente. Uma rolagem da ficha vale
+contra todas as pessoas escondidas que o sentido alcançar. Por exemplo, com
+Audição 38 a dois metros, Gon compara 38 com 33 para um adversário com
+Furtividade 30 e com 43 para outro com Furtividade 40. Percebe a direção do
+primeiro e não ouve o segundo. A conta usa os mesmos ajustes da percepção passiva.
 
 ### Distância e parede
 
@@ -511,7 +529,9 @@ O mestre pode ajustar esses números por partida. Por padrão vale Visão. O mes
 trocar o sentido de cada ficha ou pedir o melhor. Para isso, desconte as penalidades,
 a distância e a parede antes de comparar os valores. Ignore sentidos anulados. Se empatar,
 prefira a menor desvantagem e, persistindo o empate, a ordem da tabela. Sem visão da casa,
-substitua a Visão pelo melhor sentido restante. Paladar, toque e equilíbrio não localizam.
+use automaticamente o melhor sentido restante, mesmo que tenha escolhido outro.
+O mestre pode pedir de uma vez o melhor sentido para todas as fichas presentes,
+inclusive NPCs. Quem entrar depois começa com Visão. Paladar, toque e equilíbrio não localizam.
 O equilíbrio sofre a desvantagem da Guarda aberta mesmo assim.
 
 ### O que o mestre percebe pelo resultado
@@ -537,6 +557,14 @@ mantendo-os em ordem crescente. O primeiro, zero, continua fixo.
   para ter uma noção da direção. A dois metros a dificuldade vira 41.
 - **Leorio.** Com Visão 40 contra Furtividade 30 a 16 metros, a dificuldade chega
   a 38. Sobram 2 e Leorio nota a presença.
+
+### A tempo de reagir
+
+Num [ataque corpo a corpo de alguém Escondido](combate/reacoes.md#surpresa),
+a percepção passiva decide quem pode escolher a reação. Imagine que a dificuldade
+já ajustada seja 35 para os dois alvos. Gon chega a 35 e pode reagir. Leorio chega
+a 34 e fica só com a reação padrão contra esse golpe. Quando o atacante aparece,
+os dois podem vê-lo, mas Leorio já perdeu a chance de escolher outra resposta.
 
 ## O que ainda vem
 

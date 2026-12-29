@@ -66,7 +66,7 @@ func (r *Room) hiddenFromLocked(pid uuid.UUID, charID uuid.UUID) bool {
 			subject, pcPublic = r.statusSubjectLocked(charID)
 			resolved = true
 		}
-		if !statuseffect.Listed(e, viewer, subject, pcPublic) {
+		if !statuseffect.Listed(r.session.PerceivedEffect(e), viewer, subject, pcPublic) {
 			return true
 		}
 	}
@@ -124,7 +124,7 @@ func (r *Room) hiddenRecordLocked(charID uuid.UUID) (statuseffect.HiddenRecord, 
 			continue
 		}
 		subject, pcPublic := r.statusSubjectLocked(charID)
-		listing := statuseffect.ResolveListing(e, subject, pcPublic)
+		listing := statuseffect.ResolveListing(r.session.PerceivedEffect(e), subject, pcPublic)
 		if listing.Everyone {
 			return statuseffect.HiddenRecord{}, false
 		}

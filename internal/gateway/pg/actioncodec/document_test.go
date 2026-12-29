@@ -193,3 +193,24 @@ func TestPhase4LegacyChargeDocument(t *testing.T) {
 		t.Fatalf("legacy attack charge must stay separate from the chain: %+v", got)
 	}
 }
+
+func TestCancelledActionsKeepStealthAndSearchIntent(t *testing.T) {
+	for _, test := range []struct {
+		stealth bool
+		search  string
+	}{{true, ""}, {false, enum.Hearing.String()}, {false, ""}} {
+		act := action.NewAction(uuid.New(), nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+		act.Stealth, act.Search = test.stealth, test.search
+		raw, err := actioncodec.Marshal(act)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := actioncodec.Unmarshal(act.GetID(), act.GetActorID(), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Stealth != test.stealth || got.Search != test.search {
+			t.Errorf("intenção perdida na ação cancelada: %s", raw)
+		}
+	}
+}

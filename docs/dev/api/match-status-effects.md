@@ -1515,3 +1515,19 @@ A queda em percepção interrompe a corrente sem abrir a Guarda. Uma Carga com f
 abre a Guarda e preserva o golpe. A retirada de uma causa respeita outras correntes e
 o efeito preexistente. Para saber se cabe contra-atacar, consulte as opções do
 [contrato de combate](match-combat-ws.md). Ter o status, sozinho, não decide.
+
+
+### Leitores de Escondido e empurrão
+
+O mestre pode aplicar `hidden` sem CD e escolher `visibility` no efeito. Quando há uma
+tentativa vigente, use [`set_perception_viewers`](match-skill-tests.md#comandos-do-mestre)
+com o id dela. `edit_status_effect.visibility` para esse efeito é recusado. A concessão
+vale para a peça e o ícone. Outros efeitos, Vida, Stamina e Aura continuam com suas
+próprias regras de acesso. Retirar o efeito no turno da Furtividade não desfaz a
+observação nem a proteção do registro original.
+
+Em `enqueue_master_action`, `move.forced: true` identifica um empurrão de peça já
+presente. O destino em `move.position` é absoluto. Trocar de casa gera Furtividade
+com `bias: -1` em quem estava Escondido. A correção pelo mestre usa `edit_stealth`.
+Sem `forced`, mover a peça por esse comando é um ajuste de posição. O campo não
+cabe na declaração de movimento de personagem.

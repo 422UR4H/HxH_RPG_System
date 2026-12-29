@@ -278,6 +278,9 @@ func (s *MatchSession) AddChainTest(
 	if a.Feint != nil {
 		return nil, nil, ChainHappening{}, chainInvalid(feintOnly)
 	}
+	if a.Stealth || a.Search != "" {
+		return nil, nil, ChainHappening{}, chainInvalid("Essa tentativa não aceita outros testes.")
+	}
 	if a.ReleaseEffectID != nil {
 		return nil, nil, ChainHappening{}, chainInvalid(releaseOnly)
 	}
