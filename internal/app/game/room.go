@@ -1728,7 +1728,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.mu.RLock()
 			defer r.mu.RUnlock()
 			v := r.viewerFor(pid, isMaster)
-			if !v.Perceives(opened.GetActorID()) {
+			if v.HiddenReactions[opened.GetID()] {
 				// Reator Escondido para este leitor: só que uma reação abriu.
 				msg := NewServerMessage(MsgTypeReactionOpened, ReactionOpenedPayload{TurnID: turnID, ActorHidden: true})
 				return &msg
@@ -2558,7 +2558,15 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 	if out.Move == nil || v.SeesAllOf(out.ActorID) {
 		return out
 	}
-	switch view, ok := r.openedMoveViewLocked(pid, out.ActorID, out.Move.From, out.Move.Position, origin); {
+	view, ok := r.openedMoveViewLocked(pid, out.ActorID, out.Move.From, out.Move.Position, origin)
+	if w := r.pendingTurns[r.openTurnIDLocked()]; w != nil {
+		if act.ReactToID == uuid.Nil {
+			view, ok = w.moveViews[pid]
+		} else if views, exists := w.reactionMoveViews[act.GetID()]; exists {
+			view, ok = views[pid]
+		}
+	}
+	switch {
 	case !ok:
 		out.Move.From, out.Move.Position = nil, nil
 	case view == masteraction.ViewLeft:
@@ -2728,7 +2736,9 @@ func (r *Room) recordOpenedReactionMoveViews(turnID uuid.UUID, react action.Acti
 	if w.reactionMoveViews == nil {
 		w.reactionMoveViews = map[uuid.UUID]map[uuid.UUID]masteraction.View{}
 	}
-	w.reactionMoveViews[react.GetID()] = views
+	if _, exists := w.reactionMoveViews[react.GetID()]; !exists {
+		w.reactionMoveViews[react.GetID()] = views
+	}
 }
 
 // moveFromOf is the opened move's actual origin, nil when it has no Move or no origin.
@@ -3499,10 +3509,19 @@ func (r *Room) viewerFor(playerID uuid.UUID, isMaster bool) domainservice.Viewer
 			}
 		}
 	}
-	return domainservice.Viewer{
+	v := domainservice.Viewer{
 		IsMaster: isMaster, Owns: owns, Hidden: r.hiddenCharsForLocked(playerID),
 		PerceivedFeints: r.perceivedFeintsLocked(playerID),
 	}
+	if !isMaster && r.session != nil {
+		if w := r.pendingTurns[r.openTurnIDLocked()]; w != nil {
+			for c := range w.actionSeen {
+				delete(v.Hidden, c)
+			}
+			applySightRecord(&v, playerID, w.actionHiddenFrom, w.reactionHiddenFrom)
+		}
+	}
+	return v
 }
 
 // stampResolutionLocked dá a idade do cálculo que o comando corrente acabou de produzir.
@@ -3573,6 +3592,15 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 		r.mu.RLock()
 		v := r.viewerFor(playerID, isMaster)
 		if !isMaster {
+			// A próxima ação pode já estar aberta. Usar os leitores da que fechou.
+			v.Hidden = nil
+			v.HiddenReactions = nil
+			applySightRecord(&v, playerID, chains.hiddenAtOpen, chains.hiddenReactions)
+			for id, c := range chains.rootReactions {
+				if v.HiddenReactions[id] {
+					v.Hidden[c] = true
+				}
+			}
 			chains.hiddenTotals(&v, playerID)
 			if res.FeintActionID != uuid.Nil {
 				rec, hidden := chains.hiddenAtOpen[res.FeintActorID]
@@ -4210,7 +4238,7 @@ func (r *Room) buildMatchFullStateLocked(playerID uuid.UUID, isMaster bool) *Mat
 				opened[id] = true
 				// A reação aberta de um reator Escondido para este leitor fica de fora (o
 				// reaction_opened dele chegou reduzido).
-				if re, ok := byID[id]; ok && v.Perceives(re.GetActorID()) {
+				if re, ok := byID[id]; ok && !v.HiddenReactions[id] {
 					payload.OpenTurn.Reactions = append(payload.OpenTurn.Reactions, r.reactionWireLocked(re, playerID, v))
 				}
 			}

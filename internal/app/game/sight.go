@@ -6,6 +6,7 @@ import (
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
+	"slices"
 )
 
 // seesCharacterLocked é a resposta ÚNICA a "este jogador vê este personagem agora" (decisão do
@@ -344,6 +345,27 @@ func (r *Room) relayHiddenChange(before, after map[uuid.UUID]map[string]bool) {
 	for _, s := range out {
 		for _, m := range s.msgs {
 			s.c.SendMessage(m)
+		}
+	}
+}
+
+// A ação e cada resposta têm instantes distintos. Um novo acesso ao mapa
+// não muda quem recebeu a identidade quando cada uma foi aberta.
+func applySightRecord(v *domainservice.Viewer, pid uuid.UUID, root appmatch.HiddenFrom, reactions map[uuid.UUID]appmatch.HiddenFrom) {
+	if v.Hidden == nil {
+		v.Hidden = map[uuid.UUID]bool{}
+	}
+	for c, h := range root {
+		if !v.Owns[c] && !slices.Contains(h.PerceivedBy, pid) {
+			v.Hidden[c] = true
+		}
+	}
+	v.HiddenReactions = map[uuid.UUID]bool{}
+	for id, record := range reactions {
+		for c, h := range record {
+			if !v.Owns[c] && !slices.Contains(h.PerceivedBy, pid) {
+				v.HiddenReactions[id] = true
+			}
 		}
 	}
 }

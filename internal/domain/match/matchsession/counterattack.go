@@ -181,11 +181,11 @@ func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 			r.Defense != nil || r.Dodge != nil || r.Trigger != nil {
 			return errtext.Sentence("O contra-ataque exige só um ataque comum.")
 		}
-		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
-			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
-		}
 		if !s.offersCounterattack(parent) || !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon) {
 			return errtext.Sentence("Não é possível contra-atacar agora.")
+		}
+		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
+			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
 		}
 	}
 	return nil

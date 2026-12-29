@@ -291,6 +291,12 @@ Carga com **uma Desvantagem**. Mesmo uma Carga que passaria sem dado passa a ser
 O atraso da Carga só existia na fila e não atrasa a reação. O restante segue a regra do
 [golpe carregado](../testes.md#golpe-carregado).
 
+**É preciso ver o atacante para contra-atacar.** Se ele estiver Escondido para você, na
+névoa ou com a peça oculta pelo mestre, você não consegue saber se está perto ou atrás de uma
+parede tentando escolher uma arma. Por exemplo, mesmo um arco não dá essa opção contra uma
+peça fora de vista. Se perder de vista o atacante depois de pagar, o golpe fica suspenso.
+Quando ele reaparecer, confira o alcance de novo. O custo e os dados continuam os mesmos.
+
 **Alcance.** Vale a posição depois do movimento que realmente aconteceu. Corpo a corpo exige a
 mesma casa ou uma casa vizinha, mesmo com arma longa. À distância, a trajetória precisa estar
 livre. Se uma parede impedir o golpe ou faltar uma posição para conferir, não há contra-ataque.
@@ -419,7 +425,4 @@ Ainda em conversa com o dono (2026-12-19) sobre o bônus do repelir:
 >   gastar, carregar na fila e sumir: `docs/dev/match/combat-engine.md` ("Até quando vale um
 >   modificador do duelo"). Usar, deixar ou perder o bônus do repelir: `ModifierLedger.Act` e
 >   `match.OwnActOf` (`internal/domain/match/own_act.go`); a arma vai em `Modifier.MadeWith`. Um reinício do servidor os perde, como perde as barras e a fila.
-> - TODO (fase 5, percepção por jogador; PO, 2026-12-24): a oferta de contra-ataque some quando uma
->   parede bloqueia o caminho até um atacante que o alvo não vê, e a recusa do envio também revela a
->   distância. Decidir junto da percepção o que o alvo pode saber.
 > - TODO (front, dono 2026-12-23): ao transformar um repelir em ataque, ou um ataque em repelir (inclusive o contra-ataque), o painel já abre com a configuração do golpe pronta: o jogador só envia.

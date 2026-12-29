@@ -122,7 +122,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Contra-ataque, conversão e defesas no turno original.
+    notes: Visão do dono na oferta, envio e reativação. Identidade registrada na abertura.
   # ─── Regra de emoji (campos de identidade) ───
   - code_path: internal/domain/emoji.go
     dev_docs:

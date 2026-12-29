@@ -16,11 +16,20 @@ import (
 // A oferta e o envio usam as mesmas peças que o movimento do servidor.
 // O chamador segura r.mu. Só a arma corpo a corpo exige vizinhança.
 func (r *Room) strikeReachableLocked(from, to uuid.UUID, weapon *enum.WeaponName) bool {
+	if !r.canSeeStrikeLocked(from, to) {
+		return false
+	}
 	melee, ranged := r.strikeRangesLocked(from, to)
 	if matchsession.IsMeleeWeapon(weapon) {
 		return melee
 	}
 	return ranged
+}
+
+// A decisão é da ficha que reage, inclusive quando o mestre consulta a oferta.
+func (r *Room) canSeeStrikeLocked(from, to uuid.UUID) bool {
+	owner := r.ownerOfLocked(from)
+	return owner == r.masterUUID || (owner != uuid.Nil && r.seesCharacterLocked(owner, to))
 }
 
 func (r *Room) strikeRangesLocked(from, to uuid.UUID) (melee, ranged bool) {
@@ -69,7 +78,7 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 			}
 		}
 		opt := ReactionOptionPayload{ActorID: actor, ReactToID: re.ReactToID, Kinds: []string{}}
-		visible := v.Perceives(parent.GetActorID())
+		visible := r.parentVisibleLocked(parent.GetID(), v)
 		if !visible {
 			opt.ReactToID = re.GetID()
 		}
@@ -83,12 +92,10 @@ func (r *Room) reactionOptionsLocked(t *turn.Turn, v service.Viewer) []ReactionO
 			if parent.Attack != nil && parent.Attack.Grab != "" {
 				opt.GrabResistance = []string{enum.Force.String(), enum.Sneak.String()}
 			}
-			if r.session.HasCounterattackOpeningFor(root, actor) {
+			if r.session.HasCounterattackOpeningFor(root, actor) && r.canSeeStrikeLocked(actor, parent.GetActorID()) {
 				melee, ranged := r.strikeRangesLocked(actor, parent.GetActorID())
 				reachable = melee || ranged
-				// Os dois indicadores mediriam a distância até uma peça que o dono não vê. A
-				// oferta em si continua dependendo de haver caminho até ela, e o envio confere.
-				if visible && (v.IsMaster || r.seesCharacterLocked(r.session.GetCharToPlayer()[actor.String()], parent.GetActorID())) {
+				if visible {
 					opt.MeleeReachable = &melee
 					opt.RangedReachable = &ranged
 				}
@@ -133,7 +140,7 @@ func (r *Room) resolveReactionParentLocked(pid, actorID, id uuid.UUID) uuid.UUID
 	}
 	t := s.GetActiveRound().CurrentTurn()
 	if seat := t.ReactionRef(id); seat != nil && t.IsSeated(id) && seat.GetActorID() == actorID {
-		if actor, ok := r.reactedActorLocked(seat.ReactToID); ok && !r.viewerFor(pid, r.IsMaster(pid)).Perceives(actor) {
+		if !r.parentVisibleLocked(seat.ReactToID, r.viewerFor(pid, r.IsMaster(pid))) {
 			return seat.ReactToID
 		}
 	}
@@ -141,7 +148,7 @@ func (r *Room) resolveReactionParentLocked(pid, actorID, id uuid.UUID) uuid.UUID
 }
 
 func (r *Room) visibleParentLocked(id uuid.UUID, v service.Viewer) uuid.UUID {
-	if actor, ok := r.reactedActorLocked(id); ok && v.Perceives(actor) {
+	if r.parentVisibleLocked(id, v) {
 		return id
 	}
 	return uuid.Nil
@@ -179,4 +186,15 @@ func (r *Room) syncReactionOptions() {
 		r.optionViews[pid] = next
 		c.SendMessage(NewServerMessage(MsgTypeReactionOptionsUpdated, next))
 	}
+}
+
+func (r *Room) parentVisibleLocked(id uuid.UUID, v service.Viewer) bool {
+	actor, ok := r.reactedActorLocked(id)
+	if !ok {
+		return false
+	}
+	if id != r.session.GetActiveRound().CurrentTurn().ActionRef().GetID() {
+		return !v.HiddenReactions[id]
+	}
+	return v.Perceives(actor)
 }
