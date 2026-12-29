@@ -2649,7 +2649,7 @@ func (r *Room) ownerOfLocked(characterID uuid.UUID) uuid.UUID {
 // recordOpenedMoveViews records, for the turn that just opened, what each session player saw
 // of its move — openedMoveViewLocked from the same origin the live turn_opened is judged on —
 // and holds it with the turn (turnWrites.moveViews), to be written by PersistTurnClose with the
-// action (actions.move_views). The history projects the move by it: nothing is recomputed at
+// action (action_move_viewers). The history projects the move by it: nothing is recomputed at
 // read time, when the fog is no longer that moment's.
 //
 // Only while that turn is still the open one: a turn already closed by a racing close has been

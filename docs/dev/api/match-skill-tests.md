@@ -1434,6 +1434,9 @@ A releitura não refaz a oposição nem desfaz a remoção.
 
 ### Campo `hold` no teste
 
+Revelar um efeito no histórico não concede acesso ao teste, à finta ou aos
+dados privados de `hold`. Os leitores de `hold` são registrados separadamente.
+
 - O mestre recebe `holderId` e, resolvida a disputa, `grab` com o resultado
   completo de Agarrar. `unavailable: true` indica que a oposição não ocorreu.
 - Um jogador recebe `holderId` e `grabTotal`, sem dados, se lê o teste, está na lista de

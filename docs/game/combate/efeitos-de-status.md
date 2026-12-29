@@ -47,12 +47,31 @@ Quando só você e o mestre conhecem um efeito, um olho na caixa de status indic
 exclusividade. Isso vale até no personagem de outro jogador. Um efeito compartilhado com mais
 alguém continua compartilhado mesmo que a névoa impeça essa pessoa de ver a peça por um tempo.
 
-**Quem vê não é o mesmo que revelar.** "Quem vê" (ao aplicar e ao editar um status) decide quem
-enxerga o status **daqui para frente**; no histórico, ele vale para o passado só para quem já
-enxergava o personagem naquele momento. **Revelar** (no histórico) mostra **a todos** o que ficou
-escondido, inclusive a quem não enxergava o personagem e as ações de quem estava Escondido.
-Exemplo: o Assassino estava Escondido e atacou o Gon; a mesa viu só "Desconhecido". Depois da
-luta, o mestre revela, e o histórico passa a mostrar a todos que o Assassino atacou o Gon.
+**Quem vê o passado.** Para os status comuns, vale a última lista escolhida pelo mestre,
+mesmo em outra partida. Quem entra na lista pode rever os momentos em que enxergava o
+personagem. Quem sai perde esse acesso. O mestre sempre vê o registro completo.
+
+Com **Escondido**, vale a percepção de cada um no momento do acontecimento. Passar a
+perceber alguém agora não mostra ações anteriores nem mesmo o ícone antigo de Escondido.
+Quem deixa de perceber conserva o que já viu. Quem entrou depois também precisa de
+uma revelação para descobrir aquilo que os demais já sabiam.
+
+- Para quem age, vale o começo do turno. Para cada alvo, conta a primeira vez que entrou
+  na mira. Tirar o alvo e voltar a escolhê-lo mantém essa primeira impressão.
+- Para quem reage, conta a abertura da reação. Se ninguém a abriu, vale o fim do turno.
+- Você pode saber que alguém está Preso ou Controlado sem descobrir quem o segura ou controla.
+  Vale a percepção no instante de cada mudança, inclusive quando o mestre a faz à mão.
+  Se o registro antigo não diz quem sabia, a identidade fica com o mestre e com o jogador
+  de quem segurava ou controlava até a revelação.
+
+**Revelar** mostra a todos o passado daquele efeito até o instante da decisão, inclusive.
+Por exemplo, dois adversários Escondidos eram alvos do mesmo ataque. Revelar o primeiro
+mostra apenas esse alvo. Se o segundo entrou na mira depois de uma revelação anterior,
+ela não cobre esse ataque. O mestre pode revelar de novo.
+
+Um efeito ligado a uma ação secreta só aparece quando a ação também puder ser vista.
+Revelar quem estava Escondido mantém em segredo os demais status privados, os testes
+secretos e a parte do caminho que cada jogador não viu. A revelação só muda o histórico.
 
 ## Como ler esta página
 
@@ -577,8 +596,7 @@ não são status:** são combinações do que já existe.
 - **Quem vê:** o mestre e o jogador do personagem. Para quem não o percebeu, ele some do mapa, das
   barras do round, da lista de personagens e das ações que fizer enquanto escondido.
 - **Entra:** ⏳ Furtividade contra a percepção de cada um. Hoje, o mestre esconde.
-- **Sai:** é percebido, age às claras, ou o mestre revela. Ao revelar, o que ficou oculto pode
-  aparecer no histórico.
+- **Sai:** o mestre retira o efeito. Mostrar o passado no histórico mantém o efeito na mesa.
 - Vale para NPC e para jogador.
 
 ### Morto

@@ -362,11 +362,15 @@ Objeto de topo, **sempre presente** (`{}` quando o histórico está vazio), `id 
 ```
 
 `avatarUrl` é omitido quando o personagem não tem avatar. As chaves são os ids de personagem
-que a árvore **deste leitor** (já projetada) contém em qualquer lugar de `scenes`; um
-personagem que só aparece em algo cortado para ele (ex.: alvo Escondido) não entra. O mestre
-recebe todo id presente na sua árvore. Pendência conhecida: o `controllerId` de um efeito
-`controlled` cujo controlador é um personagem Escondido para o leitor ainda vaza no histórico (e, agora, o nome via
-`characters`); o mesmo vale para o `holderId` de um Preso em eventos manuais. Já a **CD do Preso**
+referenciados em campos de personagem na árvore **deste leitor**, depois da projeção.
+Um UUID que só aparece em texto livre ou num campo omitido não gera card.
+O histórico protege `controllerId` e `holderId` inclusive em eventos manuais.
+O mestre e o dono do personagem referenciado podem identificá-lo. Para os demais,
+vale a percepção no instante do evento ou uma revelação que cubra o Escondido
+da referência. Se o registro antigo não tem prova de percepção nem identifica
+o Escondido, a referência só aparece para terceiros com a revelação do próprio evento.
+
+Já a **CD do Preso**
 segue no histórico o mesmo corte da sala: o jogador só recebe `difficulty: { value }` no modo
 `explicit`, nunca os dados nem o modo ([`match-status-effects.md`](match-status-effects.md#preso-restrained)).
 
@@ -557,7 +561,7 @@ ele:
 | não viu nada (fog, peça `visible: false`, ator sem peça) | só `category` | ausente |
 
 **Reações.** A reação vai à mesa ao vivo na abertura (`reaction_opened`), e o que cada jogador
-viu do destino nela é gravado com o turno (o `move_views` da **linha da reação**). Então, em
+viu do destino nela é gravado com o turno (em `action_move_viewers`, na **linha da reação**). Então, em
 `reactions[]`, o `move.position` (uma reação nunca tem `move.from`) vem para quem não é mestre
 nem dono do personagem que reagiu se ele **viu o destino na abertura** **ou** **viu a peça
 chegar** (fuga que escapou: o `piece_moved` dela no fechamento). Por isso o destino de uma fuga
@@ -568,11 +572,9 @@ caiu vem em `escape.landing`). Reação nunca aberta, ou linha antiga: só `cate
 
 O mestre e o dono do ator (do personagem que fugiu, para `landing` e para o `move` da reação)
 veem tudo, sempre — não há veredito gravado para eles. Os vereditos são gravados com o fechamento do turno, na
-transação dele (`actions.move_views`, na linha da action e na de cada reação aberta; `landingViews` dentro do `escape` em
-`turns.resolution`), e **nunca saem no wire** — para ninguém, nem para o mestre.
+transação dele (`action_move_viewers` para ação e reação, `turn_landing_viewers` para pousos), e **nunca saem no wire** — para ninguém, nem para o mestre.
 
-**Linhas antigas falham fechado.** Um turno gravado antes desses vereditos existirem (sem
-`move_views`, sem `landingViews`) mostra a quem não é mestre nem dono só a `category` do
+**Linhas antigas falham fechado.** Um turno gravado antes desses vereditos existirem mostra a quem não é mestre nem dono só a `category` do
 movimento — da action e das reações — e nenhum `landing`: na dúvida, não se entrega o que
 talvez não tenha sido visto.
 
@@ -629,11 +631,12 @@ Dentro de `rounds[].events` o item é `{ uuid, kind: "statusEffect", createdAt, 
 - O **mestre** vê todos, sempre.
 - Um **jogador** vê o evento quando as duas coisas valem:
   1. ele **enxergava o personagem** no instante da mudança — logo antes ou logo depois dela, a
-     sala grava isso (`status_effect_events.views`) — **ou** estava de fora só por um Escondido
+     sala grava isso (`status_event_viewers.granted_at`) — **ou** estava de fora só por um Escondido
      que o mestre já revelou (cobrindo o instante); **e**
   2. a **última lista** do efeito (a mais recente, em qualquer partida) inclui o jogador. Assim,
      quem passa a ser listado hoje vê o passado que já enxergava; quem sai da lista deixa de ver
-     o efeito inteiro.
+     o efeito inteiro. O ícone de Escondido usa a lista do instante da mudança.
+     Passar a perceber ou deixar de perceber alguém depois não altera os eventos antigos.
 - **Ou** uma revelação do efeito (próxima seção) cobre o evento: então todos o veem.
 - Um evento preso (`actionId`) a uma ação que o leitor não vê some junto com ela.
 - Falha fechada: um efeito aplicado antes deste recurso (sem eventos) não tem "última lista" e
@@ -725,8 +728,8 @@ Liberar a peça agora não identifica uma ação antiga. A revelação pública 
 
 Com o efeito **Escondido** ([`match-status-effects.md`](match-status-effects.md#hidden-escondido)),
 o personagem some da mesa para quem não está na lista dele. O histórico respeita o que cada
-leitor viu ao vivo. O servidor grava, na linha da action no instante da abertura do turno
-(`actions.hidden_from`, ver abaixo), para cada personagem Escondido — ator e alvos — o efeito e
+leitor viu ao vivo. O servidor grava, na abertura do turno
+(`action_concealments`, ver abaixo), para cada personagem Escondido — ator e alvos — o efeito e
 **quem o percebia** (a lista dele naquele instante), e na da reação, quando ela abre. É uma
 **lista de permissão**: um leitor que não está nela não o percebia — inclusive quem nem era
 jogador da sessão naquele instante (um leitor de fora numa partida pública, um membro da campanha
@@ -752,7 +755,7 @@ personagem:
   porque ele ficou Escondido em seguida.
 - **Ampliar a lista do Escondido não revela o passado.** Só a revelação do mestre
   (`POST …/reveal`, abaixo) faz isso; depois dela o turno, a reação e o alvo reaparecem, e os
-  eventos de status do personagem escondidos pelo Escondido idem. Um Escondido revelado cobre o
+  eventos dos outros status continuam sujeitos às próprias listas. Os testes secretos continuam privados. Um Escondido revelado cobre o
   que aconteceu **até** o instante da revelação — ações posteriores do mesmo Escondido seguem
   escondidas até a próxima revelação.
 - Uma linha que não pôde ser lida esconde o personagem de todo leitor que não é o dono nem o
@@ -760,10 +763,10 @@ personagem:
 - O **instante** que decide é o da abertura real (`createdAt` do turno; `openedAt` da reação).
   Uma reação nunca aberta vale o instante do fechamento.
 
-`actions.hidden_from` é JSONB **esparso** (`NULL` = nenhum personagem Escondido com lista que não
-é "todos"; nunca `{}`):
-`{ "<charId>": { "effect": "<hiddenEffectId>", "perceivedBy": ["<playerId>", ...] } }`
-(`perceivedBy: []` = ninguém além do mestre e do dono). **Nunca sai no wire.**
+Sem registro em `action_concealments`, o personagem não sofre esse corte.
+Uma restrição sem leitores em `action_viewers` só permite o mestre e o dono
+até a revelação. Para alvos tardios vale a primeira inclusão. Esses registros
+nunca saem no wire.
 
 **Só para o mestre:** `turns[].concealedBy` (lista de uuids, omitida quando vazia) são os efeitos
 Escondido que **ainda** escondem algo daquele turno de alguém (com a lista de permissão, todo
@@ -811,7 +814,7 @@ Isso significa, na prática:
 **Gravado inteiro, escondido na leitura.** O banco guarda a verdade, não a projeção: o
 `reaction_kind` verdadeiro, a `Evasion`, a finta, o `move` inteiro, o `consumed_action_ids`, a
 resolução liquidada com o `landing`, o `content` das master actions. Os vereditos de fog
-(`move_views`, `landingViews`, `views`) ficam **ao lado** do dado, nunca no lugar dele, e a
+(`action_move_viewers`, `turn_landing_viewers`, `master_action_viewers`) ficam **ao lado** do dado, nunca no lugar dele, e a
 projeção só acontece aqui, na leitura, a partir de um `Viewer`. Regra para toda gravação nova:
 nada que uma projeção esconde pode ser descartado ao gravar. Isso deixa aberta a direção do dono
 (2026-10-05): **ao fim da partida, quem participou poderá ver o histórico inteiro**. Ainda não
@@ -840,7 +843,7 @@ deny-list para divergir da primeira da próxima vez que ela mudar.
 
 Torna visível **a todos os jogadores**, no histórico, o que o efeito escondeu até este instante:
 para um Escondido, as ações do personagem (turno, reação, alvo) e os eventos de status dele que o
-Escondido ocultou; para qualquer outro efeito, os eventos desse efeito. `effectUuid` é o
+Escondido ocultou, respeitando a lista de cada outro efeito. Para os demais efeitos, revela os eventos do próprio efeito. `effectUuid` é o
 `statusEffect.id` que os eventos do histórico carregam (o `concealedBy` de um turno é um id de
 Escondido).
 
@@ -852,7 +855,10 @@ Semântica:
   dos eventos o do servidor do jogo: uns milissegundos de diferença entre os dois podem deixar
   descoberto um evento carimbado logo depois do clique (outra revelação o cobre).
 - **Cada chamada é uma revelação nova** (insere uma linha em `status_effect_reveals`); repetir
-  não dá erro e a mais recente vale. O histórico lê a última por efeito.
+  não dá erro e a mais recente vale. O histórico lê a última por efeito, inclusive entre partidas.
+  A gravação marca os registros cobertos como públicos e descarta só os leitores redundantes.
+  Vale também para gravações atrasadas. A âncora do evento continua sujeita à própria
+  visibilidade, e a revelação não abre testes nem outra referência ainda oculta.
 - Funciona **durante e depois** da partida.
 - **Não há push no WebSocket**: o front relê `GET /matches/{uuid}/history`.
 - Remover um Escondido, editar sua lista ou o efeito sair de cena **não revela nada** sozinho; só
@@ -1012,11 +1018,9 @@ O ataque conserva `attack.grab` e a reação ativa conserva `grabResistance` mes
 se não houver contato. Em `turns[].resolution.targets[].grab`, os campos seguem
 [o resultado do agarrão no WS](match-combat-ws.md#resultado-do-agarrão).
 O Preso automático aparece nos eventos de status do turno. A ação de quem está
-Escondido para o leitor leva o evento junto até a revelação. Permanece a limitação
-anterior de `holderId` nos eventos manuais. O Preso automático fixa os leitores de
-`holderId` ao fechar. Se uma falha de gravação deixar o evento sem a ação, a lista
-continua valendo em `round.events`. Sem a ação e sem essa lista, só o mestre vê
-quem agarrou. Turnos sem agarrão omitem os novos campos.
+Escondido para o leitor leva o evento junto até a revelação. Cada evento, automático
+ou manual, preserva os leitores de `holderId` mesmo se ficar sem ação em
+`round.events`. Vale o mesmo para `controllerId`. Turnos sem agarrão omitem os novos campos.
 
 Quando o mestre troca o alvo no turno aberto, o registro da ação inclui a
 visibilidade do novo alvo no instante em que ele entrou na mira. A primeira

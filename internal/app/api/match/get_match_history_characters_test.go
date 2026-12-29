@@ -87,6 +87,14 @@ func TestGetMatchHistoryCharacters(t *testing.T) {
 			t.Fatalf("characters = %v", got)
 		}
 	})
+	t.Run("a name in free text cannot grant a card", func(t *testing.T) {
+		tree := scenes(turn(pc1))
+		tree[0].BriefDesc = cutNPC.String()
+		got := getHistoryCharacters(t, &match.GetMatchHistoryResult{Scenes: tree, Characters: cards})
+		if len(got) != 1 || got[cutNPC.String()] != nil {
+			t.Fatalf("cartão do personagem oculto em texto livre: %v", got)
+		}
+	})
 	t.Run("empty history gives an empty object", func(t *testing.T) {
 		got := getHistoryCharacters(t, &match.GetMatchHistoryResult{
 			Scenes: []match.HistoryScene{}, Characters: cards,

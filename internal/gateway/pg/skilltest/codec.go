@@ -141,7 +141,6 @@ type holdBody struct {
 	Grab        outcomeBody `json:"grab"`
 	Tied        bool        `json:"tied,omitempty"`
 	Unavailable bool        `json:"unavailable,omitempty"`
-	Viewers     []uuid.UUID `json:"viewers,omitempty"`
 }
 
 type checkBody struct {
@@ -259,7 +258,7 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 	if h := c.Hold; h != nil {
 		body.Hold = &holdBody{
 			HolderID: h.HolderID, Grab: *encodeOutcome(&h.Grab),
-			Tied: h.Tied, Unavailable: h.Unavailable, Viewers: h.Viewers,
+			Tied: h.Tied, Unavailable: h.Unavailable,
 		}
 	}
 	for _, d := range c.Failure.Statuses {
@@ -312,7 +311,7 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 	if h := body.Hold; h != nil {
 		c.Hold = &skilltest.HoldContest{
 			HolderID: h.HolderID, Grab: *decodeOutcome(&h.Grab),
-			Tied: h.Tied, Unavailable: h.Unavailable, Viewers: h.Viewers,
+			Tied: h.Tied, Unavailable: h.Unavailable,
 		}
 	}
 	return nil

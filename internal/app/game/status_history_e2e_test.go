@@ -450,3 +450,22 @@ func TestStatusHistory_AnchorsOnAttachedAndOpenedReactions(t *testing.T) {
 		}
 	}
 }
+
+func TestManualHolderPerceptionAtEvent(t *testing.T) {
+	store := &fakeStatusEffectStore{}
+	f := newHistoryFixture(t, store)
+	f.seedHiddenNPC()
+	master, player, blind, mc, _, _ := f.connectNoBoard(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer blind.Close()  //nolint:errcheck
+	applyAndWait(t, master, mc, map[string]any{
+		"characterIds": []string{f.victimID.String()}, "kind": "restrained",
+		"params":     map[string]any{"by": "character", "holderId": f.npcID.String()},
+		"visibility": map[string]any{"mode": "public"},
+	})
+	ev := lastEvents(t, store)[0]
+	if ev.HolderViewers == nil || slices.Contains(ev.HolderViewers, f.playerUUID) {
+		t.Fatalf("leitores de quem segura %+v", ev)
+	}
+}

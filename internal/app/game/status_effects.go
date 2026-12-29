@@ -717,8 +717,28 @@ func (r *Room) stampStatusEventsLocked(writes []statuseffect.Write, in statusIns
 			ev.Views[owner] = masteraction.ViewFull
 		}
 		ev.HiddenFrom = r.statusHiddenFromLocked(charID, owner, ev.Views, in.hidden[charID])
+		ev.HolderViewers, ev.HolderHiddenBy = r.referenceReadersLocked(e.Params.HolderID)
+		ev.ControllerViewers, ev.ControllerHiddenBy = r.referenceReadersLocked(e.Params.ControllerID)
 		ev.HappenedAt = in.at
 	}
+}
+
+// referenceReadersLocked fixa a percepção de quem segura ou controla, inclusive
+// em mudanças manuais. A névoa não corta a referência, só o Escondido.
+func (r *Room) referenceReadersLocked(id *uuid.UUID) ([]uuid.UUID, *uuid.UUID) {
+	if id == nil {
+		return nil, nil
+	}
+	readers := []uuid.UUID{}
+	for _, pid := range r.sortedPlayersLocked() {
+		if !r.hiddenFromLocked(pid, *id) {
+			readers = append(readers, pid)
+		}
+	}
+	if h, ok := r.hiddenRecordLocked(*id); ok {
+		return readers, &h.Effect
+	}
+	return readers, nil
 }
 
 // statusHiddenFromLocked é o HiddenFrom de um evento: os jogadores da sessão (nunca o mestre
@@ -1389,9 +1409,6 @@ type turnCloseStatus struct {
 // leitores fixados pelo Atordoado resultante (recordHitTestsLocked). O chamador segura r.mu
 // (escrita) e r.session não é nil.
 func (r *Room) recordTurnCloseLocked(closed *turnentity.Turn, closedIn *roundentity.Round, st turnCloseStatus) closedDeaths {
-	for _, w := range st.restraints {
-		r.grantHolderViewersLocked(w)
-	}
 	out := r.recordDeathsLocked(closed, closedIn,
 		slices.Concat(st.deaths, st.stuns, st.restraints),
 		slices.Concat(st.deathDrops, st.stunDrops, st.restraintDrops))

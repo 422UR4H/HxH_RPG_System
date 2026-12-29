@@ -4,6 +4,7 @@ package pgstatuseffect_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"math"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pressly/goose/v3"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
@@ -314,7 +316,8 @@ func TestListBySheets(t *testing.T) {
 		sheet := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, pool, &player, nil, nil, "Gon"))
 		ctrl := uuid.New()
 		at := now()
-		full := Full(sheet, at, ctrl)
+		other := pgtest.InsertTestUser(t, pool, "pl-se4", "pl-se4@test.com", "pass")
+		full := Full(sheet, at, ctrl, uuid.MustParse(player), uuid.MustParse(other))
 		if err := repo.Write(ctx, full, nil); err != nil {
 			t.Fatalf("write: %v", err)
 		}
@@ -336,8 +339,7 @@ func TestListBySheets(t *testing.T) {
 
 // Full devolve efeitos que, juntos, usam todos os campos de Params, as duas variantes e as
 // três formas de audiência.
-func Full(sheet uuid.UUID, at time.Time, ctrl uuid.UUID) []statuseffect.Write {
-	p1, p2 := uuid.New(), uuid.New()
+func Full(sheet uuid.UUID, at time.Time, ctrl, p1, p2 uuid.UUID) []statuseffect.Write {
 	mk := func(k statuseffect.Kind, f func(*statuseffect.Effect)) statuseffect.Write {
 		e := statuseffect.Effect{ID: uuid.New(), CharacterID: sheet, Kind: k, AppliedAt: at, UpdatedAt: at}
 		f(&e)
@@ -438,7 +440,7 @@ func TestWriteEvents(t *testing.T) {
 		ev := f.event(statuseffect.ChangeApplied, at)
 		ev.Listing = statuseffect.Audience{Players: []uuid.UUID{}}
 		action, hid := uuid.New(), uuid.New()
-		other := uuid.New()
+		other := uuid.MustParse(pgtest.InsertTestUser(t, pool, "ev1-other", "ev1-other@test.com", "pass"))
 		ev.ActionID = &action
 		ev.HiddenFrom = map[uuid.UUID]uuid.UUID{other: hid}
 		if err := repo.Write(ctx, []statuseffect.Write{{Effect: e, Event: ev}}, nil); err != nil {
@@ -505,8 +507,8 @@ func TestWriteEvents(t *testing.T) {
 		id := uuid.New()
 		if _, err := pool.Exec(ctx, `
 			INSERT INTO character_status_effects
-				(uuid, character_sheet_uuid, kind, variant, params, alias, audience, applied_at, updated_at)
-			VALUES ($1, $2, 'sense', 'vision', '{"level":"impaired","disadvantage":1}', '', NULL, $3, $3)`,
+				(uuid, character_sheet_uuid, kind, variant, params, alias, applied_at, updated_at)
+			VALUES ($1, $2, 'sense', 'vision', '{"level":"impaired","disadvantage":1}', '', $3, $3)`,
 			id, f.sheet, at); err != nil {
 			t.Fatalf("insert old row: %v", err)
 		}
@@ -521,7 +523,7 @@ func TestWriteEvents(t *testing.T) {
 		}
 	})
 
-	t.Run("no hidden_from and no action are stored as NULL and read as nil", func(t *testing.T) {
+	t.Run("missing blocker and action read as nil", func(t *testing.T) {
 		f := newEventFixture(t, pool, "ev1b")
 		ev := f.event(statuseffect.ChangeApplied, now())
 		ev.HiddenFrom = map[uuid.UUID]uuid.UUID{} // vazio grava NULL, como ausente
@@ -530,7 +532,7 @@ func TestWriteEvents(t *testing.T) {
 		}
 		var hiddenNull, actionNull bool
 		if err := pool.QueryRow(ctx,
-			`SELECT hidden_from IS NULL, action_uuid IS NULL FROM status_effect_events`).Scan(&hiddenNull, &actionNull); err != nil {
+			`SELECT NOT EXISTS (SELECT FROM status_event_viewers WHERE hidden_by IS NOT NULL),action_uuid IS NULL FROM status_effect_events`).Scan(&hiddenNull, &actionNull); err != nil {
 			t.Fatalf("read: %v", err)
 		}
 		if !hiddenNull || !actionNull {
@@ -670,7 +672,7 @@ func TestListEventsByMatch(t *testing.T) {
 	t.Run("hold removal keeps empty and populated viewer lists distinct from manual events", func(t *testing.T) {
 		f := newEventFixture(t, pool, "hold")
 		holder := uuid.New()
-		for _, readers := range [][]uuid.UUID{nil, {}, {uuid.New()}} {
+		for _, readers := range [][]uuid.UUID{nil, {}, {f.player}} {
 			e := statuseffect.Effect{ID: uuid.New(), CharacterID: f.sheet, Kind: statuseffect.KindRestrained,
 				Params: statuseffect.Params{RestrainedBy: statuseffect.RestraintCharacter, HolderID: &holder}, AppliedAt: now(), UpdatedAt: now()}
 			ev := f.event(statuseffect.ChangeRemoved, now())
@@ -718,7 +720,7 @@ func TestListEventsByMatch(t *testing.T) {
 		}, nil); err != nil {
 			t.Fatalf("write: %v", err)
 		}
-		if _, err := pool.Exec(ctx, `UPDATE status_effect_events SET views = '[1]' WHERE uuid = $1`, bad.ID); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE status_effect_events SET snapshot = '[1]' WHERE uuid = $1`, bad.ID); err != nil {
 			t.Fatalf("corrupt: %v", err)
 		}
 		got, err := repo.ListEventsByMatch(ctx, f.match)
@@ -1014,7 +1016,7 @@ func TestStatusParamsMigration(t *testing.T) {
 		t.Fatalf("insert old skill test: %v", err)
 	}
 
-	pgtest.MigrateTo(t, paramsLevels)
+	pgtest.MigrateTo(t, math.MaxInt64)
 
 	t.Run("effects read in the new shape", func(t *testing.T) {
 		got, err := repo.ListBySheets(ctx, []uuid.UUID{f.sheet})
@@ -1199,5 +1201,230 @@ func TestStatusParamsRoundTrip(t *testing.T) {
 		if !reflect.DeepEqual(rec.Effect.Params, ops[i].Effect.Params) {
 			t.Errorf("event %d: got %+v, want %+v", i, rec.Effect.Params, ops[i].Effect.Params)
 		}
+	}
+}
+
+func TestVisibilityMigration(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	ctx := context.Background()
+	f := newEventFixture(t, pool, "visibility")
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	pgtest.MigrateTo(t, 20261223000004)
+	at := now()
+	effect, event, hidden := uuid.New(), uuid.New(), uuid.New()
+	other := uuid.MustParse(pgtest.InsertTestUser(t, pool, "other", "other@test.com", "pass"))
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO character_status_effects(uuid,character_sheet_uuid,kind,audience,applied_at,updated_at)
+		VALUES($1,$2,'prone','{"owner":true}',$3,$3)`, effect, f.sheet, at)
+	exec(`INSERT INTO status_effect_events(uuid,effect_uuid,character_sheet_uuid,match_uuid,scene_uuid,round_uuid,change,
+		snapshot,listing,views,hidden_from,happened_at) VALUES($1,$2,$3,$4,$5,$6,'applied',
+		'{"kind":"prone","params":{},"audience":{"players":[]},"holderViewers":[]}',
+		jsonb_build_object('players',jsonb_build_array($7::uuid)), jsonb_build_object($7::text,'full'),
+		jsonb_build_object($8::text,$9::uuid),$10)`, event, effect, f.sheet, f.match, uuid.New(), uuid.New(), f.player, other.String(), hidden, at)
+	pgtest.MigrateTo(t, math.MaxInt64)
+	repo := pgstatuseffect.NewRepository(pool)
+	live, err := repo.ListBySheets(ctx, []uuid.UUID{f.sheet})
+	if err != nil || len(live[f.sheet]) != 1 || !live[f.sheet][0].Audience.Owner {
+		t.Fatalf("efeito ativo %+v, %v", live, err)
+	}
+	records, err := repo.ListEventsByMatch(ctx, f.match)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("histórico %+v, %v", records, err)
+	}
+	rec := records[0]
+	if rec.Effect.Audience == nil || rec.Effect.Audience.Players == nil || len(rec.Effect.Audience.Players) != 0 || rec.Event.HolderViewers == nil || rec.Event.HiddenFrom[other] != hidden || rec.Event.Views[f.player] != masteraction.ViewFull || !rec.Event.Listing.Lists(f.player) || rec.Event.Listing.Lists(other) {
+		t.Fatalf("evento migrado %+v", rec)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_event_viewers WHERE event_uuid=$1 AND
+		((granted_at=$2 AND player_uuid=$3) OR (granted_at IS NULL AND hidden_by=$4 AND player_uuid=$5))`, event, at, f.player, hidden, other).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("provas de acesso %d, %v", n, err)
+	}
+	pgtest.MigrateTo(t, 20261223000004)
+	var ok bool
+	if err := pool.QueryRow(ctx, `SELECT snapshot->'holderViewers'='[]'::jsonb AND snapshot->'audience'='{"players":[]}'::jsonb AND
+		views->>$1='full' AND hidden_from->>$2=$3 AND listing->'players'->>0=$1 FROM status_effect_events WHERE uuid=$4`, f.player.String(), other.String(), hidden.String(), event).Scan(&ok); err != nil || !ok {
+		t.Fatalf("volta dos leitores %v, %v", ok, err)
+	}
+}
+
+// A primeira operação conserva a transação aberta até o PostgreSQL confirmar
+// que a segunda está esperando por ela. Sem disputa real a ordem não é provada.
+func TestRevealRacePreservesEventRoles(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	for _, tc := range []struct {
+		name         string
+		publishFirst bool
+	}{{"publish before write", true}, {"write before publish", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEventFixture(t, pool, "race")
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			at := now()
+			other := uuid.MustParse(pgtest.InsertTestUser(t, pool, "race-other", "race-other@test.com", "pass"))
+			control, hiddenBy, anchor := uuid.New(), uuid.New(), uuid.New()
+			e := prone(f.sheet, at)
+			e.Kind = statuseffect.KindControlled
+			e.Params.ControllerID = &control
+			e.Audience = &statuseffect.Audience{Owner: true}
+			ev := f.event(statuseffect.ChangeApplied, at)
+			ev.ActionID = &anchor
+			ev.Listing = statuseffect.Audience{Players: []uuid.UUID{f.player}}
+			ev.Views[other] = masteraction.ViewFull
+			ev.ControllerViewers = []uuid.UUID{f.player}
+			ev.ControllerHiddenBy = &hiddenBy
+			write := func(repo *pgstatuseffect.Repository) error {
+				return repo.Write(ctx, []statuseffect.Write{{Effect: e, Event: ev}}, nil)
+			}
+			publish := func(repo *pgstatuseffect.Repository) error { return repo.InsertReveal(ctx, f.match, e.ID, at) }
+			first, second := write, publish
+			if tc.publishFirst {
+				first, second = publish, write
+			}
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if err := first(pgstatuseffect.NewRepository(tx)); err != nil {
+				t.Fatal(err)
+			}
+			waiter, err := pool.Acquire(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waiterPID := int(waiter.Conn().PgConn().PID())
+			done := make(chan error, 1)
+			go func() {
+				defer waiter.Release()
+				done <- second(pgstatuseffect.NewRepository(waiter))
+			}()
+			for {
+				select {
+				case err := <-done:
+					t.Fatalf("a segunda operação não esperou: %v", err)
+				case <-time.After(5 * time.Millisecond):
+				}
+				var blocked bool
+				if err := pool.QueryRow(ctx, `SELECT $1::int=ANY(pg_blocking_pids($2))`, int(tx.Conn().PgConn().PID()), waiterPID).Scan(&blocked); err != nil {
+					t.Fatal(err)
+				}
+				if blocked {
+					break
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			repo := pgstatuseffect.NewRepository(pool)
+			events, err := repo.ListEventsByMatch(ctx, f.match)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("eventos %v, %v", events, err)
+			}
+			got := events[0]
+			if !got.Event.Revealed || len(got.Event.Views) != 0 || got.Event.ActionID == nil || *got.Event.ActionID != anchor ||
+				got.Event.ControllerHiddenBy == nil || *got.Event.ControllerHiddenBy != hiddenBy ||
+				!reflect.DeepEqual(got.Event.ControllerViewers, ev.ControllerViewers) || !reflect.DeepEqual(got.Effect.Audience, e.Audience) {
+				t.Fatalf("perdeu papéis da referência: %+v", got)
+			}
+			latest, err := repo.LatestListings(ctx, []uuid.UUID{e.ID})
+			if err != nil || !reflect.DeepEqual(latest[e.ID], ev.Listing) {
+				t.Fatalf("última lista %+v, %v", latest, err)
+			}
+			var rows int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM status_event_viewers WHERE event_uuid=$1`, ev.ID).Scan(&rows); err != nil || rows != 1 {
+				t.Fatalf("leitores redundantes: %d, %v", rows, err)
+			}
+			later := f.event(statuseffect.ChangeEdited, at.Add(time.Microsecond))
+			later.HiddenFrom = map[uuid.UUID]uuid.UUID{other: hiddenBy}
+			if err := repo.Write(ctx, []statuseffect.Write{{Effect: e, Event: later}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := publish(repo); err != nil {
+				t.Fatal(err)
+			}
+			gotLater, err := repo.ListEventsByMatch(ctx, f.match)
+			if err != nil || len(gotLater) != 2 || gotLater[1].Event.Revealed || gotLater[1].Event.HiddenFrom[other] != hiddenBy {
+				t.Fatalf("evento seguinte %+v, %v", gotLater, err)
+			}
+		})
+	}
+}
+
+func TestVisibilityDowngradeKeepsReferencesPrivate(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	ctx := context.Background()
+	f := newEventFixture(t, pool, "reverse")
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	repo := pgstatuseffect.NewRepository(pool)
+	at := now()
+	controller, hiddenBy := uuid.New(), uuid.New()
+	control := prone(f.sheet, at)
+	control.Kind = statuseffect.KindControlled
+	control.Params.ControllerID = &controller
+	ev := f.event(statuseffect.ChangeApplied, at)
+	ev.ControllerViewers = []uuid.UUID{}
+	ev.ControllerHiddenBy = &hiddenBy
+	hidden := prone(f.sheet, at)
+	hidden.Kind = statuseffect.KindHidden
+	icon := f.event(statuseffect.ChangeApplied, at)
+	icon.Listing = statuseffect.Audience{Players: []uuid.UUID{}}
+	if err := repo.Write(ctx, []statuseffect.Write{{Effect: control, Event: ev}, {Effect: hidden, Event: icon}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MigrateTo(t, 20261223000004)
+	var leaked bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM status_effect_events WHERE
+		(uuid=$1 AND snapshot#>'{params,controllerId}' IS NOT NULL) OR (uuid=$2 AND views ? $3))`, ev.ID, icon.ID, f.player.String()).Scan(&leaked); err != nil || leaked {
+		t.Errorf("a versão anterior receberia acesso novo: %v, %v", leaked, err)
+	}
+	pgtest.MigrateTo(t, math.MaxInt64)
+	got, err := repo.ListEventsByMatch(ctx, f.match)
+	if err != nil || len(got) != 2 || got[0].Effect.Params.ControllerID == nil || *got[0].Effect.Params.ControllerID != controller || got[0].Event.ControllerViewers == nil || got[0].Event.ControllerHiddenBy == nil || *got[0].Event.ControllerHiddenBy != hiddenBy {
+		t.Fatalf("perdeu o registro da referência: %+v, %v", got, err)
+	}
+}
+
+func TestVisibilityMigrationRejectsAmbiguousData(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	ctx := context.Background()
+	f := newEventFixture(t, pool, "invalid")
+	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
+	pgtest.MigrateTo(t, 20261223000004)
+	id := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO character_status_effects(uuid,character_sheet_uuid,kind,audience,applied_at,updated_at)
+		VALUES($1,$2,'prone','{"everyone":true,"players":[]}', $3,$3)`, id, f.sheet, now()); err != nil {
+		t.Fatal(err)
+	}
+	defer pgtest.TruncateAll(t, pool)
+	db, err := sql.Open("pgx", pgtest.GetDatabaseURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	err = goose.Up(db, "../../../../migrations")
+	if err == nil || !strings.Contains(err.Error(), id.String()) {
+		t.Fatalf("faltou identificar a lista ambígua: %v", err)
+	}
+	var ok bool
+	if err := pool.QueryRow(ctx, `SELECT audience='{"everyone":true,"players":[]}'::jsonb AND to_regclass('status_effect_viewers') IS NULL
+		FROM character_status_effects WHERE uuid=$1`, id).Scan(&ok); err != nil || !ok {
+		t.Fatalf("a falha não desfez a migração: %v, %v", ok, err)
 	}
 }

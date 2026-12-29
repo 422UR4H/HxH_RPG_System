@@ -5,7 +5,6 @@ import (
 	"log"
 
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -183,21 +182,12 @@ type characterResultRecord struct {
 // escapeRecord mirrors service.EscapeResult field for field. AwaitsMaster is NOT stored: it
 // is a wire derivation (failed and no landing), recomputed wherever it is shown.
 //
-// LandingViews is NOT part of service.EscapeResult: it is who saw where the piece ENDED live —
-// a failed escape's Landing, or an escaped one's own destination (its reaction's
-// move.position) — recorded at the close by the settled resolution_updated's own landing gate
-// (owner decision, 2026-10-01): {"<playerUUID>": "full"}, master and the escaper's owner never
-// in it. It travels beside the resolution (TurnCloseData.LandingViews,
-// HistoryTurn.LandingViews) rather than inside the domain's result, where every other reader
-// of it would have to remember to drop it. Absent on an escape whose piece did not move and on
-// every row written before it existed: the history then shows where the piece went to nobody
-// but the master and the owner (fails closed).
+// Os leitores de pousos ficam em turn_landing_viewers.
 type escapeRecord struct {
-	MovePassed   bool                            `json:"movePassed"`
-	DodgePassed  bool                            `json:"dodgePassed"`
-	Escaped      bool                            `json:"escaped"`
-	Landing      *[3]int                         `json:"landing,omitempty"`
-	LandingViews map[uuid.UUID]masteraction.View `json:"landingViews,omitempty"`
+	MovePassed  bool    `json:"movePassed"`
+	DodgePassed bool    `json:"dodgePassed"`
+	Escaped     bool    `json:"escaped"`
+	Landing     *[3]int `json:"landing,omitempty"`
 }
 
 type ladderRecord struct {
@@ -241,10 +231,7 @@ type wallResultRecord struct {
 // encodeResolution returns nil (SQL NULL) for a nil resolution. A turn that resolved nothing
 // stores nothing — a zero-value record would read back as "a collision that produced zero",
 // which is a different claim.
-//
-// landingViews (keyed by the escaping character, CharacterResult.TargetID) goes into each
-// escape entry whose piece moved — a landing, or escaped — see escapeRecord.LandingViews.
-func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]map[uuid.UUID]masteraction.View, reactions ...action.Action) ([]byte, error) {
+func encodeResolution(res *service.TurnResolution, reactions ...action.Action) ([]byte, error) {
 	if res == nil {
 		return nil, nil
 	}
@@ -299,9 +286,6 @@ func encodeResolution(res *service.TurnResolution, landingViews map[uuid.UUID]ma
 			out.Escape = &escapeRecord{
 				MovePassed: cr.Escape.MovePassed, DodgePassed: cr.Escape.DodgePassed,
 				Escaped: cr.Escape.Escaped, Landing: copyPosition(cr.Escape.Landing),
-			}
-			if cr.Escape.Landing != nil || cr.Escape.Escaped {
-				out.Escape.LandingViews = landingViews[cr.TargetID]
 			}
 		}
 		for _, m := range cr.Payouts {
@@ -432,29 +416,15 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 	return out
 }
 
-// decodeTurnViews recupera quem viu os pousos e quais reações ficaram suspensas.
-func decodeTurnViews(raw []byte) (map[uuid.UUID]map[uuid.UUID]masteraction.View, map[uuid.UUID]bool) {
-	if len(raw) == 0 {
-		return nil, nil
+// decodeSuspended recupera as reações suspensas sem remontar a resolução inteira.
+func decodeSuspended(raw []byte) map[uuid.UUID]bool {
+	var record struct {
+		Suspended map[uuid.UUID]bool `json:"suspended"`
 	}
-	var rec resolutionRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return nil, nil
+	if len(raw) == 0 || json.Unmarshal(raw, &record) != nil {
+		return nil
 	}
-	var out map[uuid.UUID]map[uuid.UUID]masteraction.View
-	for _, strike := range rec.Counterattacks {
-		rec.Characters = append(rec.Characters, strike.Result)
-	}
-	for _, c := range rec.Characters {
-		if c.Escape == nil || c.Escape.LandingViews == nil {
-			continue
-		}
-		if out == nil {
-			out = map[uuid.UUID]map[uuid.UUID]masteraction.View{}
-		}
-		out[c.TargetID] = c.Escape.LandingViews
-	}
-	return out, rec.Suspended
+	return record.Suspended
 }
 
 // copyPosition copies a grid position so the record and the resolution never share one.

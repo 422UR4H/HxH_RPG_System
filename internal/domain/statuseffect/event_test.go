@@ -189,3 +189,17 @@ func TestResolveListingOwner(t *testing.T) {
 		t.Fatalf("npc listing = %+v, want players []", npc)
 	}
 }
+
+func TestHiddenHistoryUsesTheOriginalListing(t *testing.T) {
+	reader := uuid.New()
+	rec := statuseffect.EventRecord{Effect: statuseffect.Effect{Kind: statuseffect.KindHidden}, Event: statuseffect.Event{Views: map[uuid.UUID]masteraction.View{reader: masteraction.ViewFull}}}
+	h := statuseffect.HistoryReading{Reader: reader, HasLatest: true, Latest: statuseffect.Audience{Everyone: true}, AnchorVisible: true}
+	if statuseffect.VisibleInHistory(rec, h) {
+		t.Error("percepção nova abriu o ícone antigo")
+	}
+	rec.Event.Listing = statuseffect.Audience{Players: []uuid.UUID{reader}}
+	h.Latest = statuseffect.Audience{}
+	if !statuseffect.VisibleInHistory(rec, h) {
+		t.Error("revogação apagou o ícone antigo")
+	}
+}

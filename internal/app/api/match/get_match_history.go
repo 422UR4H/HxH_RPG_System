@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/api/apierr"
@@ -43,9 +42,8 @@ type HistoryCharacterResponse struct {
 	AvatarURL *string `json:"avatarUrl,omitempty"`
 }
 
-// historyCharacters deriva um dicionário do que a árvore já projetada nomeia: serializa as
-// cenas e mantém o cartão de cada participante cujo id aparece nos bytes. Não filtra nada da
-// árvore — só dá nome e avatar aos ids que o leitor já recebe.
+// historyCharacters só associa nomes às referências de ficha da árvore
+// projetada. Um id em texto livre ou numa lista de efeitos não concede cartão.
 func historyCharacters(
 	scenes []HistorySceneResponse, cards map[uuid.UUID]matchUC.HistoryCharacter,
 ) map[uuid.UUID]HistoryCharacterResponse {
@@ -57,12 +55,33 @@ func historyCharacters(
 	if err != nil {
 		return out
 	}
-	tree := string(raw)
-	for id, c := range cards {
-		if strings.Contains(tree, id.String()) {
-			out[id] = HistoryCharacterResponse{NickName: c.NickName, AvatarURL: c.AvatarURL}
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		return out
+	}
+	var visit func(string, any)
+	visit = func(key string, value any) {
+		switch v := value.(type) {
+		case []any:
+			for _, item := range v {
+				visit(key, item)
+			}
+		case map[string]any:
+			for k, item := range v {
+				visit(k, item)
+			}
+		case string:
+			switch key {
+			case "actorId", "characterId", "targetId", "targetIds", "holderId", "controllerId", "againstId", "subject", "feintActorId":
+				if id, err := uuid.Parse(v); err == nil {
+					if c, ok := cards[id]; ok {
+						out[id] = HistoryCharacterResponse{NickName: c.NickName, AvatarURL: c.AvatarURL}
+					}
+				}
+			}
 		}
 	}
+	visit("", tree)
 	return out
 }
 
@@ -675,7 +694,7 @@ func toHistoryStatusEffectResponse(h matchUC.HistoryStatusEffect) HistoryStatusE
 		public := *h.Public
 		w.Visibility, w.Public = &vis, &public
 	} else {
-		// O caso de uso já cortou o holderId na saída do agarrão e na soltura.
+		// O caso de uso já cortou as referências de quem segura ou controla.
 		// Eventos manuais ainda não guardam a visão de quem segura ou controla.
 		statuswire.ForPlayer(&w, nil)
 	}

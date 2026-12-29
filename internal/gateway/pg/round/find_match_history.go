@@ -53,13 +53,38 @@ func (r *Repository) FindMatchHistory(
 		        t.uuid, t.created_at, t.finished_at, t.resolution, t.story_at,
 		        a.uuid, a.actor_uuid, a.react_to_uuid, a.target_ids, a.type, a.reaction_kind, COALESCE(a.grab_resistance, ''), a.release_effect_id,
 		        a.speed, a.skills, a.move, a.attack, a.defense, a.dodge, a.repel, a.feint,
-		        a.trigger, a.interact, a.system_bias, a.move_views, a.consumed_action_ids,
-		        a.hidden_from, a.opened_at
+		        a.trigger, a.interact, a.system_bias, CASE WHEN a.move_recorded THEN COALESCE(moves.views,'{}') END, a.consumed_action_ids,
+		        CASE WHEN a.react_to_uuid IS NULL THEN landings.views END,
+		        concealed.records, a.opened_at
 		 FROM scenes s
 		 LEFT JOIN rounds  ro ON ro.scene_uuid = s.uuid
 		 LEFT JOIN turns   t  ON t.round_uuid = ro.uuid
 		 LEFT JOIN actions a  ON a.turn_uuid = t.uuid
 		 LEFT JOIN actions parent ON parent.uuid = a.react_to_uuid
+		 LEFT JOIN (
+		    SELECT v.action_uuid,jsonb_object_agg(v.player_uuid,v.verdict) AS views
+		    FROM action_move_viewers v JOIN actions m ON m.uuid=v.action_uuid JOIN turns mt ON mt.uuid=m.turn_uuid
+		    WHERE v.match_uuid=$1 AND v.granted_at<=COALESCE(m.opened_at,mt.finished_at) GROUP BY v.action_uuid
+		 ) moves ON moves.action_uuid=a.uuid
+		 LEFT JOIN (
+		    SELECT turn_uuid,jsonb_object_agg(character_uuid,readers) AS views FROM (
+		        SELECT turn_uuid,character_uuid,jsonb_object_agg(player_uuid,verdict) AS readers
+		        FROM turn_landing_viewers v JOIN turns lt ON lt.uuid=v.turn_uuid
+		        WHERE v.match_uuid=$1 AND v.granted_at<=lt.finished_at GROUP BY turn_uuid,character_uuid
+		    ) l GROUP BY turn_uuid
+		 ) landings ON landings.turn_uuid=t.uuid
+		 LEFT JOIN (
+		     SELECT action_uuid,jsonb_object_agg(character_uuid,jsonb_strip_nulls(jsonb_build_object(
+		           'effect',effect_uuid,'targetedAt',CASE WHEN late_target THEN effective_at END,
+		           'perceivedBy',COALESCE(readers,'{}'::uuid[])))) AS records
+		     FROM (
+		         SELECT c.*,array_agg(v.player_uuid ORDER BY v.ordinal) FILTER(WHERE v.player_uuid IS NOT NULL) AS readers
+		         FROM action_concealments c LEFT JOIN action_viewers v
+		             ON v.action_uuid=c.action_uuid AND v.character_uuid=c.character_uuid
+		             AND v.match_uuid=c.match_uuid AND v.granted_at<=c.effective_at
+		         WHERE c.match_uuid=$1 AND NOT c.revealed GROUP BY c.action_uuid,c.character_uuid
+		     ) restricted GROUP BY action_uuid
+		 ) concealed ON concealed.action_uuid=a.uuid
 		 WHERE s.match_uuid = $1
 		 ORDER BY s.created_at, s.uuid, ro.created_at, ro.uuid, t.finished_at, t.uuid,
 		          (a.react_to_uuid IS NOT NULL), (parent.react_to_uuid IS NOT NULL), a.created_at, a.uuid`,
@@ -131,6 +156,7 @@ func (r *Repository) FindMatchHistory(
 			// moveViewsRaw is the turn's action's verdicts, or — on a reaction row — what each
 			// player saw of an opened reaction's destination (NULL when it was never opened).
 			moveViewsRaw []byte
+			landings     map[uuid.UUID]map[uuid.UUID]masteraction.View
 			consumed     []uuid.UUID
 			// hiddenFromRaw é o registro de cada personagem Escondido da linha: efeito e quem o
 			// percebia (NULL = nenhum).
@@ -147,7 +173,7 @@ func (r *Repository) FindMatchHistory(
 			&actionUUID, &actorUUID, &reactToUUID, &targetIDs, &actionType, &reactionKind, &grabResistance, &releaseEffectID,
 			&speedRaw, &skillsRaw, &moveRaw, &attackRaw, &defenseRaw, &dodgeRaw, &repelRaw,
 			&feintRaw, &triggerRaw, &interactRaw, &systemBias, &moveViewsRaw, &consumed,
-			&hiddenFromRaw, &openedAt,
+			&landings, &hiddenFromRaw, &openedAt,
 		); err != nil {
 			return nil, fmt.Errorf("FindMatchHistory scan: %w", err)
 		}
@@ -291,8 +317,7 @@ func (r *Repository) FindMatchHistory(
 			moveViews := decodeMoveViews(moveViewsRaw, *turnUUID, *actionUUID)
 			// turns.created_at and turns.finished_at are NOT NULL; the pointers only exist
 			// because the LEFT join could have handed NULL for a turn that is not there.
-			landings, suspendedIDs := decodeTurnViews(resolutionRaw)
-			suspended = suspendedIDs
+			suspended = decodeSuspended(resolutionRaw)
 			curRound.Turns = append(curRound.Turns, appmatch.HistoryTurn{
 				UUID: *turnUUID, CreatedAt: derefTime(turnCreatedAt), FinishedAt: derefTime(turnFinishedAt),
 				Action:           *act,
@@ -327,7 +352,7 @@ type actionRow struct {
 	consumed                                []uuid.UUID
 }
 
-// decodeMoveViews reads actions.move_views of the turn's action or of a reaction. An unreadable
+// decodeMoveViews reads the recorded projections of the turn's action or of a reaction. An unreadable
 // value is logged and dropped, not the turn: nil fails closed in the use case, which is what a
 // row from before the column reads as anyway.
 func decodeMoveViews(raw []byte, turnUUID, actionUUID uuid.UUID) map[uuid.UUID]masteraction.View {
@@ -336,21 +361,21 @@ func decodeMoveViews(raw []byte, turnUUID, actionUUID uuid.UUID) map[uuid.UUID]m
 	}
 	var views map[uuid.UUID]masteraction.View
 	if err := json.Unmarshal(raw, &views); err != nil {
-		log.Printf("FindMatchHistory: turn %s — move_views of action %s failed to decode, shown to nobody "+
+		log.Printf("FindMatchHistory: turno %s, visão do movimento da ação %s ilegível, omitida "+
 			"but the master and the owner: %v", turnUUID, actionUUID, err)
 		return nil
 	}
 	return views
 }
 
-// decodeHiddenFrom lê actions.hidden_from (actioncodec.DecodeHiddenFrom). NULL = nenhum (nil).
+// decodeHiddenFrom lê as restrições agregadas (actioncodec.DecodeHiddenFrom). NULL = nenhum (nil).
 // Um valor ilegível falha FECHADO: o personagem da própria linha (o ator, ou o reator) fica
 // escondido de todo leitor que não é o mestre nem o dono, com a sentinela que nenhuma revelação
 // cobre. Esconder o ator esconde o turno inteiro, e com ele os alvos.
 func decodeHiddenFrom(raw []byte, turnUUID, actionUUID, charUUID uuid.UUID) appmatch.HiddenFrom {
 	m, err := actioncodec.DecodeHiddenFrom(raw, charUUID)
 	if err != nil {
-		log.Printf("FindMatchHistory: turno %s — hidden_from da action %s não decodificou; escondida de todo "+
+		log.Printf("FindMatchHistory: turno %s — restrição da ação %s não decodificou; escondida de todo "+
 			"leitor exceto o mestre e o dono: %v", turnUUID, actionUUID, err)
 	}
 	return m

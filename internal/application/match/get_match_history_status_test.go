@@ -106,6 +106,26 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 		}
 		return res.Scenes[0].Rounds[0]
 	}
+	t.Run("a public status keeps the hidden controller private until his own reveal", func(t *testing.T) {
+		controller, hiddenBy := uuid.New(), uuid.New()
+		r := rec(uuid.New(), statuseffect.ChangeApplied, 5, everyone, []uuid.UUID{inSight, outOfSight}, &turnUUID)
+		r.Effect.Kind = statuseffect.KindControlled
+		r.Effect.Params = statuseffect.Params{ControllerID: &controller}
+		r.Event.ControllerViewers = []uuid.UUID{inSight}
+		r.Event.ControllerHiddenBy = &hiddenBy
+		uc := newUC(&fakeStatusEventLister{recs: []statuseffect.EventRecord{r}, latest: map[uuid.UUID]statuseffect.Audience{r.Effect.ID: everyone}})
+		for _, tc := range []struct {
+			who    uuid.UUID
+			cutoff int
+			want   bool
+		}{{inSight, 4, true}, {outOfSight, 4, false}, {outOfSight, 5, true}, {masterUUID, 4, true}} {
+			uc.WithStatusEffectReveals(&fakeRevealReader{at: map[uuid.UUID]time.Time{hiddenBy: at(tc.cutoff), r.Effect.ID: at(10)}})
+			events := get(t, uc, tc.who).Turns[0].StatusEffects
+			if len(events) != 1 || (events[0].Effect.Params.ControllerID != nil) != tc.want {
+				t.Fatalf("visibilidade do controlador %+v, %+v", tc, events)
+			}
+		}
+	})
 	t.Run("hold removal keeps its own readers after the escape test was deleted", func(t *testing.T) {
 		holder := uuid.New()
 		for _, tc := range []struct {
@@ -118,7 +138,7 @@ func TestGetMatchHistoryStatusEffects(t *testing.T) {
 			{"no witnesses", []uuid.UUID{}, inSight, false},
 			{"seen", []uuid.UUID{inSight}, inSight, true},
 			{"master", []uuid.UUID{}, masterUUID, true},
-			{"manual removal", nil, inSight, true},
+			{"manual removal without evidence", nil, inSight, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				r := rec(uuid.New(), statuseffect.ChangeRemoved, 1, everyone, []uuid.UUID{inSight}, &turnUUID)

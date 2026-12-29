@@ -805,6 +805,7 @@ func TestEscapeHoldHistory(t *testing.T) {
 		c := chainFixture(fx, id, at)
 		ck := c.Tests[0]
 		ck.Hold = hold
+		ck.ResolvedAt = &at
 		ck.NoDifficulty = false
 		ck.Difficulty.Value = 18
 		ck.Outcome.Total = 18
@@ -815,6 +816,10 @@ func TestEscapeHoldHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	ck := got[actionID].Tests[0]
+	var count int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM skill_hold_viewers WHERE test_uuid=$1 AND player_uuid=$2 AND granted_at=$3`, ck.ID, fx.player, at).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("oposição sem prova de leitura %d, %v", count, err)
+	}
 	if !reflect.DeepEqual(ck.Hold, hold) {
 		t.Fatalf("tied hold lost: %+v", ck.Hold)
 	}
@@ -838,11 +843,18 @@ func TestFreezingMigration(t *testing.T) {
 	if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
 		t.Fatal(err)
 	}
-	op := statuseffect.Write{Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: fx.sheetA, Kind: statuseffect.KindFreezing, Params: statuseffect.Params{Intensity: 10}, AppliedAt: at, UpdatedAt: at}, Event: &statuseffect.Event{ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.match, SceneID: b.SceneID, RoundID: b.RoundID, HappenedAt: at}}
-	if err := effects.Write(ctx, []statuseffect.Write{op}, nil); err != nil {
+	// O formato anterior tem listas JSON, antes das relações de visibilidade.
+	effectID := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO character_status_effects(uuid,character_sheet_uuid,kind,params,applied_at,updated_at)
+		VALUES($1,$2,'freezing','{"intensity":10}',$3,$3)`, effectID, fx.sheetA, at); err != nil {
 		t.Fatal(err)
 	}
-	pgtest.MigrateTo(t, 20261223000004)
+	if _, err := pool.Exec(ctx, `INSERT INTO status_effect_events(uuid,effect_uuid,character_sheet_uuid,match_uuid,scene_uuid,round_uuid,change,snapshot,listing,views,happened_at)
+		VALUES($1,$2,$3,$4,$5,$6,'applied','{"kind":"freezing","params":{"intensity":10}}','{"players":[]}','{}',$7)`,
+		uuid.New(), effectID, fx.sheetA, fx.match, b.SceneID, b.RoundID, at); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.MigrateTo(t, math.MaxInt64)
 	live, err := effects.ListBySheets(ctx, []uuid.UUID{fx.sheetA})
 	if err != nil || len(live[fx.sheetA]) != 1 || live[fx.sheetA][0].Params.Cold != (statuseffect.ColdState{Mode: "cold"}) || live[fx.sheetA][0].Params.Intensity != 1 {
 		t.Fatalf("migration = %+v, %v", live, err)

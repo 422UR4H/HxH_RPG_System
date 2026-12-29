@@ -44,11 +44,12 @@ que receber a sessão herda essa obrigação.
 | `Turn` **fechado**, sua `Action` **e suas reactions** | ✅ | `PersistTurnClose` (atômico) |
 | `TurnResolution` **liquidada** | ✅ | `turns.resolution` JSONB — a colisão, não só a declaração |
 | Valores que o mestre sobrepôs | ✅ | `overridden_action_values`, drenados do `MatchSession` na mesma transação |
-| O que cada jogador viu, ao vivo, do movimento da action e do pouso de uma fuga | ✅ | `actions.move_views` e `landingViews` no `escape` de `turns.resolution`, na mesma transação — o `GET /history` projeta o `move`/`landing` por eles |
+| O que cada jogador viu, ao vivo, do movimento da action e do pouso de uma fuga | ✅ | `action_move_viewers` e `turn_landing_viewers`, na mesma transação — o `GET /history` projeta o `move`/`landing` por eles |
 | HP após o dano | ✅ | `UpdateStatusBars`, na transação do `PersistTurnClose` (`TurnCloseData.StatusBars`), nos **três** verbos que fecham turno |
 | `Turn` **aberto** | ❌ | só memória |
 | `activeQueue` (ações declaradas, não abertas) | ❌ | **morre com o processo** |
-| `MasterAction`s do turno | ❌ | só memória — o que sobrevive é o *valor atropelado*, não o ato |
+| Atos do mestre | ✅ | `master_actions` e `master_action_viewers`, no fechamento se o turno estiver aberto |
+| Percepção no instante da ação e do status | ✅ | [Restrições, leitores e revelações](../status-effects.md#histórico-eventos-listas-revelações-e-âncoras) |
 | Dados de perícia removida pelo mestre | ⚠️ | vivem na memória enquanto o turno está aberto; no fechamento vão para `overridden_action_values`, **nunca** para o histórico da action |
 | `Action.Interact` e `Action.SystemBias` | ❌ | **sem coluna** — ver `05-lacunas.md` |
 | `visCache` (polígonos de LOS) | ❌ | recalculado |

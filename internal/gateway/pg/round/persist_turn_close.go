@@ -93,7 +93,7 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		createdAt, actionOpenedAt = at, &at
 	}
 	reactions := t.GetReactions()
-	resolutionJSON, err := encodeResolution(d.Resolution, d.LandingViews, reactions...)
+	resolutionJSON, err := encodeResolution(d.Resolution, reactions...)
 	if err != nil {
 		return fmt.Errorf("PersistTurnClose marshal resolution: %w", err)
 	}
@@ -111,10 +111,24 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		return fmt.Errorf("PersistTurnClose insert turn: %w", err)
 	}
 
-	// The action carries what each player saw of its move live (move_views); a reaction carries
-	// what each player saw of its destination when it was opened (nil if never opened); an
-	// escape's landing is recorded in the resolution above.
-	if err := insertAction(ctx, tx, act, t.GetID(), *finishedAt, actionOpenedAt, d.MoveViews, d.ActionHiddenFrom); err != nil {
+	// Um pouso visto pertence à ficha e ao turno, inclusive no contra-ataque.
+	if d.Resolution != nil && len(d.LandingViews) > 0 {
+		landings := map[uuid.UUID]map[uuid.UUID]masteraction.View{}
+		for cr := range d.Resolution.AllCharacterResults() {
+			if cr.Escape != nil && (cr.Escape.Landing != nil || cr.Escape.Escaped) && len(d.LandingViews[cr.TargetID]) > 0 {
+				landings[cr.TargetID] = d.LandingViews[cr.TargetID]
+			}
+		}
+		if len(landings) > 0 {
+			if _, err = tx.Exec(ctx, `INSERT INTO turn_landing_viewers(turn_uuid,character_uuid,match_uuid,player_uuid,granted_at,verdict)
+				SELECT $1,c.key::uuid,$2,v.key::uuid,$3,v.value FROM jsonb_each($4::jsonb) c
+				CROSS JOIN LATERAL jsonb_each_text(c.value) v`, t.GetID(), matchUUID, finishedAt, landings); err != nil {
+				return fmt.Errorf("gravar visão dos pousos: %w", err)
+			}
+		}
+	}
+
+	if err := insertAction(ctx, tx, act, matchUUID, t.GetID(), *finishedAt, actionOpenedAt, d.MoveViews, d.ActionHiddenFrom); err != nil {
 		return fmt.Errorf("PersistTurnClose insert action: %w", err)
 	}
 
@@ -134,7 +148,7 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 		if at, ok := t.ReactionOpenedAt(id); ok {
 			openedAt = &at
 		}
-		if err := insertAction(ctx, tx, &reactions[i], t.GetID(), *finishedAt, openedAt, d.ReactionMoveViews[id], d.ReactionHiddenFrom[id]); err != nil {
+		if err := insertAction(ctx, tx, &reactions[i], matchUUID, t.GetID(), *finishedAt, openedAt, d.ReactionMoveViews[id], d.ReactionHiddenFrom[id]); err != nil {
 			return fmt.Errorf("PersistTurnClose insert reaction %d: %w", i, err)
 		}
 	}
@@ -264,18 +278,16 @@ func (r *Repository) PersistTurnClose(ctx context.Context, d appmatch.TurnCloseD
 // reactions. The two are the same shape and the same table; what tells them apart in the row
 // is react_to_uuid being set and reaction_kind carrying the declared kind.
 //
-// moveViews is move_views: nil writes SQL NULL ("not recorded"), an empty map '{}' ("recorded,
-// nobody but the master and the owner saw it") — the history reads both the same way.
+// move_recorded diferencia movimento sem leitores de movimento sem registro.
 //
 // openedAt é opened_at: a abertura da linha (a do turno para a action); nil = nunca aberta.
 //
-// hiddenFrom é hidden_from: por personagem Escondido, o efeito e quem o percebia
-// (actioncodec.EncodeHiddenFrom). Vazio grava SQL NULL, nunca '{}'.
+// hiddenFrom grava uma restrição por personagem Escondido, mesmo sem leitores.
 func insertAction(
 	ctx context.Context,
 	tx pgx.Tx,
 	act *action.Action,
-	turnID uuid.UUID,
+	matchID, turnID uuid.UUID,
 	createdAt time.Time,
 	openedAt *time.Time,
 	moveViews map[uuid.UUID]masteraction.View,
@@ -283,18 +295,6 @@ func insertAction(
 ) error {
 	// The JSON pieces are actioncodec's: cancelled_actions stores the same pieces, mapped once.
 	cols, err := actioncodec.EncodeColumns(act)
-	if err != nil {
-		return err
-	}
-
-	var moveViewsJSON []byte
-	if moveViews != nil {
-		if moveViewsJSON, err = json.Marshal(moveViews); err != nil {
-			return fmt.Errorf("marshal move views: %w", err)
-		}
-	}
-
-	hiddenFromJSON, err := actioncodec.EncodeHiddenFrom(hiddenFrom)
 	if err != nil {
 		return err
 	}
@@ -323,18 +323,53 @@ func insertAction(
 		`INSERT INTO actions
 		 (uuid, turn_uuid, actor_uuid, react_to_uuid, target_ids, type,
 		  speed, skills, move, attack, defense, dodge, repel, feint, trigger,
-		  interact, system_bias, reaction_kind, created_at, move_views, consumed_action_ids,
-		  default_defense, hidden_from, opened_at, grab_resistance, release_effect_id)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,NULLIF($25,''),$26)`,
+		  interact, system_bias, reaction_kind, created_at, move_recorded, consumed_action_ids,
+		  default_defense, opened_at, grab_resistance, release_effect_id)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NULLIF($24,''),$25)`,
 		act.GetID(), turnID, act.GetActorID(), reactToUUID,
 		targetIDs, act.TypeName(),
 		cols.Speed, cols.Skills, cols.Move, cols.Attack,
 		cols.Defense, cols.Dodge, cols.Repel, cols.Feint, cols.Trigger,
 		cols.Interact, act.SystemBias,
-		reactionKind, createdAt, moveViewsJSON, consumedOrNil(act.ConsumedActionIDs),
-		cols.DefaultDefense, hiddenFromJSON, openedAt, act.GrabResistance, act.ReleaseEffectID,
+		reactionKind, createdAt, moveViews != nil, consumedOrNil(act.ConsumedActionIDs),
+		cols.DefaultDefense, openedAt, act.GrabResistance, act.ReleaseEffectID,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	at := createdAt
+	if openedAt != nil {
+		at = *openedAt
+	}
+	if len(moveViews) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO action_move_viewers(action_uuid,match_uuid,player_uuid,granted_at,verdict)
+			SELECT $1,$2,key::uuid,$3,value FROM jsonb_each_text($4::jsonb)`, act.GetID(), matchID, at, moveViews); err != nil {
+			return fmt.Errorf("gravar visão do movimento: %w", err)
+		}
+	}
+	for charID, h := range hiddenFrom {
+		if err := pgstatuseffect.LockVisibility(ctx, tx, h.Effect); err != nil {
+			return err
+		}
+		effective := h.EffectiveAt(at).UTC().Truncate(time.Microsecond)
+		var published bool
+		err := tx.QueryRow(ctx, `INSERT INTO action_concealments
+			(action_uuid,character_uuid,match_uuid,effect_uuid,effective_at,late_target,revealed)
+			VALUES($1,$2,$3,$4,$5,$6,EXISTS(SELECT FROM status_effect_reveals WHERE effect_uuid=$4 AND revealed_at>=$5))
+			RETURNING revealed`, act.GetID(), charID, matchID, h.Effect, effective, !h.TargetedAt.IsZero()).Scan(&published)
+		if err != nil {
+			return fmt.Errorf("gravar restrição da ação %s: %w", act.GetID(), err)
+		}
+		if published || len(h.PerceivedBy) == 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO action_viewers(action_uuid,character_uuid,match_uuid,player_uuid,granted_at,ordinal)
+			SELECT $1,$2,$3,p,$4,pos FROM unnest($5::uuid[]) WITH ORDINALITY AS readers(p,pos)`,
+			act.GetID(), charID, matchID, effective, h.PerceivedBy); err != nil {
+			return fmt.Errorf("gravar leitores da ação %s: %w", act.GetID(), err)
+		}
+	}
+	return nil
 }
 
 // consumedOrNil is consumed_action_ids: NULL when the reaction consumed nothing (or the row is a

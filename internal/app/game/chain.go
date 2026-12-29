@@ -751,22 +751,6 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 	return r.chainDeliveryLocked(&gone, readers, true)
 }
 
-// A aplicação e a remoção automáticas guardam quem pode saber quem segura: todos, menos aqueles
-// para quem ele está Escondido (a mesma regra do status; a névoa não conta).
-// A ação pode faltar após uma falha de gravação, e o teste pode ser removido.
-func (r *Room) grantHolderViewersLocked(w statuseffect.Write) {
-	holder := w.Effect.Params.HolderID
-	if w.Event == nil || holder == nil {
-		return
-	}
-	w.Event.HolderViewers = []uuid.UUID{}
-	for _, pid := range r.sortedPlayersLocked() {
-		if !r.hiddenFromLocked(pid, *holder) {
-			w.Event.HolderViewers = append(w.Event.HolderViewers, pid)
-		}
-	}
-}
-
 // applyAgainstLocked aplica o que os testes contra um status fizeram (E12): as escritas (tratar,
 // sair do Preso, o Morto do último desconto), a Vida que o último desconto tirou e as ações da
 // fila que o Morto tirou — o mesmo caminho de toda morte. Cada evento fica com a âncora que traz
@@ -788,9 +772,6 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 		}
 	}
 	writes := append([]statuseffect.Write(nil), h.AgainstWrites...)
-	for _, w := range writes {
-		r.grantHolderViewersLocked(w)
-	}
 	chars := charactersOf(writes)
 	for _, d := range h.AgainstHP {
 		chars = append(chars, d.CharacterID)
