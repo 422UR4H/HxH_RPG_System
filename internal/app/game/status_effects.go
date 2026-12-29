@@ -156,7 +156,10 @@ func draftOf(p ApplyStatusEffectPayload) (statuseffect.Draft, error) {
 	if err != nil {
 		return d, err
 	}
-	d.Kind, d.Alias = k, p.Alias
+	d.Kind = k
+	if p.Alias != nil {
+		d.Alias = *p.Alias
+	}
 	if p.Sense != "" {
 		if d.Sense, err = statuseffect.ParseSense(p.Sense); err != nil {
 			return d, statusPayloadErr("Esse sentido não existe.")
@@ -258,7 +261,10 @@ func (r *Room) handleApplyStatusEffect(client *Client, raw json.RawMessage) {
 		r.refuseStatusEffect(client, err)
 		return
 	}
-	in := appmatch.ApplyStatusEffectInput{CharacterIDs: p.CharacterIDs, Draft: draft}
+	in := appmatch.ApplyStatusEffectInput{
+		CharacterIDs: p.CharacterIDs, Draft: draft,
+		SetAlias: p.Alias != nil, SetAudience: p.Visibility != nil,
+	}
 	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Apply(s, r.masterUUID, client.userUUID, in, now)
 	})

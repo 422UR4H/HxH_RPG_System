@@ -40,7 +40,7 @@ o motor lê: `noAct`, `noReact`, `domainLocked`, `domainWarning`, `reactionRestr
 `control`, `counter`. A **contenção** está no código, não no banco: Atordoado = Paralisado nos
 quatro domínios + Atônito + falha de sentidos + Recuperação; Inconsciente herda o que o Atordoado
 **faz**, não como ele **termina** (sem Recuperação por Tenacidade); Lesionado `disabled` também
-carrega a desvantagem de `hurt`. Isso fecha a decisão 5 do plano: herda-se o que um status faz,
+carrega a desvantagem de `hurt` com um mínimo de 3 níveis. Isso fecha a decisão 5 do plano: herda-se o que um status faz,
 não como acaba.
 
 **Só as peças que bloqueiam** têm consumidor hoje, e todas passam por **`Summary`**
@@ -140,8 +140,8 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
   as peças `testPenalty` de escopo de domínio **do mesmo efeito** que alcançam o teste e soma uma
   vez a maior desvantagem e a maior penalidade entre elas. Efeitos diferentes continuam somando;
   as peças de aptidão, sentido, `moveSpeed` e as de reação seguem como antes. Exemplos no Repel:
-  Visão anulada → 1 nível (não 2); Lesionado só no ataque → 1 nível; Lesionado no ataque e na
-  defesa → 1 nível; Visão anulada + Lesionado no ataque → 2 níveis (dois status); Tato no
+  Visão anulada → 1 nível, ataque machucado 1 e defesa inutilizada 3 → 3 níveis,
+  Visão anulada + ataque machucado 1 → 2 níveis (dois status), Tato no
   equilíbrio com penalidade N → −N uma vez. Num teste de um conjunto só nada muda.
 - **Finta.** O teste pertence ao conjunto de ataque. O viés de Lento alcança a
   perícia Finta. A velocidade lê o mesmo teste e o mesmo viés uma única vez.
@@ -230,13 +230,16 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
   é a reserva nova); `LastDiscount(reserve)` (5–9 → 1); `Discount(e, total)` (tratar/Cura: ≤ 0 → sai, com
   o último desconto); `Recover(e, total)` (≤ 0 → sai, `leftover` = o que passou); `RecoveryOf(e)` lê a
   peça `PieceRecovery` (fonte única) e só roda com pontos > 0.
-- **Reaplicar soma** (`set.go`, `Apply`): Sangrando, Queimando, Envenenado (intensidade) e Atordoado
-  (pontos) devolvem `merged` = o existente com a soma (`UpdatedAt = now`; id, apelido, audiência e reserva
-  do existente). A soma que não muda nada (Atordoado com pontos + rascunho sem pontos) devolve
-  `merged == nil`, `added` vazio, sem erro: quem chama trata como "nada mudou" (o caso de uso fica calado;
-  o `consequenceOf` da falha põe em `Skipped`). O caso de uso grava `merged` como `edited`; a forma do que
-  gravar de um `Apply` é uma só, `ApplyWrites` (merged como `edited`, cada added como `applied`), usada pelo
-  caso de uso, pela falha de um teste (`consequenceOf`) e pelo atordoamento (`applyStunned`).
+- **Reaplicar soma** (`set.go`, `Apply`). Sangrando, Queimando e Envenenado somam intensidade.
+  Atordoado soma pontos. O `merged` preserva o id e a reserva do efeito. Na aplicação do mestre,
+  `ApplyWithSumFields` recebe os campos a substituir, inclusive ao limpar o apelido
+  ou voltar à visibilidade padrão. Cada alvo conserva os campos omitidos. A falha de teste
+  (`consequenceOf`) e o atordoamento após dano (`applyStunned`) usam os dois campos só na criação.
+  Se o Atordoado não ganhar pontos nem mudar de apelido ou audiência, `merged` é nil e `added`
+  fica vazio. A sala não avisa e uma falha registra o tipo em `Skipped`.
+  `ApplyWrites` gera um `edited` por soma ou um `applied` por efeito novo. A sala usa o caminho da
+  edição (`runStatusEffectChange`) para registrar a lista resultante no próprio evento da soma
+  (`stampStatusEventsLocked`) e atualizar a projeção de quem ganhou ou perdeu acesso (`syncStatusViews`).
 - **Editar para 0** (`NormalizeEdit`, separado do `Normalize` da criação): intensidade ≥ 0 no Sangrando,
   Queimando e Envenenado. `Edit` devolve `removed = true` e `lastDiscount`; o caso de uso tira a Vida por
   `LoseHPBySystem` (a morte pelo caminho de sempre) e a sala chama `runStatusEffectChange` com
@@ -245,9 +248,10 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
 - **Saída do sentido e do Debilitado:** `Params.Exit` (`cause`/`recovery`/`treatment`; `""` gravado antes
   lê como `cause` por `EffectiveExit`, sem migração), `Points` e `RecoveryTest` (`TestRef`, que ganhou
   `Face` para o Tato) só no `recovery`. Com `recovery`, as peças ganham uma `PieceRecovery` no fim.
-- **Lesionado:** `InjuryLevels` (parte → 1–10); `Normalize` o devolve sempre com todas as partes
-  marcadas (padrão 1). Os parâmetros novos vão no `paramsRow` do gateway e no snapshot dos eventos
-  (`omitempty`; ausente lê como antes).
+- **Lesionado.** `Normalize` guarda os níveis do machucado em `InjuryLevels` para cada parte
+  marcada (1–10, padrão 1). `injuredPieces` usa o valor guardado em `hurt`. Em `disabled`, usa o
+  maior entre 3 e esse valor e mantém o `PieceDomainWarning`. O mínimo só vale no cálculo.
+  A ficha e os eventos conservam o número enviado.
 
 ### O motor de cobrança (`matchsession/charge.go`)
 

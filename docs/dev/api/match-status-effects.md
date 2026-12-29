@@ -121,8 +121,8 @@ servidor nunca os manda como valor — só dentro do texto das recusas (`blocked
 | `injuries` (valores) | `hurt` · `disabled` | machucado (desvantagem) · inutilizado |
 
 `kind` e variante são a **identidade** do efeito: um personagem tem no máximo um efeito por
-`(kind, variante)` — um por sentido, um por aptidão. Aplicar de novo o que ele já tem é recusado
-(`status_effect_exists`); o mestre edita o existente.
+`(kind, variante)` — um por sentido, um por aptidão. [Reaplicar soma](#reaplicar-soma) em `bleeding`,
+`burning`, `poisoned` e `stunned`. Nos demais tipos, reaplicar dá `status_effect_exists`.
 
 ### Sugestões de apelido (copy do front)
 
@@ -151,7 +151,7 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 | `paralyzed` | `domains` (lista), `points` (int) | não | `domains` vazio/ausente = **os quatro**; subconjunto permitido; sem repetição; sai sempre na ordem `attack, defense, movement, dodge`. `points`: ausente = **não definida** (o status não se recupera sozinho e segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1. |
 | `stupefied` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
 | `stunned` | `points` | não | ausente = **não definida** (não se recupera sozinho; segue bloqueando até o mestre definir via edit ou tirar); presente ≥ 1 |
-| `injured` | `injuries` (mapa `domínio → hurt\|disabled`), `injuryLevels` | `injuries` sim | ao menos um domínio. `disabled` também carrega a desvantagem de `hurt`. `injuryLevels` (níveis por parte): [fase 3, PR 2](#parâmetros-novos-e-mudados) |
+| `injured` | `injuries` (mapa `domínio → hurt\|disabled`), `injuryLevels` | `injuries` sim | ao menos um domínio. `disabled` pesa no mínimo 3 níveis e avisa o mestre. `injuryLevels` (níveis por parte): [fase 3, PR 2](#parâmetros-novos-e-mudados) |
 | `slowed` | `disadvantage` (int, níveis) | não | padrão **1**; de 1 a 10. **Não aceita mais `penalty`** |
 | `sense` | `level`, `disadvantage`, `penalty`, `faces`, `exit`, `points`, `recoveryTest` | `level` sim; `faces` só no Tato | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
 | `weakened` | `disadvantage`, `penalty`, `exit`, `points`, `recoveryTest` | — | veja abaixo; a saída: [fase 3, PR 2](#a-saída-do-sentido-e-do-debilitado-exit) |
@@ -181,8 +181,7 @@ valor neutro, é recusado (`status_effect_invalid`). Na resposta (`status_effect
 desvantagem o status dá, de 1 a 10 (o limite de um teste); cada nível é um dado a mais
 ([§6](#o-que-pesa-nas-rolagens)). Vale para o sentido prejudicado, o Debilitado e o Lento; nos dois
 primeiros, `0` = só a penalidade. **`true`/`false` não existem mais**: um `bool` é recusado com
-`invalid_payload`. O **Lesionado** (`injured`) continua com 1 nível por parte machucada, sem campo
-(a forma dos níveis dele está em conversa).
+`invalid_payload`. O **Lesionado** usa [`injuryLevels` por parte](#parâmetros-novos-e-mudados).
 
 ### Preso (`restrained`)
 
@@ -261,8 +260,8 @@ qualquer personagem recusa, nenhum recebe.
 | `sense` | string | só em `sense` | [§3](#variantes). Em outro `kind`, recusado. |
 | `aptitude` | string | só em `weakened` | idem |
 | `params` | objeto | sim (pode ser `{}`) | [§4](#4-parâmetros-por-tipo) |
-| `alias` | string | não | até 60 caracteres depois de aparado; `""` = sem apelido |
-| `visibility` | objeto | não | ausente = padrão do tipo; `{"mode":"owner"}` = o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
+| `alias` | string | não | até 60 caracteres depois de aparado. `""` limpa o apelido. Na [soma](#reaplicar-soma), omitir mantém o de cada personagem. |
+| `visibility` | objeto | não | se ausente, usa o padrão do tipo na criação e mantém a lista de cada personagem na [soma](#reaplicar-soma). `{"mode":"owner"}` inclui o mestre e o dono do personagem. Ver [§7](#visibilidade-lista-de-quem-vê). |
 | `actionId` | uuid | não | a action a que esta mudança pertence, no histórico: a **ação do turno aberto** ou **uma reação dele** (anexada, aberta ou sentada). Ausente = do turno (ou do round) como um todo. Sem turno aberto, ou um id que não é dele → `status_effect_invalid`. Os três comandos aceitam o mesmo campo. |
 | `bringAlong` | objeto `kind → bool` | não | o que este status **traz junto** ("traz junto", abaixo). Ausente = traz tudo. `{"prone": false}` = não trazer o Caído. Só valem chaves que esse `kind` traz (hoje só `unconscious` traz `prone`); qualquer outra → `status_effect_invalid` (`Esse efeito não traz <estado>.`; uma chave que não é tipo nenhum sai como `Esse efeito não existe.`). |
 
@@ -289,7 +288,7 @@ pode mais dar é refeita.
 | `invalid_payload` | JSON do `payload` malformado; `characterIds` vazio, com id nulo ou repetido; `sense`, `aptitude`, `level`, `faces[]`, `domains[]`, `injuries` (domínio ou nível) desconhecidos; `visibility.mode` desconhecido; **`visibility.playerIds` com `mode` diferente de `"players"`** |
 | `unknown_character` | um id não é ficha da sessão |
 | `status_effect_invalid` | `kind` desconhecido; **`kind: "dead"`** (`O Morto entra só pela regra.`); parâmetro ausente, fora da faixa ou **estranho ao tipo**; `sense` anulado com `disadvantage`/`penalty` (mesmo `false`/`0`); `controllerId` fora da partida; `alias` longo; `visibility.playerIds` com o mestre, alguém fora da partida, repetido ou uuid nulo; `actionId` sem turno aberto ou fora dele |
-| `status_effect_exists` | um ou mais personagens já têm o `(kind, variante)`. O `error` traz **`characterIds`**: todos os personagens do lote que já têm o `(kind, variante)`, na ordem do lote (a frase não muda). Qualquer outra recusa (controlador inválido, personagem desconhecido…) vence e para na primeira; o `error` dela não traz `characterIds` |
+| `status_effect_exists` | um ou mais personagens já têm o `(kind, variante)` e o tipo não [soma](#reaplicar-soma). O `error` traz **`characterIds`**: todos os personagens do lote que já têm o `(kind, variante)`, na ordem do lote (a frase não muda). Qualquer outra recusa (controlador inválido, personagem desconhecido…) vence e para na primeira; o `error` dela não traz `characterIds` |
 | `game_error` | `"status effects are not available"` (servidor sem o caso de uso) e qualquer outra falha |
 
 ### `edit_status_effect`
@@ -582,7 +581,7 @@ que cada efeito faz a qual teste, para a UI poder explicar:
 
 | Efeito | O que faz |
 |---|---|
-| `injured` (`hurt` ou `disabled`) | 1 desvantagem em **todo** teste do domínio ferido (o repelir é teste de ataque **e** de defesa). |
+| `injured` (`hurt` ou `disabled`) | `hurt` pesa os níveis guardados da parte, `disabled` pesa pelo menos 3. Vale em **todo** teste do domínio ferido (o repelir é teste de ataque **e** de defesa). |
 | `slowed` | `disadvantage` níveis em **todo** teste de **Agilidade** (Rapidez, Aceleração, Freio) e de **Celeridade** (Ligeireza, Repelir, Finta), inclusive os testes de atributo Agilidade e Celeridade. Na prática: a velocidade de ação (Ligeireza), a de movimento (Aceleração no dash, Freio no shift — inclusive a de uma fuga), o repelir e a finta. **Não** pesa em Destreza (Reflexo, Precisão, Furtividade). |
 | `sense` **prejudicado** | a `disadvantage` (os níveis) e a `penalty` nos testes da perícia do sentido. No Tato pesa a face do teste. Sem face, vale `touch`. |
 | `sense` **anulado** | **falha automática** nos testes da perícia do sentido (não rola, `total` 0, `autoFailed`). A **Visão** anulada põe também 1 desvantagem no acerto, na defesa e na esquiva. |
@@ -596,7 +595,7 @@ que cada efeito faz a qual teste, para a UI poder explicar:
 (ataque e defesa) e recebe o que pesa em cada um; mas um efeito que alcança os dois (a Visão
 anulada, o Tato no equilíbrio, um `injured` no ataque e na defesa) pesa **uma vez**, pela parte
 mais forte — a Visão anulada dá 1 desvantagem no repelir, não 2. Efeitos diferentes somam (Visão
-anulada + `injured` no ataque = 2). Num teste de um domínio só nada muda. O teste de Finta recebe
+anulada + ataque machucado de nível 1 = 2). Num teste de um domínio só nada muda. O teste de Finta recebe
 os efeitos de ataque e os de sua perícia uma vez. Seu total já é a velocidade da ação.
 Aplique os efeitos do acerto falso na própria rolagem dele.
 
@@ -900,7 +899,7 @@ Exemplo de `params` por tipo na saída:
 { "kind": "sense", "sense": "tact", "params": { "level": "impaired", "disadvantage": 1, "penalty": 0, "faces": ["balance"] } }
 { "kind": "sense", "sense": "vision", "params": { "level": "nullified" } }
 { "kind": "weakened", "aptitude": "physical", "params": { "disadvantage": 1, "penalty": 2 } }
-{ "kind": "injured", "params": { "injuries": { "attack": "disabled", "dodge": "hurt" } } }
+{ "kind": "injured", "params": { "injuries": { "attack": "disabled", "dodge": "hurt" }, "injuryLevels": { "attack": 1, "dodge": 1 } } }
 { "kind": "bleeding", "params": { "intensity": 10 } }
 { "kind": "slowed", "params": { "disadvantage": 2 } }
 { "kind": "restrained", "params": { "by": "thing", "difficulty": { "value": 17, "dice": [10, 10], "rolled": [9, 8] }, "difficultyDisplayMode": "afterRoll" } }
@@ -1361,8 +1360,12 @@ de broadcast.
 { "kind": "weakened", "aptitude": "mental", "params": { "disadvantage": 2, "penalty": 0, "exit": "cause" } }
 ```
 
-**Lesionado:** o nível de uma parte é quantos níveis de desvantagem ela dá nos testes daquela parte (um
-dado a mais por nível); vale para `hurt` e `disabled` (o inutilizado carrega a desvantagem do machucado).
+**Lesionado.** `injuryLevels` guarda os níveis do machucado, inclusive em partes `disabled`.
+Cada teste da parte recebe esses níveis de desvantagem em `hurt` e `max(3, níveis guardados)` em
+`disabled`. O aviso ao mestre continua em `statusNotes`. A tela só pede o número em `hurt`.
+Ao substituir `params` na edição, reenvie os níveis guardados mesmo quando a parte passar a
+`disabled`. Por exemplo, 5 continua pesando 5. Sem nível enviado, a parte guarda 1 e, se
+inutilizada, pesa 3.
 
 #### A saída do sentido e do Debilitado (`exit`)
 
@@ -1376,17 +1379,21 @@ Só o `recovery` desconta sozinho. `cause` e `treatment` saem pelo mestre (tirar
 
 ### Reaplicar soma
 
-`apply_status_effect` num **Sangrando, Queimando, Envenenado** ou **Atordoado** que o personagem já tem
-**não é recusado**: o servidor **edita o existente**, somando a `intensity` (ou os `points`) do pedido. O
-apelido, a lista de quem vê e a `reserve` ficam os do existente; o resto do pedido (`alias`,
-`visibility`, `bringAlong`) é ignorado para esse personagem. Num lote de personagens, quem já tem soma e quem
-não tem recebe o efeito novo — tudo numa transação, como antes. O mesmo vale para o status da falha de um
-teste ([`match-skill-tests.md`](match-skill-tests.md#mudanças-da-fase-3-pr-2)) e para o Atordoado pelo dano.
+Em **Sangrando, Queimando e Envenenado**, `apply_status_effect` soma a `intensity` e mantém a
+`reserve`. Em **Atordoado**, soma os `points`. O efeito mantém o mesmo `id`. Em um lote, cada
+personagem que já tem o efeito recebe a soma e os demais recebem um efeito novo, tudo ou nada.
 
-- **`points` não definidos** (Atordoado): não definido + N = N; N + não definido = N (nada muda, sem
-  evento nem mensagem).
-- **Histórico:** a soma grava um evento **`edited`** (não `applied`), com o `actionId` do pedido.
-- **Mensagem:** `status_effects_updated` com a lista nova, como numa edição.
+Na soma do mestre, `alias` e `visibility` seguem as mesmas regras de [`edit_status_effect`](#edit_status_effect).
+Cada campo enviado substitui o anterior. Omitir um campo preserva o valor **de cada personagem**.
+Use `"alias": ""` para limpar e `"visibility": {"mode":"default"}` para voltar ao padrão do tipo.
+Na soma automática por falha de teste ou atordoamento depois do dano, só o número muda.
+
+- **Atordoado sem pontos.** Pontos ausentes contam como 0 na soma. Se o mestre mudar só o apelido
+  ou a visibilidade, a edição vale. Sem mudança, não há evento nem mensagem.
+- **Histórico.** A soma grava um único evento `edited` com o apelido e a lista resultantes e o
+  `actionId` do pedido, se houver.
+- **Mensagem.** Quem enxerga o personagem e ganha ou perde acesso recebe `status_effects_updated`
+  com a nova lista de efeitos visíveis, inclusive `[]` se perdeu o último.
 - Os outros tipos seguem recusando com `status_effect_exists`.
 
 ### Editar para intensidade 0 e tirar

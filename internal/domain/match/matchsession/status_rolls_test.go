@@ -80,6 +80,27 @@ func dashRolled(actor uuid.UUID) *action.Action {
 }
 
 func TestStatusEffectsOnSessionRolls(t *testing.T) {
+	t.Run("disabled movement adds dice to the queued dash without changing the hurt level", func(t *testing.T) {
+		f := newRollsFixture(t)
+		a := mustEnqueue(t, f.s, f.playerA, dashRolled(f.a))
+		injury := effectOf(f.a, statuseffect.KindInjured, statuseffect.Params{
+			Injuries:     map[statuseffect.Domain]statuseffect.InjuryLevel{statuseffect.DomainMovement: statuseffect.InjuryHurt},
+			InjuryLevels: map[statuseffect.Domain]int{statuseffect.DomainMovement: 1},
+		})
+		changeStatus(f.s, f.a, injury)
+		if got := len(a.Move.Speed.Attempts.Extra); got != 1 {
+			t.Fatalf("dados extras no movimento machucado = %d, esperado 1", got)
+		}
+		injury.Params.Injuries[statuseffect.DomainMovement] = statuseffect.InjuryDisabled
+		changeStatus(f.s, f.a, injury)
+		if got := len(a.Move.Speed.Attempts.Extra); got != 3 {
+			t.Fatalf("dados extras no movimento inutilizado = %d, esperados 3", got)
+		}
+		if got := f.s.StatusEffectsOf(f.a)[0].Params.InjuryLevels[statuseffect.DomainMovement]; got != 1 {
+			t.Fatalf("nível guardado do machucado = %d, esperado 1", got)
+		}
+	})
+
 	// O Lento põe os seus níveis de desvantagem no teste de Agilidade da velocidade de movimento
 	// (Accelerate no dash): o extra cai do monte (countingSource, face 5) e o par mantido é o pior.
 	t.Run("slowed puts its levels on queued move speed and reorders", func(t *testing.T) {

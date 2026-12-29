@@ -900,7 +900,7 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 >
 > - TODO (Lento): pesa nos testes de Agilidade e Celeridade desde a fase 3 dos testes (PR 1). Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
 >
-> - TODO (somar com apelido e quem vê): ao aplicar de novo um status que soma, o pedido do mestre troca o apelido e a visibilidade enviados; o campo ausente fica como está, por personagem. A soma automática (falha de teste, atordoamento depois do dano) não mexe neles (dono, 2026-12-28).
+> - **Soma implementada** (dono, 2026-12-28). Em `apply_status_effect`, o mestre troca `alias` e `visibility` na própria soma. Cada personagem conserva os campos omitidos. A soma automática preserva os dois. Ver [contrato](../../dev/api/match-status-effects.md#reaplicar-soma).
 >
 > - Nada a mudar no back (CD rolada na tela, dono, 2026-12-28): rolou na tela, o front envia o número; não rolou, envia os dados e o servidor rola, como hoje. No primeiro caminho, o histórico não sabe que a CD saiu de dados.
 >

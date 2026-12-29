@@ -297,12 +297,15 @@ func TestSkillTestsUC_AlreadyHasStatus(t *testing.T) {
 func TestSkillTestsUC_FailureSumsOnExistingBleeding(t *testing.T) {
 	f := newSTFixture(t)
 	if _, err := appmatch.NewStatusEffectsUC().Apply(f.s, f.master, f.master, appmatch.ApplyStatusEffectInput{
-		CharacterIDs: []uuid.UUID{f.pc1}, Draft: statuseffect.Draft{Kind: statuseffect.KindBleeding},
+		CharacterIDs: []uuid.UUID{f.pc1}, Draft: statuseffect.Draft{Kind: statuseffect.KindBleeding,
+			Alias: "Corte", Audience: &statuseffect.Audience{Owner: true}},
 	}, skillTestUCNow); err != nil {
 		t.Fatal(err)
 	}
 	existing := f.s.StatusEffectsOf(f.pc1)[0]
-	req := f.request(t, 999, &skilltest.Failure{Statuses: []statuseffect.Draft{{Kind: statuseffect.KindBleeding}}}, f.pc1)
+	req := f.request(t, 999, &skilltest.Failure{Statuses: []statuseffect.Draft{{
+		Kind: statuseffect.KindBleeding, Alias: "Ferida", Audience: &statuseffect.Audience{Everyone: true},
+	}}}, f.pc1)
 
 	ch := f.roll(t, req, f.p1, f.pc1)
 
@@ -314,7 +317,8 @@ func TestSkillTestsUC_FailureSumsOnExistingBleeding(t *testing.T) {
 		ch.Status.Writes[0].Effect.Params.Intensity != 20 {
 		t.Fatalf("writes = %+v, want one edited with intensity 20", ch.Status.Writes)
 	}
-	if got := f.s.StatusEffectsOf(f.pc1); len(got) != 1 || got[0].Params.Intensity != 20 {
+	if got := f.s.StatusEffectsOf(f.pc1); len(got) != 1 || got[0].Params.Intensity != 20 ||
+		got[0].Alias != "Corte" || got[0].Audience == nil || !got[0].Audience.Owner {
 		t.Errorf("session = %+v", got)
 	}
 }

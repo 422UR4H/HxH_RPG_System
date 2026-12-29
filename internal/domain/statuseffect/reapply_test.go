@@ -52,6 +52,19 @@ func TestApply_SumsOnReapply(t *testing.T) {
 			t.Fatalf("err=%v merged=%v added=%v next=%v", err, merged, added, next)
 		}
 	})
+	t.Run("stunned without points edits only a changed audience", func(t *testing.T) {
+		cur := mustApply(t, nil, char, se.Draft{Kind: se.KindStunned, Alias: "Choque", Audience: aud}, counterID())
+		d := se.Draft{Kind: se.KindStunned, Audience: &se.Audience{Players: []uuid.UUID{uuid.New()}}}
+		fields := se.SumFields{Audience: true}
+		next, _, merged, err := se.ApplyWithSumFields(cur, char, d, fields, counterID(), later)
+		if err != nil || merged == nil || merged.Alias != "Choque" || !reflect.DeepEqual(merged.Audience, d.Audience) || !cur[0].Audience.Everyone {
+			t.Fatalf("troca de visibilidade = %+v, erro = %v", merged, err)
+		}
+		_, _, again, err := se.ApplyWithSumFields(next, char, d, fields, counterID(), later)
+		if err != nil || again != nil {
+			t.Fatalf("repetir a mesma lista gerou edição = %+v, erro = %v", again, err)
+		}
+	})
 	t.Run("burning and poisoned sum too", func(t *testing.T) {
 		for _, k := range []se.Kind{se.KindBurning, se.KindPoisoned} {
 			cur := mustApply(t, nil, char, se.Draft{Kind: k, Params: se.ParamsInput{Intensity: ip(4)}}, counterID())
@@ -234,11 +247,11 @@ func TestClone_CopiesInjuryLevels(t *testing.T) {
 func TestPieces_InjuryLevelsAndRecoveryExit(t *testing.T) {
 	inj := se.Effect{Kind: se.KindInjured, Params: se.Params{
 		Injuries:     map[se.Domain]se.InjuryLevel{se.DomainAttack: se.InjuryHurt, se.DomainMovement: se.InjuryDisabled},
-		InjuryLevels: map[se.Domain]int{se.DomainMovement: 3},
+		InjuryLevels: map[se.Domain]int{se.DomainMovement: 5},
 	}}
 	want := []se.Piece{
 		{Kind: se.PieceTestPenalty, Scope: se.Scope{Domain: se.DomainAttack}, Disadvantage: 1},
-		{Kind: se.PieceTestPenalty, Scope: se.Scope{Domain: se.DomainMovement}, Disadvantage: 3},
+		{Kind: se.PieceTestPenalty, Scope: se.Scope{Domain: se.DomainMovement}, Disadvantage: 5},
 		{Kind: se.PieceDomainWarning, Domain: se.DomainMovement},
 	}
 	if got := inj.Pieces(); !reflect.DeepEqual(got, want) {

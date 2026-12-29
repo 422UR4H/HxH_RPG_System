@@ -72,11 +72,24 @@ func sumsOnReapply(k Kind) bool {
 // conjunto e o que foi acrescentado (Inconsciente traz Caído, se ainda não há e o mestre não o
 // deixou de fora em BringAlong).
 // Reaplicar um tipo que soma (sumsOnReapply) num personagem que já o tem não acrescenta nada:
-// merged é o existente com a intensidade (ou os pontos) somada; apelido, audiência e reserva
-// ficam os dele. Pontos não definidos somam como 0: se nada muda, merged é nil e next é igual a
-// current (nada a gravar).
+// merged é o existente com a intensidade ou os pontos somados e a mesma reserva.
+// A soma automática preserva o apelido e a audiência. Pontos não definidos somam como 0.
+// Se nada muda, merged é nil e next é igual a current (nada a gravar).
 // Nunca altera current; falha sem devolver conjunto.
 func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.UUID, now time.Time) (next, added []Effect, merged *Effect, err error) {
+	return ApplyWithSumFields(current, characterID, d, SumFields{}, newID, now)
+}
+
+// SumFields indica quais campos do pedido do mestre também valem na soma.
+// A escolha fica fora de Draft porque a falha de um teste usa o mesmo rascunho.
+type SumFields struct {
+	Alias, Audience bool
+}
+
+// ApplyWithSumFields aplica como Apply e substitui na soma os campos indicados.
+func ApplyWithSumFields(
+	current []Effect, characterID uuid.UUID, d Draft, fields SumFields, newID func() uuid.UUID, now time.Time,
+) (next, added []Effect, merged *Effect, err error) {
 	if err := validBringAlong(d); err != nil {
 		return nil, nil, nil, err
 	}
@@ -110,14 +123,19 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 			return nil, nil, nil, wrapAlready(e.Identity())
 		}
 		next = cloneAll(current)
-		if params.Intensity == 0 && params.Points == 0 {
+		m := &next[i]
+		if fields.Alias {
+			m.Alias = e.Alias
+		}
+		if fields.Audience {
+			m.Audience = e.Audience
+		}
+		if params.Intensity == 0 && params.Points == 0 && m.Alias == c.Alias && sameAudience(m.Audience, c.Audience) {
 			return next, nil, nil, nil
 		}
-		m := c.Clone()
 		m.Params.Intensity += params.Intensity
 		m.Params.Points += params.Points
 		m.UpdatedAt = now
-		next[i] = m
 		out := m.Clone()
 		return next, nil, &out, nil
 	}
@@ -131,6 +149,13 @@ func Apply(current []Effect, characterID uuid.UUID, d Draft, newID func() uuid.U
 	}
 	next = append(cloneAll(current), cloneAll(added)...)
 	return next, added, nil, nil
+}
+
+func sameAudience(a, b *Audience) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Everyone == b.Everyone && a.Owner == b.Owner && slices.Equal(a.Players, b.Players)
 }
 
 // ApplyWrites é o que gravar do resultado de um Apply, a forma única de todo chamador: o merged
