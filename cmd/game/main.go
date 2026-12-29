@@ -106,6 +106,7 @@ func main() {
 	skillTestRepository := pgskilltest.NewRepository(pgPool)
 	initSessionUC := match.NewInitMatchSessionUC(matchRepository, sheetRepository, roundRepository, loadBoardUC, addMatchNPCUC, clockRepository).
 		WithStatusEffects(statusEffectRepository).
+		WithVitalViewers(matchRepository).
 		WithSkillTests(skillTestRepository).
 		WithPerceptionRules(matchRepository).
 		// O livro de cobranças dos status: as não devolvidas depois do limite do relógio voltam
@@ -164,6 +165,7 @@ func main() {
 			ClockRepo:           clockRepository,
 			StatusEffectsUC:     match.NewStatusEffectsUC(),
 			StatusEffectRepo:    statusEffectRepository,
+			VitalViewersRepo:    matchRepository,
 			SkillTestsUC:        match.NewSkillTestsUC(),
 			ChainTestsUC:        match.NewChainTestsUC(),
 			SkillTestRepo:       skillTestRepository,

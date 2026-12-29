@@ -71,6 +71,7 @@ const (
 	// Its own message rather than a field of resolution_updated — see CharacterHpChangedPayload.
 	MsgTypeCharacterHpChanged     MessageType = "character_hp_changed"
 	MsgTypeCharacterVitalsUpdated MessageType = "character_vitals_updated"
+	MsgTypeVitalViewersUpdated    MessageType = "vital_viewers_updated"
 
 	// Client → Server (scene management)
 	MsgTypeChangeScene MessageType = "change_scene"
@@ -177,6 +178,7 @@ const (
 
 	// Cliente → servidor (só o mestre): ajusta as barras da ficha.
 	MsgTypeAdjustStatusBar MessageType = "adjust_status_bar"
+	MsgTypeSetVitalViewers MessageType = "set_vital_viewers"
 
 	// Cliente → servidor (só o mestre): aplica, edita e remove efeitos de status.
 	MsgTypeApplyStatusEffect  MessageType = "apply_status_effect"
@@ -723,10 +725,8 @@ type TurnClosedPayload struct {
 
 // CharacterHpChangedPayload is one character's health bar after something moved it.
 //
-// PROJECTED, not broadcast: it reaches the master and the owner of the sheet, and nobody
-// else. Somebody else's exact HP is not table state — the table learns a character is hurt
-// from the narration and from the projected resolution_updated, not from a number.
-// An NPC has no owner, so the master gets a single copy.
+// A mesma projeção das barras vale para a variação de Vida. Mestre e dono
+// recebem sempre. Um terceiro precisa da permissão e da visão no envio.
 //
 // The same message covers a manual HP adjustment and a return from Dead, including
 // changes outside combat.
@@ -1377,6 +1377,7 @@ type MatchFullStatePayload struct {
 	// status_effects_updated). Ausente quando não há nenhum.
 	StatusEffects map[uuid.UUID][]StatusEffectPayload `json:"statusEffects,omitempty"`
 	Vitals        map[uuid.UUID]CharacterVitals       `json:"vitals,omitempty"`
+	VitalViewers  *VitalViewersPayload                `json:"vitalViewers,omitempty"`
 	// SkillTestBatches são os lotes de testes abertos, projetados como no
 	// skill_test_batch_updated: o mestre, cada lote inteiro (MasterSkillTestBatchPayload); o
 	// jogador, só os lotes em que lê algum teste, só esses testes (PlayerSkillTestBatchPayload).

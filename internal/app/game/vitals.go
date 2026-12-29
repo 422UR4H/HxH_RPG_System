@@ -1,13 +1,17 @@
 package game
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/statuswire"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -32,9 +36,16 @@ type CharacterVitals struct {
 	Aura *VitalBar `json:"aura,omitempty"`
 }
 
+type VitalChange struct {
+	Resource string `json:"resource"`
+	Delta    int    `json:"delta"`
+}
+
 type CharacterVitalsUpdatedPayload struct {
+	Change      *VitalChange    `json:"change,omitempty"`
 	CharacterID uuid.UUID       `json:"characterId"`
 	Vitals      CharacterVitals `json:"vitals"`
+	Revoked     bool            `json:"revoked,omitempty"`
 	RequestID   string          `json:"requestId,omitempty"`
 }
 
@@ -48,21 +59,6 @@ func snapshotVitals(sheet *csSheet.CharacterSheet) CharacterVitals {
 		return &VitalBar{Min: b.GetMin(), Current: b.GetCurrent(), Max: b.GetMax()}
 	}
 	return CharacterVitals{HP: copyBar(enum.Health), SP: copyBar(enum.Stamina), Aura: copyBar(enum.Aura)}
-}
-
-// Mesmo com a peça à vista, os valores exatos só vão ao mestre e ao dono.
-func (r *Room) vitalsForLocked(playerID uuid.UUID, isMaster bool) map[uuid.UUID]CharacterVitals {
-	out := make(map[uuid.UUID]CharacterVitals)
-	owners := r.session.GetCharToPlayer()
-	for _, id := range r.session.CharacterIDs() {
-		if !isMaster && owners[id.String()] != playerID {
-			continue
-		}
-		if sh, err := r.session.GetCharSheet(id); err == nil && sh != nil {
-			out[id] = snapshotVitals(sh)
-		}
-	}
-	return out
 }
 
 func (r *Room) handleAdjustStatusBar(client *Client, raw json.RawMessage) {
@@ -102,7 +98,7 @@ func (r *Room) handleAdjustStatusBar(client *Client, raw json.RawMessage) {
 	}
 	if err != nil {
 		r.mu.Unlock()
-		r.publishVitals(p.CharacterID, "", true)
+		r.publishVitals(p.CharacterID, nil, 0)
 		refuse("stale_status_bar", gameErrorText(err))
 		return
 	}
@@ -136,33 +132,233 @@ func (r *Room) handleAdjustStatusBar(client *Client, raw json.RawMessage) {
 		r.broadcastHpChanges(changed)
 		r.publishResolution(turnID, res, age)
 	}
-	r.publishVitals(p.CharacterID, p.RequestID, false)
+	r.publishVitals(p.CharacterID, &p, next)
 }
 
-// O valor da confirmação é o atual no envio. Uma rolagem pode ter movido a
-// Vida depois do ajuste, enquanto a sala aguardava a gravação.
-func (r *Room) publishVitals(id uuid.UUID, requestID string, masterOnly bool) {
-	r.vitalsSendMu.Lock()
-	defer r.vitalsSendMu.Unlock()
-	r.mu.RLock()
-	sheet, err := r.session.GetCharSheet(id)
-	if err != nil || sheet == nil {
-		r.mu.RUnlock()
+type SetVitalViewersPayload struct {
+	CharacterID uuid.UUID                      `json:"characterId"`
+	Visibility  *StatusEffectVisibilityPayload `json:"visibility"`
+	AllPCs      *bool                          `json:"allPcs"`
+}
+
+type VitalViewersPayload struct {
+	AllPCs     bool                                        `json:"allPcs"`
+	Characters map[uuid.UUID]StatusEffectVisibilityPayload `json:"characters"`
+}
+
+func vitalViewersPayload(v matchsession.VitalViewers) *VitalViewersPayload {
+	p := &VitalViewersPayload{AllPCs: v.AllPCs, Characters: make(map[uuid.UUID]StatusEffectVisibilityPayload, len(v.Characters))}
+	for id, g := range v.Characters {
+		p.Characters[id] = statuswire.VisibilityOf(&g.Audience)
+	}
+	return p
+}
+
+// A configuração é da partida, mesmo dentro de um turno. A gravação precede
+// a aplicação. A sala continua enviando pela permissão anterior até o sucesso.
+func (r *Room) handleSetVitalViewers(c *Client, raw json.RawMessage) {
+	refuse := func(code, message string) {
+		c.SendMessage(NewServerMessage(MsgTypeError, ErrorPayload{Code: code, Message: message, SentType: MsgTypeSetVitalViewers}))
+	}
+	if !r.IsMaster(c.userUUID) {
+		refuse("forbidden", "Só o mestre pode fazer isso.")
 		return
 	}
-	owner := r.session.GetCharToPlayer()[id.String()]
-	update := CharacterVitalsUpdatedPayload{CharacterID: id, Vitals: snapshotVitals(sheet)}
-	r.mu.RUnlock()
+	var p SetVitalViewersPayload
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&p) != nil || (p.AllPCs != nil && (p.CharacterID != uuid.Nil || p.Visibility != nil)) || (p.AllPCs == nil && (p.CharacterID == uuid.Nil || p.Visibility == nil)) {
+		refuse("invalid_payload", "Escolha um personagem ou o atalho dos personagens de jogador.")
+		return
+	}
+	var a *statuseffect.Audience
+	if p.Visibility != nil {
+		var err error
+		a, err = audienceOf(*p.Visibility)
+		if err != nil || a == nil || (p.Visibility.Mode != "players" && p.Visibility.PlayerIDs != nil) {
+			refuse("invalid_payload", "Confira a lista de quem pode ver as barras.")
+			return
+		}
+	}
 
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
-		if !isMaster && (masterOnly || pid != owner) {
-			return nil
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+	r.mu.RLock()
+	s := r.session
+	if s == nil {
+		r.mu.RUnlock()
+		refuse("match_not_started", "A partida ainda não começou.")
+		return
+	}
+	if s.IsEnded() || r.endedMsg != nil {
+		r.mu.RUnlock()
+		refuse("match_already_ended", matchsession.ErrMatchEnded.Error())
+		return
+	}
+	next, err := s.PlanVitalViewers(p.CharacterID, a, p.AllPCs)
+	r.mu.RUnlock()
+	if err != nil {
+		refuse("invalid_payload", gameErrorText(err))
+		return
+	}
+	if repo := r.deps.VitalViewersRepo; repo != nil {
+		if err := repo.SaveVitalViewers(context.Background(), r.matchUUID, next); err != nil {
+			refuse("game_error", gameErrorText(err))
+			return
 		}
-		payload := update
-		if isMaster {
-			payload.RequestID = requestID
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s.LoadVitalViewers(next)
+	if master := r.clients[r.masterUUID]; master != nil {
+		master.SendMessage(NewServerMessage(MsgTypeVitalViewersUpdated, vitalViewersPayload(next)))
+	}
+	r.syncVitalSightLocked()
+}
+
+type vitalAccess uint8
+
+const (
+	vitalDenied vitalAccess = iota
+	vitalOutOfSight
+	vitalShared
+	vitalFull
+)
+
+func (a vitalAccess) visible() bool { return a == vitalFull || a == vitalShared }
+
+// Corte comum ao estado inicial, à pilha e à variação de Vida.
+func (r *Room) vitalAccessLocked(pid, id uuid.UUID) vitalAccess {
+	if r.IsMaster(pid) {
+		return vitalFull
+	}
+	if r.session == nil || !r.session.CanReadVitals(pid, id) {
+		return vitalDenied
+	}
+	if r.session.GetCharToPlayer()[id.String()] == pid {
+		return vitalFull
+	}
+	if !r.seesCharacterLocked(pid, id) {
+		return vitalOutOfSight
+	}
+	return vitalShared
+}
+
+func (a vitalAccess) project(v CharacterVitals) CharacterVitals {
+	if !a.visible() {
+		return CharacterVitals{}
+	}
+	if a == vitalShared && v.Aura != nil {
+		v.SP = nil
+	}
+	return v
+}
+
+func (r *Room) vitalsForLocked(c *Client) map[uuid.UUID]CharacterVitals {
+	out := make(map[uuid.UUID]CharacterVitals)
+	c.vitalSight = make(map[uuid.UUID]bool)
+	for _, id := range r.session.CharacterIDs() {
+		a := r.vitalAccessLocked(c.userUUID, id)
+		if !a.visible() {
+			continue
 		}
-		msg := NewServerMessage(MsgTypeCharacterVitalsUpdated, payload)
-		return &msg
-	})
+		if sh, err := r.session.GetCharSheet(id); err == nil && sh != nil {
+			out[id] = a.project(snapshotVitals(sh))
+			if a == vitalShared {
+				c.vitalSight[id] = true
+			}
+		}
+	}
+	return out
+}
+
+// nil envia só ao mestre, na entrada do NPC ou quando a prévia está velha.
+// A confirmação usa os valores atuais, mesmo após uma espera pelo banco.
+func (r *Room) publishVitals(id uuid.UUID, adjustment *AdjustStatusBarPayload, next int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sh, err := r.session.GetCharSheet(id)
+	if err != nil || sh == nil {
+		return
+	}
+	v := snapshotVitals(sh)
+	for pid, c := range r.clients {
+		if !r.IsMaster(pid) && adjustment == nil {
+			continue
+		}
+		a := r.vitalAccessLocked(pid, id)
+		if !a.visible() {
+			continue
+		}
+		update := CharacterVitalsUpdatedPayload{CharacterID: id, Vitals: a.project(v)}
+		if adjustment != nil {
+			if r.IsMaster(pid) {
+				update.RequestID = adjustment.RequestID
+			}
+			// Vida anuncia sua variação em character_hp_changed.
+			if adjustment.Resource != "hp" {
+				bar := update.Vitals.SP
+				if adjustment.Resource == "aura" {
+					bar = update.Vitals.Aura
+				}
+				if bar == nil {
+					continue
+				}
+				if bar.Current == next {
+					update.Change = &VitalChange{Resource: adjustment.Resource, Delta: next - *adjustment.ExpectedCurrent}
+				}
+			}
+		}
+		c.sendVitalsLocked(update, a)
+	}
+}
+
+func (c *Client) sendVitalsLocked(update CharacterVitalsUpdatedPayload, a vitalAccess) {
+	if a == vitalShared {
+		if c.vitalSight == nil {
+			c.vitalSight = make(map[uuid.UUID]bool)
+		}
+		c.vitalSight[update.CharacterID] = true
+	}
+	c.SendMessage(NewServerMessage(MsgTypeCharacterVitalsUpdated, update))
+}
+
+func (r *Room) syncVitalSight() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.syncVitalSightLocked()
+}
+
+// Só quem recebeu as barras conhece o id para apagá-las. Perder a visão
+// conserva a última leitura. Voltar a ver traz uma pilha inteira, sem delta.
+func (r *Room) syncVitalSightLocked() {
+	if r.session == nil {
+		return
+	}
+	ids := r.session.CharacterIDs()
+	for pid, c := range r.clients {
+		if r.IsMaster(pid) {
+			continue
+		}
+		for _, id := range ids {
+			visible, known := c.vitalSight[id]
+			switch a := r.vitalAccessLocked(pid, id); a {
+			case vitalDenied:
+				if known {
+					delete(c.vitalSight, id)
+					c.sendVitalsLocked(CharacterVitalsUpdatedPayload{CharacterID: id, Revoked: true}, a)
+				}
+			case vitalOutOfSight:
+				if known {
+					c.vitalSight[id] = false
+				}
+			case vitalShared:
+				if !visible {
+					if sh, err := r.session.GetCharSheet(id); err == nil && sh != nil {
+						c.sendVitalsLocked(CharacterVitalsUpdatedPayload{CharacterID: id, Vitals: a.project(snapshotVitals(sh))}, a)
+					}
+				}
+			}
+		}
+	}
 }

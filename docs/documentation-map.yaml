@@ -446,14 +446,31 @@ mappings:
       - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
         reason: Ajustes de Vida, Stamina e Aura no mapa
-    notes: adjust_status_bar, character_vitals_updated e match_full_state.vitals
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: Permissão das barras independente dos efeitos
+    notes: adjust_status_bar, set_vital_viewers, vital_viewers_updated, character_vitals_updated e match_full_state.vitals
+  - code_path: internal/gateway/pg/match/vital_viewers.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Configuração das barras por partida, leitura e substituição atômica
+  - code_path: migrations/20261226001500_vital_viewers.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: match_vital_settings, vital_grants, vital_grant_viewers
   - code_path: internal/domain/match/matchsession/vitals.go
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
-    notes: Limites individuais, liberação da Aura, prévia desatualizada e bloqueio do Morto
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
+        reason: Compartilhamento de Vida e Stamina ou Aura por personagem e atalho dos PJs
+    notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md
@@ -1281,6 +1298,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
     game_docs:
@@ -1480,6 +1499,8 @@ mappings:
   - code_path: internal/application/match/init_match_session.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
@@ -1956,6 +1977,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/maps.md
@@ -2008,6 +2031,8 @@ mappings:
   - code_path: internal/app/game/room.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
@@ -2091,6 +2116,8 @@ mappings:
 
   - code_path: internal/app/game/client.go
     dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
     notes: WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)

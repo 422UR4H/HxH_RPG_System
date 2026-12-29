@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/repository"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 
 	entityMatch "github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -776,4 +778,51 @@ func TestPerceptionRulesByMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(first, defaults)
+}
+
+func TestVitalViewersRoundTrip(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	repo := pgMatch.NewRepository(pool)
+	ctx := context.Background()
+	master := pgtest.InsertTestUser(t, pool, "master", "master@test.com", "pass")
+	player := pgtest.InsertTestUser(t, pool, "player", "player@test.com", "pass")
+	campaign := pgtest.InsertTestCampaign(t, pool, master, "Vitais")
+	id := mustParseUUID(t, pgtest.InsertTestMatch(t, pool, master, campaign, "Primeira"))
+	other := mustParseUUID(t, pgtest.InsertTestMatch(t, pool, master, campaign, "Segunda"))
+	pc := mustParseUUID(t, pgtest.InsertTestCharacterSheet(t, pool, &player, nil, &campaign, "Player"))
+	npc := mustParseUUID(t, pgtest.InsertTestCharacterSheet(t, pool, nil, &master, &campaign, "NPC"))
+	second := mustParseUUID(t, pgtest.InsertTestCharacterSheet(t, pool, nil, &master, &campaign, "NPC2"))
+	now := time.Now().Truncate(time.Microsecond)
+	pid := mustParseUUID(t, player)
+	v := matchsession.VitalViewers{AllPCs: true, ChangedAt: now, Characters: map[uuid.UUID]matchsession.VitalGrant{
+		pc:     {Audience: statuseffect.Audience{Owner: true}, GrantedAt: now},
+		npc:    {Audience: statuseffect.Audience{Players: []uuid.UUID{pid}}, GrantedAt: now},
+		second: {Audience: statuseffect.Audience{Everyone: true}, GrantedAt: now},
+	}}
+	if err := repo.SaveVitalViewers(ctx, id, v); err != nil {
+		t.Fatal(err)
+	}
+	v.Characters[npc] = matchsession.VitalGrant{Audience: statuseffect.Audience{Players: []uuid.UUID{uuid.New()}}, GrantedAt: now}
+	if err := repo.SaveVitalViewers(ctx, id, v); err == nil {
+		t.Fatal("expected FK failure")
+	}
+	got, err := repo.LoadVitalViewers(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.AllPCs || !got.ChangedAt.Equal(now) || !got.Characters[pc].Audience.Owner || !got.Characters[npc].Audience.Lists(pid) || !got.Characters[npc].GrantedAt.Equal(now) || !got.Characters[second].Audience.Everyone {
+		t.Fatalf("grants not restored after rollback: %+v", got)
+	}
+	if otherView, err := repo.LoadVitalViewers(ctx, other); err != nil || otherView.AllPCs || len(otherView.Characters) != 0 {
+		t.Fatalf("leaked to another match: %+v, %v", otherView, err)
+	}
+	delete(got.Characters, npc)
+	got.AllPCs = false
+	if err := repo.SaveVitalViewers(ctx, id, got); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.LoadVitalViewers(ctx, id); err != nil || got.AllPCs || len(got.Characters) != 2 || got.Characters[npc].Audience.Lists(pid) {
+		t.Fatalf("revoked grant returned: %+v, %v", got, err)
+	}
 }

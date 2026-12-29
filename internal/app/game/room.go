@@ -195,10 +195,6 @@ type Room struct {
 	// were taken, not the order their DB round trips happened to finish. Lock order: persistMu,
 	// then r.mu. r.mu is only ever held for the snapshot half, never across the write.
 	persistMu sync.Mutex
-	// A leitura das barras e o envio ao cliente seguem a mesma ordem para
-	// character_hp_changed e character_vitals_updated. Sempre antes de r.mu,
-	// nunca durante uma operação de banco.
-	vitalsSendMu sync.Mutex
 	// pendingTurns is what happened inside each open turn and is written only with that turn's
 	// close (turnWrites, owner decision 2026-10-01), keyed by turn. Guarded by mu.
 	pendingTurns map[uuid.UUID]*turnWrites
@@ -2361,6 +2357,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			n.c.SendMessage(n.msg)
 		}
 
+	case MsgTypeSetVitalViewers:
+		r.handleSetVitalViewers(client, incoming.Payload)
 	case MsgTypeAdjustStatusBar:
 		r.handleAdjustStatusBar(client, incoming.Payload)
 	case MsgTypeApplyStatusEffect:
@@ -2445,77 +2443,31 @@ func (r *Room) broadcastTurnClosed(turnID uuid.UUID) {
 	})
 }
 
-// broadcastHpChanges tells the master and each damaged character's owner what the close just
-// wrote to their sheet. The same three verbs that close a turn reach here, for the reason
-// broadcastTurnClosed gives: which verb the master used must not change what anyone is told.
-//
-// It is called from the CLOSING path and not from turn_closed itself because damage is what
-// the close APPLIED, and the applied numbers live in the *Result the arm already holds —
-// turn_closed carries an id and nothing else. Adjustments and revival call this same helper
-// with their own list, independently of turn close.
-//
-// PROJECTED, not broadcast, via dispatchPerPlayer — the mechanism the fog and the settled
-// resolution_updated already use. Do not grow a second one. The owner comes out of
-// charToPlayer; for an NPC it points to the master, who is the only recipient.
-//
-// Reading the maximum off the live sheet is session state, so it happens under r.mu — and
-// ONLY the reading does. The payloads are finished before the lock is released and every
-// send happens after it, because dispatchPerPlayer takes r.mu itself.
+// broadcastHpChanges usa a visão no envio. A trava protege a leitura e o enfileiramento
+// sem bloqueio, como no estado inicial. Nenhum aviso antigo ultrapassa uma revogação.
 func (r *Room) broadcastHpChanges(damaged []matchsession.DamagedCharacter) {
 	if len(damaged) == 0 {
 		return
 	}
-
-	r.vitalsSendMu.Lock()
-	defer r.vitalsSendMu.Unlock()
-	type projected struct {
-		payload CharacterHpChangedPayload
-		owner   uuid.UUID
-	}
-
 	r.mu.RLock()
-	charToPlayer := map[string]uuid.UUID{}
-	if r.session != nil {
-		charToPlayer = r.session.GetCharToPlayer()
-	}
-	changes := make([]projected, 0, len(damaged))
+	defer r.mu.RUnlock()
 	for _, d := range damaged {
 		if d.Sheet == nil {
 			continue
 		}
-		// The maximum comes off the SAME bar NewHP came off — a maximum read anywhere else
-		// could disagree with the current value in the very payload that carries both.
 		bar, ok := d.Sheet.GetAllStatusBar()[enum.Health]
-		// Outra alteração já substituiu esta enquanto o banco gravava. Ela
-		// anuncia o HP atual, sem que este aviso atrasado desfaça a atualização.
+		// Um segundo ajuste durante a gravação já substituiu esta variação.
 		if !ok || bar.GetCurrent() != d.NewHP {
 			continue
 		}
-		changes = append(changes, projected{
-			payload: CharacterHpChangedPayload{
-				CharacterID: d.CharacterID,
-				HP:          d.NewHP,
-				MaxHP:       bar.GetMax(),
-				HPChange:    d.Delta,
-			},
-			// An NPC IS in charToPlayer — it maps to the MASTER (indexParticipants, and
-			// AddNPC for one that joined live), so owner is the master and the two arms
-			// below name the same person. dispatchPerPlayer visits each client once, so the
-			// master still gets exactly one copy. A character in no map at all reads as
-			// uuid.Nil, which is nobody's player ID: the owner arm never matches it.
-			owner: charToPlayer[d.CharacterID.String()],
+		msg := NewServerMessage(MsgTypeCharacterHpChanged, CharacterHpChangedPayload{
+			CharacterID: d.CharacterID, HP: d.NewHP, MaxHP: bar.GetMax(), HPChange: d.Delta,
 		})
-	}
-	r.mu.RUnlock()
-
-	for _, c := range changes {
-		r.dispatchPerPlayer(func(playerID uuid.UUID, isMaster bool) *Message {
-			if !isMaster && playerID != c.owner {
-				return nil
+		for pid, c := range r.clients {
+			if r.vitalAccessLocked(pid, d.CharacterID).visible() {
+				c.SendMessage(msg)
 			}
-			msg := NewServerMessage(MsgTypeCharacterHpChanged, c.payload)
-			return &msg
-		})
+		}
 	}
 }
 
@@ -4132,7 +4084,10 @@ func (r *Room) sendMatchFullStateLocked(c *Client) bool {
 	}
 	var views map[uuid.UUID][]byte
 	payload.StatusEffects, views = r.statusEffectsForLocked(playerID, isMaster)
-	payload.Vitals = r.vitalsForLocked(playerID, isMaster)
+	payload.Vitals = r.vitalsForLocked(c)
+	if isMaster {
+		payload.VitalViewers = vitalViewersPayload(r.session.VitalViewers())
+	}
 	if r.guardViews == nil {
 		r.guardViews = make(map[uuid.UUID][]FeintGuardPayload)
 	}

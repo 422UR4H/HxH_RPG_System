@@ -1,8 +1,12 @@
 package matchsession
 
 import (
+	"slices"
+	"time"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -72,4 +76,73 @@ func (s *MatchSession) AdjustStatusBar(charID uuid.UUID, resource, operation str
 		s.statusVersion++
 	}
 	return next, nil
+}
+
+// VitalViewers pertence à partida. A escolha individual prevalece sobre o atalho dos PJs.
+type VitalViewers struct {
+	AllPCs     bool
+	ChangedAt  time.Time
+	Characters map[uuid.UUID]VitalGrant
+}
+
+type VitalGrant struct {
+	Audience  statuseffect.Audience
+	GrantedAt time.Time
+}
+
+// Os retratos são imutáveis. Uma nova escolha produz outro mapa sem mexer no que está valendo.
+func (s *MatchSession) LoadVitalViewers(v VitalViewers) { s.vitalViewers = v }
+func (s *MatchSession) VitalViewers() VitalViewers      { return s.vitalViewers }
+
+// PlanVitalViewers prepara a troca completa. A sala só a aplica depois de gravar.
+func (s *MatchSession) PlanVitalViewers(id uuid.UUID, a *statuseffect.Audience, all *bool) (VitalViewers, error) {
+	next := s.vitalViewers
+	next.Characters = make(map[uuid.UUID]VitalGrant)
+	for key, grant := range s.vitalViewers.Characters {
+		if all == nil || !s.IsPlayerParticipant(s.charToPlayer[key.String()]) {
+			next.Characters[key] = grant
+		}
+	}
+	now := s.now().Truncate(time.Microsecond)
+	next.ChangedAt = now
+	if all != nil {
+		if id != uuid.Nil || a != nil {
+			return VitalViewers{}, errtext.Sentence("Escolha um personagem ou todos os personagens de jogador.")
+		}
+		next.AllPCs = *all
+		return next, nil
+	}
+	if s.charSheets[id] == nil || s.statuses[id] == nil {
+		return VitalViewers{}, ErrCharSheetNotFound
+	}
+	if a == nil || (!a.Everyone && !a.Owner && len(a.Players) == 0) {
+		return VitalViewers{}, errtext.Sentence("Escolha quem pode ver as barras.")
+	}
+	if err := a.Validate(); err != nil {
+		return VitalViewers{}, err
+	}
+	for _, pid := range a.Players {
+		if !s.IsPlayerParticipant(pid) {
+			return VitalViewers{}, errtext.Sentence("Escolha apenas jogadores desta partida.")
+		}
+	}
+	audience := *a
+	audience.Players = slices.Clone(a.Players)
+	next.Characters[id] = VitalGrant{Audience: audience, GrantedAt: now}
+	return next, nil
+}
+
+// CanReadVitals considera a permissão do jogador. A sala verifica a visão no instante do envio.
+func (s *MatchSession) CanReadVitals(playerID, id uuid.UUID) bool {
+	owner, ok := s.charToPlayer[id.String()]
+	if !ok || !s.IsPlayerParticipant(playerID) {
+		return false
+	}
+	if owner == playerID {
+		return true
+	}
+	if grant, ok := s.vitalViewers.Characters[id]; ok {
+		return grant.Audience.Lists(playerID)
+	}
+	return s.vitalViewers.AllPCs && s.IsPlayerParticipant(owner)
 }

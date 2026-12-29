@@ -437,8 +437,34 @@ Cada alteração cria uma referência `pendingSheet`. Se uma rolagem do jogador 
 do mestre mexerem na mesma ficha enquanto o banco grava, só a referência que entrou na
 transação pode ser descartada. A mudança mais recente segue para a próxima gravação.
 
-A [projeção das barras](../api/match-status-effects.md#barras-da-ficha-no-mapa) só inclui
-o mestre e o dono. Para efeitos, depois do filtro de visão, a sala consulta a lista efetiva
+### Compartilhamento por partida
+
+O mestre define a [projeção das barras](../api/match-status-effects.md#set_vital_viewers)
+com `set_vital_viewers`. A permissão independe dos efeitos e da percepção. A
+`MatchSession.PlanVitalViewers` valida a seleção inteira e monta um retrato novo.
+O atalho troca o padrão dos PJs e descarta suas exceções, mantendo as escolhas dos NPCs.
+`CanReadVitals` avalia o dono, a escolha individual e o padrão, nessa ordem. O padrão
+se aplica também aos PJs futuros porque depende do participante, sem enumerar fichas.
+
+A configuração da partida vale assim que o comando termina, mesmo com turno aberto.
+Sob `persistMu` a sala prepara a troca com `r.mu`, solta `r.mu` para gravar e só
+depois do sucesso aplica e avisa com `r.mu` de escrita. Uma falha recusa a mudança.
+A migração `20261226001500` cria `match_vital_settings` para o padrão, `vital_grants`
+para o modo e instante de cada escolha e `vital_grant_viewers` para os jogadores
+específicos. O repositório de partida troca o retrato numa transação e lê tudo numa
+consulta. `InitMatchSessionUC.WithVitalViewers` restaura a configuração no início e
+na reidratação. Um erro de leitura impede a instalação de uma sessão incompleta.
+
+`Room.vitalAccessLocked` é o corte único no estado inicial, nos ajustes, na volta à
+visão e em `broadcastHpChanges`. Mestre e dono têm acesso integral. Para terceiros,
+a sala exige a permissão e `seesCharacterLocked` no envio e troca Stamina por Aura
+quando disponível. O enfileiramento é sem bloqueio sob `r.mu`, de forma que um valor
+anterior à revogação nunca chega depois dela. `Client.vitalSight` registra só as fichas
+compartilhadas já enviadas na conexão. O valor falso preserva a última leitura durante
+a perda de visão. `syncVitalSight` envia os valores atuais na volta. A revogação
+remove a entrada e avisa mesmo fora da visão, sem citar um NPC desconhecido.
+
+Para efeitos, depois do filtro de visão, a sala consulta a lista efetiva
 de `ResolveListing`. Se houver um único jogador nela, a projeção dele inclui `onlyYou`.
 Isso vale mesmo que seja um personagem de outro jogador.
 

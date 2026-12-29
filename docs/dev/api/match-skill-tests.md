@@ -646,7 +646,7 @@ Num mesmo comando, o servidor manda **primeiro** o `skill_test_batch_updated` (o
 jogadores) e **depois** o que a falha causou, nesta ordem:
 
 1. `skill_test_batch_updated`
-2. [`character_hp_changed`](match-combat-ws.md#character_hp_changed) (o mestre e o dono da ficha)
+2. [`character_hp_changed`](match-combat-ws.md#character_hp_changed) (quem vê a barra de Vida)
 3. `action_cancelled` (as ações da fila que um status ou o Morto tirou), com `action_queued` e
    `bars_updated` se a fila mudou, e o `resolution_updated` do turno aberto se uma reação foi refeita
 4. (se a falha aplicou um Escondido) a peça e as barras de quem ganhou ou perdeu a visão
