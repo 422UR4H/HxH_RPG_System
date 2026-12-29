@@ -304,12 +304,23 @@ func checkHiddenApproach(t *testing.T, keep bool) {
 	reconnected := f.reconnectOpenTurn(t, player, f.playerUUID)
 	assertMoveShape(t, "reconnect", rawMoveAt(t, reconnected["action"], "move"), moveShape{}, from, to)
 
+	if keep {
+		// O terceiro agora é alvo. A três casas, a Visão soma 2 à CD.
+		// O sucesso mostra o atacante, mas não o caminho até ele.
+		f.inRoomLock(t, func() { f.setRollSource(faceSource(6)) })
+		sendWS(t, master, "edit_action", map[string]any{"targetIds": []uuid.UUID{f.victimID, f.bystanderID}})
+		chatBarrier(t, master, mc, bc)
+		report := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated)
+		if len(report.Readings) != 2 || report.Readings[1].Check.Difficulty.Value != report.Readings[0].Check.Difficulty.Value+2 {
+			t.Fatalf("missing distance adjustment for the new target: %+v", report.Readings)
+		}
+		late := f.reconnectOpenTurn(t, other, f.bystanderUUID)
+		assertWhole(t, "late target", late, "actorId", "actionId", "action")
+		assertMoveShape(t, "late target", rawMoveAt(t, late["action"], "move"), moveShape{}, from, to)
+	}
 	closeTurnAndWait(t, master, mc)
 	f.awaitPersistedTurn(t, turn)
 	for _, id := range []uuid.UUID{f.playerUUID, f.bystanderUUID} {
-		if keep && id == f.bystanderUUID {
-			continue
-		}
 		history := f.historyTurnJSON(t, id)
 		assertMoveShape(t, "history", rawMoveAt(t, history["action"], "move"), moveShape{}, from, to)
 	}
@@ -416,6 +427,118 @@ func TestAmbushKeepDoesNotOverrideMapSight(t *testing.T) {
 			sword := "Sword"
 			sendWS(t, conn, "attach_reaction", game.ActionPayload{ActorID: f.victimID, ReactToID: opt.ReactToID, ReactionKind: "counterattack", Attack: &game.AttackPayload{Weapon: &sword}})
 			awaitSkillTestError(t, "target", pc, "game_error")
+		})
+	}
+}
+
+func TestEditingAmbushTargetsUpdatesOnePrivateReport(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keep     bool
+		modifier int
+	}{
+		{"exposed attacker surprises late target", false, 1},
+		{"keep reveals attacker to late target", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, stealth := prepareAmbush(t, tc.modifier)
+			f := h.f
+			enqueueChainAttack(t, h.master, f.npcID, f.victimID, map[string]any{"tests": chainTests("Acrobatics")})
+			awaitChainCount(t, "master", h.mc, 1)
+			m := lastChainUpdate(t, "master", h.mc)
+			f.setMargin(t, m, -10)
+			if tc.keep {
+				sendWS(t, h.master, "set_hidden_attack_policy", map[string]any{"actionId": m.ActionID, "policy": "keep"})
+			}
+			openNext(t, h.master, h.mc)
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			first := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+			if first.Kind != "ambush" || len(first.Readings) != 1 {
+				t.Fatalf("unexpected opening: %+v", first)
+			}
+			if tc.keep {
+				// Retirar a permissão do primeiro alvo não lhe dá outra chance
+				// de perceber o atacante na edição que inclui o segundo.
+				sendWS(t, h.master, "set_perception_viewers", map[string]any{
+					"attemptId": stealth.ID, "visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{}},
+				})
+				chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+				if h.bc.count(game.MsgTypePieceMoved) != 0 || h.mc.count(game.MsgTypeError) > 0 {
+					t.Fatalf("attacker visible too early or revocation failed: %v", errorCodes(t, h.mc))
+				}
+			}
+			edit := func(targets ...uuid.UUID) {
+				t.Helper()
+				n := h.mc.count(game.MsgTypeActionEdited)
+				sendWS(t, h.master, "edit_action", map[string]any{"actionId": m.ActionID, "targetIds": targets})
+				chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+				if h.mc.count(game.MsgTypeActionEdited) != n+1 {
+					t.Fatalf("failed target edit: %v", errorCodes(t, h.mc))
+				}
+			}
+			edit(f.victimID, f.bystanderID)
+			report := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+			if report.ID != first.ID || report.EffectID != stealth.EffectID || len(report.Readings) != 2 ||
+				report.Readings[0].Check.ID != first.Readings[0].Check.ID {
+				t.Fatalf("expected the original ambush with both targets, got %+v", report)
+			}
+			late := report.Readings[1].Check
+			if late.CharacterID != f.bystanderID || late.Difficulty.Value != stealth.Stealth.Outcome.Total || late.Passed == nil ||
+				*late.Passed != tc.keep || late.Outcome == nil || late.Outcome.Passive || !slices.Equal(late.Outcome.Rolled, []int{3, 3}) ||
+				late.ResolvedAt == nil || first.Readings[0].Check.ResolvedAt == nil || !late.ResolvedAt.Equal(*first.Readings[0].Check.ResolvedAt) {
+				t.Fatalf("late check: %+v", late)
+			}
+			count := h.mc.count(game.MsgTypePerceptionUpdated)
+			edit(f.victimID)
+			edit(f.bystanderID, f.victimID)
+			if h.mc.count(game.MsgTypePerceptionUpdated) != count || h.pc.count(game.MsgTypePerceptionUpdated) != 0 || h.bc.count(game.MsgTypePerceptionUpdated) != 0 {
+				t.Fatal("duplicate or public ambush roll")
+			}
+			opts := optionsIn(t, rawLast(t, "late target", h.bc, game.MsgTypeReactionOptionsUpdated))
+			if len(opts) != 1 || opts[0].ActorID != f.bystanderID || opts[0].ReactToID != m.ActionID ||
+				(tc.keep && !slices.Contains(opts[0].Kinds, "counterattack")) || (!tc.keep && !slices.Equal(opts[0].Kinds, []string{"default"})) {
+				t.Fatalf("wrong late reaction options: %+v", opts)
+			}
+			if tc.keep && len(piecesMovedOf(t, h.bc, attackerPieceID)) != 1 {
+				t.Fatal("missing attacker or duplicate reveal")
+			}
+			conn, pc, board, full := f.reconnectSight(t, h.blind, f.bystanderUUID)
+			if !hasPiece(board.Pieces, attackerPieceID) || len(full.Observations) != 0 || len(full.ReactionOptions) != 1 ||
+				!slices.Equal(full.ReactionOptions[0].Kinds, opts[0].Kinds) || full.ReactionOptions[0].ReactToID != m.ActionID {
+				t.Fatalf("wrong late target reconnect: %+v", full.ReactionOptions)
+			}
+			sword := "Sword"
+			sendWS(t, conn, "attach_reaction", game.ActionPayload{ActorID: f.bystanderID, ReactToID: m.ActionID, ReactionKind: "counterattack", Attack: &game.AttackPayload{Weapon: &sword}})
+			if !tc.keep {
+				awaitSkillTestError(t, "late target", pc, "game_error")
+			} else if !pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+				t.Fatal(errorCodes(t, pc))
+			}
+			turn := lastTurnOpened(t, h.mc).TurnID
+			closeTurnAndWait(t, h.master, h.mc)
+			f.awaitPersistedTurn(t, turn)
+			data := lastClose(t, f)
+			var reports, grants int
+			for _, o := range data.Observations {
+				switch o.Kind {
+				case "ambush":
+					reports++
+					if o.ID != first.ID || len(o.Readings) != 2 || o.Readings[1].Check.ID != late.ID {
+						t.Fatalf("changed ambush at close: %+v", o)
+					}
+				case "stealth":
+					grants++
+					if o.ID != stealth.ID || len(o.Grants) != 1 || o.Grants[f.bystanderUUID].IsZero() {
+						t.Fatalf("wrong readers: %+v", o.Grants)
+					}
+				}
+			}
+			if reports != 1 || tc.keep != (grants == 1) {
+				t.Fatalf("reports=%d, grants=%d", reports, grants)
+			}
+			if tc.keep && !slices.Contains(data.ActionHiddenFrom[f.npcID].PerceivedBy, f.bystanderUUID) {
+				t.Fatal("late target lost sight of this attack in history")
+			}
 		})
 	}
 }

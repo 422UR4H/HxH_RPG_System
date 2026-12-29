@@ -690,6 +690,12 @@ em `readings[].check.outcome` com `passive: false`, inclusive os dados extras
 quando houver. Uma falha automática dispensa dados. Comparações antigas
 preservam a modalidade e o resultado que tinham quando ocorreram.
 
+Acrescentar um alvo depois de abrir o golpe completa a mesma `ambush`.
+O histórico do mestre mantém uma leitura por ficha, mesmo se um alvo saiu
+e voltou. Com `keep`, o jogador que passou na primeira inclusão pode reconhecer
+o autor desse golpe se a Furtividade original ainda valia na inclusão. Isso
+não revela a aproximação oculta, outra ação ou uma tentativa posterior.
+
 Um evento ligado a um golpe oculto permanece protegido também durante uma
 consulta simultânea ao fechamento. Se o evento ainda não entrou na leitura,
 ele poderá aparecer em uma consulta seguinte conforme os leitores do golpe.

@@ -78,6 +78,7 @@ type MatchSession struct {
 
 	// A decisão e a surpresa pertencem ao golpe, inclusive se for um contra-ataque.
 	surprises            map[surpriseKey]surpriseState
+	openAmbush           *openingAmbush
 	closedAttacks        map[uuid.UUID]closedAttack
 	perceptionPath       PerceptionPath
 	hiddenAttackPolicies map[uuid.UUID]string
@@ -771,6 +772,13 @@ func (s *MatchSession) ApplyMasterAction(
 		}
 	}
 
+	// Só depois de validar a edição inteira. Um alvo novo decide a surpresa
+	// antes da defesa e da releitura das oportunidades de contra-ataque.
+	if ma.TargetID != nil && t != nil && target == t.ActionRef() {
+		if err := s.includeAmbushTargets(target.GetID(), ma.TargetID); err != nil {
+			return nil, err
+		}
+	}
 	if ma.HitSkill != nil {
 		s.captureOverride(target.GetID(), "hit.skillName", match.OriginSystem, masterUUID, target.Attack.Hit.SkillName, *ma.HitSkill)
 		target.Attack.Hit.SkillName = *ma.HitSkill
@@ -1798,6 +1806,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
 	s.surprises = nil
+	s.openAmbush = nil
 	s.closeHiddenAttacks(tr.Closed)
 	s.settleFeint()
 	var earned []uuid.UUID

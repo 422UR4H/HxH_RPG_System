@@ -113,6 +113,11 @@ A névoa e a ocultação manual da peça continuam valendo. Tirar o efeito num
 tiro não transforma o tiro em golpe corpo a corpo. Se o mestre aplicou Escondido
 à mão e ainda não há dificuldade de Furtividade, cabe a ele julgar a situação.
 
+Se você acrescentar um alvo depois de abrir o golpe, o sistema
+[rola a surpresa dele](reacoes.md#surpresa) contra a Furtividade da abertura.
+Cada alvo testa uma vez, mesmo se sair da lista e voltar. Um sucesso só dá
+visão do atacante se você manteve Escondido e aquela tentativa ainda vale.
+
 ## Ver pelos olhos de um personagem
 
 O mestre enxerga o tabuleiro inteiro, sem névoa. Mas às vezes ele precisa saber o que um

@@ -428,6 +428,10 @@ func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptio
 	if policy == "remove" || melee && policy != "keep" {
 		writes = s.Expose(actor)
 	}
+	return r.recordAttackPerceptionLocked(before, actor, turn, report, readers, writes)
+}
+
+func (r *Room) recordAttackPerceptionLocked(before statusBefore, actor, turn uuid.UUID, report, readers *skilltest.Observation, writes []statuseffect.Write) perceptionChange {
 	change := r.recordPerceptionLocked(before, actor, turn, report, writes)
 	if readers != nil {
 		w := r.turnWritesLocked(turn)
@@ -437,6 +441,26 @@ func (r *Room) attackPerceptionLocked(a action.Action, turn uuid.UUID) perceptio
 		change.refreshLocked(r, actor)
 	}
 	return change
+}
+
+// Na história, o alvo acrescentado percebeu o golpe na abertura. Só esse
+// golpe ganha os leitores novos. O movimento e as demais ações conservam os seus.
+func (r *Room) recordAmbushEditLocked(before statusBefore) perceptionChange {
+	update := r.session.TakeAmbushUpdate()
+	if update == nil {
+		return perceptionChange{}
+	}
+	o := &update.Report
+	w := r.turnWritesLocked(o.TurnID)
+	if h, ok := w.actionHiddenFrom[o.ActorID]; ok && h.Effect == o.EffectID {
+		for _, pid := range update.Viewers {
+			if !slices.Contains(h.PerceivedBy, pid) {
+				h.PerceivedBy = append(h.PerceivedBy, pid)
+			}
+		}
+		w.actionHiddenFrom[o.ActorID] = h
+	}
+	return r.recordAttackPerceptionLocked(before, o.ActorID, o.TurnID, o, update.Readers, nil)
 }
 
 func (r *Room) openingPerception(turn uuid.UUID, a action.Action) {

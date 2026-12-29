@@ -607,6 +607,14 @@ registradas. O mestre e o dono do atacante já têm acesso. A transação do gol
 grava a comparação e a lista da tentativa original juntas. A consulta de
 tentativas vigentes usa a ordem original. Uma nova Furtividade reinicia a lista.
 
+Ao [acrescentar um alvo](combat-engine.md#surpresa-por-golpe), a CD base vem
+da Furtividade da abertura, mesmo se o golpe tirou Escondido. A primeira
+inclusão usa o sentido, os status, a distância e a parede daquela ficha.
+O relatório conserva o instante da abertura e todos os testes já feitos.
+Só as leituras novas podem conceder acesso. Compare o ID da tentativa, pois
+uma nova Furtividade pode reutilizar o mesmo efeito. Uma retirada de permissão
+pelo mestre não é desfeita quando outro alvo entra.
+
 A migração `20261226001000` separa os números em `match_perception_rules` e os sentidos
 em `match_perception_senses`, com vínculo à ficha participante. O [comando do mestre](../api/match-skill-tests.md#regras-de-percepção)
 grava a preferência da partida na hora, independentemente do turno. A sala segura

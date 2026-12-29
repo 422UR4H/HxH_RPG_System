@@ -812,6 +812,13 @@ O dono do atacante não recebe outra cópia por essa concessão. Nem o alvo rece
 o resultado do teste. As permissões de outros jogadores permanecem iguais.
 Um NPC não acrescenta o mestre à lista. Uma lista pública continua pública.
 
+Se [`edit_action`](match-combat-ws.md#edit_action) acrescentar alvos à surpresa,
+o mestre recebe a `ambush` completa com os mesmos `id`, `actionId` e `at`. Substitua
+a ocorrência pelo `id`. A lista `readings` conserva as comparações anteriores e
+inclui as novas, uma por ficha, mesmo quando o mestre volta a retirar um alvo.
+O `check.resolvedAt` de cada alvo corresponde à abertura. A rolagem dispensa
+clique e só há atualização de `stealth` se a tentativa original ganhar leitores.
+
 ## 13. O que ainda não existe
 
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):

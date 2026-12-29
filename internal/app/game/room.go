@@ -1799,10 +1799,16 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("move_blocked", wallBlockedMessage))
 			return
 		}
+		var before statusBefore
+		if ma.TargetID != nil {
+			before.pieces = r.pieceSightLocked()
+		}
 		result, err := r.deps.EditActionUC.Execute(
 			context.Background(), session, r.masterUUID, client.userUUID, ma, escapeLandingEditOf(payload))
 		resAge := r.stampResolutionLocked()
+		var perception perceptionChange
 		if err == nil && !result.Queued && ma.TargetID != nil {
+			perception = r.recordAmbushEditLocked(before)
 			r.recordActionSightLocked(result.TurnID, r.now().UTC().Truncate(time.Microsecond), ma.TargetID...)
 		}
 		// Uma sentada que saiu (o mestre trocou os alvos) passa as âncoras para a action.
@@ -1821,6 +1827,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		client.SendMessage(NewServerMessage(MsgTypeActionEdited, ActionEditedPayload{
 			TurnID: result.TurnID, ActionID: ma.ActionID,
 		}))
+		r.announcePerception(perception)
 		r.announceChainNews(chains)
 		if result.Queued {
 			// The master's view of the action is replaced, never appended: action_queued for an

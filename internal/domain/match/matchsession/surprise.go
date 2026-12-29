@@ -2,6 +2,7 @@ package matchsession
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
@@ -104,6 +105,69 @@ func (s *MatchSession) HiddenAttackPolicy(actionID uuid.UUID) string {
 // HiddenAttackPolicies entrega uma cópia apenas ao estado privado do mestre.
 func (s *MatchSession) HiddenAttackPolicies() map[uuid.UUID]string {
 	return maps.Clone(s.hiddenAttackPolicies)
+}
+
+// A CD vem da abertura, mesmo que o golpe retire Escondido. Uma nova
+// Furtividade pode reutilizar o efeito, mas nunca o ID da tentativa.
+type openingAmbush struct {
+	report     skilltest.Observation
+	attemptID  uuid.UUID
+	difficulty int
+	included   map[uuid.UUID]bool
+	pending    *AmbushUpdate
+}
+
+// AmbushUpdate mantém uma única ocorrência por golpe. Viewers são os
+// jogadores que perceberam o atacante pelos alvos acrescentados nesta edição.
+type AmbushUpdate struct {
+	Report  skilltest.Observation
+	Readers *skilltest.Observation
+	Viewers []uuid.UUID
+}
+
+func (s *MatchSession) includeAmbushTargets(act uuid.UUID, targets []uuid.UUID) error {
+	a := s.openAmbush
+	if a == nil || a.report.ActionID != act {
+		return nil
+	}
+	var added []uuid.UUID
+	for _, id := range targets {
+		if !a.included[id] {
+			added = append(added, id)
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	// O primeiro anúncio e a transação anterior podem conservar a lista
+	// original. Acrescente as leituras sem escrever no retrato já entregue.
+	report := a.report
+	n := len(report.Readings)
+	report.Readings = slices.Clip(report.Readings)
+	if err := s.observeHidden(&report, added, a.difficulty, s.perceptionPath); err != nil {
+		return err
+	}
+	for _, id := range added {
+		a.included[id] = true
+	}
+	if len(report.Readings) > n {
+		readers, viewers := s.applyAmbushReadings(report, a.attemptID, report.Readings[n:], true)
+		a.report = report
+		a.pending = &AmbushUpdate{Report: report, Readers: readers, Viewers: viewers}
+	}
+	return nil
+}
+
+// TakeAmbushUpdate entrega à sala o que a edição acrescentou, sob a mesma
+// trava que alterou os alvos. Uma ficha que só voltou não gera novo anúncio.
+func (s *MatchSession) TakeAmbushUpdate() *AmbushUpdate {
+	a := s.openAmbush
+	if a == nil {
+		return nil
+	}
+	update := a.pending
+	a.pending = nil
+	return update
 }
 
 // O anúncio do fechamento ainda processa os contra-ataques que ninguém abriu.

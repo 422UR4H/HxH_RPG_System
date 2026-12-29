@@ -585,6 +585,9 @@ Se o mestre mantiver o atacante Escondido, já basta o empate para o jogador de
 Gon passar a vê-lo até a próxima Furtividade. O jogador de Leorio continua sem
 vê-lo. Isso respeita a névoa e a ocultação manual da peça e mantém em segredo
 o trajeto anterior. Reabrir ou retomar o golpe conserva os mesmos dados.
+Se o mestre acrescentar um alvo, só o recém-chegado testa. Vale a Furtividade
+da abertura, mesmo que o atacante já tenha aparecido ou se escondido de novo.
+Se o alvo sair e voltar, vale o primeiro resultado.
 
 ## O que ainda vem
 

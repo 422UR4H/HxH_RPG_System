@@ -74,6 +74,19 @@ Por exemplo, Killua ataca Gon de perto. O mestre mantém Killua Escondido e Gon
 passa no Olfato. O jogador de Gon vê Killua e, se houver uma brecha, pode
 contra-atacar de imediato. O jogador de Leorio continua sem ver Killua.
 
+**Alvo acrescentado depois da abertura.** Na história, é o mesmo instante.
+Por exemplo, Killua Escondido golpeia Gon. Depois de abrir o golpe, o mestre
+acrescenta Leorio aos alvos. O sistema rola em segredo a percepção de Leorio
+contra a mesma Furtividade que valeu para Gon, mesmo que Killua já tenha
+perdido Escondido ao golpear Gon. Cada um usa seu sentido e sua distância
+até Killua.
+
+Se o mestre manteve Killua Escondido e Leorio passou, o jogador de Leorio
+também vê Killua, desde que aquela Furtividade ainda esteja valendo. Se Killua
+já se escondeu de novo, o sucesso permite a Leorio escolher a reação ao golpe
+anterior, mas não revela onde Killua está agora. Tirar Leorio da lista e
+colocá-lo de volta conserva o primeiro resultado, tenha ele passado ou falhado.
+
 Um contra-ataque também é um golpe, seja de um jogador ou de um NPC. Se dois
 adversários contra-atacarem você no mesmo turno, a surpresa diante de um deles
 não limita sua resposta ao outro. Se o mestre já abriu a reação padrão e

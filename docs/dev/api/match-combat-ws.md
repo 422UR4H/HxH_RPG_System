@@ -975,6 +975,13 @@ independente — mande só o que muda.
   sair e o alvo voltar no mesmo turno, a nova padrão reaproveita os dados de
   Defesa do alvo e descarta as condições da reação retirada. Na fila, o
   servidor recusa `targetIds` numa ação ainda não aberta.
+- **Surpresa ao trocar os alvos.** Se o golpe abriu com teste de surpresa,
+  cada ficha nova em `targetIds` testa uma vez contra a Furtividade da abertura,
+  inclusive se o golpe já retirou Escondido. O mestre recebe o
+  [relatório atualizado](match-skill-tests.md#perception_updated) e o jogador
+  recebe as opções de reação. Com `keep`, o sucesso só libera o atacante se a
+  tentativa original ainda estiver vigente. Reordenar, retirar ou recolocar
+  uma ficha já testada conserva a leitura e não concede a permissão de novo.
 - **`conditions` se aplica por rolagem.** Cada entrada nomeia uma rolagem (`field` ou
   `skillName`) e substitui a condição **daquela** rolagem; as rolagens que não aparecem ficam
   como estão.

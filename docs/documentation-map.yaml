@@ -654,6 +654,8 @@ mappings:
     notes: Substitui a lista vigente mantendo as datas das liberações anteriores.
   - code_path: internal/app/game/observation.go
     dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -677,7 +679,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Geometria por ficha, entrega privada, leitores da tentativa em keep, renovação e surpresa por golpe.
+    notes: Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
   - code_path: internal/app/wire/skilltestwire/stealth.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -690,6 +692,10 @@ mappings:
     notes: Furtividade sem CD própria na projeção do mestre.
   - code_path: internal/domain/match/matchsession/surprise.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -703,7 +709,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
-    notes: Surpresa por ficha e golpe, escolha do mestre e leitura dos contra-ataques antes do dano.
+    notes: Uma surpresa por ficha e golpe, CD da abertura para novos alvos e leitura dos contra-ataques antes do dano.
   - code_path: internal/app/game/surprise.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2348,8 +2354,9 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: >-
-      match_session.go resolve testes na reação que herdou a abertura e
-      anuncia releituras da corrente quando um status muda o resultado.
+      match_session.go resolve testes na reação que herdou a abertura,
+      aplica a surpresa na primeira inclusão de cada alvo e anuncia
+      releituras da corrente quando um status muda o resultado.
       bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
       match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain

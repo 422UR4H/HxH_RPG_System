@@ -2261,6 +2261,18 @@ de abertura de cada reação sob a trava da sala e as enfileira antes de publica
 a resolução recalculada. A troca da padrão transfere os leitores antes de montar
 a primeira corrente da substituta.
 
+A ação principal guarda em `openingAmbush` a CD, o ID da tentativa de
+Furtividade, a observação e as fichas já incluídas. Depois de validar toda a
+edição, `ApplyMasterAction` resolve os alvos inéditos antes de montar as defesas.
+Uma inclusão repetida, inclusive após remoção, preserva o primeiro resultado.
+O contra-ataque tem alvo fixo e não substitui esse registro. O fechamento o
+descarta junto com as restrições de surpresa.
+
+Sob a mesma trava, a sala recolhe `TakeAmbushUpdate`, substitui a observação
+pelo ID e registra os novos leitores desse golpe. Com `keep`, só a tentativa
+original ainda vigente pode ganhar leitores. A visão do trajeto, das reações
+já abertas e das ações anteriores continua a de cada abertura.
+
 Na troca de turno, `pendingSight` adia a publicação da ação de quem está
 Escondido ou tenta se esconder. O cliente pode reconectar durante a gravação
 anterior. A corrente e a identidade só saem com os leitores da abertura.

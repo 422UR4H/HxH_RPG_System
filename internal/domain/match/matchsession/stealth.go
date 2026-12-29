@@ -218,19 +218,43 @@ func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID) (
 	if err != nil {
 		return nil, nil, err
 	}
-	keep := !current.Everyone && s.HiddenAttackPolicy(act) == "keep"
-	owner := s.charToPlayer[actor.String()]
+	// Só a ação principal aceita troca de alvos. A abertura de uma resposta
+	// no mesmo turno não pode substituir a Furtividade do golpe original.
+	if t := s.openTurn(); t != nil && t.GetID() == turn && t.ActionRef().GetID() == act {
+		s.openAmbush = &openingAmbush{
+			report: *o, attemptID: current.ID, difficulty: current.Stealth.Outcome.Total,
+			included: make(map[uuid.UUID]bool, len(targets)),
+		}
+		for _, id := range targets {
+			s.openAmbush.included[id] = true
+		}
+	}
+	updated, _ := s.applyAmbushReadings(*o, current.ID, o.Readings, closed.ambush == nil)
+	return o, updated, nil
+}
+
+// Só as novas leituras concedem visão. Reprocessar a lista inteira devolveria
+// uma permissão que o mestre já pode ter retirado de outro jogador.
+func (s *MatchSession) applyAmbushReadings(o skilltest.Observation, attemptID uuid.UUID, readings []skilltest.Reading, open bool) (*skilltest.Observation, []uuid.UUID) {
+	current, ok := s.CurrentStealth(o.ActorID)
+	keep := ok && current.ID == attemptID && s.HiddenAttackPolicy(o.ActionID) == "keep"
+	owner := s.charToPlayer[o.ActorID.String()]
 	var updated *skilltest.Observation
-	for _, v := range o.Readings {
+	var viewers []uuid.UUID
+	for _, v := range readings {
 		id, passed := v.Check.CharacterID, v.Check.Passed()
-		if closed.ambush == nil {
-			s.SetSurprised(act, id, !passed)
+		if open {
+			s.SetSurprised(o.ActionID, id, !passed)
 		}
 		if !keep || !passed {
 			continue
 		}
 		player := s.charToPlayer[id.String()]
-		if _, seen := current.Grants[player]; seen || player == owner || !s.IsPlayerParticipant(player) {
+		if player == owner || !s.IsPlayerParticipant(player) {
+			continue
+		}
+		viewers = append(viewers, player)
+		if _, seen := current.Grants[player]; seen || current.Everyone {
 			continue
 		}
 		if updated == nil {
@@ -245,7 +269,7 @@ func (s *MatchSession) Ambush(actor, turn, act uuid.UUID, targets []uuid.UUID) (
 	if updated != nil {
 		s.RememberObservation(current)
 	}
-	return o, updated, nil
+	return updated, viewers
 }
 
 // Search reutiliza a tentativa inclusive quando a parede muda o sentido de uma comparação.
