@@ -200,8 +200,7 @@ func stunnedPieces(points int, recovery bool) []Piece {
 	return out
 }
 
-// injuredPieces: cada parte marcada dá os seus níveis de desvantagem (ausente = 1); o
-// inutilizado carrega a desvantagem do machucado e ainda avisa o mestre.
+// A parte inutilizada pesa pelo menos 3 níveis sem alterar os níveis do machucado.
 func injuredPieces(injuries map[Domain]InjuryLevel, levels map[Domain]int) []Piece {
 	var out []Piece
 	for _, d := range AllDomains() {
@@ -209,10 +208,11 @@ func injuredPieces(injuries map[Domain]InjuryLevel, levels map[Domain]int) []Pie
 		if !ok {
 			continue
 		}
-		n := levels[d]
-		if n < 1 {
-			n = 1
+		minLevels := 1
+		if lvl == InjuryDisabled {
+			minLevels = 3
 		}
+		n := max(minLevels, levels[d])
 		out = append(out, Piece{Kind: PieceTestPenalty, Scope: Scope{Domain: d}, Disadvantage: n})
 		if lvl == InjuryDisabled {
 			out = append(out, Piece{Kind: PieceDomainWarning, Domain: d})

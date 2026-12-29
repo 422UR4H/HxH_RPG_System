@@ -103,7 +103,7 @@ func TestPieces_Composition(t *testing.T) {
 		}},
 		{"injured hurt and disabled", se.Effect{Kind: se.KindInjured, Params: se.Params{Injuries: map[se.Domain]se.InjuryLevel{
 			se.DomainAttack: se.InjuryHurt, se.DomainMovement: se.InjuryDisabled}}}, []se.Piece{
-			pen(dom(se.DomainAttack), 1, 0), pen(dom(se.DomainMovement), 1, 0),
+			pen(dom(se.DomainAttack), 1, 0), pen(dom(se.DomainMovement), 3, 0),
 			{Kind: se.PieceDomainWarning, Domain: se.DomainMovement},
 		}},
 		{"slowed", se.Effect{Kind: se.KindSlowed, Params: se.Params{Disadvantage: 3}}, []se.Piece{

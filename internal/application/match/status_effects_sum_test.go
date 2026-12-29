@@ -1,6 +1,7 @@
 package match_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -68,6 +69,50 @@ func TestStatusEffectsUC_SumOnReapply(t *testing.T) {
 					t.Errorf("%s %s: alias %q audience %+v, want the existing ones", kind, where, e.Alias, e.Audience)
 				}
 			}
+		}
+	})
+
+	for _, tc := range []struct {
+		name        string
+		draft       statuseffect.Draft
+		wantAliases [2]string
+		wantPublic  bool
+	}{
+		{"only alias", statuseffect.Draft{Kind: statuseffect.KindBleeding, Alias: "Ferida"}, [2]string{"Ferida", "Ferida"}, false},
+		{"only visibility", statuseffect.Draft{Kind: statuseffect.KindBleeding, Audience: &statuseffect.Audience{Everyone: true}}, [2]string{"Corte", "Arranhão"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSESession(t)
+			ids := []uuid.UUID{f.pc1, f.pc2}
+			viewers := []*statuseffect.Audience{{Players: []uuid.UUID{f.p1}}, {Players: []uuid.UUID{f.p2}}}
+			for i, alias := range []string{"Corte", "Arranhão"} {
+				mustApply(t, uc, f, ids[i], statuseffect.Draft{Kind: statuseffect.KindBleeding, Alias: alias, Audience: viewers[i]}, now)
+			}
+			in := appmatch.ApplyStatusEffectInput{CharacterIDs: ids, Draft: tc.draft}
+			ch, err := uc.Apply(f.s, f.master, f.master, in, now)
+			if err != nil || len(ch.Writes) != 2 {
+				t.Fatalf("soma em lote = %+v, erro = %v", ch, err)
+			}
+			for i, id := range ids {
+				want := viewers[i]
+				if tc.wantPublic {
+					want = &statuseffect.Audience{Everyone: true}
+				}
+				e := f.s.StatusEffectsOf(id)[0]
+				if e.Params.Intensity != 20 || e.Alias != tc.wantAliases[i] || !reflect.DeepEqual(e.Audience, want) {
+					t.Errorf("soma em %s: intensidade %d, apelido %q, lista %+v", id, e.Params.Intensity, e.Alias, e.Audience)
+				}
+			}
+		})
+	}
+
+	t.Run("stunned without extra points can still change its alias", func(t *testing.T) {
+		f := newSESession(t)
+		mustApply(t, uc, f, f.pc1, statuseffect.Draft{Kind: statuseffect.KindStunned, Params: statuseffect.ParamsInput{Points: intp(5)}}, now)
+		in := appmatch.ApplyStatusEffectInput{CharacterIDs: []uuid.UUID{f.pc1}, Draft: statuseffect.Draft{Kind: statuseffect.KindStunned, Alias: "Choque"}}
+		ch, err := uc.Apply(f.s, f.master, f.master, in, now)
+		if err != nil || len(ch.Writes) != 1 || ch.Writes[0].Effect.Alias != "Choque" || ch.Writes[0].Effect.Params.Points != 5 {
+			t.Fatalf("troca sem pontos = %+v, erro = %v", ch, err)
 		}
 	})
 

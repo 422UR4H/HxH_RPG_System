@@ -26,6 +26,8 @@ type IStatusEffects interface {
 type ApplyStatusEffectInput struct {
 	CharacterIDs []uuid.UUID
 	Draft        statuseffect.Draft
+	// Marcam os campos presentes mesmo quando o mestre envia "" ou a visibilidade padrão.
+	SetAlias, SetAudience bool
 }
 
 // StatusEffectChange é o resultado de uma mudança já aplicada na sessão.
@@ -164,6 +166,10 @@ func (uc *StatusEffectsUC) Apply(
 	if err := s.RollStatusDifficulty(&draft.Params); err != nil {
 		return StatusEffectChange{}, err
 	}
+	fields := statuseffect.SumFields{
+		Alias:    in.SetAlias || draft.Alias != "",
+		Audience: in.SetAudience || draft.Audience != nil,
+	}
 
 	// Tudo ou nada: calcula o conjunto seguinte de cada ficha; só depois troca todos.
 	// nexts[i] == nil é o sinal de que a ficha i não muda (reaplicar sem somar nada): fica fora da
@@ -176,7 +182,7 @@ func (uc *StatusEffectsUC) Apply(
 		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
 			return StatusEffectChange{}, err
 		}
-		next, added, merged, err := statuseffect.Apply(s.StatusEffectsOf(id), id, draft, uc.newID, now)
+		next, added, merged, err := statuseffect.ApplyWithSumFields(s.StatusEffectsOf(id), id, draft, fields, uc.newID, now)
 		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
 			if existsCause == nil {
@@ -189,7 +195,7 @@ func (uc *StatusEffectsUC) Apply(
 			return StatusEffectChange{}, err
 		}
 		if merged == nil && len(added) == 0 {
-			// Reaplicar sem somar nada (Atordoado sem pontos): nada muda nesta ficha.
+			// Atordoado sem pontos novos nem mudança de apelido ou visibilidade.
 			continue
 		}
 		next, writes := applicationWrites(next, added, merged, now)

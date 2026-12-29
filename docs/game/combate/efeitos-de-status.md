@@ -23,9 +23,11 @@ Mais cinco regras:
 - **Existe um Sangrando, nunca dois.** Se duas fontes fazem o mesmo personagem sangrar, elas somam
   no número do Sangrando. Status diferentes convivem.
 - **Aplicar de novo soma** no Sangrando, Queimando, Envenenado (a intensidade) e Atordoado (os
-  pontos), venha do mestre, da falha de um teste ou do atordoamento depois do dano. O status que já
-  estava fica com o apelido e com quem o vê; só o número cresce. Nos outros status, aplicar de novo
-  é recusado: o mestre edita o que já está lá.
+  pontos), venha do mestre, da falha de um teste ou do atordoamento depois do dano. Na soma que vem
+  da falha ou do atordoamento, o status que já estava fica com o apelido e com quem o vê; só o número
+  cresce. Quando é o mestre quem aplica de novo, ele pode trocar no mesmo pedido o apelido e quem vê;
+  o que ele não mexer fica como está, em cada personagem [dono, 2026-12-28]. Nos outros status,
+  aplicar de novo é recusado: o mestre edita o que já está lá.
 - **Um status dura até sair.** Ele continua valendo fora da batalha e entre uma sessão e outra. Mudar
   de cena não tira nenhum. A única exceção é a Guarda aberta, que sai quando a batalha acaba.
 - **Quem aplica:** hoje, **o mestre**. Ele escolhe o personagem, o status, preenche o que aquele
@@ -104,6 +106,9 @@ Alguns status têm um número. Ele não se comporta igual em todos, e o tipo del
   precisa vencê-la num teste só. O que a muda é o mundo: alguém cortando a corda aos poucos, alguém
   somando força. Por enquanto, **só o mestre a muda**, editando o status. O mestre a digita ou a
   rola (rolada, vale até ele editar) e escolhe quem a vê: todos, só depois da tentativa, ou ninguém.
+  Na tela, ele pode rolar, ver o resultado e rolar de novo antes de confirmar; ou confirmar sem rolar,
+  e o sistema rola na hora. O mesmo vale para a CD de um teste pedido e para a do teste dentro de uma
+  ação [dono, 2026-12-28].
   ⏳ Regras automáticas podem vir depois.
 - **Barra que sobe com o tempo** (o afogamento do Asfixiando): **só sobe**, até a causa passar.
 - **Barra de frio** (Congelando): **sobe** no frio, pela intensidade, e **desce** enquanto o
@@ -348,8 +353,16 @@ fios, escombros, gelo.
 ele decide).
 - **Um só por personagem:** lesões novas somam as partes marcadas. Referência: braço, ataque e
   defesa; perna, movimento e esquiva; mão, ataque. O sistema não guarda qual braço ou qual mão.
-- **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). Vale para a
-  parte machucada e para a inutilizada.
+- **Número:** os níveis de desvantagem de **cada parte marcada**, de 1 a 10 (padrão 1). O mestre
+  escolhe o número só na parte machucada. A parte inutilizada pesa **3 níveis**, ou os da parte
+  machucada se eram mais. Esse peso conta quando o mestre deixa a ação passar [dono, 2026-12-28].
+  Por quê: 3 desvantagens ficam com os 2 piores de 5 dados, que dão em média 6 em vez de 11. Usar
+  uma parte inutilizada rende mais ou menos metade dos dados, bem mais que o 1 nível padrão do
+  machucado (média perto de 8,5). Exemplo: o Leorio com o braço machucado 1 que quebra fica com 3;
+  um machucado 5 que piora continua 5.
+- **Por que o sistema não faz falhar sozinho:** ele não sabe qual braço segura a arma. Se o Gon tem
+  o braço direito inutilizado e ataca com o esquerdo, o mestre deixa passar. O sentido anulado é
+  diferente: um teste de Visão é sempre do olho, então ele falha sozinho.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** só com cura (habilidade, item, cura depois da partida). Socorro na hora não devolve o uso.
   Até haver cura, o mestre decide quando sai.
@@ -749,9 +762,9 @@ como movimentos, então a linha do Caído se completa quando o movimento for red
 ## O que pesa nos testes
 
 Quando um status afeta um teste, o sistema soma isso ao cálculo da rolagem, junto da condição do
-mestre. O que cada um faz:
+mestre. Na tela, isso se chama **Peso nos testes** [dono, 2026-12-28]. O que cada um faz:
 
-- **Lesionado:** uma desvantagem em todo teste da parte machucada (o repelir é teste de ataque **e** de defesa).
+- **Lesionado:** os níveis de cada parte marcada em todo teste dela (o repelir é teste de ataque **e** de defesa). A parte inutilizada também avisa o mestre, que decide se a ação passa.
 - **Lento:** os níveis de desvantagem em todo teste de Agilidade e de Celeridade, inclusive a velocidade de uma fuga.
 - **Sentido prejudicado:** os níveis de desvantagem e/ou o número do status nos testes daquele sentido.
 - **Sentido anulado:** o teste do sentido falha sozinho. A Visão anulada ainda dá uma desvantagem no ataque, na defesa e na esquiva.
@@ -886,6 +899,10 @@ O Congelando fechou em 2026-12-19 e subiu para a sua ficha. A Finta fechou em 20
 > - TODO (cura do Lesionado): sai com habilidade ou item de cura, cura após a partida ou a futura recuperação (spec §5.3).
 >
 > - TODO (Lento): pesa nos testes de Agilidade e Celeridade desde a fase 3 dos testes (PR 1). Se ele também encurta a distância, fecha com o redesenho do movimento (spec §5.3).
+>
+> - **Soma implementada** (dono, 2026-12-28). Em `apply_status_effect`, o mestre troca `alias` e `visibility` na própria soma. Cada personagem conserva os campos omitidos. A soma automática preserva os dois. Ver [contrato](../../dev/api/match-status-effects.md#reaplicar-soma).
+>
+> - Nada a mudar no back (CD rolada na tela, dono, 2026-12-28): rolou na tela, o front envia o número; não rolou, envia os dados e o servidor rola, como hoje. No primeiro caminho, o histórico não sabe que a CD saiu de dados.
 >
 > - TODO (traz junto, tela): o back aceita não trazer (`bringAlong`, fase 3, PR 1); falta o painel de aplicar mostrar "o Caído vem junto", já marcado, para o mestre desmarcar.
 >

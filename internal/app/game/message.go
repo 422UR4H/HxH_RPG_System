@@ -1975,14 +1975,14 @@ type StatusEffectParamsPayload = statuswire.Params
 type StatusEffectVisibilityPayload = statuswire.Visibility
 
 // ApplyStatusEffectPayload aplica um efeito a um ou mais personagens (tudo ou nada).
-// Visibility ausente = padrão do tipo.
+// Na soma, Alias e Visibility ausentes preservam o valor de cada personagem.
 type ApplyStatusEffectPayload struct {
 	CharacterIDs []uuid.UUID                    `json:"characterIds"`
 	Kind         string                         `json:"kind"`
 	Sense        string                         `json:"sense,omitempty"`
 	Aptitude     string                         `json:"aptitude,omitempty"`
 	Params       StatusEffectParamsPayload      `json:"params"`
-	Alias        string                         `json:"alias,omitempty"`
+	Alias        *string                        `json:"alias,omitempty"`
 	Visibility   *StatusEffectVisibilityPayload `json:"visibility,omitempty"`
 	// ActionID é a action do turno aberto (ou uma reação dela) a que esta mudança pertence, no
 	// histórico; ausente = do turno/round como um todo. Igual nos três comandos.

@@ -107,6 +107,56 @@ func TestStatusHistory_StampedOutsideTurn(t *testing.T) {
 	}
 }
 
+func TestStatusHistory_SumChangesViewers(t *testing.T) {
+	store := &fakeStatusEffectStore{}
+	f := newHistoryFixture(t, store)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, other, mc, pc, bc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
+
+	payload := map[string]any{"characterIds": []uuid.UUID{f.victimID}, "kind": "poisoned", "alias": "Veneno"}
+	id := applyAndWait(t, master, mc, payload).StatusEffects[0].ID
+	awaitStatusCount(t, "dono", pc, 1)
+
+	// A mesma soma tira o status do dono e o mostra ao outro jogador.
+	payload["alias"] = " Peçonha "
+	payload["visibility"] = map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.bystanderUUID}}
+	applyAndWait(t, master, mc, payload)
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "dono", pc, 2)
+	assertKinds(t, "dono", lastStatusUpdate(t, pc).StatusEffects)
+	assertStatusCount(t, "outro jogador", bc, 1)
+	visible := lastStatusUpdate(t, bc).StatusEffects
+	assertKinds(t, "outro jogador", visible, "poisoned")
+	if e := visible[0]; e.ID != id || e.Alias != "Peçonha" || e.Params.Intensity == nil || *e.Params.Intensity != 20 ||
+		!e.OnlyYou || e.Visibility != nil || e.Public != nil {
+		t.Fatalf("projeção da soma = %+v", e)
+	}
+	writes, _ := store.snapshot()
+	if len(writes) != 2 || len(writes[1]) != 1 {
+		t.Fatalf("esperava uma aplicação e uma edição, recebi %+v", writes)
+	}
+	if w := writes[1][0]; w.Effect.ID != id || w.Effect.Alias != "Peçonha" || w.Effect.Params.Intensity != 20 ||
+		w.Event == nil || w.Event.Change != statuseffect.ChangeEdited || w.Event.Listing.Everyone ||
+		!slices.Equal(w.Event.Listing.Players, []uuid.UUID{f.bystanderUUID}) {
+		t.Fatalf("registro da soma = %+v, evento = %+v", w.Effect, w.Event)
+	}
+
+	// Limpar o apelido e voltar ao padrão são escolhas explícitas.
+	payload["alias"] = ""
+	payload["visibility"] = map[string]any{"mode": "default"}
+	reset := applyAndWait(t, master, mc, payload).StatusEffects[0]
+	if reset.Alias != "" || reset.Visibility == nil || reset.Visibility.Mode != "default" {
+		t.Fatalf("estado do mestre = %+v", reset)
+	}
+	awaitStatusCount(t, "dono", pc, 3)
+	awaitStatusCount(t, "outro jogador", bc, 2)
+	assertKinds(t, "dono", lastStatusUpdate(t, pc).StatusEffects, "poisoned")
+	assertKinds(t, "outro jogador", lastStatusUpdate(t, bc).StatusEffects)
+}
+
 func TestStatusHistory_UnconsciousBringsTwoEvents(t *testing.T) {
 	store := &fakeStatusEffectStore{}
 	f := newHistoryFixture(t, store)
