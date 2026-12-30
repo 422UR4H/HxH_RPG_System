@@ -97,10 +97,24 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 traduzem erros de `internal/domain/repository` (`ErrCampaignNotFound` e `ErrScenarioNotFound`)
 para os erros dos casos de uso, sem depender do PostgreSQL.
 
-**Exclusão de campanha.** A chave estrangeira de `character_sheets.campaign_uuid`
-usa `ON DELETE SET NULL`. Na mesma transação que exclui a campanha, o banco
-solta as fichas vinculadas e mantém seus donos. A migração também solta fichas
-que ainda apontavam para campanhas já excluídas.
+### Exclusão de campanha
+
+Uma partida já iniciada impede a exclusão da campanha. Na transação de
+`DeleteCampaign`, o gateway trava primeiro a campanha para impedir novos
+vínculos e depois as partidas ainda sem início, em ordem de UUID. O
+`DELETE` verifica `game_start_at` em uma nova instrução para enxergar
+um início confirmado durante a espera. As partidas já iniciadas ficam
+fora da segunda trava porque o encerramento atualiza a partida antes da campanha.
+
+Ao excluir a campanha, o banco exclui as partidas. Tanto nessa
+cascata quanto na exclusão direta da partida, o banco remove as inscrições e os
+vínculos dos participantes. Um NPC adicionado antes do início perde o vínculo
+com a partida e mantém a ficha.
+
+A chave estrangeira de `character_sheets.campaign_uuid` usa `ON DELETE SET NULL`.
+Na mesma transação que exclui a campanha, o banco solta as fichas vinculadas e
+mantém seus donos. A migração `20261219000000` também solta fichas que ainda
+apontavam para campanhas já excluídas.
 
 ---
 
