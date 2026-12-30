@@ -128,6 +128,8 @@ func TestBattleEndWithOpenTurnRecordsOnClose(t *testing.T) {
 	applyStatus(t, master, mc, f.npcID, "openGuard", nil)
 	turnID := f.openAttackTurn(t, master, player, mc)
 	applyStatus(t, master, mc, f.victimID, "openGuard", nil)
+	// O jogador precisa ter recebido as duas aplicações antes de contarmos as saídas.
+	awaitStatusCount(t, "player", pc, 2)
 	writesBefore, attemptsBefore := store.snapshot()
 	skipM := mc.count(game.MsgTypeStatusEffectsUpdated)
 	skipP := pc.count(game.MsgTypeStatusEffectsUpdated)

@@ -373,6 +373,9 @@ func TestReplacingOpenReactionTreatsEachCheckOnce(t *testing.T) {
 	awaitStatusCount(t, "master", mc, 1)
 	id := lastEffectID(t, mc, f.victimID, "bleeding")
 	f.openAttackTurn(t, master, player, mc)
+	if !mc.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
+		t.Fatal("the master did not receive the opening resolution")
+	}
 	rid := lastResolutionUpdated(t, mc).Targets[0].Reaction.ReactionID
 	sendWS(t, master, "add_chain_test", map[string]any{
 		"actionId": rid, "subject": map[string]any{"skill": "Vision"}, "position": 0, "against": id,
