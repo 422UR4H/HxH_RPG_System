@@ -2,6 +2,10 @@ package game_test
 
 import (
 	"context"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +153,94 @@ func TestFeintAudienceAfterVisibilityChange(t *testing.T) {
 			}
 			f.awaitPersisted(t)
 			assertFeintHistoryAfterEdit(t, f, check.ID, effect, tc.hiddenAtOpen)
+		})
+	}
+}
+
+// Sem ação seguinte, nenhuma mudança da fila pode corrigir a barra do alvo.
+func TestFeintMovementBarsAfterHiddenOpening(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		attack bool
+		margin int
+	}{
+		{"move, pass by 2", false, 2},
+		{"move, pass by 12", false, 12},
+		{"attack with move, pass by 2", true, 2},
+		{"attack with move, pass by 12", true, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
+			if _, err := f.session.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			f.setRollSource(faceSource(7))
+			h := &hiddenTable{f: f}
+			h.master, h.player, h.blind, h.mc, h.pc, h.bc = f.connectNoBoard(t)
+			defer h.master.Close() //nolint:errcheck
+			defer h.player.Close() //nolint:errcheck
+			defer h.blind.Close()  //nolint:errcheck
+			effect := h.hide(t, f.attackerID, nil)
+			extra := map[string]any{"feint": map[string]any{}, "move": map[string]any{
+				"category": "Dash", "position": [3]int{5, 4},
+			}}
+			imitation := map[string]int{"move": 14}
+			if tc.attack {
+				imitation["action"] = 14
+			} else {
+				extra["attack"] = nil
+			}
+			enqueueChainAttack(t, h.player, f.attackerID, f.bystanderID, extra)
+			turnID := h.openNext(t)
+			if opened := lastTurnOpened(t, h.bc); !opened.ActorHidden || opened.ActionID != uuid.Nil {
+				t.Fatal("target saw the hidden action")
+			}
+			sendWS(t, h.master, "edit_status_effect", map[string]any{
+				"statusEffectId": effect,
+				"visibility":     map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.playerUUID, f.bystanderUUID}},
+			})
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			before := lastBarsUpdated(t, h.bc)
+			check := lastOf[game.ActionChainUpdatedPayload](t, h.mc, game.MsgTypeActionChainUpdated).Chain.FeintChecks[0]
+			if check.Margin == nil || *check.Margin != -3 || !maps.Equal(before.Prices, imitation) || len(barsByChar(before)[f.attackerID].MoveSpeeds) != 1 {
+				t.Fatalf("expected a failed check and the visible imitation, got %+v, %+v", check, before)
+			}
+
+			count := h.bc.count(game.MsgTypeBarsUpdated)
+			authorCount := h.pc.count(game.MsgTypeBarsUpdated)
+			sendWS(t, h.master, "edit_chain_test", map[string]any{"testId": check.ID, "modifier": tc.margin - *check.Margin})
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			edited := lastOf[game.ActionChainUpdatedPayload](t, h.mc, game.MsgTypeActionChainUpdated).Chain.FeintChecks[0]
+			if edited.Margin == nil || *edited.Margin != tc.margin {
+				t.Fatalf("unexpected edited check: %+v", edited)
+			}
+			if h.bc.count(game.MsgTypeFeintPerceived) != 0 || h.bc.count(game.MsgTypeActionChainUpdated) != 0 {
+				t.Error("target received the hidden action or its check")
+			}
+			if h.pc.count(game.MsgTypeBarsUpdated) != authorCount || h.pc.count(game.MsgTypeFeintPerceived) != 0 {
+				t.Error("target's perception reached the author")
+			}
+			raw := string(lastBarsRaw(t, h.bc))
+			assertPlayerBarsView(t, raw)
+			if strings.Contains(raw, lastTurnOpened(t, h.mc).ActionID.String()) || strings.Contains(raw, check.ID.String()) {
+				t.Error("target's bars exposed the action or check id")
+			}
+			after := lastBarsUpdated(t, h.bc)
+			row := barsByChar(after)[f.attackerID]
+			if n := h.bc.count(game.MsgTypeBarsUpdated) - count; n != 1 || after.Seq <= before.Seq ||
+				len(after.Prices) != 1 || after.Prices["action"] != 14 ||
+				len(row.MoveSpeeds) != 0 || !slices.Equal(row.ActionSpeeds, []int{14}) {
+				t.Errorf("target got %d updates, prices %v, seq %d -> %d, speeds %v/%v", n, after.Prices, before.Seq, after.Seq, row.ActionSpeeds, row.MoveSpeeds)
+			}
+			conn, full, _ := reconnectFullState(t, "target", h.blind, f.server.URL, f.bystanderUUID, f.matchUUID)
+			defer conn.Close() //nolint:errcheck
+			if full.OpenTurn == nil || full.OpenTurn.TurnID != turnID || !full.OpenTurn.ActorHidden ||
+				full.OpenTurn.ActionID != uuid.Nil || len(full.Chains) != 0 {
+				t.Error("reconnection revealed the hidden action")
+			}
+			if !reflect.DeepEqual(full.Bars, after) {
+				t.Errorf("live prices %v (seq %d), reconnected %v (seq %d)", after.Prices, after.Seq, full.Bars.Prices, full.Bars.Seq)
+			}
 		})
 	}
 }

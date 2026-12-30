@@ -66,6 +66,8 @@ type chainNews struct {
 	settled settledChains
 	// deliveries são os action_chain_updated montados sob a trava (o mestre primeiro).
 	deliveries []skillTestDelivery
+	// A leitura muda as barras até para o alvo que não viu o autor na abertura.
+	feintReaders []*Client
 	// statuses são a Guarda aberta posta ou tirada no turno aberto (ou fora dele), assentada pelo
 	// mesmo caminho de uma mudança de status (settleStatusChangeLocked), uma por leva.
 	statuses []settledStatus
@@ -80,14 +82,15 @@ type chainNews struct {
 }
 
 func (n chainNews) empty() bool {
-	return len(n.perceptions) == 0 && len(n.deliveries) == 0 && len(n.statuses) == 0 && len(n.closedChars) == 0 &&
-		len(n.closedHP) == 0 && len(n.closedCancelled) == 0
+	return len(n.perceptions) == 0 && len(n.deliveries) == 0 && len(n.feintReaders) == 0 &&
+		len(n.statuses) == 0 && len(n.closedChars) == 0 && len(n.closedHP) == 0 && len(n.closedCancelled) == 0
 }
 
 // merge junta duas notícias na ordem: as correntes de n antes das de o.
 func (n chainNews) merge(o chainNews) chainNews {
 	n.perceptions = append(n.perceptions, o.perceptions...)
 	n.deliveries = append(n.deliveries, o.deliveries...)
+	n.feintReaders = append(n.feintReaders, o.feintReaders...)
 	n.closedChars = append(n.closedChars, o.closedChars...)
 	n.statuses = append(n.statuses, o.statuses...)
 	n.closedHP = append(n.closedHP, o.closedHP...)
@@ -104,9 +107,9 @@ func (r *Room) announceChainNews(n chainNews) {
 	}
 	for _, d := range n.deliveries {
 		d.client.SendMessage(d.msg)
-		if d.msg.Type == MsgTypeFeintPerceived {
-			r.syncFeintReaderBars(d.client)
-		}
+	}
+	for _, c := range n.feintReaders {
+		r.syncFeintReaderBars(c)
 	}
 	// A resolução que a mudança refez vai depois da lista nova de status, como a da abertura
 	// (status_effects_updated → resolution_updated).
@@ -175,8 +178,8 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 //     (undoInTurnAppliesLocked), e o par que chega na mesma leva se anula aqui (eraseAppliedPairs);
 //   - as correntes que aconteceram, e as cuja Guarda mudou, ganham os leitores
 //     (grantChainViewersLocked) e o action_chain_updated de cada destinatário, montado aqui;
-//   - os testes contra a finta que passaram dão ao dono do alvo a linha e o feint_perceived
-//     (feintsPassedLocked).
+//   - passar contra a finta dá ao dono do alvo a leitura e as barras reais. Só quem viu o
+//     autor na abertura recebe também feint_perceived (feintsPassedLocked).
 //
 // O chamador segura r.mu (escrita) e r.session não é nil.
 func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
@@ -257,7 +260,7 @@ func (r *Room) applyChainHappeningReadersLocked(
 	out.deliveries = r.chainDeliveriesLocked(ids, prev)
 	// Logo depois do action_chain_updated da abertura (ou da edição que o fez passar): a finta
 	// percebida vai ao dono do alvo que passou, se viu a ação abrir.
-	out.deliveries = append(out.deliveries, r.feintsPassedLocked(h.Feints)...)
+	r.feintsPassedLocked(h.Feints, &out)
 	return out
 }
 
@@ -267,13 +270,12 @@ func (r *Room) applyChainHappeningReadersLocked(
 // Com o turno aberto, feint_perceived leva a finta e o teste em afterRoll só a quem viu
 // a ação abrir, pela mesma projeção da reconexão (match_full_state, PerceivedFeints).
 // O chamador segura r.mu (escrita).
-func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
+func (r *Room) feintsPassedLocked(ids []uuid.UUID, out *chainNews) {
 	if len(ids) == 0 || r.session == nil {
-		return nil
+		return
 	}
 	now := r.now().Truncate(time.Microsecond)
 	owners := r.session.GetCharToPlayer()
-	var out []skillTestDelivery
 	for _, ch := range r.session.Chains() {
 		for _, ck := range ch.FeintChecks {
 			if !slices.Contains(ids, ck.ID) || !ck.Passed() {
@@ -294,21 +296,24 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
-			if a == nil || !open || a.Feint == nil || !connected || !r.viewerFor(owner, false).Perceives(a.GetActorID()) {
+			if a == nil || !open || a.Feint == nil || !connected {
+				continue
+			}
+			out.feintReaders = append(out.feintReaders, c)
+			if !r.viewerFor(owner, false).Perceives(a.GetActorID()) {
 				continue
 			}
 			v, ok := skilltest.FeintView(ck)
 			if !ok {
 				continue
 			}
-			out = append(out, skillTestDelivery{c, NewServerMessage(MsgTypeFeintPerceived, FeintPerceivedPayload{
+			out.deliveries = append(out.deliveries, skillTestDelivery{c, NewServerMessage(MsgTypeFeintPerceived, FeintPerceivedPayload{
 				TurnID: r.session.CurrentTurnID(), ActionID: ch.ActionID, TargetID: ck.CharacterID,
 				Feint: FeintPerceivedFeint{SkillName: enum.Feint.String()},
 				Test:  skilltestwire.PlayerCheckOf(ck, v, nil),
 			})})
 		}
 	}
-	return out
 }
 
 // eraseAppliedPairs tira, de uma leva de escritas, o efeito aplicado e removido na mesma leva
