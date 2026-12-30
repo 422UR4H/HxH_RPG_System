@@ -59,6 +59,10 @@ Lobby → Playing → Closed
 
 - **Lobby** → **Playing**: Apenas o mestre pode iniciar (`StartMatch`). Valida `userUUID == masterUUID` e `state == RoomStateLobby`. Chama `StartMatchUC.Start` que persiste `game_start_at` no banco e rejeita enrollments pendentes.
 - **Playing** → **Closed**: Sala fecha quando o último client desconecta, no `end_match` (todos recebem `match_ended` + close 4002) ou via `Hub.Stop()`.
+
+Fechar o lobby ou encerrar a partida pode coincidir com a parada do hub. Todas essas
+chamadas a `Room.Stop` fecham o canal `stop` uma única vez (`sync.Once`). O pedido
+de parada retorna sem esperar a saída da sala. Só `Room.Run` fecha `done`, ao sair.
 - Só a conexão do **mestre** cria a sala (abre o lobby). O jogador que conecta sem sala recebe `lobby_not_open` + close 4001; o mestre pode cancelar o lobby (`cancel_lobby` → `lobby_closed`). Contrato: [`api/game-lobby.md`](api/game-lobby.md).
 
 As tabelas abaixo são o núcleo original do protocolo. As mensagens do lobby, do mapa e da mesa
