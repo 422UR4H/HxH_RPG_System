@@ -19,6 +19,7 @@ func TestGrabRefusalCodes(t *testing.T) {
 	}{
 		{"unknown mode", map[string]any{"attack": map[string]any{"grab": "both", "hit": map[string]any{}}}, "invalid_action"},
 		{"with a weapon", map[string]any{"attack": map[string]any{"grab": "simple", "weapon": "Sword", "hit": map[string]any{}}}, "invalid_action"},
+		{"with an explicit fist", map[string]any{"attack": map[string]any{"grab": "simple", "weapon": "Fist", "hit": map[string]any{}}}, "invalid_action"},
 		{"no target", map[string]any{"attack": grab, "targetId": []string{}}, "game_error"},
 		{"resistance on an action", map[string]any{"grabResistance": "Force"}, "game_error"},
 	} {

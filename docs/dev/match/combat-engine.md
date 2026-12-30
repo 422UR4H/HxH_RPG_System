@@ -736,9 +736,10 @@ ação, se é **neutra** (`default`, `dodge`, `closedDodge`, `nothing`) e o **go
 ataque repelido). `Act` decide entrada por entrada:
 
 - **O bônus do repelir é um bônus de fluxo** (dono, 2026-12-19): nasce com `Modifier.MadeWith`
-  (`resolveRepel` guarda a arma do repelir; nil = mãos nuas). É **usado** só por um golpe contra o
-  repelido (`Against.AppliesToAny`) com a mesma arma (`MadeWith.Same`: mesma arma, ou mãos nuas nos
-  dois); **mantido** pela finta ou por um ato neutro (ambos marcam "agiu"); **perdido** por qualquer outro — sai do
+  (`resolveRepel` guarda a arma declarada). É **usado** só por um golpe contra o
+  repelido (`Against.AppliesToAny`) com a mesma arma. `MadeWith.Same` trata `nil` e `Fist` como
+  mãos nuas. O bônus é **mantido** pela finta ou por um ato neutro (ambos marcam "agiu")
+  e **perdido** por qualquer outro — sai do
   ledger sem entrar no livro gasto, então nunca conta no ato que o perdeu. Vários bônus são
   classificados um a um. `MadeWith` é o ponto de extensão das habilidades (o bônus seguir a
   habilidade antes da arma): hoje só tem a arma.
@@ -2205,7 +2206,10 @@ a reconversão usar posições antigas depois de mover uma peça ou editar uma p
 existir e o caminho deve estar livre. Arma corpo a corpo exige distância de até uma casa
 pela grade atual. Arma à distância usa a classificação compartilhada com a Carga.
 
-O envio copia a configuração antes de descartar a pendente. A sessão mantém as leituras
+O envio copia a configuração antes de descartar a pendente. `matchesStrike` usa
+`MadeWith.Same` para comparar as armas. Alternar entre punho omitido e explícito
+preserva a intenção, os dados, os ajustes e a Carga. Cada declaração mantém sua forma
+original, e o agarrão continua recusando qualquer arma explícita. A sessão mantém as leituras
 de ataque e repelir por id da reação. Edição ou reposicionamento pode converter, suspender
 ou reativar o golpe. A seleção da pendente, o débito e os dados já sorteados sobrevivem.
 A Carga às pressas usa a corrente da reação com um nível de desvantagem e sem atraso de fila.

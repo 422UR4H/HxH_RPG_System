@@ -1513,7 +1513,11 @@ mappings:
     game_docs:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até o próximo ato do dono que os gasta (LifetimeNextOwnAct, Act); o bônus do repelir lembra a arma (MadeWith)
+    notes: >-
+      ModifierLedger acumula bônus e penalidades com escopo, alvo e origem (system|master).
+      Repelir, aparar e a reserva da esquiva fechada valem até o ato do dono que os gasta
+      (LifetimeNextOwnAct, Act). MadeWith.Same equipara arma omitida e Fist para o
+      bônus de repelir e a conversão do golpe preparado em repelir ou contra-ataque.
 
   - code_path: internal/domain/match/own_act.go
     dev_docs:

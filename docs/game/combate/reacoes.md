@@ -272,6 +272,8 @@ enquanto o fluxo da batalha não para para ele.
   - **Usa** (e o bônus acaba): um **ataque** que inclui o oponente repelido (um ataque em área que
     o inclua conta), feito **com a mesma arma** do repelir; ou **repelir de novo** um ataque desse
     oponente, com a mesma arma. Mãos nuas contam como a mesma "arma" de mãos nuas.
+    Por exemplo, você repeliu de mãos nuas e ganhou +7. Se o próximo ato for um soco
+    contra esse oponente, a velocidade passa de 18 para 25. Com uma espada, fica em 18.
   - **Deixa como está:** a finta (não ganha velocidade com ele), a reação padrão, **Esquivar**, a **esquiva fechada** e **Não fazer nada**.
   - **Perde** (o bônus some sem ser usado, e não conta nesse ato): qualquer outra coisa — atacar
     só outra pessoa, atacar com outra arma, repelir outra pessoa ou com outra arma, qualquer
