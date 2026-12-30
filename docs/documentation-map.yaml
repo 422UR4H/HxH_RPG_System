@@ -1314,6 +1314,17 @@ mappings:
     notes: Campaign use cases
 
   # ─── Campaign: REST API ───
+  - code_path: internal/app/api/campaign/campaign_response.go
+    dev_docs:
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+      - path: docs/game/partidas.md
+        confidence: directly_affected
+    notes: "GET /campaigns/{uuid} — visibilidade de fichas e partidas"
+
   - code_path: internal/app/api/campaign/delete_campaign.go
     dev_docs:
       - path: docs/dev/api/campaign.md

@@ -14,8 +14,14 @@ Passa quem satisfaz **qualquer** uma:
    `ExistsSheetInCampaign`; submissão pendente não conta).
 
 "Privada" só tira a campanha da listagem pública; quem participa dela continua vendo e interagindo.
-A projeção segue o papel: master recebe a visão completa (inclui `pendingSheets`); qualquer outro
-recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `pendingSheets`).
+
+| Quem consulta | `characterSheets` | `matches` | Fichas pendentes |
+|---|---|---|---|
+| Mestre | PJs e NPCs em resumo privado | Todas | `pendingSheets` com todas as submissões |
+| Jogador com ficha aceita | PJs em resumo público | Públicas e privadas, mesmo sem inscrição na partida | `myPendingSheet` se houver submissão própria |
+| Jogador com submissão pendente ou visitante autenticado, em campanha pública | PJs em resumo público | Apenas públicas | `myPendingSheet` se houver submissão própria |
+
+Na visão do jogador, cada partida visível traz `myEnrollmentStatus` quando há inscrição dele naquela partida.
 
 ### Respostas
 

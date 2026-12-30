@@ -52,7 +52,7 @@ func ToMasterResponse(campaign *campaign.Campaign) CampaignMasterResponse {
 	}
 
 	return CampaignMasterResponse{
-		CampaignBaseResponse: toSummaryBaseResponse(campaign),
+		CampaignBaseResponse: toSummaryBaseResponse(campaign, true, nil),
 		CharacterSheets:      characterSheets,
 		PendingSheets:        pendingSheets,
 	}
@@ -63,17 +63,15 @@ func ToPlayerResponse(
 	enrollmentStatuses map[uuid.UUID]string,
 	playerUUID uuid.UUID,
 ) CampaignPlayerResponse {
-	base := toSummaryBaseResponse(c)
-
-	for i, m := range c.Matches {
-		if status, ok := enrollmentStatuses[m.UUID]; ok {
-			s := status
-			base.Matches[i].MyEnrollmentStatus = &s
-		}
-	}
-
+	hasAcceptedSheet := false
 	characterSheets := make([]sheet.CharacterPublicSummaryResponse, 0, len(c.CharacterSheets))
 	for _, cs := range c.CharacterSheets {
+		if cs.PlayerUUID == nil {
+			continue
+		}
+		if *cs.PlayerUUID == playerUUID {
+			hasAcceptedSheet = true
+		}
 		characterSheets = append(characterSheets, sheet.ToPublicSummaryResponse(&cs))
 	}
 
@@ -87,13 +85,15 @@ func ToPlayerResponse(
 	}
 
 	return CampaignPlayerResponse{
-		CampaignBaseResponse: base,
+		CampaignBaseResponse: toSummaryBaseResponse(c, hasAcceptedSheet, enrollmentStatuses),
 		CharacterSheets:      characterSheets,
 		MyPendingSheet:       myPendingSheet,
 	}
 }
 
-func toSummaryBaseResponse(campaign *campaign.Campaign) CampaignBaseResponse {
+func toSummaryBaseResponse(
+	campaign *campaign.Campaign, includePrivateMatches bool, enrollmentStatuses map[uuid.UUID]string,
+) CampaignBaseResponse {
 	var storyCurrentAtStr, storyEndAtStr *string
 	if campaign.StoryCurrentAt != nil {
 		formattedTime := campaign.StoryCurrentAt.Format(time.RFC3339)
@@ -106,7 +106,14 @@ func toSummaryBaseResponse(campaign *campaign.Campaign) CampaignBaseResponse {
 
 	matches := make([]match.MatchSummaryResponse, 0, len(campaign.Matches))
 	for _, m := range campaign.Matches {
-		matches = append(matches, match.ToSummaryResponse(&m))
+		if !m.IsPublic && !includePrivateMatches {
+			continue
+		}
+		summary := match.ToSummaryResponse(&m)
+		if status, ok := enrollmentStatuses[m.UUID]; ok {
+			summary.MyEnrollmentStatus = &status
+		}
+		matches = append(matches, summary)
 	}
 	return CampaignBaseResponse{
 		UUID:                    campaign.UUID,
