@@ -27,7 +27,10 @@ Uma **Campanha** é uma série de partidas conectadas por uma narrativa contínu
 
 - **Pública**: qualquer jogador logado pode visualizar, e ela aparece na lista de campanhas
   públicas para quem procura onde jogar (a lista não mostra as campanhas do próprio jogador e vem
-  ordenada pela próxima partida marcada)
+  ordenada pela próxima partida que você pode ver). Se há uma partida privada no dia 5 e
+  uma pública no dia 6, quem tem ficha aceita nessa campanha vê o dia 5, mesmo sem se
+  inscrever na partida. Quem ainda não tem ficha aceita vê o dia 6. Se não houver nenhuma
+  partida futura visível para você, a campanha aparece no fim da lista, sem data.
 - **Privada**: só o mestre e os jogadores com ficha aceita nela a veem. "Privada" só a tira da
   lista pública; quem participa continua vendo e jogando
 

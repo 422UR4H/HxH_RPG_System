@@ -1313,6 +1313,17 @@ mappings:
         confidence: possibly_affected
     notes: Campaign use cases
 
+  - code_path: internal/gateway/pg/campaign/read_campaign.go
+    dev_docs:
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+    notes: A próxima partida visível para o leitor define o horário e a ordem da lista pública.
+
   # ─── Campaign: REST API ───
   - code_path: internal/app/api/campaign/delete_campaign.go
     dev_docs:

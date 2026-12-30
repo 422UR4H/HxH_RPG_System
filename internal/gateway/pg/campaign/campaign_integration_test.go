@@ -663,3 +663,53 @@ func TestCreateCampaign_EmojiNameFitsVarchar(t *testing.T) {
 		t.Errorf("Name = %q, want %q", got.Name, name)
 	}
 }
+
+func TestPublicCampaignScheduleFollowsMatchVisibility(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	pgtest.TruncateAll(t, pool)
+	ctx := t.Context()
+	repo := pgCampaign.NewRepository(pool)
+	owner := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "owner", "owner@test.com", "pass"))
+	visitor := pgtest.InsertTestUser(t, pool, "visitor", "visitor@test.com", "pass")
+	reader := mustParseUUID(t, visitor)
+	now := time.Now().UTC().Truncate(time.Second)
+	mixed := newTestCampaign(owner, nil, "Mixed")
+	early := newTestCampaign(owner, nil, "Early")
+	hidden := newTestCampaign(owner, nil, "Private matches")
+	for _, c := range []*entityCampaign.Campaign{mixed, early, hidden} {
+		if err := repo.CreateCampaign(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := func(hours int) time.Time { return now.Add(time.Duration(hours) * time.Hour) }
+	insertMatchWithScheduledAt(t, pool, owner, hidden.UUID, "Hidden", later(1))
+	insertMatchWithScheduledAt(t, pool, owner, mixed.UUID, "Private", later(2))
+	insertMatchWithScheduledAt(t, pool, owner, early.UUID, "Public first", later(3))
+	insertMatchWithScheduledAt(t, pool, owner, mixed.UUID, "Public later", later(4))
+	if _, err := pool.Exec(ctx, "UPDATE matches SET is_public=false WHERE title IN ('Hidden','Private')"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, first, second uuid.UUID, firstHour int) {
+		t.Helper()
+		got, err := repo.ListPublicUpcomingCampaigns(ctx, now, reader)
+		if err != nil || len(got) != 3 {
+			t.Fatalf("%s: campaigns %v, err %v", name, got, err)
+		}
+		for i, id := range []uuid.UUID{first, second} {
+			date := got[i].NextGameScheduledAt
+			want := later(firstHour + i)
+			if got[i].UUID != id || date == nil || !date.Equal(want) {
+				t.Errorf("%s[%d]: got %s %v, want %s %v", name, i, got[i].UUID, date, id, want)
+			}
+		}
+		if got[2].UUID != hidden.UUID || got[2].NextGameScheduledAt != nil {
+			t.Errorf("%s: expected undated campaign last, got %s %v", name, got[2].Name, got[2].NextGameScheduledAt)
+		}
+	}
+	check("visitor", early.UUID, mixed.UUID, 3)
+	// Uma ficha aceita só libera os horários da própria campanha, mesmo sem inscrição.
+	campaignID := mixed.UUID.String()
+	pgtest.InsertTestCharacterSheet(t, pool, &visitor, nil, &campaignID, "Gon")
+	check("member", mixed.UUID, early.UUID, 2)
+}
