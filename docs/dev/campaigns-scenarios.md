@@ -106,6 +106,13 @@ vínculos e depois as partidas ainda sem início, em ordem de UUID. O
 um início confirmado durante a espera. As partidas já iniciadas ficam
 fora da segunda trava porque o encerramento atualiza a partida antes da campanha.
 
+Na [herança de tabuleiro](api/match-maps.md), `AttachMap` protege a chave da
+campanha com `FOR KEY SHARE` antes de travar o destino e consultar a origem.
+Assim, se a cópia já começou, a exclusão espera na campanha, sem reter a
+origem de que a cópia precisa. A trava da chave permite ao encerramento da
+origem avançar `story_current_at`, pois a chave da campanha não muda.
+Anexar um mapa sem herança continua travando apenas uma partida.
+
 **Implantação da migração `20261230000004`.** A API antiga pode excluir uma
 partida que acabou de começar se já encontrar a nova cascata. O script
 `scripts/start-api.sh` executa as migrações antes de iniciar a API. Retire

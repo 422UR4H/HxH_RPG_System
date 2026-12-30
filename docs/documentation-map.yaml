@@ -1706,6 +1706,8 @@ mappings:
     dev_docs:
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
     notes: Match-Maps gateway (upsert/get/delete match_maps table)
 
   - code_path: internal/application/matchmap/

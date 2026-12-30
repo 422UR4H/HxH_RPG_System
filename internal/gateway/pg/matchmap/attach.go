@@ -36,6 +36,17 @@ func (r *Repository) AttachMap(ctx context.Context, id, mid uuid.UUID, src *uuid
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if src != nil {
+		// A exclusão trava a campanha antes das partidas. Proteja a mesma
+		// chave antes do destino para a exclusão não se interpor entre ele
+		// e a origem. O encerramento ainda pode avançar a data da campanha.
+		if _, err := tx.Exec(ctx, `
+			SELECT 1 FROM campaigns
+			WHERE uuid = (SELECT campaign_uuid FROM matches WHERE uuid = $1)
+			FOR KEY SHARE`, id); err != nil {
+			return nil, fmt.Errorf("lock campaign for board inheritance: %w", err)
+		}
+	}
 	campaign, err := lockLobby(ctx, tx, id)
 	if err != nil {
 		return nil, err
