@@ -1600,7 +1600,7 @@ um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` 
 é uma atualização: substitui a entrada, nunca acrescenta outra.**
 
 **Também quando um modificador do duelo muda a velocidade dela** (2026-12-19): o bônus do repelir,
-a penalidade do aparar e a reserva da esquiva fechada nascem no fechamento de um turno, são gastos
+a penalidade do aparar e a reserva da esquiva fechada nascem ao fechar um turno disputado, são gastos
 quando o dono abre uma ação ou anexa uma reação, e somem no fim de um round disputado, no fim da
 batalha e na troca de cena ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
 modificador do duelo"). Cada um desses comandos (`open_next_action`, `pull_action`, `close_turn`,
@@ -2443,7 +2443,7 @@ junto é de turno aberto.
 | `targets[].escape` | O veredito de uma **fuga** (`escape`, `escapeGuard`, `closedEscape`) — **ausente** fora delas. `escaped` = `movePassed` **e** `dodgePassed` (os dois contra o acerto do atacante); só aí `avoided` é `true`. Ver [`open_reaction`](#open_reaction). |
 | `escape.awaitsMaster` | `true` = falhou **e** o mestre não escolheu onde a peça cai: no fechamento, ela fica onde está. Num payload liquidado (e no histórico), lê-se "ficou". |
 | `escape.landing` | Onde o mestre pôs a peça ([`edit_action`](#edit_action) `escapeLanding`), `[col, row, z]` — **presente só enquanto a fuga falha** e há escolha. Uma fuga que escapa não o mostra, mesmo com escolha guardada: vai ao destino. **No payload liquidado, sujeito à fog** — ausente para quem não é mestre nem dono do personagem e não enxerga a casa onde a peça caiu (ver §6, item 5). |
-| `targets[].payouts` | O que a reação **deste alvo rendeu**: o bônus ou a penalidade do aparar, a reserva da esquiva fechada. Ausente quando não rendeu nada, que é a maioria. **Sujeito à projeção** — ver §6. |
+| `targets[].payouts` | O que a reação **deste alvo rendeu**: o bônus ou a penalidade do aparar, a reserva da esquiva ou do escape fechado. No round livre, a reação fechada usa o menor teste e não gera reserva. Ausente quando não rendeu nada. **Sujeito à projeção** — ver §6. |
 | `reaction.stopsAttack` | É a contribuição **deste** aparo, não se alguém antes na corrente já parou o ataque. |
 | `reaction.systemBias` | A **Desvantagem que o próprio motor** pôs nas velocidades da reação (`actionSpeed` e, se ela move, `moveSpeed`): `-1` quando ela consumiu uma ação da fila (menos a fuga para o mesmo destino do movimento consumido) ou quem reage cancelou antes nesta rodada (ver [`attach_reaction`](#attach_reaction)). **Ausente** = nenhuma. Acumula com o viés que o mestre der no `edit_action` e com o dos efeitos de status: os níveis **somam e se cancelam** (um `+1` do mestre anula o `-1` do sistema; `+2` deixa uma vantagem líquida de 1 nível). O mesmo valor de `systemBias` da ação ([`reaction_opened`](#reaction_opened)), aqui para o painel não precisar cruzar mensagens. |
 | `pendingReactions` | Reações **anexadas e ainda não abertas** — a padrão sentada e o `nothing` inclusive. **Sempre master-only**, mesmo num payload liquidado. É a lista de tarefas do mestre (de quem ainda pode ganhar a palavra), não estado de mesa. A reação não aberta **está** no cálculo (em `targets[].reaction`, com `opened: false`); esta lista é o que deixa o mestre escolher a ordem. |

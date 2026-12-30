@@ -313,7 +313,8 @@ Notas sobre `resolution.targets[]`:
   (`true`, ausente quando `false`) diz que foi isso. Mesma semântica do `resolution_updated`. Registros
   antigos, de antes do campo, leem ausente.
 - `payouts` é o que a reação **daquele alvo rendeu**: o bônus ou a penalidade do aparar, a
-  reserva da esquiva fechada. Ausente quando não rendeu nada, que é a maioria das reações.
+  reserva da esquiva ou do escape fechado. A reserva só nasce no round disputado. O histórico
+  preserva o que foi gravado nos turnos anteriores à correção. Sem modificador o campo é omitido.
   Um payout é um modificador acumulado no personagem, escrito na ficha no fechamento do
   turno; `againstKind` (`anyone` · `only` · `all_but`) é o ponto dele — diz **quem** pode
   contá-lo — e `againstId` é o personagem em que os dois últimos se apoiam (zero UUID em

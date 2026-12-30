@@ -386,16 +386,18 @@ uma é simples: segure o botão (Esquivar ou Escapar) e toque em **Evasão**.
 A ideia é esquivar **sem abrir brecha nenhuma** — no instante exato, sem dar espaço para
 outro adversário se aproveitar. Por isso não custam sua ação: você não se descuidou.
 
-**O que elas dão em troca:** o quanto de esquiva você **não precisou usar** vira **bônus
+No **round disputado**, o quanto de esquiva você **não precisou usar** vira **bônus
 contra terceiros**. Se alguém de fora do duelo tentar te pegar num instante de guarda aberta,
 essa reserva entra em jogo. Ela vale em toda esquiva sua contra quem vem de fora do duelo,
 inclusive na reação padrão e nas esquivas que não custam ação. Ela dura como a penalidade do
 aparar (veja "Até quando valem", acima): é gasta pela sua primeira ação ou reação que usa a
 velocidade de ação, e some quando o fluxo para para você ou a batalha acaba.
 
-Mecanicamente: a **Evasão** não soma à sua esquiva — ela entra na lógica de Desvantagem, e a
-**diferença entre os dois valores** é o seu bônus. Ou seja, você economiza esquiva
-desnecessária e guarda para quem vier de fora.
+Nas duas reações, vale o menor resultado entre Reflexo e Evasão.
+
+**Exemplo.** Você tira 18 em Reflexo e 13 em Evasão. Sua esquiva vale 13. No round disputado,
+você guarda 5 para esquivar de outros adversários. No round livre, não guarda nada, mesmo
+que a batalha comece logo depois.
 
 **Os outros jogadores não ficam sabendo** (dono, 2026-08-14). Para eles, a esquiva fechada
 aparece como uma esquiva comum, e o escape fechado como um escape: nem o nome da reação, nem o

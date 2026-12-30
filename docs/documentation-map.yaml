@@ -2835,9 +2835,9 @@ mappings:
         confidence: directly_affected
     notes: >-
       ResolveReaction calcula o saldo do repelir pela margem menos a perda de velocidade,
-      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
-      (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
-      alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.
+      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A esquiva fechada
+      e o escape fechado usam o menor total de Reflexo e Evasão. Só no round disputado
+      geram reserva de esquiva contra terceiros (DimDodge, ScopeAllBut do atacante).
       Fase 8: a condição do mestre é lida em todas as derivações (reflexo, Evasion,
       aparo, defesa padrão via Action.DefaultDefense) — antes da reserva da esquiva
       fechada.
