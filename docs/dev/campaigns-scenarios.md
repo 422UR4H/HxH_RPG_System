@@ -106,6 +106,13 @@ vínculos e depois as partidas ainda sem início, em ordem de UUID. O
 um início confirmado durante a espera. As partidas já iniciadas ficam
 fora da segunda trava porque o encerramento atualiza a partida antes da campanha.
 
+**Implantação da migração `20261230000004`.** A API antiga pode excluir uma
+partida que acabou de começar se já encontrar a nova cascata. O script
+`scripts/start-api.sh` executa as migrações antes de iniciar a API. Retire
+as instâncias antigas de serviço e aguarde o fim das exclusões em andamento
+antes de executar o script. Em uma atualização gradual, a proteção do
+gateway pode entrar primeiro, ainda com a chave estrangeira anterior.
+
 Ao excluir a campanha, o banco exclui as partidas. Tanto nessa
 cascata quanto na exclusão direta da partida, o banco remove as inscrições e os
 vínculos dos participantes. Um NPC adicionado antes do início perde o vínculo
