@@ -3307,7 +3307,10 @@ a quem não percebe o ator Escondido (dono do produto: todos estão à mesa). O 
 Escondido que o destinatário não percebe: o `targets[]` dele (com a fuga) não vem, até o mestre
 o revelar. O dono percebe o próprio personagem.
 
-**Golpe interrompido por Repelir.** A resolução usa a percepção registrada para cada destinatário.
+**Golpe interrompido por Repelir.** Para o atacante vale a abertura do turno, mesmo quando ele
+também é alvo e reage Escondido. Para quem repeliu vale a abertura da reação ou, se ela não abriu,
+o fechamento. Ver o Repelir não revela retroativamente quem estava Escondido ao entrar na mira.
+
 Quem percebe quem repeliu recebe os resultados de todos os alvos que percebe. Quem percebe só o
 atacante vê `attackStopped: true` no alvo seguinte que percebe, sem identificar quem parou o golpe.
 Para quem não percebe nenhum dos dois, os alvos que o golpe já não alcançaria ficam fora de

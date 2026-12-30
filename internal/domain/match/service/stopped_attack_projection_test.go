@@ -33,6 +33,7 @@ func TestStoppedAttackProjection(t *testing.T) {
 	}
 	res := build(7)
 	both := map[uuid.UUID]bool{actor: true, repeller: true}
+	hiddenRepel := map[uuid.UUID]bool{res.CharacterResults[0].ReactionID: true}
 	for _, tc := range []struct {
 		name string
 		view service.Viewer
@@ -42,6 +43,9 @@ func TestStoppedAttackProjection(t *testing.T) {
 		{"repeller visible", service.Viewer{Hidden: map[uuid.UUID]bool{actor: true}}, []uuid.UUID{repeller, next, last}},
 		{"attacker visible", service.Viewer{Hidden: map[uuid.UUID]bool{repeller: true}}, []uuid.UUID{next, last}},
 		{"neither visible", service.Viewer{Hidden: both}, nil},
+		{"repeller visible only as reactor", service.Viewer{Hidden: both, HiddenReactions: map[uuid.UUID]bool{}}, []uuid.UUID{next, last}},
+		{"attacker visible only at opening", service.Viewer{Hidden: both, HiddenReactions: hiddenRepel, SawAttackerAtOpen: true}, []uuid.UUID{next, last}},
+		{"repeller hidden at reaction", service.Viewer{Hidden: both, HiddenReactions: hiddenRepel}, nil},
 		{"next target owner sees neither", service.Viewer{Hidden: both, Owns: map[uuid.UUID]bool{next: true}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,7 +86,8 @@ func TestOnlyTheRepelThatStoppedTheChainDeterminesVisibility(t *testing.T) {
 			{TargetID: escape, AttackStopped: true, Escape: &service.EscapeResult{Landing: &[3]int{1, 2, 0}}},
 		},
 	}
-	hidden := service.Viewer{Hidden: map[uuid.UUID]bool{actor: true, stopper: true}}
+	// Um resultado antigo sem o id da reação só tem a percepção da ficha.
+	hidden := service.Viewer{Hidden: map[uuid.UUID]bool{actor: true, stopper: true}, HiddenReactions: map[uuid.UUID]bool{}}
 	got := service.ProjectResolution(res, hidden)
 	if len(got.CharacterResults) != 1 || got.CharacterResults[0].TargetID != before || got.CharacterResults[0].EffectiveDamage != 3 || got.HiddenTargetsHit != 0 {
 		t.Fatalf("only the hit preceding the first repel should remain: %+v", got)

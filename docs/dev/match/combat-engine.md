@@ -651,7 +651,10 @@ calcular, e é poder de jogo que a interface precisa tornar visível.
 
 `ProjectResolution` lê os resultados na ordem dessa cadeia. `ReactionStopsAttack` em um
 alvo alcançado identifica quem repeliu. `AttackStopped` marca os alvos seguintes.
-Quando o leitor não percebe o atacante nem quem o repeliu, esses alvos saem da cópia dele,
+`Viewer.SawAttackerAtOpen` guarda a percepção do autor na abertura, antes de cortar
+resultados de reações ocultas. A percepção de quem repeliu vem de `HiddenReactions`
+pelo `ReactionID`, mesmo quando a ficha estava Escondida ao entrar na mira.
+Quando o leitor não percebe o atacante nem quem o repeliu, os alvos seguintes saem da cópia dele,
 inclusive seus golpes e fugas. A lista gravada conserva a ordem, e o histórico recupera
 `AttackerID` da ação do turno. A regra de percepção está no [contrato do combate](../api/match-combat-ws.md#6-resolution_updated-tem-dois-eixos).
 

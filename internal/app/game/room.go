@@ -3619,6 +3619,7 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 			v.Hidden = nil
 			v.HiddenReactions = nil
 			applySightRecord(&v, playerID, chains.hiddenAtOpen, chains.hiddenReactions)
+			v.SawAttackerAtOpen = v.Perceives(res.AttackerID)
 			for id, c := range chains.rootReactions {
 				if v.HiddenReactions[id] {
 					v.Hidden[c] = true

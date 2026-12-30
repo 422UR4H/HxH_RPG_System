@@ -22,7 +22,11 @@ type Viewer struct {
 	// (skilltest.HidesFinalTotal). HideReactionTotals é o mesmo para cada reação, pelo id dela.
 	HideHitTotal       bool
 	HideReactionTotals map[uuid.UUID]bool
-	// No histórico a ficha pode estar Escondida só na abertura de uma resposta.
+	// O atacante pode estar visível na abertura e Escondido ao responder
+	// como alvo. Hidden já inclui quem reagiu sem ser visto.
+	SawAttackerAtOpen bool
+	// Por id de reação, na abertura dela ou no fechamento se não abriu.
+	// Sem registro separado (nil), só existe a percepção por personagem.
 	HiddenReactions map[uuid.UUID]bool
 	// Owns is the set of character sheet UUIDs this viewer controls.
 	Owns map[uuid.UUID]bool
@@ -44,6 +48,18 @@ type Viewer struct {
 // quando ele não está Escondido para eles. Um mapa nil não esconde ninguém.
 func (v Viewer) Perceives(charID uuid.UUID) bool {
 	return v.IsMaster || v.Owns[charID] || !v.Hidden[charID]
+}
+
+// A mira e o Repelir podem ter leitores diferentes. Reconhecer quem
+// repeliu permite ver o golpe parar, sem revelar o alvo antes oculto.
+func (v Viewer) perceivesStop(attackerID, repellerID, reactionID uuid.UUID) bool {
+	if v.SawAttackerAtOpen || v.Perceives(attackerID) {
+		return true
+	}
+	if v.HiddenReactions == nil || reactionID == uuid.Nil {
+		return v.Perceives(repellerID)
+	}
+	return v.SeesAllOf(repellerID) || !v.HiddenReactions[reactionID]
 }
 
 // withoutConcealedTargets tira dos alvos de a quem este leitor não percebe. Cópia: a fatia é
@@ -237,7 +253,7 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// Os resultados chegam na ordem da cadeia. Um segundo repelir depois da
 		// interrupção não muda quem parou o golpe.
 		if cr.ReactionStopsAttack && !cr.AttackStopped {
-			hiddenStop = !v.Perceives(res.AttackerID) && !v.Perceives(cr.TargetID)
+			hiddenStop = !v.perceivesStop(res.AttackerID, cr.TargetID, cr.ReactionID)
 		}
 		// O corte tira o resultado inteiro, inclusive a fuga, mesmo do dono
 		// de um alvo ao qual o golpe não chegou.

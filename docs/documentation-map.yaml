@@ -2644,6 +2644,7 @@ mappings:
       `hiddenTargetsHit` (omitempty) no resolution_updated e no resolution do histórico.
       Repelir em cadeia: sem perceber o atacante nem quem repeliu, o leitor perde os
       resultados dos alvos seguintes barrados, inclusive o da própria ficha.
+      O ataque e a reação têm registros de percepção distintos, mesmo para a mesma ficha.
 
   - code_path: internal/domain/match/entity/battle/blow.go
     dev_docs:

@@ -329,7 +329,8 @@ func (uc *GetMatchHistoryUC) projectTurn(
 			hide(c)
 		}
 	}
-	if hidden[tu.Action.GetActorID()] {
+	tv.SawAttackerAtOpen = !hidden[tu.Action.GetActorID()]
+	if !tv.SawAttackerAtOpen {
 		cut.hidden[tu.Action.GetID()] = true
 		for _, re := range tu.Reactions {
 			cut.hidden[re.GetID()] = true
