@@ -45,7 +45,7 @@ func TestStoppedAttackAudienceOverWebSocket(t *testing.T) {
 			if !tc.seesRepeller {
 				repellerEffect = h.hide(t, f.victimID, readers)
 			}
-			f.setRollSource(faceSource(5))
+			f.inRoomLock(t, func() { f.setRollSource(faceSource(5)) })
 			bow := "Bow"
 			enqueueChainAttack(t, h.player, f.attackerID, f.victimID, map[string]any{
 				"targetId": []uuid.UUID{f.victimID, f.bystanderID},
@@ -53,7 +53,7 @@ func TestStoppedAttackAudienceOverWebSocket(t *testing.T) {
 			})
 			h.openNext(t)
 			actionID := lastTurnOpened(t, h.mc).ActionID
-			f.setRollSource(faceSource(8))
+			f.inRoomLock(t, func() { f.setRollSource(faceSource(8)) })
 			sendWS(t, h.player, "attach_reaction", game.ActionPayload{ActorID: f.victimID, ReactToID: actionID, ReactionKind: "repel", Repel: &game.RepelPayload{}})
 			if !h.pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
 				t.Fatalf("repel: %v", errorCodes(t, h.pc))
