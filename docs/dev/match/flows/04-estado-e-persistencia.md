@@ -43,6 +43,12 @@ porta, a interação já considera a Vida restante. Se a porta caiu, não há in
 nem aviso de mudança de estado. Se resistiu, a sala grava primeiro o tabuleiro com o
 dano e só então aplica a interação na abertura do próximo turno.
 
+A sessão guarda o resultado de cada interação até o fechamento, inclusive se falhou.
+A prévia, a reconexão do mestre e a resolução liquidada mostram o que a abertura fez.
+Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interação traz
+`open: true` e o tabuleiro gravado traz a porta fechada. O golpe continua a ser
+recalculado sobre o tabuleiro atual.
+
 ## O que sobrevive a um restart
 
 | Estado | Persistido? | Onde |

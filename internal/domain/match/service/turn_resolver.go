@@ -119,8 +119,11 @@ type ResolveInput struct {
 	// na esquiva dela. Lido, nunca escrito; nil = nenhuma gastou.
 	ActLedgers map[uuid.UUID]*match.ModifierLedger
 	Targets    TargetReader // nil disables target routing
-	Rules      match.MatchRules
-	Weapons    *item.WeaponsManager
+	// Com nil, calcula a interação na abertura. Uma lista vazia registra que não houve
+	// interação, por exemplo se a corrente pulou o passo ou a parede já caiu.
+	InteractionsAtOpen []WallResult
+	Rules              match.MatchRules
+	Weapons            *item.WeaponsManager
 	// Effects são os efeitos de status de cada personagem, pela mesma chave de Sheets. Pesam
 	// nas rolagens que a resolução deriva (statuseffect.RollEffectOf): o acerto lê os do
 	// atacante, a reação os do alvo. nil, ou uma entrada ausente, é "sem efeitos".
@@ -420,6 +423,8 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 
 		tr.resolveCounterattacks(in, res)
 
+		// Preserve a ordem de ataque e interação por parede nas novas leituras.
+		interactions := in.InteractionsAtOpen
 		for _, targetID := range a.TargetID {
 			switch in.Targets.CategorizeTarget(targetID) {
 			case TargetKindCharacter:
@@ -452,7 +457,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 						Kind:            WallResultKindAttack,
 					})
 				}
-				if a.Interact != nil && !a.Chain.InteractSkipped {
+				if in.InteractionsAtOpen == nil && a.Interact != nil && !a.Chain.InteractSkipped {
 					updated, ok := ApplyWallInteract(wall, a.Interact, false)
 					wr := WallResult{UpdatedWall: updated, Kind: WallResultKindInteract}
 					if !ok {
@@ -469,7 +474,13 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					Detail:  "action target is neither a character nor a wall segment",
 				})
 			}
+			if len(interactions) > 0 && interactions[0].UpdatedWall.ID == targetID.String() {
+				res.WallResults = append(res.WallResults, interactions[0])
+				interactions = interactions[1:]
+			}
 		}
+		// Destruir a porta ou editar os alvos depois não apaga o que já aconteceu.
+		res.WallResults = append(res.WallResults, interactions...)
 	}
 
 	reactions := in.Turn.GetReactions()

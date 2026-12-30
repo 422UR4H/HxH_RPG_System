@@ -76,6 +76,8 @@ type MatchSession struct {
 	strikeReach    StrikeReach
 	strikes        map[uuid.UUID]*reactionStrike
 
+	interactionsAtOpen []service.WallResult
+
 	// A decisão e a surpresa pertencem ao golpe, inclusive se for um contra-ataque.
 	surprises            map[surpriseKey]surpriseState
 	openAmbush           *openingAmbush
@@ -1566,7 +1568,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 		s.seatDefaultReactions(opened)
 		tr.Opened = opened
 		tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
-		tr.OpenedResolution = s.ResolveTurn(opened)
+		tr.OpenedResolution = s.resolveOpening(opened)
 		return tr, nil
 	}
 
@@ -1608,7 +1610,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
 	tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
-	tr.OpenedResolution = s.ResolveTurn(opened)
+	tr.OpenedResolution = s.resolveOpening(opened)
 	return tr, nil
 }
 
@@ -1693,7 +1695,7 @@ func (s *MatchSession) pullAction(id uuid.UUID) (*TurnTransition, error) {
 	s.seatDefaultReactions(opened)
 	tr.Opened = opened
 	tr.OpenedChain = s.happenOpenedAction(opened.ActionRef())
-	tr.OpenedResolution = s.ResolveTurn(opened)
+	tr.OpenedResolution = s.resolveOpening(opened)
 	return tr, nil
 }
 
@@ -1803,6 +1805,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
+	s.interactionsAtOpen = nil
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
 	s.surprises = nil
@@ -1841,6 +1844,21 @@ func (s *MatchSession) advanceLedgers() {
 	for _, status := range s.statuses {
 		status.AdvanceTurn()
 	}
+}
+
+// A sala aplica a interação uma vez, na abertura. Guardamos só o que ela fez
+// (inclusive as tentativas sem efeito). O dano continua sujeito às edições do mestre.
+func (s *MatchSession) resolveOpening(t *turn.Turn) *service.TurnResolution {
+	res := s.ResolveTurn(t)
+	if t.ActionRef().Interact != nil {
+		s.interactionsAtOpen = make([]service.WallResult, 0, len(res.WallResults))
+		for _, wr := range res.WallResults {
+			if wr.Kind == service.WallResultKindInteract {
+				s.interactionsAtOpen = append(s.interactionsAtOpen, wr)
+			}
+		}
+	}
+	return res
 }
 
 // ResolveTurn computes the resolution snapshot for t. It never touches a sheet.
@@ -1899,10 +1917,11 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 		Statuses:  s.statuses,
 		// O que cada reação enviada gastou: ela continua lendo isso (a reserva da esquiva
 		// fechada que uma fuga gastou ainda pesa na esquiva dela). Lido, nunca escrito.
-		ActLedgers: s.spent,
-		Targets:    s,
-		Rules:      s.rules,
-		Weapons:    s.weapons,
+		ActLedgers:         s.spent,
+		Targets:            s,
+		InteractionsAtOpen: s.interactionsAtOpen,
+		Rules:              s.rules,
+		Weapons:            s.weapons,
 		// Lido, nunca escrito: a resolução roda sob a trava da sala (ResolveTurn na de escrita,
 		// PeekTurnResolution na de leitura), e quem muda um efeito segura a de escrita.
 		Effects:        s.statusEffects,
