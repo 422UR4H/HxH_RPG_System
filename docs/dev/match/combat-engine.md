@@ -143,7 +143,7 @@ essa chave; empate, quem entrou primeiro.
 
 **A velocidade que rolou e a posição na fila deixaram de ser a mesma coisa.**
 
-> **chave da n-ésima ação de um personagem = média(velocidades até n) − (n−1) × preço**
+> **chave da n-ésima ação de um personagem = saldo anterior + média(velocidades reais até n) − (n−1) × preço**
 
 No exemplo canônico (p1=20, p2=23, p3=11, preço=11, segunda rolagem de p2 = 17):
 
@@ -158,8 +158,13 @@ Ordem: **p2 → p1 → p3 → p2**. A segunda ação de p2 **rolou 17 e entra na
 número que não existe dentro da action. Ele nasce de estado do personagem: a média do round,
 quantas ações já foram tomadas, e o preço.
 
-Simetria útil: **a chave é o saldo antes de pagar aquela ação**; o saldo depois é
-`chave − preço`. É a mesma conta lida em dois momentos.
+A chave usa as velocidades reais. O portão e a liquidação desconsideram a parcela
+negativa de um status persistente, inclusive em movimento. Com 12 guardados,
+velocidade −4 por Debilitado e preço 12, a chave é 8. O personagem paga 12 e fica com 0.
+Com 24 guardados, após a mesma ação, uma segunda de velocidade 10 tem chave
+`24 + média(−4, 10) − 12 = 15`. O saldo depois das duas é `24 + média(0, 10) − 24 = 5`.
+`OrderAdjustment` conserva a diferença da soma para ordenar a fila real e a simulada.
+A Carga continua atrasando a chave.
 
 ⚠️ **Consequência estrutural: a fila não pode guardar a chave.** `PriorityQueue` ordena hoje
 por `Action.Speed.Result`, um valor guardado. Mas a chave muda quando o personagem manda outra
@@ -204,6 +209,8 @@ saldo_final = min(saldo, preço)
   2 e preço 20, os saldos são 5, 7, 9 e assim por diante até a ação abrir com 21 no nono round.
   Se um status já reduziu a velocidade a −4 e o aparar cobra 14, só esses 14 geram dívida.
   A projeção com os mesmos dados sem o ajuste isola a parcela de uma vez, inclusive em críticos.
+  Só a declaração que determinou o crédito pode consumir o ajuste na espera. Se outro golpe
+  abrir antes, vale a regra de perda de `ModifierLedger.Act`. Cancelá-lo não gasta o bônus.
 - **Visão do saldo.** A fila continua privada, mas o crédito da pendente depois do fechamento
   pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono veem o saldo real.
   Para os outros, `PublicBalance` acumula um preço a partir do saldo público anterior, com teto
@@ -229,8 +236,9 @@ do próximo. Para quem não agiu na barra, a próxima pendente substitui a passi
 do crédito, mesmo que tenha chegado depois do congelamento.
 
 **Quem não alcança o preço** com saldo anterior mais velocidade espera com a rolagem intacta.
-A dívida continua valendo. Se ninguém puder pagar antes da primeira abertura, a declaração
-de maior prioridade abre mesmo assim. As seguintes precisam passar pelo portão normal.
+A dívida continua valendo. Se ninguém puder pagar antes da primeira abertura, vale
+a prioridade entre as ações com velocidade positiva em todas as barras que usam.
+Se todas estiverem travadas, nenhuma abre. Depois da primeira vale o portão normal.
 
 #### Preço provisório
 
@@ -375,9 +383,9 @@ tinha passado no porteiro.
 Quem não tem ação na fila não segura o round. Ao fechar, o crédito de quem ficou parado
 segue o mesmo limite de quem esperou por saldo.
 
-Por isso **não existe deadlock e não é preciso "passar a vez"**. E o round fecha sozinho mesmo
-com alguém muito rápido: cada ação extra derruba a média e o troco, até o porteiro fechar. É
-auto-limitante.
+Depois de aberto o primeiro turno, a falta de ações elegíveis fecha o round.
+Com todas as ações travadas antes do primeiro turno, a fila e o relógio ficam como estão.
+O mestre pode alterar as condições ou receber outras declarações.
 
 ### Como o carry-over entra no round seguinte
 
@@ -1611,8 +1619,10 @@ perdido, não divergente). Por isso não há nada além das duas linhas de round
 transação.
 
 Num round disputado sem nenhum turno (`ScheduleInput.Unstarted`), `best` tenta primeiro com o
-portão. Se ninguém consegue pagar, repete sem ele, e a melhor ação abre com a dívida. O empilhado
-e a continuação de uma finta na fila seguem bloqueados. A projeção desliga a marca depois da
+portão. Se ninguém consegue pagar, a segunda passagem só permite abrir em dívida
+quem tiver velocidade de pelo menos 1 em cada barra cobrada. A chave pode ser negativa.
+O movimento empilhado e a continuação de uma finta ainda na fila seguem bloqueados.
+A projeção desliga a marca depois da
 primeira ação, então a prévia e a execução coincidem.
 
 ⚠️ **`ProjectOrder` e `SelectNext` compartilham a pontuação inteira, não só o desempate.** Os

@@ -1490,6 +1490,14 @@ func (s *MatchSession) BarState(charID uuid.UUID, bar action.Bar) (float64, []in
 	return b.Balance, b.Speeds
 }
 
+// OrderAdjustment recupera a parte das velocidades já abertas que só entra na ordem.
+func (s *MatchSession) OrderAdjustment(id uuid.UUID, bar action.Bar) int {
+	if status := s.statuses[id]; status != nil {
+		return status.BarFor(bar).OrderAdjustment
+	}
+	return 0
+}
+
 // PublicBarState protege a passiva de quem não declarou e as velocidades
 // das reações até a abertura delas ou o fechamento do turno. A economia usa BarState.
 func (s *MatchSession) PublicBarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
@@ -1635,7 +1643,7 @@ func (s *MatchSession) recordActed(a *action.Action) {
 		return
 	}
 	for _, bar := range a.Bars() {
-		status.BarFor(bar).RecordSpeed(a.SpeedOn(bar))
+		status.BarFor(bar).RecordPayment(a.SpeedOn(bar), a.BarSpeed(bar), uuid.Nil)
 	}
 }
 
@@ -2447,7 +2455,7 @@ func (s *MatchSession) chargeReactionBars(r *action.Action) {
 		return
 	}
 	for _, bar := range r.ReactionKind.Bars() {
-		status.BarFor(bar).RecordSecretSpeed(r.GetID(), r.SpeedOn(bar))
+		status.BarFor(bar).RecordPayment(r.SpeedOn(bar), r.BarSpeed(bar), r.GetID())
 	}
 }
 
@@ -3023,7 +3031,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
 		// The system's bias makes a passive reading roll against the base value, like the master's:
 		// os dados que ele pede caem aqui, na primeira vez que os pede (deriveCheck).
-		a.Speed.Result = derive(&a.Speed.RollCheck, service.RollInput{
+		speedIn := service.RollInput{
 			SkillName:  a.Speed.SkillName,
 			SkillValue: a.Speed.SkillValue,
 			Passive:    a.Feint == nil && s.activeRound.GetMode() != enum.Race,
@@ -3035,7 +3043,10 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 			Status:     s.statusRoll(a.GetActorID(), speedTest),
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action + extra.Action,
-		}).Total
+		}
+		out := derive(&a.Speed.RollCheck, speedIn)
+		a.Speed.Result = out.Total
+		a.StatusBarRelief.Action = s.statusBarRelief(out, speedIn)
 		if !projecting && a.Chain.ChargePoints > 0 {
 			previous := a.Chain.StrikeSpeed
 			syncStrikeSpeed(a, s.chains[a.GetID()])
@@ -3062,7 +3073,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
 		moveTest.Reaction = statuseffect.ReactionEscape
 	}
-	a.Move.Speed.Result = derive(a.Move.Speed, service.RollInput{
+	moveIn := service.RollInput{
 		SkillName:  a.Move.Speed.SkillName,
 		SkillValue: a.Move.Speed.SkillValue,
 		Passive:    passive,
@@ -3072,10 +3083,29 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		SystemBias: systemBias,
 		Status:     service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest),
 		Bonus:      a.RecoveryBonus.Move + extra.Move,
-	}).Total
+	}
+	out := derive(a.Move.Speed, moveIn)
+	a.Move.Speed.Result = out.Total
+	a.StatusBarRelief.Move = s.statusBarRelief(out, moveIn)
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).
 	a.Move.FinalSpeed = a.Move.Speed.Result
+}
+
+// Só o trecho abaixo de zero causado pelo status deixa de pesar no saldo.
+// Separe o ajuste do duelo antes de medir esse trecho com os mesmos dados.
+// Se a base já era −4 e aparar tirou 14, a barra ainda perde 14.
+func (s *MatchSession) statusBarRelief(out service.RollOutcome, in service.RollInput) int {
+	if out.Total >= 0 || in.Status.Penalty >= 0 {
+		return 0
+	}
+	raw := out.DiceTotal + out.SkillValue + out.Modifier
+	if in.Ledger != nil {
+		raw -= in.Ledger.TotalAmount(in.Dimension, in.AgainstIDs)
+	}
+	withStatus := s.rules.CriticalTotal(raw, out.IsCritical, out.IsCriticalFailure)
+	withoutStatus := s.rules.CriticalTotal(raw-in.Status.Penalty, out.IsCritical, out.IsCriticalFailure)
+	return min(-out.Total, max(0, min(0, withoutStatus)-withStatus))
 }
 
 // actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.

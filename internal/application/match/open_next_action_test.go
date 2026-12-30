@@ -191,8 +191,8 @@ func TestOpenNextAction_ClosesTheRoundWhenNoActionCanPay(t *testing.T) {
 	})
 }
 
-// Num round sem turno, a ação de quem está em dívida abre mesmo sem poder pagar. Só a fila vazia
-// recusa.
+// Sem turno, a dívida não impede a primeira abertura com velocidade
+// positiva. Uma fila inteira travada também não avança o relógio.
 func TestOpenNextAction_DebtorAloneInQueue(t *testing.T) {
 	masterUUID, playerUUID := uuid.New(), uuid.New()
 	p := &matchDomain.Participant{UUID: uuid.New(), Sheet: csEntity.Summary{UUID: uuid.New(), PlayerUUID: &playerUUID}}
@@ -213,6 +213,12 @@ func TestOpenNextAction_DebtorAloneInQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	status.BarFor(action.BarAction).Balance = -200
+	// A ficha resumida deixa a velocidade em zero. A recusa preserva a pendente.
+	if _, err := uc.Execute(t.Context(), session, masterUUID, masterUUID); !errors.Is(err, match.ErrRoundHasNoTurns) ||
+		!session.IsQueued(a.GetID()) || len(session.RoundPrices()) != 0 || status.BarFor(action.BarAction).Balance != -200 {
+		t.Fatalf("stalled queue changed: %v", err)
+	}
+	a.Speed.Result = 1
 	res, err := uc.Execute(context.Background(), session, masterUUID, masterUUID)
 	if err != nil || res.OpenedTurn == nil || res.OpenedTurn.ActionRef().GetID() != a.GetID() || res.ClosedRound != nil {
 		t.Fatalf("a ação em dívida não abriu: %+v, %v", res, err)

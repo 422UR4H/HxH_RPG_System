@@ -233,3 +233,243 @@ func TestPersistentSlowdownAndParryChargeOnlyTheParry(t *testing.T) {
 		}
 	}
 }
+
+// A redução persistente fica na ordem. Na barra, o crédito anterior paga sozinho.
+func TestStoredCreditPaysThroughPersistentSlowdown(t *testing.T) {
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		for _, test := range []string{"banked", "next debtor", "all stalled"} {
+			t.Run(string(bar)+"/"+test, func(t *testing.T) {
+				r := newDuelRig(t, enum.Race)
+				declare := bareAction
+				if bar == action.BarMove {
+					declare = dashBy
+				}
+				r.s.SetRollSource(fixedSource{face: 5})
+				weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 14})
+				weak.Aptitude = statuseffect.AptitudePhysical
+				changeStatus(r.s, r.x, weak)
+				a := r.enqueue(t, r.px, declare(r.x))
+				if a.SpeedOn(bar) != -4 {
+					t.Fatalf("raw speed %d", a.SpeedOn(bar))
+				}
+				if test == "banked" {
+					r.status(t, r.x).BarFor(bar).Balance = 12
+				}
+				if test != "all stalled" {
+					r.s.SetRollSource(fixedSource{face: 6})
+					r.enqueue(t, r.py, declare(r.y))
+					if test == "next debtor" {
+						r.status(t, r.y).BarFor(bar).Balance = -40
+					}
+				}
+				preview := r.s.BarsView(true)
+				if test == "all stalled" {
+					tr, err := r.s.OpenNextAction()
+					if err != nil || !tr.NoActionCanPay || tr.Opened != nil || len(preview.Order) != 0 ||
+						!r.s.IsQueued(a.GetID()) || len(r.s.RoundPrices()) != 0 {
+						t.Fatalf("no automatic opener: %v, %v, %v", preview.Order, tr, err)
+					}
+					return
+				}
+				if len(preview.Order) == 0 || preview.Order[0].ActorID != r.y {
+					t.Fatalf("expected Y before X: %v", preview.Order)
+				}
+				if test == "banked" {
+					if len(preview.Order) != 2 || preview.Order[1].ActorID != r.x || preview.Order[1].Key != 8 {
+						t.Fatalf("expected X at 12 - 4: %v", preview.Order)
+					}
+					for _, row := range preview.Characters {
+						if row.CharacterID != r.x {
+							continue
+						}
+						b := row.Action
+						if bar == action.BarMove {
+							b = row.Move
+						}
+						if b.Balance != 0 || !slices.Equal(b.Pending, []int{0}) {
+							t.Fatalf("preview should spend exactly 12: %+v", b)
+						}
+					}
+				}
+				if turn := mustOpen(t, r.s); turn.ActionRef().GetActorID() != r.y {
+					t.Fatal("the exception opened a stalled action")
+				}
+				closeRoundWhenNoActionCanPay(t, r.s)
+				carry, _ := r.s.BarState(r.x, bar)
+				if got := r.s.IsQueued(a.GetID()); got != (test == "next debtor") || carry != 0 {
+					t.Fatalf("X pending %v, carry %v", got, carry)
+				}
+				if test == "next debtor" {
+					if got, _ := r.s.BarState(r.y, bar); got != -40 {
+						t.Fatalf("Y lost the debt: %v", got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRawSpeedStillOrdersTheSecondAction(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.status(t, r.x).BarFor(action.BarAction).Balance = 24
+	weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 14})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	changeStatus(r.s, r.x, weak)
+	r.s.SetRollSource(fixedSource{face: 5})
+	a := r.enqueue(t, r.px, bareAction(r.x))
+	r.s.GetActiveRound().FreezePrice(action.BarAction, 12)
+	if _, err := r.s.PullAction(a.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.CloseOpenTurn(); err != nil {
+		t.Fatal(err)
+	}
+	changeStatus(r.s, r.x)
+	r.enqueue(t, r.px, bareAction(r.x))
+	order := r.s.BarsView(true).Order
+	// 24 + média(−4, 10) − 12. A primeira velocidade contribuiu 0 para pagar.
+	if len(order) != 1 || order[0].Key != 15 {
+		t.Fatalf("expected second at 15: %+v", order)
+	}
+	closeRoundWhenNoActionCanPay(t, r.s)
+	if got, _ := r.s.BarState(r.x, action.BarAction); got != 5 {
+		t.Fatalf("carry %v, want 24 + mean(0,10) - 24", got)
+	}
+}
+
+func TestRepelBonusWaitsForTheActionThatUsesIt(t *testing.T) {
+	for _, path := range []string{"strike Z", "cancel strike against Z"} {
+		t.Run(path, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			r.grant(t, r.x, repelBonus(r.y, 3))
+			r.s.SetRollSource(fixedSource{face: 5})
+			strike := func(target uuid.UUID, base int) *action.Action {
+				a := r.enqueue(t, r.px, attackOn(r.x, target))
+				edit := conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: base - 10})
+				if _, err := r.s.ApplyMasterAction(edit, r.py); err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			z := strike(r.z, 5)
+			y := strike(r.y, 1)
+			dice := slices.Clone(y.Speed.Attempts.Primary)
+			checkRound := func(wantCarry float64, nextY int) {
+				t.Helper()
+				r.priceRound(t, 20, 25)
+				closeRoundWhenNoActionCanPay(t, r.s)
+				carry, _ := r.s.BarState(r.x, action.BarAction)
+				if carry != wantCarry || !r.s.IsQueued(y.GetID()) || y.Speed.Result != nextY || !slices.Equal(y.Speed.Attempts.Primary, dice) {
+					t.Fatalf("carry %v and Y speed %d, want %v and %d with original dice %v", carry, y.Speed.Result, wantCarry, nextY, dice)
+				}
+			}
+			checkRound(5, 4)
+			if path == "strike Z" {
+				checkRound(10, 4)
+				checkRound(15, 4)
+				checkRound(0, 1)
+				if r.s.IsQueued(z.GetID()) || r.holdsOwnAct(t, r.x) {
+					t.Fatal("opening the strike against Z should lose the bonus")
+				}
+				checkRound(1, 1)
+				return
+			}
+			if _, err := r.s.CancelAction(r.px, z.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if y.Speed.Result != 4 || !r.holdsOwnAct(t, r.x) {
+				t.Fatal("cancelling the strike against Z spent the bonus")
+			}
+			checkRound(9, 1)
+			checkRound(10, 1)
+		})
+	}
+}
+
+func TestDebilitatedEscapePaysZeroAndStaysSecretUntilOpened(t *testing.T) {
+	s, player, actor, id := swapSetup(t, dashAction)
+	s.SetRollSource(fixedSource{face: 5})
+	weak := effectOf(actor, statuseffect.KindWeakened, statuseffect.Params{Penalty: 14})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	changeStatus(s, actor, weak)
+	escape := escapeTo(actor, id, 3, 2)
+	if _, err := s.AttachReaction(player, escape); err != nil {
+		t.Fatal(err)
+	}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		_, all := s.BarState(actor, bar)
+		_, public := s.PublicBarState(actor, bar)
+		if escape.SpeedOn(bar) != -4 || !slices.Equal(all, []int{0}) || len(public) != 0 {
+			t.Fatalf("bar %s: speed %d, all %v public %v", bar, escape.SpeedOn(bar), all, public)
+		}
+	}
+	if _, _, err := s.OpenReaction(escape.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		if _, public := s.PublicBarState(actor, bar); !slices.Equal(public, []int{0}) {
+			t.Fatalf("opened %s: %v", bar, public)
+		}
+	}
+}
+
+func TestDebilitatedFeintImitatesTheSameMovePayment(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 5})
+	weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 14})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	changeStatus(r.s, r.x, weak)
+	a := fakeAttack(r.x, r.y)
+	a.Move = dashBy(r.x).Move
+	r.enqueue(t, r.px, a)
+	r.status(t, r.x).BarFor(action.BarMove).Balance = 12
+	r.s.GetActiveRound().FreezePrice(action.BarMove, 12)
+	if _, err := r.s.PullAction(a.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	if a.Move.FinalSpeed != -4 {
+		t.Fatalf("raw move %d", a.Move.FinalSpeed)
+	}
+	for _, c := range r.s.PlayerBarsView(r.pz, func(uuid.UUID) bool { return true }).Characters {
+		if c.CharacterID == r.x && (!slices.Equal(c.Move.Acted, []int{0}) || c.Move.Balance != 0) {
+			t.Fatalf("fake movement: %v", c.Move)
+		}
+	}
+	if carry, acted := r.s.BarState(r.x, action.BarMove); carry != 12 || len(acted) > 0 {
+		t.Fatalf("fake move charged real bar: %v %v", carry, acted)
+	}
+}
+
+func TestRestoredSpeedKeepsItsStatusAdjustmentOnBothBars(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 5})
+	weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 8})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	setEffects(r.s, r.x, weak)
+	a := attackOn(r.x, r.y)
+	a.Move = dashBy(r.x).Move
+	a = r.enqueue(t, r.px, a)
+	for _, field := range []action.ConditionField{action.FieldSpeed, action.FieldMoveSpeed} {
+		if _, err := r.s.ApplyMasterAction(conditionOn(a.GetID(), field, action.RollCondition{Modifier: -6}), r.py); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func() {
+		t.Helper()
+		for _, bar := range a.Bars() {
+			if a.SpeedOn(bar) != -4 || a.BarSpeed(bar) != 0 {
+				t.Errorf("bar %s raw %d, paid %d, want -4 and 0", bar, a.SpeedOn(bar), a.BarSpeed(bar))
+			}
+		}
+	}
+	check()
+	setEffects(r.s, r.x, weak, kindOnly(r.x, statuseffect.KindStunned))
+	drops := r.s.DropRefusedByStatus(r.x)
+	setEffects(r.s, r.x, weak)
+	restored, refused := r.s.RestoreCancelledByStatus(drops)
+	if len(restored) != 1 || len(refused) != 0 {
+		t.Fatalf("restored %v, refused %v", restored, refused)
+	}
+	a = restored[0]
+	check()
+}

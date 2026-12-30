@@ -136,6 +136,10 @@ consegue pagar espera o próximo.
 **Exemplo.** Só o Gon e o Killua têm ação na fila. O Gon deve 40 e tirou 14; o Killua deve 50 e tirou
 20. A ação do Gon fica em −26 e a do Killua em −30. O Gon age, e continua devendo.
 
+**A exceção nunca abre a ação de quem está travado** (dono, 2026-12-30): quem tem velocidade abaixo
+de 1 naquela barra fica de fora, e a vez passa ao próximo. Se só sobrarem travados, nenhuma ação
+abre. Vale nas duas barras.
+
 ## O que sobra atravessa o round
 
 O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida. Trocar de cena ou de mapa no meio do round também não zera a barra.
@@ -167,10 +171,18 @@ e ficou com −14; ele rola 10 para o próximo ataque, e o preço é 12. A barra
 round, 6 no segundo (−4 + 10) e 16 no terceiro, quando ele age. Se o −14 entrasse todo round, ele
 afundaria em −4, −8, −12 e nunca agiria.
 
+**Se há mais de uma ação na fila**, o bônus só entra na espera que o usa. Por exemplo, com
+preço 20, você tem um golpe de velocidade 5 contra Z e outro de 1 contra Y, com +3 por ter
+repelido Y. A barra junta 5 e o bônus fica guardado. Se o golpe contra Z abrir primeiro, você
+perde o bônus por atacar outra pessoa. Se cancelar esse golpe, a próxima espera pelo golpe
+contra Y soma 4. A seguinte soma 1, com os mesmos dados.
+
 **Velocidade abaixo de 1 não afunda a barra** (dono, 2026-12-30). Se um status que dura deixa a
 velocidade em 0 ou abaixo (o Hisoka tem 11 e está Debilitado com −15: fica com −4), a barra não
-perde nada por round: ela fica onde está. Ele não junta tempo e não age enquanto a causa durar.
-Quando o status sai, ela volta a subir.
+perde nada por round: ela fica onde está. Ele não junta tempo enquanto a causa durar, e só age se
+a barra já tiver o bastante: o Hisoka que guardou 12 parado antes do Debilitado age uma vez com
+eles, fica com 0 (o status não afunda a barra nem ao pagar) e depois espera (dono, 2026-12-30).
+Quando o status sai, ela volta a subir. Vale nas duas barras.
 
 Se o status já deixou a velocidade em −4 e o aparar ainda cobra 14, a primeira espera tira
 14 da barra. A parte que vem do status vale zero já nessa espera. Nos rounds seguintes a

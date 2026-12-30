@@ -37,7 +37,10 @@ alcança o piso. Se todas forem zero ou negativas, o preço fica em 1.
 Só entram as declarações que usam a barra, inclusive as que chegam no meio do round
 enquanto ela não tiver preço. Quando uma ação abre, `FreezeAt` fixa os preços das barras
 com declarações pelo restante do round.
-A sessão registra a velocidade da ação aberta em cada barra que ela usa.
+A sessão registra em cada barra a contribuição da ação aberta. Para pagar, a parte
+negativa de um status persistente vale zero. A ordem preserva a velocidade real de
+todas as ações, inclusive das que já abriram. Com velocidade −4 por status e 12
+guardados, a ação paga um preço de 12, fica com 0 e entra na ordem pela chave 8.
 
 `BarEconomy.IsEligible` decide se o personagem pode agir. Na primeira ação da
 barra, o saldo trazido mais a velocidade precisa alcançar o preço. Nas seguintes,
@@ -90,6 +93,10 @@ Não restaure uma finta de uma batalha anterior ao desfazer um status.
    `close_turn` termina aí, sem selecionar outra ação nem fechar o round.
 
 ## Quando o ciclo termina
+
+Antes do primeiro turno, se ninguém pagar, a seleção automática tenta pela ordem
+de prioridade, exigindo velocidade real de pelo menos 1 em cada barra cobrada.
+Uma ação com saldo suficiente já passou pela seleção normal, mesmo com velocidade zero.
 
 No disputado, se nenhuma ação puder abrir, inclusive com a fila vazia,
 `OpenNextActionUC` verifica se houve algum turno no round. Sem nenhum turno,

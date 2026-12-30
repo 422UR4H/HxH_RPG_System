@@ -25,6 +25,9 @@ type ResourceBar struct {
 	// Só difere do saldo real depois de esperar sem declarar. O saldo
 	// público não deve permitir inferir a velocidade passiva da ficha.
 	observerBalance *float64
+	// A prioridade usa a soma real, inclusive nas ações seguintes. Só a
+	// conta do saldo desconsidera a parcela negativa dos status.
+	OrderAdjustment int
 	// Speeds is the ordered list of the speeds that ACTUALLY ACTED on this bar during the current
 	// round — a speed is appended when the master opens that action, never when it is enqueued. An
 	// action still waiting in the queue is not in here, which is exactly what lets one that never
@@ -54,7 +57,18 @@ func (b *ResourceBar) PublicBalance() float64 {
 	return b.Balance
 }
 
-// RecordSpeed appends a speed rolled on this bar during the current round.
+// RecordPayment registra o que entrou na média e conserva a diferença
+// para a prioridade. A reação fechada mantém o pagamento em segredo.
+func (b *ResourceBar) RecordPayment(raw, paid int, secretID uuid.UUID) {
+	b.OrderAdjustment += raw - paid
+	if secretID == uuid.Nil {
+		b.RecordSpeed(paid)
+	} else {
+		b.RecordSecretSpeed(secretID, paid)
+	}
+}
+
+// RecordSpeed acrescenta uma contribuição à média da barra neste round.
 func (b *ResourceBar) RecordSpeed(speed int) {
 	b.Speeds = append(b.Speeds, speed)
 }
@@ -99,5 +113,6 @@ func (b *ResourceBar) PublicSpeeds() []int {
 // untouched: it is the carry-over into the next round, as credit or as debt.
 func (b *ResourceBar) ResetRound() {
 	b.Speeds = nil
+	b.OrderAdjustment = 0
 	b.secret = nil
 }

@@ -77,6 +77,20 @@ func TestPriceFloorKeepsRawPriorityWhenNobodyCanPay(t *testing.T) {
 	in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race), Bars: bars, Unstarted: true}
 	sch := service.RoundScheduler{}
 	in.Provisional = sch.ProvisionalPrices(in)
+	if in.Provisional[action.BarAction] != 1 || sch.SelectNext(in) != nil {
+		t.Fatal("price 1, no debtor with positive speed")
+	}
+	if key, _ := sch.Priority(in, slow); key != -10 {
+		t.Fatalf("raw priority %v, want -10", key)
+	}
+	if key, _ := sch.Priority(in, fast); key != -11 {
+		t.Fatalf("raw priority %v, want -11", key)
+	}
+	// As mesmas chaves, agora com velocidades positivas e dívida maior.
+	slow.Speed.Result, fast.Speed.Result = 1, 2
+	bars.setCarry(slow.GetActorID(), action.BarAction, -11)
+	bars.setCarry(fast.GetActorID(), action.BarAction, -13)
+	in.Provisional = sch.ProvisionalPrices(in)
 	if in.Provisional[action.BarAction] != 1 || sch.SelectNext(in) != slow {
 		t.Fatal("expected price 1 and priority -10 ahead of -11")
 	}
@@ -125,9 +139,14 @@ func TestPriceFloorAtLowSpeedsOnEachBar(t *testing.T) {
 				if _, canPay := sch.Priority(in, high); canPay != (tc.high >= tc.price) {
 					t.Fatalf("unexpected eligibility %v", canPay)
 				}
-				if sch.SelectNext(in) != high {
+				if tc.high < 1 {
+					if sch.SelectNext(in) != nil || sch.AnyEligible(in) || len(sch.ProjectOrder(in)) != 0 {
+						t.Fatal("all stalled, expected no automatic opener")
+					}
+				} else if sch.SelectNext(in) != high {
 					t.Fatal("expected the higher priority to open first")
 				}
+				// Controle da abertura manual quando a seleção automática parou.
 				sch.FreezeAt(in.Round, in.Provisional)
 				in.Provisional, in.Unstarted = nil, false
 				price, frozen := in.Round.Price(axis.bar)
@@ -168,5 +187,27 @@ func TestIdleBalancePreservesOldCreditAbovePrice(t *testing.T) {
 	}
 	if got := eco.IdleBalance(3.5, 1, 4); got != 4 {
 		t.Errorf("credit got %v, want ceiling 4", got)
+	}
+}
+
+func TestDebtExceptionChecksEveryChargedBar(t *testing.T) {
+	sch := service.RoundScheduler{}
+	for _, pair := range [][2]int{{0, 12}, {12, -4}, {1, 12}} {
+		bars := newFakeBars()
+		both := chargeAt(uuid.New(), pair[0], pair[1])
+		other := attackAt(uuid.New(), 10)
+		bars.setCarry(other.GetActorID(), action.BarAction, -50)
+		bars.setCarry(both.GetActorID(), action.BarAction, -5)
+		q := newQueue(both, other)
+		in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race), Bars: bars, Unstarted: true}
+		in.Provisional = sch.ProvisionalPrices(in)
+		want := other
+		if pair[0] > 0 && pair[1] > 0 {
+			want = both
+		}
+		order := sch.ProjectOrder(in)
+		if sch.SelectNext(in) != want || len(order) != 1 || order[0].ActorID != want.GetActorID() {
+			t.Fatalf("speeds %v: order %v, want %s", pair, order, want.GetActorID())
+		}
 	}
 }

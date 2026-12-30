@@ -19,6 +19,7 @@ import (
 // of speeds this character has ALREADY OPENED on that bar this round — never the pending ones.
 type BarStateSource interface {
 	BarState(charID uuid.UUID, bar action.Bar) (carry float64, acted []int)
+	OrderAdjustment(charID uuid.UUID, bar action.Bar) int
 }
 
 // FeintLink pertence à sucessora. Enquanto a origem espera na fila, só
@@ -74,8 +75,8 @@ type ScheduleInput struct {
 	// (key and gate) against it instead of treating the bar as price-less. Projections set it, and
 	// so does OpenNextAction: it selects against the price it will freeze only once an action opens.
 	Provisional map[action.Bar]int
-	// Unstarted: nenhum turno abriu no round disputado. Se ninguém consegue pagar, a melhor ação
-	// abre mesmo assim e leva a dívida (PO, 2026-12-24), e só ela: a partir daí vale o portão.
+	// Sem turno nem pagante, a melhor ação com velocidade de pelo menos 1
+	// em cada barra pode abrir em dívida. Depois dela só vale o portão.
 	Unstarted     bool
 	Feints        map[uuid.UUID]FeintLink
 	NewProjection func() QueueProjection
@@ -95,8 +96,8 @@ type QueueProjection interface {
 type OrderSlot struct {
 	ActorID uuid.UUID
 	Bars    []action.Bar
-	// Speeds is the action's speed on each bar it charges. Internal: the wire type is
-	// BarSlotPayload, which does not carry it.
+	// Speeds traz a contribuição para cada barra, usada na prévia de saldo.
+	// A chave usa as velocidades reais. BarSlotPayload leva só a chave e as barras.
 	Speeds map[action.Bar]int
 	Key    float64
 }
@@ -181,8 +182,8 @@ func (rs RoundScheduler) best(in ScheduleInput, candidates []*action.Action) (in
 	return idx, key
 }
 
-// bestPassing sem gated ignora só o saldo: o empilhado e a continuação de uma finta que ainda
-// espera na fila seguem bloqueados.
+// A exceção ignora a falta de saldo, mas preserva os bloqueios da fila
+// e exige velocidade positiva em cada barra que a ação realmente cobra.
 func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Action, gated bool) (int, float64) {
 	bestIdx, bestKey := -1, 0.0
 	for i, a := range candidates {
@@ -193,7 +194,7 @@ func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Acti
 			continue
 		}
 		key, ok := rs.Priority(in, a)
-		if !ok && (gated || in.Feints[a.GetID()].PendingOrigin != uuid.Nil) {
+		if !ok && (gated || in.Feints[a.GetID()].PendingOrigin != uuid.Nil || !canOpenInDebt(a)) {
 			continue
 		}
 		if bestIdx == -1 || in.precedes(a, key, candidates[bestIdx], bestKey) {
@@ -201,6 +202,15 @@ func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Acti
 		}
 	}
 	return bestIdx, bestKey
+}
+
+func canOpenInDebt(a *action.Action) bool {
+	for _, bar := range a.Bars() {
+		if a.SpeedOn(bar) < 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // AnyEligible reports whether any pending action passes the gate that applies to it. Its
@@ -351,7 +361,7 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 func slotOf(a *action.Action) OrderSlot {
 	speeds := map[action.Bar]int{}
 	for _, bar := range a.Bars() {
-		speeds[bar] = a.SpeedOn(bar)
+		speeds[bar] = a.BarSpeed(bar)
 	}
 	return OrderSlot{ActorID: a.GetActorID(), Bars: a.Bars(), Speeds: speeds}
 }
@@ -368,8 +378,9 @@ type simKey struct {
 //
 // It keeps RoundScheduler stateless — it is created per call and dies with it.
 type simulatedBars struct {
-	base  BarStateSource
-	extra map[simKey][]int
+	base        BarStateSource
+	extra       map[simKey][]int
+	adjustments map[simKey]int
 }
 
 func (s *simulatedBars) BarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
@@ -388,12 +399,26 @@ func (s *simulatedBars) BarState(charID uuid.UUID, bar action.Bar) (float64, []i
 	return carry, out
 }
 
+func (s *simulatedBars) OrderAdjustment(id uuid.UUID, bar action.Bar) int {
+	delta := s.adjustments[simKey{char: id, bar: bar}]
+	if s.base != nil {
+		delta += s.base.OrderAdjustment(id, bar)
+	}
+	return delta
+}
+
 // open records, inside the simulation only, that an action opened — on every bar it charges,
 // because a combined action moves both averages.
 func (s *simulatedBars) open(a *action.Action) {
 	for _, bar := range a.Bars() {
 		k := simKey{char: a.GetActorID(), bar: bar}
-		s.extra[k] = append(s.extra[k], a.SpeedOn(bar))
+		s.extra[k] = append(s.extra[k], a.BarSpeed(bar))
+		if delta := a.SpeedOn(bar) - a.BarSpeed(bar); delta != 0 {
+			if s.adjustments == nil {
+				s.adjustments = make(map[simKey]int)
+			}
+			s.adjustments[k] += delta
+		}
 	}
 }
 
@@ -575,8 +600,13 @@ func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action
 	// place of the real key let an ineligible action's sentinel outrank an eligible one's
 	// genuinely negative key. Returning the real key regardless of ok closes that without
 	// touching what ok means to either caller.
+	// A média da chave inclui as velocidades reais de todas as ações.
+	// Reponha na soma a diferença dos pagamentos anteriores, só para a ordem.
+	if len(acted) > 0 {
+		speed += in.Bars.OrderAdjustment(a.GetActorID(), bar)
+	}
 	key := eco.Key(carry, acted, speed, price) - float64(a.QueueDelay(bar))
-	if !eco.IsEligible(carry, acted, speed, price) {
+	if !eco.IsEligible(carry, acted, a.BarSpeed(bar), price) {
 		return key, false
 	}
 	return key, true

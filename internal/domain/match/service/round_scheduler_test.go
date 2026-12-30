@@ -29,6 +29,8 @@ func (f *fakeBars) BarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
 	return f.carry[charID][bar], f.acted[charID][bar]
 }
 
+func (*fakeBars) OrderAdjustment(uuid.UUID, action.Bar) int { return 0 }
+
 // act records that an action opened, on every bar it charges — which is what moves the average.
 func (f *fakeBars) act(a *action.Action) {
 	charID := a.GetActorID()

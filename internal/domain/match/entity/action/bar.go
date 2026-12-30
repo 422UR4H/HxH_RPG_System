@@ -116,6 +116,19 @@ func (a *Action) SpeedOn(bar Bar) int {
 	return a.Speed.Result
 }
 
+// BarSpeed é a contribuição para o saldo. SpeedOn continua sendo a velocidade
+// real para a ordem, o preço e a exceção que abre a primeira ação de um devedor.
+func (a *Action) BarSpeed(bar Bar) int {
+	speed := a.SpeedOn(bar)
+	if speed >= 0 {
+		return speed
+	}
+	if bar == BarMove {
+		return speed + a.StatusBarRelief.Move
+	}
+	return speed + a.StatusBarRelief.Action
+}
+
 // SpeedBonus é um bônus em cada barra (velocidade da ação e do movimento).
 type SpeedBonus struct {
 	Action, Move int

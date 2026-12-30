@@ -103,3 +103,60 @@ func TestWaitingAndIdleBalancesByReader(t *testing.T) {
 		})
 	}
 }
+
+func TestStoredCreditPaysWithNegativeSpeedOverWebSocket(t *testing.T) {
+	f := newCombatFixture(t, withStatusEffects)
+	status, err := f.session.GetCharacterStatus(f.attackerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status.BarFor(action.BarAction).Balance = 12
+	f.setRollSource(&scriptedFaces{faces: []int{5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6}})
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	m, p := newCollector(master), newCollector(player)
+	const timeout = 2 * time.Second
+	switchRoundMode(t, master, m, enum.Race, 1)
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []string{f.attackerID.String()}, "kind": "weakened", "aptitude": "physical",
+		"params": map[string]any{"penalty": 14},
+	})
+	awaitStatusCount(t, "master", m, 1)
+	for i, id := range []uuid.UUID{f.attackerID, f.victimID} {
+		sendWS(t, player, string(game.MsgTypeEnqueueAction), game.ActionPayload{ActorID: id, Attack: &game.AttackPayload{Hit: game.RollCheckPayload{SkillName: enum.Accuracy.String()}}})
+		if !awaitCount(m, game.MsgTypeActionQueued, i+1, timeout) {
+			t.Fatal("missing enqueue")
+		}
+	}
+	chatBarrier(t, master, m, p)
+	preview := lastBarsUpdated(t, m)
+	x := barsByChar(preview)[f.attackerID]
+	if len(preview.Order) != 2 || preview.Order[1].ActorID != f.attackerID || preview.Order[1].Key != 8 || x.ActionCarry != 12 || x.ActionBalance != 0 {
+		t.Fatalf("expected key 8 and a paid preview: %+v %+v", preview.Order, x)
+	}
+	for i := 1; i <= 2; i++ {
+		sendWS(t, master, "open_next_action", struct{}{})
+		if !awaitCount(m, game.MsgTypeTurnOpened, i, timeout) {
+			t.Fatalf("opening %d: %v", i, errorCodes(t, m))
+		}
+	}
+	chatBarrier(t, master, m, p)
+	for _, c := range []*collector{m, p} {
+		paid := barsByChar(lastBarsUpdated(t, c))[f.attackerID]
+		if len(paid.ActionSpeeds) != 1 || paid.ActionSpeeds[0] != 0 || paid.ActionBalance != 0 {
+			t.Fatalf("opened: %+v", paid)
+		}
+	}
+	sendWS(t, master, "open_next_action", struct{}{})
+	if !m.await(game.MsgTypeRoundClosed, timeout) {
+		t.Fatal("missing close")
+	}
+	chatBarrier(t, master, m, p)
+	for _, c := range []*collector{m, p} {
+		closed := barsByChar(lastBarsUpdated(t, c))[f.attackerID]
+		if closed.ActionCarry != 0 || closed.ActionBalance != 0 || len(closed.ActionSpeeds) != 0 {
+			t.Fatalf("closed: %+v", closed)
+		}
+	}
+}

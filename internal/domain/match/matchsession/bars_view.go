@@ -177,5 +177,5 @@ func (s *MatchSession) captureFeintBars(a *action.Action) {
 		return
 	}
 	maps.Copy(prices, prov)
-	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: shown.Move.FinalSpeed, actionIndex: len(acts), moveIndex: len(moves), prices: prices}
+	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: shown.BarSpeed(action.BarMove), actionIndex: len(acts), moveIndex: len(moves), prices: prices}
 }

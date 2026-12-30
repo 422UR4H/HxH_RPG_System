@@ -720,9 +720,11 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
    transação. **Uma rodada em que nenhum turno abriu não acaba**: sem turno aberto, sem turno
    fechando agora e `bars_updated.roundTurns == 0`, o comando é recusado com `game_error`
    `Ainda não há turno aberto neste round.` e nenhum turno abre (o mestre não roda o
-   relógio de rodada vazia em rodada vazia). Isso só acontece com a fila vazia: se todas as ações
-   estão em dívida num round sem turno, a primeira de `bars_updated.order` abre mesmo assim e a dívida
-   segue. O preço da barra **não** congela nessa recusa (ele só congela
+   relógio de rodada vazia em rodada vazia). A recusa vale com a fila vazia ou se só
+   restarem ações travadas. Na primeira abertura, se ninguém puder pagar, o servidor
+   segue a ordem de prioridade e pula as ações com velocidade real abaixo de 1 em
+   qualquer barra cobrada. A primeira que passar abre em dívida. O movimento imitado
+   pela finta não cobra barra. Quem tiver saldo suficiente já pode abrir normalmente. O preço da barra **não** congela nessa recusa (ele só congela
    quando uma ação abre); o `bars_updated` do passo 1 sai mesmo assim, só que sem preço novo.
 4. Senão: [`turn_opened`](#turn_opened) — mesa — e
    [`resolution_updated`](#resolution_updated) **master-only** do turno recém-aberto
@@ -1905,8 +1907,10 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   depois que a PRÓXIMA ação pagar: `acted ++ pending[0]`, nunca todas as pendentes (as de trás
   só entram quando forem a próxima). No exemplo acima, `[23, 17]` pendentes e preço 11 dão
   `+12`, não `−2`. O jogador não tem pendentes: o dele segue só com as públicas.
-- `actionSpeeds` / `moveSpeeds`: velocidades que **já agiram**. Uma ação combinada aparece nas
-  listas das **duas** barras. Nunca `null` (`[]` vazio).
+- `actionSpeeds` e `moveSpeeds` guardam as contribuições para a média das ações e reações
+  que já agiram. Uma ação combinada aparece nas duas barras. Uma entrada 0 paga um preço
+  e conta na média. Sem entradas, a lista é `[]`. As listas de pendentes e adiadas seguem
+  a mesma conta, inclusive na imitação de movimento.
 - `pending*` / `deferred*`: **só do mestre.** São `omitempty` — **ausentes quando vazios**,
   inclusive para o mestre; para o jogador, sempre ausentes. Leia ausência como lista vazia. Toda
   ação da fila que a projeção abre neste round é pendente; as que sobram são adiadas. Uma ação
@@ -1935,7 +1939,11 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   uma ação posterior ou a troca de cena não expõe a passiva do round anterior. O portão
   e a ordem sempre usam o saldo real.
 - **Velocidade abaixo de 1.** Uma redução persistente que leve a velocidade a zero ou menos
-  dá crédito zero. O ajuste de velocidade do repelir ou do aparar entra uma única vez na espera
+  dá crédito zero e a parte negativa causada por ela também vale zero para pagar.
+  Com 12 guardados, preço 12 e velocidade −4 por Debilitado, a ação abre com chave 8,
+  registra 0 na barra e deixa saldo 0. Os totais da ação ou do movimento e a chave
+  de ordem mantêm a velocidade real. Vale nas duas barras e na reconexão.
+  O ajuste de velocidade do repelir ou do aparar entra uma única vez na espera
   e pode gerar dívida no primeiro round. Com −4 de velocidade por status e −14 do aparar,
   a barra perde 14 uma vez. Os rounds seguintes usam os mesmos dados sem esse ajuste.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a

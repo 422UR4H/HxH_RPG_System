@@ -2728,9 +2728,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      Bar (action/move) e Bars() — quais barras uma action cobra; uma ação combinada
-      (Move + Attack na mesma Action) cobra as duas. SpeedOn(bar) devolve a
-      velocidade certa por barra, sem re-rolar nada. Fase 3.
+      Bars identifica as barras cobradas. SpeedOn lê a velocidade real para ordem
+      e preço. BarSpeed lê a contribuição para o saldo, inclusive na prévia.
 
   - code_path: internal/domain/match/service/bar_economy.go
     dev_docs:
@@ -2758,6 +2757,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
+      Na falta de pagantes, a primeira abertura por dívida exige velocidade
+      positiva em cada barra usada. A chave preserva as velocidades reais.
       ProvisionalPrices usa o piso por barra para filtrar as declarações e seleciona
       a menor velocidade restante. FreezeAt congela o preço por barra na primeira seleção que vê trabalho
       pendente nela. SelectNext escolhe a próxima ação a abrir; AnyEligible é o
