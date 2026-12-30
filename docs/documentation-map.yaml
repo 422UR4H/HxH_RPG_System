@@ -639,6 +639,8 @@ mappings:
   # ─── Percepção por ficha ───
   - code_path: internal/domain/match/matchsession/stealth.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md

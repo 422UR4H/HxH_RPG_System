@@ -8,6 +8,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -122,6 +123,8 @@ func (s *MatchSession) Hide(actor, turn, act uuid.UUID, forced bool, path Percep
 		return o, nil, err
 	}
 	o.Stealth = c
+	o.StatusBias = s.skillTestReading(c).Bias
+	o.GradeCuts = s.perceptionRules.Cuts
 	prev, exists := s.hiddenEffect(actor)
 	if c.Outcome.AutoFailed {
 		o.EffectID = prev.ID
@@ -327,21 +330,39 @@ func (s *MatchSession) ReviseStealth(id uuid.UUID, cond action.RollCondition) (s
 	if err != nil {
 		return o, err
 	}
-	if o.Stealth == nil {
+	if o.Stealth == nil || o.Stealth.Outcome == nil {
 		return o, skillTestInvalid("Escondido sem Furtividade não tem teste para editar.")
 	}
-	c := *o.Stealth
-	c.Condition = cond
-	if err := s.ResolveStealth(&c, o.At); err != nil {
-		return o, err
+	if s.ended {
+		return o, ErrMatchEnded
 	}
-	delta := c.Outcome.Total - o.Stealth.Outcome.Total
+	if s.charSheets[o.ActorID] == nil {
+		return o, ErrCharSheetNotFound
+	}
+	c := *o.Stealth
+	prev := c.Outcome
+	if o.GradeCuts == ([3]int{}) {
+		// O formato anterior guardava apenas o viés líquido limitado e a condição.
+		o.StatusBias = prev.Bias - c.Condition.Bias
+		o.GradeCuts = s.perceptionRules.Cuts
+	}
+	rc := action.RollCheck{Attempts: c.Attempts}
+	rc.Attempts.Extra = slices.Clip(rc.Attempts.Extra)
+	out := s.deriveCheck(&rc, service.RollInput{
+		SkillName: c.Subject.Name(), SkillValue: prev.SkillValue, Condition: &cond,
+		Status: service.StatusRoll{Bias: o.StatusBias, Penalty: prev.Modifier - c.Condition.Modifier, AutoFail: prev.AutoFailed},
+	})
+	c.Condition, c.Attempts, c.Outcome = cond, rc.Attempts, &out
 	o.Stealth = &c
+	delta := out.Total - prev.Total
+	if delta == 0 {
+		return o, nil
+	}
 	o.Readings = slices.Clone(o.Readings)
 	for i := range o.Readings {
 		r := &o.Readings[i]
 		r.Check.Difficulty.Value += delta
-		r.Grade = string(s.perceptionGrade(&r.Check))
+		r.Grade = string(perceptionGrade(&r.Check, o.GradeCuts))
 	}
 	return o, nil
 }

@@ -49,6 +49,8 @@ func TestObservationHistoryAndCurrentAttempt(t *testing.T) {
 	// O fechamento anterior falhou. Sem turno gravado, a tentativa deve
 	// continuar distinta de um empurrão entre turnos, mesmo ao editar leitores.
 	last.TurnNotPersisted = true
+	last.StatusBias = -10
+	last.GradeCuts = [3]int{2, 5, 11}
 	last.Stealth.Outcome.Total = 7
 	last.Grants = nil
 	last.Readings = []skilltest.Reading{{
