@@ -4,19 +4,15 @@ package service
 // Stateless: every number it needs arrives as a parameter, so it is trivially testable and
 // the state stays where it belongs, in match.CharacterStatus.
 //
-// Integers in, exact fractions out. A rolled speed is a skill value plus dice and a price is
-// one of those speeds, so both are whole; everything DERIVED — the mean, the key, the balance,
-// the carry — is float64 and keeps its fraction. Rounding would be a policy the rules never
-// asked for, and the error would compound across rounds through the carry.
+// Velocidades e preço são inteiros. Os valores derivados (média, chave, saldo e crédito)
+// preservam a fração em float64. Arredondar acumularia o erro de um round para o outro.
 //
-// Vocabulary, fixed by docs/dev/match/combat-engine.md:
+// Vocabulário de docs/dev/match/combat-engine.md.
 //
-//	carry — the balance that crossed over from the previous round, credit or debt
-//	acted — the speeds of this character's actions on this bar that have ALREADY OPENED,
-//	        in order. An action still sitting in the queue is not in here.
-//	speed — the speed a pending action entered with, on this bar
-//	price — the round price of this bar: the smallest speed among the actions pending on it
-//	        when it froze. Equal for everyone, and also the ceiling on the carry-over.
+//	carry — saldo trazido do round anterior, inclusive dívida
+//	acted — velocidades das ações já abertas nesta barra, em ordem
+//	speed — velocidade da pendente na barra ou a passiva de quem não declarou
+//	price — preço congelado da barra e teto do saldo que atravessa o round
 type BarEconomy struct{}
 
 // Mean is the round's average speed on this bar, exact.
@@ -73,22 +69,17 @@ func (e BarEconomy) IsEligible(carry float64, acted []int, speed, price int) boo
 	return e.Balance(carry, acted, price) >= float64(price)
 }
 
-// CloseBalance is what this bar carries into the next round, ceiling applied.
-//
-// The ceiling is the round price — never configurable, because it is what makes standing
-// still stop paying after one round instead of compounding forever.
-//
-// A character who sent nothing carries the floor, which on this bar is the same number as the
-// ceiling. That is deliberate, not a coincidence: standing still trades an action for time,
-// and the trade is worth exactly one round's price. A character in debt recovers toward it
-// rather than jumping to it.
+// CloseBalance aplica o teto depois da cobrança. Sem ações, o crédito integral só
+// cabe a quem alcança o preço. A sessão passa a velocidade de quem esperou a IdleBalance.
 func (e BarEconomy) CloseBalance(carry float64, acted []int, price int) float64 {
-	balance := carry + float64(price)
-	if len(acted) > 0 {
-		balance = e.Balance(carry, acted, price)
+	if len(acted) == 0 {
+		return e.IdleBalance(carry, price, price)
 	}
-	if balance > float64(price) {
-		return float64(price)
-	}
-	return balance
+	return min(e.Balance(carry, acted, price), float64(price))
+}
+
+// IdleBalance limita o crédito pela velocidade de quem não agiu. A dívida anterior
+// entra na soma antes de aplicar o teto, tanto na fila quanto parado de propósito.
+func (BarEconomy) IdleBalance(carry float64, speed, price int) float64 {
+	return min(carry+float64(min(speed, price)), float64(price))
 }

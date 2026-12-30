@@ -1786,7 +1786,7 @@ reconstruir os custos a partir dos retratos anteriores.
 Na fila: `1111…`, com carry −1,5, mandou uma ação em 11; `2222…`, com carry 0, mandou duas, em 15
 e em 9. Cada número segue as regras — o teste `TestRoundScheduler_ContractBarsExample` os fixa):
 
-- **Preço provisório 9:** a menor velocidade na fila, **a adiada inclusa**.
+- **Preço provisório 9:** a menor velocidade na fila, **a adiada inclusa**. O piso de 4 não altera o preço.
 - **`2222…`:** a de 15 é a primeira dela — portão `0 + 15 = 15 ≥ 9`, chave `15`. A de 9 é a
   segunda, e o portão dela é o que a primeira deixa: `15 − 9 = 6 < 9` → **adiada**.
   Saldo ao vivo `0 + 15 − 1 × 9 = 6` (a adiada não conta).
@@ -1880,7 +1880,7 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 |---|---|---|---|
 | `seq` | sim | sim | **Ordena os snapshots, e o cliente PRECISA usar.** Isto é estado completo: **guarde o maior `seq` aplicado e DESCARTE qualquer coisa menor.** É o mesmo número nas cópias de um mesmo retrato, sobe uma vez por retrato. **O `seq` que o jogador vê pode pular** (ver "Entrega ao jogador"). |
 | `prices` | sim | sim | Preço **congelado** da rodada por barra (`"action"`, `"move"`). Barra que ainda não congelou **está ausente do mapa**. Público (o jogador o vê quando o mestre abre a primeira ação da rodada). |
-| `provisionalPrices` | sim | **omitido** | Preço que cada barra **ainda não congelada** congelaria agora (a menor velocidade pendente naquela barra). Só no regime disputado; **omitido (`omitempty`) quando vazio** — toda barra com trabalho já congelou. |
+| `provisionalPrices` | sim | **omitido** | Preço que cada barra **ainda não congelada** congelaria agora com `max(1, menor, ⌈maior ÷ 4⌉)` entre as velocidades pendentes da própria barra. Só no regime disputado; **omitido (`omitempty`) quando vazio** — toda barra com trabalho já congelou. |
 | `characters` | sim | sim | Todo personagem em combate (NPCs inclusos), **ordenado por `characterId`** — a ordem é estável entre atualizações. Nunca `null`. |
 | `order` | sim | **sempre `[]`** | Projeção de quem age em seguida, **maior `key` primeiro**. Carrega quem e em qual barra, e **nada que identifique a ação**. Para o jogador a chave seria o canal por onde a velocidade rolada vazaria, por isso ele recebe vazio (nunca `null`, nunca ausente). |
 | `roundTurns` | sim | sim | Quantos turnos abriram na rodada atual. `0` = nada aconteceu ainda: `open_next_action` não encerra essa rodada. |
@@ -1921,9 +1921,11 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   mestre vê a velocidade da reação já no `attach_reaction`.
 - **O saldo do jogador pode pular.** Velocidade escondida fica fora do número dele até ficar
   pública; o pulo quando ela fica pública é esperado, não bug.
+- **Saldo após o fechamento.** Quem não agiu numa barra com preço recebe o menor entre o preço e
+  sua velocidade, até o teto de um preço. Conta a velocidade da próxima pendente ou, sem declaração,
+  a passiva com os status atuais. A passiva não muda o preço nem adiciona campos à mensagem.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a
-  chave e o portão usam o **preço provisório** — a menor velocidade pendente, exatamente a que vai
-  congelar. Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Depois do
+  chave e o portão usam o **preço provisório** já com os dois pisos. Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Depois do
   congelamento vale o preço congelado. `key` é fracionária e **não arredondada** (arredondar é
   exibição, do cliente).
 

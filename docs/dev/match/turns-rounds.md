@@ -31,8 +31,9 @@ antecipação nesses casos antes de fechar o turno.
 ### Preço e ordem no round disputado
 
 Cada barra (`action` e `move`) tem um preço comum à mesa. Antes de extrair a ação,
-`ProvisionalPrices` calcula a menor velocidade pendente em cada barra ainda sem
-preço. Quando uma ação abre, `FreezeAt` fixa esses preços pelo restante do round.
+`ProvisionalPrices` calcula, em cada barra ainda sem preço, o maior valor entre
+1, a menor velocidade da fila e um quarto da maior arredondado para cima.
+Só entram as ações que usam aquela barra. Quando uma ação abre, `FreezeAt` fixa esses preços pelo restante do round.
 A sessão registra a velocidade da ação aberta em cada barra que ela usa.
 
 `BarEconomy.IsEligible` decide se o personagem pode agir. Na primeira ação da
@@ -94,8 +95,12 @@ seleção, a sessão também fixa os preços provisórios que faltavam para o ac
 
 `MatchSession.CloseRound` exige que não haja turno aberto. Acerta as barras
 com preço, expira os modificadores de fim de round e abre outro round no mesmo
-regime. As ações adiadas ficam na fila com os dados já rolados. Duas marcas
-do round fechado respondem a perguntas distintas.
+regime. As ações adiadas ficam na fila com os dados já rolados. Em cada barra com
+preço, quem não agiu soma ao saldo o menor entre o preço e sua velocidade, até o
+teto de um preço. A sessão lê a próxima pendente ou, na ausência dela, a passiva
+da ficha com os status atuais. A passiva não entra no cálculo do preço.
+
+Duas marcas do round fechado respondem a perguntas distintas.
 
 - `IsDrained()` indica se a fila estava vazia ao fechar.
 - `IsCounted()` indica se algum turno abriu em modo disputado. Nesse caso o

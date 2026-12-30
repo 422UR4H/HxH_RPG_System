@@ -162,22 +162,16 @@ func (s *MatchSession) captureFeintBars(a *action.Action) {
 	_, acts := s.BarState(actor, action.BarAction)
 	_, moves := s.BarState(actor, action.BarMove)
 	prices := s.RoundPrices()
-	prov := s.scheduler.ProvisionalPrices(s.scheduleInput())
+	shown := service.ProjectAction(*a, service.Viewer{}, false)
+	in := s.scheduleInput()
+	remaining := in.Queue.All()
+	visible := action.NewActionPriorityQueue(&remaining)
+	visible.Insert(&shown)
+	in.Queue = &visible
+	prov := s.scheduler.ProvisionalPrices(in)
 	if prov == nil { // Fora do round disputado não há cobrança.
 		return
 	}
-	shown := service.ProjectAction(*a, service.Viewer{}, false)
-	speeds := map[action.Bar]int{action.BarAction: a.Speed.Result, action.BarMove: shown.Move.FinalSpeed}
-	for _, bar := range shown.Bars() {
-		if _, frozen := prices[bar]; frozen {
-			continue
-		}
-		if price, ok := prov[bar]; !ok || speeds[bar] < price {
-			prov[bar] = speeds[bar]
-		}
-	}
-	for bar, price := range prov {
-		prices[bar] = price
-	}
-	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: speeds[action.BarMove], actionIndex: len(acts), moveIndex: len(moves), prices: prices}
+	maps.Copy(prices, prov)
+	s.feintBars = &feintBars{id: a.GetID(), actor: actor, pure: a.Attack == nil, speed: shown.Move.FinalSpeed, actionIndex: len(acts), moveIndex: len(moves), prices: prices}
 }

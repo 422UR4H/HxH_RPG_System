@@ -2603,35 +2603,47 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	return closed, charge, nil
 }
 
-// settleBars turns each character's round into the balance they carry into the next one, then
-// clears the round's speed history.
-//
-//	acted:  min(carry + mean(acted) − len(acted) × price, price)
-//	silent: min(carry + price, price)   — standing still trades an action for time, and the
-//	                                      trade is worth exactly one round's price
-//
-// The ceiling is the price on both branches, which is why standing still stops paying after a
-// single round instead of compounding: whoever acts also reaches the ceiling in a few rounds.
-//
-// A bar that never priced keeps its balance — nobody acted on that clock, so no round happened
-// on it, and inventing a floor there would hand out free time. Its speeds still go: a closed
-// escape charges the move bar without pricing it, and a leftover speed would read as "already
-// acted" in the next round.
-//
-// Nothing is done to the queue. An action that never reached the price was never recorded as
-// having acted, so it simply belongs to the next round, carrying the roll it already made.
+// settleBars liquida cada barra pelo preço congelado. Sem preço o saldo não muda,
+// mas as velocidades ainda saem (uma fuga fechada pode ter usado a barra).
+// Quem esperou mantém a ação e os dados na fila para o próximo round.
 func (s *MatchSession) settleBars() {
 	eco := service.BarEconomy{}
+	waiting := s.scheduler.WaitingSpeeds(s.scheduleInput())
 	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
 		price, frozen := s.activeRound.Price(bar)
-		for _, status := range s.statuses {
+		for id, status := range s.statuses {
 			b := status.BarFor(bar)
 			if frozen {
-				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+				if len(b.Speeds) == 0 {
+					speed, declared := waiting[bar][id]
+					if !declared {
+						speed = s.passiveBarSpeed(id, bar)
+					}
+					b.Balance = eco.IdleBalance(b.Balance, speed, price)
+				} else {
+					b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+				}
 			}
 			b.ResetRound()
 		}
 	}
+}
+
+// passiveBarSpeed limita o crédito de quem não declarou nessa barra. Usa os
+// status atuais da ficha sem rolar dados e não participa do preço.
+func (s *MatchSession) passiveBarSpeed(id uuid.UUID, bar action.Bar) int {
+	test := actionSpeedTest
+	if bar == action.BarMove {
+		skill, _ := moveSkill(enum.Shift)
+		test = moveSpeedTest(skill)
+	}
+	value := 0
+	if sheet := s.charSheets[id]; sheet != nil {
+		value = skillValueOn(sheet, test.Skill)
+	}
+	return (service.RollCalculator{}).Derive(s.rules, action.RollAttempts{}, service.RollInput{
+		SkillName: test.Skill.String(), SkillValue: value, Passive: true, Status: s.statusRoll(id, test),
+	}).Total
 }
 
 // carryBars mantém as barras quando a cena troca no meio de um round (dono, 2026-12-23: elas nunca

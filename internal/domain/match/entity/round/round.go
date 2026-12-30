@@ -125,11 +125,9 @@ func (r *Round) Price(bar action.Bar) (int, bool) {
 // FreezePrice fixes a bar's price for the rest of the round. The first call wins; every
 // later one is ignored.
 //
-// The price is fixed when the first action on that bar is chosen to open — the smallest speed
-// among the actions pending at that moment — and it does not move again. A slower action
-// arriving later does NOT re-price the round: that would make the same round charge different
-// people different amounts, or reorder what has already been played. Such an action simply
-// does not reach the price, sits the round out, and carries its full roll into the next one.
+// A primeira abertura fixa o preço calculado pelo agendador, já com o piso da barra.
+// Uma ação mais lenta que chegue depois preserva a rolagem e aguarda o saldo necessário.
+// Recalcular o preço aqui cobraria valores diferentes ou mudaria a ordem já jogada.
 func (r *Round) FreezePrice(bar action.Bar, price int) {
 	if r.prices == nil {
 		r.prices = make(map[action.Bar]int)

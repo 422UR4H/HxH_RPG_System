@@ -74,10 +74,11 @@ o saldo nem a possibilidade de agir. A velocidade do golpe fica registrada
 
 ## O preço de agir
 
-Todo mundo paga o mesmo por ação: **a menor velocidade do round**.
+Todo mundo paga o mesmo por ação. O preço parte da **menor velocidade do round** e
+respeita [dois pisos](#o-piso-do-preço).
 
-Quem foi o mais lento do round age por último e começa o round seguinte do zero. Quem foi
-mais rápido sobra troco — e é esse troco que decide se ele age de novo.
+Quem começa sem saldo e tem a velocidade exata do preço age uma vez e termina no zero.
+Quem tem mais velocidade pode ficar com troco e agir de novo.
 
 ### Um exemplo
 
@@ -109,6 +110,21 @@ E tem mais: como a média puxou p2 de 12 para 9, ele passa a agir **depois de p3
 É isso que impede o mais rápido de dominar a batalha de graça. Agir mais vezes é sempre
 possível — só não é grátis.
 
+### O piso do preço
+
+O preço nunca fica abaixo de **1**, nem abaixo de **um quarto da maior velocidade do round**,
+arredondado para cima (PO, 2026-12-29; dono, 2026-12-30). Sem o piso, um personagem muito lento
+(Lento, Debilitado) puxaria o preço para baixo, e o round se esticaria em dezenas de ações enquanto
+todos esperam por ele.
+
+O piso não muda a proporção: quem é 10 vezes mais rápido continua agindo 10 vezes mais. Ele só tira
+do lento o poder de esticar o round. Quem não alcança o preço espera, juntando barra, e age a cada
+alguns rounds.
+
+**Exemplo.** A tem velocidade 1; B, 10; C, 12; D, 13. Sem o piso, o preço seria 1, e o round teria
+umas 36 ações. Com o piso, o preço é 4 (13 ÷ 4 = 3,25, arredondado para 4). B age 2 ou 3 vezes por
+round, C e D umas 3 vezes, e A age a cada 4 rounds.
+
 ### Quando ninguém consegue pagar
 
 Às vezes um round começa e todos os que declararam estão em dívida: nenhuma ação cabe no preço. Então
@@ -123,18 +139,26 @@ consegue pagar espera o próximo.
 
 O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida. Trocar de cena ou de mapa no meio do round também não zera a barra.
 
-**Existe um teto: você nunca carrega mais que o preço daquele round.** Isso impede
-acumular tempo indefinidamente — ficar parado dois rounds seguidos não rende mais do que
-ficar parado um.
+**Existe um teto: você nunca carrega mais que o preço daquele round.** Quando sua barra chega
+a esse valor, continuar parado já não rende tempo extra.
 
 ### Ficar parado é legítimo
 
-Se você não agir, carrega o piso do round. Isso é de propósito: em batalha, muitas vezes o
+Se você não agir, carrega o preço do round, ou a sua própria velocidade, se ela for menor (PO, 2026-12-30). Isso é de propósito: em batalha, muitas vezes o
 certo é **parar e ler a luta** — analisar o contexto, esperar uma brecha, montar a estratégia.
 
 Quem fica parado começa o round seguinte um pouco mais rápido. É uma troca justa: **você
 trocou uma ação por tempo**. E é uma vantagem que dura um round só — quem age também chega ao
 teto depois de alguns rounds.
+
+A sua velocidade como limite só faz diferença com o [piso do preço](#o-piso-do-preço): sem ele, a
+sua velocidade nunca é menor que o preço. Com ele, o personagem lento junta a própria velocidade a
+cada round, tenha escolhido ficar parado ou só esperado o saldo. Quem fica parado de propósito
+não ganha mais tempo que a própria velocidade.
+
+Quem não declarou nada no round não rolou velocidade. Para ele, vale a velocidade passiva da
+ficha, com os status (PO, 2026-12-30). Ela serve só para esse limite e não entra no preço, que
+continua vindo de quem declarou.
 
 ## Duas barras, não uma
 
@@ -226,8 +250,8 @@ por troca. As outras ações continuam na fila, sem a vantagem da sequência.
 
 **O mestre** vê cada ação assim que ela é enviada — as dos jogadores e as dos NPCs dele — com a
 velocidade de cada uma, a ordem em que vão acontecer e o que fica para o próximo round. Antes de
-a primeira ação do round ser aberta, ele já vê o **preço provisório**: a menor velocidade
-pendente, que é exatamente o preço que vai valer. O saldo que ele vê em cada barra já considera
+a primeira ação do round ser aberta, ele já vê o **preço provisório** com os dois pisos.
+Esse preço vale se a fila continuar igual. O saldo que ele vê em cada barra já considera
 só a **próxima** ação a abrir; as que vêm depois só pesam quando chegar a vez delas.
 
 **O jogador** vê, no que mandou, só o card da própria ação — **sem número**. Ninguém vê as ações

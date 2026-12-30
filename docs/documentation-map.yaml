@@ -2728,18 +2728,24 @@ mappings:
     notes: >-
       Aritmética de uma barra, stateless: Mean (float64, nunca trunca), Balance,
       Key (só ordena) e IsEligible (os DOIS porteiros — primeira ação contra a
-      barra, segunda em diante contra o troco), CloseBalance (carry-over com teto).
+      barra, segunda em diante contra o troco), CloseBalance e IdleBalance
+      (saldo com teto e crédito de quem esperou limitado pela própria velocidade).
       Entradas são int; tudo derivado é float64. Fase 3.
 
   - code_path: internal/domain/match/service/round_scheduler.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      FreezeAt congela o preço por barra na primeira seleção que vê trabalho
+      ProvisionalPrices aplica os pisos de 1 e de um quarto da maior velocidade
+      às declarações de cada barra. FreezeAt congela o preço por barra na primeira seleção que vê trabalho
       pendente nela. SelectNext escolhe a próxima ação a abrir; AnyEligible é o
       predicado de fechamento do round (sua negação); ProjectOrder é a barra geral
       publicada. keyOf/keyOnBar computam a chave na hora — nunca guardada — e

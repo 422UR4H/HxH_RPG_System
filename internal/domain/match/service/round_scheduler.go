@@ -105,37 +105,38 @@ type OrderSlot struct {
 // stateless domain service: all the state lives in the Round and behind BarStateSource.
 type RoundScheduler struct{}
 
-// ProvisionalPrices is the price each not-yet-frozen bar WILL freeze at: the smallest speed
-// among the queued actions charging it. Bars already frozen in the round, and bars without
-// queued work, are absent. It is Race only — nil for any other mode (or a missing round/queue).
+// ProvisionalPrices considera apenas as ações da fila que usam cada barra ainda sem preço.
+// No round disputado a menor velocidade paga ao menos 1 e um quarto da maior, arredondado
+// para cima. As velocidades reais continuam decidindo a ordem e o saldo.
 func (RoundScheduler) ProvisionalPrices(in ScheduleInput) map[action.Bar]int {
 	if in.Round == nil || in.Queue == nil || in.Round.GetMode() != enum.Race {
 		return nil
 	}
 	lowest := map[action.Bar]int{}
+	highest := map[action.Bar]int{}
 	for _, a := range in.Queue.All() {
 		for _, bar := range a.Bars() {
 			if _, frozen := in.Round.Price(bar); frozen {
 				continue
 			}
 			speed := a.SpeedOn(bar)
+			highest[bar] = max(highest[bar], speed)
 			if current, seen := lowest[bar]; !seen || speed < current {
 				lowest[bar] = speed
 			}
 		}
 	}
+	for bar, speed := range lowest {
+		// Subtrair antes de dividir evita somar 3 ao maior inteiro possível.
+		floor := 1 + (max(1, highest[bar])-1)/4
+		lowest[bar] = max(speed, floor)
+	}
 	return lowest
 }
 
-// FreezeAt freezes the given prices on the round — what the session got from
-// ProvisionalPrices. The price of a bar is the smallest speed among its pending actions when
-// its first action is chosen; it is frozen per bar, not per round, and never moves afterwards:
-// a slower action arriving later simply may not reach it and sits the round out with its roll
-// intact. A Free round has no price (ProvisionalPrices is nil there), so nothing freezes.
-//
-// The session computes ProvisionalPrices before an action opens (the action about to open
-// still counts in the minimum) and freezes them with this only once something actually
-// opened: the price is public from the first opened action, never from a command that failed.
+// FreezeAt congela os preços calculados ainda com a ação escolhida na fila, só depois
+// que ela abriu. A barra que já tinha preço o mantém mesmo com novas declarações.
+// No round livre não há preços.
 func (RoundScheduler) FreezeAt(r *round.Round, prices map[action.Bar]int) {
 	for bar, price := range prices {
 		r.FreezePrice(bar, price)
@@ -425,6 +426,42 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 func (rs RoundScheduler) Admits(in ScheduleInput, a *action.Action) bool {
 	_, ok := rs.Priority(in, a)
 	return ok
+}
+
+// WaitingSpeeds escolhe a próxima declaração de cada personagem por barra antes
+// de liquidar qualquer saldo. A ação combinada disputa pela menor chave, como
+// na abertura. Mesmo sem saldo, vale a primeira desbloqueada. Se só houver
+// declarações bloqueadas na barra, a melhor delas ainda limita o crédito.
+func (rs RoundScheduler) WaitingSpeeds(in ScheduleInput) map[action.Bar]map[uuid.UUID]int {
+	if in.Queue == nil || in.Queue.IsEmpty() {
+		return nil
+	}
+	type choice struct {
+		act     *action.Action
+		key     float64
+		blocked bool
+	}
+	best := map[simKey]choice{}
+	pending := in.Queue.All()
+	for _, a := range pending {
+		key, _ := rs.Priority(in, a)
+		blocked := a.IsBlockedIn(pending) || in.Feints[a.GetID()].PendingOrigin != uuid.Nil
+		for _, bar := range a.Bars() {
+			k := simKey{char: a.GetActorID(), bar: bar}
+			prev := best[k]
+			if prev.act == nil || (prev.blocked && !blocked) || (prev.blocked == blocked && in.precedes(a, key, prev.act, prev.key)) {
+				best[k] = choice{act: a, key: key, blocked: blocked}
+			}
+		}
+	}
+	speeds := map[action.Bar]map[uuid.UUID]int{}
+	for k, pick := range best {
+		if speeds[k.bar] == nil {
+			speeds[k.bar] = map[uuid.UUID]int{}
+		}
+		speeds[k.bar][k.char] = pick.act.SpeedOn(k.bar)
+	}
+	return speeds
 }
 
 // BestPendingFor returns the pending action that would open first for one character on one
