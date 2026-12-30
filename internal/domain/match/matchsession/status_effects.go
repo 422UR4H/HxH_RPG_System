@@ -631,8 +631,9 @@ func DroppedActions(ds []StatusDrop) []*action.Action {
 // mais o valor EDITADO de cada campo capturado — o discardEdits põe o original de volta, e o
 // desfazer reescreve o editado (reapplyEdits). Vazio quando não havia edição.
 type editSnapshot struct {
-	overrides   map[string]match.OverriddenValue
-	removedDice map[string]action.RollAttempts
+	hiddenAttackPolicy string
+	overrides          map[string]match.OverriddenValue
+	removedDice        map[string]action.RollAttempts
 	// chainDice são os dados dos testes que o mestre tirou da corrente da ação.
 	chainDice []parkedDice
 	edited    []match.OverriddenValue
@@ -642,14 +643,20 @@ func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 	id := a.GetID()
 	ovs, dice := s.overrides[id], s.removedSkillDice[id]
 	var chainDice []parkedDice
+	var policy string
 	if a.ReactToID == uuid.Nil {
 		// Os da reação ficam com o turno (chainDiceKey): a saída dela não os esquece.
 		chainDice = s.removedChainDice[chainDiceKeyOf(a)]
+		// Só a ação que saiu da fila leva a decisão privada no retrato.
+		policy = s.hiddenAttackPolicies[id]
 	}
-	if len(ovs) == 0 && len(dice) == 0 && len(chainDice) == 0 {
+	if policy == "" && len(ovs) == 0 && len(dice) == 0 && len(chainDice) == 0 {
 		return editSnapshot{}
 	}
-	snap := editSnapshot{overrides: maps.Clone(ovs), removedDice: maps.Clone(dice), chainDice: slices.Clone(chainDice)}
+	snap := editSnapshot{
+		hiddenAttackPolicy: policy, overrides: maps.Clone(ovs),
+		removedDice: maps.Clone(dice), chainDice: slices.Clone(chainDice),
+	}
 	for field := range ovs {
 		snap.edited = append(snap.edited, match.OverriddenValue{Field: field, Original: currentValue(a, field)})
 	}
@@ -657,13 +664,17 @@ func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 }
 
 // reapplyEdits desfaz o discardEdits de uma ação que volta: o valor editado de cada campo, as
-// capturas e os dados retirados voltam. As velocidades não são derivadas aqui: restoreDerived
+// capturas, a decisão sobre Escondido e os dados retirados voltam. As velocidades não são derivadas aqui: restoreDerived
 // as escreve como estavam antes da saída.
 func (s *MatchSession) reapplyEdits(a *action.Action, snap editSnapshot) {
-	if len(snap.overrides) == 0 && len(snap.removedDice) == 0 && len(snap.chainDice) == 0 {
-		return
-	}
 	id := a.GetID()
+	// A escolha só volta com a própria ação, depois de todas as recusas.
+	if snap.hiddenAttackPolicy != "" {
+		if s.hiddenAttackPolicies == nil {
+			s.hiddenAttackPolicies = make(map[uuid.UUID]string)
+		}
+		s.hiddenAttackPolicies[id] = snap.hiddenAttackPolicy
+	}
 	if len(snap.chainDice) > 0 {
 		if s.removedChainDice == nil {
 			s.removedChainDice = map[chainDiceKey][]parkedDice{}

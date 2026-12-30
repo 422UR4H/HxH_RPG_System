@@ -215,6 +215,10 @@ status faz está em [Efeitos de Status](efeitos-de-status.md); aqui está só co
   igual: a mesma ação, no mesmo lugar da fila, com os mesmos dados e as edições que o mestre tinha
   feito. O que não puder voltar chega ao mestre com o motivo em português. Fora do turno, ou
   depois que o turno fechou, não há pergunta.
+
+  **Exemplo.** Você decidiu manter o atacante Escondido depois de um golpe de espada. O atacante
+  fica Atordoado e o golpe sai da fila. Se você desfizer o Atordoado e devolver aquele golpe,
+  a escolha de manter Escondido volta com ele. Um novo golpe não herda a escolha.
 - **Desfazer a morte:** o mestre tira o Morto depois que o turno fechou. Dentro do turno não há
   morte para desfazer: o cálculo do mestre só avisa que o personagem morre, e se o golpe mudar
   antes do fechamento, ele não morre. Ao tirar o Morto, o mestre escolhe **com quantos pontos de

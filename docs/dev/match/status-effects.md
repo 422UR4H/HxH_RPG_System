@@ -750,7 +750,7 @@ só sem outro movimento pendente. A distinção é do instante da saída, não d
 cancelada depois da saída e uma que abriu antes dela parecem iguais na fila de agora. Nunca meia
 cadeia, nunca garfo. A aceita volta ao mesmo lugar (`insertByArrival` + `PriorityQueue.InsertAt`,
 pela ordem de chegada), com as edições do mestre de novo (`reapplyEdits`: valor editado, capturas,
-dados retirados) e os valores derivados escritos de volta como estavam antes da saída
+dados retirados e a escolha privada sobre Escondido) e os valores derivados escritos de volta como estavam antes da saída
 (`restoreDerived`) — **não** derivados de novo: um turno fechado entre o enqueue e a saída daria
 outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de um turno, quando o
 próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,
