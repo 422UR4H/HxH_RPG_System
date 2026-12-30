@@ -223,6 +223,34 @@ func TestClockChargedThroughRoundTrip(t *testing.T) {
 		})
 	}
 
+	t.Run("rewind inside a proven empty tail survives reload", func(t *testing.T) {
+		id := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Empty tail"))
+		c := clock.NewAt(at)
+		c.MarkCharged(at.Add(time.Second))
+		c.MarkEmptyThrough(at.Add(time.Minute))
+		reload := func() {
+			if err := repo.Save(ctx, id, c.Snapshot(at), nil, appmatch.RoundCloseWrites{}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.Load(ctx, id)
+			if err != nil || got == nil {
+				t.Fatalf("Load = %v, %v", got, err)
+			}
+			c = clock.Reconstruct(*got)
+		}
+		reload()
+		to := at.Add(2 * time.Second)
+		c.RewindEmpty(to)
+		reload()
+		if got := c.ChargedThrough(); !got.Equal(to) {
+			t.Fatalf("mark = %v, want %v", got, to)
+		}
+		c.RewindEmpty(at)
+		if got := c.ChargedThrough(); !got.Equal(to) {
+			t.Fatalf("rewound across paid second: %v", got)
+		}
+	})
+
 	// O upsert troca a marca (o caminho de toda gravação de match_clocks).
 	t.Run("upsert moves the mark", func(t *testing.T) {
 		matchUUID := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Upsert"))

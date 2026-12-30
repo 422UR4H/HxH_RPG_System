@@ -836,6 +836,8 @@ mappings:
     notes: 'Forma do lote no fio, compartilhada pela sala (WS) e pelo histórico REST: MasterBatch e PlayerBatch'
   - code_path: internal/gateway/pg/skilltest/
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: possibly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -1190,6 +1192,16 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: 'status_ticks, match_clocks.charged_through, skill_tests.tick_uuid e o CHECK de contêiner do automático'
+  - code_path: migrations/20261230000005_clock_empty_tail.sql
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/tempo.md
+        confidence: directly_affected
+    notes: 'Trecho final vazio do relógio e último segundo ativo de uma cobrança'
   - code_path: migrations/20261222000002_status_event_tick.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md

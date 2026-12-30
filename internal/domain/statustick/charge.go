@@ -55,7 +55,17 @@ type Charge struct {
 	ID, MatchID, SceneID, RoundID uuid.UUID
 	Cause                         Cause
 	From, To                      time.Time
-	Characters                    []CharacterCharge
-	RefundedAt                    *time.Time
-	CreatedAt                     time.Time
+	// LastActivityAt é o último segundo com cobrança quando houve uma cauda vazia.
+	LastActivityAt *time.Time
+	Characters     []CharacterCharge
+	RefundedAt     *time.Time
+	CreatedAt      time.Time
+}
+
+// ActivityEnd inclui as linhas legadas, que só atestam o fim nominal da cobrança.
+func (c Charge) ActivityEnd() time.Time {
+	if c.LastActivityAt != nil {
+		return *c.LastActivityAt
+	}
+	return c.To
 }

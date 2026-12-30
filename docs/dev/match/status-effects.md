@@ -300,11 +300,12 @@ reserva mudando não grava evento.
 
 `RefundPreview(to)`/`Refund(to, now)`: soma de volta a Vida das cobranças não devolvidas em (`to`, marca],
 tira o Morto que uma delas pôs (`DeathEffectID` ainda presente e `DiedAt > to`), recua a marca para `to`.
-Intensidade, pontos, efeitos que saíram e testes ficam. Sem nada a devolver = no-op (marca e versão
-intocadas); tudo calculado antes de mutar. **Cobrança que atravessa o `to`:** é devolvida **inteira**
+Intensidade, pontos, efeitos que saíram e testes ficam. Sem Vida a devolver, o comando de relógio
+pode recuar a marca ao longo da cauda comprovadamente vazia. Uma devolução parcial fixa o início
+dessa cauda no destino, inclusive quando o prefixo teve reserva sem perda de Vida e ficou sem
+linha no livro. Ver [a marca do relógio](clock.md#a-marca-cobrado-até). **Cobrança que atravessa o `to`:** é devolvida **inteira**
 (`Refunded`) e a parte até `to` vira uma **linha nova** (id novo, mesma causa/cena/round, `CreatedAt` da
-original, só as perdas ≤ `to`, a morte só se `DiedAt ≤ to`); uma parte que não cobrou ninguém não vira
-linha. Os testes da original continuam ligados a ela. Por quê: o livro é imutável, então dividir é
+original, só as perdas ≤ `to`, a morte só se `DiedAt ≤ to`); a parte que fica só ganha linha se contiver perda de Vida ou morte. Os testes da original continuam ligados a ela. Por quê: o livro é imutável, então dividir é
 devolver e gravar o que fica.
 
 ### A sobra (no `ModifierLedger`, desde o merge do #128)

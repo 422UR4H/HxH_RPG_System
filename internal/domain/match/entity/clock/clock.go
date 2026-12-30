@@ -47,6 +47,8 @@ type Snapshot struct {
 	// ChargedThrough é a marca "cobrado até" dos status (E1): todo segundo da história até ela
 	// já foi cobrado. nil num relógio sem horário.
 	ChargedThrough *time.Time
+	// EmptySince inicia o trecho final comprovadamente vazio (EmptySince, ChargedThrough].
+	EmptySince *time.Time
 }
 
 type Pause struct {
@@ -62,13 +64,12 @@ type Clock struct {
 	runningSince time.Time
 	// baseline do Play atual: só Play (e Reconstruct) escrevem; ajustes e
 	// checkpoints não mexem, para Pause reportar a corrida inteira.
-	playStoryAt time.Time
-	playRealAt  time.Time
-	limitAt     time.Time
-	limitReason LimitReason
-	// chargedThrough é a marca "cobrado até": nasce igual ao instante inicial, só a cobrança a
-	// avança (MarkCharged) e só a devolução a recua (RewindCharged).
+	playStoryAt    time.Time
+	playRealAt     time.Time
+	limitAt        time.Time
+	limitReason    LimitReason
 	chargedThrough time.Time
+	emptySince     time.Time
 }
 
 func norm(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
@@ -98,6 +99,11 @@ func Reconstruct(s Snapshot) *Clock {
 		c.chargedThrough = norm(*s.ChargedThrough)
 	} else {
 		c.chargedThrough = c.storyAt
+	}
+	// Um retrato legado só atesta o vazio dos avanços feitos depois da recarga.
+	c.emptySince = c.chargedThrough
+	if s.EmptySince != nil && s.ChargedThrough != nil && !s.EmptySince.After(c.chargedThrough) {
+		c.emptySince = norm(*s.EmptySince)
 	}
 	// rodando sem referência real não é reconstruível: fica pausado
 	if s.Running && s.RunningSince != nil {
@@ -142,6 +148,7 @@ func (c *Clock) Start(at time.Time) error {
 	c.limitAt = c.storyAt
 	c.limitReason = LimitStart
 	c.chargedThrough = c.storyAt
+	c.emptySince = c.storyAt
 	return nil
 }
 
@@ -153,12 +160,37 @@ func (c *Clock) ChargedThrough() time.Time {
 	return c.chargedThrough
 }
 
-// MarkCharged avança a marca até `to` (a cobrança chegou lá); nunca a recua.
+// HasChargeState confere as duas marcas de um checkpoint antes de gravá-lo.
+func (c *Clock) HasChargeState(s Snapshot) bool {
+	if !c.set {
+		return s.ChargedThrough == nil && s.EmptySince == nil
+	}
+	return s.ChargedThrough != nil && s.EmptySince != nil &&
+		c.chargedThrough.Equal(*s.ChargedThrough) && c.emptySince.Equal(*s.EmptySince)
+}
+
+// MarkCharged registra um segundo com cobrança, inclusive ao recuperar o livro.
 func (c *Clock) MarkCharged(to time.Time) {
 	if !c.set {
 		return
 	}
-	if to = norm(to); to.After(c.chargedThrough) {
+	to = norm(to)
+	if to.After(c.emptySince) {
+		c.emptySince = to
+	}
+	c.MarkEmptyThrough(to)
+}
+
+// MarkEmptyThrough estende o trecho verificado sem cobrança.
+func (c *Clock) MarkEmptyThrough(to time.Time) {
+	if to = norm(to); c.set && to.After(c.chargedThrough) {
+		c.chargedThrough = to
+	}
+}
+
+// RewindEmpty recua a marca somente se todo o trecho até ela está comprovadamente vazio.
+func (c *Clock) RewindEmpty(to time.Time) {
+	if to = norm(to); c.set && !to.Before(c.limitAt) && !to.Before(c.emptySince) && to.Before(c.chargedThrough) {
 		c.chargedThrough = to
 	}
 }
@@ -170,6 +202,7 @@ func (c *Clock) RewindCharged(to time.Time) {
 		return
 	}
 	if to = norm(to); to.Before(c.chargedThrough) {
+		c.emptySince = to // A devolução da Vida não prova que o prefixo ficou sem cobrança.
 		c.chargedThrough = to
 	}
 }
@@ -312,10 +345,10 @@ func (c *Clock) Snapshot(real time.Time) Snapshot {
 	}
 	now := c.Now(real)
 	limit := c.limitAt
-	charged := c.chargedThrough
+	charged, emptySince := c.chargedThrough, c.emptySince
 	s := Snapshot{
 		StoryAt: &now, Running: c.running, LimitAt: &limit, LimitReason: c.limitReason,
-		ChargedThrough: &charged,
+		ChargedThrough: &charged, EmptySince: &emptySince,
 	}
 	if c.running {
 		r := real

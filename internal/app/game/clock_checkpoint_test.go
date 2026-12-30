@@ -93,3 +93,17 @@ func TestClockCheckpointNeverRewindsTheChargedMark(t *testing.T) {
 		t.Fatalf("a checkpoint with an older charged mark was written (%d saves)", repo.count())
 	}
 }
+
+func TestClockCheckpointSkipsChangedEmptyTail(t *testing.T) {
+	repo := &countingClockRepo{}
+	r := NewRoom(uuid.New(), uuid.New(), RoomDeps{ClockRepo: repo})
+	sess := matchsession.NewMatchSession(r.matchUUID, nil, nil)
+	now := time.Now()
+	at := sess.Clock().ChargedThrough()
+	sess.Clock().MarkEmptyThrough(at.Add(time.Minute))
+	stale := sess.ClockSnapshot(now)
+	sess.Clock().MarkCharged(at.Add(time.Second))
+	if r.writeClockCheckpoint(sess, stale, r.clockWriteGen.Load()) || repo.count() != 0 {
+		t.Fatal("stale checkpoint marked a paid second empty")
+	}
+}

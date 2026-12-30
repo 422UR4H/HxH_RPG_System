@@ -139,3 +139,16 @@ func TestPauseAtStopsAtTheSecondBefore(t *testing.T) {
 		t.Fatal("a stopped clock paused")
 	}
 }
+
+func TestLegacyClockOnlyRewindsNewEmptyTime(t *testing.T) {
+	end := story.Add(time.Minute)
+	for _, mark := range []*time.Time{nil, &end} {
+		c := clock.Reconstruct(clock.Snapshot{StoryAt: &end, LimitAt: &story, ChargedThrough: mark})
+		c.MarkEmptyThrough(end.Add(time.Minute))
+		c.RewindEmpty(end)
+		c.RewindEmpty(story)
+		if got := c.ChargedThrough(); !got.Equal(end) {
+			t.Errorf("mark = %v, want legacy boundary %v", got, end)
+		}
+	}
+}

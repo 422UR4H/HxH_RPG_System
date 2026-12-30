@@ -589,9 +589,9 @@ func TestChargeRefund(t *testing.T) {
 			t.Error("charging again after the refund must charge the refunded span")
 		}
 	})
-	t.Run("a kept part that charged nobody is no row", func(t *testing.T) {
+	t.Run("a kept part with only reserve has no ledger row", func(t *testing.T) {
 		f := newChargeFixture(t)
-		// 1 de Vida a cada 10 s: a parte (0, 5] não cobra ninguém.
+		// A parte (0, 5] acumulou reserva. A primeira perda de Vida veio no segundo 10.
 		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 1, 0)})
 		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(20)), matchsession.ChargeClock, false))
 		rr, err := f.s.Refund(storyStart.Add(sec(5)), time.Now().UTC())
@@ -604,6 +604,9 @@ func TestChargeRefund(t *testing.T) {
 		if got := f.s.Charges(); len(got) != 0 {
 			t.Errorf("ledger = %+v, want empty", got)
 		}
+		f.s.SetClock(clock.Reconstruct(f.s.ClockSnapshot(time.Now())))
+		f.s.LoadCharges(nil)
+		f.s.Clock().RewindEmpty(storyStart)
 		if !f.s.Clock().ChargedThrough().Equal(storyStart.Add(sec(5))) {
 			t.Errorf("mark = %v, want the refund point", f.s.Clock().ChargedThrough())
 		}
@@ -612,7 +615,10 @@ func TestChargeRefund(t *testing.T) {
 		f := newChargeFixture(t)
 		setHP(t, f.sheetA, minHP(f.sheetA)+2)
 		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
-		mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+		res := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(sec(10)), matchsession.ChargeClock, false))
+		if got := res.Charge.ActivityEnd(); !got.Equal(storyStart.Add(sec(3))) {
+			t.Fatalf("last active second = %v, want death at second 3", got)
+		}
 		if !f.s.IsDead(f.a) {
 			t.Fatal("fixture: A must die at second 3")
 		}
@@ -996,4 +1002,106 @@ func TestMapChangeWithCharge(t *testing.T) {
 			t.Error("an unset clock charged")
 		}
 	})
+}
+
+func TestRewindEmptyChargeTailAfterReload(t *testing.T) {
+	for _, path := range []string{"clock", "map", "scene"} {
+		t.Run(path, func(t *testing.T) {
+			f := newChargeFixture(t)
+			f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1)})
+			end := storyStart.Add(sec(60))
+			sc := matchsession.SceneClose{StoryAt: &end}
+			now := time.Now()
+			plan := f.s.SimulateCharge(end, matchsession.ChargeClock, false)
+			switch path {
+			case "map":
+				p, _, err := f.s.PlanMapChangeWithCharge(matchsession.MapChange{SceneClose: sc}, plan, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.s.ApplyMapChange(p)
+			case "scene":
+				if _, _, _, _, err := f.s.ChangeSceneWithCharge(enum.Roleplay, "", sc, plan); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				mustApply(t, f.s, plan)
+			}
+			if len(plan.Tests()) != 1 {
+				t.Fatalf("recovery tests = %d, want 1", len(plan.Tests()))
+			}
+			ledger := f.s.Charges()
+			// A troca de cena sobe o limite ao destino. Conferimos seu retrato sem mover o relógio da mesa.
+			reload := func() {
+				f.s.SetClock(clock.Reconstruct(f.s.ClockSnapshot(now)))
+				f.s.LoadCharges(ledger)
+			}
+			reload()
+			to := storyStart.Add(sec(1))
+			if path == "scene" {
+				snap := f.s.ClockSnapshot(now)
+				if snap.EmptySince == nil || !snap.EmptySince.Equal(to) {
+					t.Fatalf("scene empty since = %v, want %v", snap.EmptySince, to)
+				}
+				f.s.Clock().RewindEmpty(to)
+				if got := f.s.Clock().ChargedThrough(); !got.Equal(end) {
+					t.Fatalf("rewound across scene limit: %v", got)
+				}
+				return
+			}
+			f.s.Clock().RewindEmpty(to)
+			reload()
+			if got := f.s.Clock().ChargedThrough(); !got.Equal(to) {
+				t.Fatalf("mark = %v after reload, want %v", got, to)
+			}
+			f.s.Clock().RewindEmpty(storyStart)
+			if got := f.s.Clock().ChargedThrough(); !got.Equal(to) {
+				t.Errorf("rewound across the paid recovery: %v", got)
+			}
+		})
+	}
+}
+
+func TestRewindKeepsNonHPChargesAfterMissingLedger(t *testing.T) {
+	for _, kind := range []string{"reserve", "recovery", "cold"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newChargeFixture(t)
+			e := bleedingOf(f.a, 1, 0)
+			switch kind {
+			case "recovery":
+				e = stunnedOf(f.a, 1000)
+			case "cold":
+				e = effectOf(f.a, statuseffect.KindFreezing, statuseffect.Params{Intensity: 1, Cold: statuseffect.ColdState{Mode: "cold"}})
+			}
+			f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{e})
+			end := storyStart.Add(sec(2))
+			res := mustApply(t, f.s, f.s.SimulateCharge(end, matchsession.ChargeClock, false))
+			if res == nil || len(res.Damaged) > 0 {
+				t.Fatal("expected a non-HP charge")
+			}
+			f.s.SetClock(clock.Reconstruct(f.s.ClockSnapshot(time.Now())))
+			f.s.LoadCharges(nil)
+			f.s.Clock().RewindEmpty(storyStart)
+			if got := f.s.Clock().ChargedThrough(); !got.Equal(end) {
+				t.Fatalf("mark = %v, want %v", got, end)
+			}
+		})
+	}
+}
+
+func TestRefundPreservesEarlierChargeWithEmptyTail(t *testing.T) {
+	f := newChargeFixture(t)
+	f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{stunnedOf(f.a, 1)})
+	earlier := mustApply(t, f.s, f.s.SimulateCharge(storyStart.Add(time.Minute), matchsession.ChargeClock, false))
+	to := storyStart.Add(sec(2))
+	f.s.Clock().RewindEmpty(to)
+	f.s.ReplaceStatusEffects(f.b, []statuseffect.Effect{bleedingOf(f.b, 10, 0)})
+	later := mustApply(t, f.s, f.s.SimulateCharge(to.Add(time.Second), matchsession.ChargeRound, false))
+	res, err := f.s.Refund(to, time.Now())
+	if err != nil || res == nil || len(res.Refunded) != 1 || res.Refunded[0] != later.Charge.ID {
+		t.Fatalf("refund = %+v, %v", res, err)
+	}
+	if kept := f.s.Charges(); len(kept) != 1 || kept[0].ID != earlier.Charge.ID {
+		t.Fatalf("kept charges = %+v, want original recovery", kept)
+	}
 }

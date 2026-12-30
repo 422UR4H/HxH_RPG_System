@@ -649,7 +649,11 @@ O mestre manda **o mesmo comando** com `refundHp`:
   cobrado.
 
 O recuo **preserva a barra de frio, o intervalo parcial, os degraus e a morte por frio**, mesmo que
-a mesma cobrança também tenha tirado Vida. Um recuo sem Vida a devolver não pergunta.
+a mesma cobrança também tenha tirado Vida. Sem Vida a devolver, o comando move o relógio diretamente.
+A marca acompanha o destino se todo o trecho recuado estiver comprovadamente vazio. Uma recuperação,
+uma reserva acumulada ou o progresso parcial do frio contam como cobrança. Se o trecho contiver
+uma delas, a marca fica onde estava. Um efeito aplicado depois de um recuo vazio já conta a partir
+do próximo segundo.
 Com o tempo real ligado, a pergunta pausa o relógio como a prévia (`reason: "awaitingMaster"`).
 
 ### Tempo real: a pausa antes da morte

@@ -605,11 +605,7 @@ func (r *Room) writeClockCheckpoint(sess *matchsession.MatchSession, snap clock.
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
-	var snapMark time.Time
-	if snap.ChargedThrough != nil {
-		snapMark = *snap.ChargedThrough
-	}
-	moved := !sess.Clock().ChargedThrough().Equal(snapMark) || !r.unwrittenAutomatic.Empty()
+	moved := !sess.Clock().HasChargeState(snap) || !r.unwrittenAutomatic.Empty()
 	r.mu.RUnlock()
 	if moved {
 		return false

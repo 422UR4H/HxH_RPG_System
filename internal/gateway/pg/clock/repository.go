@@ -50,17 +50,18 @@ func UpsertTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, snap clock.Sn
 	}
 	_, err := tx.Exec(ctx,
 		`INSERT INTO match_clocks
-		   (match_uuid, story_at, limit_at, limit_reason, running_since, charged_through, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		   (match_uuid, story_at, limit_at, limit_reason, running_since, charged_through, empty_since, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 ON CONFLICT (match_uuid) DO UPDATE SET
 		   story_at = EXCLUDED.story_at,
 		   limit_at = EXCLUDED.limit_at,
 		   limit_reason = EXCLUDED.limit_reason,
 		   running_since = EXCLUDED.running_since,
 		   charged_through = EXCLUDED.charged_through,
+		   empty_since = EXCLUDED.empty_since,
 		   updated_at = EXCLUDED.updated_at`,
 		matchUUID, naive(snap.StoryAt), naive(snap.LimitAt), string(snap.LimitReason), runningSince,
-		naive(snap.ChargedThrough), updatedAt.UTC(),
+		naive(snap.ChargedThrough), naive(snap.EmptySince), updatedAt.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert match clock: %w", err)
@@ -75,13 +76,13 @@ type rowQuerier interface {
 
 // LoadFrom lê o checkpoint em q; nil quando a partida não tem linha de relógio.
 func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Snapshot, error) {
-	var storyAt, limitAt, runningSince, chargedThrough *time.Time
+	var storyAt, limitAt, runningSince, chargedThrough, emptySince *time.Time
 	var reason string
 	err := q.QueryRow(ctx,
-		`SELECT story_at, limit_at, limit_reason, running_since, charged_through
+		`SELECT story_at, limit_at, limit_reason, running_since, charged_through, empty_since
 		 FROM match_clocks WHERE match_uuid = $1`,
 		matchUUID,
-	).Scan(&storyAt, &limitAt, &reason, &runningSince, &chargedThrough)
+	).Scan(&storyAt, &limitAt, &reason, &runningSince, &chargedThrough, &emptySince)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -91,7 +92,7 @@ func LoadFrom(ctx context.Context, q rowQuerier, matchUUID uuid.UUID) (*clock.Sn
 	snap := &clock.Snapshot{
 		StoryAt: naive(storyAt), LimitAt: naive(limitAt), LimitReason: clock.LimitReason(reason),
 		// NULL (linha anterior à marca) fica nil: o Reconstruct lê o StoryAt no lugar
-		ChargedThrough: naive(chargedThrough),
+		ChargedThrough: naive(chargedThrough), EmptySince: naive(emptySince),
 	}
 	if runningSince != nil {
 		r := runningSince.UTC()

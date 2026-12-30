@@ -206,7 +206,7 @@ func jumpPreviewPayloadOf(id uuid.UUID, plan *matchsession.ChargePlan) ClockJump
 	return out
 }
 
-// rewindLocked é o recuo para `to` (L2): sem Vida a devolver no trecho, só move; com, pergunta ao
+// rewindLocked é o recuo para `to` (L2): sem Vida a devolver, a marca só recua sobre um trecho vazio; com, pergunta ao
 // mestre (refundHp nil) ou aplica a resposta — true devolve (a Vida, o Morto por perda de Vida, a marca volta a
 // `to`), false só move (a marca fica). O chamador segura r.mu (escrita).
 func (r *Room) rewindLocked(
@@ -214,6 +214,7 @@ func (r *Room) rewindLocked(
 ) clockOutcome {
 	lines := sess.RefundPreview(to)
 	if len(lines) == 0 {
+		sess.Clock().RewindEmpty(to)
 		return clockOutcome{}
 	}
 	if refundHp == nil {

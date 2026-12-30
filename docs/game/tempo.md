@@ -121,7 +121,13 @@ cobrou os status, e **o mesmo tempo nunca é cobrado duas vezes**. O que cada st
     que ainda não existe.
   - **Não devolveu:** só o relógio volta. Avançar de novo só cobra **além** do ponto mais adiantado
     que já foi cobrado.
-  - Recuar sobre um trecho sem Vida perdida não pergunta nada. O recuo preserva a barra, os degraus e a morte pelo frio, mesmo quando o mestre devolve Vida perdida por outra causa.
+  - Sem Vida perdida, o relógio volta direto. Se **nenhum status cobrou nada** em todo o trecho,
+    a contagem recomeça no horário escolhido. Se houve uma recuperação, aumento de reserva ou
+    progresso no frio, a contagem continua a partir da marca anterior. O recuo preserva a barra,
+    os degraus e a morte pelo frio, mesmo quando o mestre devolve Vida perdida por outra causa.
+  - **Exemplo.** O mestre avança um minuto sem que nenhum status cobre e volta ao começo desse
+    minuto. Um personagem recebe Sangrando de intensidade 10. Ao fechar o próximo round
+    disputado que conta, ele já perde 1 de Vida.
 - **Tempo real:** o relógio cobra segundo a segundo. **1 segundo antes** da perda de Vida ou da subida da barra de frio que mataria alguém,
   ele **para sozinho** [dono, 2026-12-19]. Só o mestre fica sabendo quem está morrendo; a mesa vê que
   o relógio parou esperando o mestre. O mestre pode **tornar pública** a mensagem: quem enxerga o

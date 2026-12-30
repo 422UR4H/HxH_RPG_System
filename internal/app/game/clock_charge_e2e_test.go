@@ -9,6 +9,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
@@ -1000,5 +1001,34 @@ func TestE2E_ClockSaveInsideTurnCarriesAFailedWriteWhole(t *testing.T) {
 	}
 	if _, ok := barsOf(w.StatusBars, cf.victimID); !ok {
 		t.Fatalf("the clock save carried the round charge without the victim's bars: %+v", w.StatusBars)
+	}
+}
+
+func TestE2E_EmptyMinuteRewindChargesNextRound(t *testing.T) {
+	cf := newClockFixture(t, false, time.Hour)
+	mc, pc := cf.connectCollectors(t)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 60})
+	awaitClockChanged(t, pc, 1)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": -60})
+	awaitClockChanged(t, pc, 2)
+	if mc.count(game.MsgTypeClockRewindQuestion) != 0 {
+		t.Fatal("unexpected refund question for an empty minute")
+	}
+	cf.repo.mu.Lock()
+	snap := cf.repo.saves[len(cf.repo.saves)-1]
+	cf.repo.mu.Unlock()
+	cf.inRoomLock(t, func() {
+		cf.session.SetClock(clock.Reconstruct(snap))
+		cf.session.LoadCharges(nil)
+	})
+	roundWithOneClosedTurn(t, cf.combatFixture, cf.masterConn, cf.playerConn, mc, pc)
+	cf.inRoomLock(t, func() { cf.bleedOn(t, cf.attackerID, 10) })
+	hp, _ := cf.hpOf(t, cf.attackerID)
+	sendWS(t, cf.masterConn, string(game.MsgTypeOpenNextAction), struct{}{})
+	if !mc.await(game.MsgTypeRoundClosed, 2*time.Second) {
+		t.Fatal("round did not close")
+	}
+	if got, _ := cf.hpOf(t, cf.attackerID); got != hp-1 {
+		t.Errorf("HP after first round = %d, want %d", got, hp-1)
 	}
 }

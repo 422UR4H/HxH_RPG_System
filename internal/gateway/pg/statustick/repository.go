@@ -99,8 +99,8 @@ func WriteTx(
 ) error {
 	const q = `
 		INSERT INTO status_ticks
-			(uuid, match_uuid, scene_uuid, round_uuid, cause, story_from, story_to, body, refunded_at, created_at)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+			(uuid, match_uuid, scene_uuid, round_uuid, cause, story_from, story_to, body, refunded_at, created_at, last_activity_at)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 		WHERE EXISTS (SELECT 1 FROM matches WHERE uuid = $2)
 		ON CONFLICT (uuid) DO NOTHING
 	`
@@ -110,13 +110,17 @@ func WriteTx(
 		if err != nil {
 			return fmt.Errorf("marshal status tick %s: %w", c.ID, err)
 		}
-		var refundedAtCol *time.Time
+		var lastActivity, refundedAtCol *time.Time
+		if c.LastActivityAt != nil {
+			at := naive(*c.LastActivityAt)
+			lastActivity = &at
+		}
 		if c.RefundedAt != nil {
 			r := c.RefundedAt.UTC()
 			refundedAtCol = &r
 		}
 		if _, err := tx.Exec(ctx, q, c.ID, c.MatchID, c.SceneID, c.RoundID, string(c.Cause),
-			naive(c.From), naive(c.To), body, refundedAtCol, c.CreatedAt.UTC()); err != nil {
+			naive(c.From), naive(c.To), body, refundedAtCol, c.CreatedAt.UTC(), lastActivity); err != nil {
 			return fmt.Errorf("insert status tick %s: %w", c.ID, err)
 		}
 	}
@@ -157,7 +161,7 @@ func (r *Repository) ListForMatch(ctx context.Context, matchID uuid.UUID) ([]sta
 func (r *Repository) list(ctx context.Context, where string, args ...any) ([]statustick.Charge, error) {
 	rows, err := r.q.Query(ctx, `
 		SELECT uuid, match_uuid, scene_uuid, round_uuid, cause, story_from, story_to, body,
-		       refunded_at, created_at
+		       refunded_at, created_at, last_activity_at
 		FROM status_ticks `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list status ticks: %w", err)
@@ -169,7 +173,7 @@ func (r *Repository) list(ctx context.Context, where string, args ...any) ([]sta
 		var cause string
 		var body []byte
 		if err := rows.Scan(&c.ID, &c.MatchID, &c.SceneID, &c.RoundID, &cause, &c.From, &c.To, &body,
-			&c.RefundedAt, &c.CreatedAt); err != nil {
+			&c.RefundedAt, &c.CreatedAt, &c.LastActivityAt); err != nil {
 			return nil, fmt.Errorf("scan status tick: %w", err)
 		}
 		c.Cause = statustick.Cause(cause)

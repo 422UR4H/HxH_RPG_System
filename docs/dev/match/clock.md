@@ -136,6 +136,13 @@ relógio a leva. Nasce no instante inicial (`Start`); um retrato antigo sem ela 
 horário). A marca **não é limitada** pelo `Now` nem pelo limite: quem decide é o motor. Cada segundo
 depois dela é um round de status; o trecho cobrado é `(From, To]`.
 
+O retrato também guarda o início do trecho final comprovadamente vazio, `match_clocks.empty_since`.
+A simulação estende esse trecho ao passar por segundos sem cobrança. Perda de Vida, reserva, teste
+de recuperação ou progresso no frio deslocam seu início até o último segundo com atividade. A
+cauda de um salto longo é apurada junto da conta da perda, sem percorrer os segundos vazios.
+Um retrato legado usa a própria marca como início. O livro legado usa o fim original da cobrança.
+A migração `20261230000005` preserva ambos os casos.
+
 ### Os caminhos
 
 | Caminho | Onde | Cobra |
@@ -153,7 +160,7 @@ O `ChangeScene` e o `CloseRound` sem cobrança não têm mais chamador de produ�
 (`planSceneChange`/`PlanMapChange` → `MapChangePlan`, com o retrato do relógio) mais `ApplyMapChange`,
 que troca o relógio da sessão por esse retrato. A cobrança entra entre os dois (`applyPlanCharge`): o
 plano vem **antes** dela — valida tudo antes de mutar, e o round antigo lê `drained` antes de uma morte
-da cobrança esvaziar a fila — e a marca que ela sobe é copiada para o retrato do plano; sem isso, o
+da cobrança esvaziar a fila — e as duas marcas da cobrança são copiadas para o retrato do plano; sem isso, o
 `ApplyMapChange` a recuaria e o trecho seria cobrado de novo. `checkPlanCharge` confere que a cobrança é a
 do destino do plano (`To` = a hora em que a troca deixa o relógio). O `ApplyMapChange` sobe a versão dos
 status: uma prévia feita antes de uma troca de mapa fica velha (`clock_preview_stale`).
@@ -194,7 +201,9 @@ de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_p
 
 ### O recuo e a devolução
 
-`RefundPreview(to)` vazio → só move. Com Vida a devolver e `refundHp` ausente → `clock_rewind_question`
+Quando `RefundPreview(to)` está vazio, a sala move o relógio. `RewindEmpty(to)` leva a marca junto
+se o destino estiver no trecho vazio do retrato, inclusive em seu início, e respeitar o limite do
+relógio. A prova vem da simulação e acompanha o retrato mesmo se a leitura do livro falhar. Com Vida a devolver e `refundHp` ausente → `clock_rewind_question`
 só ao mestre, sem mover. `true` → `Refund(to, now)` e move; `false` → só move (a marca fica, e
 `SimulateCharge` até um ponto ≤ marca devolve nil: nunca cobra duas vezes). Um `refundHp` presente é a
 resposta, sem pergunta. A sala (`recordRefundLocked`) carimba a saída do Morto (evento `removed`, sem
@@ -296,4 +305,7 @@ chegar **uma gravação de banco depois**.
 
 O livro em memória renasce com a sala: `InitMatchSessionUC.WithStatusTicks` + `adoptCharges`
 (`ListAfter(limite do relógio)` → `LoadCharges`; antes do limite o relógio não volta, então nada a
-devolver ali). Uma falha só vai ao log. A prévia e o aviso de morte se perdem (o relógio volta parado).
+devolver ali). Em uma cobrança com cauda vazia, `status_ticks.last_activity_at` guarda o último
+segundo ativo. Tanto `LoadCharges` quanto o gravador do livro que atua sem retrato comparam esse
+instante à marca. Se ele a ultrapassa, recuperam o fim da cobrança inteira. Recarregar ou
+reentregar a linha após um recuo na cauda preserva o novo destino. Uma falha de leitura só vai ao log. A prévia e o aviso de morte se perdem (o relógio volta parado).

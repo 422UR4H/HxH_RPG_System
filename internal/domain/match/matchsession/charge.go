@@ -100,6 +100,7 @@ type ChargePlan struct {
 	// StoppedBeforeDeath é o segundo em que a simulação parou antes de uma morte (nil = não
 	// parou); a morte seria no segundo seguinte.
 	StoppedBeforeDeath *time.Time
+	lastActivity       time.Time // último segundo com perda, reserva, teste ou progresso do frio
 	version            uint64
 	chars              []*simChar
 	tests              []*skilltest.Check
@@ -233,7 +234,7 @@ func (s *MatchSession) SimulateCharge(to time.Time, cause ChargeCause, stopBefor
 	if !to.After(mark) {
 		return nil
 	}
-	p := &ChargePlan{ID: uuid.New(), Cause: cause, From: mark, To: to, version: s.statusVersion}
+	p := &ChargePlan{ID: uuid.New(), Cause: cause, From: mark, To: to, lastActivity: mark, version: s.statusVersion}
 	for _, id := range s.CharactersWithStatusEffects() {
 		if s.IsDead(id) {
 			continue
@@ -276,6 +277,7 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 		// anda, avançamos até a véspera do primeiro ponto em uma conta.
 		if skipped := p.skipColdSeconds(int(p.To.Sub(t)/time.Second) + 1); skipped > 0 {
 			t = t.Add(time.Duration(skipped-1) * time.Second)
+			p.lastActivity = t // O intervalo parcial de frio avançou.
 			continue
 		}
 		var snap []*simChar
@@ -304,6 +306,7 @@ func (s *MatchSession) runCharge(p *ChargePlan, stop bool) {
 			p.stopAt(t.Add(-time.Second))
 			return
 		}
+		p.lastActivity = t // Havia rolagem ou frio pendente, ou a perda de Vida matou antes.
 		for _, c := range p.chars {
 			if c.diedAt == nil {
 				s.chargeRolls(p, c, t)
@@ -483,6 +486,9 @@ func (s *MatchSession) chargeTail(p *ChargePlan, t0 time.Time, stop bool) {
 		if nc <= 0 {
 			continue
 		}
+		if last := at(nc); last.After(p.lastActivity) {
+			p.lastActivity = last
+		}
 		perSecond := map[int64]int{}
 		for _, b := range bars[ci] {
 			for j := int64(1); ; j++ {
@@ -632,11 +638,13 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	if s.planStale(p) {
 		return nil, ErrChargePlanStale
 	}
-	s.clock.MarkCharged(p.To)
 	s.pruneCharges()
 	if p.Empty() {
+		s.clock.MarkEmptyThrough(p.To)
 		return nil, nil
 	}
+	s.clock.MarkCharged(p.lastActivity)
+	s.clock.MarkEmptyThrough(p.To)
 	res := &ChargeResult{StoppedBeforeDeath: p.StoppedBeforeDeath}
 	for _, c := range p.chars {
 		final, writes := c.writes(now)
@@ -692,6 +700,10 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	}
 	charge := statustick.Charge{
 		ID: p.ID, MatchID: s.matchUUID, Cause: p.Cause, From: p.From, To: p.To, CreatedAt: now,
+	}
+	if p.lastActivity.Before(p.To) {
+		at := p.lastActivity
+		charge.LastActivityAt = &at
 	}
 	if s.activeScene != nil {
 		charge.SceneID = s.activeScene.GetID()
@@ -769,6 +781,7 @@ func (s *MatchSession) RecoveryBonus(charID uuid.UUID) int {
 
 func cloneCharge(c statustick.Charge) statustick.Charge {
 	out := c
+	out.LastActivityAt = cloneTime(c.LastActivityAt)
 	out.Characters = make([]statustick.CharacterCharge, len(c.Characters))
 	for i, cc := range c.Characters {
 		cc.Losses = slices.Clone(cc.Losses)
@@ -779,15 +792,25 @@ func cloneCharge(c statustick.Charge) statustick.Charge {
 
 // LoadCharges põe no livro em memória as cobranças não devolvidas depois do limite do relógio
 // (a sala as lê com ListAfter no nascimento da sessão). Rede de segurança (I-2 da revisão final):
-// a marca "cobrado até" sobe até o fim da última cobrança não devolvida — um retrato do relógio
-// gravado atrás do livro nunca faz o mesmo segundo ser cobrado de novo.
+// a atividade mais recente do livro corrige um retrato atrasado e preserva uma cauda vazia já recuada.
 func (s *MatchSession) LoadCharges(cs []statustick.Charge) {
 	s.charges = nil
-	for _, c := range cs {
+	var latest *statustick.Charge
+	for i := range cs {
+		c := &cs[i]
 		if c.RefundedAt == nil {
-			s.charges = append(s.charges, cloneCharge(c))
-			s.clock.MarkCharged(c.To)
+			s.charges = append(s.charges, cloneCharge(*c))
+			if latest == nil || c.ActivityEnd().After(latest.ActivityEnd()) {
+				latest = c
+			}
 		}
+	}
+	if latest != nil {
+		// O fim nominal pode estar à frente de um recuo legítimo na cauda vazia.
+		if latest.ActivityEnd().After(s.clock.ChargedThrough()) {
+			s.clock.MarkEmptyThrough(latest.To)
+		}
+		s.clock.MarkCharged(latest.ActivityEnd())
 	}
 	s.pruneCharges()
 }
@@ -847,7 +870,7 @@ type refundPart struct {
 func (s *MatchSession) refundParts(to time.Time) []refundPart {
 	var out []refundPart
 	for _, c := range s.charges {
-		if !c.To.After(to) {
+		if !c.ActivityEnd().After(to) {
 			continue
 		}
 		part := refundPart{charge: c}
@@ -960,11 +983,10 @@ func (s *MatchSession) RefundPreview(to time.Time) []RefundLine {
 // Uma cobrança que atravessa `to` (From < to < To) é devolvida inteira e substituída por uma
 // linha nova com a parte (From, to] — o livro é imutável salvo refunded_at, então dividir é
 // devolver a original e gravar o que fica. A linha nova leva o CreatedAt da original, e não nasce
-// se a parte que fica não cobrou ninguém. Os testes automáticos dela continuam ligados à
+// se a parte que fica não teve perda de Vida nem morte. Os testes automáticos dela continuam ligados à
 // original.
 //
-// Sem nada a devolver é um no-op: nil, a marca fica e a versão não sobe (recuar a marca sobre
-// trechos cobrados por planos vazios os tornaria cobráveis de novo). Tudo ou nada: o que pode
+// Sem linhas a devolver é um no-op. O recuo sem perda de Vida usa Clock.RewindEmpty. O que pode
 // falhar é calculado antes de mudar a sessão.
 func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error) {
 	s.pruneCharges()
@@ -1018,8 +1040,8 @@ func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error
 		res.Refunded = append(res.Refunded, part.charge.ID)
 		refunded[part.charge.ID] = true
 		// A linha nova da parte que fica leva o CreatedAt da original: no histórico, ela fica onde
-		// a cobrança aconteceu (ordem da história), não no instante do recuo. Uma parte que não
-		// cobrou ninguém não vira linha (Task 9, M-1/I-1).
+		// a cobrança aconteceu (ordem da história), não no instante do recuo. Uma parte sem perda de Vida
+		// nem morte fica sem linha, mesmo que tenha havido reserva ou recuperação.
 		if part.kept != nil && len(part.kept.Characters) > 0 {
 			kept := *part.kept
 			kept.CreatedAt = part.charge.CreatedAt

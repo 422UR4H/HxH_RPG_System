@@ -7,11 +7,11 @@ import (
 	pgcancelledaction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/cancelledaction"
 	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"slices"
-	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	"github.com/google/uuid"
@@ -107,26 +107,29 @@ func WriteAutomaticWritesTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w
 
 // raiseChargedThroughTx leva a marca "cobrado até" de match_clocks junto das cobranças gravadas
 // (I-2 da revisão final): todo gravador de uma cobrança — não só os que gravam o relógio — sobe a
-// marca até o fim da última cobrança não devolvida, então um reinício nunca cobra de novo um
-// segundo que o livro já tem. Só sobe (GREATEST): a marca do retrato pode estar à frente (tempo sem
-// nada a cobrar) e um recuo a baixa pelo retrato, gravado por UpsertTx. Sem linha do relógio, nada.
+// marca se o último segundo com atividade ultrapassa o retrato. Reentregar uma cobrança
+// conhecida preserva o recuo feito em sua cauda vazia.
 func raiseChargedThroughTx(ctx context.Context, tx pgx.Tx, matchID uuid.UUID, w appmatch.AutomaticWrites) error {
-	var mark time.Time
-	for _, c := range w.Charges {
+	var latest *statustick.Charge
+	for i := range w.Charges {
+		c := &w.Charges[i]
 		if c.RefundedAt != nil || slices.Contains(w.Refunded, c.ID) {
 			continue
 		}
-		if c.To.After(mark) {
-			mark = c.To
+		if latest == nil || c.ActivityEnd().After(latest.ActivityEnd()) {
+			latest = c
 		}
 	}
-	if mark.IsZero() {
+	if latest == nil {
 		return nil
 	}
-	u := mark.UTC()
 	if _, err := tx.Exec(ctx,
-		`UPDATE match_clocks SET charged_through = GREATEST(charged_through, $2) WHERE match_uuid = $1`,
-		matchID, u); err != nil {
+		`UPDATE match_clocks SET
+		   charged_through = CASE WHEN $2 <= COALESCE(charged_through, story_at)
+		     THEN COALESCE(charged_through, story_at) ELSE $3 END,
+		   empty_since = GREATEST(COALESCE(empty_since, charged_through, story_at), $2)
+		 WHERE match_uuid = $1`,
+		matchID, latest.ActivityEnd().UTC(), latest.To.UTC()); err != nil {
 		return fmt.Errorf("raise charged_through: %w", err)
 	}
 	return nil

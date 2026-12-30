@@ -66,6 +66,8 @@ func TestStatusTickRepository(t *testing.T) {
 			statustick.CharacterCharge{CharacterID: b, Losses: []statustick.Loss{{At: story.Add(sec(2)), HP: 4}}, Died: true,
 				DiedAt: &diedAt, DeathEffectID: &deadID},
 		)
+		last := story.Add(sec(3))
+		jump.LastActivityAt = &last
 		round := charge(match, statustick.CauseRound, story.Add(sec(600)), story.Add(sec(601)),
 			statustick.CharacterCharge{CharacterID: a, Died: true, ColdDeath: true})
 		if err := write(t, pool, []statustick.Charge{jump, round}, nil, time.Time{}); err != nil {

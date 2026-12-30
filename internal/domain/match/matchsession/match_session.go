@@ -526,8 +526,9 @@ func (s *MatchSession) applyPlanCharge(p *MapChangePlan, plan *ChargePlan, real 
 		return nil, err
 	}
 	if p.Clock.ChargedThrough != nil {
-		mark := s.clock.ChargedThrough()
-		p.Clock.ChargedThrough = &mark
+		snapshot := s.clock.Snapshot(real)
+		p.Clock.ChargedThrough = snapshot.ChargedThrough
+		p.Clock.EmptySince = snapshot.EmptySince
 	}
 	return res, nil
 }

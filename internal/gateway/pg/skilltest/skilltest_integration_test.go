@@ -794,6 +794,25 @@ func TestWriteRaisesChargedThrough(t *testing.T) {
 	if got, want := mark(), base.Add(3*time.Second); !got.Equal(want) {
 		t.Errorf("charged_through = %v, want %v (never lowered)", got, want)
 	}
+	paid := base.Add(5 * time.Second)
+	mixed := charge(c1.To, base.Add(time.Minute))
+	mixed.LastActivityAt = &paid
+	write(appmatch.AutomaticWrites{Charges: []statustick.Charge{mixed}})
+	var emptySince time.Time
+	if err := pool.QueryRow(ctx, `SELECT empty_since FROM match_clocks WHERE match_uuid = $1`, fx.match).Scan(&emptySince); err != nil {
+		t.Fatal(err)
+	}
+	if !emptySince.Equal(paid) || !mark().Equal(mixed.To) {
+		t.Fatalf("empty since %v, mark %v", emptySince, mark())
+	}
+	// Um gravador atrasado reentrega a mesma linha depois de um recuo na cauda vazia.
+	if _, err := pool.Exec(ctx, `UPDATE match_clocks SET charged_through = $2 WHERE match_uuid = $1`, fx.match, paid); err != nil {
+		t.Fatal(err)
+	}
+	write(appmatch.AutomaticWrites{Charges: []statustick.Charge{mixed}})
+	if got := mark(); !got.Equal(paid) {
+		t.Fatalf("duplicate charge restored pre-rewind mark: %v", got)
+	}
 }
 
 func TestEscapeHoldHistory(t *testing.T) {
