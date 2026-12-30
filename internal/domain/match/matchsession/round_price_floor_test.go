@@ -12,12 +12,15 @@ import (
 
 func TestPriceFloorCadence(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		control, idle bool
+		name                      string
+		price                     int
+		control, idle, continuous bool
 	}{
-		{"book", false, false},
-		{"waiting in queue with control", true, false},
-		{"standing still with control", true, true},
+		{name: "book", price: 10},
+		{name: "standing still", price: 10, idle: true},
+		{name: "continuous queue", price: 10, continuous: true},
+		{name: "waiting in queue with control", price: 4, control: true, continuous: true},
+		{name: "standing still with control", price: 4, control: true, idle: true, continuous: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSkillTestFixture(t)
@@ -28,7 +31,7 @@ func TestPriceFloorCadence(t *testing.T) {
 			owners := append(slices.Clone(f.players), f.master)
 			speeds := []int{1, 10, 12, 13}
 			if tc.control {
-				// Sem A, a menor seria 10. O controle mantém o preço em 4 nos dois cenários.
+				// O quinto declarante é o único exatamente no piso e baixa o preço de 10 para 4.
 				extra := uuid.New()
 				if err := f.s.AddNPC(extra, buildPlainSheet(t), f.master); err != nil {
 					t.Fatal(err)
@@ -62,19 +65,20 @@ func TestPriceFloorCadence(t *testing.T) {
 			}
 			pending := make([]*action.Action, len(chars))
 			var played []int
-			for r := 1; r <= 8; r++ {
+			for r := 1; r <= 2*tc.price; r++ {
+				turns := make([]int, len(chars))
 				carry, _ := f.s.BarState(chars[0], action.BarAction)
 				for i, a := range pending {
 					if a == nil {
-						if i != 0 || !tc.idle || carry+float64(speeds[i]) >= 4 {
+						if i != 0 || !tc.idle || carry+float64(speeds[i]) >= float64(tc.price) {
 							pending[i] = enqueue(i)
 						}
 					} else if !f.s.IsQueued(a.GetID()) || a.Speed.Result != speeds[i] {
 						t.Fatalf("round %d: missing or changed actor %d", r, i)
 					}
 				}
-				if got := f.s.BarsView(true).Provisional[action.BarAction]; got != 4 {
-					t.Fatalf("round %d: provisional price %d, want 4", r, got)
+				if got := f.s.BarsView(true).Provisional[action.BarAction]; got != tc.price {
+					t.Fatalf("round %d: provisional price %d, want %d", r, got, tc.price)
 				}
 				for turn := 0; ; turn++ {
 					if turn > 40 {
@@ -98,49 +102,119 @@ func TestPriceFloorCadence(t *testing.T) {
 					if r == 1 && turn == 0 && i != 3 {
 						t.Fatalf("first actor %d, want D", i)
 					}
+					turns[i]++
+					pending[i] = nil
 					if i == 0 {
 						played = append(played, r)
-						if tc.idle {
-							pending[i] = nil
-							continue
-						}
 					}
-					pending[i] = enqueue(i)
+					if tc.continuous && (i != 0 || !tc.idle) {
+						pending[i] = enqueue(i)
+					}
 				}
-				if got := f.s.RoundPrices()[action.BarAction]; got != 4 {
-					t.Fatalf("round %d: frozen price %d, want 4", r, got)
+				for i, speed := range speeds[1:] {
+					// Com a fila sempre alimentada, o troco também compra ações.
+					want := 1
+					if tc.continuous {
+						want = r*speed/tc.price - (r-1)*speed/tc.price
+					}
+					if turns[i+1] != want {
+						t.Fatalf("round %d: actor %d took %d turns, want %d", r, i+1, turns[i+1], want)
+					}
+				}
+				if got := f.s.RoundPrices()[action.BarAction]; got != tc.price {
+					t.Fatalf("round %d: frozen price %d, want %d", r, got, tc.price)
 				}
 				if _, _, err := f.s.CloseRoundWithCharge(); err != nil {
 					t.Fatal(err)
 				}
 				after, _ := f.s.BarState(chars[0], action.BarAction)
-				if want := float64(r % 4); after != want {
+				if want := float64(r % tc.price); after != want {
 					t.Errorf("round %d: carry %.1f, want %.1f", r, after, want)
 				}
 			}
-			if !slices.Equal(played, []int{4, 8}) {
-				t.Errorf("A acted in rounds %v, want [4 8]", played)
+			if want := []int{tc.price, 2 * tc.price}; !slices.Equal(played, want) {
+				t.Errorf("A acted in rounds %v, want %v", played, want)
 			}
 		})
 	}
 }
 
 func TestPriceFloorForFeintView(t *testing.T) {
-	r := newDuelRig(t, enum.Race)
-	r.s.SetRollSource(&scriptedFaces{faces: []int{8, 9, 1, 2, 6, 6, 6, 7}})
-	a := fakeAttack(r.x, r.y)
-	a.Move = dashBy(r.x).Move
-	r.enqueue(t, r.px, a)
-	other := r.enqueue(t, r.py, dashBy(r.y))
-	if a.Move.FinalSpeed != 3 || other.Move.FinalSpeed != 13 {
-		t.Fatalf("move speeds %d, %d", a.Move.FinalSpeed, other.Move.FinalSpeed)
+	for _, tc := range []struct{ move, shown int }{{3, 13}, {4, 4}} {
+		r := newDuelRig(t, enum.Race)
+		r.s.SetRollSource(&scriptedFaces{faces: []int{8, 9, 1, tc.move - 1, 6, 6, 6, 7}})
+		a := fakeAttack(r.x, r.y)
+		a.Move = dashBy(r.x).Move
+		r.enqueue(t, r.px, a)
+		other := r.enqueue(t, r.py, dashBy(r.y))
+		if a.Move.FinalSpeed != tc.move || other.Move.FinalSpeed != 13 {
+			t.Fatalf("move speeds %d, %d", a.Move.FinalSpeed, other.Move.FinalSpeed)
+		}
+		mustOpen(t, r.s)
+		// A imitação entra na conta de quem não percebeu a finta só se atingir o piso 4.
+		view := r.s.PlayerBarsView(r.pz, func(uuid.UUID) bool { return true })
+		if got := view.Prices[action.BarMove]; got != tc.shown {
+			t.Errorf("imitated move %d: shown price %d, want %d", tc.move, got, tc.shown)
+		}
+		if got := r.s.RoundPrices()[action.BarMove]; got != 13 {
+			t.Errorf("real price %d, want 13", got)
+		}
 	}
-	mustOpen(t, r.s)
-	if got := r.s.PlayerBarsView(r.pz, func(uuid.UUID) bool { return true }).Prices[action.BarMove]; got != 4 {
-		t.Errorf("shown price %d, want 4", got)
+}
+
+func TestLateDeclarationReplacesPassiveCreditButNotFrozenPrice(t *testing.T) {
+	f := newSkillTestFixture(t, 6)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
 	}
-	if got := r.s.RoundPrices()[action.BarMove]; got != 13 {
-		t.Errorf("real price %d, want 13", got)
+	// A primeira abertura fixa 12 nas duas barras. A terceira ficha fica sem declarar.
+	for _, a := range []*action.Action{bareAction(f.chars[0]), dashBy(f.chars[0])} {
+		mustEnqueue(t, f.s, f.players[0], a)
+	}
+	mustOpen(t, f.s)
+	late := f.chars[1]
+	f.s.SetRollSource(&scriptedFaces{faces: []int{5, 5, 4, 4}})
+	a := mustEnqueue(t, f.s, f.players[1], bareAction(late))
+	m := mustEnqueue(t, f.s, f.players[1], dashBy(late))
+	if a.Speed.Result != 10 || m.Move.FinalSpeed != 8 {
+		t.Fatalf("late speeds = %d and %d", a.Speed.Result, m.Move.FinalSpeed)
+	}
+	view := f.s.BarsView(true)
+	if view.Prices[action.BarAction] != 12 || view.Prices[action.BarMove] != 12 || len(view.Provisional) != 0 {
+		t.Fatalf("prices after late entries: frozen %v, provisional %v", view.Prices, view.Provisional)
+	}
+	closeRoundWhenNoActionCanPay(t, f.s)
+	if !f.s.IsQueued(a.GetID()) || !f.s.IsQueued(m.GetID()) {
+		t.Fatal("both late entries should still be queued")
+	}
+	next := f.s.BarsView(true).Provisional
+	for bar, want := range map[action.Bar]int{action.BarAction: 10, action.BarMove: 8} {
+		carry, _ := f.s.BarState(late, bar)
+		idle, _ := f.s.BarState(f.chars[2], bar)
+		if carry != float64(want) || idle != 11 || next[bar] != want {
+			t.Errorf("%v: late carry %v, undeclared carry %v, next price %d, want %d, 11, %d",
+				bar, carry, idle, next[bar], want, want)
+		}
+	}
+}
+
+func TestLateDeclarationPricesOnlyTheUnfrozenBar(t *testing.T) {
+	f := newSkillTestFixture(t, 5)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	mustEnqueue(t, f.s, f.players[0], bareAction(f.chars[0]))
+	mustOpen(t, f.s)
+	f.s.SetRollSource(&scriptedFaces{faces: []int{6}})
+	m := mustEnqueue(t, f.s, f.players[1], dashBy(f.chars[1]))
+	view := f.s.BarsView(true)
+	if len(view.Prices) != 1 || view.Prices[action.BarAction] != 10 ||
+		len(view.Provisional) != 1 || view.Provisional[action.BarMove] != 12 {
+		t.Fatalf("prices after first move: frozen %v, provisional %v", view.Prices, view.Provisional)
+	}
+	opened := mustOpen(t, f.s)
+	if opened == nil || opened.ActionRef().GetID() != m.GetID() || f.s.RoundPrices()[action.BarMove] != 12 {
+		t.Fatalf("move did not open at its price: %v", f.s.RoundPrices())
 	}
 }
 
@@ -185,12 +259,19 @@ func TestIdleSpeedReadsEachSkillOnTheSheet(t *testing.T) {
 	}
 	id := f.chars[0]
 	f.raise(t, id, enum.Brake)
+	// Sem declaração, Lento sozinho não cria uma rolagem para aplicar a desvantagem.
+	changeStatus(f.s, id, slowedOf(id, 1))
+	src := &countingSource{face: 1}
+	f.s.SetRollSource(src)
 	// Os preços altos isolam o limite da ficha nas duas barras.
 	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
 		f.s.GetActiveRound().FreezePrice(bar, 100)
 	}
 	if _, _, err := f.s.CloseRoundWithCharge(); err != nil {
 		t.Fatal(err)
+	}
+	if src.rolls != 0 {
+		t.Fatalf("rolled %d dice for passive credit", src.rolls)
 	}
 	for bar, skill := range map[action.Bar]enum.SkillName{action.BarAction: enum.Legerity, action.BarMove: enum.Brake} {
 		value, err := f.sheets[id].GetValueForTestOfSkill(skill)
@@ -231,8 +312,8 @@ func TestIdleCreditUsesNextActionAcrossBothBars(t *testing.T) {
 		}
 	}
 	mustOpen(t, f.s)
-	if got := f.s.RoundPrices()[action.BarAction]; got != 4 {
-		t.Fatalf("price %d, want 4", got)
+	if got := f.s.RoundPrices()[action.BarAction]; got != 16 {
+		t.Fatalf("price %d, want 16", got)
 	}
 	if tr, err := f.s.OpenNextAction(); err != nil || !tr.NoActionCanPay {
 		t.Fatalf("unexpected opening %v %v", tr, err)

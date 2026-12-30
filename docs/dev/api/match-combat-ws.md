@@ -1880,7 +1880,7 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 |---|---|---|---|
 | `seq` | sim | sim | **Ordena os snapshots, e o cliente PRECISA usar.** Isto é estado completo: **guarde o maior `seq` aplicado e DESCARTE qualquer coisa menor.** É o mesmo número nas cópias de um mesmo retrato, sobe uma vez por retrato. **O `seq` que o jogador vê pode pular** (ver "Entrega ao jogador"). |
 | `prices` | sim | sim | Preço **congelado** da rodada por barra (`"action"`, `"move"`). Barra que ainda não congelou **está ausente do mapa**. Público (o jogador o vê quando o mestre abre a primeira ação da rodada). |
-| `provisionalPrices` | sim | **omitido** | Preço que cada barra **ainda não congelada** congelaria agora com `max(1, menor, ⌈maior ÷ 4⌉)` entre as velocidades pendentes da própria barra. Só no regime disputado; **omitido (`omitempty`) quando vazio** — toda barra com trabalho já congelou. |
+| `provisionalPrices` | sim | **omitido** | Em cada barra **ainda não congelada**, a menor velocidade pendente que alcança o piso `max(1, ⌈maior ÷ 4⌉)` daquela barra. Se todas forem zero ou negativas, o preço fica em 1. Só no regime disputado. **Omitido (`omitempty`) quando vazio**. |
 | `characters` | sim | sim | Todo personagem em combate (NPCs inclusos), **ordenado por `characterId`** — a ordem é estável entre atualizações. Nunca `null`. |
 | `order` | sim | **sempre `[]`** | Projeção de quem age em seguida, **maior `key` primeiro**. Carrega quem e em qual barra, e **nada que identifique a ação**. Para o jogador a chave seria o canal por onde a velocidade rolada vazaria, por isso ele recebe vazio (nunca `null`, nunca ausente). |
 | `roundTurns` | sim | sim | Quantos turnos abriram na rodada atual. `0` = nada aconteceu ainda: `open_next_action` não encerra essa rodada. |
@@ -1922,11 +1922,15 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 - **O saldo do jogador pode pular.** Velocidade escondida fica fora do número dele até ficar
   pública; o pulo quando ela fica pública é esperado, não bug.
 - **Saldo após o fechamento.** Quem não agiu numa barra com preço recebe o menor entre o preço e
-  sua velocidade, até o teto de um preço. Conta a velocidade da próxima pendente ou, sem declaração,
-  a passiva com os status atuais. A passiva não muda o preço nem adiciona campos à mensagem.
+  sua velocidade, até o teto de um preço. Conta a velocidade da próxima pendente, mesmo que
+  declarada no meio do round. Sem pendente, vale a passiva com os status atuais. A passiva
+  não muda o preço nem adiciona campos à mensagem. A variação do saldo visível pode dar
+  pistas sobre a velocidade de quem esperou. A lista de velocidades pendentes continua
+  exclusiva do mestre.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a
-  chave e o portão usam o **preço provisório** já com os dois pisos. Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Depois do
-  congelamento vale o preço congelado. `key` é fracionária e **não arredondada** (arredondar é
+  chave e o portão usam o **preço provisório** calculado com as declarações daquela barra.
+  Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Uma declaração
+  posterior preserva o preço de cada barra já congelada. `key` é fracionária e **não arredondada** (arredondar é
   exibição, do cliente).
 
 **Entrega ao jogador**

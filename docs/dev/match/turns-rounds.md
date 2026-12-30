@@ -31,9 +31,12 @@ antecipação nesses casos antes de fechar o turno.
 ### Preço e ordem no round disputado
 
 Cada barra (`action` e `move`) tem um preço comum à mesa. Antes de extrair a ação,
-`ProvisionalPrices` calcula, em cada barra ainda sem preço, o maior valor entre
-1, a menor velocidade da fila e um quarto da maior arredondado para cima.
-Só entram as ações que usam aquela barra. Quando uma ação abre, `FreezeAt` fixa esses preços pelo restante do round.
+`ProvisionalPrices` calcula o piso de cada barra ainda sem preço como um quarto da maior
+velocidade, arredondado para cima, com mínimo de 1. O preço é a menor velocidade que
+alcança o piso. Se todas forem zero ou negativas, o preço fica em 1.
+Só entram as declarações que usam a barra, inclusive as que chegam no meio do round
+enquanto ela não tiver preço. Quando uma ação abre, `FreezeAt` fixa os preços das barras
+com declarações pelo restante do round.
 A sessão registra a velocidade da ação aberta em cada barra que ela usa.
 
 `BarEconomy.IsEligible` decide se o personagem pode agir. Na primeira ação da
@@ -97,8 +100,9 @@ seleção, a sessão também fixa os preços provisórios que faltavam para o ac
 com preço, expira os modificadores de fim de round e abre outro round no mesmo
 regime. As ações adiadas ficam na fila com os dados já rolados. Em cada barra com
 preço, quem não agiu soma ao saldo o menor entre o preço e sua velocidade, até o
-teto de um preço. A sessão lê a próxima pendente ou, na ausência dela, a passiva
-da ficha com os status atuais. A passiva não entra no cálculo do preço.
+teto de um preço. A sessão lê a próxima pendente, mesmo que tenha chegado depois do
+congelamento. Sem pendente, usa a passiva da ficha com os status atuais. A passiva
+não entra no cálculo do preço.
 
 Duas marcas do round fechado respondem a perguntas distintas.
 

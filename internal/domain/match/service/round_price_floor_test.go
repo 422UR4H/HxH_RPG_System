@@ -14,7 +14,8 @@ import (
 func TestPriceFloorByBar(t *testing.T) {
 	sch := service.RoundScheduler{}
 	for _, tc := range []struct{ low, high, want int }{
-		{-10, -2, 1}, {-10, 0, 1}, {0, 4, 1}, {1, 12, 3}, {1, 13, 4}, {5, 13, 5}, {0, math.MaxInt, math.MaxInt/4 + 1},
+		{-10, -2, 1}, {-10, 0, 1}, {0, 4, 4}, {1, 12, 12}, {1, 13, 13},
+		{3, 12, 3}, {3, 13, 13}, {4, 13, 4}, {5, 13, 5}, {0, math.MaxInt, math.MaxInt},
 	} {
 		q := action.NewActionPriorityQueue(nil)
 		x, y := chargeAt(uuid.New(), tc.low, 17), chargeAt(uuid.New(), tc.high, 2)
@@ -22,8 +23,8 @@ func TestPriceFloorByBar(t *testing.T) {
 		q.Insert(y)
 		in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race)}
 		prices := sch.ProvisionalPrices(in)
-		if prices[action.BarAction] != tc.want || prices[action.BarMove] != 5 {
-			t.Errorf("speeds %d, %d: prices %v, want action %d and move 5", tc.low, tc.high, prices, tc.want)
+		if prices[action.BarAction] != tc.want || prices[action.BarMove] != 17 {
+			t.Errorf("speeds %d, %d: prices %v, want action %d and move 17", tc.low, tc.high, prices, tc.want)
 		}
 		if x.SpeedOn(action.BarAction) != tc.low || y.SpeedOn(action.BarAction) != tc.high {
 			t.Fatal("price changed a speed")
@@ -32,6 +33,35 @@ func TestPriceFloorByBar(t *testing.T) {
 		q.Insert(attackAt(uuid.New(), 80))
 		if len(sch.ProvisionalPrices(in)) != 0 {
 			t.Fatal("recalculated a frozen price")
+		}
+	}
+}
+
+func TestPriceFloorFiltersEachBarIndependently(t *testing.T) {
+	q := action.NewActionPriorityQueue(nil)
+	for _, speeds := range [][2]int{{13, 4}, {10, 1}, {1, 16}, {12, 20}} {
+		q.Insert(chargeAt(uuid.New(), speeds[0], speeds[1]))
+	}
+	in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race)}
+	got := (service.RoundScheduler{}).ProvisionalPrices(in)
+	// Na ação o piso 4 deixa 10, 12 e 13. No movimento o piso 5 deixa 16 e 20.
+	if got[action.BarAction] != 10 || got[action.BarMove] != 16 {
+		t.Fatalf("prices = %v, want action 10 and move 16", got)
+	}
+}
+
+func TestPriceFloorKeepsPreviousMinimumWhenAllSpeedsQualify(t *testing.T) {
+	x, y := uuid.New(), uuid.New()
+	for low := 1; low <= 40; low++ {
+		for high := low; high <= low*4; high++ {
+			q := action.NewActionPriorityQueue(nil)
+			q.Insert(chargeAt(x, low, high))
+			q.Insert(chargeAt(y, high, low))
+			in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race)}
+			got := (service.RoundScheduler{}).ProvisionalPrices(in)
+			if got[action.BarAction] != low || got[action.BarMove] != low {
+				t.Fatalf("speeds %d and %d: prices %v, want the old minimum %d", low, high, got, low)
+			}
 		}
 	}
 }

@@ -74,8 +74,8 @@ o saldo nem a possibilidade de agir. A velocidade do golpe fica registrada
 
 ## O preço de agir
 
-Todo mundo paga o mesmo por ação. O preço parte da **menor velocidade do round** e
-respeita [dois pisos](#o-piso-do-preço).
+Todo mundo paga o mesmo por ação. O preço é **a menor velocidade que alcança
+o [piso do preço](#o-piso-do-preço)**.
 
 Quem começa sem saldo e tem a velocidade exata do preço age uma vez e termina no zero.
 Quem tem mais velocidade pode ficar com troco e agir de novo.
@@ -112,18 +112,19 @@ possível — só não é grátis.
 
 ### O piso do preço
 
-O preço nunca fica abaixo de **1**, nem abaixo de **um quarto da maior velocidade do round**,
-arredondado para cima (PO, 2026-12-29; dono, 2026-12-30). Sem o piso, um personagem muito lento
-(Lento, Debilitado) puxaria o preço para baixo, e o round se esticaria em dezenas de ações enquanto
-todos esperam por ele.
+O piso é **um quarto da maior velocidade do round**, arredondado para cima, e nunca menos que **1**
+(dono, 2026-12-31). Ele não é o preço: ele diz **quem entra na conta do preço**. Quem rolou abaixo
+do piso não puxa o preço para baixo. O preço é a menor velocidade entre os que ficaram no piso ou
+acima dele. Vale nas duas barras, a de ação e a de movimento.
 
-O piso não muda a proporção: quem é 10 vezes mais rápido continua agindo 10 vezes mais. Ele só tira
-do lento o poder de esticar o round. Quem não alcança o preço espera, juntando barra, e age a cada
-alguns rounds.
+Sem o piso, um personagem muito lento (Lento, Debilitado) puxaria o preço para baixo, e o round se
+esticaria em dezenas de ações enquanto todos esperam por ele. Com o piso, a luta dos outros fica
+exatamente como seria sem ele, e o lento espera, juntando a própria velocidade, até alcançar o preço.
 
-**Exemplo.** A tem velocidade 1; B, 10; C, 12; D, 13. Sem o piso, o preço seria 1, e o round teria
-umas 36 ações. Com o piso, o preço é 4 (13 ÷ 4 = 3,25, arredondado para 4). B age 2 ou 3 vezes por
-round, C e D umas 3 vezes, e A age a cada 4 rounds.
+**Exemplo.** A tem velocidade 1; B, 10; C, 12; D, 13. O piso é 4 (13 ÷ 4 = 3,25, arredondado para
+4). A fica fora da conta, e o preço é 10, a menor entre B, C e D. B, C e D agem uma vez por round,
+como agiriam sem A. A junta 1 por round e age a cada 10 rounds: continua 10 vezes mais lento que B,
+como deve ser.
 
 ### Quando ninguém consegue pagar
 
@@ -151,10 +152,10 @@ Quem fica parado começa o round seguinte um pouco mais rápido. É uma troca ju
 trocou uma ação por tempo**. E é uma vantagem que dura um round só — quem age também chega ao
 teto depois de alguns rounds.
 
-A sua velocidade como limite só faz diferença com o [piso do preço](#o-piso-do-preço): sem ele, a
-sua velocidade nunca é menor que o preço. Com ele, o personagem lento junta a própria velocidade a
-cada round, tenha escolhido ficar parado ou só esperado o saldo. Quem fica parado de propósito
-não ganha mais tempo que a própria velocidade.
+Se a sua velocidade ficar abaixo do preço, você junta a própria velocidade a cada round,
+tenha escolhido ficar parado ou só esperado o saldo. Isso pode acontecer quando a sua
+velocidade fica abaixo do [piso](#o-piso-do-preço) ou quando o preço já foi definido
+sem a sua participação.
 
 Quem não declarou nada no round não rolou velocidade. Para ele, vale a velocidade passiva da
 ficha, com os status (PO, 2026-12-30). Ela serve só para esse limite e não entra no preço, que
@@ -214,6 +215,11 @@ Você pode mandar uma ação a qualquer momento, e ela **entra na fila com a vel
 rolou** — mesmo que essa velocidade seja maior que a de ações que já aconteceram no round. O
 sistema não volta atrás para reordenar o que já foi jogado.
 
+Se a ação continuar na fila até o fim do round e você não tiver agido nessa barra, a
+velocidade que rolou vale no lugar da passiva para calcular quanto você leva. O preço
+já definido continua o mesmo. Se a barra ainda não tinha preço, sua declaração entra
+na conta deste round. A regra vale separadamente para ação e movimento.
+
 > Se você quer recuar e atacar mas **na sua ordem**, não use o cait: mande as duas ações
 > separadas. O cait existe justamente para quando tanto faz — ou quando você quer as duas ao
 > mesmo tempo.
@@ -250,7 +256,7 @@ por troca. As outras ações continuam na fila, sem a vantagem da sequência.
 
 **O mestre** vê cada ação assim que ela é enviada — as dos jogadores e as dos NPCs dele — com a
 velocidade de cada uma, a ordem em que vão acontecer e o que fica para o próximo round. Antes de
-a primeira ação do round ser aberta, ele já vê o **preço provisório** com os dois pisos.
+a primeira ação do round ser aberta, ele já vê o **preço provisório** com o filtro do piso.
 Esse preço vale se a fila continuar igual. O saldo que ele vê em cada barra já considera
 só a **próxima** ação a abrir; as que vêm depois só pesam quando chegar a vez delas.
 
@@ -262,7 +268,8 @@ funciona do mesmo jeito: só aparece quando o mestre a abre (ou quando o turno t
 
 O **preço do round** aparece para todos quando o mestre abre a primeira ação do round. Numa
 mesa pequena dá para deduzir algo dele antes — por exemplo, que o preço é a velocidade da sua
-própria ação pendente — e isso é aceito.
+própria ação pendente — e isso é aceito. O saldo também pode dar uma pista. Se o preço era
+10 e você passou de 0 para 1 esperando na fila, dá para deduzir que sua velocidade foi 1.
 
 > Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
 

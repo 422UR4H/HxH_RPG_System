@@ -171,7 +171,8 @@ linearmente, então o heap nunca pagou o próprio custo.
 ### Fechamento do round, por barra
 
 ```
-preço = max(1, menor velocidade, ⌈maior velocidade ÷ 4⌉)
+piso  = max(1, ⌈maior velocidade ÷ 4⌉)
+preço = menor velocidade declarada que alcança o piso
 se agiu      saldo = saldo anterior + média das velocidades usadas − quantidade de usos × preço
 se não agiu  saldo = saldo anterior + min(preço, velocidade própria)
 saldo_final = min(saldo, preço)
@@ -182,18 +183,23 @@ saldo_final = min(saldo, preço)
   longo dos rounds pelo carry. O exemplo canônico continua dando inteiro exato.
 - **A média é por round**, e conta **só as ações que efetivamente agiram**. Uma ação enviada
   mas que não coube no round pertence ao round seguinte e **não entra na média deste**.
-- **Preço do round** (`ActionBarCoast`) usa as velocidades das declarações que cobram a barra, inclusive as adiadas.
+- **Preço do round** (`ActionBarCoast`). Cada barra considera as declarações que a usam,
+  inclusive as adiadas. A maior velocidade define o piso. Só as velocidades iguais ou
+  superiores ao piso disputam o mínimo. Se todas forem zero ou negativas, o motor mantém
+  o preço mínimo de 1. Sem declarações, a barra continua sem preço.
 - **Carry-over** atravessa para o round seguinte, como crédito ou débito, limitado ao teto.
 - Quem não agiu usa a velocidade da próxima ação pendente naquela barra, mesmo sem saldo.
   A prioridade considera as duas barras de uma ação combinada antes de liquidar qualquer uma.
   Uma simples de chave 2 vem antes de uma combinada de chaves 3 e 1. A primeira limita o
   crédito de ação a 2 e a combinada limita o de movimento a 1.
   Sem declaração, usa a passiva da ficha com os status no fechamento. Para ação vale Ligeireza
-  e para movimento vale o `Brake` passivo do shift. Nenhum dado novo é rolado. A passiva
-  só limita o crédito e nunca compõe o preço. Sem preço, o saldo fica como estava.
-- Com velocidades 1, 10, 12 e 13, o preço é 4. Quem espera com velocidade 1 acumula 1, 2 e 3
-  e age no quarto round. Se não declarar, os demais sozinhos dão preço 10. Com mais uma
-  declaração de velocidade 4, o preço continua 4 e uma passiva 1 rende o mesmo crédito da fila.
+  e para movimento vale o `Brake` passivo do shift. O limite considera penalidades numéricas
+  como a de Debilitado. Como o fechamento não rola dados, a desvantagem de Lento sozinha
+  mantém o valor base. A passiva só limita o crédito e nunca compõe o preço. Sem preço,
+  o saldo fica como estava.
+- Com velocidades 1, 10, 12 e 13, o piso é 4 e o preço é 10. Quem espera com velocidade 1
+  acumula 1 a 9 e age no décimo round. O preço também seria 10 sem essa declaração.
+  Um quinto declarante de velocidade 4 passa pelo piso e baixa o preço para 4.
 - **Agir de novo sempre acontece** quando há saldo — o que a segunda rolagem decide é o custo
   posterior. Uma rolagem fraca puxa a média para baixo, atrasa a própria segunda ação dentro
   do round e pode deixar débito para o seguinte.
@@ -203,11 +209,13 @@ saldo_final = min(saldo, preço)
 ### O preço congela na primeira ação aberta
 
 Na primeira abertura, cada barra com declarações congela o preço calculado com a ação que vai abrir
-ainda na fila. Os pisos afetam apenas o preço. A chave e a média usam as velocidades reais.
+ainda na fila. O piso só filtra a escolha do preço. A chave e a média usam as velocidades reais.
 
-**Action atrasada ainda age neste round.** Se a velocidade dela for alta, ela entra na fila
-no próprio valor e pode ser a **próxima a abrir**, passando na frente do que ainda não
-ocorreu. O que não acontece é desfazer o que já foi jogado.
+**Declaração no meio do round.** A ação entra com a velocidade rolada e pode ser a próxima
+a abrir. Cada barra já congelada conserva seu preço. Na que ainda não congelou, a declaração
+participa do cálculo provisório deste round. Se continuar pendente na virada, participa também
+do próximo. Para quem não agiu na barra, a próxima pendente substitui a passiva no limite
+do crédito, mesmo que tenha chegado depois do congelamento.
 
 **Quem não alcança o preço** com saldo anterior mais velocidade espera com a rolagem intacta.
 A dívida continua valendo. Se ninguém puder pagar antes da primeira abertura, a declaração
@@ -216,7 +224,7 @@ de maior prioridade abre mesmo assim. As seguintes precisam passar pelo portão 
 #### Preço provisório
 
 Antes da primeira abertura a barra ainda não tem preço, mas o preço que vai congelar já é
-calculado pela mesma fórmula com os dois pisos (só disputado). Essa conta é uma
+calculado pela mesma regra de seleção (só disputado). Essa conta é uma
 função só de leitura, usada tanto pelo congelamento (`RoundScheduler.FreezeAt`) quanto pela projeção (que a
 publica como **preço provisório**). A projeção pontua a barra não congelada contra o provisório
 — chave e portão — então a ordem publicada ao mestre é a que a mesa vai jogar se nada mais
@@ -608,7 +616,7 @@ tempo.** Logo o relógio único compara valor com valor, sem conversão.
 
 | Custo | O que é | Subtraído de |
 |---|---|---|
-| `ActionBarCoast` | preço da barra com os dois pisos | da **barra** |
+| `ActionBarCoast` | menor velocidade da barra que alcança o piso | da **barra** |
 | `actionCoast` | vem do **Peso Excedente** (carga além do peso do personagem) | da **actionSpeed** da própria action |
 
 A actionSpeed final ainda soma `moveSpeed` em arremetida/investida, e sofre cálculo

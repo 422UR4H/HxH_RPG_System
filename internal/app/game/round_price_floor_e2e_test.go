@@ -31,14 +31,14 @@ func TestE2E_PriceFloorFromQueueToCarry(t *testing.T) {
 	}
 	bar := string(action.BarAction)
 	before := lastBarsUpdated(t, m)
-	if before.ProvisionalPrices[bar] != 4 || len(before.Order) != 1 || before.Order[0].ActorID != f.victimID {
+	if before.ProvisionalPrices[bar] != 13 || len(before.Order) != 1 || before.Order[0].ActorID != f.victimID {
 		t.Fatalf("master before open: %+v", before)
 	}
 	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
 	if !m.await(game.MsgTypeTurnOpened, timeout) || !awaitCount(p, game.MsgTypeBarsUpdated, 1, timeout) {
 		t.Fatal("missing opening")
 	}
-	if got := lastBarsUpdated(t, p); got.Prices[bar] != 4 || len(got.ProvisionalPrices) != 0 {
+	if got := lastBarsUpdated(t, p); got.Prices[bar] != 13 || len(got.ProvisionalPrices) != 0 {
 		t.Fatalf("player at open: %+v", got)
 	}
 	sendWS(t, master, string(game.MsgTypeOpenNextAction), struct{}{})
@@ -46,7 +46,7 @@ func TestE2E_PriceFloorFromQueueToCarry(t *testing.T) {
 		t.Fatal("missing close")
 	}
 	after := barsByChar(lastBarsUpdated(t, p))
-	if after[f.attackerID].ActionBalance != 1 || after[f.victimID].ActionBalance != 4 {
+	if after[f.attackerID].ActionBalance != 1 || after[f.victimID].ActionBalance != 0 {
 		t.Fatalf("player after close: %+v", after)
 	}
 }

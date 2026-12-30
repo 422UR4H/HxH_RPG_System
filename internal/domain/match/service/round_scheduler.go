@@ -106,32 +106,40 @@ type OrderSlot struct {
 type RoundScheduler struct{}
 
 // ProvisionalPrices considera apenas as ações da fila que usam cada barra ainda sem preço.
-// No round disputado a menor velocidade paga ao menos 1 e um quarto da maior, arredondado
-// para cima. As velocidades reais continuam decidindo a ordem e o saldo.
+// O piso filtra quem pode definir o preço. As velocidades reais continuam decidindo
+// a ordem e o saldo, inclusive para quem ficou abaixo do piso.
 func (RoundScheduler) ProvisionalPrices(in ScheduleInput) map[action.Bar]int {
 	if in.Round == nil || in.Queue == nil || in.Round.GetMode() != enum.Race {
 		return nil
 	}
-	lowest := map[action.Bar]int{}
-	highest := map[action.Bar]int{}
-	for _, a := range in.Queue.All() {
+	pending := in.Queue.All()
+	prices := map[action.Bar]int{}
+	// A maior velocidade positiva sempre entra na conta. Se todas forem nulas ou
+	// negativas, conservar o mínimo de 1 para a barra com declarações.
+	for _, a := range pending {
 		for _, bar := range a.Bars() {
-			if _, frozen := in.Round.Price(bar); frozen {
-				continue
-			}
-			speed := a.SpeedOn(bar)
-			highest[bar] = max(highest[bar], speed)
-			if current, seen := lowest[bar]; !seen || speed < current {
-				lowest[bar] = speed
+			if _, frozen := in.Round.Price(bar); !frozen {
+				prices[bar] = max(1, prices[bar], a.SpeedOn(bar))
 			}
 		}
 	}
-	for bar, speed := range lowest {
-		// Subtrair antes de dividir evita somar 3 ao maior inteiro possível.
-		floor := 1 + (max(1, highest[bar])-1)/4
-		lowest[bar] = max(speed, floor)
+	if len(prices) == 0 {
+		return prices
 	}
-	return lowest
+	floors := map[action.Bar]int{}
+	for bar, fastest := range prices {
+		// Arredonda para cima sem somar 3 ao maior inteiro possível.
+		floors[bar] = 1 + (fastest-1)/4
+	}
+	for _, a := range pending {
+		for _, bar := range a.Bars() {
+			speed := a.SpeedOn(bar)
+			if floor, pricing := floors[bar]; pricing && speed >= floor {
+				prices[bar] = min(prices[bar], speed)
+			}
+		}
+	}
+	return prices
 }
 
 // FreezeAt congela os preços calculados ainda com a ação escolhida na fila, só depois
