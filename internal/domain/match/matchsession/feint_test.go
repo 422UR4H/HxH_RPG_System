@@ -1352,30 +1352,50 @@ func TestFeintSequenceInterruptedOpening(t *testing.T) {
 }
 
 func TestFeintSequenceProjectionInterruptedAfterMove(t *testing.T) {
-	r := sequenceRig(t)
-	breaker := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 21, false))
-	f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 23, true))
-	m := r.enqueue(t, r.px, dashBy(r.x))
-	g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 4, true))
-	b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 10, false))
-	// A Finta de 4 aguardaria com +12, mas o ataque já declarado
-	// interrompe a sequência antes de ela poder aproveitar a margem.
-	expectSequence(t, r.s, 23, 23, 18, 10, 8)
-	openSequence(t, r, f)
-	expectSequence(t, r.s, 23, 18, 10, 8)
-	openSequence(t, r, m)
-	expectSequence(t, r.s, 18, 10, 8)
-	if g.Speed.Result != 16 {
-		t.Fatalf("a simulação mudou a finta na fila para %d", g.Speed.Result)
+	for _, tc := range []struct {
+		name         string
+		speed, price int
+		keys         []float64
+	}{
+		{"last feint opens", 7, 7, []float64{23, 23, 15, 10, 3}},
+		{"last feint falls below the floor", 4, 10, []float64{23, 23, 12, 10}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sequenceRig(t)
+			breaker := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 21, false))
+			f := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 23, true))
+			m := r.enqueue(t, r.px, dashBy(r.x))
+			g := r.enqueue(t, r.px, sequenceAction(r.x, r.y, tc.speed, true))
+			b := r.enqueue(t, r.pz, sequenceAction(r.z, r.y, 10, false))
+			// A segunda finta aguarda com +12. O ataque já declarado interrompe
+			// a sequência antes de ela poder aproveitar a margem.
+			expectSequence(t, r.s, tc.keys...)
+			openSequence(t, r, f)
+			if price := r.s.RoundPrices()[action.BarAction]; price != tc.price {
+				t.Fatalf("price = %d, want %d", price, tc.price)
+			}
+			expectSequence(t, r.s, tc.keys[1:]...)
+			openSequence(t, r, m)
+			expectSequence(t, r.s, tc.keys[2:]...)
+			if g.Speed.Result != tc.speed+12 {
+				t.Fatalf("queued feint speed = %d, want %d with the margin", g.Speed.Result, tc.speed+12)
+			}
+			openSequence(t, r, breaker)
+			expectSequence(t, r.s, tc.keys[3:]...)
+			if g.Speed.Result != tc.speed {
+				t.Fatalf("margin survived interruption: speed %d, want %d", g.Speed.Result, tc.speed)
+			}
+			openSequence(t, r, b)
+			expectSequence(t, r.s, tc.keys[4:]...)
+			if tc.speed == 4 {
+				if tr := mustOpenNext(t, r.s); !tr.NoActionCanPay || !r.s.IsQueued(g.GetID()) {
+					t.Fatal("the unpaid feint must wait in the queue")
+				}
+				return
+			}
+			openSequence(t, r, g)
+		})
 	}
-	openSequence(t, r, breaker)
-	expectSequence(t, r.s, 10, 8)
-	if g.Speed.Result != 4 {
-		t.Fatalf("a margem sobreviveu à interrupção: %d", g.Speed.Result)
-	}
-	openSequence(t, r, b)
-	expectSequence(t, r.s, 8)
-	openSequence(t, r, g)
 }
 
 func TestFeintSequenceMarginOnlyLosesTie(t *testing.T) {

@@ -199,22 +199,35 @@ func TestLateDeclarationReplacesPassiveCreditButNotFrozenPrice(t *testing.T) {
 }
 
 func TestLateDeclarationPricesOnlyTheUnfrozenBar(t *testing.T) {
-	f := newSkillTestFixture(t, 5)
-	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
-		t.Fatal(err)
-	}
-	mustEnqueue(t, f.s, f.players[0], bareAction(f.chars[0]))
-	mustOpen(t, f.s)
-	f.s.SetRollSource(&scriptedFaces{faces: []int{6}})
-	m := mustEnqueue(t, f.s, f.players[1], dashBy(f.chars[1]))
-	view := f.s.BarsView(true)
-	if len(view.Prices) != 1 || view.Prices[action.BarAction] != 10 ||
-		len(view.Provisional) != 1 || view.Provisional[action.BarMove] != 12 {
-		t.Fatalf("prices after first move: frozen %v, provisional %v", view.Prices, view.Provisional)
-	}
-	opened := mustOpen(t, f.s)
-	if opened == nil || opened.ActionRef().GetID() != m.GetID() || f.s.RoundPrices()[action.BarMove] != 12 {
-		t.Fatalf("move did not open at its price: %v", f.s.RoundPrices())
+	for _, tc := range []struct {
+		name             string
+		first, late      func(uuid.UUID) *action.Action
+		frozen, unpriced action.Bar
+	}{
+		{"first move", bareAction, dashBy, action.BarAction, action.BarMove},
+		{"first action", dashBy, bareAction, action.BarMove, action.BarAction},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, 5)
+			if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			mustEnqueue(t, f.s, f.players[0], tc.first(f.chars[0]))
+			mustOpen(t, f.s)
+			f.s.SetRollSource(&scriptedFaces{faces: []int{6}})
+			late := mustEnqueue(t, f.s, f.players[1], tc.late(f.chars[1]))
+			view := f.s.BarsView(true)
+			if len(view.Prices) != 1 || view.Prices[tc.frozen] != 10 ||
+				len(view.Provisional) != 1 || view.Provisional[tc.unpriced] != 12 {
+				t.Fatalf("prices after late entry: frozen %v, provisional %v", view.Prices, view.Provisional)
+			}
+			opened := mustOpen(t, f.s)
+			prices := f.s.RoundPrices()
+			if opened == nil || opened.ActionRef().GetID() != late.GetID() ||
+				prices[tc.unpriced] != 12 || prices[tc.frozen] != 10 {
+				t.Fatalf("late entry did not open at its price: %v", prices)
+			}
+		})
 	}
 }
 

@@ -1932,9 +1932,8 @@ func TestMatchSession_CloseRound_SettlesTheBars(t *testing.T) {
 	})
 
 	t.Run("the carry is capped at the round price", func(t *testing.T) {
-		// p1 = 2+2 = 4 (the price), p2 = 10+10 = 20. p2's leftover of 16 blows past the
-		// ceiling of 4 and is clipped to it.
-		s := newRacingSession([]int{2, 2, 2, 2, 10, 10, 10, 10})
+		// Com velocidades 4 e 16, a menor alcança o piso. A sobra de 12 fica limitada a 4.
+		s := newRacingSession([]int{2, 2, 2, 2, 8, 8, 8, 8})
 		enqueueAttack(t, s, p1UUID, p1.Sheet.UUID)
 		enqueueAttack(t, s, p2UUID, p2.Sheet.UUID)
 
@@ -1945,19 +1944,44 @@ func TestMatchSession_CloseRound_SettlesTheBars(t *testing.T) {
 		}
 	})
 
-	t.Run("a character who sent nothing carries the floor", func(t *testing.T) {
-		// Only p1 acts, at 6+6 = 12, which is therefore also the price. p1 closes at 0, and
-		// p2 — who never sent anything — closes at the floor, the same number as the ceiling.
+	t.Run("a critical speed filters out a slow declaration without erasing its credit", func(t *testing.T) {
+		// O crítico de 10 + 10 vale 40. A velocidade 4 fica abaixo do piso 10.
+		s := newRacingSession([]int{2, 2, 2, 2, 10, 10, 10, 10})
+		slow := enqueueAttack(t, s, p1UUID, p1.Sheet.UUID)
+		fast := enqueueAttack(t, s, p2UUID, p2.Sheet.UUID)
+		if got := s.BarsView(true).Provisional[action.BarAction]; got != 40 || fast.Speed.Result != 40 {
+			t.Fatalf("price %d, speed %d, want 40 for both", got, fast.Speed.Result)
+		}
+		closeRoundWhenNoActionCanPay(t, s)
+		if carry, _ := s.BarState(p1.Sheet.UUID, action.BarAction); carry != 4 || !s.IsQueued(slow.GetID()) {
+			t.Errorf("slow action must wait with 4 credit, got %v", carry)
+		}
+		if carry, _ := s.BarState(p2.Sheet.UUID, action.BarAction); carry != 0 {
+			t.Errorf("critical actor carry = %v, want 0", carry)
+		}
+	})
+
+	t.Run("a character who sent nothing carries at most the passive speed", func(t *testing.T) {
+		// A passiva de 11 só limita o crédito. O único declarante define o preço de 12.
 		s := newRacingSession([]int{6, 6, 6, 6})
 		enqueueAttack(t, s, p1UUID, p1.Sheet.UUID)
 
 		closeRoundWhenNoActionCanPay(t, s)
 
-		if carry, _ := s.BarState(p2.Sheet.UUID, action.BarAction); carry != 12 {
-			t.Errorf("p2 carry = %v, want the floor 12: reading the fight instead of acting is a legitimate trade", carry)
+		if carry, _ := s.BarState(p2.Sheet.UUID, action.BarAction); carry != 11 {
+			t.Errorf("p2 carry = %v, want the passive speed 11", carry)
 		}
 		if carry, _ := s.BarState(p1.Sheet.UUID, action.BarAction); carry != 0 {
 			t.Errorf("p1 carry = %v, want 0", carry)
+		}
+	})
+
+	t.Run("a character who sent nothing can still carry the full price", func(t *testing.T) {
+		s := newRacingSession([]int{5, 5, 5, 5})
+		enqueueAttack(t, s, p1UUID, p1.Sheet.UUID)
+		closeRoundWhenNoActionCanPay(t, s)
+		if carry, _ := s.BarState(p2.Sheet.UUID, action.BarAction); carry != 10 {
+			t.Errorf("p2 carry = %v, want the price 10 below the passive speed 11", carry)
 		}
 	})
 
