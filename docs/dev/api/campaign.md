@@ -21,7 +21,9 @@ Passa quem satisfaz **qualquer** uma:
 | Jogador com ficha aceita | PJs em resumo público | Públicas e privadas, mesmo sem inscrição na partida | `myPendingSheet` se houver submissão própria |
 | Jogador com submissão pendente ou visitante autenticado, em campanha pública | PJs em resumo público | Apenas públicas | `myPendingSheet` se houver submissão própria |
 
-Na visão do jogador, cada partida visível traz `myEnrollmentStatus` quando há inscrição dele naquela partida.
+Para o jogador, `myEnrollmentStatus` informa o estado da inscrição em cada partida visível.
+Se a consulta de inscrições falhar, o GET ainda responde 200 e omite o campo. A ausência do
+campo, por si só, não permite concluir que o jogador está sem inscrição.
 
 ### Respostas
 
