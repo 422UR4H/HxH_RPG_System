@@ -203,7 +203,15 @@ de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_p
 
 Quando `RefundPreview(to)` está vazio, a sala move o relógio. `RewindEmpty(to)` leva a marca junto
 se o destino estiver no trecho vazio do retrato, inclusive em seu início, e respeitar o limite do
-relógio. A prova vem da simulação e acompanha o retrato mesmo se a leitura do livro falhar. Com Vida a devolver e `refundHp` ausente → `clock_rewind_question`
+relógio. A prova vem da simulação e acompanha o retrato mesmo se a leitura do livro falhar.
+
+Cada cobrança guarda em `status_ticks.previous_empty_since` o início do trecho vazio que chegava
+à sua abertura. Ao devolver cobranças inteiras, a sessão recupera essa prova da primeira delas
+se ela cobre o destino. Ao dividir uma cobrança, o prefixo conserva a prova anterior à abertura
+para uma eventual devolução integral dele. Uma linha legada sem esse dado só permite voltar
+a marca ao próprio destino da devolução.
+
+Com Vida a devolver e `refundHp` ausente → `clock_rewind_question`
 só ao mestre, sem mover. `true` → `Refund(to, now)` e move; `false` → só move (a marca fica, e
 `SimulateCharge` até um ponto ≤ marca devolve nil: nunca cobra duas vezes). Um `refundHp` presente é a
 resposta, sem pergunta. A sala (`recordRefundLocked`) carimba a saída do Morto (evento `removed`, sem

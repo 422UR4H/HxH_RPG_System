@@ -1105,3 +1105,79 @@ func TestRefundPreservesEarlierChargeWithEmptyTail(t *testing.T) {
 		t.Fatalf("kept charges = %+v, want original recovery", kept)
 	}
 }
+
+func TestFullRefundRestoresPreviousEmptyTime(t *testing.T) {
+	for _, path := range []string{"successive refunds", "one refund"} {
+		t.Run(path, func(t *testing.T) {
+			f := newChargeFixture(t)
+			at := func(n int) time.Time { return storyStart.Add(sec(n)) }
+			advance := func(n int) { mustApply(t, f.s, f.s.SimulateCharge(at(n), matchsession.ChargeClock, false)) }
+			reload := func() {
+				ledger := f.s.Charges()
+				f.s.SetClock(clock.Reconstruct(f.s.ClockSnapshot(time.Now())))
+				f.s.LoadCharges(ledger)
+			}
+			rewind := func(n int) {
+				if _, err := f.s.Refund(at(n), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				reload()
+			}
+			advance(60)
+			f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+			advance(61)
+			f.s.ReplaceStatusEffects(f.a, nil)
+			advance(90)
+			f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+			advance(91)
+			reload()
+			if path == "successive refunds" {
+				rewind(90)
+				f.s.Clock().RewindEmpty(at(61))
+				if got := f.s.Clock().ChargedThrough(); !got.Equal(at(61)) {
+					t.Errorf("intermediate mark = %v, want %v", got, at(61))
+				}
+			}
+			rewind(60)
+			f.s.Clock().RewindEmpty(at(0))
+			if got := f.s.Clock().ChargedThrough(); !got.Equal(at(0)) {
+				t.Errorf("final mark = %v, want %v", got, at(0))
+			}
+		})
+	}
+}
+
+func TestRefundedPrefixKeepsOnlyKnownPreviousEmptyTime(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		f := newChargeFixture(t)
+		start := storyStart.Add(time.Minute)
+		mustApply(t, f.s, f.s.SimulateCharge(start, matchsession.ChargeClock, false))
+		f.s.ReplaceStatusEffects(f.a, []statuseffect.Effect{bleedingOf(f.a, 10, 0)})
+		mustApply(t, f.s, f.s.SimulateCharge(start.Add(sec(10)), matchsession.ChargeClock, false))
+		ledger := f.s.Charges()
+		if legacy {
+			ledger[0].PreviousEmptySince = nil
+		}
+		f.s.SetClock(clock.Reconstruct(f.s.ClockSnapshot(time.Now())))
+		f.s.LoadCharges(ledger)
+		half := start.Add(sec(5))
+		if _, err := f.s.Refund(half, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.s.Clock().RewindEmpty(start)
+		if got := f.s.Clock().ChargedThrough(); !got.Equal(half) {
+			t.Fatalf("partial refund, legacy %v: mark = %v, want %v", legacy, got, half)
+		}
+		if _, err := f.s.Refund(start, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.s.Clock().RewindEmpty(storyStart)
+		want := storyStart
+		if legacy {
+			want = start
+		}
+		if got := f.s.Clock().ChargedThrough(); !got.Equal(want) {
+			t.Errorf("full refund, legacy %v: mark = %v, want %v", legacy, got, want)
+		}
+	}
+}

@@ -160,6 +160,9 @@ func (c *Clock) ChargedThrough() time.Time {
 	return c.chargedThrough
 }
 
+// EmptySince inicia o trecho comprovadamente vazio antes da próxima cobrança.
+func (c *Clock) EmptySince() time.Time { return c.emptySince }
+
 // HasChargeState confere as duas marcas de um checkpoint antes de gravá-lo.
 func (c *Clock) HasChargeState(s Snapshot) bool {
 	if !c.set {

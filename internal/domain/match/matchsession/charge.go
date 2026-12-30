@@ -643,6 +643,7 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 		s.clock.MarkEmptyThrough(p.To)
 		return nil, nil
 	}
+	previousEmpty := s.clock.EmptySince()
 	s.clock.MarkCharged(p.lastActivity)
 	s.clock.MarkEmptyThrough(p.To)
 	res := &ChargeResult{StoppedBeforeDeath: p.StoppedBeforeDeath}
@@ -700,6 +701,9 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	}
 	charge := statustick.Charge{
 		ID: p.ID, MatchID: s.matchUUID, Cause: p.Cause, From: p.From, To: p.To, CreatedAt: now,
+	}
+	if previousEmpty.Before(p.From) {
+		charge.PreviousEmptySince = &previousEmpty
 	}
 	if p.lastActivity.Before(p.To) {
 		at := p.lastActivity
@@ -782,6 +786,7 @@ func (s *MatchSession) RecoveryBonus(charID uuid.UUID) int {
 func cloneCharge(c statustick.Charge) statustick.Charge {
 	out := c
 	out.LastActivityAt = cloneTime(c.LastActivityAt)
+	out.PreviousEmptySince = cloneTime(c.PreviousEmptySince)
 	out.Characters = make([]statustick.CharacterCharge, len(c.Characters))
 	for i, cc := range c.Characters {
 		cc.Losses = slices.Clone(cc.Losses)
@@ -878,7 +883,7 @@ func (s *MatchSession) refundParts(to time.Time) []refundPart {
 			// Atravessa: fica a parte (From, to]; o resto é devolvido.
 			kept := statustick.Charge{
 				ID: uuid.New(), MatchID: c.MatchID, SceneID: c.SceneID, RoundID: c.RoundID,
-				Cause: c.Cause, From: c.From, To: to,
+				Cause: c.Cause, From: c.From, To: to, PreviousEmptySince: cloneTime(c.PreviousEmptySince),
 			}
 			for _, cc := range c.Characters {
 				k := statustick.CharacterCharge{CharacterID: cc.CharacterID}
@@ -1035,8 +1040,12 @@ func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error
 			res.Healed = append(res.Healed, DamagedCharacter{CharacterID: id, Sheet: sheet, Delta: newHP - old, NewHP: newHP})
 		}
 	}
+	first := parts[0].charge
 	refunded := map[uuid.UUID]bool{}
 	for _, part := range parts {
+		if part.charge.From.Before(first.From) {
+			first = part.charge
+		}
 		res.Refunded = append(res.Refunded, part.charge.ID)
 		refunded[part.charge.ID] = true
 		// A linha nova da parte que fica leva o CreatedAt da original: no histórico, ela fica onde
@@ -1058,7 +1067,14 @@ func (s *MatchSession) Refund(to time.Time, now time.Time) (*RefundResult, error
 	for _, id := range res.Characters {
 		s.rederiveForStatus(id)
 	}
-	s.clock.RewindCharged(to)
+	// Se a primeira cobrança foi devolvida inteira, a prova que ela guardou
+	// vale até From. Ao cortá-la por dentro, o prefixo continua pago.
+	emptySince := to
+	if !to.After(first.From) && first.PreviousEmptySince != nil && first.PreviousEmptySince.Before(to) {
+		emptySince = *first.PreviousEmptySince
+	}
+	s.clock.RewindCharged(emptySince)
+	s.clock.MarkEmptyThrough(to)
 	s.statusVersion++
 	return res, nil
 }

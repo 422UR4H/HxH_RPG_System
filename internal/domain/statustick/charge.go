@@ -57,9 +57,11 @@ type Charge struct {
 	From, To                      time.Time
 	// LastActivityAt é o último segundo com cobrança quando houve uma cauda vazia.
 	LastActivityAt *time.Time
-	Characters     []CharacterCharge
-	RefundedAt     *time.Time
-	CreatedAt      time.Time
+	// PreviousEmptySince inicia o trecho vazio até From, quando havia um.
+	PreviousEmptySince *time.Time
+	Characters         []CharacterCharge
+	RefundedAt         *time.Time
+	CreatedAt          time.Time
 }
 
 // ActivityEnd inclui as linhas legadas, que só atestam o fim nominal da cobrança.

@@ -1201,7 +1201,7 @@ mappings:
     game_docs:
       - path: docs/game/tempo.md
         confidence: directly_affected
-    notes: 'Trecho final vazio do relógio e último segundo ativo de uma cobrança'
+    notes: 'Trecho final vazio do relógio, início do trecho vazio anterior a cada cobrança e último segundo ativo'
   - code_path: migrations/20261222000002_status_event_tick.sql
     dev_docs:
       - path: docs/dev/match/status-effects.md
