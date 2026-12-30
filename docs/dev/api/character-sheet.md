@@ -441,7 +441,8 @@ Ao aumentar de 599 para 0, a resposta é
 
 **Auth:** Bearer JWT (apenas o dono da ficha)
 
-**Pré-condição:** Ficha deve estar livre (sem campanha e sem submissão pendente). Caso contrário, retorna `422 ErrCharacterSheetNotFreeToManage`.
+O jogador pode editar sua ficha quando ela está livre, sem campanha e sem submissão.
+O mestre pode editar seu NPC na campanha. A edição mantém o vínculo da ficha.
 
 ### Request
 
@@ -470,7 +471,9 @@ Ao aumentar de 599 para 0, a resposta é
 
 ### Response 200
 
-Retorna a ficha atualizada, envelopada em `{ "characterSheet": {...} }` (mesmo shape completo de `GET /charactersheets/{uuid}`, sem `submission`).
+Retorna a ficha atualizada em `{ "characterSheet": {...} }` (mesmo formato de `GET /charactersheets/{uuid}`, sem `submission`).
+Uma alteração de apelido conserva a Vida, a Stamina e a Aura atuais. A resposta inclui
+os gastos já gravados quando a edição atualiza a ficha. Veja [edição da ficha](../character-sheet/status.md#edição-da-ficha).
 
 ### Erros
 
@@ -480,7 +483,7 @@ Retorna a ficha atualizada, envelopada em `{ "characterSheet": {...} }` (mesmo s
 | 400 | UUID ou dados inválidos |
 | 403 | Acesso negado (não é o dono) |
 | 404 | Ficha ou classe de personagem não encontrada / campanha não encontrada |
-| 422 | Ficha não está livre para editar (está em campanha ou com submissão pendente) / perfil inválido |
+| 422 | Ficha de jogador em campanha ou com submissão (`ErrCharacterSheetNotFreeToManage`), ou perfil inválido |
 | 500 | Internal Server Error |
 
 ---
