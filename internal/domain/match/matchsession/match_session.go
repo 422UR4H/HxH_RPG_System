@@ -1927,6 +1927,13 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 	if res == nil {
 		return nil, nil
 	}
+	// A próxima ação pode abrir neste mesmo comando. Ela já encontra a parede
+	// danificada ou destruída. A interação, por sua vez, caiu na abertura.
+	for _, wr := range res.WallResults {
+		if wr.Kind == service.WallResultKindAttack && wr.Failure == "" {
+			s.UpdateWall(wr.UpdatedWall)
+		}
+	}
 	// Um único desconto por ficha, na ordem em que ela sofreu o primeiro dano.
 	damage := make(map[uuid.UUID]int)
 	var order []uuid.UUID

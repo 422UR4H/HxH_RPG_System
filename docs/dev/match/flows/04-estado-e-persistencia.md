@@ -34,7 +34,14 @@ sessão precisa segurar `r.mu` (leitura ou escrita conforme o caso). Isso está 
 que receber a sessão herda essa obrigação. Quando um golpe ou interação altera uma parede,
 a sala atualiza a cópia do tabuleiro e a da sessão sob a mesma trava de escrita. Assim, a
 declaração de movimento só pode consultar a parede antes ou depois da alteração completa.
-A sala libera a trava antes de avisar os clientes e recalcular a visibilidade.
+No fechamento, `MatchSession.applyResolution` aplica o dano na sessão antes de calcular
+a próxima ação. A sala copia o resultado para o tabuleiro ainda sob a trava de `Execute`
+e a libera antes de avisar os clientes e recalcular a visibilidade.
+
+Se `open_next_action` ou `pull_action` fecha um ataque e abre uma interação com a mesma
+porta, a interação já considera a Vida restante. Se a porta caiu, não há interação
+nem aviso de mudança de estado. Se resistiu, a sala grava primeiro o tabuleiro com o
+dano e só então aplica a interação na abertura do próximo turno.
 
 ## O que sobrevive a um restart
 

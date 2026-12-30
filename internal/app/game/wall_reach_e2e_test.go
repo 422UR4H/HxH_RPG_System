@@ -300,3 +300,104 @@ func TestE2E_WallBlowLandsAtTheClose(t *testing.T) {
 		t.Errorf("hp after close = %d, want %d", got.HP, 1000-edited.Walls[0].EffectiveDamage)
 	}
 }
+
+// A interação já estava na fila quando o golpe caiu. A abertura tem de ler a
+// porta que o turno anterior deixou, mesmo se um só comando faz as duas coisas.
+func TestE2E_QueuedDoorInteractionAfterBlow(t *testing.T) {
+	for _, command := range []string{"open_next_action", "pull_action", "close_turn"} {
+		for _, tc := range []struct {
+			name          string
+			hp, remaining int
+		}{
+			{"destroyed", 1, 0},
+			{"damaged", 100, 68},
+		} {
+			t.Run(command+"/"+tc.name, func(t *testing.T) {
+				checkDoorInteractionAfterBlow(t, command, tc.hp, tc.remaining)
+			})
+		}
+	}
+}
+
+func checkDoorInteractionAfterBlow(t *testing.T, command string, hp, remaining int) {
+	f := newCombatFixture(t, withBystander)
+	door := reachDoor(false)
+	door.Open, door.HP, door.MaxHP = true, hp, hp
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{
+		squarePiece("attacker", f.attackerID, 3, 5),
+		squarePiece("walker", f.bystanderID, 3, 4),
+	}, []mapentity.WallSegment{door})
+	master, attacker, walker, mc, ac, wc := f.connectTable(t)
+	defer master.Close()   //nolint:errcheck
+	defer attacker.Close() //nolint:errcheck
+	defer walker.Close()   //nolint:errcheck
+
+	sendWS(t, attacker, "enqueue_action", map[string]any{
+		"actorId": f.attackerID, "targetId": []string{door.ID}, "attack": map[string]any{},
+	})
+	if !ac.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatal("attack not enqueued")
+	}
+	openNext(t, master, mc)
+	sendWS(t, walker, "enqueue_action", map[string]any{
+		"actorId": f.bystanderID, "targetId": []string{door.ID}, "interact": map[string]any{"kind": "close"},
+	})
+	if !wc.await(game.MsgTypeActionEnqueued, 2*time.Second) || !awaitCount(mc, game.MsgTypeActionQueued, 2, 2*time.Second) {
+		t.Fatal("interaction not enqueued")
+	}
+	id := lastActionQueuedID(t, mc)
+	switch command {
+	case "pull_action":
+		sendWS(t, master, command, game.PullActionPayload{ActionID: id})
+	case "close_turn":
+		sendWS(t, master, command, game.CloseTurnPayload{Confirm: true})
+		openNext(t, master, mc)
+	default:
+		openNext(t, master, mc)
+	}
+	chatBarrier(t, master, mc, wc)
+	opened := lastTurnOpened(t, mc)
+	preview := lastResolutionUpdated(t, mc)
+	if opened.ActionID != id || preview.TurnID != opened.TurnID || preview.IsSettled {
+		t.Fatal("missing preview of the queued interaction")
+	}
+	destroyed := remaining == 0
+	if notice := awaitWallHp(t, mc, door.ID, 2*time.Second); notice.HP != remaining || notice.Destroyed != destroyed {
+		t.Fatalf("wrong damage notice: %+v", notice)
+	}
+	first := lastClose(t, f)
+	if first.Board == nil || len(first.Board.Walls) != 1 || first.Board.Walls[0].HP != remaining || (!destroyed && !first.Board.Walls[0].Open) {
+		t.Fatalf("first close must save the blow alone: %+v", first.Board)
+	}
+	if destroyed {
+		if len(preview.Walls) != 0 || mc.count(game.MsgTypeWallStateChanged) != 0 || wc.count(game.MsgTypeWallStateChanged) != 0 {
+			t.Errorf("interaction on rubble: %+v", preview.Walls)
+		}
+	} else if len(preview.Walls) != 1 || preview.Walls[0].HP != remaining || preview.Walls[0].Open || wc.count(game.MsgTypeWallStateChanged) != 1 {
+		t.Errorf("expected a closed damaged door: %+v", preview.Walls)
+	}
+
+	walker, wc, board, _ := f.reconnectSight(t, walker, f.bystanderUUID)
+	if len(board.Walls) != 1 || board.Walls[0].HP != remaining || board.Walls[0].Destroyed != destroyed {
+		t.Errorf("reconnect: %+v", board.Walls)
+	}
+	sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+	if !awaitCount(mc, game.MsgTypeTurnClosed, 2, 2*time.Second) {
+		t.Fatal("interaction did not close")
+	}
+	second := lastClose(t, f)
+	if second.Board == nil || len(second.Board.Walls) != 1 || second.Board.Walls[0].HP != remaining || second.Board.Walls[0].Destroyed != destroyed {
+		t.Errorf("interaction changed door HP: %+v", second.Board)
+	}
+	if second.Resolution == nil || len(second.Resolution.WallResults) != len(preview.Walls) {
+		t.Errorf("saved interaction disagrees with preview: %+v", second.Resolution)
+	}
+	sendGeomDash(t, walker, f.bystanderID, [3]int{3, 4}, [3]int{3, 5})
+	chatBarrier(t, walker, wc)
+	if destroyed && wc.count(game.MsgTypeActionEnqueued) != 1 {
+		t.Errorf("rubble blocked movement: %v", errorCodes(t, wc))
+	}
+	if !destroyed {
+		awaitErrorWithCode(t, wc, "move_blocked", 2*time.Second)
+	}
+}
