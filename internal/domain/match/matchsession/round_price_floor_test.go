@@ -163,38 +163,49 @@ func TestPriceFloorForFeintView(t *testing.T) {
 }
 
 func TestLateDeclarationReplacesPassiveCreditButNotFrozenPrice(t *testing.T) {
-	f := newSkillTestFixture(t, 6)
-	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
-		t.Fatal(err)
-	}
-	// A primeira abertura fixa 12 nas duas barras. A terceira ficha fica sem declarar.
-	for _, a := range []*action.Action{bareAction(f.chars[0]), dashBy(f.chars[0])} {
-		mustEnqueue(t, f.s, f.players[0], a)
-	}
-	mustOpen(t, f.s)
-	late := f.chars[1]
-	f.s.SetRollSource(&scriptedFaces{faces: []int{5, 5, 4, 4}})
-	a := mustEnqueue(t, f.s, f.players[1], bareAction(late))
-	m := mustEnqueue(t, f.s, f.players[1], dashBy(late))
-	if a.Speed.Result != 10 || m.Move.FinalSpeed != 8 {
-		t.Fatalf("late speeds = %d and %d", a.Speed.Result, m.Move.FinalSpeed)
-	}
-	view := f.s.BarsView(true)
-	if view.Prices[action.BarAction] != 12 || view.Prices[action.BarMove] != 12 || len(view.Provisional) != 0 {
-		t.Fatalf("prices after late entries: frozen %v, provisional %v", view.Prices, view.Provisional)
-	}
-	closeRoundWhenNoActionCanPay(t, f.s)
-	if !f.s.IsQueued(a.GetID()) || !f.s.IsQueued(m.GetID()) {
-		t.Fatal("both late entries should still be queued")
-	}
-	next := f.s.BarsView(true).Provisional
-	for bar, want := range map[action.Bar]int{action.BarAction: 10, action.BarMove: 8} {
-		carry, _ := f.s.BarState(late, bar)
-		idle, _ := f.s.BarState(f.chars[2], bar)
-		if carry != float64(want) || idle != 11 || next[bar] != want {
-			t.Errorf("%v: late carry %v, undeclared carry %v, next price %d, want %d, 11, %d",
-				bar, carry, idle, next[bar], want, want)
-		}
+	for _, tc := range []struct {
+		name             string
+		price, act, move int
+		faces            []int
+	}{
+		{"slower than passive", 12, 10, 8, []int{5, 5, 4, 4}},
+		{"faster than passive", 16, 14, 12, []int{7, 7, 6, 6}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, tc.price/2)
+			if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			// A primeira abertura fixa o mesmo preço nas duas barras. A terceira ficha fica sem declarar.
+			for _, a := range []*action.Action{bareAction(f.chars[0]), dashBy(f.chars[0])} {
+				mustEnqueue(t, f.s, f.players[0], a)
+			}
+			mustOpen(t, f.s)
+			late := f.chars[1]
+			f.s.SetRollSource(&scriptedFaces{faces: tc.faces})
+			a := mustEnqueue(t, f.s, f.players[1], bareAction(late))
+			m := mustEnqueue(t, f.s, f.players[1], dashBy(late))
+			if a.Speed.Result != tc.act || m.Move.FinalSpeed != tc.move {
+				t.Fatalf("late speeds = %d and %d", a.Speed.Result, m.Move.FinalSpeed)
+			}
+			view := f.s.BarsView(true)
+			if view.Prices[action.BarAction] != tc.price || view.Prices[action.BarMove] != tc.price || len(view.Provisional) != 0 {
+				t.Fatalf("prices after late entries: frozen %v, provisional %v", view.Prices, view.Provisional)
+			}
+			closeRoundWhenNoActionCanPay(t, f.s)
+			if !f.s.IsQueued(a.GetID()) || !f.s.IsQueued(m.GetID()) {
+				t.Fatal("both late entries should still be queued")
+			}
+			next := f.s.BarsView(true).Provisional
+			for bar, want := range map[action.Bar]int{action.BarAction: tc.act, action.BarMove: tc.move} {
+				carry, _ := f.s.BarState(late, bar)
+				idle, _ := f.s.BarState(f.chars[2], bar)
+				if carry != float64(want) || idle != 11 || next[bar] != want {
+					t.Errorf("%v: late carry %v, undeclared carry %v, next price %d, want %d, 11, %d",
+						bar, carry, idle, next[bar], want, want)
+				}
+			}
+		})
 	}
 }
 
