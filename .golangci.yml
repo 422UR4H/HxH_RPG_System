@@ -6,4 +6,40 @@ linters:
     - staticcheck
     - unused
     - govet
+    - depguard
 
+  settings:
+    depguard:
+      rules:
+        # O sufixo $ cobre o pacote exato e a barra cobre os subpacotes.
+        # Assim, proibir app não impede uma importação dentro de application.
+        inner-layers:
+          files:
+            - "${base-path}/internal/domain/**"
+            - "${base-path}/internal/application/**"
+          deny:
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/app$
+              desc: O domínio e a aplicação devem ser independentes da entrega.
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/app/
+              desc: O domínio e a aplicação devem ser independentes da entrega.
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/gateway$
+              desc: Use interfaces de repositório independentes do gateway.
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/gateway/
+              desc: Use interfaces de repositório independentes do gateway.
+        domain:
+          files:
+            - "${base-path}/internal/domain/**"
+          deny:
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/application$
+              desc: O domínio deve ser independente dos casos de uso.
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/application/
+              desc: O domínio deve ser independente dos casos de uso.
+        gateway-model:
+          files:
+            - "$all"
+            - "!${base-path}/internal/gateway/**"
+          deny:
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/model$
+              desc: Só o gateway pode importar os modelos das tabelas.
+            - pkg: github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/model/
+              desc: Só o gateway pode importar os modelos das tabelas.
