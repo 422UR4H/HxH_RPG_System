@@ -989,12 +989,14 @@ mappings:
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
         confidence: possibly_affected
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
-    notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
+    notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived pela visão da abertura, projeção, gravação no fechamento, match_full_state.chains'
   - code_path: internal/app/game/chain_ledger.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

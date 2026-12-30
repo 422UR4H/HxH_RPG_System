@@ -1171,8 +1171,12 @@ Visão passiva. O mestre encontra o teste em `feintChecks` e pode editar
 `subject`, `bias` e `modifier`. O empate já dá a leitura. Quando a Visão falha
 automaticamente, o alvo é enganado e a próxima ação recebe zero de diferença.
 
-Quem percebe na abertura vê a marca em `turn_opened`. A notificação
-`feint_perceived` também avisa o alvo que passou depois de uma edição.
+O alvo que vê o autor e passa na abertura vê a marca em `turn_opened`.
+Se passar depois de uma edição, recebe `feint_perceived` se viu o autor
+na abertura, mesmo que ele tenha ficado Escondido depois. Quem recebeu
+`actorHidden` continua sem o aviso se passar a ver o autor. A Guarda
+em `feint_guards_updated` acompanha a visão atual e só identifica o par.
+
 O acesso adquirido permanece até o fim. A diferença e a oportunidade de
 contra-atacar seguem o resultado atual. Um alvo enganado vê o movimento ou
 o golpe imitado. Na liquidação, todos os que veem a ação descobrem o blefe.

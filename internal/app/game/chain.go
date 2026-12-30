@@ -256,18 +256,17 @@ func (r *Room) applyChainHappeningReadersLocked(
 	}
 	out.deliveries = r.chainDeliveriesLocked(ids, prev)
 	// Logo depois do action_chain_updated da abertura (ou da edição que o fez passar): a finta
-	// percebida vai ao dono do alvo que passou.
+	// percebida vai ao dono do alvo que passou, se viu a ação abrir.
 	out.deliveries = append(out.deliveries, r.feintsPassedLocked(h.Feints)...)
 	return out
 }
 
-// feintsPassedLocked trata os testes contra a finta que passaram agora (T10): o dono do alvo vira
-// leitor do teste dele (a linha, com granted_at = agora, é fixada aqui: o teste é secreto, então
-// a regra de leitores da corrente não dá linha a ninguém — só passar dá) e recebe o
-// feint_perceived com a finta e o teste pelo ViewFor em afterRoll. A linha nunca é tirada. Sem
-// dono jogador (NPC, ou o mestre) não há quem perceba; sem conexão a linha fica e a finta chega
-// pelo match_full_state (PerceivedFeints). Só entrega com a ação no turno aberto: depois do
-// fechamento a finta é de todos. O chamador segura r.mu (escrita).
+// feintsPassedLocked trata os testes contra a finta que passaram agora (T10). O teste é
+// secreto, então só passar dá ao dono jogador do alvo a linha de leitor, com granted_at
+// no instante do teste. A linha nunca é tirada, mesmo sem conexão ou sem visão do autor.
+// Com o turno aberto, feint_perceived leva a finta e o teste em afterRoll só a quem viu
+// a ação abrir, pela mesma projeção da reconexão (match_full_state, PerceivedFeints).
+// O chamador segura r.mu (escrita).
 func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 	if len(ids) == 0 || r.session == nil {
 		return nil
@@ -295,7 +294,7 @@ func (r *Room) feintsPassedLocked(ids []uuid.UUID) []skillTestDelivery {
 			}
 			a, open := r.chainActionLocked(ch.ActionID)
 			c, connected := r.clients[owner]
-			if a == nil || !open || a.Feint == nil || !connected || r.hiddenFromLocked(owner, a.GetActorID()) {
+			if a == nil || !open || a.Feint == nil || !connected || !r.viewerFor(owner, false).Perceives(a.GetActorID()) {
 				continue
 			}
 			v, ok := skilltest.FeintView(ck)
