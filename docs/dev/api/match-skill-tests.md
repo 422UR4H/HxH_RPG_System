@@ -728,8 +728,9 @@ para mantê-los. Uma lista vazia, `owner` ou `default` deixa só o mestre e o do
 mesmo que o efeito continue com o mesmo `effectId`. Um id superado, um jogador de
 fora, o mestre na lista ou uma duplicação geram recusa sem mudar a seleção.
 O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre turnos.
-A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
-dados extras. Cada comparação conserva o ajuste de distância e de parede original.
+A edição usa a perícia e os efeitos de status do instante da tentativa e conserva
+as permissões. Alterar o viés pode pedir dados extras. A comparação por observador
+usa o resultado, o sentido, o ajuste de distância e parede e os cortes originais.
 
 Fechar o turno encerra a edição mesmo se a gravação precisar de nova tentativa.
 Editar uma Furtividade vigente de turno já encerrado gera `game_error`.

@@ -494,7 +494,16 @@ zero. Com tabuleiro, a comparação precisa das duas peças no mapa.
 A percepção habitual é **passiva**. Quem procura de propósito ou tenta reagir
 [a tempo de evitar uma surpresa](#a-tempo-de-reagir) rola. A Guarda aberta dá uma
 desvantagem em todos esses casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
-vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+vale o pior entre a rolagem e a base.
+
+Ao corrigir uma Furtividade, o mestre usa a perícia e os efeitos que valiam
+quando o personagem se escondeu. Conserva os dados que já caíram e só rola os
+extras que faltarem para um novo nível de vantagem ou desvantagem. Se a
+Furtividade deu **15**, o personagem ficou Debilitado (−4) depois e o mestre
+corrigiu a tentativa em **+1**, o novo total é **16**.
+
+Cada observador compara seu resultado original à dificuldade corrigida, com o
+mesmo sentido, distância, parede e escala de percepção daquela tentativa.
 Se a percepção falhou automaticamente, mudar a dificuldade não cria uma pista.
 Por exemplo, quem estava Atordoado continua sem perceber nada mesmo que o mestre
 corrija a Furtividade para zero.

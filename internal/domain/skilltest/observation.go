@@ -16,6 +16,10 @@ type Observation struct {
 	Readings                                         []Reading
 	Everyone                                         bool
 	Grants                                           map[uuid.UUID]time.Time
+	// Na Furtividade, conserva o viés dos status antes do limite do teste e a escala
+	// dos observadores. Cortes zerados identificam tentativas antigas sem esse registro.
+	StatusBias int
+	GradeCuts  [3]int
 	// Sem TurnID, distingue o fechamento que falhou do empurrão entre turnos.
 	TurnNotPersisted bool
 }

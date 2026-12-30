@@ -593,6 +593,16 @@ registre a falha automática sem dados. A edição conserva o `Check`, o instant
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
 
+Ao editar a Furtividade, `ReviseStealth` reaproveita o valor da perícia e o
+modificador de status do resultado anterior (o líquido menos a condição do mestre).
+A observação grava no JSON da tentativa o viés dos status **antes** do limite de
+dez níveis e os três cortes da escala. Assim a nova condição pode cancelar até
+uma desvantagem que já tinha atingido o limite. A sessão só completa os dados
+que faltam e aplica a diferença de CD às comparações originais. Observações
+antigas guardam apenas o viés líquido limitado e a condição anterior. Na primeira
+edição, a sessão recupera deles o viés disponível e adota os cortes vigentes.
+Se a CD ficou igual, os graus registrados permanecem iguais.
+
 No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa
 `PerceptionTarget.Active` com o conjunto da partida (2D10), uma rolagem por
 ficha distinta, inclusive quando há vários alvos do mesmo jogador. O servidor

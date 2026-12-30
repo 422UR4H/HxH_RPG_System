@@ -8,6 +8,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -223,5 +224,101 @@ func TestAmbushKeepAddsOnlySuccessfulPlayerAndPreservesPastGrants(t *testing.T) 
 	}
 	if next, _, err := f.s.Hide(actor, uuid.New(), uuid.New(), false, unobstructedSight); err != nil || len(next.Grants) != 0 || next.ID == got.ID {
 		t.Fatalf("next attempt: %+v, %v", next, err)
+	}
+}
+
+func TestReviseStealthUsesOriginalSheetStatusesAndReadings(t *testing.T) {
+	f := newSkillTestFixture(t)
+	dice := &scriptedFaces{faces: []int{8, 7, 10, 2, 1}}
+	f.s.SetRollSource(dice)
+	actor := f.chars[0]
+	path := func(observer, _ uuid.UUID) (matchsession.PerceptionTarget, bool) {
+		if observer == f.npc {
+			return matchsession.PerceptionTarget{CanSee: true, Sense: enum.Hearing, Distance: 4}, true
+		}
+		return matchsession.PerceptionTarget{CanSee: true}, observer == f.chars[1]
+	}
+	o, _, err := f.s.Hide(actor, uuid.New(), uuid.New(), false, path)
+	if err != nil || o.Stealth.Outcome.Total != 15 || len(o.Readings) != 2 {
+		t.Fatalf("initial attempt: %+v, error %v", o, err)
+	}
+	weak := effectOf(actor, statuseffect.KindWeakened, statuseffect.Params{Penalty: 4})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	f.s.ReplaceStatusEffects(actor, append(f.s.StatusEffectsOf(actor), weak))
+	f.s.ReplaceStatusEffects(f.npc, []statuseffect.Effect{{Kind: statuseffect.KindStunned}})
+	edit := func(cond action.RollCondition, total int, rolls int) skilltest.Observation {
+		t.Helper()
+		edited, err := f.s.ReviseStealth(o.ID, cond)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if edited.Stealth.Outcome.Total != total || dice.i != rolls ||
+			!slices.Equal(edited.Stealth.Attempts.Primary, []int{8, 7}) {
+			t.Fatalf("condition %+v: got total %d in %d rolls, want %d in %d", cond, edited.Stealth.Outcome.Total, dice.i, total, rolls)
+		}
+		f.s.RememberObservation(edited)
+		return edited
+	}
+	edit(action.RollCondition{Modifier: 1}, 16, 2)
+	f.raise(t, actor, enum.Stealth)
+	rules := f.s.PerceptionRules()
+	rules.Cuts = [3]int{1, 2, 3}
+	if err := f.s.SetPerceptionRules(rules); err != nil {
+		t.Fatal(err)
+	}
+	edit(action.RollCondition{Bias: 1}, 18, 3)
+	edited := edit(action.RollCondition{Modifier: -10}, 5, 3)
+	if len(edited.Readings) != len(o.Readings) {
+		t.Fatalf("edited readings = %d, want %d", len(edited.Readings), len(o.Readings))
+	}
+	for i, r := range edited.Readings {
+		original := o.Readings[i].Check
+		dc, grade := 5, skilltest.GradeDirection
+		if r.Check.CharacterID == f.npc {
+			dc, grade = 11, skilltest.GradePresence
+		}
+		if r.Check.ID != original.ID || r.Check.Subject != original.Subject || r.Check.Outcome.Total != 11 ||
+			r.Check.Difficulty.Value != dc || r.Grade != string(grade) {
+			t.Errorf("observer %+v: want original check, DC %d and grade %s", r, dc, grade)
+		}
+	}
+	edit(action.RollCondition{Bias: 1}, 18, 3)
+}
+
+func TestReviseForcedStealthKeepsStatusBiasBeforeLimit(t *testing.T) {
+	f := newSkillTestFixture(t, 7, 8, 2)
+	actor := f.chars[0]
+	weak := effectOf(actor, statuseffect.KindWeakened, statuseffect.Params{Penalty: 4, Disadvantage: 10})
+	weak.Aptitude = statuseffect.AptitudePhysical
+	f.s.ReplaceStatusEffects(actor, []statuseffect.Effect{weak})
+	o, _, err := f.s.Hide(actor, uuid.Nil, uuid.Nil, true, unobstructedSight)
+	if err != nil || o.Stealth.Outcome.Bias != -10 {
+		t.Fatalf("forced attempt: %+v, error %v", o, err)
+	}
+	f.s.ReplaceStatusEffects(actor, []statuseffect.Effect{{ID: o.EffectID, CharacterID: actor, Kind: statuseffect.KindHidden}})
+	edited, err := f.s.ReviseStealth(o.ID, action.RollCondition{Bias: 10})
+	if err != nil || edited.Stealth.Outcome.Bias != 0 || edited.Stealth.Outcome.Total != 11 || !slices.Equal(edited.Stealth.Outcome.Dice, []int{7, 8}) {
+		t.Fatalf("edited forced attempt: %+v, error %v", edited.Stealth, err)
+	}
+}
+
+func TestReviseStealthLoadedFromEarlierMatchVersion(t *testing.T) {
+	f := newSkillTestFixture(t)
+	actor := f.chars[0]
+	hidden := effectOf(actor, statuseffect.KindHidden, statuseffect.Params{})
+	f.s.ReplaceStatusEffects(actor, []statuseffect.Effect{hidden})
+	old := skilltest.Observation{
+		ID: uuid.New(), MatchID: f.s.GetMatchUUID(), Kind: "stealth", ActorID: actor, EffectID: hidden.ID,
+		Stealth: &skilltest.Check{
+			CharacterID: actor, Subject: skilltest.Subject{Skill: enum.Stealth},
+			Condition: action.RollCondition{Bias: -1, Modifier: 2},
+			Attempts:  action.RollAttempts{Primary: []int{9, 6}, Extra: []int{4, 2}},
+			Outcome:   &service.RollOutcome{SkillName: "Stealth", SkillValue: 3, Bias: -2, Modifier: -2, Total: 7},
+		},
+	}
+	f.s.RememberObservation(old)
+	edited, err := f.s.ReviseStealth(old.ID, action.RollCondition{Bias: 1, Modifier: 1})
+	if err != nil || edited.Stealth.Outcome.Bias != 0 || edited.Stealth.Outcome.Total != 15 {
+		t.Fatalf("edited historical attempt: %+v, error %v", edited.Stealth, err)
 	}
 }
