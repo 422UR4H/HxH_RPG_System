@@ -390,9 +390,9 @@ Três tipos de coisa acontecem dentro de um round sem serem o turno de alguém (
 também vão a `rounds[].events` quando não pertencem a um turno: os efeitos de status e os testes de
 perícia, descritos nas suas seções):
 
-- **`roundModeChanged`** — o mestre trocou o regime do round. Gravado em `match_events` no
-  instante em que a troca é aplicada (`change_round_mode`); uma troca para o regime em que o
-  round já estava não é troca e não grava nada. **Público**, como o próprio regime.
+- **`roundModeChanged`** — o mestre trocou o regime do round entre turnos. O servidor grava o
+  evento em `match_events` na hora da troca ([`change_round_mode`](match-combat-ws.md#change_round_mode)).
+  Repetir o regime ou receber a recusa por turno aberto não gera evento. **Público**, como o próprio regime.
 - **master action** — tudo o que o mestre aplicou pelo `enqueue_master_action` e foi aceito:
   arrastar, pôr e tirar peça (`movePiece`, `placePiece`, `removePiece`), interagir com uma
   parede e revelá-la (`wallInteract`, `revealWall`), e as genéricas que só se penduram no

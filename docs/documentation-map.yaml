@@ -2749,6 +2749,12 @@ mappings:
 
   - code_path: internal/application/match/change_round_mode.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
@@ -2759,7 +2765,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      ChangeRoundModeUC troca o round ativo entre Free e Race, restrito ao mestre.
+      Só o mestre pode trocar o regime do round ativo entre Free e Race, entre turnos.
+      A volta ao Free encerra a batalha e tira a Guarda aberta fora do turno.
       Alcançável via change_round_mode/round_mode_changed. Iniciativa — a regra de
       jogo que normalmente forçaria Race — continua fora; isto só liga o regime.
       Fase 3.

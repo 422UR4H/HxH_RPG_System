@@ -1378,18 +1378,20 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				context.Background(), session, r.masterUUID, client.userUUID,
 				enum.RoundMode(payload.Mode),
 			)
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
-			newMode = session.GetActiveRound().GetMode()
-			// Copies, taken after the switch: the record below writes them after the unlock.
-			modeScene, modeRound = snapshotSceneAndRound(modeScene, modeRound)
-			r.clearClockMergeLocked()
-			// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
-			// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
-			if err == nil && oldMode == enum.Race && newMode == enum.Free {
-				drops := session.TakeBattleFeints()
-				feints = r.battleFeintNoticesLocked(drops)
-				writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
-				battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
+			if err == nil {
+				requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
+				newMode = session.GetActiveRound().GetMode()
+				// Copies, taken after the switch: the record below writes them after the unlock.
+				modeScene, modeRound = snapshotSceneAndRound(modeScene, modeRound)
+				r.clearClockMergeLocked()
+				// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
+				// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
+				if oldMode == enum.Race && newMode == enum.Free {
+					drops := session.TakeBattleFeints()
+					feints = r.battleFeintNoticesLocked(drops)
+					writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
+					battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
+				}
 			}
 		}
 		r.mu.Unlock()

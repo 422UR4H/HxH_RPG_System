@@ -42,6 +42,9 @@ func TestClosedDodgeReserveRequiresRace(t *testing.T) {
 				if tc.want == 0 && len(payouts) != 0 || tc.want != 0 && (len(payouts) != 1 || payouts[0].Amount != tc.want) {
 					t.Errorf("preview payouts %+v, want reserve %d", payouts, tc.want)
 				}
+				// O turno aberto preserva o regime da prévia até a liquidação.
+				assertModeRefusedWithOpenTurn(t, r.s, enum.Free)
+				assertModeRefusedWithOpenTurn(t, r.s, enum.Race)
 				if _, err := r.s.CloseOpenTurn(); err != nil {
 					t.Fatal(err)
 				}

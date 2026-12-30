@@ -801,10 +801,11 @@ comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o c
 escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Um turno
 encerrado no Livre não ganha reserva se a mesa entrar no Disputado depois.
 
-**Troca com o turno aberto.** Hoje o cálculo usa o regime vigente a cada chamada.
-`change_round_mode` atualiza as barras e a fila, mas não reenvia `resolution_updated`
-ao mestre. Com Reflexo 18 e Evasão 13, a prévia no Livre mostra zero e o fechamento
-no Disputado grava 5. Na troca inversa, a prévia mostra 5 e o fechamento grava zero.
+**O regime vale até o fechamento do turno.** Com turno aberto, `SetRoundMode` devolve
+`ErrModeChangeWithOpenTurn` nos dois sentidos. A recusa mantém a prévia, sem outro
+`resolution_updated`. Com Reflexo 18 e Evasão 13, a prévia e o fechamento dão a mesma
+reserva, zero no Livre ou 5 no Disputado.
+
 O fim de um round livre zera a janela do round (`ResetRoundWindow`). Trocar de `Free` para
 `Race` no meio do round mantém essa janela.
 
@@ -1564,9 +1565,10 @@ fila — o que a tabela `actions`, chaveada pelo UUID da action, não comporta d
 
 `ChangeRoundModeUC` (`application/match/change_round_mode.go`) troca o regime do round ativo
 via `MatchSession.SetRoundMode` → `Round.SetMode`, restrito ao mestre (`ErrNotMatchMaster`
-para qualquer outro chamador). Trocar no meio do round é permitido de propósito: a economia
-simplesmente recomeça a contar dali — ninguém "já agiu" do ponto de vista das barras, e os
-preços congelam na próxima seleção. **Iniciativa continua de fora**: é a regra de jogo que
+para qualquer outro chamador). O mestre pode trocar no meio do round, **entre turnos**. As
+ações do Livre não gastam as barras. Ao entrar no Disputado, cada barra mantém
+os gastos e o preço que já congelou nesse round. A próxima seleção fixa os
+preços que ainda faltam. **Iniciativa continua de fora**: é a regra de jogo que
 normalmente forçaria `Race`, e fica para uma fatia futura; esta fase só entrega o regime em
 si, ligável pelo mestre.
 

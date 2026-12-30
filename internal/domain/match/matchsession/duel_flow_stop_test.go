@@ -297,6 +297,7 @@ func TestDuelFlowStop_BattleEnds(t *testing.T) {
 		if xAtk.Speed.Result != 4+7 {
 			t.Fatalf("queued speed = %d, want %d", xAtk.Speed.Result, 4+7)
 		}
+		mustCloseOpenTurn(t, r.s)
 		if _, err := r.s.SetRoundMode(enum.Free); err != nil {
 			t.Fatalf("SetRoundMode: %v", err)
 		}

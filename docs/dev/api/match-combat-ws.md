@@ -1231,6 +1231,15 @@ turno, e o [`turn_closed`](#turn_closed) sai igual ao do `close_turn` — pela m
 `mode` ∈ `Free` | `Race`. **Free** não tem preço, média nem carry-over: a velocidade rolada
 é a ordem e nada tranca. **Race** é o regime com economia de barras.
 
+O mestre pode trocar de regime no meio do round, **só entre turnos**. Com turno aberto, até
+repetir o regime atual é recusado. Só o mestre recebe o erro. O turno e a prévia continuam como
+estavam, sem `resolution_updated`, mudança de barras, alteração no relógio ou evento no histórico.
+
+**Front.** Desabilite o botão de trocar regime enquanto houver turno aberto. Acompanhe
+[`turn_opened`](#turn_opened) e [`turn_closed`](#turn_closed). `open_next_action` e `pull_action`
+podem fechar um turno e abrir outro no mesmo comando. Na reconexão, confira também
+[`match_full_state.openTurn`](#match_full_state).
+
 O regime que a mesa recebe de volta é **lido da sessão**, não ecoado do pedido.
 
 **Dispara:** [`round_mode_changed`](#round_mode_changed) (mesa) e
@@ -1239,12 +1248,13 @@ O regime que a mesa recebe de volta é **lido da sessão**, não ecoado do pedid
 **Fim da batalha.** De `Race` para `Free` (só essa transição), o servidor tira toda Guarda aberta
 (`openGuard`) da mesa e manda o `status_effects_updated` de cada personagem que a perdeu, por
 destinatário (pista direta). Não há garantia de ordem entre o `round_mode_changed` (pista de
-difusão) e o `status_effects_updated` (pista direta). Não é um desfazer. Com turno aberto, a saída vale na
-hora e é gravada com o fechamento. Ver
+difusão) e o `status_effects_updated` (pista direta). O servidor grava a saída fora de turno,
+sem desfazer as consequências da Guarda aberta. Ver
 [match-status-effects.md, "Fim da batalha"](match-status-effects.md#fim-da-batalha-guarda-aberta-sai).
 
 **Erros:** `forbidden` · `invalid_payload` (`"Não entendi o pedido para trocar o regime do round."`) ·
-`match_not_started` · `game_error` (`O modo do round deve ser livre ou corrida.`).
+`match_not_started` · [`clock_not_set`](match-clock.md#6-catálogo-de-erros) · `game_error`
+(`Feche o turno aberto antes de trocar o regime do round.` ou `O modo do round deve ser livre ou corrida.`).
 
 ### `change_scene`
 
@@ -2684,9 +2694,9 @@ mundo precisa saber se as barras estão correndo.
 { "type": "round_mode_changed", "payload": { "mode": "Race" } }
 ```
 
-**Gravado antes de emitido.** A troca já está em `match_events` (e em `rounds.mode`) quando esta
-mensagem sai — inclusive com turno aberto. Um `GET /history` que comece depois de recebê-la já a
-traz.
+**Gravado antes de emitido.** Entre turnos, a troca efetiva já está em `match_events` e em
+`rounds.mode` quando esta mensagem sai. Um `GET /history` que comece depois de recebê-la já a
+traz. Com turno aberto, a mesa recusa o pedido e não anuncia o regime.
 
 ### `scene_changed`
 
@@ -3568,16 +3578,14 @@ ou a sala fechar porque todos saíram, que para a persistência é o mesmo que u
 do fechamento, o turno volta inteiro ao último fechamento: a peça da action, o arrasto do
 mestre, a porta que ele abriu e as master actions correspondentes somem juntos. O histórico
 nunca mostra uma master action de um turno que não foi gravado. Nenhum outro verbo encerra um
-turno sem fechá-lo: `change_scene` é recusado com turno aberto, `change_round_mode` troca o
-regime do MESMO round com o turno ainda aberto, e `kick_player` tira um jogador da mesa, não o
-turno.
+turno sem fechá-lo. O servidor recusa `change_scene` e `change_round_mode` com turno aberto.
+`kick_player` tira um jogador da mesa e mantém o turno.
 
 **O que fica de fora do "tudo junto"** — gravado na hora mesmo com turno aberto, ou fora da
 transação do turno:
 
-- a troca de regime ([`change_round_mode`](#change_round_mode)) — o evento em `match_events` e o
-  `mode` da linha do round são gravados no instante: pertencem ao **round**, não ao turno, e
-  sobrevivem a um reinício que perca o turno;
+- a troca de regime ([`change_round_mode`](#change_round_mode)) acontece entre turnos. O servidor
+  grava na hora o evento em `match_events` e o `mode` da linha do round.
 - a inscrição de um NPC — por [`add_npc`](#add_npc) ou pelo **pôr** de um NPC que ainda não
   participava — grava `match_participants` na hora; depois de um reinício que perca o turno, o
   NPC continua na partida, sem peça no tabuleiro.

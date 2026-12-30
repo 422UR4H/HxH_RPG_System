@@ -238,9 +238,8 @@ func TestTurnScoped_ARestartMidTurnLosesTheMasterDragWithTheTurn(t *testing.T) {
 }
 
 // Rule 4: no verb that leaves the room alive can drop an open turn without its close.
-// change_scene is refused while a turn is open; change_round_mode switches the regime of the
-// SAME round and leaves the turn open; a kick takes a player off the table, not the turn. Each
-// keeps the master action pending, and the eventual close writes it with the turn.
+// A troca de cena e a de regime são recusadas com turno aberto. Expulsar um jogador
+// mantém o turno. Nos três casos, o ato do mestre fica pendente até o fechamento.
 func TestTurnScoped_VerbsThatDoNotCloseTheTurnKeepItsMasterActionsPending(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -257,11 +256,11 @@ func TestTurnScoped_VerbsThatDoNotCloseTheTurnKeepItsMasterActionsPending(t *tes
 			barrier: game.MsgTypeError,
 		},
 		{
-			name: "change_round_mode keeps the turn open",
+			name: "change_round_mode is refused with a turn open",
 			act: func(t *testing.T, _ *combatFixture, master *websocket.Conn) {
 				sendWS(t, master, string(game.MsgTypeChangeRoundMode), game.ChangeRoundModePayload{Mode: string(enum.Race)})
 			},
-			barrier: game.MsgTypeRoundModeChanged,
+			barrier: game.MsgTypeError,
 		},
 		{
 			name: "kick_player keeps the turn open",

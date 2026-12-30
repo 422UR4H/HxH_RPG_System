@@ -542,13 +542,12 @@ func (r *Room) announceStatusChange(s settledStatus) {
 	r.syncStatusViews(append(append([]uuid.UUID(nil), s.change.Characters...), s.followed...))
 }
 
-// endBattleStatusEffectsLocked é o fim da batalha (spec §10, decisão do dono 2026-11-27): o
-// round passou do turno disputado para o livre, e o sistema tira toda Guarda aberta da mesa —
-// pelo mesmo caminho de uma remoção do mestre, sem âncora e sem desfazer (statusUndo zero),
-// mesmo para uma Guarda aberta aplicada neste turno: a aplicação e a saída são gravadas juntas
-// com o fechamento. Dentro de um turno aberto a saída vale já e vai em turnWrites.statusEffects;
-// fora dele, é gravada antes do anúncio. ok=false: nada a tirar. O chamador segura r.mu (escrita)
-// e session não é nil; anuncia com announceStatusChange depois de soltar a trava.
+// endBattleStatusEffectsLocked tira toda Guarda aberta da mesa no fim da batalha (spec §10,
+// decisão do dono 2026-11-27), pelo mesmo caminho de uma remoção do mestre, sem âncora e sem
+// desfazer (statusUndo zero). O round só passa de disputado a livre entre turnos. A aplicação
+// no turno anterior foi para o fechamento dele e a saída é gravada antes do anúncio.
+// Se não há o que tirar, devolve false. O chamador segura r.mu (escrita) com session não nil
+// e anuncia com announceStatusChange depois de soltar a trava.
 func (r *Room) endBattleStatusEffectsLocked(session *matchsession.MatchSession) (settledStatus, bool) {
 	before := r.statusBeforeLocked(session, nil)
 	chars, writes := session.EndBattleStatusEffects()

@@ -491,8 +491,9 @@ consome uma das dez vagas da corrente manual.
 `recordEscape` guarda os empates
 em `tiedHolds` por efeito e personagem que segura, só no round **disputado**
 (dono, 2026-12-23). Até a troca de round ninguém repete a disputa empatada, mesmo com outra
-ação já enfileirada. A trava acaba com a batalha: `SetRoundMode`
-esquece os empates na sessão e no turno aberto, e gravar o round livre limpa `turns.tied_holds`.
+ação já enfileirada. Com turno aberto, `SetRoundMode` recusa a troca e preserva o empate.
+Quando a batalha acaba entre turnos, a sessão esquece os empates e a gravação do round livre
+limpa `turns.tied_holds`.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de
 identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
 Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa

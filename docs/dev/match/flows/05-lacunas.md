@@ -115,7 +115,7 @@ o que importa.** Não construa um modelo de armadura para preencher isto.
 ### `action.Initiative` é órfão
 
 `RoundOrchestrator.ChangeMode` recebe o parâmetro e **ignora**. O assento está reservado para a
-regra de jogo que normalmente forçará `Race`; quem troca o regime hoje é o mestre, à mão, por
+regra de jogo que normalmente forçará `Race`; quem troca o regime hoje é o mestre, entre turnos, por
 `change_round_mode`.
 
 ## Verificação que ficou devendo
