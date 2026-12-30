@@ -396,8 +396,8 @@ velocidade de ação, e some quando o fluxo para para você ou a batalha acaba.
 Nas duas reações, vale o menor resultado entre Reflexo e Evasão.
 
 **Exemplo.** Você tira 18 em Reflexo e 13 em Evasão. Sua esquiva vale 13. No round disputado,
-você guarda 5 para esquivar de outros adversários. No round livre, não guarda nada, mesmo
-que a batalha comece logo depois.
+você guarda 5 para esquivar de outros adversários. Se o turno inteiro acontece no round livre,
+você não guarda nada, mesmo que a batalha comece logo após o fechamento.
 
 **Os outros jogadores não ficam sabendo** (dono, 2026-08-14). Para eles, a esquiva fechada
 aparece como uma esquiva comum, e o escape fechado como um escape: nem o nome da reação, nem o

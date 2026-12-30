@@ -220,7 +220,8 @@ func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOut
 // the Disadvantage logic.
 //
 // Só o round disputado rende a diferença entre Reflexo e Evasão como reserva.
-// Ela vale contra terceiros até o próximo ato próprio ou a interrupção do fluxo.
+// Ela vale contra terceiros até a próxima ação ou reação que usa velocidade
+// de ação ou até o fluxo parar. Movimento puro preserva a reserva.
 // No empate e no round livre a esquiva mantém o menor total e não gera reserva.
 // As demais modalidades não usam Evasão.
 //

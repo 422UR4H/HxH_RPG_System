@@ -798,8 +798,13 @@ as velocidades guardarem os dados que já caíram (depois, viraria o valor passi
 comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
 
 **Round livre.** Os modificadores do duelo só nascem no disputado. Na esquiva fechada e no
-escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Nem a prévia nem o
-fechamento concedem a reserva. Passar depois para o Disputado não cria crédito retroativo.
+escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Um turno
+encerrado no Livre não ganha reserva se a mesa entrar no Disputado depois.
+
+**Troca com o turno aberto.** Hoje o cálculo usa o regime vigente a cada chamada.
+`change_round_mode` atualiza as barras e a fila, mas não reenvia `resolution_updated`
+ao mestre. Com Reflexo 18 e Evasão 13, a prévia no Livre mostra zero e o fechamento
+no Disputado grava 5. Na troca inversa, a prévia mostra 5 e o fechamento grava zero.
 O fim de um round livre zera a janela do round (`ResetRoundWindow`). Trocar de `Free` para
 `Race` no meio do round mantém essa janela.
 
