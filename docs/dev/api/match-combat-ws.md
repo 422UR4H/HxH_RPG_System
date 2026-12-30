@@ -1924,9 +1924,13 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 - **Saldo após o fechamento.** Quem não agiu numa barra com preço recebe o menor entre o preço e
   sua velocidade, até o teto de um preço. Conta a velocidade da próxima pendente, mesmo que
   declarada no meio do round. Sem pendente, vale a passiva com os status atuais. A passiva
-  não muda o preço nem adiciona campos à mensagem. A variação do saldo visível pode dar
-  pistas sobre a velocidade de quem esperou. A lista de velocidades pendentes continua
+  não muda o preço nem adiciona campos à mensagem. A lista de velocidades pendentes continua
   exclusiva do mestre.
+- **Limite de sigilo na implementação atual.** Com preço 12 e saldo anterior 0, uma
+  pendente de velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono ainda pode
+  cancelá-la. Ele e quem vê a peça recebem o valor exato, inclusive ao reconectar.
+  O mesmo saldo de um NPC sem declaração pode revelar a passiva. Para terceiros, o
+  saldo sozinho não confirma se houve declaração.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a
   chave e o portão usam o **preço provisório** calculado com as declarações daquela barra.
   Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Uma declaração

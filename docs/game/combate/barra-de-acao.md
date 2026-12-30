@@ -152,10 +152,9 @@ Quem fica parado começa o round seguinte um pouco mais rápido. É uma troca ju
 trocou uma ação por tempo**. E é uma vantagem que dura um round só — quem age também chega ao
 teto depois de alguns rounds.
 
-Se a sua velocidade ficar abaixo do preço, você junta a própria velocidade a cada round,
-tenha escolhido ficar parado ou só esperado o saldo. Isso pode acontecer quando a sua
-velocidade fica abaixo do [piso](#o-piso-do-preço) ou quando o preço já foi definido
-sem a sua participação.
+O personagem lento junta a própria velocidade a cada round, tenha escolhido ficar parado
+ou só esperado o saldo. Quem fica parado de propósito não ganha mais tempo que a própria
+velocidade. Por exemplo, se o preço é 12 e a sua velocidade é 11, você junta 11.
 
 Quem não declarou nada no round não rolou velocidade. Para ele, vale a velocidade passiva da
 ficha, com os status (PO, 2026-12-30). Ela serve só para esse limite e não entra no preço, que
@@ -268,8 +267,7 @@ funciona do mesmo jeito: só aparece quando o mestre a abre (ou quando o turno t
 
 O **preço do round** aparece para todos quando o mestre abre a primeira ação do round. Numa
 mesa pequena dá para deduzir algo dele antes — por exemplo, que o preço é a velocidade da sua
-própria ação pendente — e isso é aceito. O saldo também pode dar uma pista. Se o preço era
-10 e você passou de 0 para 1 esperando na fila, dá para deduzir que sua velocidade foi 1.
+própria ação pendente — e isso é aceito.
 
 > Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
 

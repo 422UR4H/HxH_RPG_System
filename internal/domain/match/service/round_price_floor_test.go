@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -84,6 +85,69 @@ func TestPriceFloorKeepsRawPriorityWhenNobodyCanPay(t *testing.T) {
 	bars.act(slow)
 	if sch.SelectNext(in) != nil {
 		t.Fatal("a second action bypassed the gate")
+	}
+}
+
+func TestPriceFloorAtLowSpeedsOnEachBar(t *testing.T) {
+	sch := service.RoundScheduler{}
+	eco := service.BarEconomy{}
+	for _, axis := range []struct {
+		name       string
+		bar        action.Bar
+		makeAction func(uuid.UUID, int) *action.Action
+	}{
+		{"attack", action.BarAction, attackAt},
+		{"move", action.BarMove, moveAt},
+	} {
+		for _, tc := range []struct {
+			low, high, price int
+			balance          float64
+		}{
+			{-10, 0, 1, -1},
+			{-10, -1, 1, -2},
+			{0, 0, 1, -1},
+			{-10, 13, 13, 0},
+			{1, 13, 13, 0},
+		} {
+			t.Run(fmt.Sprintf("%s %d and %d", axis.name, tc.low, tc.high), func(t *testing.T) {
+				low, high := axis.makeAction(uuid.New(), tc.low), axis.makeAction(uuid.New(), tc.high)
+				q := action.NewActionPriorityQueue(nil)
+				q.Insert(low)
+				q.Insert(high)
+				bars := newFakeBars()
+				// A dívida de 1 desempata o par de zeros sem mexer nas velocidades.
+				bars.setCarry(low.GetActorID(), axis.bar, -1)
+				in := service.ScheduleInput{Queue: &q, Round: round.NewRound(enum.Race), Bars: bars, Unstarted: true}
+				in.Provisional = sch.ProvisionalPrices(in)
+				if len(in.Provisional) != 1 || in.Provisional[axis.bar] != tc.price {
+					t.Fatalf("provisional %v, want %d", in.Provisional, tc.price)
+				}
+				if _, canPay := sch.Priority(in, high); canPay != (tc.high >= tc.price) {
+					t.Fatalf("unexpected eligibility %v", canPay)
+				}
+				if sch.SelectNext(in) != high {
+					t.Fatal("expected the higher priority to open first")
+				}
+				sch.FreezeAt(in.Round, in.Provisional)
+				in.Provisional, in.Unstarted = nil, false
+				price, frozen := in.Round.Price(axis.bar)
+				if !frozen || price != tc.price {
+					t.Fatalf("frozen price %d (%v), want %d", price, frozen, tc.price)
+				}
+				q.ExtractByID(high.GetID())
+				bars.act(high)
+				if sch.SelectNext(in) != nil {
+					t.Fatal("a second action bypassed the gate")
+				}
+				if speed, ok := sch.WaitingSpeeds(in)[axis.bar][low.GetActorID()]; !ok || speed != tc.low {
+					t.Fatalf("waiting speed %d (%v), want %d", speed, ok, tc.low)
+				}
+				carry, acted := bars.BarState(high.GetActorID(), axis.bar)
+				if got := eco.CloseBalance(carry, acted, price); got != tc.balance {
+					t.Errorf("closing balance %v, want %v", got, tc.balance)
+				}
+			})
+		}
 	}
 }
 
