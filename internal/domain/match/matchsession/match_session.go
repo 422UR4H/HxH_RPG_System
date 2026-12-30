@@ -1490,16 +1490,15 @@ func (s *MatchSession) BarState(charID uuid.UUID, bar action.Bar) (float64, []in
 	return b.Balance, b.Speeds
 }
 
-// PublicBarState is BarState without the speeds that are still secret: a reaction's speed stays
-// hidden until the master opens that reaction or its turn closes. BarState is unchanged, since
-// the economy has to read every speed.
+// PublicBarState protege a passiva de quem não declarou e as velocidades
+// das reações até a abertura delas ou o fechamento do turno. A economia usa BarState.
 func (s *MatchSession) PublicBarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
 	status, ok := s.statuses[charID]
 	if !ok {
 		return 0, nil
 	}
 	b := status.BarFor(bar)
-	return b.Balance, b.PublicSpeeds()
+	return b.PublicBalance(), b.PublicSpeeds()
 }
 
 // RoundPrices returns the frozen price of each bar that has priced this round. Read by the
@@ -2565,8 +2564,9 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 		return nil, nil, ErrRoundHasOpenTurn
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
-	dropped := s.closeRoundForDuels()
-	s.settleBars()
+	waiting := s.scheduler.WaitingActions(s.scheduleInput())
+	dropped, waitingDebt := s.closeRoundForDuels(waiting[action.BarAction])
+	s.settleBars(waiting, waitingDebt)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2606,22 +2606,29 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 // settleBars liquida cada barra pelo preço congelado. Sem preço o saldo não muda,
 // mas as velocidades ainda saem (uma fuga fechada pode ter usado a barra).
 // Quem esperou mantém a ação e os dados na fila para o próximo round.
-func (s *MatchSession) settleBars() {
+func (s *MatchSession) settleBars(waiting service.WaitingActions, waitingDebt map[uuid.UUID]int) {
 	eco := service.BarEconomy{}
-	waiting := s.scheduler.WaitingSpeeds(s.scheduleInput())
 	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
 		price, frozen := s.activeRound.Price(bar)
 		for id, status := range s.statuses {
 			b := status.BarFor(bar)
 			if frozen {
-				if len(b.Speeds) == 0 {
-					speed, declared := waiting[bar][id]
-					if !declared {
-						speed = s.passiveBarSpeed(id, bar)
+				next := waiting[bar][id]
+				switch {
+				case len(b.Speeds) > 0:
+					b.SetCarry(eco.CloseBalance(b.Balance, b.Speeds, price),
+						eco.CloseBalance(b.PublicBalance(), b.Speeds, price))
+				case next != nil:
+					speed := max(0, next.SpeedOn(bar))
+					if bar == action.BarAction {
+						speed -= waitingDebt[id]
 					}
-					b.Balance = eco.IdleBalance(b.Balance, speed, price)
-				} else {
-					b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+					b.SetCarry(eco.IdleBalance(b.Balance, speed, price),
+						eco.IdleBalance(b.PublicBalance(), speed, price))
+				default:
+					speed := max(0, s.passiveBarSpeed(id, bar))
+					b.SetCarry(eco.IdleBalance(b.Balance, speed, price),
+						eco.CloseBalance(b.PublicBalance(), nil, price))
 				}
 			}
 			b.ResetRound()
@@ -2658,7 +2665,8 @@ func (s *MatchSession) carryBars() {
 		for _, status := range s.statuses {
 			b := status.BarFor(bar)
 			if frozen && len(b.Speeds) > 0 {
-				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+				b.SetCarry(eco.CloseBalance(b.Balance, b.Speeds, price),
+					eco.CloseBalance(b.PublicBalance(), b.Speeds, price))
 			}
 			b.ResetRound()
 		}

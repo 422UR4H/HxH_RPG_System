@@ -1768,11 +1768,9 @@ nada na fila — nunca `null`, nunca ausente.
 
 **Direção:** servidor → cliente. **Destino:** **por destinatário** — cada cliente recebe a SUA
 visão, montada pelo servidor na pista direta (`dispatchPerPlayer`, a mesma de
-[`turn_opened`](#turn_opened)). Não é broadcast: ação pendente é segredo do mestre, e um número
-rolado que chegasse ao jogador antes de o mestre abrir a ação lhe permitiria cancelar a que
-rolou mal. **A lista `characters` é por jogador** (efeitos de status, 2026-11-17): o jogador recebe só os personagens que **é dono ou enxerga agora** (mesma visão da névoa e do Escondido de [`match-status-effects.md`](match-status-effects.md#7-quem-vê-o-quê-lista-e-visão)); o mestre, todos. Um personagem que sai da vista some da lista dele no `bars_updated` seguinte, e reaparece ao voltar; quem a vista não mudou não recebe nada. O **mestre** vê a visão viva inteira (cada envio, na hora); o **jogador** — para todo
-personagem, o próprio incluso — vê só o que o mestre já abriu: preços congelados, velocidades
-públicas, ordem vazia.
+[`turn_opened`](#turn_opened)). Só o mestre recebe as velocidades na fila. **A lista `characters` é por jogador** (efeitos de status, 2026-11-17): o jogador recebe só os personagens que **é dono ou enxerga agora** (mesma visão da névoa e do Escondido de [`match-status-effects.md`](match-status-effects.md#7-quem-vê-o-quê-lista-e-visão)); o mestre, todos. Um personagem que sai da vista some da lista dele no `bars_updated` seguinte, e reaparece ao voltar; quem a vista não mudou não recebe nada. O **mestre** vê a visão viva inteira (cada envio, na hora); o **jogador** — para todo
+personagem, o próprio incluso — recebe os preços congelados, as velocidades públicas,
+a ordem vazia e o saldo visível para ele.
 
 Durante uma imitação de movimento, o jogador que ainda não percebeu a finta
 vê a velocidade em `move` no movimento puro ou nas duas barras na ação
@@ -1926,11 +1924,20 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   declarada no meio do round. Sem pendente, vale a passiva com os status atuais. A passiva
   não muda o preço nem adiciona campos à mensagem. A lista de velocidades pendentes continua
   exclusiva do mestre.
-- **Limite de sigilo na implementação atual.** Com preço 12 e saldo anterior 0, uma
-  pendente de velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono ainda pode
-  cancelá-la. Ele e quem vê a peça recebem o valor exato, inclusive ao reconectar.
-  O mesmo saldo de um NPC sem declaração pode revelar a passiva. Para terceiros, o
-  saldo sozinho não confirma se houve declaração.
+- **Quem declarou e esperou.** Depois do fechamento, todos que veem a linha recebem o crédito
+  real, inclusive em `match_full_state`. Com preço 12 e saldo anterior 0, uma pendente de
+  velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
+  e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
+- **Quem ficou sem declarar.** O mestre e o dono veem o crédito real. Para os demais, a barra
+  soma um preço ao saldo que eles viam, com o mesmo teto. Com preço 12, saldo 0 e passiva 11,
+  eles veem 12 e o dono vê 11. Vale por barra, para PJs e NPCs, ao vivo e na reconexão.
+  Cada leitor acompanha os créditos e débitos seguintes a partir do saldo que via. Assim,
+  uma ação posterior ou a troca de cena não expõe a passiva do round anterior. O portão
+  e a ordem sempre usam o saldo real.
+- **Velocidade abaixo de 1.** Uma redução persistente que leve a velocidade a zero ou menos
+  dá crédito zero. O ajuste de velocidade do repelir ou do aparar entra uma única vez na espera
+  e pode gerar dívida no primeiro round. Com −4 de velocidade por status e −14 do aparar,
+  a barra perde 14 uma vez. Os rounds seguintes usam os mesmos dados sem esse ajuste.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a
   chave e o portão usam o **preço provisório** calculado com as declarações daquela barra.
   Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Uma declaração

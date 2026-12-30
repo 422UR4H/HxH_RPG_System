@@ -17,6 +17,7 @@ import (
 // as reações neutras o preservam. Os demais atos o perdem (match.ModifierLedger.Act).
 // A sessão registra o gasto na abertura da ação ou no envio da reação, conserva
 // os modificadores usados pelo ato e avisa quais personagens tiveram mudanças.
+// Na primeira espera, consome só o ajuste que entrou no crédito da pendente.
 
 // speedTargets é contra quem o ato é lido: os alvos da ação e, numa reação, o autor da ação a
 // que ela responde (o oponente repelido de um repelir é quem o atacou). Uma ação com vários
@@ -173,29 +174,53 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 // com elas vivas perde as que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Num round
 // livre nada cai (R4), mas a janela do round recomeça (ResetRoundWindow), para o round disputado
 // seguinte contar do início dele. Devolve quem perdeu alguma; quem chama re-deriva as ações deles
-// na fila depois de o round novo existir.
-func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
+// na fila depois de o round novo existir. Também devolve a dívida de aparar
+// que deve entrar na barra uma única vez.
+func (s *MatchSession) closeRoundForDuels(waiting map[uuid.UUID]*action.Action) ([]uuid.UUID, map[uuid.UUID]int) {
 	if s.activeRound.GetMode() != enum.Race {
 		for _, status := range s.statuses {
 			status.Ledger.ResetRoundWindow()
 		}
-		return nil
+		return nil, nil
 	}
 	in := s.scheduleInput()
 	in.Provisional = s.scheduler.ProvisionalPrices(in)
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
+	var waitingDebt map[uuid.UUID]int
+	_, priced := s.activeRound.Price(action.BarAction)
 	for charID, status := range s.statuses {
 		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
 		could := s.couldActAtRoundClose(in, charID)
 		s.closeFeintRound(charID, could, turns)
-		if status.Ledger.CloseRaceRound(could, turns) {
+		// A velocidade da fila ainda contém o ajuste. Ele vale neste
+		// fechamento e sai antes de reordenar a fila do round seguinte.
+		spent := false
+		if a := waiting[charID]; priced && a != nil && len(status.BarFor(action.BarAction).Speeds) == 0 {
+			spent = status.Ledger.SpendWaitingSpeed(match.OwnActOf(a, a.TargetID))
+			if spent && a.Speed.Result < 0 {
+				// Só a parcela de uma vez pode criar dívida. Releia os mesmos
+				// dados sem ela para preservar também o cálculo dos críticos.
+				projection := queueProjection{
+					session: s,
+					ledgers: map[uuid.UUID]*match.ModifierLedger{charID: &status.Ledger},
+				}
+				base := projection.projectSpeed(a, a.Chain.Feint).Speed.Result
+				if waitingDebt == nil {
+					waitingDebt = make(map[uuid.UUID]int)
+				}
+				// Com base −4 e resultado −18, só 14 são dívida. Com
+				// base 10 e resultado −4, a velocidade já pagou 10 dos 14.
+				waitingDebt[charID] = max(0, min(0, base)-a.Speed.Result)
+			}
+		}
+		if status.Ledger.CloseRaceRound(could, turns) || spent {
 			changed = append(changed, charID)
 		}
 	}
-	return changed
+	return changed, waitingDebt
 }
 
 // couldActAtRoundClose é o "podia agir" do item 2b, medido só na barra de AÇÃO (R2) — a de

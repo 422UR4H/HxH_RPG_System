@@ -53,7 +53,7 @@ func (s *MatchSession) BarsView(isMaster bool) BarsView {
 // jogador (decisão do dono 5: as barras seguem a mesma visão dos status). O resto (preços,
 // ordem, provisórios) não muda com a visão.
 func (s *MatchSession) BarsViewFor(isMaster bool, sees func(charID uuid.UUID) bool) BarsView {
-	return s.barsView(isMaster, sees, nil)
+	return s.barsView(isMaster, uuid.Nil, sees, nil)
 }
 
 // PlayerBarsView mantém a imitação na vista de quem ainda não percebeu.
@@ -62,10 +62,10 @@ func (s *MatchSession) PlayerBarsView(pid uuid.UUID, sees func(uuid.UUID) bool) 
 	if mask != nil && (s.charToPlayer[mask.actor.String()] == pid || s.FeintReader(mask.id, pid)) {
 		mask = nil
 	}
-	return s.barsView(false, sees, mask)
+	return s.barsView(false, pid, sees, mask)
 }
 
-func (s *MatchSession) barsView(isMaster bool, sees func(uuid.UUID) bool, mask *feintBars) BarsView {
+func (s *MatchSession) barsView(isMaster bool, pid uuid.UUID, sees func(uuid.UUID) bool, mask *feintBars) BarsView {
 	in := s.scheduleInput()
 	view := BarsView{Prices: s.RoundPrices(), RoundTurns: s.RoundTurnCount()}
 	if mask != nil {
@@ -101,6 +101,10 @@ func (s *MatchSession) barsView(isMaster bool, sees func(uuid.UUID) bool, mask *
 				bv.Deferred = speedsOn(proj.Deferred, id, bar)
 			} else {
 				carry, bv.Acted = s.PublicBarState(id, bar)
+				if pid != uuid.Nil && s.charToPlayer[id.String()] == pid {
+					// O dono conhece a passiva, mas as reações fechadas continuam secretas.
+					carry, _ = s.BarState(id, bar)
+				}
 				if mask != nil && id == mask.actor {
 					if bar == action.BarMove {
 						bv.Acted = slices.Insert(bv.Acted, mask.moveIndex, mask.speed)

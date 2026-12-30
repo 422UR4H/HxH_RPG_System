@@ -22,6 +22,9 @@ type ResourceBar struct {
 	// from an average that rarely divides evenly, and it crosses rounds, so truncating it
 	// would compound an error the rules never asked for.
 	Balance float64
+	// Só difere do saldo real depois de esperar sem declarar. O saldo
+	// público não deve permitir inferir a velocidade passiva da ficha.
+	observerBalance *float64
 	// Speeds is the ordered list of the speeds that ACTUALLY ACTED on this bar during the current
 	// round — a speed is appended when the master opens that action, never when it is enqueued. An
 	// action still waiting in the queue is not in here, which is exactly what lets one that never
@@ -32,6 +35,23 @@ type ResourceBar struct {
 	// secret maps a reaction's id to its speed while that speed is not yet public. Nil until the
 	// first secret is recorded.
 	secret map[uuid.UUID]int
+}
+
+// SetCarry conserva o saldo da economia e a parcela visível a terceiros.
+func (b *ResourceBar) SetCarry(actual, visible float64) {
+	b.Balance = actual
+	b.observerBalance = nil
+	if visible != actual {
+		b.observerBalance = &visible
+	}
+}
+
+// PublicBalance inclui apenas o crédito que os outros jogadores podem ver.
+func (b *ResourceBar) PublicBalance() float64 {
+	if b.observerBalance != nil {
+		return *b.observerBalance
+	}
+	return b.Balance
 }
 
 // RecordSpeed appends a speed rolled on this bar during the current round.

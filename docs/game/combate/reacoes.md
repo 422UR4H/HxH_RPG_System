@@ -281,9 +281,12 @@ enquanto o fluxo da batalha não para para ele.
   qualquer um. O que não usa a velocidade de ação (o movimento sozinho e as reações que não custam
   ação: esquiva, esquiva fechada, não fazer nada, escape fechado) não as gasta, mas conta como ter
   agido, para a regra de sumir abaixo.
-- **Quando conta:** a ação age quando o mestre a abre; a reação, quando é enviada. Uma ação
-  cancelada ou adiada não faz nada, e a ação que uma reação tomou da fila conta como o ato da
-  reação (um escape fechado que toma o lugar de um "andar + atacar" o oponente perde o bônus).
+- **A ação conta quando o mestre a abre** e a reação, quando é enviada. A ação
+  que uma reação tomou da fila conta como o ato da reação. Um escape fechado que toma o lugar
+  de um "andar + atacar" o oponente perde o bônus. Cancelar ou adiar não conta como agir.
+  Se a ação espera na fila, o ajuste de velocidade do repelir ou do aparar entra no crédito
+  uma vez só. A reserva da esquiva fechada não se gasta na espera. Veja
+  [Ficar parado é legítimo](barra-de-acao.md#ficar-parado-é-legítimo).
 - **Enquanto espera na fila, a ação já carrega o bônus — se for usá-lo.** Como ele é de
   velocidade, pode fazer o personagem agir antes, até num turno em que não agiria. A ação que
   perderia o bônus não o carrega.

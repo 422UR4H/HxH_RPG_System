@@ -1506,11 +1506,17 @@ mappings:
         confidence: directly_affected
     notes: WallContactSlots — the cells that touch a wall (reach for interact, out_of_reach); mirrors the front's wallContactSlots
 
+  # O ajuste de velocidade também pode ser gasto antes do ato, na primeira
+  # espera que o inclui no crédito. Veja SpendWaitingSpeed e duel_modifiers.go.
   - code_path: internal/domain/match/modifier.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
     notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até o próximo ato do dono que os gasta (LifetimeNextOwnAct, Act); o bônus do repelir lembra a arma (MadeWith)
@@ -1528,10 +1534,14 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+    notes: A sessão gasta os modificadores no ato ou na primeira espera aplicável e atualiza a fila com os mesmos dados. A reserva da esquiva não paga a espera.
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:
@@ -2671,12 +2681,16 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
     notes: >-
-      ResourceBar é a forma das DUAS barras (ActionBar e MoveBar, dentro de
-      CharacterStatus): Balance (saldo que carrega entre rounds) e Speeds (histórico
-      das velocidades roladas no round corrente). Fase 1 só definiu a forma — a
-      aritmética de fechamento do round (média, preço, teto, carry-over) chegou na
-      Fase 3, em service.BarEconomy e service.RoundScheduler.
+      ResourceBar mantém o saldo real e as velocidades usadas. PublicBalance
+      protege a passiva em ambas as barras, inclusive após a reconexão.
 
   - code_path: internal/domain/match/entity/action/roll_condition.go
     dev_docs:

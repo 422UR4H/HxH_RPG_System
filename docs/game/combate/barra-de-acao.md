@@ -160,6 +160,22 @@ Quem não declarou nada no round não rolou velocidade. Para ele, vale a velocid
 ficha, com os status (PO, 2026-12-30). Ela serve só para esse limite e não entra no preço, que
 continua vindo de quem declarou.
 
+**O bônus e a penalidade de uma vez só entram uma vez** (dono, 2026-12-30). O bônus do repelir e a
+penalidade do aparar valem para a próxima ação. Se ela espera na fila, eles entram na barra só no
+primeiro round; nos seguintes, a barra junta a velocidade da ação sem eles. Exemplo: o Leorio aparou
+e ficou com −14; ele rola 10 para o próximo ataque, e o preço é 12. A barra fica em −4 no primeiro
+round, 6 no segundo (−4 + 10) e 16 no terceiro, quando ele age. Se o −14 entrasse todo round, ele
+afundaria em −4, −8, −12 e nunca agiria.
+
+**Velocidade abaixo de 1 não afunda a barra** (dono, 2026-12-30). Se um status que dura deixa a
+velocidade em 0 ou abaixo (o Hisoka tem 11 e está Debilitado com −15: fica com −4), a barra não
+perde nada por round: ela fica onde está. Ele não junta tempo e não age enquanto a causa durar.
+Quando o status sai, ela volta a subir.
+
+Se o status já deixou a velocidade em −4 e o aparar ainda cobra 14, a primeira espera tira
+14 da barra. A parte que vem do status vale zero já nessa espera. Nos rounds seguintes a
+barra fica em −14 até o status sair, se ela começou em zero.
+
 ## Duas barras, não uma
 
 Seu personagem tem **duas barras separadas**:
@@ -269,7 +285,17 @@ O **preço do round** aparece para todos quando o mestre abre a primeira ação 
 mesa pequena dá para deduzir algo dele antes — por exemplo, que o preço é a velocidade da sua
 própria ação pendente — e isso é aceito.
 
-> Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
+> Enquanto o round ainda está em andamento, o card da ação pendente esconde a rolagem.
+
+**A barra pode mostrar quem é lento, mas não a velocidade de quem está parado** (dono,
+2026-12-30). Na batalha, os personagens veem o que os outros fazem: perceber que alguém se move ou
+age devagar é legítimo, e até importante. Por isso, depois do primeiro round, a barra de quem espera
+a ação abrir pode subir pela velocidade de ação que ele rolou, e qualquer um pode deduzir que ela é
+lenta. O próprio dono também, e cancelar uma ação porque ela está lenta demais é legítimo. Também é
+legítimo ver que alguém está parado. O que a barra não pode entregar é a **velocidade de quem está
+parado**, que vem da ficha. Para o mestre e para o dono do personagem, ela mostra o valor real. Para
+os outros, a barra de quem está parado sobe até o preço do round, como a de qualquer um que fica
+parado sem pressa (PO, 2026-12-30).
 
 No round **livre** não há preço nem média, então não há barra para acompanhar.
 Se a mesa passar de disputado para livre no meio do round, use a velocidade simples

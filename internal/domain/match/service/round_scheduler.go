@@ -436,11 +436,14 @@ func (rs RoundScheduler) Admits(in ScheduleInput, a *action.Action) bool {
 	return ok
 }
 
-// WaitingSpeeds escolhe a próxima declaração de cada personagem por barra antes
+// WaitingActions liga cada barra à declaração que limita o crédito de cada personagem.
+type WaitingActions map[action.Bar]map[uuid.UUID]*action.Action
+
+// WaitingActions escolhe a próxima declaração de cada personagem por barra antes
 // de liquidar qualquer saldo. A ação combinada disputa pela menor chave, como
 // na abertura. Mesmo sem saldo, vale a primeira desbloqueada. Se só houver
 // declarações bloqueadas na barra, a melhor delas ainda limita o crédito.
-func (rs RoundScheduler) WaitingSpeeds(in ScheduleInput) map[action.Bar]map[uuid.UUID]int {
+func (rs RoundScheduler) WaitingActions(in ScheduleInput) WaitingActions {
 	if in.Queue == nil || in.Queue.IsEmpty() {
 		return nil
 	}
@@ -462,14 +465,14 @@ func (rs RoundScheduler) WaitingSpeeds(in ScheduleInput) map[action.Bar]map[uuid
 			}
 		}
 	}
-	speeds := map[action.Bar]map[uuid.UUID]int{}
+	waiting := WaitingActions{}
 	for k, pick := range best {
-		if speeds[k.bar] == nil {
-			speeds[k.bar] = map[uuid.UUID]int{}
+		if waiting[k.bar] == nil {
+			waiting[k.bar] = map[uuid.UUID]*action.Action{}
 		}
-		speeds[k.bar][k.char] = pick.act.SpeedOn(k.bar)
+		waiting[k.bar][k.char] = pick.act
 	}
-	return speeds
+	return waiting
 }
 
 // BestPendingFor returns the pending action that would open first for one character on one

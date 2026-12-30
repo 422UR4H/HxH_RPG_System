@@ -197,6 +197,17 @@ saldo_final = min(saldo, preço)
   como a de Debilitado. Como o fechamento não rola dados, a desvantagem de Lento sozinha
   mantém o valor base. A passiva só limita o crédito e nunca compõe o preço. Sem preço,
   o saldo fica como estava.
+- **Velocidade própria na espera.** Uma velocidade passiva ou reduzida por status a zero ou
+  menos dá crédito zero. Quando o status sai, a sessão deriva de novo a velocidade da pendente
+  com os mesmos dados. A penalidade de aparar ainda pode deixar dívida uma vez. Com −14 sobre
+  10 e preço 12, o saldo vai a −4, depois 6, e o portão abre com 16. Com +3 de repelir sobre
+  2 e preço 20, os saldos são 5, 7, 9 e assim por diante até a ação abrir com 21 no nono round.
+  Se um status já reduziu a velocidade a −4 e o aparar cobra 14, só esses 14 geram dívida.
+  A projeção com os mesmos dados sem o ajuste isola a parcela de uma vez, inclusive em críticos.
+- **Visão do saldo.** A fila continua privada, mas o crédito da pendente depois do fechamento
+  pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono veem o saldo real.
+  Para os outros, `PublicBalance` acumula um preço a partir do saldo público anterior, com teto
+  e dívida. O portão, o preço e a ordem sempre usam os dados reais.
 - Com velocidades 1, 10, 12 e 13, o piso é 4 e o preço é 10. Quem espera com velocidade 1
   acumula 1 a 9 e age no décimo round. O preço também seria 10 sem essa declaração.
   Um quinto declarante de velocidade 4 passa pelo piso e baixa o preço para 4.
@@ -756,8 +767,10 @@ ataque repelido). `Act` decide entrada por entrada:
 
 A ação age quando o mestre a abre (`OpenNextAction`/`PullAction`, logo depois de a ação abrir); a
 reação, quando é anexada (`AttachReactionWithChain`, logo depois de
-`deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Ação cancelada, adiada ou que
-nunca abre não faz nada; a ação da fila que uma reação consome sai junto com a reação, que é o ato
+`deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Cancelar ou adiar uma ação
+não conta como agir. Se a ação gerou crédito de espera, `SpendWaitingSpeed` já consumiu o
+ajuste de velocidade aplicável, sem gastar a reserva da esquiva. A ação da fila que uma reação
+consome sai junto com a reação, que é o ato
 (um `closedEscape` que consome "andar + atacar o repelido" perde o bônus). O ato **continua lendo
 o que usou**:
 a sessão guarda o livro gasto por id do ato (`MatchSession.spent`, limpo no fechamento do turno), e

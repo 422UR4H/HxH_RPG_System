@@ -102,7 +102,15 @@ regime. As ações adiadas ficam na fila com os dados já rolados. Em cada barra
 preço, quem não agiu soma ao saldo o menor entre o preço e sua velocidade, até o
 teto de um preço. A sessão lê a próxima pendente, mesmo que tenha chegado depois do
 congelamento. Sem pendente, usa a passiva da ficha com os status atuais. A passiva
-não entra no cálculo do preço.
+não entra no cálculo do preço. Uma passiva ou uma velocidade reduzida por status a
+zero ou menos não acrescenta dívida. O crédito sem declaração preserva a passiva da
+ficha em sigilo para quem não é mestre nem dono do personagem.
+
+A primeira espera que usa o bônus do repelir ou a penalidade do aparar consome o
+ajuste de velocidade, mesmo que ele deixe a barra negativa. `SpendWaitingSpeed`
+preserva os demais modificadores, inclusive a reserva da esquiva. Antes de calcular
+o próximo preço, o portão e a ordem, a sessão deriva a velocidade com os dados
+originais e os status atuais.
 
 Duas marcas do round fechado respondem a perguntas distintas.
 

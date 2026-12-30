@@ -139,8 +139,8 @@ func TestPriceFloorAtLowSpeedsOnEachBar(t *testing.T) {
 				if sch.SelectNext(in) != nil {
 					t.Fatal("a second action bypassed the gate")
 				}
-				if speed, ok := sch.WaitingSpeeds(in)[axis.bar][low.GetActorID()]; !ok || speed != tc.low {
-					t.Fatalf("waiting speed %d (%v), want %d", speed, ok, tc.low)
+				if next := sch.WaitingActions(in)[axis.bar][low.GetActorID()]; next != low || next.SpeedOn(axis.bar) != tc.low {
+					t.Fatalf("waiting action %+v, want the one with speed %d", next, tc.low)
 				}
 				carry, acted := bars.BarState(high.GetActorID(), axis.bar)
 				if got := eco.CloseBalance(carry, acted, price); got != tc.balance {

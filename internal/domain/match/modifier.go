@@ -35,7 +35,8 @@ const (
 // batalha, a troca de cena, o fim da partida). A penalidade e a reserva são gastas pela próxima
 // ação ou reação dele que usa velocidade de ação; o bônus do repelir (um bônus de fluxo, com
 // MadeWith) tem regra própria — ver ModifierLedger.Act. Não é um relógio nem a contagem de
-// turnos da partida: é implementado pelas operações do ledger Act, CloseRaceRound,
+// turnos da partida. A primeira espera também gasta o ajuste de velocidade que
+// entrou no crédito. A sessão usa Act, SpendWaitingSpeed, CloseRaceRound,
 // ResetRoundWindow e DropOwnAct, que a sessão chama nesses momentos. A sobra das recuperações do
 // round disputado (DimBarSpeed, plano 2026-12-19 E4) tem a mesma vida: é gasta pelo próximo ato
 // do dono que cobra alguma barra.
@@ -285,6 +286,16 @@ func (l *ModifierLedger) Act(act OwnAct) (spent ModifierLedger, changed bool) {
 	}
 	l.entries = kept
 	return spent, changed
+}
+
+// SpendWaitingSpeed gasta só o bônus do repelir e a penalidade do aparar
+// usados no crédito da pendente. Esperar não é um ato e preserva a reserva
+// da esquiva, a recuperação e o bônus contra outro adversário.
+func (l *ModifierLedger) SpendWaitingSpeed(act OwnAct) bool {
+	return l.dropWhere(func(e ledgerEntry) bool {
+		m := e.mod
+		return m.ExpiresAt == LifetimeNextOwnAct && m.Applies == DimActionSpeed && act.uses(m)
+	})
 }
 
 // ViewFor é o que um ato ainda não feito (uma ação que espera na fila) lê: o ledger sem os
