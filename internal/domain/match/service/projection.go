@@ -231,12 +231,18 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 	}
 	out.HiddenTargetsHit = 0 // sempre recontado abaixo; nunca herdado da origem
 	out.CharacterResults = make([]CharacterResult, 0, len(res.CharacterResults))
-	cutTarget := false
+	cutTargets := make(map[uuid.UUID]bool)
+	hiddenStop := false
 	for _, cr := range res.CharacterResults {
-		// Um alvo Escondido que este leitor não percebe sai inteiro (resultado, golpe e fuga)
-		// até ser revelado (dono do produto, Q4).
-		if !v.Perceives(cr.TargetID) {
-			cutTarget = true
+		// Os resultados chegam na ordem da cadeia. Um segundo repelir depois da
+		// interrupção não muda quem parou o golpe.
+		if cr.ReactionStopsAttack && !cr.AttackStopped {
+			hiddenStop = !v.Perceives(res.AttackerID) && !v.Perceives(cr.TargetID)
+		}
+		// O corte tira o resultado inteiro, inclusive a fuga, mesmo do dono
+		// de um alvo ao qual o golpe não chegou.
+		if !v.Perceives(cr.TargetID) || (cr.AttackStopped && hiddenStop) {
+			cutTargets[cr.TargetID] = true
 			// Só o golpe que ACERTOU deixa rastro, e só como número (dono do produto, D2): o
 			// que esquivou, aparou ou foi barrado não revela que havia alguém ali.
 			if !cr.Avoided && !cr.AttackStopped {
@@ -255,7 +261,7 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 	// — inclusive a de quem esquivou, que não pode deixar rastro — e diria que havia um só alvo.
 	// Corta-se na cópia (ActionResult é valor; só o ponteiro Margin é refeito): a resolução do
 	// mestre segue intacta, e para o leitor ela lê como um ataque de vários alvos.
-	if cutTarget {
+	if len(cutTargets) > 0 {
 		out.ActionResult.Margin = nil
 	}
 	// A wall the table cannot see as itself — an unrevealed secret door — leaves no result for
@@ -283,11 +289,11 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// are not.
 		out.Conditions = nil
 	}
-	// Um golpe num alvo Escondido que o leitor não percebe sai com o resultado dele (Q4).
+	// O golpe sai com o resultado do alvo, inclusive quando a cadeia parou antes dele.
 	if len(v.Hidden) > 0 && len(res.Blows) > 0 {
 		out.Blows = make([]*battle.Blow, 0, len(res.Blows))
 		for _, b := range res.Blows {
-			if v.Perceives(b.GetTargetID()) {
+			if v.Perceives(b.GetTargetID()) && !cutTargets[b.GetTargetID()] {
 				out.Blows = append(out.Blows, b)
 			}
 		}

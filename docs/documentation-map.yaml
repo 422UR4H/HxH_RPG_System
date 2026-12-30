@@ -2615,6 +2615,9 @@ mappings:
       porque os critérios de pronto das Fases 3 e 4 citam números exatos.
 
   - code_path: internal/domain/match/service/projection.go
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
@@ -2639,6 +2642,8 @@ mappings:
       inteiro, mas TurnResolution.HiddenTargetsHit conta os golpes que acertaram (não
       esquivou, aparou nem foi barrado) — só o número, na cópia projetada; wire
       `hiddenTargetsHit` (omitempty) no resolution_updated e no resolution do histórico.
+      Repelir em cadeia: sem perceber o atacante nem quem repeliu, o leitor perde os
+      resultados dos alvos seguintes barrados, inclusive o da própria ficha.
 
   - code_path: internal/domain/match/entity/battle/blow.go
     dev_docs:

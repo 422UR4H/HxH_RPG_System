@@ -224,6 +224,26 @@ vez, cada um diz como reagiu, e o que sobra do golpe passa para o próximo (dono
 ⏳ Hoje nada disso diminui o golpe: a armadura ainda não existe, e toda arma tem defesa 0. Quem
 defende ou é atingido passa o golpe inteiro adiante.
 
+**Quem fica sabendo que o golpe parou** (dono, 2026-12-30). Quando um alvo
+[Escondido](efeitos-de-status.md#presença) repele, o golpe para ali, e os alvos seguintes não são
+atingidos. Cada jogador fica sabendo disso conforme o que percebe:
+
+| O jogador percebe… | O que ele vê |
+|---|---|
+| quem repeliu | tudo, como em qualquer golpe |
+| só o atacante | que o golpe parou antes de chegar, sem saber o que o parou |
+| nenhum dos dois | nada: para ele, o golpe não saiu do esconderijo, e os alvos seguintes não foram mirados |
+
+A linha do meio é uma pista, como a da [porta secreta](paredes.md#porta-secreta): quem vê o golpe
+parar no ar sabe que há algo ali. A última vale também para o próprio alvo seguinte, que não fica
+sabendo que foi mirado. Quando o mestre revela o atacante ou quem repeliu, o jogador passa a ver o
+que esse personagem permite.
+
+**Exemplo.** Uvogin golpeia Kurapika e Leorio, nessa ordem. Kurapika está Escondido para Leorio e
+repele, e o golpe para antes de Leorio.
+- Se Leorio vê Uvogin, ele vê o golpe parar a um passo dele, sem saber por quê.
+- Se Uvogin também está Escondido para Leorio, Leorio não fica sabendo de nada.
+
 **A ordem em que o mestre abre as reações muda o resultado.** As reações chegam a ele na ordem
 da velocidade, mas ele abre na ordem que quiser — e isso é decisão de jogo, não de ritmo.
 
