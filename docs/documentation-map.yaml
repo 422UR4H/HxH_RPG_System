@@ -2297,6 +2297,8 @@ mappings:
   # ─── Domain Services (Engines/Use Cases) ───
   - code_path: internal/gateway/pg/sheet/update_character_sheet.go
     dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
       - path: docs/dev/character-sheet/status.md
         confidence: directly_affected
     game_docs:
