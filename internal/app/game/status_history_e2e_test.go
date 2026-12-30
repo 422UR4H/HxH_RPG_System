@@ -250,6 +250,9 @@ func TestStatusHistory_InsideTurnCarriesTurn(t *testing.T) {
 	defer blind.Close()  //nolint:errcheck
 	turnID := f.openAttackTurn(t, master, player, mc)
 	actionID := lastTurnOpened(t, mc).ActionID
+	if !mc.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
+		t.Fatal("the master did not receive the opening resolution")
+	}
 	var seatedID uuid.UUID
 	for _, pr := range lastResolutionUpdated(t, mc).PendingReactions {
 		if pr.ActorID == f.victimID && pr.Seated {
