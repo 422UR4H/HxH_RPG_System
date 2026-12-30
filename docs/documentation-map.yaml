@@ -2295,6 +2295,15 @@ mappings:
       doc tracks; written for Fase 8 (React) of the case-conversion unification.
 
   # ─── Domain Services (Engines/Use Cases) ───
+  - code_path: internal/gateway/pg/sheet/update_character_sheet.go
+    dev_docs:
+      - path: docs/dev/character-sheet/status.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/ficha-de-personagem/status.md
+        confidence: directly_affected
+    notes: A edição da ficha preserva os saldos de Vida, Stamina e Aura na gravação.
+
   - code_path: internal/gateway/pg/sheet/update_nen_hexagon_value.go
     dev_docs:
       - path: docs/dev/api/character-sheet.md
