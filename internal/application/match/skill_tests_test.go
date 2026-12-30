@@ -548,6 +548,44 @@ func TestSkillTestsUC_SelfHolderFailureIsSkipped(t *testing.T) {
 }
 
 // E10: o dano final da falha rola Tenacidade contra ele (dados 5: Tenacidade 0 + 10).
+func TestSkillTestsUC_NonpositiveDefenseAgainstFailureDamage(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		penalty int
+		total   int
+	}{
+		{"negative defense", 14, -3},
+		{"zero defense", 11, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSTFixture(t)
+			f.s.ReplaceStatusEffects(f.pc1, []statuseffect.Effect{{
+				ID: uuid.New(), CharacterID: f.pc1, Kind: statuseffect.KindWeakened,
+				Aptitude: statuseffect.AptitudeOfSkill(enum.Defense),
+				Params:   statuseffect.Params{Penalty: tc.penalty},
+			}})
+			ch := f.roll(t, f.request(t, 999, damageFailure(5, true), f.pc1), f.p1, f.pc1)
+			cons := checkOf(ch, f.pc1).Consequence
+			if cons == nil || cons.Damage == nil || cons.Damage.DefenseRoll == nil {
+				t.Fatalf("expected damage and a defense roll, got %+v", cons)
+			}
+			damage := cons.Damage
+			if damage.DefenseRoll.Total != tc.total {
+				t.Errorf("defense roll total = %d, want %d", damage.DefenseRoll.Total, tc.total)
+			}
+			if damage.Defense != 0 || damage.Final != 5 || damage.NewHP != f.healthy-5 {
+				t.Errorf("damage = %+v, want zero reduction, final 5 and HP %d", damage, f.healthy-5)
+			}
+			if hp := f.sheet1.GetAllStatusBar()[enum.Health].GetCurrent(); hp != f.healthy-5 {
+				t.Errorf("sheet HP = %d, want %d", hp, f.healthy-5)
+			}
+			if cons.Stun == nil || cons.Stun.Difficulty.Value != 5 {
+				t.Errorf("stun test = %+v, want Tenacity against 5", cons.Stun)
+			}
+		})
+	}
+}
+
 func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 	t.Run("a failed stun test applies stunned for the difference", func(t *testing.T) {
 		f := newSTFixture(t)

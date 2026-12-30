@@ -605,7 +605,10 @@ segura não pode estar entre os que testam.`), antes de algum dado cair. Se aind
 Preso em que o personagem seguraria a si mesmo, ele é **pulado** para esse personagem (`skipped`), como o
 status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a regra é só do pedido.)
 
-**Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a
+**Dano.** `final = max(0, raw − defense)`. Quando há teste de Defesa, `defenseRoll.total` registra
+o resultado e `defense = max(0, defenseRoll.total)` dá o desconto. Por exemplo, com Defesa base 11,
+penalidade 14 e dano bruto 5, `defenseRoll.total` é −3, `defense` é 0 e `final` é 5.
+A defesa só conta se `defendable` é `true`: é a
 **Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
 aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
 tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
