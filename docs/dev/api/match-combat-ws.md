@@ -2431,7 +2431,7 @@ junto é de turno aberto.
 | `action.autoFailed` | `true` quando um efeito de status fez o acerto falhar **sem rolar** (`total` 0, `diceRolled` vazio, sem crítico). **Ausente** quando `false`. Só o teste de acerto leva o campo no fio; a reação traz apenas `total`. |
 | `targets` | **Na ordem da cadeia**: primeiro os alvos cuja reação foi aberta, na ordem em que o mestre as abriu; depois os demais alvos — com a reação anexada a eles, não aberta (a padrão sentada inclusive) —, na ordem de `action.targetId`. Vale para o payload aberto, o liquidado projetado, o `match_full_state.resolution` e o histórico. É assim que a ordem de abertura — que muda o desfecho — sobrevive à reconexão. Só personagens: parede não entra em `targets`. |
 | `targets[].avoided` | O golpe **não acertou este alvo, por qualquer meio**: esquiva, fuga, aparo, ou um aparo anterior que parou a corrente. **Não** é "esquivou" — pergunte a `reaction.kind` se a distinção importa. |
-| `targets[].attackStopped` | `true` quando um aparo **anterior** na corrente já tinha parado o golpe ao chegar a este alvo (`avoided` vem `true` junto). Distingue "esquivou" de "o golpe já tinha parado" quando `reaction.kind` é `nothing`. **Ausente** quando `false`. |
+| `targets[].attackStopped` | `true` quando um Repelir anterior interrompeu o golpe antes deste alvo, inclusive se ele escolheu `nothing`. Nesse caso, `avoided` vem `true`. Quem percebe o personagem que repeliu vê o resultado habitual. Quem percebe só o atacante recebe `attackStopped` sem o resultado de quem repeliu. Quem não percebe nenhum dos dois não recebe a entrada do alvo seguinte. Ausente quando `false`. Ver §6. |
 | `targets[].projectedDamage` | **Projeção.** O dano deste golpe só muda a Vida no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
 | `targets[].criticalDamage` | `true` quando o acerto crítico **dobrou** o dano final deste alvo (só se havia dano: 0 continua 0 e o campo fica ausente). Cada alvo dobra o que ele mesmo toma; o resíduo que segue na cadeia não é dobrado. Segue a visibilidade do `projectedDamage` (é um fato sobre o dano). **Ausente** quando `false`. |
 | `targets[].dies` | **Só o mestre.** `true` quando, aplicado este dano, o HP do alvo ficaria **abaixo do mínimo** da barra (e ele ainda não está Morto). É **prévia**, por alvo e **não cumulativa** entre os turnos (cada resultado olha o HP atual da ficha); nada é aplicado antes do fechamento. Zerado para todo leitor que não é o mestre, com o turno aberto **ou** liquidado: a mesa sabe da morte pelo status `dead`, através da névoa ([`match-status-effects.md`](match-status-effects.md#morto-dead)). Muda quando o HP muda (inclusive a volta do Morto). **Ausente** quando `false`. |
@@ -3305,7 +3305,20 @@ Quando `isSettled` é `true`, o servidor projeta **uma cópia por destinatário*
 **Escondido (efeitos de status, PR 2).** A resolução liquidada vai a **todo** destinatário, mesmo
 a quem não percebe o ator Escondido (dono do produto: todos estão à mesa). O que sai é o **alvo**
 Escondido que o destinatário não percebe: o `targets[]` dele (com a fuga) não vem, até o mestre
-o revelar. O mestre e o dono do alvo o recebem sempre.
+o revelar. O dono percebe o próprio personagem.
+
+**Golpe interrompido por Repelir.** Para o atacante vale a abertura do turno, mesmo quando ele
+também é alvo e reage Escondido. Para quem repeliu vale a abertura da reação ou, se ela não abriu,
+o fechamento. Ver o Repelir não revela retroativamente quem estava Escondido ao entrar na mira.
+
+Quem percebe quem repeliu recebe os resultados de todos os alvos que percebe. Quem percebe só o
+atacante vê `attackStopped: true` no alvo seguinte que percebe, sem identificar quem parou o golpe.
+Para quem não percebe nenhum dos dois, os alvos que o golpe já não alcançaria ficam fora de
+`targets`, inclusive quando o leitor é dono de um deles. Saem também o `targetId` dessa entrada,
+a fuga e a margem do ataque. Esses alvos não somam em `hiddenTargetsHit`. Uma reação já aberta
+pelo mestre continua anunciada. Na reconexão, só o mestre recebe o cálculo do turno aberto.
+No histórico, a revelação dá acesso ao que aquele personagem permite, respeitada a visibilidade
+do turno inteiro. Ver [histórico da partida](match-history.md).
 
 ### O que isso significa na prática
 

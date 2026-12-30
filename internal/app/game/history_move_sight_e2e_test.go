@@ -33,6 +33,15 @@ func (historyNoParticipationCheck) ExistsSheetInCampaign(context.Context, uuid.U
 // historyTurnJSON is turns[0] of GET /history as reader reads it, raw.
 func (f *combatFixture) historyTurnJSON(t *testing.T, reader uuid.UUID) map[string]json.RawMessage {
 	t.Helper()
+	turns := f.historyTurnsJSON(t, reader, nil)
+	if len(turns) != 1 {
+		t.Fatalf("history has %d turns, want one", len(turns))
+	}
+	return turns[0]
+}
+
+func (f *combatFixture) historyTurnsJSON(t *testing.T, reader uuid.UUID, reveals appmatch.IStatusEffectRevealReader) []map[string]json.RawMessage {
+	t.Helper()
 	participants := []*match.Participant{
 		{Sheet: csEntity.Summary{UUID: f.attackerID, PlayerUUID: &f.playerUUID}},
 		{Sheet: csEntity.Summary{UUID: f.victimID, PlayerUUID: &f.playerUUID}},
@@ -48,7 +57,7 @@ func (f *combatFixture) historyTurnJSON(t *testing.T, reader uuid.UUID) map[stri
 			},
 		},
 		f.roundRepo, historyNoParticipationCheck{}, nil, nil, nil,
-	)
+	).WithStatusEffectReveals(reveals)
 	ctx := context.WithValue(context.Background(), apiAuth.UserIDKey, reader)
 	resp, err := apiMatch.GetMatchHistoryHandler(uc)(ctx, &apiMatch.GetMatchHistoryRequest{UUID: f.matchUUID})
 	if err != nil {
@@ -68,10 +77,10 @@ func (f *combatFixture) historyTurnJSON(t *testing.T, reader uuid.UUID) map[stri
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("unmarshal history: %v (%s)", err, raw)
 	}
-	if len(body.Scenes) != 1 || len(body.Scenes[0].Rounds) != 1 || len(body.Scenes[0].Rounds[0].Turns) != 1 {
+	if len(body.Scenes) != 1 || len(body.Scenes[0].Rounds) != 1 {
 		t.Fatalf("history is not the one closed turn: %s", raw)
 	}
-	return body.Scenes[0].Rounds[0].Turns[0]
+	return body.Scenes[0].Rounds[0].Turns
 }
 
 // awaitPersisted waits until the close has reached PersistTurnClose.

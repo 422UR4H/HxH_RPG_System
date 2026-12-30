@@ -148,6 +148,9 @@ func (in ResolveInput) defenseEffects(defender, attacker uuid.UUID) []statuseffe
 // usa CharacterResults e os contra-ataques usam Counterattacks, um
 // resultado por golpe, mesmo quando a ação principal caiu.
 type TurnResolution struct {
+	// O autor do golpe vem da ação do turno, inclusive na leitura do histórico.
+	// Serve à projeção do repelir e não é um campo da mensagem.
+	AttackerID uuid.UUID
 	// A revelação acompanha o turno liquidado mesmo se a sala já abriu outro.
 	// O autor permite aplicar o corte de Escondido antes de enviar o id.
 	FeintActionID, FeintActorID uuid.UUID
@@ -874,6 +877,7 @@ func rollResultOf(o RollOutcome, cd *int) RollResult {
 
 // resolveStrike resolve um golpe com sua própria cadeia, respostas e retorno.
 func (tr TurnResolver) resolveStrike(in ResolveInput, a action.Action, res *TurnResolution) {
+	res.AttackerID = a.GetActorID()
 	chain := tr.seedChain(in, a)
 	landings := in.Turn.EscapeLandings()
 	for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {

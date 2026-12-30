@@ -330,6 +330,9 @@ func (r *Repository) FindMatchHistory(
 				ActionHiddenFrom: decodeHiddenFrom(hiddenFromRaw, *turnUUID, *actionUUID, act.GetActorID()),
 			})
 			curTurn = &curRound.Turns[len(curRound.Turns)-1]
+			if curTurn.Resolution != nil {
+				curTurn.Resolution.AttackerID = act.GetActorID()
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
