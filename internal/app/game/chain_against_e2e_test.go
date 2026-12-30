@@ -308,6 +308,9 @@ func TestReplacingSeatedReactionEscapesBeforeGrab(t *testing.T) {
 			}
 			id := lastActionQueuedID(t, mc)
 			openNext(t, master, mc)
+			if !mc.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
+				t.Fatal("the master did not receive the opening resolution")
+			}
 			rid := lastResolutionUpdated(t, mc).Targets[0].Reaction.ReactionID
 			sendWS(t, master, "edit_action", map[string]any{
 				"actionId": id, "conditions": []map[string]any{{"field": "hit", "modifier": 20}},
