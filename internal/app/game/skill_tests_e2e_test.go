@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
@@ -469,6 +470,70 @@ func TestE2E_SkillTestFailureAppliesStatusAndHP(t *testing.T) {
 	mt := lastSkillTestUpdate(t, "master", mc).Batch.Tests[0]
 	if len(mt.Consequence) == 0 || string(mt.Consequence) == "null" {
 		t.Fatal("master: the failed test carries no consequence")
+	}
+}
+
+func TestE2E_SkillTestFailureAppliesStatusBeforeDamage(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		sameFailure    bool
+		defense, final int
+	}{
+		{"paralyzed by the failure", true, 0, 5},
+		{"paralyzed after the failure", false, 11, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			f.setRollSource(faceSource(5))
+			master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			status := map[string]any{"kind": "paralyzed", "params": map[string]any{"domains": []string{"defense"}}}
+			failure := map[string]any{"damage": map[string]any{"value": 5, "defendable": true}}
+			if tc.sameFailure {
+				failure["statuses"] = []map[string]any{status}
+			}
+			req := skillRequest(999, f.attackerID)
+			req["failure"] = failure
+			sendRequestSkillTest(t, master, req)
+			awaitSkillTestCount(t, "owner", pc, 1)
+			sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+			awaitSkillTestCount(t, "master", mc, 2)
+			checkDamage := func(test stTestMsg) {
+				t.Helper()
+				var cons skilltestwire.Consequence
+				if err := json.Unmarshal(test.Consequence, &cons); err != nil {
+					t.Fatal(err)
+				}
+				d := cons.Damage
+				wantHP := 20 - tc.final
+				if d == nil || d.Raw != 5 || d.Defense != tc.defense || d.Final != tc.final ||
+					d.NewHP != wantHP || (d.DefenseRoll == nil) != tc.sameFailure {
+					t.Fatalf("damage = %s, want defense %d, final %d and HP %d", test.Consequence, tc.defense, tc.final, wantHP)
+				}
+			}
+			checkDamage(lastSkillTestUpdate(t, "master", mc).Batch.Tests[0])
+			if !tc.sameFailure {
+				status["characterIds"] = []string{f.attackerID.String()}
+				sendApplyStatus(t, master, status)
+			}
+			awaitStatusCount(t, "master", mc, 1)
+			assertKinds(t, "master", lastStatusUpdate(t, mc).StatusEffects, "paralyzed")
+
+			// A Defesa está paralisada nos dois casos agora. A volta deve preservar o dano original.
+			state := reconnectMatchFullState(t, f, master, f.masterUUID)
+			raw, err := json.Marshal(state.SkillTestBatches)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var batches []struct{ Tests []stTestMsg }
+			if err := json.Unmarshal(raw, &batches); err != nil || len(batches) != 1 || len(batches[0].Tests) != 1 {
+				t.Fatalf("master: expected one check on reconnect, got %s (%v)", raw, err)
+			}
+			checkDamage(batches[0].Tests[0])
+		})
 	}
 }
 

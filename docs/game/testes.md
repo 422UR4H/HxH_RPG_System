@@ -125,6 +125,12 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
 A falha **pesa na hora** em que o resultado aparece — ou, para quem não rolou, quando o mestre
 **conclui** o pedido.
 
+**Quando a mesma falha traz status e dano, os status entram primeiro.** Imagine que você tem
+Defesa 11 e falha ao escapar de uma armadilha. Ela paralisa sua Defesa e causa 5 de dano
+que você poderia defender. Você perde 5 de Vida, pois a Defesa já está paralisada.
+Se a armadilha só causar o dano e você ficar Paralisado depois, a Defesa já terá evitado
+os 5 pontos. O dano resolvido fica como estava.
+
 ## Quando o mestre conclui
 
 Enquanto espera, o mestre vê a lista do pedido: quem **aguarda**, quem **rolou** (com o resultado) e
