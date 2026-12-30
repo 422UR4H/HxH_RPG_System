@@ -127,3 +127,80 @@ func TestUpdateCharacterSheetPreservesResources(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateCharacterSheetChangesAllResourceLimits(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	repo := sheet.NewRepository(pool)
+	factory := domainsheet.NewCharacterSheetFactory()
+	for _, tc := range []struct {
+		name  string
+		lower bool
+	}{
+		{"full bars grow with their limits", false},
+		{"partial bars above the new limits are capped", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			ctx := t.Context()
+			id := uuid.MustParse(pgtest.InsertTestUser(t, pool, "owner", "owner@test.com", "pass"))
+			input := &charactersheet.CreateCharacterSheetInput{
+				PlayerUUID: &id, CharacterClass: enum.Swordsman,
+				Profile: domainsheet.CharacterProfile{NickName: "Lua", FullName: "Lua Alves", Birthday: time.Date(0, 5, 15, 0, 0, 0, 0, time.UTC)},
+			}
+			classes := &sync.Map{}
+			// A classe de teste permite variar também os máximos de Stamina e Aura.
+			useLimits := func(high bool) {
+				class := cc.BuildSwordsman()
+				class.ApplySkills(spiritualExp)
+				if high {
+					class.ApplySkills(map[enum.SkillName]int{enum.Energy: 4000, enum.Mop: 3000})
+				}
+				classes.Store(enum.Swordsman, class)
+			}
+			useLimits(tc.lower)
+			create := charactersheet.NewCreateCharacterSheetUC(classes, &sync.Map{}, factory, repo, pgcampaign.NewRepository(pool))
+			original, err := create.CreateCharacterSheet(ctx, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bars := original.GetAllStatusBar()
+			names := []enum.StatusName{enum.Health, enum.Stamina, enum.Aura}
+			for _, name := range names {
+				if bars[name].GetCurrent() != bars[name].GetMax() || bars[name].GetMax() <= 0 {
+					t.Fatalf("%s: expected a full nonempty bar", name)
+				}
+				if tc.lower {
+					bars[name].DecreaseAt(1)
+				}
+			}
+			if err := repo.UpdateStatusBars(ctx, original.UUID.String(), bars[enum.Health], bars[enum.Stamina], bars[enum.Aura]); err != nil {
+				t.Fatal(err)
+			}
+			useLimits(!tc.lower)
+			update := charactersheet.NewUpdateCharacterSheetUC(classes, factory, repo, pgsubmission.NewRepository(pool))
+			if err := update.UpdateCharacterSheet(ctx, original.UUID, id, input); err != nil {
+				t.Fatal(err)
+			}
+			got, corrected, err := repo.GetCharacterSheetByUUID(ctx, original.UUID.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if corrected {
+				t.Error("reading the edited sheet should not have to correct the stored balances")
+			}
+			for _, name := range names {
+				before, after := bars[name], got.GetAllStatusBar()[name]
+				if tc.lower && before.GetCurrent() <= after.GetMax() {
+					t.Fatalf("%s: setup requires a balance above the new limit", name)
+				}
+				if !tc.lower && before.GetMax() >= after.GetMax() {
+					t.Fatalf("%s: setup requires a higher limit", name)
+				}
+				if after.GetCurrent() != after.GetMax() {
+					t.Errorf("%s: before %d/%d, after %d/%d", name, before.GetCurrent(), before.GetMax(), after.GetCurrent(), after.GetMax())
+				}
+			}
+		})
+	}
+}
