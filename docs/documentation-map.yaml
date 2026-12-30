@@ -824,7 +824,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'SkillTestsUC (sem I/O) e a consequência da falha: status (pulando o que já tem, D6), dano, morte (D8)'
+    notes: 'SkillTestsUC aplica os status da falha antes de calcular a Defesa e o dano (D6–D7). Um status posterior preserva esse resultado. Morte em D8.'
   - code_path: internal/app/game/skill_tests.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

@@ -125,6 +125,11 @@ continua passivo só quando o mestre o liga: o secreto **não** o liga (L6), ent
 
 ### D6 — Status da falha que o personagem já tem: pulado, sem erro
 
+Em `internal/application/match/skill_tests.go`, os status da falha entram na sessão antes de
+`DamageFromSkillTest`. A Defesa já considera os efeitos da própria falha. Um efeito posterior
+preserva o dano calculado, inclusive quando o mestre reconecta e recebe o lote aberto.
+`TestE2E_SkillTestFailureAppliesStatusBeforeDamage` compara os dois momentos no WebSocket.
+
 `statuseffect.ErrAlreadyApplied` vira `consequence.skipped`; o resto da falha vale e o lote segue. O
 card do mestre diz qual foi pulado. **Por quê:** a falha é um fato da cena, e um status repetido não pode
 anular o dano nem os outros status. A **soma** de intensidade/pontos na reaplicação é regra da fase 3
