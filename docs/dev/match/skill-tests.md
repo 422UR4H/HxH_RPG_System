@@ -134,12 +134,13 @@ O Preso em que o personagem seguraria a si mesmo (`statuseffect.ErrSelfHolder`) 
 `skipped`, nunca aborta o acerto depois dos dados. O pedido já o recusa (`checkFailureDrafts`: quem
 segura não pode estar entre os que testam); o pulo é a defesa em profundidade.
 
-### D7 — A defesa que reduz o dano da falha subtrai o total dela
+### D7 — Como a Defesa reduz o dano da falha
 
-`final = max(0, bruto − total da defesa passiva)` (spec §8, §9.1, L4), a defesa passiva lida como a
-**defesa padrão** (Defesa + valor base do conjunto; **Guarda aberta obriga a rolar**; um status que tira a
-defesa padrão leva o bruto inteiro). Só quando `defendable`. **Por quê:** é a regra que o dono decidiu
-(L4) e que a defesa padrão da reação já lê. Na fase 4, PR 1, o soco também desconta o total
+Quando o dano é defensável, `DefenseRoll.Total` guarda o total da Defesa e
+`Defense = max(0, DefenseRoll.Total)` é o desconto. O dano final é `max(0, bruto − Defense)`.
+A Defesa segue a regra da defesa padrão (perícia Defesa + valor base do conjunto). **Guarda aberta
+obriga a rolar**. Um status que retira a defesa padrão ou um dano indefensável deixa o desconto em zero.
+Na fase 4, PR 1, o soco também desconta o total
 da Defesa quando ela vence. Só o soco pode devolver o excedente. A falha de lote permanece
 sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-atacante).
 
@@ -148,9 +149,8 @@ sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-a
 HP abaixo do mínimo da barra aplica o **Morto na hora** (com turno aberto, ao vivo e gravado no
 fechamento), pelo **mesmo caminho de status** (`DeathBySystem`; a fila do morto cai por
 `dropRefusedByStatusLocked`). **Por quê:** é o que o fechamento de turno já faz com o dano de combate; a
-armadilha não pode ter regra de morte própria. O **atordoamento** depois do dano (teste de Tenacidade
-contra o dano final) **não existe no motor, nem para o golpe**: chega na fase 3, para o golpe e para a
-armadilha ao mesmo tempo.
+armadilha não pode ter regra de morte própria. Depois do dano, o teste de Tenacidade usa o dano final como CD.
+Veja [o atordoamento da falha de um teste](#o-atordoamento-da-falha-de-um-teste).
 
 ### D9 — "Público" e "Passivo" são do lote; o padrão de "Público" é calculado no servidor
 

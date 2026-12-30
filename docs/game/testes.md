@@ -114,9 +114,11 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
   dano é de dados, **sorteia-se uma vez só para o pedido**: é a mesma explosão para todos, embora o
   mestre possa dar um dano diferente a um personagem.
   - O mestre marca se o dano **pode ser defendido**. Se pode, a sua **Defesa** o reduz **sem rolar dado**
-    (vale o valor base, como na defesa padrão): o dano final é o dano **menos a sua Defesa**, e nunca
-    menos que zero. Se a sua guarda está aberta, é preciso **rolar** a Defesa. Se não pode ser
-    defendido, você leva tudo.
+    (vale o valor base, como na defesa padrão). Cada ponto de Defesa acima de zero reduz o dano em
+    um ponto, até zerá-lo. Com a Guarda aberta, é preciso **rolar** a Defesa. Se o dano for
+    indefensável, você leva tudo.
+    **Exemplo.** Uma armadilha causa 5 de dano. Sua Defesa base é 11 e você sofre uma penalidade de 14.
+    O teste dá −3, o desconto é zero e você perde 5 de Vida. Sua Tenacidade é testada contra 5.
   - O dano tira da sua Vida como qualquer outro. Se a Vida cair abaixo do mínimo, o personagem
     **morre** ([Vida negativa e morte](combate/efeitos-de-status.md#vida-negativa-e-morte)).
   - Depois do dano, o sistema rola a sua **Tenacidade** contra o dano final; tirou menos, você fica

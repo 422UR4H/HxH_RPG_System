@@ -590,8 +590,8 @@ func (s *MatchSession) leaveSkillTestUnrolled(c *skilltest.Check, now time.Time)
 	c.ResolvedAt = &at
 }
 
-// DamageFromSkillTest aplica o dano da falha (D7): o final é o bruto menos o total da defesa
-// passiva do personagem, nunca abaixo de zero. A defesa é lida como a defesa padrão da reação
+// DamageFromSkillTest aplica o dano da falha (D7). Só o total positivo da Defesa reduz o dano,
+// até zerá-lo. A defesa é lida como a defesa padrão da reação
 // (Defesa + a base; a Guarda aberta obriga a rolar, e os dados caem aqui, uma vez), e um
 // golpe que não se defende (defendable false) ou um status que tirou a defesa padrão levam o
 // bruto inteiro. O HP desce pelo mesmo caminho do dano do turno; a morte (DeathBySystem) é de quem
@@ -615,7 +615,7 @@ func (s *MatchSession) DamageFromSkillTest(
 				Reaction: statuseffect.ReactionDefense,
 			}),
 		})
-		res.Defense, res.DefenseRoll = out.Total, &out
+		res.Defense, res.DefenseRoll = max(0, out.Total), &out
 	}
 	res.Final = max(0, raw-res.Defense)
 	if bar, ok := sheet.GetAllStatusBar()[enum.Health]; ok && bar != nil {
