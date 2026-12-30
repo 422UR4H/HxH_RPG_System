@@ -31,7 +31,10 @@ flowchart TB
 **`MatchSession` não tem lock próprio.** `room.go` é a única serialização: quem tocar na
 sessão precisa segurar `r.mu` (leitura ou escrita conforme o caso). Isso está documentado em
 `.github/instructions/game-server.instructions.md` e é fácil de violar — todo `Execute` novo
-que receber a sessão herda essa obrigação.
+que receber a sessão herda essa obrigação. Quando um golpe ou interação altera uma parede,
+a sala atualiza a cópia do tabuleiro e a da sessão sob a mesma trava de escrita. Assim, a
+declaração de movimento só pode consultar a parede antes ou depois da alteração completa.
+A sala libera a trava antes de avisar os clientes e recalcular a visibilidade.
 
 ## O que sobrevive a um restart
 

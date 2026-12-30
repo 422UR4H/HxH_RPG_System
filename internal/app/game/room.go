@@ -321,6 +321,8 @@ type Room struct {
 	// afterTickPersist, só em teste: roda no tick do tempo real depois da gravação e antes de
 	// decidir se avisa (a janela de um end_match que começa ali e falha). nil em produção.
 	afterTickPersist func()
+	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
+	afterSessionWallUpdate func()
 
 	deps RoomDeps
 }
@@ -5351,8 +5353,11 @@ func (r *Room) broadcastWallResults(session *matchsession.MatchSession, results 
 		if wr.Kind != kind || wr.Failure != "" {
 			continue
 		}
-		session.UpdateWall(wr.UpdatedWall)
 		r.mu.Lock()
+		session.UpdateWall(wr.UpdatedWall)
+		if r.afterSessionWallUpdate != nil {
+			r.afterSessionWallUpdate()
+		}
 		r.walls[wr.UpdatedWall.ID] = wr.UpdatedWall
 		r.mu.Unlock()
 		switch wr.Kind {

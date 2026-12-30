@@ -2180,6 +2180,8 @@ mappings:
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
