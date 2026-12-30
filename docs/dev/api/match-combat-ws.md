@@ -436,8 +436,14 @@ Fora do golpe a percepção habitual continua passiva.
 
 A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
 o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
-na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
-a ação. A escolha se perde se a sala for recriada.
+na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar a ação.
+
+Se o mestre desfizer o status e [devolver a mesma ação](match-status-effects.md#action_restored),
+a decisão explícita (`keep` ou `remove`) volta com as outras edições. Só o mestre recebe
+`hidden_attack_policy_updated` depois de `action_restored` e `action_queued`, com o mesmo
+`actionId`. Por exemplo, o golpe de espada devolvido com `keep` mantém o atacante Escondido.
+Uma ação recusada ou descartada não volta à lista. Outro golpe começa pela regra da arma.
+Recriar a sala perde as escolhas.
 
 | Código | Quando |
 |---|---|

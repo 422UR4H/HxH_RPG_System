@@ -467,6 +467,9 @@ uma ficha real sempre tem).
 As devolvidas de um comando chegam **na ordem da fila**; o cliente põe cada uma de volta na
 fila/`ownQueue` diante de `beforeActionId` (ou no fim), uma a uma, e todas caem no lugar. Para o mestre, o `action_queued`
 que vem logo depois tem o mesmo `actionId` e só a redescreve (substitui no lugar).
+Se havia uma escolha explícita sobre Escondido, segue também
+[`hidden_attack_policy_updated`](match-combat-ws.md#set_hidden_attack_policy) só para o mestre.
+O jogador nunca recebe essa edição.
 
 ### `reaction_restored`
 

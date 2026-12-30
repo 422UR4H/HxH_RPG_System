@@ -473,11 +473,15 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
         reason: Aviso de efeito exclusivo para o jogador
@@ -500,11 +504,16 @@ mappings:
     notes: npc_cards — livro de cards de NPC por conexão (Client.SendMessage), catálogo e Escondidos refeitos pela sala
   - code_path: internal/domain/match/matchsession/status_effects.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
     notes: Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus
   - code_path: internal/application/match/status_effects.go

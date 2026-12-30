@@ -2286,7 +2286,9 @@ cancelada por status passa pela mesma restrição. A consulta de alcance e a ofe
 de golpe preparado ignoram o alvo surpreendido.
 
 `SetHiddenAttackPolicy` aceita uma decisão do mestre para um ataque na fila ou
-contra-ataque ainda fechado. A escolha sai com a ação cancelada ou consumida.
+contra-ataque ainda fechado. A escolha sai da lista ativa com a ação cancelada ou consumida.
+O cancelamento por status conserva a decisão entre as edições do mestre. Desfazer e devolver
+o mesmo ataque restaura a escolha antes da abertura, inclusive para um golpe corpo a corpo.
 `HiddenAttackPolicy` ainda atende o anúncio do último fechamento para os golpes
 que ninguém abriu. `HiddenAttackPolicies` omite essas escolhas encerradas e entrega
 uma cópia apenas para a [reconexão do mestre](../api/match-combat-ws.md#set_hidden_attack_policy).

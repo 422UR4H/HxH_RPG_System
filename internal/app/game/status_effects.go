@@ -1386,6 +1386,12 @@ func (r *Room) announceRestoredAction(n restoredNotice) {
 	if master := r.clients[r.masterUUID]; master != nil {
 		master.SendMessage(NewServerMessage(MsgTypeActionRestored, n.master))
 		r.sendQueuedLocked(n.queued.ActionID)
+		// O cancelamento também tirou da tela a decisão privada do mestre.
+		if policy := r.session.HiddenAttackPolicy(n.queued.ActionID); policy != "" {
+			master.SendMessage(NewServerMessage(MsgTypeHiddenAttackPolicyUpdated, HiddenAttackPolicyPayload{
+				ActionID: n.queued.ActionID, Policy: policy,
+			}))
+		}
 	}
 	if d := n.masterChain; d != nil {
 		d.client.SendMessage(d.msg)
