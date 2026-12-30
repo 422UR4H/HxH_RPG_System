@@ -164,37 +164,51 @@ func TestGetCampaignHandler_PlayerEnrollmentStatus(t *testing.T) {
 	}, handler)
 
 	ctx := context.WithValue(context.Background(), auth.UserIDKey, playerUUID)
-	resp := api.GetCtx(ctx, "/campaigns/"+campaignUUID.String())
+	readMatch := func() map[string]any {
+		t.Helper()
+		resp := api.GetCtx(ctx, "/campaigns/"+campaignUUID.String())
 
-	if resp.Code != http.StatusOK {
-		t.Fatalf("got status %d, want %d. Body: %s", resp.Code, http.StatusOK, resp.Body.String())
-	}
+		if resp.Code != http.StatusOK {
+			t.Fatalf("got status %d, want %d. Body: %s", resp.Code, http.StatusOK, resp.Body.String())
+		}
 
-	var result map[string]any
-	if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
+		var result map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil {
+			t.Fatalf("failed to unmarshal response: %v", err)
+		}
+		campaignData, ok := result["campaign"].(map[string]any)
+		if !ok {
+			t.Fatal("response missing 'campaign' field")
+		}
+		matches, ok := campaignData["matches"].([]any)
+		if !ok {
+			t.Fatal("response missing 'matches' field")
+		}
+		if len(matches) == 0 {
+			t.Fatal("expected at least one match in response")
+		}
+		firstMatch, ok := matches[0].(map[string]any)
+		if !ok {
+			t.Fatal("expected first match to be an object")
+		}
+		if firstMatch["uuid"] != matchUUID.String() {
+			t.Fatalf("got match %v, want %s", firstMatch["uuid"], matchUUID)
+		}
+		return firstMatch
 	}
-	campaignData, ok := result["campaign"].(map[string]any)
-	if !ok {
-		t.Fatal("response missing 'campaign' field")
-	}
-	matches, ok := campaignData["matches"].([]any)
-	if !ok {
-		t.Fatal("response missing 'matches' field")
-	}
-	if len(matches) == 0 {
-		t.Fatal("expected at least one match in response")
-	}
-	firstMatch, ok := matches[0].(map[string]any)
-	if !ok {
-		t.Fatal("expected first match to be an object")
-	}
+	firstMatch := readMatch()
 	status, ok := firstMatch["myEnrollmentStatus"]
 	if !ok {
 		t.Fatal("expected 'myEnrollmentStatus' field in match")
 	}
 	if status != "pending" {
 		t.Errorf("got myEnrollmentStatus %v, want 'pending'", status)
+	}
+
+	enrollmentMock.statuses = nil
+	enrollmentMock.err = context.DeadlineExceeded
+	if status, ok := readMatch()["myEnrollmentStatus"]; ok {
+		t.Errorf("got myEnrollmentStatus %v after lookup failed, want field omitted", status)
 	}
 }
 

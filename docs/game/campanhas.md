@@ -31,6 +31,9 @@ Uma **Campanha** é uma série de partidas conectadas por uma narrativa contínu
 - **Privada**: só o mestre e os jogadores com ficha aceita nela a veem. "Privada" só a tira da
   lista pública; quem participa continua vendo e jogando
 
+A página da campanha mostra os personagens dos jogadores. Só o mestre vê os NPCs nessa lista.
+Quem já tem ficha aceita vê até as [partidas privadas](partidas.md#visibilidade), mesmo antes de se inscrever nelas.
+
 ## Editar e excluir
 
 - Só o mestre edita. Uma campanha encerrada não se edita mais.
