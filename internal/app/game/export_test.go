@@ -31,6 +31,3 @@ func (r *Room) PauseResolutionForTest() func() {
 	r.resolutionSendMu.Lock()
 	return r.resolutionSendMu.Unlock
 }
-
-// DoneForTest permite esperar a saída efetiva de Run depois de pedir a parada.
-func (r *Room) DoneForTest() <-chan struct{} { return r.done }

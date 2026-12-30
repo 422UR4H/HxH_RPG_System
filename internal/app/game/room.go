@@ -495,7 +495,12 @@ func (r *Room) Broadcast(data []byte) {
 
 // O fim da partida ou o fechamento do lobby pode coincidir com a parada do hub.
 func (r *Room) Stop() {
-	r.stopOnce.Do(func() { close(r.stop) })
+	r.signalStop(func() { close(r.stop) })
+}
+
+// Só uma chamada pode emitir o sinal, mesmo que o canal ainda esteja aberto.
+func (r *Room) signalStop(signal func()) {
+	r.stopOnce.Do(signal)
 }
 
 func (r *Room) Run() {

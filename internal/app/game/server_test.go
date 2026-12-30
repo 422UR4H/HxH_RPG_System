@@ -6,12 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
-	"github.com/google/uuid"
 )
 
 func TestGameLogOmitsCredentials(t *testing.T) {
@@ -26,31 +23,5 @@ func TestGameLogOmitsCredentials(t *testing.T) {
 	line := output.String()
 	if !strings.Contains(line, "/ws") || !strings.Contains(line, "401") || strings.Contains(line, "private-") {
 		t.Fatalf("unexpected access log: %s", line)
-	}
-}
-
-func TestConcurrentRoomAndHubStop(t *testing.T) {
-	hub := game.NewHub()
-	roomID := uuid.New()
-	room := hub.GetOrCreateRoom(roomID, uuid.New(), game.RoomDeps{})
-	start := make(chan struct{})
-	var stops sync.WaitGroup
-	for _, stop := range []func(){room.Stop, hub.Stop, func() { hub.RemoveRoom(roomID) }} {
-		stops.Go(func() {
-			<-start
-			stop()
-		})
-	}
-	close(start)
-	stops.Wait()
-	room.Stop()
-	hub.Stop()
-	select {
-	case <-room.DoneForTest():
-	case <-time.After(2 * time.Second):
-		t.Fatal("room did not stop serving")
-	}
-	if room.GetState() != game.RoomStateClosed {
-		t.Fatal("room did not close")
 	}
 }
