@@ -547,7 +547,6 @@ func TestSkillTestsUC_SelfHolderFailureIsSkipped(t *testing.T) {
 	}
 }
 
-// E10: o dano final da falha rola Tenacidade contra ele (dados 5: Tenacidade 0 + 10).
 func TestSkillTestsUC_NonpositiveDefenseAgainstFailureDamage(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -586,6 +585,7 @@ func TestSkillTestsUC_NonpositiveDefenseAgainstFailureDamage(t *testing.T) {
 	}
 }
 
+// E10: o dano final da falha rola Tenacidade contra ele (dados 5: Tenacidade 0 + 10).
 func TestSkillTestsUC_FailureDamageStuns(t *testing.T) {
 	t.Run("a failed stun test applies stunned for the difference", func(t *testing.T) {
 		f := newSTFixture(t)
