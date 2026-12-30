@@ -827,6 +827,7 @@ func TestEscapeHoldHistory(t *testing.T) {
 
 func TestFreezingMigration(t *testing.T) {
 	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
 	t.Cleanup(func() { pgtest.MigrateTo(t, math.MaxInt64) })
 	pgtest.MigrateTo(t, 20261223000003)
 	ctx := context.Background()
@@ -838,6 +839,7 @@ func TestFreezingMigration(t *testing.T) {
 	for _, c := range b.Checks {
 		c.Failure.Statuses = []statuseffect.Draft{{Kind: statuseffect.KindFreezing, Params: statuseffect.ParamsInput{Intensity: intPtr(10)}}}
 	}
+	b.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}}
 	b.Checks[1].State = skilltest.StateRolled
 	b.Checks[1].ResolvedAt = &at
 	if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
@@ -864,11 +866,22 @@ func TestFreezingMigration(t *testing.T) {
 		t.Fatalf("history = %+v, %v", history, err)
 	}
 	batches, err := repo.LoadOpen(ctx, fx.match)
-	if err != nil || len(batches) != 1 {
+	if err != nil || len(batches) != 1 || batches[0].ID != b.ID || len(batches[0].Checks) != len(b.Checks) {
 		t.Fatalf("batch: %v, %v", batches, err)
 	}
-	for _, c := range batches[0].Checks {
+	for i, c := range batches[0].Checks {
+		want := b.Checks[i]
+		if c.ID != want.ID || c.CharacterID != want.CharacterID || c.Origin.BatchID != b.ID ||
+			c.State != want.State || !reflect.DeepEqual(c.Viewers, want.Viewers) {
+			t.Fatalf("vínculos do teste %d após a migração: %+v", i, c)
+		}
+		if len(c.Failure.Statuses) != 1 || c.Failure.Statuses[0].Kind != statuseffect.KindFreezing {
+			t.Fatalf("falha do teste %d após a migração: %+v", i, c.Failure)
+		}
 		p := c.Failure.Statuses[0].Params
+		if p.Intensity == nil {
+			t.Fatalf("intensidade ausente no teste %d", i)
+		}
 		if c.State == skilltest.StateAwaiting {
 			if p.Cold == nil || p.Cold.Mode != "cold" || *p.Intensity != 1 {
 				t.Fatalf("pending = %+v", p)
