@@ -1054,11 +1054,15 @@ O jogador declara os testes em `tests` e pode ordenar os passos da ação em `ch
 | De onde vem a CD | Quando |
 |---|---|
 | o resultado do adversário, por subtração direta | teste direto contra personagem — acerto × esquiva, dano × defesa |
-| **o mestre, à mão** | todo o resto — se o personagem consegue mesmo o mortal que descreveu |
+| **o mestre, à mão** | dificuldade de uma manobra — se o personagem consegue mesmo o mortal que descreveu |
+| o efeito Preso por coisa | ao tentar sair, o teste herda a CD e o modo de exibição do efeito, inclusive `explicit`, no instante em que a corrente acontece |
+| a carga escolhida + 10 | teste de Carga com pontos no golpe carregado |
+| sem CD | ao tratar um status ou enquanto a dificuldade estiver em branco. Se o Preso por coisa ainda estiver sem CD na hora da tentativa, o personagem continua preso |
 
-**A margem atravessa.** O que sobra de um teste entra no próximo — folga ajuda, negativo
-desconta. **Errar por 10 ou mais mata a corrente**: a action falha e os testes seguintes não
-acontecem. O mestre pode mudar essa margem ou deixar a corrente seguir mesmo assim.
+**A margem atravessa.** Em geral, a sobra vira bônus no teste seguinte e a falta vira
+penalidade. Sem CD, o teste não passa margem nem derruba a corrente. Se faltarem **10 ou mais**,
+os passos seguintes não acontecem. O mestre pode ajustar a margem ou deixar a corrente
+seguir. No golpe carregado, faltar 10 ou mais na Carga abre a Guarda, mas o golpe sai.
 
 > A mesma **forma** aparece em três lugares — o saldo atravessa rounds, o dano atravessa alvos
 > na cadeia, a margem atravessa testes. É uma semelhança útil de notar e **não é uma regra**:

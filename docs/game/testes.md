@@ -165,8 +165,9 @@ teste sozinho também vale: **é uma ação**, entra na fila como qualquer outra
   [quem vê o teste](#quem-vê-o-teste). Visão e Audição ficam só entre o mestre e o dono **por padrão**.
   Se o mestre troca uma Acrobacia pública por Visão ou Audição, o teste continua público para
   os mesmos jogadores. Quem só passou a enxergar o personagem depois não ganha acesso.
-  O mestre também pode marcar um teste como secreto. Na corrente não existe o jeito
-  "dificuldade à vista", porque os jogadores só veem os resultados depois da abertura.
+  O mestre pode marcar um teste como secreto, mas não pode escolher "dificuldade à vista"
+  diretamente na corrente. Se você está **Preso por algo**, o teste para se soltar usa a CD
+  do status. Se ela já estiver à vista no status, continua à vista no teste.
 
 ### A margem passa para o teste seguinte
 
