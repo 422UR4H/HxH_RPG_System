@@ -371,6 +371,21 @@ oposto ao da margem da Visão, alimenta a ação seguinte. Falha automática da
 Visão mantém o blefe e não cria diferença numérica. Ver
 [regras da sequência](../../game/testes.md#a-finta).
 
+Em `feintsPassedLocked`, o dono do alvo que passou vira leitor do teste
+desde `ResolvedAt`, mesmo desconectado ou sem ver o autor. O aviso
+`feint_perceived` identifica a ação e usa `viewerFor`, como a reconexão.
+Na abertura vale a percepção daquele instante. Se o primeiro sucesso vier
+por edição, vale a percepção registrada na abertura. Liberar a peça para
+o alvo depois não revela a ação passada. O mestre pode revelá-la no
+[histórico](../api/match-history.md#ações-de-quem-estava-escondido).
+A Guarda continua seguindo a visão atual do autor.
+
+A sala registra o leitor em `chainNews.feintReaders` antes de filtrar o aviso.
+Depois de soltar a trava, `announceChainNews` chama `syncFeintReaderBars` para
+entregar ao alvo a mesma visão de barras que ele teria ao reconectar. Se a
+imitação de movimento saiu das barras, o alvo recebe um novo `seq` mesmo sem
+ação seguinte na fila. Se a visão continua igual, o cache evita repetir o envio.
+
 ## Fase 3, PR 2 — testes automáticos, atordoamento e a corrente contra um status
 
 Plano `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (E9, E10, E12); contrato em
@@ -458,11 +473,6 @@ acontece). `edit_chain_test` não muda o `against`.
   depois até a revelação.
 - Um lote secreto para o jogador que lê o atordoamento da falha chega com `tests: []` e o teste em
   `automaticTests`.
-
-### Conhecido, não corrigido aqui
-
-`feintsPassedLocked` (fase 2, `chain.go`) concede ao leitor o instante de agora, depois de o teste da
-finta já ter sido resolvido: aquele leitor provavelmente não vê o teste no histórico. Anterior a este PR.
 
 ## Fase 4, PR 2 — Disputa do agarrão
 
