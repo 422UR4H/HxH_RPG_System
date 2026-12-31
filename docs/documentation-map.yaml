@@ -1354,8 +1354,21 @@ mappings:
     dev_docs:
       - path: docs/dev/api/campaign.md
         confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
     game_docs: []
     notes: "DeleteCampaign gateway"
+
+  - code_path: migrations/20261230000004_cascade_match_participants.sql
+    dev_docs:
+      - path: docs/dev/api/match.md
+        confidence: directly_affected
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
+    game_docs: []
+    notes: A exclusão da partida remove os vínculos de participação e preserva as fichas.
 
   # ─── Scenario ───
   - code_path: internal/domain/entity/scenario/
@@ -1720,6 +1733,8 @@ mappings:
   - code_path: internal/gateway/pg/matchmap/
     dev_docs:
       - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
         confidence: directly_affected
     notes: Match-Maps gateway (upsert/get/delete match_maps table)
 

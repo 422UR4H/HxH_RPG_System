@@ -158,13 +158,17 @@ Partida encerrada = `gameEndAt` preenchido (`Match.IsFinished()`); `storyEndAt` 
 
 **Auth:** JWT (apenas o mestre da partida)
 
-**Pré-condição:** `game_start_at IS NULL`. Se a partida já foi iniciada, retorna 422. Inscrições são removidas automaticamente via `ON DELETE CASCADE` na FK `enrollments.match_uuid`.
+O mestre pode excluir uma partida enquanto `game_start_at IS NULL`, inclusive depois de adicionar NPCs.
+Se a partida já começou, a API retorna 422 e mantém todos os vínculos.
+
+As chaves estrangeiras `enrollments.match_uuid` e `match_participants.match_uuid` usam
+`ON DELETE CASCADE`. A exclusão mantém as fichas e o vínculo de cada uma com a campanha.
 
 ### Response
 
 | Status | Situação |
 |---|---|
-| 204 | Partida e inscrições excluídas |
+| 204 | Partida, inscrições e vínculos de participantes excluídos |
 | 400 | UUID inválido |
 | 401 | Sem JWT |
 | 403 | Usuário não é o mestre da partida |

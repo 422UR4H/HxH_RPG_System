@@ -95,7 +95,7 @@ Sem body.
 
 | Status | Situação |
 |---|---|
-| 204 | Campanha deletada com sucesso. Partidas não-iniciadas e submissions cascadeiam. |
+| 204 | Campanha, partidas não iniciadas e submissões excluídas |
 | 400 | UUID inválido no path |
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
@@ -105,9 +105,10 @@ Sem body.
 
 ### Notas
 
-- A deleção é atômica: se qualquer partida associada tiver `game_start_at != null`, a query não deleta e retorna 422.
-- A exclusão remove as partidas não iniciadas e as submissões pendentes. As fichas aceitas permanecem no banco com `campaign_uuid = NULL` na mesma transação (`ON DELETE SET NULL`).
-- O check de `game_start_at IS NOT NULL` é feito diretamente no SQL (`NOT EXISTS` subquery), garantindo atomicidade contra race conditions onde uma partida pode iniciar entre a verificação de ownership e a deleção.
+- A exclusão é atômica. Se uma partida já começou, a API retorna 422 e mantém a campanha. Isso também vale quando o início é confirmado enquanto a exclusão aguarda a trava da partida.
+- A exclusão remove as partidas não iniciadas, suas inscrições e os vínculos dos participantes, inclusive os NPCs que o mestre já adicionou. Remove também as submissões pendentes.
+- As fichas dos jogadores e dos NPCs permanecem com seus donos. Na mesma transação, o banco define `campaign_uuid = NULL` nas fichas da campanha (`ON DELETE SET NULL`).
+- Veja a [ordem das travas na exclusão](../campaigns-scenarios.md#exclusão-de-campanha).
 
 ## Limites de texto (POST e PATCH /campaigns)
 
