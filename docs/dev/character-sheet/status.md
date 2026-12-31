@@ -345,6 +345,18 @@ A fábrica mantém AP para cálculo e persistência quando há Aptidão Espiritu
 Na mesa, `CharacterSheet.AvailableStatusBar` só libera AP a partir do nível 1
 de `Conscience`. A barra pode estar esgotada e continuar disponível.
 
+### Edição da ficha
+
+`AssembleCharacterSheet` monta barras cheias tanto na criação quanto na edição.
+Na edição de um NPC ou de uma ficha livre, `UpdateCharacterSheet` do gateway
+preserva o valor atual de cada barra gasta que ainda cabe no novo máximo,
+inclusive Vida negativa. Para barras cheias ou com saldo acima do novo máximo,
+continua valendo o valor da montagem.
+
+O `UPDATE` em `internal/gateway/pg/sheet/update_character_sheet.go` consulta
+os valores da própria linha. Se a mesa gravar um golpe de 5 em um NPC com
+3 de Vida depois que o caso de uso leu a ficha, a troca de apelido conserva −2.
+
 ### Barra gravada acima do novo máximo (correção proporcional)
 
 Quando uma regra muda, o `max` recalculado pode ficar abaixo do `curr` gravado — e

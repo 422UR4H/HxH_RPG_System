@@ -14,8 +14,16 @@ Passa quem satisfaz **qualquer** uma:
    `ExistsSheetInCampaign`; submissão pendente não conta).
 
 "Privada" só tira a campanha da listagem pública; quem participa dela continua vendo e interagindo.
-A projeção segue o papel: master recebe a visão completa (inclui `pendingSheets`); qualquer outro
-recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `pendingSheets`).
+
+| Quem consulta | `characterSheets` | `matches` | Fichas pendentes |
+|---|---|---|---|
+| Mestre | PJs e NPCs em resumo privado | Todas | `pendingSheets` com todas as submissões |
+| Jogador com ficha aceita | PJs em resumo público | Públicas e privadas, mesmo sem inscrição na partida | `myPendingSheet` se houver submissão própria |
+| Jogador com submissão pendente ou visitante autenticado, em campanha pública | PJs em resumo público | Apenas públicas | `myPendingSheet` se houver submissão própria |
+
+Para o jogador, `myEnrollmentStatus` informa o estado da inscrição em cada partida visível.
+Se a consulta de inscrições falhar, o GET ainda responde 200 e omite o campo. A ausência do
+campo, por si só, não permite concluir que o jogador está sem inscrição.
 
 ### Respostas
 
@@ -32,9 +40,14 @@ recebe a visão de jogador (fichas em resumo público + `myPendingSheet`, sem `p
 
 **Auth:** JWT
 
-Para o jogador descobrir campanhas onde submeter a ficha. Lista as campanhas **públicas** cujo
-master **não** é o usuário, ordenadas pela partida agendada mais próxima no futuro; campanhas sem
-partida futura vêm no fim, sem `nextGameScheduledAt`.
+Lista as campanhas públicas de outros mestres. Para cada campanha, o servidor escolhe
+a próxima partida futura que o leitor pode ver e ordena a lista por esse horário.
+Uma partida privada só entra nessa escolha para quem tem ficha aceita na campanha,
+mesmo sem inscrição na partida. Uma submissão pendente não basta.
+
+Se nenhuma partida futura for visível, a campanha aparece no fim da lista e o campo
+`nextGameScheduledAt` é omitido. Uma partida privada invisível também não influencia
+a posição da campanha.
 
 ### Response 200
 
@@ -87,7 +100,7 @@ Sem body.
 
 | Status | Situação |
 |---|---|
-| 204 | Campanha deletada com sucesso. Partidas não-iniciadas e submissions cascadeiam. |
+| 204 | Campanha, partidas não iniciadas e submissões excluídas |
 | 400 | UUID inválido no path |
 | 401 | Sem JWT |
 | 403 | Usuário não é o master da campanha |
@@ -97,9 +110,10 @@ Sem body.
 
 ### Notas
 
-- A deleção é atômica: se qualquer partida associada tiver `game_start_at != null`, a query não deleta e retorna 422.
-- A exclusão remove as partidas não iniciadas e as submissões pendentes. As fichas aceitas permanecem no banco com `campaign_uuid = NULL` na mesma transação (`ON DELETE SET NULL`).
-- O check de `game_start_at IS NOT NULL` é feito diretamente no SQL (`NOT EXISTS` subquery), garantindo atomicidade contra race conditions onde uma partida pode iniciar entre a verificação de ownership e a deleção.
+- A exclusão é atômica. Se uma partida já começou, a API retorna 422 e mantém a campanha. Isso também vale quando o início é confirmado enquanto a exclusão aguarda a trava da partida.
+- A exclusão remove as partidas não iniciadas, suas inscrições e os vínculos dos participantes, inclusive os NPCs que o mestre já adicionou. Remove também as submissões pendentes.
+- As fichas dos jogadores e dos NPCs permanecem com seus donos. Na mesma transação, o banco define `campaign_uuid = NULL` nas fichas da campanha (`ON DELETE SET NULL`).
+- Veja a [ordem das travas na exclusão](../campaigns-scenarios.md#exclusão-de-campanha).
 
 ## Limites de texto (POST e PATCH /campaigns)
 

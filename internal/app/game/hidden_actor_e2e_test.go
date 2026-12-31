@@ -356,8 +356,9 @@ func TestHiddenActor_RecordsHiddenFrom(t *testing.T) {
 		h := newHiddenTable(t)
 		hid := h.hide(t, h.f.npcID, map[string]any{"mode": "players", "playerIds": []string{h.f.playerUUID.String()}})
 		turnID := h.openPCAttackOnNPC(t)
+		resolution := lastOf[game.ResolutionUpdatedPayload](t, h.mc, game.MsgTypeResolutionUpdate)
 		var seatedID uuid.UUID
-		for _, pr := range lastResolutionUpdated(t, h.mc).PendingReactions {
+		for _, pr := range resolution.PendingReactions {
 			if pr.ActorID == h.f.npcID && pr.Seated {
 				seatedID = pr.ReactionID
 			}
@@ -387,8 +388,9 @@ func TestHiddenActor_RecordsHiddenFrom(t *testing.T) {
 	t.Run("a never-opened seated reaction is recorded at the close", func(t *testing.T) {
 		h := newHiddenTable(t)
 		turnID := h.openPCAttackOnNPC(t)
+		resolution := lastOf[game.ResolutionUpdatedPayload](t, h.mc, game.MsgTypeResolutionUpdate)
 		var seatedID uuid.UUID
-		for _, pr := range lastResolutionUpdated(t, h.mc).PendingReactions {
+		for _, pr := range resolution.PendingReactions {
 			if pr.ActorID == h.f.npcID && pr.Seated {
 				seatedID = pr.ReactionID
 			}

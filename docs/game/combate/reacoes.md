@@ -272,6 +272,8 @@ enquanto o fluxo da batalha não para para ele.
   - **Usa** (e o bônus acaba): um **ataque** que inclui o oponente repelido (um ataque em área que
     o inclua conta), feito **com a mesma arma** do repelir; ou **repelir de novo** um ataque desse
     oponente, com a mesma arma. Mãos nuas contam como a mesma "arma" de mãos nuas.
+    Por exemplo, você repeliu de mãos nuas e ganhou +7. Se o próximo ato for um soco
+    contra esse oponente, a velocidade passa de 18 para 25. Com uma espada, fica em 18.
   - **Deixa como está:** a finta (não ganha velocidade com ele), a reação padrão, **Esquivar**, a **esquiva fechada** e **Não fazer nada**.
   - **Perde** (o bônus some sem ser usado, e não conta nesse ato): qualquer outra coisa — atacar
     só outra pessoa, atacar com outra arma, repelir outra pessoa ou com outra arma, qualquer
@@ -386,16 +388,19 @@ uma é simples: segure o botão (Esquivar ou Escapar) e toque em **Evasão**.
 A ideia é esquivar **sem abrir brecha nenhuma** — no instante exato, sem dar espaço para
 outro adversário se aproveitar. Por isso não custam sua ação: você não se descuidou.
 
-**O que elas dão em troca:** o quanto de esquiva você **não precisou usar** vira **bônus
+No **round disputado**, o quanto de esquiva você **não precisou usar** vira **bônus
 contra terceiros**. Se alguém de fora do duelo tentar te pegar num instante de guarda aberta,
 essa reserva entra em jogo. Ela vale em toda esquiva sua contra quem vem de fora do duelo,
 inclusive na reação padrão e nas esquivas que não custam ação. Ela dura como a penalidade do
 aparar (veja "Até quando valem", acima): é gasta pela sua primeira ação ou reação que usa a
 velocidade de ação, e some quando o fluxo para para você ou a batalha acaba.
 
-Mecanicamente: a **Evasão** não soma à sua esquiva — ela entra na lógica de Desvantagem, e a
-**diferença entre os dois valores** é o seu bônus. Ou seja, você economiza esquiva
-desnecessária e guarda para quem vier de fora.
+Nas duas reações, vale o menor resultado entre Reflexo e Evasão.
+
+**Exemplo.** Você tira 18 em Reflexo e 13 em Evasão. Sua esquiva vale 13. No round disputado,
+você guarda 5 para esquivar de outros adversários. Se essa esquiva acontece no round livre,
+você não guarda nada. Mesmo que o mestre queira começar a batalha, ele precisa fechar esse
+turno antes de passar ao round disputado.
 
 **Os outros jogadores não ficam sabendo** (dono, 2026-08-14). Para eles, a esquiva fechada
 aparece como uma esquiva comum, e o escape fechado como um escape: nem o nome da reação, nem o

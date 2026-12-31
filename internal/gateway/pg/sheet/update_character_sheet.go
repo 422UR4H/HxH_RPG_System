@@ -27,13 +27,22 @@ func (r *Repository) UpdateCharacterSheet(
 		_ = tx.Rollback(ctx)
 	}()
 
+	// A montagem começa com as barras cheias. Preserve cada saldo parcial que
+	// ainda cabe no limite novo, lendo a própria linha no UPDATE para incluir
+	// dano ou gasto confirmado pela mesa depois da leitura da ficha.
 	const sheetQuery = `
 		UPDATE character_sheets SET
 			category_name = $1, curr_hex_value = $2, talent_exp = $3,
 			level = $4, points = $5, talent_lvl = $6, physicals_lvl = $7, mentals_lvl = $8, spirituals_lvl = $9, skills_lvl = $10,
-			health_min_pts = $11, health_curr_pts = $12, health_max_pts = $13,
-			stamina_min_pts = $14, stamina_curr_pts = $15, stamina_max_pts = $16,
-			aura_min_pts = $17, aura_curr_pts = $18, aura_max_pts = $19,
+			health_min_pts = $11, health_curr_pts = CASE
+				WHEN health_curr_pts < health_max_pts AND health_curr_pts <= $13 THEN health_curr_pts
+				ELSE $12 END, health_max_pts = $13,
+			stamina_min_pts = $14, stamina_curr_pts = CASE
+				WHEN stamina_curr_pts < stamina_max_pts AND stamina_curr_pts <= $16 THEN stamina_curr_pts
+				ELSE $15 END, stamina_max_pts = $16,
+			aura_min_pts = $17, aura_curr_pts = CASE
+				WHEN aura_curr_pts < aura_max_pts AND aura_curr_pts <= $19 THEN aura_curr_pts
+				ELSE $18 END, aura_max_pts = $19,
 			resistance_pts = $20, strength_pts = $21, agility_pts = $22, celerity_pts = $23, flexibility_pts = $24, dexterity_pts = $25, sense_pts = $26, constitution_pts = $27,
 			resilience_pts = $28, adaptability_pts = $29, judgment_pts = $30, creativity_pts = $31, resilience_exp = $32, adaptability_exp = $33, judgment_exp = $34, creativity_exp = $35,
 			vitality_exp = $36, energy_exp = $37, defense_exp = $38, force_exp = $39, grab_exp = $40, charge_exp = $41, quickness_exp = $42, accelerate_exp = $43, brake_exp = $44,

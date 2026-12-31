@@ -175,7 +175,7 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 
 	// Mesma política do relógio: falha ao ler os efeitos derruba a criação da sessão, porque uma
 	// sessão sem os efeitos deixaria o mestre agir como se eles não existissem.
-	effects, err := uc.loadStatusEffects(ctx, participants)
+	effects, deathRemovals, err := uc.loadStatusEffects(ctx, matchUUID, participants)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +222,7 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 	session.LoadVitalViewers(viewers)
 	adoptClock(session, storyClock)
 	adoptStatusEffects(session, effects)
+	session.LoadDeathRemovals(deathRemovals)
 	if loader, ok := uc.skillTests.(interface {
 		CurrentObservations(context.Context, uuid.UUID) ([]skilltest.Observation, error)
 	}); ok {
@@ -257,13 +258,13 @@ func (uc *InitMatchSessionUC) adoptSkillTests(ctx context.Context, matchUUID uui
 	session.LoadSkillTestBatches(bs)
 }
 
-// loadStatusEffects lê os efeitos das fichas de todos os participantes (NPCs inclusos), em
-// ordem estável. Sem leitor devolve nil.
+// loadStatusEffects lê os efeitos atuais das fichas e as remoções de Morto desta partida.
+// Um NPC pode ter trazido o Morto de outra partida.
 func (uc *InitMatchSessionUC) loadStatusEffects(
-	ctx context.Context, participants []*matchEntity.Participant,
-) (map[uuid.UUID][]statuseffect.Effect, error) {
+	ctx context.Context, matchUUID uuid.UUID, participants []*matchEntity.Participant,
+) (map[uuid.UUID][]statuseffect.Effect, []uuid.UUID, error) {
 	if uc.effects == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ids := make([]uuid.UUID, 0, len(participants))
 	for _, p := range participants {
@@ -272,7 +273,15 @@ func (uc *InitMatchSessionUC) loadStatusEffects(
 		}
 	}
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	return uc.effects.ListBySheets(ctx, ids)
+	effects, err := uc.effects.ListBySheets(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	removed, err := uc.effects.ListDeathRemovals(ctx, matchUUID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	return effects, removed, nil
 }
 
 func adoptStatusEffects(session *matchsession.MatchSession, effects map[uuid.UUID][]statuseffect.Effect) {

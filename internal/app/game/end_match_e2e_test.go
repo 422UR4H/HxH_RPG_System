@@ -27,6 +27,7 @@ type fakeMatchEndRepo struct {
 	// hideReads faz as primeiras leituras dizerem "não encerrada" — o fim que chega entre a
 	// primeira conferência do handler e a entrada na sala.
 	hideReads int
+	readErr   error
 	// onPersist roda no começo do PersistMatchEnd (fora da trava do fake): o que acontece
 	// enquanto o fim está sendo gravado.
 	onPersist func()
@@ -36,6 +37,12 @@ func (f *fakeMatchEndRepo) setFail(v bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fail = v
+}
+
+func (f *fakeMatchEndRepo) setReads(hidden int, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hideReads, f.readErr = hidden, err
 }
 
 func (f *fakeMatchEndRepo) finish(st appmatch.MatchEndState) {
@@ -68,6 +75,9 @@ func (f *fakeMatchEndRepo) ReadMatchEnd(context.Context, uuid.UUID) (*appmatch.M
 	if f.hideReads > 0 {
 		f.hideReads--
 		return nil, nil
+	}
+	if f.readErr != nil {
+		return nil, f.readErr
 	}
 	if f.state == nil {
 		return nil, nil
@@ -319,9 +329,7 @@ func TestPlayerConnectDuringEndGets4002(t *testing.T) {
 	cf := newClockFixture(t, false, 0)
 	story := time.Date(2000, 1, 1, 5, 0, 0, 0, time.UTC)
 	cf.ends.finish(appmatch.MatchEndState{StoryAt: &story, GameEndAt: time.Date(2026, 11, 8, 15, 4, 5, 0, time.UTC)})
-	cf.ends.mu.Lock()
-	cf.ends.hideReads = 1
-	cf.ends.mu.Unlock()
+	cf.ends.setReads(1, nil)
 
 	conn := connectWS(t, cf.server.URL, cf.playerUUID, cf.matchUUID)
 	defer conn.Close() //nolint:errcheck
@@ -333,6 +341,56 @@ func TestPlayerConnectDuringEndGets4002(t *testing.T) {
 	var ce *websocket.CloseError
 	if !errors.As(err, &ce) || ce.Code != 4002 {
 		t.Errorf("close = %v, want 4002", err)
+	}
+}
+
+// Entre a primeira leitura e a entrada do mestre, o fim pode ter sido
+// gravado e a sala já ter saído. Nesse caso a sala não pode renascer.
+func TestMasterConnectDuringEndGets4002(t *testing.T) {
+	cf := newClockFixture(t, false, 0)
+	cf.ends.finish(appmatch.MatchEndState{GameEndAt: cf.now.Now()})
+	cf.ends.setReads(1, nil)
+	conn := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
+	defer conn.Close() //nolint:errcheck
+	if got := readMessage(t, conn); got.Type != game.MsgTypeMatchEnded {
+		t.Fatalf("first message = %s, want match_ended", got.Type)
+	}
+	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, 4002) {
+		t.Fatalf("close = %v, want 4002", err)
+	}
+	if cf.hub.RoomCount() != 0 {
+		t.Fatal("recreated finished room")
+	}
+}
+
+func TestMatchEndRecheckOnlyBeforeCreatingRoom(t *testing.T) {
+	cf := newClockFixture(t, false, 0)
+	cf.ends.setReads(1, errors.New("second read failed"))
+	conn := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
+	defer conn.Close() //nolint:errcheck
+	got := readMessage(t, conn)
+	var failure game.ErrorPayload
+	if got.Type != game.MsgTypeError || json.Unmarshal(got.Payload, &failure) != nil || failure.Code != "game_error" {
+		t.Fatalf("expected game_error on failed recheck, got %s %s", got.Type, got.Payload)
+	}
+	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, 1013) {
+		t.Fatalf("close = %v, want 1013", err)
+	}
+	if cf.hub.RoomCount() != 0 {
+		t.Fatal("published room after failed recheck")
+	}
+
+	cf.ends.setReads(0, nil)
+	master := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
+	defer master.Close() //nolint:errcheck
+	if got := readMessage(t, master); got.Type != game.MsgTypeRoomState {
+		t.Fatalf("retry got %s", got.Type)
+	}
+	cf.ends.setReads(1, errors.New("unnecessary read"))
+	replacement := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
+	defer replacement.Close() //nolint:errcheck
+	if got := readMessage(t, replacement); got.Type != game.MsgTypeRoomState {
+		t.Fatalf("reconnect to active room got %s", got.Type)
 	}
 }
 

@@ -332,7 +332,7 @@ catálogo padrão em `weapons_factory.go`, não placeholders.)
 | `weapons[].dice`, `.flatDamage`, `.defenseBonus` | Lidos do catálogo de armas (`item.WeaponsManager`), não recalculados no front — a bottom sheet precisa mostrar o que a arma faz **antes** do jogador escolher, e duplicar esta tabela no front é como as duas pontas começam a divergir. |
 | `weapons[].proficiencyLevel` | Nível de proficiência **desta ficha** na arma. |
 | `weapons` | Ordem **estável**: itera `enum.GetAllWeaponNames()`, não o mapa de proficiências — um mapa Go embaralha a ordem a cada request, e a lista trocando de ordem faz a bottom sheet "dançar". |
-| `skills` | O **vocabulário** que o wire do combate aceita (`enum.AllSkillNames()`), não um menu — a Fase 6 não desenha seletor de perícia porque a corrente de testes ainda não é executada pelo motor (ver `docs/dev/match/flows/05-lacunas.md`). Existe só para o front nunca mais inventar uma string. |
+| `skills` | Vocabulário de perícias aceitas no combate (`enum.AllSkillNames()`). Para declarar um teste da [corrente](match-skill-tests.md#161-o-envio), use o nome em `tests[].skill`. |
 
 Uma proficiência numa arma que o catálogo não reconhece é pulada da lista (com log de aviso
 no servidor) em vez de derrubar a resposta inteira — falta de dado, não falta de request.
@@ -441,7 +441,8 @@ Ao aumentar de 599 para 0, a resposta é
 
 **Auth:** Bearer JWT (apenas o dono da ficha)
 
-**Pré-condição:** Ficha deve estar livre (sem campanha e sem submissão pendente). Caso contrário, retorna `422 ErrCharacterSheetNotFreeToManage`.
+O jogador pode editar sua ficha quando ela está livre, sem campanha e sem submissão.
+O mestre pode editar seu NPC na campanha. A edição mantém o vínculo da ficha.
 
 ### Request
 
@@ -470,7 +471,9 @@ Ao aumentar de 599 para 0, a resposta é
 
 ### Response 200
 
-Retorna a ficha atualizada, envelopada em `{ "characterSheet": {...} }` (mesmo shape completo de `GET /charactersheets/{uuid}`, sem `submission`).
+Retorna a ficha atualizada em `{ "characterSheet": {...} }` (mesmo formato de `GET /charactersheets/{uuid}`, sem `submission`).
+Uma alteração de apelido conserva a Vida, a Stamina e a Aura atuais. A resposta inclui
+os gastos já gravados quando a edição atualiza a ficha. Veja [edição da ficha](../character-sheet/status.md#edição-da-ficha).
 
 ### Erros
 
@@ -480,7 +483,7 @@ Retorna a ficha atualizada, envelopada em `{ "characterSheet": {...} }` (mesmo s
 | 400 | UUID ou dados inválidos |
 | 403 | Acesso negado (não é o dono) |
 | 404 | Ficha ou classe de personagem não encontrada / campanha não encontrada |
-| 422 | Ficha não está livre para editar (está em campanha ou com submissão pendente) / perfil inválido |
+| 422 | Ficha de jogador em campanha ou com submissão (`ErrCharacterSheetNotFreeToManage`), ou perfil inválido |
 | 500 | Internal Server Error |
 
 ---

@@ -13,6 +13,7 @@ package game_test
 import (
 	"encoding/json"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -590,4 +591,69 @@ func TestOtherPlayerNeverGetsWallChecksForAnUnownedPiece(t *testing.T) {
 	if codes := errorCodes(t, pc); len(codes) != 2 || codes[0] != "game_error" || codes[1] != "game_error" {
 		t.Errorf("room checked an unowned piece before ownership: %v", codes)
 	}
+}
+
+func TestE2E_WallBlowAndAnotherPlayersMove(t *testing.T) {
+	f := newCombatFixture(t, withBystander)
+	door := reachDoor(false)
+	door.HP, door.MaxHP = 1, 1
+	seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{
+		squarePiece("attacker", f.attackerID, 3, 5),
+		squarePiece("walker", f.bystanderID, 3, 4),
+	}, []mapentity.WallSegment{door})
+	master, attacker, walker, mc, ac, wc := f.connectTable(t)
+	defer master.Close()   //nolint:errcheck
+	defer attacker.Close() //nolint:errcheck
+	defer walker.Close()   //nolint:errcheck
+
+	sendWS(t, attacker, "enqueue_action", map[string]any{
+		"actorId": f.attackerID, "targetId": []string{door.ID}, "attack": map[string]any{},
+	})
+	if !ac.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatal("attack not enqueued")
+	}
+	openNext(t, master, mc)
+	move := func() { sendGeomDash(t, walker, f.bystanderID, [3]int{3, 4}, [3]int{3, 5}) }
+	move()
+	awaitErrorWithCode(t, wc, "move_blocked", 2*time.Second)
+
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	room.SetAfterSessionWallUpdateForTest(func() {
+		close(entered)
+		<-release
+	})
+	sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close did not apply wall damage")
+	}
+	// Entre as duas escritas, nenhum leitor pode obter uma visão parcial.
+	if board, session, readable := room.TryWallCopiesForTest(door.ID); readable {
+		t.Fatalf("reader entered during wall update: board HP=%d, session HP=%d", board.HP, session.HP)
+	}
+	move()
+	resume()
+	if !wc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatal("move across destroyed wall not enqueued")
+	}
+	if notice := awaitWallHp(t, mc, door.ID, 2*time.Second); !notice.Destroyed || notice.HP != 0 {
+		t.Fatalf("unexpected wall damage notice: %+v", notice)
+	}
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatal("turn did not close")
+	}
+	board, err := f.boards.Load(t.Context(), f.matchUUID)
+	if err != nil || board == nil || len(board.Walls) != 1 {
+		t.Fatalf("load closed board: board=%+v err=%v", board, err)
+	}
+	f.inRoomLock(t, func() {
+		wall, ok := f.session.GetWall(door.ID)
+		if !ok || !wall.Destroyed || wall.HP != 0 || wall != board.Walls[0] {
+			t.Errorf("wall after close: board=%+v session=%+v", board.Walls[0], wall)
+		}
+	})
 }

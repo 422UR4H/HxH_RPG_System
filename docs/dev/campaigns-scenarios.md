@@ -80,8 +80,10 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
   master.
 
 - **ListPublicUpcomingCampaigns** (`GET /public/campaigns`): campanhas públicas de **outros**
-  masters (as do próprio usuário ficam de fora), ordenadas pela próxima partida agendada
-  (`game_scheduled_at ASC NULLS LAST`; sem partida futura vão para o fim). O "agora" vem do UC
+  mestres. Antes do `DISTINCT ON`, a consulta restringe as partidas futuras às públicas
+  ou às de campanhas em que o leitor tem ficha aceita. Vale o vínculo da ficha com a
+  campanha, como em `ExistsSheetInCampaign`. A ordenação por horário usa
+  `ASC NULLS LAST` e deixa no fim quem não tem partida futura visível. O "agora" vem do UC
   (`time.Now()`), nunca `NOW()` no SQL. Índice `idx_matches_campaign_uuid_game_scheduled_at`.
   Contrato: [`api/campaign.md`](api/campaign.md).
 
@@ -97,10 +99,38 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
 traduzem erros de `internal/domain/repository` (`ErrCampaignNotFound` e `ErrScenarioNotFound`)
 para os erros dos casos de uso, sem depender do PostgreSQL.
 
-**Exclusão de campanha.** A chave estrangeira de `character_sheets.campaign_uuid`
-usa `ON DELETE SET NULL`. Na mesma transação que exclui a campanha, o banco
-solta as fichas vinculadas e mantém seus donos. A migração também solta fichas
-que ainda apontavam para campanhas já excluídas.
+### Exclusão de campanha
+
+Uma partida já iniciada impede a exclusão da campanha. Na transação de
+`DeleteCampaign`, o gateway trava primeiro a campanha para impedir novos
+vínculos e depois as partidas ainda sem início, em ordem de UUID. O
+`DELETE` verifica `game_start_at` em uma nova instrução para enxergar
+um início confirmado durante a espera. As partidas já iniciadas ficam
+fora da segunda trava porque o encerramento atualiza a partida antes da campanha.
+
+Na [herança de tabuleiro](api/match-maps.md), `AttachMap` protege a chave da
+campanha com `FOR KEY SHARE` antes de travar o destino e consultar a origem.
+Assim, se a cópia já começou, a exclusão espera na campanha, sem reter a
+origem de que a cópia precisa. A trava da chave permite ao encerramento da
+origem avançar `story_current_at`, pois a chave da campanha não muda.
+Anexar um mapa sem herança continua travando apenas uma partida.
+
+**Implantação da migração `20261230000004`.** A API antiga pode excluir uma
+partida que acabou de começar se já encontrar a nova cascata. O script
+`scripts/start-api.sh` executa as migrações antes de iniciar a API. Retire
+as instâncias antigas de serviço e aguarde o fim das exclusões em andamento
+antes de executar o script. Em uma atualização gradual, a proteção do
+gateway pode entrar primeiro, ainda com a chave estrangeira anterior.
+
+Ao excluir a campanha, o banco exclui as partidas. Tanto nessa
+cascata quanto na exclusão direta da partida, o banco remove as inscrições e os
+vínculos dos participantes. Um NPC adicionado antes do início perde o vínculo
+com a partida e mantém a ficha.
+
+A chave estrangeira de `character_sheets.campaign_uuid` usa `ON DELETE SET NULL`.
+Na mesma transação que exclui a campanha, o banco solta as fichas vinculadas e
+mantém seus donos. A migração `20261219000000` também solta fichas que ainda
+apontavam para campanhas já excluídas.
 
 ---
 

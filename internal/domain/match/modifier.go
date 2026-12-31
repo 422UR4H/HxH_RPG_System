@@ -163,12 +163,16 @@ type MadeWith struct {
 	Weapon *enum.WeaponName
 }
 
-// Same diz se dois atos foram feitos com a mesma coisa: a mesma arma, ou mãos nuas nos dois.
+// Same considera a arma omitida e Fist o mesmo punho, preservando a declaração de cada ato.
 func (m MadeWith) Same(o MadeWith) bool {
-	if m.Weapon == nil || o.Weapon == nil {
-		return m.Weapon == nil && o.Weapon == nil
+	return m.weaponName() == o.weaponName()
+}
+
+func (m MadeWith) weaponName() enum.WeaponName {
+	if m.Weapon == nil {
+		return enum.Fist
 	}
-	return *m.Weapon == *o.Weapon
+	return *m.Weapon
 }
 
 // ModifierLedger is the accumulated difference a character carries: the bonuses and

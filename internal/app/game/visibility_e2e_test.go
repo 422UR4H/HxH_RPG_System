@@ -351,6 +351,12 @@ func TestE2E_AClosedDodgeReachesAThirdPartyAsAPlainDodge(t *testing.T) {
 	if defKind != "closedDodge" {
 		t.Fatalf("the owner sees %q, want closedDodge — they were lied to about their own reaction", defKind)
 	}
+	// A mesa está no Livre. A diferença entre Reflexo e Evasão não rende
+	// reserva nem para o dono que vê a esquiva fechada por inteiro.
+	settled := lastResolutionUpdated(t, defenderMsgs)
+	if !settled.IsSettled || len(settled.Targets) != 1 || len(settled.Targets[0].Payouts) != 0 {
+		t.Fatalf("free round paid a closed dodge reserve: %+v", settled.Targets)
+	}
 	if bysKind != "dodge" {
 		t.Fatalf("the bystander sees %q, want dodge — the label is the leak", bysKind)
 	}

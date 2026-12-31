@@ -11,6 +11,18 @@
 > por destinatário), mais as fases 7 e 8 do combate no front (reações e regência). O que ainda
 > está oco: [`flows/05-lacunas.md`](flows/05-lacunas.md).
 
+## Índice por assunto
+
+| Assunto | Neste capítulo | Capítulos relacionados |
+|---|---|---|
+| Turno e round | [Ciclo da ação](#ciclo-de-uma-action) · [Duas barras](#economia-de-turno--duas-barras) · [Fim do round](#quando-o-round-fecha) | [Ordem da fila](turns-rounds.md#como-a-próxima-ação-é-escolhida) · [Fluxo da ação](flows/03-fluxo-de-acao.md) |
+| Edições e dados | [Rolagem](#rolagem) · [Edição do mestre](#a-edição-do-mestre) · [Valores originais](#os-valores-deslocados) | [Corrente de testes](skill-tests.md#fase-2--a-corrente-t1t15) · [Efeitos de status](status-effects.md#rolagens-fase-2) |
+| Reações | [Passivas e ativas](#reações) · [Modificadores do duelo](#até-quando-vale-um-modificador-do-duelo) · [Escape](#o-escape-esquiva-e-movimento-e-a-peça-só-no-fechamento-b13) | [Catálogo de reações](../../game/combate/reacoes.md#o-catálogo) |
+| Dano | [Vários alvos](#resolução-com-vários-alvos-é-uma-cadeia) · [Dano devolvido](#o-dano-que-volta-ao-atacante) · [Golpe carregado](#golpe-carregado) | [Cálculo do dano](../../game/combate/acoes.md#dano) · [Teste de Carga](skill-tests.md#golpe-carregado) |
+| Agarrão | [Esmagamento](#agarrão-e-esmagamento) · [Soltar](#soltar-um-personagem) | [Preso pelo agarrão](status-effects.md#preso-pelo-agarrão) · [Disputa para sair](skill-tests.md#disputa-para-sair-do-preso) |
+| Golpes vinculados | [Finta](#finta-leitura-e-brecha) · [Contra-ataque](#contra-ataque-no-turno-original) · [Surpresa](#surpresa-por-golpe) | [Continuação da finta](turns-rounds.md#continuação-de-uma-finta) · [Resultado dos contra-ataques](../api/match-combat-ws.md#resultado-dos-contra-ataques) |
+| Visibilidade | [Quem vê o quê](#visibilidade) · [Barras por destinatário](#as-barras-são-por-destinatário) | [Percepção por ficha](skill-tests.md#percepção-por-ficha) · [Resolução no WebSocket](../api/match-combat-ws.md#6-resolution_updated-tem-dois-eixos) · [Histórico](../api/match-history.md) |
+
 ## Princípios
 
 1. **Servidor autoritativo em tudo.** Todo cálculo roda no Go. O client do mestre envia
@@ -267,9 +279,9 @@ segurar as duas.
 A rolagem de **Evasão não soma** à esquiva ou ao escape. Ela entra na **lógica de
 Desvantagem**: rola-se os dois e vale o **pior**.
 
-> **O bônus é a diferença entre os dois valores** — a esquiva que o personagem não precisou
-> gastar. Ele vale **contra terceiros**: qualquer um que tente pegá-lo num instante de guarda
-> aberta.
+> No round disputado, **a diferença vira reserva contra terceiros**. Com Reflexo 18 e
+> Evasão 13, valem 13 de esquiva e 5 de reserva. No livre, valem os mesmos 13 de esquiva
+> e nenhuma reserva. Isso vale para a esquiva fechada e para o escape fechado.
 
 É literalmente a estratégia do Kuroro: esquivar sem usar o máximo, e guardar a sobra para quem
 vier de fora do duelo.
@@ -649,6 +661,15 @@ As reactions chegam ao mestre ordenadas por actionSpeed, mas **ele abre na ordem
 e isso muda o resultado**. Não é preferência de ritmo: é a única ordem que o motor consegue
 calcular, e é poder de jogo que a interface precisa tornar visível.
 
+`ProjectResolution` lê os resultados na ordem dessa cadeia. `ReactionStopsAttack` em um
+alvo alcançado identifica quem repeliu. `AttackStopped` marca os alvos seguintes.
+`Viewer.SawAttackerAtOpen` guarda a percepção do autor na abertura, antes de cortar
+resultados de reações ocultas. A percepção de quem repeliu vem de `HiddenReactions`
+pelo `ReactionID`, mesmo quando a ficha estava Escondida ao entrar na mira.
+Quando o leitor não percebe o atacante nem quem o repeliu, os alvos seguintes saem da cópia dele,
+inclusive seus golpes e fugas. A lista gravada conserva a ordem, e o histórico recupera
+`AttackerID` da ação do turno. A regra de percepção está no [contrato do combate](../api/match-combat-ws.md#6-resolution_updated-tem-dois-eixos).
+
 ## Reações
 
 **Passiva é grátis; ativa custa a action.**
@@ -736,9 +757,10 @@ ação, se é **neutra** (`default`, `dodge`, `closedDodge`, `nothing`) e o **go
 ataque repelido). `Act` decide entrada por entrada:
 
 - **O bônus do repelir é um bônus de fluxo** (dono, 2026-12-19): nasce com `Modifier.MadeWith`
-  (`resolveRepel` guarda a arma do repelir; nil = mãos nuas). É **usado** só por um golpe contra o
-  repelido (`Against.AppliesToAny`) com a mesma arma (`MadeWith.Same`: mesma arma, ou mãos nuas nos
-  dois); **mantido** pela finta ou por um ato neutro (ambos marcam "agiu"); **perdido** por qualquer outro — sai do
+  (`resolveRepel` guarda a arma declarada). É **usado** só por um golpe contra o
+  repelido (`Against.AppliesToAny`) com a mesma arma. `MadeWith.Same` trata `nil` e `Fist` como
+  mãos nuas. O bônus é **mantido** pela finta ou por um ato neutro (ambos marcam "agiu")
+  e **perdido** por qualquer outro — sai do
   ledger sem entrar no livro gasto, então nunca conta no ato que o perdeu. Vários bônus são
   classificados um a um. `MadeWith` é o ponto de extensão das habilidades (o bônus seguir a
   habilidade antes da arma): hoje só tem a arma.
@@ -797,10 +819,17 @@ as velocidades guardarem os dados que já caíram (depois, viraria o valor passi
 `TakeLedgerChanged`/`TurnTransition.LedgerChanged`; a sala compara com o retrato de antes do
 comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
 
-**Round livre** (R4 fica sem efeito: o dono vai fazer a reação começar um round disputado): os modificadores nascem como no disputado e o fim de um round
-livre não os tira — mas zera a janela do round (`ResetRoundWindow`), como todo fechamento: num round
-disputado seguinte eles enfrentam o fim de round como qualquer outro, contado do começo daquele
-round. Trocar de `Free` para `Race` no meio do round mantém a janela (é o mesmo round).
+**Round livre.** Os modificadores do duelo só nascem no disputado. Na esquiva fechada e no
+escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Um turno
+encerrado no Livre não ganha reserva se a mesa entrar no Disputado depois.
+
+**O regime vale até o fechamento do turno.** Com turno aberto, `SetRoundMode` devolve
+`ErrModeChangeWithOpenTurn` nos dois sentidos. A recusa mantém a prévia, sem outro
+`resolution_updated`. Com Reflexo 18 e Evasão 13, a prévia e o fechamento dão a mesma
+reserva, zero no Livre ou 5 no Disputado.
+
+O fim de um round livre zera a janela do round (`ResetRoundWindow`). Trocar de `Free` para
+`Race` no meio do round mantém essa janela.
 
 **Reinício do servidor:** perde-os, como perde as barras e a fila (nada disso é gravado). O
 `expiresAt` dos payouts gravados em `turns.resolution` é só registro do histórico.
@@ -1031,17 +1060,21 @@ ainda não está escrito, e é ele que impede `MasterAction` de ser um caso part
 
 #### A corrente de testes
 
-Cada `Skill` de uma action é um teste com CD própria (`Skill.Difficulty`), e eles resolvem
-**em corrente**:
+Cada teste da [corrente](../api/match-skill-tests.md#161-o-envio) é um `skilltest.Check`.
+O jogador declara os testes em `tests` e pode ordenar os passos da ação em `chain`.
 
 | De onde vem a CD | Quando |
 |---|---|
 | o resultado do adversário, por subtração direta | teste direto contra personagem — acerto × esquiva, dano × defesa |
-| **o mestre, à mão** | todo o resto — se o personagem consegue mesmo o mortal que descreveu |
+| **o mestre, à mão** | dificuldade de uma manobra — se o personagem consegue mesmo o mortal que descreveu |
+| o efeito Preso por coisa | ao tentar sair, o teste herda a CD e o modo de exibição do efeito, inclusive `explicit`, no instante em que a corrente acontece |
+| a carga escolhida + 10 | teste de Carga com pontos no golpe carregado |
+| sem CD | ao tratar um status ou enquanto a dificuldade estiver em branco. Se o Preso por coisa ainda estiver sem CD na hora da tentativa, o personagem continua preso |
 
-**A margem atravessa.** O que sobra de um teste entra no próximo — folga ajuda, negativo
-desconta. **Errar por 10 ou mais mata a corrente**: a action falha e os testes seguintes não
-acontecem. O mestre pode mudar essa margem ou deixar a corrente seguir mesmo assim.
+**A margem atravessa.** Em geral, a sobra vira bônus no teste seguinte e a falta vira
+penalidade. Sem CD, o teste não passa margem nem derruba a corrente. Se faltarem **10 ou mais**,
+os passos seguintes não acontecem. O mestre pode ajustar a margem ou deixar a corrente
+seguir. No golpe carregado, faltar 10 ou mais na Carga abre a Guarda, mas o golpe sai.
 
 > A mesma **forma** aparece em três lugares — o saldo atravessa rounds, o dano atravessa alvos
 > na cadeia, a margem atravessa testes. É uma semelhança útil de notar e **não é uma regra**:
@@ -1558,9 +1591,10 @@ fila — o que a tabela `actions`, chaveada pelo UUID da action, não comporta d
 
 `ChangeRoundModeUC` (`application/match/change_round_mode.go`) troca o regime do round ativo
 via `MatchSession.SetRoundMode` → `Round.SetMode`, restrito ao mestre (`ErrNotMatchMaster`
-para qualquer outro chamador). Trocar no meio do round é permitido de propósito: a economia
-simplesmente recomeça a contar dali — ninguém "já agiu" do ponto de vista das barras, e os
-preços congelam na próxima seleção. **Iniciativa continua de fora**: é a regra de jogo que
+para qualquer outro chamador). O mestre pode trocar no meio do round, **entre turnos**. As
+ações do Livre não gastam as barras. Ao entrar no Disputado, cada barra mantém
+os gastos e o preço que já congelou nesse round. A próxima seleção fixa os
+preços que ainda faltam. **Iniciativa continua de fora**: é a regra de jogo que
 normalmente forçaria `Race`, e fica para uma fatia futura; esta fase só entrega o regime em
 si, ligável pelo mestre.
 
@@ -2084,10 +2118,9 @@ mesmo tendo um valor `Option` legítimo em mãos. O acesso a campo do Go é léx
 ONDE o código que toca um campo privado pode ser ESCRITO, não onde o valor resultante pode ser
 CHAMADO — é essa distinção que a primeira tentativa errou.
 
-⛔ **Ainda em aberto, e esta fase deliberadamente não fechou isso:** ninguém lê o resultado de
-uma `Skill` **para decidir um desfecho** (desde a fase 2 cada `Skill` tem o total derivado, com a
-condição do mestre e os efeitos de status, em `RollCheck.Result`, mas nada o consome). A corrente de testes está escrita em `docs/game/combate/acoes.md` e não existe em
-código, então adicionar e remover skills muda uma lista que não decide nada.
+Editar `Action.Skills` altera a lista legada. O total de cada entrada (`RollCheck.Result`)
+inclui a condição do mestre e os efeitos de status. Para alterar a
+[corrente de testes](#a-corrente-de-testes), use os [comandos da corrente](../api/match-skill-tests.md#164-os-quatro-comandos-do-mestre).
 
 ## Pendências estruturais
 
@@ -2205,7 +2238,10 @@ a reconversão usar posições antigas depois de mover uma peça ou editar uma p
 existir e o caminho deve estar livre. Arma corpo a corpo exige distância de até uma casa
 pela grade atual. Arma à distância usa a classificação compartilhada com a Carga.
 
-O envio copia a configuração antes de descartar a pendente. A sessão mantém as leituras
+O envio copia a configuração antes de descartar a pendente. `matchesStrike` usa
+`MadeWith.Same` para comparar as armas. Alternar entre punho omitido e explícito
+preserva a intenção, os dados, os ajustes e a Carga. Cada declaração mantém sua forma
+original, e o agarrão continua recusando qualquer arma explícita. A sessão mantém as leituras
 de ataque e repelir por id da reação. Edição ou reposicionamento pode converter, suspender
 ou reativar o golpe. A seleção da pendente, o débito e os dados já sorteados sobrevivem.
 A Carga às pressas usa a corrente da reação com um nível de desvantagem e sem atraso de fila.
@@ -2236,8 +2272,9 @@ destino. Há no máximo um deslocamento de escape do atacante original.
 A sala usa a trava da sessão para marcar a abertura do corpo a corpo de um
 Escondido. Mesmo um efeito manual pode ganhar a primeira CD na chegada da peça.
 `MarkSurprisePending` impede respostas antecipadas durante a gravação do turno
-anterior e o deslocamento. `masterTurnMu` serializa os três comandos de mudança
-de turno com outros comandos do mestre, inclusive ao substituir a conexão.
+anterior e o deslocamento. A [trava `masterTurnMu`](../websocket.md#arquitetura)
+serializa as três mudanças de turno e o encerramento da partida com os outros
+comandos do mestre, inclusive ao substituir a conexão.
 Os comandos dos jogadores podem continuar, assim como os ajustes simultâneos
 de relógio e barra fora da transição.
 `SetSurprised(parentID, actorID, failed)` termina a espera de cada alvo, inclusive em
@@ -2286,7 +2323,9 @@ cancelada por status passa pela mesma restrição. A consulta de alcance e a ofe
 de golpe preparado ignoram o alvo surpreendido.
 
 `SetHiddenAttackPolicy` aceita uma decisão do mestre para um ataque na fila ou
-contra-ataque ainda fechado. A escolha sai com a ação cancelada ou consumida.
+contra-ataque ainda fechado. A escolha sai da lista ativa com a ação cancelada ou consumida.
+O cancelamento por status conserva a decisão entre as edições do mestre. Desfazer e devolver
+o mesmo ataque restaura a escolha antes da abertura, inclusive para um golpe corpo a corpo.
 `HiddenAttackPolicy` ainda atende o anúncio do último fechamento para os golpes
 que ninguém abriu. `HiddenAttackPolicies` omite essas escolhas encerradas e entrega
 uma cópia apenas para a [reconexão do mestre](../api/match-combat-ws.md#set_hidden_attack_policy).

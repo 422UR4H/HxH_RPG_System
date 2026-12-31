@@ -673,6 +673,38 @@ func TestDuelModifiers_RestoredActionDoesNotCarryASpentBonus(t *testing.T) {
 // TestDuelModifiers_RepelBonusWeapon: o bônus do repelir é usado só por um golpe com a arma que
 // repeliu (dono, 2026-12-19). Com outra arma a ação na fila não o carrega, e abri-la o perde.
 func TestDuelModifiers_RepelBonusWeapon(t *testing.T) {
+	fist, sword := enum.Fist, enum.Sword
+	for _, tc := range []struct {
+		name          string
+		repel, attack *enum.WeaponName
+		want          int
+	}{
+		{"implicit fist to explicit fist", nil, &fist, 25},
+		{"explicit fist to implicit fist", &fist, nil, 25},
+		{"explicit fist to sword", &fist, &sword, 18},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			r.s.SetRollSource(fixedSource{face: 9})
+			atk := r.enqueue(t, r.py, presetAttack(r.y, [2]int{3, 2}, r.x))
+			mustOpen(t, r.s)
+			// Velocidades iguais a 18. Repelir 12 contra acerto 5 dá +7 contra Y.
+			rep := repelWith(r.x, atk.GetID(), [2]int{6, 6}, tc.repel)
+			r.attach(t, r.px, rep)
+			if _, _, err := r.s.OpenReaction(rep.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatal(err)
+			}
+			next := attackOn(r.x, r.y)
+			next.Attack.Weapon = tc.attack
+			if got := r.enqueue(t, r.px, next).Speed.Result; got != tc.want {
+				t.Fatalf("velocidade do ataque contra Y = %d, esperava %d", got, tc.want)
+			}
+		})
+	}
+
 	t.Run("a queued attack on Y with another weapon does not carry it, and opening it loses it", func(t *testing.T) {
 		r := newDuelRig(t, enum.Free)
 		r.grant(t, r.x, repelBonus(r.y, 7)) // espada

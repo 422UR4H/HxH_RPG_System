@@ -1,5 +1,7 @@
 package game
 
+import mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+
 // WithSessionLockForTest roda fn sob a trava de escrita da sala (r.mu), como um comando: um
 // teste que mexe direto na sessão (MatchSession não tem trava própria) não corre junto com o
 // recolhimento das correntes que todo comando faz depois de responder (drainChainsAfterCommand).
@@ -30,4 +32,19 @@ func (r *Room) SetAfterTickPersistForTest(fn func()) {
 func (r *Room) PauseResolutionForTest() func() {
 	r.resolutionSendMu.Lock()
 	return r.resolutionSendMu.Unlock
+}
+
+func (r *Room) SetAfterSessionWallUpdateForTest(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.afterSessionWallUpdate = fn
+}
+
+func (r *Room) TryWallCopiesForTest(id string) (board, session mapentity.WallSegment, readable bool) {
+	if !r.mu.TryRLock() {
+		return board, session, false
+	}
+	defer r.mu.RUnlock()
+	session, _ = r.session.GetWall(id)
+	return r.walls[id], session, true
 }

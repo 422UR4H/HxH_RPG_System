@@ -61,10 +61,11 @@ aberto é gravado antes do fechamento dele.
   round ainda não gravados + cena/round ativos fechados, relógio parado no instante final,
   `clockRealTime` da pausa, as barras de HP ainda não gravadas (`MatchEndData.StatusBars`: o fim é a última escrita da partida), `campaigns.story_current_at` e `story_current_at` das fichas
   participantes (ambos com `GREATEST`, nunca regridem). A sala **grava antes de aplicar** o fim na
-  sessão (`PlanEndMatch` calcula sem mutar; `EndMatchAt` aplica no mesmo instante real): se a
-  gravação falha, a sessão fica intacta. Depois: `match_ended` → toda conexão fecha com 4002
-  `"match ended"` → `RoomStateClosed`. Uma partida encerrada recusa qualquer conexão nova
-  (`ReadMatchEnd` no handler, antes de criar sala).
+  sessão. `PlanEndMatch` calcula sem mutar e `EndMatchAt` aplica no mesmo instante real.
+  A sala então envia `match_ended` e fecha toda conexão com 4002 (`"match ended"`).
+  Uma partida encerrada recusa qualquer conexão nova (`ReadMatchEnd` no handler,
+  antes de criar sala). Se a gravação falha, a partida continua e vale a
+  [pausa pela saída do mestre](#mestre-sai), se houve.
 
 ## Fusão de ajustes
 
@@ -86,13 +87,21 @@ que renasce (`loadOrCreateClock`) encontra `running_since` no banco e **pausa em
 (o instante do checkpoint, cujo `story_at` já é o valor naquele momento) com motivo `restart`;
 perde no máximo um intervalo, nunca soma o tempo parado.
 
-O checkpoint tira retrato e geração (`clockWriteGen`) na goroutine do `Run` e grava em outra
-(`writeClockCheckpoint`, sob `clockPersistMu`). Todo retrato entregue a uma gravação passa por
-`clockSnapshotForWriteLocked`, que incrementa a geração — inclusive os de `PersistTurnClose`,
-`PersistRoundClose`, `CloseSceneAndRound` e `PersistMatchEnd`, que gravam `match_clocks` sem
-`persistClock`. Se a geração mudou enquanto o checkpoint esperava, ele desiste: não sobrescreve um
-relógio mais novo (ex.: o pausado de uma troca de cena) com o rodando dele. Sobra a janela entre a
-comparação e o fim do `Save`.
+A sala coleta o retrato e a geração (`clockWriteGen`) na goroutine de `Run`.
+Outra goroutine chama `writeClockCheckpoint`. Se a geração mudou enquanto
+esperava `clockPersistMu`, a sala descarta o retrato. A chamada a
+`clockSnapshotForWriteLocked` avança a geração ao preparar os dados, inclusive
+para `PersistTurnClose`, `PersistRoundClose` e `CloseSceneAndRound`.
+Para um fechamento que não toma `clockPersistMu`, ainda existe uma janela
+entre a comparação e o fim do `Save`.
+
+No encerramento da partida, `matchEndDataLocked` avança a geração **antes** de
+`PersistMatchEnd`. Um checkpoint coletado durante a transação já tem essa mesma
+geração e pode trazer o relógio rodando. Depois de obter `clockPersistMu` e
+`persistMu`, a sala confere sob `r.mu` se o fim foi confirmado (`endedMsg`)
+ou aplicado à sessão (`IsEnded`). Em qualquer dos casos descarta o retrato,
+preservando o horário final e a pausa. Se a gravação do fim falhar, um
+checkpoint ainda atual pode ser gravado normalmente.
 
 **Primeira cena.** Ela nasce antes de o relógio ter horário; `MatchSession.StampSceneStartIfUnset`
 carimba o `story_started_at` da cena ativa quando o relógio fica definido — na criação da sessão
@@ -105,6 +114,17 @@ carimba o `story_started_at` da cena ativa quando o relógio fica definido — n
 `clockRealTime`, manda `clock_changed` direto às conexões que restam, sem passar pelo canal
 `broadcast` que o próprio `Run` drena). `removeClient` devolve `false` para uma conexão
 **substituída** pela mesma conta, que portanto não pausa nada.
+
+Se a conexão nova também sair durante a gravação do fim, a sessão pausa o tempo real
+na saída. Quem volta já vê o relógio parado. `Run` guarda a pausa em `pauseOnEndFailure`
+para continuar atendendo conexões enquanto `end_match` detém as travas de gravação.
+
+- Em caso de sucesso, a transação já gravou a pausa `end`. A sala restaura o relógio
+  usado no plano antes de chamar `EndMatchAt`. Assim a saída posterior não aumenta
+  o mínimo exigido para o encerramento já gravado.
+- Em caso de falha, o próprio `end_match` grava e anuncia a pausa `masterLeft` depois
+  de liberar `persistMu` e `clockPersistMu`, ainda sob a trava dos comandos do mestre.
+  Se ninguém voltou, a sala só fecha depois dessa tentativa de gravação.
 
 ## Duas pistas e o `seq`
 

@@ -106,6 +106,11 @@ até o mestre reenviar `add_npc` pelo WS: o verbo tolera a "duplicata" que o ban
 (o NPC já está em `match_participants`, `ErrNPCAlreadyInMatch`) e sincroniza a sessão mesmo
 assim — é assim que o REST-no-meio-da-partida se resolve.
 
+Se o mestre reviveu um NPC sem peça e o retirou da lista enquanto a sala estava vazia,
+o NPC fica fora da sessão quando a mesa reabre. Se o mestre o reinscrever com `add_npc`,
+a sessão recupera também a [remoção de Morto](match-status-effects.md#morto-dead) gravada
+nessa partida. Se o NPC continuar fora da sessão, o encerramento preserva a marca da ficha.
+
 **Pôr a peça de um NPC no tabuleiro também o inscreve.** Com a partida em andamento, o mestre
 põe uma peça pelo WS (`enqueue_master_action` com `move`, ver
 [`match-combat-ws.md`](match-combat-ws.md) §4); se o personagem é NPC dele e ainda não está na
@@ -113,6 +118,10 @@ partida, o game server roda o MESMO caminho do `add_npc` — `AddMatchNPCUC`, in
 `npc_added` e [`character_vitals_updated`](match-status-effects.md#character_vitals_updated)
 para o mestre e `bars_updated` — e só então cria a peça. Um NPC que já participa só
 ganha a peça. Tirar a peça (`remove`) **não** o desinscreve.
+
+Nos dois caminhos pelo WS, se o mestre reconectar e pedir o fim da partida durante a
+inscrição, o fim espera o comando inteiro. Se o fim já estiver em curso, a inscrição
+[aguarda o resultado](match-combat-ws.md#add_npc).
 
 **Remoção continua só-na-próxima-sala.** O `DELETE` abaixo não tem par ao vivo: tirar um NPC
 de uma sessão em andamento esbarra em regras de combate ainda não decididas (ação dele na

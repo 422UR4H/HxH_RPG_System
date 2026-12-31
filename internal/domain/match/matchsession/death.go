@@ -15,6 +15,16 @@ import (
 // máximo negativo). Decidido pelo HP aplicado, não pelo "dies" da resolução: o cálculo é uma
 // prévia, o fechamento é o que vale.
 
+// LoadDeathRemovals recupera a memória de quem teve Morto removido nesta partida.
+// Se a ficha morreu de novo, DeadMarks dá precedência ao efeito atual.
+func (s *MatchSession) LoadDeathRemovals(ids []uuid.UUID) {
+	for _, id := range ids {
+		if s.charSheets[id] != nil {
+			s.everDead[id] = true
+		}
+	}
+}
+
 // IsDead diz se o personagem tem o Morto.
 func (s *MatchSession) IsDead(charID uuid.UUID) bool {
 	for _, e := range s.statusEffects[charID] {

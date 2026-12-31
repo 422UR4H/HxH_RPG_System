@@ -10,6 +10,8 @@ import (
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
+	cssheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
@@ -21,9 +23,12 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
+	pgmatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
+	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -421,6 +426,31 @@ func deadAtOf(t *testing.T, pool *pgxpool.Pool, sheet uuid.UUID) *time.Time {
 	return at
 }
 
+// Uma ficha completa permite ao Init reconstruir as barras pelo gateway real.
+func createDeadNPC(t *testing.T, sheets *pgsheet.Repository, a matchEndFixture, name string) uuid.UUID {
+	t.Helper()
+	profile := cssheet.CharacterProfile{
+		NickName: name, FullName: name, Alignment: "Neutral", Birthday: a.data.StoryAt.AddDate(-20, 0, 0),
+	}
+	sh, err := cssheet.NewCharacterSheetFactory().Build(nil, &a.masterUUID, &a.campaignUUID, profile, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh.UUID = uuid.New()
+	// A ficha precisa de Stamina máxima positiva para a leitura das barras.
+	if err := sh.IncreaseExpForSkill(experience.NewUpgradeCascade(10_000), enum.Energy); err != nil {
+		t.Fatal(err)
+	}
+	hp := sh.GetAllStatusBar()[enum.Health]
+	if err := hp.SetCurrent(hp.GetMin() - 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := sheets.CreateCharacterSheet(t.Context(), sh); err != nil {
+		t.Fatal(err)
+	}
+	return sh.UUID
+}
+
 func TestPersistMatchEndDeadMarks(t *testing.T) {
 	setup := func(t *testing.T) (*pgxpool.Pool, *roundrepo.Repository, matchEndFixture) {
 		pool := pgtest.SetupTestDB(t)
@@ -468,6 +498,102 @@ func TestPersistMatchEndDeadMarks(t *testing.T) {
 		}
 		if at := deadAtOf(t, pool, fx.victimSheet); at != nil {
 			t.Errorf("dead_at = %v, want NULL", at)
+		}
+	})
+
+	t.Run("end after rehydration clears only the death undone in this match", func(t *testing.T) {
+		pool, repo, a := setup(t)
+		sheets := pgsheet.NewRepository(pool)
+		statuses := pgstatuseffect.NewRepository(pool)
+		initSession := appmatch.NewInitMatchSessionUC(pgmatch.NewRepository(pool), sheets, repo, nil, nil, nil).
+			WithStatusEffects(statuses)
+		// A termina com três NPCs mortos. Só dois entram em B.
+		revived := createDeadNPC(t, sheets, a, "Revived")
+		stillDead := createDeadNPC(t, sheets, a, "Dead")
+		absent := a.victimSheet
+		for _, id := range []uuid.UUID{revived, stillDead, absent} {
+			addParticipant(t, pool, a.matchUUID, id)
+			at := a.data.GameEndAt.Add(-time.Minute)
+			a.data.StatusEffects = append(a.data.StatusEffects, statuseffect.Write{
+				Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: id, Kind: statuseffect.KindDead, AppliedAt: at, UpdatedAt: at},
+				Event: &statuseffect.Event{ID: uuid.New(), MatchID: a.matchUUID, SceneID: a.data.End.Scene.GetID(),
+					RoundID: a.data.End.Round.GetID(), Change: statuseffect.ChangeApplied, HappenedAt: at},
+			})
+			a.data.DeadMarks = append(a.data.DeadMarks, appmatch.DeadMark{SheetID: id, Dead: true})
+		}
+		if err := repo.PersistMatchEnd(ctx, a.data); err != nil {
+			t.Fatal(err)
+		}
+
+		b := uuid.MustParse(pgtest.InsertTestMatch(t, pool, a.masterUUID.String(), a.campaignUUID.String(), "B"))
+		addParticipant(t, pool, b, revived)
+		addParticipant(t, pool, b, stillDead)
+		session, err := initSession.Init(ctx, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !session.IsDead(revived) || !session.IsDead(stillDead) {
+			t.Fatal("the two NPCs must start B with the deaths from A")
+		}
+		if err := repo.EnsureSceneAndRound(ctx, b, session.GetActiveScene(), session.GetActiveRound()); err != nil {
+			t.Fatal(err)
+		}
+		hp := 3
+		change, err := appmatch.NewStatusEffectsUC().Remove(session, a.masterUUID, a.masterUUID, session.StatusEffectsOf(revived)[0].ID, &hp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(change.HP) != 1 || len(change.Writes) != 1 || change.Writes[0].Event == nil {
+			t.Fatalf("expected an HP change and a removal event: %+v", change)
+		}
+		ev := change.Writes[0].Event
+		ev.ID, ev.MatchID, ev.HappenedAt = uuid.New(), b, time.Now().UTC().Truncate(time.Microsecond)
+		ev.SceneID, ev.RoundID = session.GetActiveScene().GetID(), session.GetActiveRound().GetID()
+		bars := change.HP[0].Sheet.GetAllStatusBar()
+		if err := statuses.Write(ctx, change.Writes, []appmatch.SheetStatusBars{{
+			CharacterID: revived, Health: bars[enum.Health], Stamina: bars[enum.Stamina], Aura: bars[enum.Aura],
+		}}); err != nil {
+			t.Fatal(err)
+		}
+
+		resumed, err := initSession.Init(ctx, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resumed.IsDead(revived) || !resumed.IsDead(stillDead) || resumed.GetActiveRound().GetID() != ev.RoundID {
+			t.Fatal("the saved round must resume with only the second NPC dead")
+		}
+		sheet, err := resumed.GetCharSheet(revived)
+		if err != nil || sheet.GetAllStatusBar()[enum.Health].GetCurrent() != hp {
+			t.Fatalf("the revived NPC must resume at %d HP: %v", hp, err)
+		}
+		if at := deadAtOf(t, pool, revived); at == nil || !at.Equal(a.data.GameEndAt) {
+			t.Fatalf("dead_at changed before B ended: %v", at)
+		}
+		real := ev.HappenedAt.Add(time.Hour)
+		end, err := resumed.EndMatchAt(a.data.StoryAt, true, real)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := appmatch.MatchEndData{MatchUUID: b, GameEndAt: real, StoryAt: end.StoryAt, Clock: resumed.Clock().Snapshot(real),
+			End: appmatch.RoundEnd{Scene: end.Scene, Round: end.Round}}
+		dead, undone := resumed.DeadMarks()
+		for _, id := range dead {
+			data.DeadMarks = append(data.DeadMarks, appmatch.DeadMark{SheetID: id, Dead: true})
+		}
+		for _, id := range undone {
+			data.DeadMarks = append(data.DeadMarks, appmatch.DeadMark{SheetID: id})
+		}
+		if err := repo.PersistMatchEnd(ctx, data); err != nil {
+			t.Fatal(err)
+		}
+		if at := deadAtOf(t, pool, revived); at != nil {
+			t.Errorf("revived NPC dead_at = %v after B, want NULL", at)
+		}
+		for _, id := range []uuid.UUID{stillDead, absent} {
+			if at := deadAtOf(t, pool, id); at == nil || !at.Equal(a.data.GameEndAt) {
+				t.Errorf("NPC %s dead_at = %v, want the end of A", id, at)
+			}
 		}
 	})
 

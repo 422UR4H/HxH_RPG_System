@@ -44,12 +44,28 @@ na entrada. A posição e as barras passam pelos filtros normais da sala. Na
 surpresa com `keep`, o sucesso atualiza a lista da tentativa para o mestre.
 A reação abre antes da nova resolução, inclusive quando a percepção muda o alcance.
 
-Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. O servidor
-reconstrói a sessão antes de publicar a sala. Falha ao ler a partida ou recuperar
+Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. Se precisar
+criar uma sala, o servidor relê o fim antes de reconstruir a sessão. A partida
+pode ter terminado desde a leitura anterior ao upgrade. Nesse caso o mestre
+recebe `match_ended` e fechamento 4002. Falha ao reler o fim ou recuperar
 suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
-O desligamento cancela as leituras pendentes. A nova conexão do mestre pode
-receber o estado enquanto a anterior conclui uma transição, mas seus comandos
-aguardam o término da abertura.
+O desligamento cancela as leituras pendentes.
+
+A nova conexão do mestre pode receber o estado enquanto a anterior conclui um
+comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
+`close_turn` e [`end_match`](api/match-clock.md#end_match). Os outros comandos do
+mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
+[inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
+da ação do mestre. A trava vem antes de `transitionMu` e das
+[travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
+confere `client.done` e descarta comandos de uma conexão que já fechou.
+
+Ao esvaziar, `Room.Run` só fecha a sala se `masterTurnMu.TryLock` conseguir a
+trava. Enquanto um comando da conexão substituída ainda a segura, a sala
+continua atendendo registros e envios. Toda `ReadPump` que executa um comando
+já agendou o `unregister` para a saída. Ao sair, ela faz a sala conferir de
+novo se está vazia, mesmo quando a conta já trocou de conexão. Essa espera
+não se aplica ao desligamento pelo Hub.
 
 ## Máquina de Estados
 
@@ -58,8 +74,12 @@ Lobby → Playing → Closed
 ```
 
 - **Lobby** → **Playing**: Apenas o mestre pode iniciar (`StartMatch`). Valida `userUUID == masterUUID` e `state == RoomStateLobby`. Chama `StartMatchUC.Start` que persiste `game_start_at` no banco e rejeita enrollments pendentes.
-- **Playing** → **Closed**: Sala fecha quando o último client desconecta, no `end_match` (todos recebem `match_ended` + close 4002) ou via `Hub.Stop()`.
+- **Playing** → **Closed** quando a sala fica sem clientes e sem comandos do mestre em curso, quando o `end_match` é gravado (`match_ended` e fechamento 4002) ou via `Hub.Stop()`.
 - Só a conexão do **mestre** cria a sala (abre o lobby). O jogador que conecta sem sala recebe `lobby_not_open` + close 4001; o mestre pode cancelar o lobby (`cancel_lobby` → `lobby_closed`). Contrato: [`api/game-lobby.md`](api/game-lobby.md).
+
+Fechar o lobby ou encerrar a partida pode coincidir com a parada do hub. Todas essas
+chamadas a `Room.Stop` fecham o canal `stop` uma única vez (`sync.Once`). O pedido
+de parada retorna sem esperar a saída da sala. Só `Room.Run` fecha `done`, ao sair.
 
 As tabelas abaixo são o núcleo original do protocolo. As mensagens do lobby, do mapa e da mesa
 estão nos contratos: [`api/game-lobby.md`](api/game-lobby.md), [`api/maps.md`](api/maps.md)

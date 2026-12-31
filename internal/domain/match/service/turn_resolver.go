@@ -119,8 +119,11 @@ type ResolveInput struct {
 	// na esquiva dela. Lido, nunca escrito; nil = nenhuma gastou.
 	ActLedgers map[uuid.UUID]*match.ModifierLedger
 	Targets    TargetReader // nil disables target routing
-	Rules      match.MatchRules
-	Weapons    *item.WeaponsManager
+	// Com nil, calcula a interação na abertura. Uma lista vazia registra que não houve
+	// interação, por exemplo se a corrente pulou o passo ou a parede já caiu.
+	InteractionsAtOpen []WallResult
+	Rules              match.MatchRules
+	Weapons            *item.WeaponsManager
 	// Effects são os efeitos de status de cada personagem, pela mesma chave de Sheets. Pesam
 	// nas rolagens que a resolução deriva (statuseffect.RollEffectOf): o acerto lê os do
 	// atacante, a reação os do alvo. nil, ou uma entrada ausente, é "sem efeitos".
@@ -148,6 +151,9 @@ func (in ResolveInput) defenseEffects(defender, attacker uuid.UUID) []statuseffe
 // usa CharacterResults e os contra-ataques usam Counterattacks, um
 // resultado por golpe, mesmo quando a ação principal caiu.
 type TurnResolution struct {
+	// O autor do golpe vem da ação do turno, inclusive na leitura do histórico.
+	// Serve à projeção do repelir e não é um campo da mensagem.
+	AttackerID uuid.UUID
 	// A revelação acompanha o turno liquidado mesmo se a sala já abriu outro.
 	// O autor permite aplicar o corte de Escondido antes de enviar o id.
 	FeintActionID, FeintActorID uuid.UUID
@@ -420,6 +426,14 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 
 		tr.resolveCounterattacks(in, res)
 
+		// Preserve a ordem de ataque e interação por parede nas novas leituras.
+		// Cada ocorrência consome um resultado da abertura, sem alterar a lista da sessão.
+		byWall := make(map[string][]int, len(in.InteractionsAtOpen))
+		used := make([]bool, len(in.InteractionsAtOpen))
+		for i, wr := range in.InteractionsAtOpen {
+			id := wr.UpdatedWall.ID
+			byWall[id] = append(byWall[id], i)
+		}
 		for _, targetID := range a.TargetID {
 			switch in.Targets.CategorizeTarget(targetID) {
 			case TargetKindCharacter:
@@ -432,7 +446,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				wall, found := in.Targets.GetWall(targetID.String())
 				if !found || wall.Destroyed {
 					// Rubble takes nothing: no blow lands on it, no passage is left to open.
-					continue
+					break
 				}
 				if a.Attack != nil && !a.Chain.Skipped {
 					raw, err := tr.rawDamage(in, a)
@@ -452,7 +466,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 						Kind:            WallResultKindAttack,
 					})
 				}
-				if a.Interact != nil && !a.Chain.InteractSkipped {
+				if in.InteractionsAtOpen == nil && a.Interact != nil && !a.Chain.InteractSkipped {
 					updated, ok := ApplyWallInteract(wall, a.Interact, false)
 					wr := WallResult{UpdatedWall: updated, Kind: WallResultKindInteract}
 					if !ok {
@@ -468,6 +482,22 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					Kind:    ResolutionErrUnknownTarget,
 					Detail:  "action target is neither a character nor a wall segment",
 				})
+			}
+			if len(byWall) == 0 {
+				continue
+			}
+			id := targetID.String()
+			if pending := byWall[id]; len(pending) > 0 {
+				i := pending[0]
+				byWall[id] = pending[1:]
+				used[i] = true
+				res.WallResults = append(res.WallResults, in.InteractionsAtOpen[i])
+			}
+		}
+		// Destruir a porta ou editar os alvos depois não apaga o que já aconteceu.
+		for i, wr := range in.InteractionsAtOpen {
+			if !used[i] {
+				res.WallResults = append(res.WallResults, wr)
 			}
 		}
 	}
@@ -874,6 +904,7 @@ func rollResultOf(o RollOutcome, cd *int) RollResult {
 
 // resolveStrike resolve um golpe com sua própria cadeia, respostas e retorno.
 func (tr TurnResolver) resolveStrike(in ResolveInput, a action.Action, res *TurnResolution) {
+	res.AttackerID = a.GetActorID()
 	chain := tr.seedChain(in, a)
 	landings := in.Turn.EscapeLandings()
 	for _, step := range buildChainOrder(a, in.Turn.GetReactions(), in.Turn.OpenedReactionIDs()) {

@@ -271,8 +271,8 @@ mappings:
       GET /charactersheets/{uuid}/combat-catalogue — armas que ESTA ficha sabe usar
       (proficiências + Fist sempre, nunca duplicado) com os números que decidem o que a arma
       faz (dice/flatDamage/defenseBonus, lidos de item.WeaponsManager), mais o vocabulário de
-      enum.SkillName que o wire de combate aceita (não é seletor: a corrente de testes ainda
-      não roda, ver flows/05-lacunas.md). Autorização reusa IGetCharacterSheet — quem lê a
+      enum.SkillName que o combate aceita, inclusive em tests[].skill na corrente
+      (docs/dev/api/match-skill-tests.md §16). Autorização reusa IGetCharacterSheet — quem lê a
       ficha lê o catálogo. Documentado junto das outras rotas de ficha, não em doc própria.
       Nasceu da ausência que o front supriu inventando "combat_strength" — ver
       docs/superpowers/specs/2026-09-20-backend-prep-front-combat-design.md §11.
@@ -402,8 +402,15 @@ mappings:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
     notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
+  - code_path: internal/app/game/clock_checkpoint_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Validade do checkpoint depois de uma gravação do relógio ou da decisão de encerrar.
   - code_path: internal/app/game/end_match.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -473,11 +480,15 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
         reason: Aviso de efeito exclusivo para o jogador
@@ -500,11 +511,16 @@ mappings:
     notes: npc_cards — livro de cards de NPC por conexão (Client.SendMessage), catálogo e Escondidos refeitos pela sala
   - code_path: internal/domain/match/matchsession/status_effects.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
     notes: Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus
   - code_path: internal/application/match/status_effects.go
@@ -531,6 +547,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/character-sheet.md
@@ -539,7 +557,7 @@ mappings:
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
         reason: Catálogo dos status, o que pesa nos testes, crítico e morte, como o jogador lê
-    notes: Morte no fechamento do turno (applyDeaths), dead_at só no fim da partida, remove_status_effect com hp
+    notes: Morte no fechamento do turno (applyDeaths), remoções recuperadas por LoadDeathRemovals, dead_at só no fim da partida, remove_status_effect com hp
   - code_path: internal/domain/match/matchsession/dice.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -568,7 +586,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Eventos de status gravados com o efeito (snapshot, status_event_viewers, action_uuid), ListEventsByMatch, LatestListings
+    notes: Eventos de status gravados com o efeito (snapshot, status_event_viewers, action_uuid), ListEventsByMatch, LatestListings, ListDeathRemovals
   - code_path: internal/gateway/pg/statuseffect/reveals.go
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -630,6 +648,8 @@ mappings:
   # ─── Percepção por ficha ───
   - code_path: internal/domain/match/matchsession/stealth.go
     dev_docs:
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
@@ -813,7 +833,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'SkillTestsUC (sem I/O) e a consequência da falha: status (pulando o que já tem, D6), dano, morte (D8)'
+    notes: 'SkillTestsUC aplica os status da falha antes de calcular a Defesa e o dano (D6–D7). Um status posterior preserva esse resultado. Morte em D8.'
   - code_path: internal/app/game/skill_tests.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -991,12 +1011,14 @@ mappings:
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
         confidence: possibly_affected
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
-    notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived, projeção, gravação no fechamento, match_full_state.chains'
+    notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived pela visão da abertura, barras pela leitura da finta, projeção, gravação no fechamento, match_full_state.chains'
   - code_path: internal/app/game/chain_ledger.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -1264,6 +1286,11 @@ mappings:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     notes: status_effect_events
+  - code_path: migrations/20261231000012_removed_deaths.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Índice parcial das remoções de Morto por partida e ficha.
   - code_path: migrations/20261118000001_actions_hidden_from.sql
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -1325,7 +1352,29 @@ mappings:
         confidence: possibly_affected
     notes: Campaign use cases
 
+  - code_path: internal/gateway/pg/campaign/read_campaign.go
+    dev_docs:
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+    notes: A próxima partida visível para o leitor define o horário e a ordem da lista pública.
+
   # ─── Campaign: REST API ───
+  - code_path: internal/app/api/campaign/campaign_response.go
+    dev_docs:
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/campanhas.md
+        confidence: directly_affected
+      - path: docs/game/partidas.md
+        confidence: directly_affected
+    notes: "GET /campaigns/{uuid} — visibilidade de fichas e partidas"
+
   - code_path: internal/app/api/campaign/delete_campaign.go
     dev_docs:
       - path: docs/dev/api/campaign.md
@@ -1344,8 +1393,21 @@ mappings:
     dev_docs:
       - path: docs/dev/api/campaign.md
         confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
     game_docs: []
     notes: "DeleteCampaign gateway"
+
+  - code_path: migrations/20261230000004_cascade_match_participants.sql
+    dev_docs:
+      - path: docs/dev/api/match.md
+        confidence: directly_affected
+      - path: docs/dev/api/campaign.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
+        confidence: directly_affected
+    game_docs: []
+    notes: A exclusão da partida remove os vínculos de participação e preserva as fichas.
 
   # ─── Scenario ───
   - code_path: internal/domain/entity/scenario/
@@ -1485,6 +1547,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/turns-rounds.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
     notes: >-
       TurnResolver — routes Action targets (character vs wall) and computes resolution.
       Fase 8: lê a condição do mestre no acerto e no dano (só o ajuste; viés recusado);
@@ -1525,7 +1589,11 @@ mappings:
     game_docs:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: ModifierLedger — bônus/penalidade acumulados, com escopo, alvo e origem (system|master); os três do duelo (repelir, aparar, reserva da esquiva fechada) vivem até o próximo ato do dono que os gasta (LifetimeNextOwnAct, Act); o bônus do repelir lembra a arma (MadeWith)
+    notes: >-
+      ModifierLedger acumula bônus e penalidades com escopo, alvo e origem (system|master).
+      Repelir, aparar e a reserva da esquiva fechada valem até o ato do dono que os gasta
+      (LifetimeNextOwnAct, Act). MadeWith.Same equipara arma omitida e Fist para o
+      bônus de repelir e a conversão do golpe preparado em repelir ou contra-ataque.
 
   - code_path: internal/domain/match/own_act.go
     dev_docs:
@@ -1648,7 +1716,10 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
     notes: >-
+      Init lê os efeitos atuais e as remoções de Morto da própria partida para as fichas participantes.
       B11 (spec §4.3): before building the session, Init reads the match's board and calls
       the SAME AddMatchNPCUC.Add for every piece whose character is not yet a participant
       — idempotent, and it never aborts Init (ErrSheetNotNPC/ErrCharacterSheetNotFound/
@@ -1704,6 +1775,8 @@ mappings:
   - code_path: internal/gateway/pg/matchmap/
     dev_docs:
       - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/campaigns-scenarios.md
         confidence: directly_affected
     notes: Match-Maps gateway (upsert/get/delete match_maps table)
 
@@ -2038,12 +2111,15 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
     notes: >-
       applyMasterPieceAction — o braço de peça do enqueue_master_action (spec
       2026-09-27-combat-closure-back §4.3, B14 + o move de B9 + B11 com a sala viva):
       arrastar, pôr e tirar peça no meio da partida, com ou sem turno aberto;
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
+      Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
 
   - code_path: internal/app/game/master_action_record.go
     dev_docs:
@@ -2176,8 +2252,18 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/end_match_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Releitura antes de recriar uma sala e fechamento 4002 se o fim já foi gravado.
+
   - code_path: internal/app/game/handler.go
     dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2190,8 +2276,38 @@ mappings:
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
+  - code_path: internal/app/game/roster_integration.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Barreira do teste de integração na chegada do comando à trava do mestre.
+
+  - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      Reinscrição por add_npc ou pela peça em concorrência com end_match.
+      Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
+
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2214,6 +2330,9 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: possibly_affected
     notes: >-
+      masterTurnMu exclui os demais comandos do mestre nas transições de turno
+      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +
@@ -2307,6 +2426,17 @@ mappings:
       doc tracks; written for Fase 8 (React) of the case-conversion unification.
 
   # ─── Domain Services (Engines/Use Cases) ───
+  - code_path: internal/gateway/pg/sheet/update_character_sheet.go
+    dev_docs:
+      - path: docs/dev/api/character-sheet.md
+        confidence: directly_affected
+      - path: docs/dev/character-sheet/status.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/ficha-de-personagem/status.md
+        confidence: directly_affected
+    notes: A edição da ficha preserva os saldos de Vida, Stamina e Aura na gravação.
+
   - code_path: internal/gateway/pg/sheet/update_nen_hexagon_value.go
     dev_docs:
       - path: docs/dev/api/character-sheet.md
@@ -2627,6 +2757,9 @@ mappings:
       porque os critérios de pronto das Fases 3 e 4 citam números exatos.
 
   - code_path: internal/domain/match/service/projection.go
+    game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
@@ -2651,6 +2784,9 @@ mappings:
       inteiro, mas TurnResolution.HiddenTargetsHit conta os golpes que acertaram (não
       esquivou, aparou nem foi barrado) — só o número, na cópia projetada; wire
       `hiddenTargetsHit` (omitempty) no resolution_updated e no resolution do histórico.
+      Repelir em cadeia: sem perceber o atacante nem quem repeliu, o leitor perde os
+      resultados dos alvos seguintes barrados, inclusive o da própria ficha.
+      O ataque e a reação têm registros de percepção distintos, mesmo para a mesma ficha.
 
   - code_path: internal/domain/match/entity/battle/blow.go
     dev_docs:
@@ -2761,6 +2897,12 @@ mappings:
 
   - code_path: internal/application/match/change_round_mode.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
@@ -2771,7 +2913,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      ChangeRoundModeUC troca o round ativo entre Free e Race, restrito ao mestre.
+      Só o mestre pode trocar o regime do round ativo entre Free e Race, entre turnos.
+      A volta ao Free encerra a batalha e tira a Guarda aberta fora do turno.
       Alcançável via change_round_mode/round_mode_changed. Iniciativa — a regra de
       jogo que normalmente forçaria Race — continua fora; isto só liga o regime.
       Fase 3.
@@ -2847,9 +2990,9 @@ mappings:
         confidence: directly_affected
     notes: >-
       ResolveReaction calcula o saldo do repelir pela margem menos a perda de velocidade,
-      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
-      (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
-      alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.
+      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A esquiva fechada
+      e o escape fechado usam o menor total de Reflexo e Evasão. Só no round disputado
+      geram reserva de esquiva contra terceiros (DimDodge, ScopeAllBut do atacante).
       Fase 8: a condição do mestre é lida em todas as derivações (reflexo, Evasion,
       aparo, defesa padrão via Action.DefaultDefense) — antes da reserva da esquiva
       fechada.

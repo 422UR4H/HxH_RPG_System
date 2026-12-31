@@ -31,7 +31,31 @@ flowchart TB
 **`MatchSession` não tem lock próprio.** `room.go` é a única serialização: quem tocar na
 sessão precisa segurar `r.mu` (leitura ou escrita conforme o caso). Isso está documentado em
 `.github/instructions/game-server.instructions.md` e é fácil de violar — todo `Execute` novo
-que receber a sessão herda essa obrigação.
+que receber a sessão herda essa obrigação. Quando um golpe ou interação altera uma parede,
+a sala atualiza a cópia do tabuleiro e a da sessão sob a mesma trava de escrita. Assim, a
+declaração de movimento só pode consultar a parede antes ou depois da alteração completa.
+No fechamento, `MatchSession.applyResolution` aplica o dano na sessão antes de calcular
+a próxima ação. A sala copia o resultado para o tabuleiro ainda sob a trava de `Execute`
+e a libera antes de avisar os clientes e recalcular a visibilidade.
+
+Se `open_next_action` ou `pull_action` fecha um ataque e abre uma interação com a mesma
+porta, a interação já considera a Vida restante. Se a porta caiu, não há interação
+nem aviso de mudança de estado. Se resistiu, a sala grava primeiro o tabuleiro com o
+dano e só então aplica a interação na abertura do próximo turno.
+
+A sessão guarda o resultado de cada interação até o fechamento, inclusive se falhou.
+A prévia, a reconexão do mestre e a resolução liquidada mostram o que a abertura fez.
+Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interação traz
+`open: true` e o tabuleiro gravado traz a porta fechada. O golpe continua a ser
+recalculado sobre o tabuleiro atual.
+
+Após uma edição, `TurnResolver` percorre os alvos na ordem atual de `targetId`.
+Para cada ocorrência de uma parede, lista o ataque se ela ainda estiver de pé.
+Em seguida inclui a interação daquela ocorrência na abertura, mesmo que a
+parede já tenha caído ou saído do mapa.
+As interações dos alvos retirados vêm no fim, na ordem em que aconteceram.
+Acrescentar um alvo não executa outra interação. A sessão descarta essa lista
+ao fechar o turno, antes de calcular a abertura seguinte.
 
 ## O que sobrevive a um restart
 
@@ -46,6 +70,7 @@ que receber a sessão herda essa obrigação.
 | Valores que o mestre sobrepôs | ✅ | `overridden_action_values`, drenados do `MatchSession` na mesma transação |
 | O que cada jogador viu, ao vivo, do movimento da action e do pouso de uma fuga | ✅ | `action_move_viewers` e `turn_landing_viewers`, na mesma transação — o `GET /history` projeta o `move`/`landing` por eles |
 | HP após o dano | ✅ | `UpdateStatusBars`, na transação do `PersistTurnClose` (`TurnCloseData.StatusBars`), nos **três** verbos que fecham turno |
+| Remoção de Morto já gravada | ✅ | A sessão recupera a remoção em `status_effect_events` da própria partida. [A marca da ficha só muda no encerramento](../status-effects.md#morte-fase-2). |
 | `Turn` **aberto** | ❌ | só memória |
 | `activeQueue` (ações declaradas, não abertas) | ❌ | **morre com o processo** |
 | Atos do mestre | ✅ | `master_actions` e `master_action_viewers`, no fechamento se o turno estiver aberto |

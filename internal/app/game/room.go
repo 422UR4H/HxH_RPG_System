@@ -110,9 +110,10 @@ type IEditAction = appmatch.IEditAction
 type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
-	// A reconexão troca o socket, mas a conexão anterior pode ainda estar
-	// abrindo o turno. A transição exclui outros comandos do mestre. Fora
-	// dela, o relógio e o ajuste de barras podem prosseguir em paralelo.
+	// A reconexão troca o socket sem interromper o comando em curso.
+	// Mudar de turno e encerrar a partida excluem os demais comandos do
+	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
+	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
 	// Commands normally run concurrently. A switch spans validation, I/O, installation
 	// and direct delivery, so no command can operate on a half-replaced board.
@@ -136,6 +137,7 @@ type Room struct {
 	register   chan *Client
 	unregister chan *Client
 	stop       chan struct{}
+	stopOnce   sync.Once
 	// done is closed when Run returns — B7 (spec §4.6). Register and the unregister send in
 	// ReadPump both select on it, so neither blocks forever against a Room whose goroutine
 	// already exited: Register returns ErrRoomClosed instead of hanging on an unregister
@@ -315,12 +317,17 @@ type Room struct {
 	// ending: o end_match planejou o fim e está gravando (fora de mu). Enquanto vale, o tempo real
 	// não cobra (chargeRealTime). Protegido por mu.
 	ending bool
+	// A saída do mestre durante a gravação só gera pausa própria se o
+	// fim falhar. O comando em curso recolhe a pausa sob r.mu.
+	pauseOnEndFailure *clock.Pause
 	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
 	// de mu (a janela da N-2). nil em produção.
 	afterTickCharge func()
 	// afterTickPersist, só em teste: roda no tick do tempo real depois da gravação e antes de
 	// decidir se avisa (a janela de um end_match que começa ali e falha). nil em produção.
 	afterTickPersist func()
+	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
+	afterSessionWallUpdate func()
 
 	deps RoomDeps
 }
@@ -492,12 +499,14 @@ func (r *Room) Broadcast(data []byte) {
 	r.broadcast <- data
 }
 
+// O fim da partida ou o fechamento do lobby pode coincidir com a parada do hub.
 func (r *Room) Stop() {
-	select {
-	case <-r.stop:
-	default:
-		close(r.stop)
-	}
+	r.signalStop(func() { close(r.stop) })
+}
+
+// Só uma chamada pode emitir o sinal, mesmo que o canal ainda esteja aberto.
+func (r *Room) signalStop(signal func()) {
+	r.stopOnce.Do(signal)
 }
 
 func (r *Room) Run() {
@@ -523,34 +532,32 @@ func (r *Room) Run() {
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
 			r.mu.Lock()
-			endedMsg := r.endedMsg
 			old, hadOld := r.clients[client.userUUID]
-			r.mu.Unlock()
-			// Entrou depois do fim (a sala ainda não parou): o mesmo match_ended e o 4002 de quem
-			// estava à mesa, sem entrar nela.
-			if endedMsg != nil {
-				sendMatchEnded(client, endedMsg)
-				r.transitionMu.RUnlock()
-				continue
-			}
-
 			// B4 (spec §4.6): the same account connecting again — a second tab, a reload that
 			// raced its own close — means the LAST connection wins. The old one is told and
 			// closed BEFORE the new one is written into r.clients. Neither the send nor the
 			// close runs with r.mu held: SendMessage/Close never touch the room's state.
 			// Close() signals `done`, never closes `send` — the old client's own WritePump
 			// flushes this error out before it tears the connection down, and the unregister
-			// its ReadPump sends afterwards is a no-op: by then r.clients[userUUID] already
+			// its ReadPump sends afterwards cannot remove the user: r.clients[userUUID]
 			// points at the NEW client, so the pointer guard below skips the removal instead
 			// of evicting the connection that replaced it (review focus 5).
-			if hadOld && old != client {
+			if r.endedMsg == nil && hadOld && old != client {
+				r.mu.Unlock()
 				old.SendMessage(NewErrorMessage(
 					"connection_replaced", "Sua conta entrou de novo em outro lugar.",
 				))
 				old.Close()
+				r.mu.Lock()
 			}
-
-			r.mu.Lock()
+			// O fim pode ter sido gravado até durante a troca de conexão.
+			// Confira na mesma seção que inclui o cliente na lista do fim.
+			if endedMsg := r.endedMsg; endedMsg != nil {
+				r.mu.Unlock()
+				sendMatchEnded(client, endedMsg)
+				r.transitionMu.RUnlock()
+				continue
+			}
 			r.clients[client.userUUID] = client
 			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
 			delete(r.optionViews, client.userUUID)
@@ -678,31 +685,26 @@ func (r *Room) Run() {
 			client.SetRoom(r)
 
 		case client := <-r.unregister:
-			// Guard: only remove if this exact client pointer is still registered.
-			// A reconnecting user (e.g. React Strict Mode double-invoke) may have
-			// already replaced the map entry before the old goroutine unregisters —
-			// without this check the new connection would be evicted and the room
-			// would close spuriously.
-			if !r.removeClient(client) {
-				continue
+			// Só a saída da conexão atual remove o usuário e pausa o relógio.
+			if r.removeClient(client) {
+				r.dropConfiguringOf(client.userUUID)
+				r.broadcastPlayerLeft(client)
+				if r.IsMaster(client.userUUID) {
+					r.pauseClockMasterLeft()
+				}
 			}
 
-			r.dropConfiguringOf(client.userUUID)
-			r.broadcastPlayerLeft(client)
-			// A conexão do mestre saiu (substituída não chega aqui): o relógio pausa já, antes
-			// do retorno da sala vazia — gravar vale mesmo sem ninguém para avisar.
-			if r.IsMaster(client.userUUID) {
-				r.pauseClockMasterLeft()
-			}
-
-			r.mu.RLock()
-			empty := len(r.clients) == 0
-			r.mu.RUnlock()
-			if empty {
+			// Uma conexão substituída ainda pode estar executando um comando
+			// do mestre. Run precisa continuar atendendo registros e envios,
+			// sem esperar a trava. Toda ReadPump que começou um comando já
+			// instalou o defer de unregister. Ao soltar a trava e sair, ela
+			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
+			if r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
 				r.mu.Lock()
 				r.state = RoomStateClosed
 				dropped := r.describeDroppedTurnLocked()
 				r.mu.Unlock()
+				r.masterTurnMu.Unlock()
 				logDroppedTurn(r.matchUUID, dropped)
 				return
 			}
@@ -1086,11 +1088,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	if r.IsMaster(client.userUUID) {
-		switch incoming.Type {
-		case MsgTypeOpenNextAction, MsgTypePullAction, MsgTypeCloseTurn:
+		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
+			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
+		if observe := r.deps.beforeMasterLock; observe != nil {
+			observe(r, exclusive)
+		}
+		if exclusive {
 			r.masterTurnMu.Lock()
 			defer r.masterTurnMu.Unlock()
-		default:
+		} else {
 			r.masterTurnMu.RLock()
 			defer r.masterTurnMu.RUnlock()
 		}
@@ -1195,6 +1201,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore,
 				append(result.ChangedLedgers(), chargedCharacters(roundCharge)...))
 			if result != nil {
+				r.mirrorClosedWallDamageLocked(result.ClosedResolution)
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
@@ -1245,8 +1252,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// persistClosedTurn (a DB round trip) and before announceOpenedTurn, so the
 				// table sees the turn that ended finish moving before the next one starts.
 				r.applyClosedEscapes(closedTurn, result.ClosedResolution)
-				// A blow on a wall lands with the blows on characters: at the close (see WallResult).
-				r.applyClosedWallDamage(session, result.ClosedResolution)
+				// O aviso do golpe acompanha o fechamento, depois das fugas.
+				r.broadcastWallResults(session, result.ClosedResolution, domainservice.WallResultKindAttack)
 				// The board — the escape's piece included — is written by persistClosedTurn, in the
 				// turn's own transaction (spec §4.3, "Quando persiste"; owner decision 2026-10-01):
 				// the board on disk and the turns on disk never disagree. Before announceOpenedTurn
@@ -1378,18 +1385,20 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				context.Background(), session, r.masterUUID, client.userUUID,
 				enum.RoundMode(payload.Mode),
 			)
-			requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
-			newMode = session.GetActiveRound().GetMode()
-			// Copies, taken after the switch: the record below writes them after the unlock.
-			modeScene, modeRound = snapshotSceneAndRound(modeScene, modeRound)
-			r.clearClockMergeLocked()
-			// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
-			// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
-			if err == nil && oldMode == enum.Race && newMode == enum.Free {
-				drops := session.TakeBattleFeints()
-				feints = r.battleFeintNoticesLocked(drops)
-				writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
-				battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
+			if err == nil {
+				requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
+				newMode = session.GetActiveRound().GetMode()
+				// Copies, taken after the switch: the record below writes them after the unlock.
+				modeScene, modeRound = snapshotSceneAndRound(modeScene, modeRound)
+				r.clearClockMergeLocked()
+				// Fim da batalha: do turno disputado para o livre, a Guarda aberta sai (spec §10).
+				// Na mesma seção crítica da troca; sem garantia de ordem entre o round_mode_changed (pista de difusão) e o status_effects_updated (pista direta).
+				if oldMode == enum.Race && newMode == enum.Free {
+					drops := session.TakeBattleFeints()
+					feints = r.battleFeintNoticesLocked(drops)
+					writes, _ = r.holdCancelledActionsLocked(drops, r.masterUUID, nil)
+					battleEnd, battleEnded = r.endBattleStatusEffectsLocked(session)
+				}
 			}
 		}
 		r.mu.Unlock()
@@ -1462,6 +1471,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
+				r.mirrorClosedWallDamageLocked(result.ClosedResolution)
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
@@ -1493,8 +1503,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// persistClosedTurn (a DB round trip) and before announceOpenedTurn, so the
 				// table sees the turn that ended finish moving before the next one starts.
 				r.applyClosedEscapes(closedTurn, result.ClosedResolution)
-				// A blow on a wall lands with the blows on characters: at the close (see WallResult).
-				r.applyClosedWallDamage(session, result.ClosedResolution)
+				// O aviso do golpe acompanha o fechamento, depois das fugas.
+				r.broadcastWallResults(session, result.ClosedResolution, domainservice.WallResultKindAttack)
 				// The board — the escape's piece included — is written by persistClosedTurn, in the
 				// turn's own transaction (spec §4.3, "Quando persiste"; owner decision 2026-10-01):
 				// the board on disk and the turns on disk never disagree. Before announceOpenedTurn
@@ -1877,6 +1887,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if err == nil && result != nil {
+				r.mirrorClosedWallDamageLocked(result.Resolution)
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
 					deaths: result.Deaths, deathDrops: result.DeathDrops,
@@ -1923,8 +1934,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// applying the escape's move first is what keeps the table from seeing the turn end
 		// with the piece still in its old slot.
 		r.applyClosedEscapes(closedTurn, result.Resolution)
-		// A blow on a wall lands with the blows on characters: at the close (see WallResult).
-		r.applyClosedWallDamage(session, result.Resolution)
+		// O aviso do golpe acompanha o fechamento, depois das fugas.
+		r.broadcastWallResults(session, result.Resolution, domainservice.WallResultKindAttack)
 		// Same as the two implicit closes: the board — the escape's piece included — is written
 		// by persistClosedTurn, in the turn's own transaction (spec §4.3).
 		r.persistClosedTurn(session, closedTurn, result.Resolution, nil, result.Damaged)
@@ -2968,9 +2979,9 @@ func (r *Room) announceOpenedTurn(
 	r.announceChainNews(chains)
 
 	if res != nil {
-		// The interacts land as the turn opens (the door opens with the step that reaches it);
-		// the blows wait for the close — applyClosedWallDamage.
-		r.broadcastWallResults(session, res.WallResults, domainservice.WallResultKindInteract)
+		// A porta abre com o passo de quem a alcança na abertura do turno.
+		// Os golpes caem no fechamento, dentro de MatchSession.applyResolution.
+		r.broadcastWallResults(session, res, domainservice.WallResultKindInteract)
 		// The projection for the turn just opened. publishResolution keeps this master-only on
 		// its own: the mechanics are public when a turn opens, but the calculation stays with
 		// the master until it closes (IsSettled is false here).
@@ -3619,6 +3630,7 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 			v.Hidden = nil
 			v.HiddenReactions = nil
 			applySightRecord(&v, playerID, chains.hiddenAtOpen, chains.hiddenReactions)
+			v.SawAttackerAtOpen = v.Perceives(res.AttackerID)
 			for id, c := range chains.rootReactions {
 				if v.HiddenReactions[id] {
 					v.Hidden[c] = true
@@ -5333,28 +5345,37 @@ func (r *Room) broadcastPlayerLeft(client *Client) {
 	}
 }
 
-// applyClosedWallDamage writes a closed turn's blows on walls to the board and tells the table —
-// the wall half of what applyResolution does for character HP. Before persistClosedTurn, so the
-// board the close saves holds them.
-func (r *Room) applyClosedWallDamage(session *matchsession.MatchSession, res *domainservice.TurnResolution) {
+// A sessão já aplicou o golpe antes de calcular a próxima abertura. A sala
+// espelha esse dano sob a mesma trava do Execute, antes de liberar os leitores.
+func (r *Room) mirrorClosedWallDamageLocked(res *domainservice.TurnResolution) {
 	if res == nil {
 		return
 	}
-	r.broadcastWallResults(session, res.WallResults, domainservice.WallResultKindAttack)
+	for _, wr := range res.WallResults {
+		if wr.Kind == domainservice.WallResultKindAttack && wr.Failure == "" {
+			r.mirrorWallLocked(wr.UpdatedWall)
+		}
+	}
 }
 
-// broadcastWallResults applies the results of one kind to the board and broadcasts them; an
-// interact that changed nothing (Failure) is not news.
-func (r *Room) broadcastWallResults(session *matchsession.MatchSession, results []domainservice.WallResult, kind domainservice.WallResultKind) {
+func (r *Room) mirrorWallLocked(w mapentity.WallSegment) {
+	if r.afterSessionWallUpdate != nil {
+		r.afterSessionWallUpdate()
+	}
+	r.walls[w.ID] = w
+}
+
+// O golpe chega aplicado. A interação só entra no tabuleiro na abertura,
+// depois de gravar o turno anterior. Uma tentativa sem efeito não gera aviso.
+func (r *Room) broadcastWallResults(session *matchsession.MatchSession, res *domainservice.TurnResolution, kind domainservice.WallResultKind) {
+	if res == nil {
+		return
+	}
 	changed := false
-	for _, wr := range results {
+	for _, wr := range res.WallResults {
 		if wr.Kind != kind || wr.Failure != "" {
 			continue
 		}
-		session.UpdateWall(wr.UpdatedWall)
-		r.mu.Lock()
-		r.walls[wr.UpdatedWall.ID] = wr.UpdatedWall
-		r.mu.Unlock()
 		switch wr.Kind {
 		case domainservice.WallResultKindAttack:
 			// HP changes are gated per-player by line of sight to the wall midpoint.
@@ -5362,6 +5383,10 @@ func (r *Room) broadcastWallResults(session *matchsession.MatchSession, results 
 			r.broadcastWallHpChanged(wr.UpdatedWall)
 			changed = true
 		case domainservice.WallResultKindInteract:
+			r.mu.Lock()
+			session.UpdateWall(wr.UpdatedWall)
+			r.mirrorWallLocked(wr.UpdatedWall)
+			r.mu.Unlock()
 			// Unrevealed secret doors must not leak their open/locked state to players.
 			if wr.UpdatedWall.WallType == mapentity.WallTypeSecretDoor && !wr.UpdatedWall.Revealed {
 				r.sendToMaster(NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{

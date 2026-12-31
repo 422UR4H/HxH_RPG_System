@@ -60,6 +60,27 @@ func TestStealthFailedTurnCloseDoesNotReopenEditing(t *testing.T) {
 	}
 }
 
+func TestManualHiddenOnPCOnlyListsChosenPlayer(t *testing.T) {
+	h := newHiddenTable(t)
+	actor := h.f.attackerID
+	h.hide(t, actor, map[string]any{"mode": "players", "playerIds": []uuid.UUID{h.f.bystanderUUID}})
+	chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+	assertStatusCount(t, "owner", h.pc, 0)
+	got := lastStatusUpdateFor(t, h.bc, actor).StatusEffects
+	assertKinds(t, "chosen", got, "hidden")
+	if !got[0].OnlyYou {
+		t.Error("the selected player is the only reader of the manual effect")
+	}
+
+	owner := reconnectMatchFullState(t, h.f, h.player, h.f.playerUUID)
+	assertKinds(t, "owner on reconnect", owner.StatusEffects[actor])
+	chosen := reconnectMatchFullState(t, h.f, h.blind, h.f.bystanderUUID)
+	assertKinds(t, "chosen on reconnect", chosen.StatusEffects[actor], "hidden")
+	if !chosen.StatusEffects[actor][0].OnlyYou {
+		t.Error("missing onlyYou on reconnect")
+	}
+}
+
 func TestStealthCountsOnlyPlayersForExclusiveVisibility(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -92,6 +113,8 @@ func TestStealthCountsOnlyPlayersForExclusiveVisibility(t *testing.T) {
 				if vis == nil || len(vis.PlayerIDs) != 1 || vis.PlayerIDs[0] != h.f.bystanderUUID {
 					t.Errorf("NPC readers = %+v, want only the selected player", vis)
 				}
+			} else {
+				assertKinds(t, "owner", lastStatusUpdateFor(t, h.pc, actor).StatusEffects, "hidden")
 			}
 			got := lastStatusUpdateFor(t, h.bc, actor).StatusEffects
 			assertKinds(t, "chosen", got, "hidden")
@@ -396,4 +419,32 @@ func TestUnavailableBoardDoesNotConsumePerceptionActions(t *testing.T) {
 			t.Error("lost stealth on unavailable board")
 		}
 	})
+}
+
+func TestEditStealthAfterForcedMoveUsesOriginalRoll(t *testing.T) {
+	f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
+	f.seedStatusBoard(t, statusNPCInSight)
+	f.setRollSource(&scriptedFaces{faces: []int{8, 7, 9}})
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	t.Cleanup(func() { _ = m.Close(); _ = p.Close(); _ = b.Close() })
+	applyAndWait(t, m, mc, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "hidden"})
+	sendWS(t, m, "enqueue_master_action", map[string]any{"targetIds": []uuid.UUID{f.attackerID}, "move": map[string]any{"forced": true, "position": [3]int{16, 4}}})
+	chatBarrier(t, m, mc, pc, bc)
+	first := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated)
+	if first.Stealth.Outcome.Total != 15 {
+		t.Fatalf("initial stealth = %+v, want 15", first.Stealth.Outcome)
+	}
+	applyAndWait(t, m, mc, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 4, "disadvantage": 0}})
+	sendWS(t, m, "edit_stealth", map[string]any{"attemptId": first.ID, "modifier": 1, "bias": -1})
+	chatBarrier(t, m, mc, pc, bc)
+	edited := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated)
+	owner := rawLast(t, "owner", pc, game.MsgTypePerceptionUpdated)
+	var ownerRoll struct{ Total int }
+	if err := json.Unmarshal(owner["stealth"], &ownerRoll); err != nil {
+		t.Fatal(err)
+	}
+	if ownerRoll.Total != 16 || edited.ID != first.ID || edited.Stealth.Outcome.Total != 16 || len(edited.Readings) == 0 ||
+		pc.count(game.MsgTypePerceptionUpdated) != 2 || owner["readings"] != nil || owner["visibility"] != nil || bc.count(game.MsgTypePerceptionUpdated) != 0 {
+		t.Fatalf("edited total %d, readings %d, owner %s, bystander reports %d", edited.Stealth.Outcome.Total, len(edited.Readings), owner, bc.count(game.MsgTypePerceptionUpdated))
+	}
 }

@@ -71,7 +71,7 @@ A **corrente** (testes dentro da ação e da reação) é outro fluxo, descrito 
 | Mensagem | Destino |
 |---|---|
 | [`skill_test_batch_updated`](#5-skill_test_batch_updated) | **por destinatário**: o mestre sempre, com o lote inteiro; cada jogador só se lê algum teste do lote, e só com os testes que lê |
-| `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão-match_full_state) |
+| `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão--match_full_state) |
 | [`action_chain_updated`](#162-action_chain_updated), [`feint_perceived`](#166-a-finta), [`reaction_configuring`](#167-o-card-configurando-a-reação), `match_full_state.chains`/`.configuringReactions` | a corrente (§16) |
 | [`character_hp_changed`](match-combat-ws.md#character_hp_changed), [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), `action_cancelled` | o que a falha causou — mensagens que já existem, na ordem de [§11](#11-ordem-das-mensagens) |
 
@@ -315,7 +315,7 @@ outros testes do lote **não** recebem), depois o que a falha causou ([§11](#11
 tinham desfecho ficam como estão. O lote ganha `concludedAt` e `rollMissing` (a escolha do mestre).
 
 **A escolha vira a preferência do mestre**, gravada **por usuário, em todas as partidas dele**: o
-próximo `match_full_state` do mestre traz `skillTestRollMissing` com ela ([§10](#10-reconexão-match_full_state)).
+próximo `match_full_state` do mestre traz `skillTestRollMissing` com ela ([§10](#10-reconexão--match_full_state)).
 O padrão, sem escolha gravada, é `true`. Se a gravação falhar, o conclude **vale mesmo assim** (a
 preferência fica só na sala; vai para o log).
 
@@ -524,7 +524,7 @@ Resumo por campo:
 
 ## 7. Quem vê o teste e a marca "Público"
 
-A lista de leitores de cada teste é **fixada no pedido** e nunca recalculada. O mestre **sempre** vê tudo
+No lote, a lista de leitores de cada teste é **fixada no pedido** e nunca recalculada. O mestre **sempre** vê tudo
 e **não entra** na lista (não é linha). Para os jogadores:
 
 | Situação | Quem lê cada teste |
@@ -554,7 +554,7 @@ a ver o que já era dele.
 
 (`Stealth`/Furtividade, `Feint`/Finta e o resto: ligadas.) Presente no pedido, `public` vale como veio.
 
-**A tabela vem no `match_full_state` do mestre** (`skillTestPrivateByDefault`, [§10](#10-reconexão-match_full_state))
+**A tabela vem no `match_full_state` do mestre** (`skillTestPrivateByDefault`, [§10](#10-reconexão--match_full_state))
 para a tela mostrar o padrão ao montar o pedido — mas **o front não precisa decidir**: mande `public`
 só se o mestre mexeu na marca; o servidor calcula o resto (e o padrão depende também dos status da falha,
 que a tabela não cobre — por isso o `batch.public` devolvido é a verdade).
@@ -605,7 +605,10 @@ segura não pode estar entre os que testam.`), antes de algum dado cair. Se aind
 Preso em que o personagem seguraria a si mesmo, ele é **pulado** para esse personagem (`skipped`), como o
 status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a regra é só do pedido.)
 
-**Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a
+**Dano.** `final = max(0, raw − defense)`. Quando há teste de Defesa, `defenseRoll.total` registra
+o resultado e `defense = max(0, defenseRoll.total)` dá o desconto. Por exemplo, com Defesa base 11,
+penalidade 14 e dano bruto 5, `defenseRoll.total` é −3, `defense` é 0 e `final` é 5.
+A defesa só conta se `defendable` é `true`: é a
 **Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
 aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
 tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
@@ -728,8 +731,9 @@ para mantê-los. Uma lista vazia, `owner` ou `default` deixa só o mestre e o do
 mesmo que o efeito continue com o mesmo `effectId`. Um id superado, um jogador de
 fora, o mestre na lista ou uma duplicação geram recusa sem mudar a seleção.
 O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre turnos.
-A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
-dados extras. Cada comparação conserva o ajuste de distância e de parede original.
+A edição usa a perícia e os efeitos de status do instante da tentativa e conserva
+as permissões. Alterar o viés pode pedir dados extras. A comparação por observador
+usa o resultado, o sentido, o ajuste de distância e parede e os cortes originais.
 
 Fechar o turno encerra a edição mesmo se a gravação precisar de nova tentativa.
 Editar uma Furtividade vigente de turno já encerrado gera `game_error`.
@@ -824,8 +828,8 @@ clique e só há atualização de `stealth` se a tentativa original ganhar leito
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status e de
-  equilíbrio do Tato. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
-  dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
+  equilíbrio do Tato. A Recuperação, a Cura de quem sangra desacordado e o atordoamento
+  depois do dano já usam [testes automáticos](#automatic_tests).
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.
 - **Dado digitado / dado físico** e a configuração "o jogador rola os testes que o sistema rola": futuro
@@ -1140,8 +1144,13 @@ Detalhes que valem para os quatro:
 - Editar o teste contra a **finta** só aceita `subject`, `bias` e `modifier`; o teste da finta **não
   pode ser removido**.
 - **A economia não se refaz**: uma edição no turno aberto muda o desfecho, nunca as barras já cobradas.
-- Quem lia cada teste é **fixado uma vez** por teste: mudar `public`/`displayMode` depois **não dá nem tira
-  leitores**; um teste acrescentado ganha os dele na hora (a regra da [§7](#7-quem-vê-o-teste-e-a-marca-público)).
+- O servidor [define os leitores](#7-quem-vê-o-teste-e-a-marca-público) **uma vez por teste**,
+  quando a corrente acontece. Se o mestre acrescenta um teste depois, a lista dele é definida
+  na inclusão. Mudar `public` ou `displayMode` depois não altera a lista de leitores.
+- `Vision` e `Hearing` são privados **por padrão na criação**. Se o mestre muda só o
+  `subject` de um teste público para uma dessas perícias, `public` continua `true`.
+  Quem já lia o teste vê a nova perícia. Quem passou a enxergar o personagem depois
+  da fixação dos leitores fica de fora.
 
 ### 16.5 Negar
 
@@ -1171,8 +1180,17 @@ Visão passiva. O mestre encontra o teste em `feintChecks` e pode editar
 `subject`, `bias` e `modifier`. O empate já dá a leitura. Quando a Visão falha
 automaticamente, o alvo é enganado e a próxima ação recebe zero de diferença.
 
-Quem percebe na abertura vê a marca em `turn_opened`. A notificação
-`feint_perceived` também avisa o alvo que passou depois de uma edição.
+O alvo que vê o autor e passa na abertura vê a marca em `turn_opened`.
+Se passar depois de uma edição, recebe `feint_perceived` se viu o autor
+na abertura, mesmo que ele tenha ficado Escondido depois. Quem recebeu
+`actorHidden` continua sem o aviso se passar a ver o autor. A Guarda
+em `feint_guards_updated` acompanha a visão atual e só identifica o par.
+
+Se o alvo perceber a imitação de movimento por edição, as
+[barras](match-combat-ws.md#bars_updated) passam a mostrar a cobrança real, só na
+ação. Essa atualização independe de `feint_perceived` e preserva o sigilo do
+turno que abriu com `actorHidden`.
+
 O acesso adquirido permanece até o fim. A diferença e a oportunidade de
 contra-atacar seguem o resultado atual. Um alvo enganado vê o movimento ou
 o golpe imitado. Na liquidação, todos os que veem a ação descobrem o blefe.

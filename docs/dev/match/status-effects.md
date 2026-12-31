@@ -157,7 +157,8 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
 O Debilitado pesa em **todo** teste da aptidão (acerto, reflexo, evasão, defesa, repelir,
 `actionSpeed`, `moveSpeed` e `skills[]`). **`skills[]`** ganhou o total derivado
 (`RollCheck.Result`, decisão 5): `deriveSkills` o recalcula na chegada, a cada edição do mestre e a
-cada mudança de status, e nada o lê para um desfecho ainda (a corrente de testes lerá).
+cada mudança de status. A [corrente de testes](skill-tests.md#fase-2--a-corrente-t1t15)
+usa seus próprios `skilltest.Check`. Ela não lê esse total de `skills[]`.
 
 **Escapes (provisório).** O Caído e a Guarda aberta põem desvantagem nos **dois** testes de **cada
 um** dos três escapes (o reflexo e o `moveSpeed`, ambos com `Reaction: escape`); o Caído também
@@ -515,24 +516,39 @@ Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-1
   o fechamento as leva como leva qualquer ficha dele. **Efeito colateral intencional:** o flush leva
   **toda** ficha em `unwrittenSheets`, inclusive as de um fechamento que falhou antes — as duas
   coisas (status e HP) ficam pendentes juntas ou vão juntas.
-- **A marca da ficha (`dead_at`)** só é escrita no **fim da partida**: a sessão registra quem morreu
-  e quem teve a morte desfeita (`DeadMarks()`); `PersistMatchEnd` faz `dead_at = COALESCE(dead_at,
-  fim)` ou `NULL`, na transação do fim.
+- **Retomada da partida.** Além dos efeitos atuais, `InitMatchSessionUC` pede a
+  `ListDeathRemovals` os IDs das fichas participantes com remoção de Morto gravada nessa partida.
+  O índice parcial da migração `20261231000012` cobre esses eventos em `status_effect_events`
+  (`change = 'removed'` e `snapshot->>'kind' = 'dead'`). A aplicação pode ter ocorrido em outra
+  partida. Se a leitura falhar, a sessão não abre. `LoadDeathRemovals` recompõe `everDead`
+  sem reaplicar o efeito ou alterar a Vida.
+- **A marca da ficha (`dead_at`)** só muda no **fim da partida**. Para quem termina com Morto,
+  inclusive quem morreu de novo, `DeadMarks()` indica a morte e `PersistMatchEnd` preserva a
+  data anterior ou grava a data do fim. Para quem teve Morto e termina sem ele, a mesma
+  transação limpa a marca. As demais fichas ficam como estavam.
 
 ## Fim da batalha: a Guarda aberta sai
 
-A única remoção feita pelo sistema (spec §10, decisão do dono 2026-11-27). No braço
-`MsgTypeChangeRoundMode` (`room.go`), na mesma seção crítica do `Execute`, quando o regime foi de
-`Race` para `Free` (o `SetRoundMode` que não muda nada não conta): `endBattleStatusEffectsLocked`
-(`status_effects.go`) tira o retrato de antes (`statusBeforeLocked`), chama
+`change_scene` cria outro round em `Free` (`planSceneChange`) e preserva o `openGuard`
+público. Só mudar o regime do mesmo round de `Race` para `Free` dispara a remoção
+do fim da batalha. A [brecha particular da finta](../../game/testes.md#a-falha-por-10-ou-mais-numa-finta-de-ataque)
+termina com a sequência na troca de cena.
+
+No tratamento de `MsgTypeChangeRoundMode` (`room.go`), a sala remove a Guarda pública
+na mesma seção crítica do `Execute` (decisão do dono de 2026-11-27, spec §10).
+`endBattleStatusEffectsLocked` (`status_effects.go`) tira o retrato de antes
+(`statusBeforeLocked`), chama
 `MatchSession.EndBattleStatusEffects` (uma remoção `ChangeRemoved` por `openGuard`, fichas em ordem
 estável) e passa a mudança por `settleStatusChangeLocked` com `statusUndo{}` — o mesmo pós-caso-de-uso
 do `runStatusEffectChange` do mestre, sem cliente, sem âncora e **sem desfazer**
-(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam): uma Guarda aberta aplicada no turno aberto
-fica com a aplicação e a saída em `turnWrites.statusEffects`, gravadas juntas no fechamento. Fora de
-turno, `holdStatusEffectWritesLocked` manda gravar na hora. Depois do unlock, do
-`recordRoundModeChanged`, do `round_mode_changed` e do `broadcastBars`, `announceStatusChange` grava
-(fora de turno) e anuncia pelo `syncStatusViews`.
+(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam).
+
+Com o turno aberto, `SetRoundMode` recusa a troca antes de mudar a sessão. Uma Guarda aberta
+aplicada nesse turno continua em `turnWrites.statusEffects` até o fechamento gravar a aplicação.
+Só então o mestre pode passar para `Free`. Para as remoções do fim da batalha,
+`holdStatusEffectWritesLocked` sempre pede gravação imediata, sem identificador de turno ou ação.
+Depois de soltar a trava, a sala chama `recordRoundModeChanged`, anuncia `round_mode_changed` e
+as barras e chama `announceStatusChange`, que grava as remoções e anuncia pelo `syncStatusViews`.
 
 O `runStatusEffectChange` do mestre é as mesmas três peças: `statusBeforeLocked` → o caso de uso →
 `settleStatusChangeLocked` (com `statusUndo{allowed: true, restore}`) → `announceStatusChange`.
@@ -658,14 +674,23 @@ recebe. Um NPC Escondido para o jogador não gera card.
 
 ## NPC ao vivo
 
-`enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha
-(`ListBySheets`, sem trava; falha = o `add_npc` é recusado ao mestre, com log) **antes** de o NPC entrar, e eles entram
-na sessão (`ReplaceStatusEffects`) na **mesma** seção de escrita do `AddNPC` — não há instante em
-que o NPC está no `charToPlayer` sem o Escondido dele (senão um jogador que se registrasse nesse
-meio ganharia o card do NPC, `npc_cards`, como se o visse). Depois `npc_added` vai ao mestre, os
-cards de NPC são refeitos (`refreshNPCCardsLocked`) e `syncSight()` manda barras e status. O
-`npc_added` (`sendToMaster`) e o `syncSight` seguinte correm na mesma goroutine e na mesma pista
-direta: o mestre recebe `npc_added` **antes** dos efeitos do NPC.
+`enrollLiveNPC` atende ao `add_npc` e à colocação da peça de um NPC ainda fora da sessão.
+Antes da entrada, `readLiveNPCStatusEffects` consulta os efeitos da ficha (`ListBySheets`) e
+as remoções de Morto dessa ficha na partida (`ListDeathRemovals`). Ambas as leituras ocorrem
+sem `r.mu`. Se uma falhar, a sala registra o erro e recusa a entrada.
+
+Depois que `AddNPC` aceita a ficha, a sala chama `ReplaceStatusEffects`, `LoadDeathRemovals` e
+`refreshNPCCardsLocked` na mesma seção de escrita. Assim o card do NPC fica protegido de quem
+não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a remoção de Morto
+mesmo se o NPC estava fora da lista quando a mesa reabriu. A mesma goroutine envia
+`npc_added` pelo `sendToMaster` e depois chama `syncSight`. Pela pista direta, o mestre recebe
+`npc_added` **antes** dos efeitos do NPC.
+
+Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
+`masterTurnMu` para leitura até o comando inteiro terminar. Se o NPC entrar, o
+`end_match` seguinte já encontra a remoção em `DeadMarks` e limpa `dead_at` se a
+ficha continuar viva. Se o fim for gravado primeiro, a inscrição pendente nem chega
+a escrever em `match_participants`.
 
 ## Histórico: eventos, listas, revelações e âncoras
 
@@ -751,7 +776,7 @@ só sem outro movimento pendente. A distinção é do instante da saída, não d
 cancelada depois da saída e uma que abriu antes dela parecem iguais na fila de agora. Nunca meia
 cadeia, nunca garfo. A aceita volta ao mesmo lugar (`insertByArrival` + `PriorityQueue.InsertAt`,
 pela ordem de chegada), com as edições do mestre de novo (`reapplyEdits`: valor editado, capturas,
-dados retirados) e os valores derivados escritos de volta como estavam antes da saída
+dados retirados e a escolha privada sobre Escondido) e os valores derivados escritos de volta como estavam antes da saída
 (`restoreDerived`) — **não** derivados de novo: um turno fechado entre o enqueue e a saída daria
 outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de um turno, quando o
 próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,
@@ -891,8 +916,10 @@ e os leitores atuais somente na partida dela. O mestre controla a visibilidade p
 [tentativa](../api/match-skill-tests.md#comandos-do-mestre). O ícone passa pela mesma
 lista da peça. `status_event_viewers` conserva a audiência original.
 
-A lista efetiva inclui o dono de PJ, além dos jogadores escolhidos. O mestre
-vê todos os NPCs por função e não entra nessa contagem nem em `onlyYou`.
+Sem tentativa vigente, `PerceivedEffect` preserva a lista manual explícita.
+Para ver o efeito, até o dono de PJ precisa constar nela. Com a tentativa vigente,
+`PerceivedEffect` inclui o dono do PJ na lista efetiva. O mestre vê todos os NPCs
+por função e fica fora da contagem de [`onlyYou`](../api/match-status-effects.md#exclusividade-de-um-efeito).
 Com Escondido mantido, o sucesso na [surpresa](combat-engine.md#surpresa-por-golpe)
 amplia a mesma lista por jogador. Não há evento de aplicação de status nem
 mudança nos leitores antigos. `relayHiddenChange` confere a visão de novo ao
