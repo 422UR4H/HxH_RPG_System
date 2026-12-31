@@ -68,7 +68,11 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	if !ok {
 		return
 	}
-	spent, changed := status.Ledger.Act(match.OwnActOf(a, s.speedTargets(a)))
+	act := match.OwnActOf(a, s.speedTargets(a))
+	spent, changed := status.Ledger.Act(act)
+	if visible := s.publicLedgers[actorID]; visible != nil {
+		visible.Act(act)
+	}
 	if len(spent.All()) > 0 {
 		if s.spent == nil {
 			s.spent = make(map[uuid.UUID]*match.ModifierLedger)
@@ -174,23 +178,22 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 // com elas vivas perde as que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Num round
 // livre nada cai (R4), mas a janela do round recomeça (ResetRoundWindow), para o round disputado
 // seguinte contar do início dele. Devolve quem perdeu alguma; quem chama re-deriva as ações deles
-// na fila depois de o round novo existir. Também devolve a dívida de aparar
-// que deve entrar na barra uma única vez.
-func (s *MatchSession) closeRoundForDuels(waiting map[uuid.UUID]*action.Action) ([]uuid.UUID, map[uuid.UUID]int) {
+// na fila depois de o round novo existir. Cada conta registra a dívida de aparar uma vez.
+func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UUID {
 	if s.activeRound.GetMode() != enum.Race {
 		for _, status := range s.statuses {
 			status.Ledger.ResetRoundWindow()
 		}
-		return nil, nil
+		return nil
 	}
 	in := s.scheduleInput()
 	in.Provisional = s.scheduler.ProvisionalPrices(in)
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
-	var waitingDebt map[uuid.UUID]int
 	_, priced := s.activeRound.Price(action.BarAction)
 	for charID, status := range s.statuses {
-		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
+		public := s.publicLedgers[charID]
+		if public == nil && !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
 		could := s.couldActAtRoundClose(in, charID)
@@ -198,29 +201,30 @@ func (s *MatchSession) closeRoundForDuels(waiting map[uuid.UUID]*action.Action) 
 		// A velocidade da fila ainda contém o ajuste. Ele vale neste
 		// fechamento e sai antes de reordenar a fila do round seguinte.
 		spent := false
-		if a := waiting[charID]; priced && a != nil && len(status.BarFor(action.BarAction).Speeds) == 0 {
-			spent = status.Ledger.SpendWaitingSpeed(match.OwnActOf(a, a.TargetID))
-			if spent && a.Speed.Result < 0 {
-				// Só a parcela de uma vez pode criar dívida. Releia os mesmos
-				// dados sem ela para preservar também o cálculo dos críticos.
-				projection := queueProjection{
-					session: s,
-					ledgers: map[uuid.UUID]*match.ModifierLedger{charID: &status.Ledger},
-				}
-				base := projection.projectSpeed(a, a.Chain.Feint).Speed.Result
-				if waitingDebt == nil {
-					waitingDebt = make(map[uuid.UUID]int)
-				}
-				// Com base −4 e resultado −18, só 14 são dívida. Com
-				// base 10 e resultado −4, a velocidade já pagou 10 dos 14.
-				waitingDebt[charID] = max(0, min(0, base)-a.Speed.Result)
+		if priced && len(status.BarFor(action.BarAction).Speeds) == 0 {
+			if public == nil {
+				clone := status.Ledger.Clone()
+				public = &clone
 			}
+			s.spendWaiting(visible, charID, public)
+			spent = s.spendWaiting(actual, charID, &status.Ledger)
 		}
 		if status.Ledger.CloseRaceRound(could, turns) || spent {
 			changed = append(changed, charID)
 		}
+		if public != nil {
+			public.CloseRaceRound(could, turns)
+			if slices.Equal(public.All(), status.Ledger.All()) {
+				delete(s.publicLedgers, charID)
+			} else {
+				if s.publicLedgers == nil {
+					s.publicLedgers = make(map[uuid.UUID]*match.ModifierLedger)
+				}
+				s.publicLedgers[charID] = public
+			}
+		}
 	}
-	return changed, waitingDebt
+	return changed
 }
 
 // couldActAtRoundClose é o "podia agir" do item 2b, medido só na barra de AÇÃO (R2) — a de
@@ -262,6 +266,7 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
 	s.endFeints()
+	clear(s.publicLedgers)
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if status.Ledger.DropOwnAct() {

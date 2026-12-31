@@ -146,6 +146,7 @@ type MatchSession struct {
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
 	feintBars         *feintBars
+	publicLedgers     map[uuid.UUID]*match.ModifierLedger // só onde as duas esperas gastaram ajustes diferentes
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
 	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
@@ -1959,6 +1960,9 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
+			if visible := s.publicLedgers[cr.TargetID]; visible != nil {
+				visible.AddEarned(m, s.activeRound.TurnCount())
+			}
 		}
 		if len(cr.Payouts) > 0 && !slices.Contains(earned, cr.TargetID) {
 			earned = append(earned, cr.TargetID)
@@ -2572,9 +2576,11 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 		return nil, nil, ErrRoundHasOpenTurn
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
-	waiting := s.scheduler.WaitingActions(s.scheduleInput())
-	dropped, waitingDebt := s.closeRoundForDuels(waiting[action.BarAction])
-	s.settleBars(waiting, waitingDebt)
+	in := s.scheduleInput()
+	actual := barClosing{waiting: s.scheduler.WaitingActions(in)}
+	visible := barClosing{waiting: s.scheduler.WaitingActions(s.publicSchedule(in))}
+	dropped := s.closeRoundForDuels(&actual, &visible)
+	s.settleBars(actual, visible)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2614,30 +2620,18 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 // settleBars liquida cada barra pelo preço congelado. Sem preço o saldo não muda,
 // mas as velocidades ainda saem (uma fuga fechada pode ter usado a barra).
 // Quem esperou mantém a ação e os dados na fila para o próximo round.
-func (s *MatchSession) settleBars(waiting service.WaitingActions, waitingDebt map[uuid.UUID]int) {
-	eco := service.BarEconomy{}
-	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+func (s *MatchSession) settleBars(actual, visible barClosing) {
+	for _, bar := range viewBars {
 		price, frozen := s.activeRound.Price(bar)
 		for id, status := range s.statuses {
 			b := status.BarFor(bar)
 			if frozen {
-				next := waiting[bar][id]
-				switch {
-				case len(b.Speeds) > 0:
-					b.SetCarry(eco.CloseBalance(b.Balance, b.Speeds, price),
-						eco.CloseBalance(b.PublicBalance(), b.Speeds, price))
-				case next != nil:
-					speed := max(0, next.SpeedOn(bar))
-					if bar == action.BarAction {
-						speed -= waitingDebt[id]
-					}
-					b.SetCarry(eco.IdleBalance(b.Balance, speed, price),
-						eco.IdleBalance(b.PublicBalance(), speed, price))
-				default:
-					speed := max(0, s.passiveBarSpeed(id, bar))
-					b.SetCarry(eco.IdleBalance(b.Balance, speed, price),
-						eco.CloseBalance(b.PublicBalance(), nil, price))
+				idle := 0
+				if len(b.Speeds) == 0 && actual.waiting[bar][id] == nil {
+					idle = max(0, s.passiveBarSpeed(id, bar))
 				}
+				b.SetCarry(actual.balance(id, bar, b.Balance, b.Speeds, price, idle),
+					visible.balance(id, bar, b.PublicBalance(), b.Speeds, price, price))
 			}
 			b.ResetRound()
 		}
