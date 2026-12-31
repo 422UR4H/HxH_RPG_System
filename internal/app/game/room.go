@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -328,6 +329,8 @@ type Room struct {
 	afterTickPersist func()
 	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
 	afterSessionWallUpdate func()
+	// afterMapSnapshot pausa o teste entre a captura sob r.mu e o filtro da névoa.
+	afterMapSnapshot func()
 
 	deps RoomDeps
 }
@@ -4103,11 +4106,18 @@ func (r *Room) buildMapFullState(playerID uuid.UUID, isMaster bool) *Message {
 		polys = r.session.GetVisibility(playerID)
 		fogMode = r.session.GetFogMode()
 		charToPlayer = r.session.GetCharToPlayer()
-		if m, ok := r.session.GetPlayerMemory(playerID); ok {
-			memory = m
+		if m, ok := r.session.GetPlayerMemory(playerID); ok && m != nil {
+			// Depois de soltar r.mu, um movimento pode acrescentar paredes a Seen.
+			cp := *m
+			cp.Seen = maps.Clone(m.Seen)
+			memory = &cp
 		}
 	}
+	afterSnapshot := r.afterMapSnapshot
 	r.mu.RUnlock()
+	if afterSnapshot != nil {
+		afterSnapshot()
+	}
 
 	var walls []mapentity.WallSegment
 	var visIDs map[string]bool

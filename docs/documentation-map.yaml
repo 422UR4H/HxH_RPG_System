@@ -2284,6 +2284,14 @@ mappings:
       Reinscrição por add_npc ou pela peça em concorrência com end_match.
       Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
 
+  - code_path: internal/app/game/fog_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: possibly_affected
+    notes: Visão do mestre e do jogador no WebSocket e memória de paredes na reconexão durante um movimento.
+
   - code_path: internal/app/game/room.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -2318,6 +2326,7 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: possibly_affected
     notes: >-
+      buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.

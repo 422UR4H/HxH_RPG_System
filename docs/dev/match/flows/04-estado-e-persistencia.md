@@ -57,6 +57,12 @@ As interações dos alvos retirados vêm no fim, na ordem em que aconteceram.
 Acrescentar um alvo não executa outra interação. A sessão descarta essa lista
 ao fechar o turno, antes de calcular a abertura seguinte.
 
+Na reconexão, `Room.buildMapFullState` copia `PlayerMemory.Seen` do jogador sob
+`r.mu.RLock()`, na mesma leitura das peças, paredes e polígonos de visão.
+A sala solta a trava antes de filtrar e enviar o [`map_full_state`](../../api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state).
+Se a peça se move depois da captura, a parede descoberta nesse movimento
+só aparece a partir do retrato da nova posição.
+
 ## O que sobrevive a um restart
 
 | Estado | Persistido? | Onde |
@@ -78,7 +84,7 @@ ao fechar o turno, antes de calcular a abertura seguinte.
 | Dados de perícia removida pelo mestre | ⚠️ | vivem na memória enquanto o turno está aberto; no fechamento vão para `overridden_action_values`, **nunca** para o histórico da action |
 | `Action.Interact` e `Action.SystemBias` | ❌ | **sem coluna** — ver `05-lacunas.md` |
 | `visCache` (polígonos de LOS) | ❌ | recalculado |
-| `PlayerMemory` (fog explored) | ⚠️ parcial | `SyncPlayerMemories(nil, ...)` no start — repositório ainda não plugado |
+| `PlayerMemory` (névoa `explored`) | ✅ | `player_memories`, por partida, mapa e jogador. A sala carrega a memória com o tabuleiro e grava as descobertas do turno no fechamento. |
 
 > **A resolução persistida é a do fechamento.** Ela é recalculada a cada reaction e a cada
 > edição do mestre; a que vale é a que teve o dano aplicado, nunca um dry-run.
