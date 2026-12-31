@@ -339,7 +339,7 @@ atualize o estado".
 | `reason` | Causa |
 |---|---|
 | `manual` | `pause_clock` |
-| `roundMode` | troca de regime (`change_round_mode`) com o tempo real ligado. Sem tempo real ligado, a troca emite `kind: "limit"` no lugar. |
+| `roundMode` | troca de regime ([`change_round_mode`](match-combat-ws.md#change_round_mode)) entre turnos com o tempo real ligado. Sem tempo real ligado, a troca emite `kind: "limit"`. Com turno aberto, a recusa preserva o relógio e não emite nenhuma das duas mensagens. |
 | `scene` | `change_scene` com o tempo real ligado |
 | `map` | `change_map` com o tempo real ligado, inclusive ao mudar de cena no mesmo pedido |
 | `masterLeft` | a conexão do mestre caiu — ver abaixo |
@@ -478,8 +478,10 @@ Formato `error` de `match-combat-ws.md` §5. Vão **só** a quem enviou. Código
 
 Reaproveitados: `forbidden` (não é o mestre) · `invalid_payload` (JSON inválido; `deltaSeconds` 0 ou
 `set_clock` para o instante corrente; `storyAt`/`time` fora do formato; `briefFinalDescription` > 255)
-· `match_not_started` · `game_error` (domínio: turno aberto
-`Feche o turno aberto antes de encerrar o round.`; falhas de leitura/gravação). Os erros de relógio
+· `match_not_started` · `game_error` (turno aberto ou falha de leitura/gravação).
+Com turno aberto, o pedido de encerrar o round recebe `Feche o turno aberto antes de encerrar o round.`
+e [`change_round_mode`](match-combat-ws.md#change_round_mode) recebe
+`Feche o turno aberto antes de trocar o regime do round.`. Os erros de relógio
 chegam também em `open_next_action`, `pull_action`, `change_round_mode` e `change_scene` com o
 `code` acima (antes eram todos `game_error`), e **nada muda** na sessão nessas recusas.
 

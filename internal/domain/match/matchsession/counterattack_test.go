@@ -2,6 +2,7 @@ package matchsession_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -110,12 +111,21 @@ func TestCounterattackChoice(t *testing.T) {
 			t.Fatal("charge alone must leave only the guard")
 		}
 	})
+	sword, fist := enum.Sword, enum.Fist
 	for _, tc := range []struct {
-		name     string
-		points   int
-		viaRepel bool
+		name             string
+		points           int
+		viaRepel         bool
+		queued, reaction *enum.WeaponName
 	}{
-		{"passive charge", 36, false}, {"rolled charge", 50, false}, {"passive via repel", 36, true}, {"rolled via repel", 50, true},
+		{"passive charge", 36, false, &sword, &sword},
+		{"rolled charge", 50, false, &sword, &sword},
+		{"passive via repel", 36, true, &sword, &sword},
+		{"rolled via repel", 50, true, &sword, &sword},
+		{"implicit fist to explicit fist", 50, false, nil, &fist},
+		{"explicit fist to implicit fist", 50, false, &fist, nil},
+		{"implicit fist to explicit fist via repel", 50, true, nil, &fist},
+		{"explicit fist to implicit fist via repel", 50, true, &fist, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCharge46Fixture(t)
@@ -125,6 +135,7 @@ func TestCounterattackChoice(t *testing.T) {
 			parent, ck, reach := incomingBlow(t, f, !tc.viaRepel)
 			actor, id := f.chars[0], parent.GetID()
 			q := attackOn(actor, f.chars[1])
+			q.Attack.Weapon = tc.queued
 			f.src.face = 7
 			if err := f.s.EnqueueActionWithChain(f.players[0], q, &matchsession.ChainSpec{Tests: f.subjects(enum.Stealth, enum.Charge), ChargePoints: []*int{nil, &tc.points}}); err != nil {
 				t.Fatal(err)
@@ -139,13 +150,15 @@ func TestCounterattackChoice(t *testing.T) {
 				}
 			}
 			config := f.s.PreparedStrike(actor, id)
-			if config == nil || config.Weapon == nil || *config.Weapon != enum.Sword || config.ChargePoints != tc.points || config.HitSkill != enum.Accuracy.String() {
+			if config == nil || !reflect.DeepEqual(config.Weapon, tc.queued) || config.ChargePoints != tc.points || config.HitSkill != enum.Accuracy.String() {
 				t.Fatalf("missing prepared config %+v", config)
 			}
 			f.src.face = 4
 			r := counterChoice(actor, id)
 			if tc.viaRepel {
-				r = repelTo(actor, id, [2]int{5, 6})
+				r = repelWith(actor, id, [2]int{5, 6}, tc.reaction)
+			} else {
+				r.Attack.Weapon = tc.reaction
 			}
 			if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}); err != nil {
 				t.Fatal(err)
@@ -193,7 +206,7 @@ func TestCounterattackChoice(t *testing.T) {
 			}
 			assertCounter()
 			change(false)
-			if config := f.s.PreparedStrike(actor, id); config == nil || config.ChargePoints != tc.points || config.Weapon == nil || *config.Weapon != enum.Sword {
+			if config := f.s.PreparedStrike(actor, id); config == nil || config.ChargePoints != tc.points || !reflect.DeepEqual(config.Weapon, tc.reaction) {
 				t.Fatalf("missing stored config after conversion: %+v", config)
 			}
 			if live.ReactionKind != action.ReactRepel || live.Repel == nil || live.Attack != nil || live.Chain.ChargePoints != 0 || len(f.s.Chain(live.GetID()).Tests) != 1 {

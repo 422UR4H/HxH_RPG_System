@@ -392,8 +392,12 @@ func (r *Repository) ListPublicUpcomingCampaigns(
 			SELECT DISTINCT ON (campaign_uuid)
 				campaign_uuid,
 				game_scheduled_at
-			FROM matches
-			WHERE game_scheduled_at > $1
+			FROM matches m
+			WHERE m.game_scheduled_at > $1
+			  AND (m.is_public OR EXISTS (
+				SELECT 1 FROM character_sheets cs
+				WHERE cs.player_uuid = $2 AND cs.campaign_uuid = m.campaign_uuid
+			  ))
 			ORDER BY campaign_uuid, game_scheduled_at ASC
 		)
 		SELECT

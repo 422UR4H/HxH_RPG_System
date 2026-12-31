@@ -219,14 +219,17 @@ func TestRepelSpeed(t *testing.T) {
 	}
 
 	t.Run("switching to a race rolls the previously passive speed only once", func(t *testing.T) {
-		d, rep := open(t, enum.Free)
+		d := newDuelRig(t, enum.Free)
 		queued := d.enqueue(t, d.px, attackOn(d.x, d.y))
 		if _, err := d.s.ApplyMasterAction(conditionOn(queued.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 3}), uuid.New()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.s.SetRoundMode(enum.Race); err != nil {
+		setMode(t, d.s, enum.Race)
+		atk := d.enqueue(t, d.py, presetAttack(d.y, [2]int{4, 5}, d.x))
+		if _, err := d.s.PullAction(atk.GetID()); err != nil {
 			t.Fatal(err)
 		}
+		rep := repelTo(d.x, atk.GetID(), [2]int{6, 7})
 		src := &countingSource{face: 7}
 		d.s.SetRollSource(src)
 		d.attach(t, d.px, rep)

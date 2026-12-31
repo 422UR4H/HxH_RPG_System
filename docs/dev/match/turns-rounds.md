@@ -13,9 +13,10 @@ fechado. Para saber se ainda aceita reações, consulte `HasOpenTurn()`.
 ## Como a próxima ação é escolhida
 
 O regime pertence ao round (`enum.RoundMode`). Com o relógio definido, o mestre
-pode chamar `change_round_mode`. `MatchSession.SetRoundMode` altera o próprio
-round, preservando a [cena](scenes.md) e os turnos. Uma troca efetiva pausa
-o tempo real e atualiza o limite do relógio. Repetir o regime atual não tem efeito.
+pode chamar [`change_round_mode`](../api/match-combat-ws.md#change_round_mode) **entre turnos**.
+Com turno aberto, `MatchSession.SetRoundMode` devolve `ErrModeChangeWithOpenTurn` antes de
+alterar o estado, mesmo se o pedido repetir o regime atual. Uma troca efetiva preserva a
+[cena](scenes.md) e os turnos, pausa o tempo real e atualiza o limite do relógio.
 
 | Regime | Escolha em `OpenNextAction` | Quando não há candidata |
 | --- | --- | --- |

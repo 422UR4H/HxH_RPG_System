@@ -397,3 +397,31 @@ func TestUnavailableBoardDoesNotConsumePerceptionActions(t *testing.T) {
 		}
 	})
 }
+
+func TestEditStealthAfterForcedMoveUsesOriginalRoll(t *testing.T) {
+	f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
+	f.seedStatusBoard(t, statusNPCInSight)
+	f.setRollSource(&scriptedFaces{faces: []int{8, 7, 9}})
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	t.Cleanup(func() { _ = m.Close(); _ = p.Close(); _ = b.Close() })
+	applyAndWait(t, m, mc, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "hidden"})
+	sendWS(t, m, "enqueue_master_action", map[string]any{"targetIds": []uuid.UUID{f.attackerID}, "move": map[string]any{"forced": true, "position": [3]int{16, 4}}})
+	chatBarrier(t, m, mc, pc, bc)
+	first := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated)
+	if first.Stealth.Outcome.Total != 15 {
+		t.Fatalf("initial stealth = %+v, want 15", first.Stealth.Outcome)
+	}
+	applyAndWait(t, m, mc, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "weakened", "aptitude": "physical", "params": map[string]any{"penalty": 4, "disadvantage": 0}})
+	sendWS(t, m, "edit_stealth", map[string]any{"attemptId": first.ID, "modifier": 1, "bias": -1})
+	chatBarrier(t, m, mc, pc, bc)
+	edited := lastOf[ambushReport](t, mc, game.MsgTypePerceptionUpdated)
+	owner := rawLast(t, "owner", pc, game.MsgTypePerceptionUpdated)
+	var ownerRoll struct{ Total int }
+	if err := json.Unmarshal(owner["stealth"], &ownerRoll); err != nil {
+		t.Fatal(err)
+	}
+	if ownerRoll.Total != 16 || edited.ID != first.ID || edited.Stealth.Outcome.Total != 16 || len(edited.Readings) == 0 ||
+		pc.count(game.MsgTypePerceptionUpdated) != 2 || owner["readings"] != nil || owner["visibility"] != nil || bc.count(game.MsgTypePerceptionUpdated) != 0 {
+		t.Fatalf("edited total %d, readings %d, owner %s, bystander reports %d", edited.Stealth.Outcome.Total, len(edited.Readings), owner, bc.count(game.MsgTypePerceptionUpdated))
+	}
+}

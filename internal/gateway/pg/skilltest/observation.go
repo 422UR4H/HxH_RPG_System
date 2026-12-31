@@ -28,6 +28,8 @@ type readingBody struct {
 }
 
 type observationBody struct {
+	StatusBias       int               `json:"statusBias,omitempty"`
+	GradeCuts        [3]int            `json:"gradeCuts,omitzero"`
 	Stealth          *observationCheck `json:"stealth,omitempty"`
 	Readings         []readingBody     `json:"readings,omitempty"`
 	TurnNotPersisted bool              `json:"turnNotPersisted,omitempty"`
@@ -48,7 +50,7 @@ func (b observationCheck) check() (skilltest.Check, error) {
 }
 
 func encodeObservation(o *skilltest.Observation) ([]byte, error) {
-	b := observationBody{TurnNotPersisted: o.TurnNotPersisted}
+	b := observationBody{TurnNotPersisted: o.TurnNotPersisted, StatusBias: o.StatusBias, GradeCuts: o.GradeCuts}
 	if o.Stealth != nil {
 		test, err := encodeObservationCheck(o.Stealth)
 		if err != nil {
@@ -73,6 +75,7 @@ func decodeObservation(raw []byte, o *skilltest.Observation) error {
 		return err
 	}
 	o.TurnNotPersisted = b.TurnNotPersisted
+	o.StatusBias, o.GradeCuts = b.StatusBias, b.GradeCuts
 	if b.Stealth != nil {
 		c, err := b.Stealth.check()
 		if err != nil {

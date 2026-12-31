@@ -304,9 +304,9 @@ segurar as duas.
 A rolagem de **Evasão não soma** à esquiva ou ao escape. Ela entra na **lógica de
 Desvantagem**: rola-se os dois e vale o **pior**.
 
-> **O bônus é a diferença entre os dois valores** — a esquiva que o personagem não precisou
-> gastar. Ele vale **contra terceiros**: qualquer um que tente pegá-lo num instante de guarda
-> aberta.
+> No round disputado, **a diferença vira reserva contra terceiros**. Com Reflexo 18 e
+> Evasão 13, valem 13 de esquiva e 5 de reserva. No livre, valem os mesmos 13 de esquiva
+> e nenhuma reserva. Isso vale para a esquiva fechada e para o escape fechado.
 
 É literalmente a estratégia do Kuroro: esquivar sem usar o máximo, e guardar a sobra para quem
 vier de fora do duelo.
@@ -683,6 +683,15 @@ As reactions chegam ao mestre ordenadas por actionSpeed, mas **ele abre na ordem
 e isso muda o resultado**. Não é preferência de ritmo: é a única ordem que o motor consegue
 calcular, e é poder de jogo que a interface precisa tornar visível.
 
+`ProjectResolution` lê os resultados na ordem dessa cadeia. `ReactionStopsAttack` em um
+alvo alcançado identifica quem repeliu. `AttackStopped` marca os alvos seguintes.
+`Viewer.SawAttackerAtOpen` guarda a percepção do autor na abertura, antes de cortar
+resultados de reações ocultas. A percepção de quem repeliu vem de `HiddenReactions`
+pelo `ReactionID`, mesmo quando a ficha estava Escondida ao entrar na mira.
+Quando o leitor não percebe o atacante nem quem o repeliu, os alvos seguintes saem da cópia dele,
+inclusive seus golpes e fugas. A lista gravada conserva a ordem, e o histórico recupera
+`AttackerID` da ação do turno. A regra de percepção está no [contrato do combate](../api/match-combat-ws.md#6-resolution_updated-tem-dois-eixos).
+
 ## Reações
 
 **Passiva é grátis; ativa custa a action.**
@@ -770,9 +779,10 @@ ação, se é **neutra** (`default`, `dodge`, `closedDodge`, `nothing`) e o **go
 ataque repelido). `Act` decide entrada por entrada:
 
 - **O bônus do repelir é um bônus de fluxo** (dono, 2026-12-19): nasce com `Modifier.MadeWith`
-  (`resolveRepel` guarda a arma do repelir; nil = mãos nuas). É **usado** só por um golpe contra o
-  repelido (`Against.AppliesToAny`) com a mesma arma (`MadeWith.Same`: mesma arma, ou mãos nuas nos
-  dois); **mantido** pela finta ou por um ato neutro (ambos marcam "agiu"); **perdido** por qualquer outro — sai do
+  (`resolveRepel` guarda a arma declarada). É **usado** só por um golpe contra o
+  repelido (`Against.AppliesToAny`) com a mesma arma. `MadeWith.Same` trata `nil` e `Fist` como
+  mãos nuas. O bônus é **mantido** pela finta ou por um ato neutro (ambos marcam "agiu")
+  e **perdido** por qualquer outro — sai do
   ledger sem entrar no livro gasto, então nunca conta no ato que o perdeu. Vários bônus são
   classificados um a um. `MadeWith` é o ponto de extensão das habilidades (o bônus seguir a
   habilidade antes da arma): hoje só tem a arma.
@@ -833,10 +843,17 @@ as velocidades guardarem os dados que já caíram (depois, viraria o valor passi
 `TakeLedgerChanged`/`TurnTransition.LedgerChanged`; a sala compara com o retrato de antes do
 comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
 
-**Round livre** (R4 fica sem efeito: o dono vai fazer a reação começar um round disputado): os modificadores nascem como no disputado e o fim de um round
-livre não os tira — mas zera a janela do round (`ResetRoundWindow`), como todo fechamento: num round
-disputado seguinte eles enfrentam o fim de round como qualquer outro, contado do começo daquele
-round. Trocar de `Free` para `Race` no meio do round mantém a janela (é o mesmo round).
+**Round livre.** Os modificadores do duelo só nascem no disputado. Na esquiva fechada e no
+escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Um turno
+encerrado no Livre não ganha reserva se a mesa entrar no Disputado depois.
+
+**O regime vale até o fechamento do turno.** Com turno aberto, `SetRoundMode` devolve
+`ErrModeChangeWithOpenTurn` nos dois sentidos. A recusa mantém a prévia, sem outro
+`resolution_updated`. Com Reflexo 18 e Evasão 13, a prévia e o fechamento dão a mesma
+reserva, zero no Livre ou 5 no Disputado.
+
+O fim de um round livre zera a janela do round (`ResetRoundWindow`). Trocar de `Free` para
+`Race` no meio do round mantém essa janela.
 
 **Reinício do servidor:** perde-os, como perde as barras e a fila (nada disso é gravado). O
 `expiresAt` dos payouts gravados em `turns.resolution` é só registro do histórico.
@@ -1594,9 +1611,10 @@ fila — o que a tabela `actions`, chaveada pelo UUID da action, não comporta d
 
 `ChangeRoundModeUC` (`application/match/change_round_mode.go`) troca o regime do round ativo
 via `MatchSession.SetRoundMode` → `Round.SetMode`, restrito ao mestre (`ErrNotMatchMaster`
-para qualquer outro chamador). Trocar no meio do round é permitido de propósito: a economia
-simplesmente recomeça a contar dali — ninguém "já agiu" do ponto de vista das barras, e os
-preços congelam na próxima seleção. **Iniciativa continua de fora**: é a regra de jogo que
+para qualquer outro chamador). O mestre pode trocar no meio do round, **entre turnos**. As
+ações do Livre não gastam as barras. Ao entrar no Disputado, cada barra mantém
+os gastos e o preço que já congelou nesse round. A próxima seleção fixa os
+preços que ainda faltam. **Iniciativa continua de fora**: é a regra de jogo que
 normalmente forçaria `Race`, e fica para uma fatia futura; esta fase só entrega o regime em
 si, ligável pelo mestre.
 
@@ -2243,7 +2261,10 @@ a reconversão usar posições antigas depois de mover uma peça ou editar uma p
 existir e o caminho deve estar livre. Arma corpo a corpo exige distância de até uma casa
 pela grade atual. Arma à distância usa a classificação compartilhada com a Carga.
 
-O envio copia a configuração antes de descartar a pendente. A sessão mantém as leituras
+O envio copia a configuração antes de descartar a pendente. `matchesStrike` usa
+`MadeWith.Same` para comparar as armas. Alternar entre punho omitido e explícito
+preserva a intenção, os dados, os ajustes e a Carga. Cada declaração mantém sua forma
+original, e o agarrão continua recusando qualquer arma explícita. A sessão mantém as leituras
 de ataque e repelir por id da reação. Edição ou reposicionamento pode converter, suspender
 ou reativar o golpe. A seleção da pendente, o débito e os dados já sorteados sobrevivem.
 A Carga às pressas usa a corrente da reação com um nível de desvantagem e sem atraso de fila.
@@ -2324,7 +2345,9 @@ cancelada por status passa pela mesma restrição. A consulta de alcance e a ofe
 de golpe preparado ignoram o alvo surpreendido.
 
 `SetHiddenAttackPolicy` aceita uma decisão do mestre para um ataque na fila ou
-contra-ataque ainda fechado. A escolha sai com a ação cancelada ou consumida.
+contra-ataque ainda fechado. A escolha sai da lista ativa com a ação cancelada ou consumida.
+O cancelamento por status conserva a decisão entre as edições do mestre. Desfazer e devolver
+o mesmo ataque restaura a escolha antes da abertura, inclusive para um golpe corpo a corpo.
 `HiddenAttackPolicy` ainda atende o anúncio do último fechamento para os golpes
 que ninguém abriu. `HiddenAttackPolicies` omite essas escolhas encerradas e entrega
 uma cópia apenas para a [reconexão do mestre](../api/match-combat-ws.md#set_hidden_attack_policy).

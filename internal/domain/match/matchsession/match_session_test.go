@@ -239,6 +239,24 @@ func mustOpen(t *testing.T, s *matchsession.MatchSession) *turn.Turn {
 	return tr.Opened
 }
 
+func mustCloseOpenTurn(t *testing.T, s *matchsession.MatchSession) {
+	t.Helper()
+	if _, err := s.CloseOpenTurn(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertModeRefusedWithOpenTurn(t *testing.T, s *matchsession.MatchSession, mode enum.RoundMode) {
+	t.Helper()
+	before, turnID := s.GetActiveRound().GetMode(), s.CurrentTurnID()
+	if pause, err := s.SetRoundMode(mode); !errors.Is(err, matchsession.ErrModeChangeWithOpenTurn) || pause != nil {
+		t.Fatalf("mode %s with an open turn: pause %v, err %v, want refusal", mode, pause, err)
+	}
+	if s.GetActiveRound().GetMode() != before || !s.GetActiveRound().HasOpenTurn() || s.CurrentTurnID() != turnID {
+		t.Fatal("refusal changed the round or turn")
+	}
+}
+
 func enqueueAttack(t *testing.T, s *matchsession.MatchSession, playerUUID, charID uuid.UUID) *action.Action {
 	t.Helper()
 	a := action.NewAction(charID, nil, uuid.Nil, nil, action.ActionSpeed{},
@@ -655,18 +673,21 @@ func TestMatchSession_CancelAction_MarksSwapDisadvantage(t *testing.T) {
 
 func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 	// playerA opens a turn targeting B's character; B (who may have cancelled something) reacts.
-	setup := func(t *testing.T) (*matchsession.MatchSession, []uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) {
+	openAttack := func(t *testing.T, s *matchsession.MatchSession, playerA uuid.UUID, chars []uuid.UUID) uuid.UUID {
 		t.Helper()
-		playerA, playerB := uuid.New(), uuid.New()
-		s, chars := raceSessionWithSheets(t, enum.Race, playerA, playerB)
 		a := makeActionWithSpeed(chars[0], 10)
 		a.TargetID = []uuid.UUID{chars[1]}
 		if err := s.EnqueueAction(playerA, a); err != nil {
 			t.Fatalf("enqueue: %v", err)
 		}
-		opened := mustOpen(t, s)
-		act := opened.GetAction()
-		return s, chars, playerB, act.GetID(), playerA
+		act := mustOpen(t, s).GetAction()
+		return act.GetID()
+	}
+	setup := func(t *testing.T) (*matchsession.MatchSession, []uuid.UUID, uuid.UUID, uuid.UUID) {
+		t.Helper()
+		playerA, playerB := uuid.New(), uuid.New()
+		s, chars := raceSessionWithSheets(t, enum.Race, playerA, playerB)
+		return s, chars, playerB, openAttack(t, s, playerA, chars)
 	}
 	cancelOne := func(t *testing.T, s *matchsession.MatchSession, player, char uuid.UUID) {
 		t.Helper()
@@ -680,7 +701,7 @@ func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 	}
 
 	t.Run("a repel with nothing queued, after a cancel, derives with Disadvantage", func(t *testing.T) {
-		s, chars, playerB, targetID, _ := setup(t)
+		s, chars, playerB, targetID := setup(t)
 		cancelOne(t, s, playerB, chars[1])
 		r := makeReactionTo(chars[1], targetID)
 		r.ReactionKind = action.ReactRepel
@@ -696,11 +717,11 @@ func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 	})
 
 	t.Run("an escape in Free ignores the mark", func(t *testing.T) {
-		s, chars, playerB, targetID, _ := setup(t)
+		playerA, playerB := uuid.New(), uuid.New()
+		s, chars := raceSessionWithSheets(t, enum.Race, playerA, playerB)
 		cancelOne(t, s, playerB, chars[1])
-		if _, err := s.SetRoundMode(enum.Free); err != nil {
-			t.Fatalf("SetRoundMode: %v", err)
-		}
+		setMode(t, s, enum.Free)
+		targetID := openAttack(t, s, playerA, chars)
 		r := makeReactionTo(chars[1], targetID)
 		r.ReactionKind = action.ReactEscape
 		if _, err := s.AttachReaction(playerB, r); err != nil {
@@ -712,7 +733,7 @@ func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 	})
 
 	t.Run("a repel without a cancel keeps no bias", func(t *testing.T) {
-		s, chars, playerB, targetID, _ := setup(t)
+		s, chars, playerB, targetID := setup(t)
 		r := makeReactionTo(chars[1], targetID)
 		r.ReactionKind = action.ReactRepel
 		if _, err := s.AttachReaction(playerB, r); err != nil {
@@ -724,7 +745,7 @@ func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 	})
 
 	t.Run("mark and consumption together are one Disadvantage, not two", func(t *testing.T) {
-		s, chars, playerB, targetID, _ := setup(t)
+		s, chars, playerB, targetID := setup(t)
 		cancelOne(t, s, playerB, chars[1])
 		if err := s.EnqueueAction(playerB, makeAction(chars[1])); err != nil {
 			t.Fatalf("enqueue: %v", err)
@@ -744,7 +765,7 @@ func TestMatchSession_CancelAction_MarksReactions(t *testing.T) {
 
 	t.Run("free reactions stay free even for a marked character", func(t *testing.T) {
 		for _, kind := range []action.ReactionKind{action.ReactDodge, action.ReactClosedDodge, action.ReactNothing} {
-			s, chars, playerB, targetID, _ := setup(t)
+			s, chars, playerB, targetID := setup(t)
 			cancelOne(t, s, playerB, chars[1])
 			r := makeReactionTo(chars[1], targetID)
 			r.ReactionKind = kind
@@ -1453,6 +1474,34 @@ func currentHP(t *testing.T, cs *csSheet.CharacterSheet) int {
 	return bar.GetCurrent()
 }
 
+func TestRaceNextBlowSkipsDestroyedDoor(t *testing.T) {
+	a, b, id := uuid.New(), uuid.New(), uuid.New()
+	s, actors := raceSessionWithSheets(t, enum.Race, a, b)
+	s.SetRollSource(fixedTopFaceSource{})
+	door := mapentity.WallSegment{ID: id.String(), WallType: mapentity.WallTypeDoor, HP: 1, MaxHP: 1}
+	s.SyncMapState([]mapentity.WallSegment{door}, mapentity.GridShape{})
+	if err := s.EnqueueAction(a, attackBy(actors[0], id)); err != nil {
+		t.Fatal(err)
+	}
+	mustOpen(t, s)
+	if w, _ := s.GetWall(door.ID); w.HP != 1 {
+		t.Fatal("preview applied damage before closing")
+	}
+	if err := s.EnqueueAction(b, attackBy(actors[1], id)); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.OpenNextAction()
+	if err != nil || tr.OpenedResolution == nil {
+		t.Fatalf("second attack did not open: %v", err)
+	}
+	if w, _ := s.GetWall(door.ID); !w.Destroyed || w.HP != 0 {
+		t.Errorf("first blow did not destroy the door: %+v", w)
+	}
+	if got := tr.OpenedResolution.WallResults; len(got) != 0 {
+		t.Errorf("second blow hit rubble: %+v", got)
+	}
+}
+
 func TestMatchSession_DamageIsAppliedOnlyOnTurnClose(t *testing.T) {
 	matchUUID := uuid.New()
 	playerA, playerB := uuid.New(), uuid.New()
@@ -2058,6 +2107,7 @@ func TestMatchSession_FreeRoundLeavesNoResidueForRace(t *testing.T) {
 	}
 
 	// The master turns the disputed regime on, mid-round.
+	mustCloseOpenTurn(t, s)
 	if _, err := s.SetRoundMode(enum.Race); err != nil {
 		t.Fatalf("SetRoundMode: %v", err)
 	}

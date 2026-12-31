@@ -114,9 +114,11 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
   dano é de dados, **sorteia-se uma vez só para o pedido**: é a mesma explosão para todos, embora o
   mestre possa dar um dano diferente a um personagem.
   - O mestre marca se o dano **pode ser defendido**. Se pode, a sua **Defesa** o reduz **sem rolar dado**
-    (vale o valor base, como na defesa padrão): o dano final é o dano **menos a sua Defesa**, e nunca
-    menos que zero. Se a sua guarda está aberta, é preciso **rolar** a Defesa. Se não pode ser
-    defendido, você leva tudo.
+    (vale o valor base, como na defesa padrão). Cada ponto de Defesa acima de zero reduz o dano em
+    um ponto, até zerá-lo. Com a Guarda aberta, é preciso **rolar** a Defesa. Se o dano for
+    indefensável, você leva tudo.
+    **Exemplo.** Uma armadilha causa 5 de dano. Sua Defesa base é 11 e você sofre uma penalidade de 14.
+    O teste dá −3, o desconto é zero e você perde 5 de Vida. Sua Tenacidade é testada contra 5.
   - O dano tira da sua Vida como qualquer outro. Se a Vida cair abaixo do mínimo, o personagem
     **morre** ([Vida negativa e morte](combate/efeitos-de-status.md#vida-negativa-e-morte)).
   - Depois do dano, o sistema rola a sua **Tenacidade** contra o dano final; tirou menos, você fica
@@ -124,6 +126,12 @@ O mestre pode ligar a um pedido **o que acontece com quem falha**. Se não ligar
 
 A falha **pesa na hora** em que o resultado aparece — ou, para quem não rolou, quando o mestre
 **conclui** o pedido.
+
+**Quando a mesma falha traz status e dano, os status entram primeiro.** Imagine que você tem
+Defesa 11 e falha ao escapar de uma armadilha. Ela paralisa sua Defesa e causa 5 de dano
+que você poderia defender. Você perde 5 de Vida, pois a Defesa já está paralisada.
+Se a armadilha só causar o dano e você ficar Paralisado depois, a Defesa já terá evitado
+os 5 pontos. O dano resolvido fica como estava.
 
 ## Quando o mestre conclui
 
@@ -499,7 +507,16 @@ zero. Com tabuleiro, a comparação precisa das duas peças no mapa.
 A percepção habitual é **passiva**. Quem procura de propósito ou tenta reagir
 [a tempo de evitar uma surpresa](#a-tempo-de-reagir) rola. A Guarda aberta dá uma
 desvantagem em todos esses casos. Uma vantagem a cancela. Se sobrar desvantagem no passivo,
-vale o pior entre a rolagem e a base. Uma edição conserva os dados que já caíram.
+vale o pior entre a rolagem e a base.
+
+Ao corrigir uma Furtividade, o mestre usa a perícia e os efeitos que valiam
+quando o personagem se escondeu. Conserva os dados que já caíram e só rola os
+extras que faltarem para um novo nível de vantagem ou desvantagem. Se a
+Furtividade deu **15**, o personagem ficou Debilitado (−4) depois e o mestre
+corrigiu a tentativa em **+1**, o novo total é **16**.
+
+Cada observador compara seu resultado original à dificuldade corrigida, com o
+mesmo sentido, distância, parede e escala de percepção daquela tentativa.
 Se a percepção falhou automaticamente, mudar a dificuldade não cria uma pista.
 Por exemplo, quem estava Atordoado continua sem perceber nada mesmo que o mestre
 corrija a Furtividade para zero.

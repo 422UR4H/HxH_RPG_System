@@ -1387,6 +1387,9 @@ func TestFindMatchHistoryIsNested(t *testing.T) {
 	if withReaction.Resolution == nil || len(withReaction.Resolution.CharacterResults) == 0 {
 		t.Fatal("the settled resolution did not come back")
 	}
+	if withReaction.Resolution.AttackerID != fx.attackerSheet {
+		t.Fatalf("resolution attacker = %s, want %s from the action row", withReaction.Resolution.AttackerID, fx.attackerSheet)
+	}
 	// Not just "non-nil" — a real value inside it, proving the round trip, not just presence.
 	if withReaction.Resolution.CharacterResults[0].EffectiveDamage != 8 {
 		t.Fatalf("resolution's character result did not survive: %+v",

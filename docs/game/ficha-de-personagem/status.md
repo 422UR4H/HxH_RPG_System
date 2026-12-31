@@ -60,6 +60,9 @@ Cada barra possui três valores:
 - **Definir valor:** em situações especiais, o valor atual pode ser definido diretamente, desde que esteja dentro dos limites da barra
 - **Evolução:** quando o personagem evolui, o máximo da barra é recalculado; se a barra estava cheia antes da evolução, o valor atual acompanha o novo máximo
 
+Trocar o apelido na ficha mantém a Vida, a Stamina e a Aura atuais. Se o mestre
+mudar o apelido de um NPC com 3 de Vida em 20, o NPC continua com 3 de Vida.
+
 ---
 
 > **🔧 Para Desenvolvedores**

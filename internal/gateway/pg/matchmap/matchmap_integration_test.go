@@ -8,15 +8,25 @@ import (
 	"testing"
 	"time"
 
+	appcampaign "github.com/422UR4H/HxH_RPG_System/internal/application/campaign"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	matchmapuc "github.com/422UR4H/HxH_RPG_System/internal/application/matchmap"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	fogentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
+	pgcampaign "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/campaign"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/fog"
+	pgmatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
+	pground "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestInheritEveryVisitedBoard(t *testing.T) {
@@ -138,5 +148,164 @@ func TestLobbyWriteRequiresOriginalAttachment(t *testing.T) {
 	}
 	if got, err := boards.GetByMap(ctx, id, mid); err != nil || got != nil {
 		t.Fatal("stale board recreated")
+	}
+}
+
+// A cópia segura o destino enquanto espera o mapa ou a origem. A exclusão
+// precisa esperar a cópia ou recusar uma campanha cuja partida já começou.
+func TestCampaignDeletionDuringBoardInheritance(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	maps := pgmatchmap.NewRepository(pool)
+	boards := pgmatchboard.NewRepository(pool)
+	matches := pgmatch.NewRepository(pool)
+	attach := matchmapuc.NewAttachMatchMapUC(maps, matches, boards)
+	remove := appcampaign.NewDeleteCampaignUC(pgcampaign.NewRepository(pool))
+
+	for _, tc := range []struct {
+		name            string
+		started, ending bool
+	}{
+		{name: "two lobbies"},
+		{name: "another match started", started: true},
+		{name: "source match ending", started: true, ending: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pgtest.TruncateAll(t, pool)
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			master := pgtest.InsertTestUser(t, pool, "gm", "gm@test.com", "pass")
+			camp := pgtest.InsertTestCampaign(t, pool, master, "Campaign")
+			src := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "First"))
+			dst := uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Second"))
+			// Na disputa entre duas salas, forçamos a exclusão a visitar a origem primeiro.
+			if src.String() > dst.String() {
+				src, dst = dst, src
+			}
+			mid := uuid.MustParse(pgtest.InsertTestMap(t, pool, camp, "Forest"))
+			if _, err := maps.AttachMap(ctx, src, mid, nil); err != nil {
+				t.Fatal(err)
+			}
+			board := &matchboard.Board{MatchUUID: src, MapUUID: mid, Grid: mapentity.DefaultGrid(), Walls: []mapentity.WallSegment{{ID: "gate"}}}
+			if err := boards.Save(ctx, board); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			npc := pgtest.InsertTestCharacterSheet(t, pool, nil, &master, &camp, "Guard")
+			pgtest.InsertTestMatchParticipant(t, pool, src.String(), npc, now)
+			if tc.started {
+				started := src
+				if !tc.ending {
+					started = uuid.MustParse(pgtest.InsertTestMatch(t, pool, master, camp, "Started"))
+				}
+				if err := matches.StartMatch(ctx, started, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			hold, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = hold.Rollback(context.Background()) }()
+			blocker := int(hold.Conn().PgConn().PID())
+			var ended chan error
+			if tc.ending {
+				// Pause o encerramento depois que ele travou a origem, antes de atualizar a campanha.
+				if _, err := hold.Exec(ctx, "SELECT 1 FROM character_sheets WHERE uuid=$1 FOR UPDATE", npc); err != nil {
+					t.Fatal(err)
+				}
+				ended = make(chan error, 1)
+				end := sourceMatchEnd(src, uuid.MustParse(npc), now)
+				go func() { ended <- pground.NewRepository(pool).PersistMatchEnd(ctx, end) }()
+				blocker, err = waitForBlockedRequest(ctx, hold, blocker, ended)
+				if err != nil || blocker == 0 {
+					t.Fatalf("expected end to wait for the sheet: %v", err)
+				}
+			} else if _, err := hold.Exec(ctx, "SELECT 1 FROM maps WHERE uuid=$1 FOR UPDATE", mid); err != nil {
+				t.Fatal(err)
+			}
+			gm, campaign := uuid.MustParse(master), uuid.MustParse(camp)
+			copied := make(chan error, 1)
+			go func() {
+				_, err := attach.Attach(ctx, &matchmapuc.AttachMatchMapInput{RequesterUUID: gm, MatchUUID: dst, MapUUID: mid, InheritBoardFromMatchUUID: &src})
+				copied <- err
+			}()
+			copyPID, err := waitForBlockedRequest(ctx, hold, blocker, copied)
+			if err != nil || copyPID == 0 {
+				t.Fatalf("expected copy to wait for the lock: %v", err)
+			}
+			deleted := make(chan error, 1)
+			go func() {
+				deleted <- remove.Delete(ctx, &appcampaign.DeleteCampaignInput{CampaignUUID: campaign, MasterUUID: gm})
+			}()
+			deletePID, deleteErr := waitForBlockedRequest(ctx, hold, copyPID, deleted)
+			if err := hold.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if ended != nil {
+				if err := <-ended; err != nil {
+					t.Errorf("end: %v", err)
+				}
+			}
+			if err := <-copied; err != nil {
+				t.Errorf("copy: %v", err)
+			}
+			if deletePID != 0 {
+				deleteErr = <-deleted
+			}
+			var want error
+			if tc.started {
+				want = appcampaign.ErrCampaignHasStartedMatch
+			}
+			if !errors.Is(deleteErr, want) {
+				t.Errorf("delete: %v, want %v", deleteErr, want)
+			}
+			var present bool
+			err = pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM campaigns WHERE uuid=$1)", campaign).Scan(&present)
+			if err != nil || present != tc.started {
+				t.Errorf("campaign present %t, want %t: %v", present, tc.started, err)
+			}
+			if tc.started {
+				b, err := boards.Get(ctx, dst)
+				if err != nil || b == nil || len(b.Walls) != 1 || b.Walls[0].ID != "gate" {
+					t.Errorf("inherited board %+v: %v", b, err)
+				}
+			}
+		})
+	}
+}
+
+func sourceMatchEnd(src, npc uuid.UUID, start time.Time) appmatch.MatchEndData {
+	finish := start.Add(time.Hour)
+	sc := scene.ReconstructScene(uuid.New(), enum.Roleplay, "Forest", start)
+	rd := round.ReconstructRound(uuid.New(), enum.Free, start, false, false)
+	sc.Close(finish)
+	sc.SetStoryFinishedAt(finish)
+	rd.Close(finish)
+	return appmatch.MatchEndData{
+		MatchUUID: src, GameEndAt: finish, StoryAt: finish,
+		End:       appmatch.RoundEnd{Scene: sc, Round: rd},
+		Clock:     clock.Snapshot{StoryAt: &finish, LimitAt: &finish, LimitReason: clock.LimitScene},
+		DeadMarks: []appmatch.DeadMark{{SheetID: npc, Dead: true}},
+	}
+}
+
+// Aguarda a dependência observada pelo banco ou a resposta, caso o pedido
+// termine sem esperar (por exemplo, a recusa de uma campanha já iniciada).
+func waitForBlockedRequest(ctx context.Context, tx pgx.Tx, blocker int, done <-chan error) (int, error) {
+	for {
+		select {
+		case err := <-done:
+			return 0, err
+		default:
+		}
+		var pid int
+		err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT pid FROM pg_locks
+			WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)) LIMIT 1),0)`, blocker).Scan(&pid)
+		if err != nil || pid != 0 {
+			return pid, err
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

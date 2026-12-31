@@ -97,7 +97,11 @@ func TestBattleEndRemovesOpenGuard(t *testing.T) {
 	if len(writes) != len(writesBefore)+1 {
 		t.Fatalf("store got %d write(s) after the battle end, want 1", len(writes)-len(writesBefore))
 	}
-	exit := writes[len(writes)-1]
+	assertGuardRemovals(t, f, writes[len(writes)-1])
+}
+
+func assertGuardRemovals(t *testing.T, f *combatFixture, exit []statuseffect.Write) {
+	t.Helper()
 	got := opsOn(exit)
 	slices.Sort(got)
 	want := []string{"-" + op(f.npcID, "openGuard"), "-" + op(f.victimID, "openGuard")}
@@ -115,7 +119,7 @@ func TestBattleEndRemovesOpenGuard(t *testing.T) {
 	}
 }
 
-func TestBattleEndWithOpenTurnRecordsOnClose(t *testing.T) {
+func TestBattleEndWaitsForTurnClose(t *testing.T) {
 	store := &fakeStatusEffectStore{}
 	f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
 	master, player, blind, mc, pc, _ := f.connectNoBoard(t)
@@ -128,49 +132,47 @@ func TestBattleEndWithOpenTurnRecordsOnClose(t *testing.T) {
 	applyStatus(t, master, mc, f.npcID, "openGuard", nil)
 	turnID := f.openAttackTurn(t, master, player, mc)
 	applyStatus(t, master, mc, f.victimID, "openGuard", nil)
+	// O jogador precisa ter recebido as duas aplicações antes de contarmos as saídas.
+	awaitStatusCount(t, "player", pc, 2)
 	writesBefore, attemptsBefore := store.snapshot()
 	skipM := mc.count(game.MsgTypeStatusEffectsUpdated)
 	skipP := pc.count(game.MsgTypeStatusEffectsUpdated)
 
-	switchRoundMode(t, master, mc, enum.Free, 2)
-	// A saída vale já, para todos.
-	awaitStatusCount(t, "master", mc, skipM+2)
-	awaitStatusCount(t, "player", pc, skipP+2)
-	assertGuardLeft(t, "master", mc, f.victimID, skipM)
-	assertGuardLeft(t, "master", mc, f.npcID, skipM)
-	assertGuardLeft(t, "player", pc, f.victimID, skipP)
-	assertNoUndo(t, mc)
+	sendWS(t, master, "change_round_mode", game.ChangeRoundModePayload{Mode: string(enum.Free)})
+	awaitErrorWithCode(t, mc, "game_error", 2*time.Second)
+	chatBarrier(t, master, mc, pc)
+	if mc.count(game.MsgTypeStatusEffectsUpdated) != skipM || pc.count(game.MsgTypeStatusEffectsUpdated) != skipP {
+		t.Fatal("refusal removed a guard")
+	}
 	if writes, attempts := store.snapshot(); len(writes) != len(writesBefore) || attempts != attemptsBefore {
 		t.Fatalf("store got %d write(s) (%d attempt(s)) with the turn open, want none",
 			len(writes)-len(writesBefore), attempts-attemptsBefore)
 	}
 
+	// O fechamento grava só a aplicação da vítima, com o turno dela.
 	closeTurnAndWait(t, master, mc)
 	f.awaitPersistedTurn(t, turnID)
 	ops := lastCloseStatusOps(t, f)
-	// A aplicação deste turno não é desfeita: ela e a saída vão juntas, nessa ordem.
-	if len(ops) != 3 || opsOn(ops)[0] != op(f.victimID, "openGuard") {
-		t.Fatalf("close ops = %v, want the in-turn apply then both exits", opsOn(ops))
+	if len(ops) != 1 || opsOn(ops)[0] != op(f.victimID, "openGuard") ||
+		ops[0].Event == nil || ops[0].Event.TurnID == nil || *ops[0].Event.TurnID != turnID {
+		t.Fatalf("close ops = %+v, want the in-turn apply only", ops)
 	}
-	exits := opsOn(ops[1:])
-	slices.Sort(exits)
-	want := []string{"-" + op(f.npcID, "openGuard"), "-" + op(f.victimID, "openGuard")}
-	slices.Sort(want)
-	if !slices.Equal(exits, want) {
-		t.Fatalf("exit ops = %v, want %v", exits, want)
-	}
-	for _, w := range ops[1:] {
-		if w.Event == nil || w.Event.Change != statuseffect.ChangeRemoved {
-			t.Fatalf("event = %+v, want a removal", w.Event)
-		}
-		if w.Event.ActionID != nil || w.Event.TurnID == nil || *w.Event.TurnID != turnID {
-			t.Fatalf("turn/action = %v/%v, want turn %s and no action", w.Event.TurnID, w.Event.ActionID, turnID)
-		}
-	}
-	if writes, attempts := store.snapshot(); len(writes) != len(writesBefore) || attempts != attemptsBefore {
-		t.Fatalf("store got %d write(s) (%d attempt(s)), want none — the exits ride the close",
+
+	// Agora a batalha pode terminar. A saída é gravada fora de turno.
+	switchRoundMode(t, master, mc, enum.Free, 2)
+	awaitStatusCount(t, "master", mc, skipM+2)
+	awaitStatusCount(t, "player", pc, skipP+2)
+	assertGuardLeft(t, "master", mc, f.victimID, skipM)
+	assertGuardLeft(t, "master", mc, f.npcID, skipM)
+	assertGuardLeft(t, "player", pc, f.victimID, skipP)
+	assertGuardLeft(t, "player", pc, f.npcID, skipP)
+	assertNoUndo(t, mc)
+	writes, attempts := store.snapshot()
+	if len(writes) != len(writesBefore)+1 || attempts != attemptsBefore+1 {
+		t.Fatalf("store got %d write(s) (%d attempt(s)), want one after the close",
 			len(writes)-len(writesBefore), attempts-attemptsBefore)
 	}
+	assertGuardRemovals(t, f, writes[len(writes)-1])
 }
 
 func TestRaceDoesNotRemoveOpenGuard(t *testing.T) {
@@ -200,5 +202,44 @@ func TestRaceDoesNotRemoveOpenGuard(t *testing.T) {
 				t.Fatalf("store got a removal %v, want none", opsOn(w))
 			}
 		}
+	}
+}
+
+func TestRoundModeRequiresClosedTurn(t *testing.T) {
+	for _, initial := range []enum.RoundMode{enum.Free, enum.Race} {
+		t.Run(string(initial), func(t *testing.T) {
+			f := newCombatFixture(t, withBystander)
+			master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			next := enum.Race
+			if initial == enum.Race {
+				switchRoundMode(t, master, mc, enum.Race, 1)
+				next = enum.Free
+			}
+			turnID := f.openAttackTurn(t, master, player, mc)
+			chatBarrier(t, master, mc, pc)
+			mode, bars := mc.count(game.MsgTypeRoundModeChanged), mc.count(game.MsgTypeBarsUpdated)
+			clock, previews := mc.count(game.MsgTypeClockChanged), mc.count(game.MsgTypeResolutionUpdate)
+			sendWS(t, master, "change_round_mode", game.ChangeRoundModePayload{Mode: string(next)})
+			chatBarrier(t, master, mc, pc)
+			if mc.count(game.MsgTypeError) != 1 || pc.count(game.MsgTypeError) != 0 {
+				t.Fatalf("expected one private refusal, master %v player %v", errorCodes(t, mc), errorCodes(t, pc))
+			}
+			if p := awaitError(t, mc); p.Code != "game_error" || p.Message != "Feche o turno aberto antes de trocar o regime do round." {
+				t.Fatalf("unexpected mode refusal: %+v", p)
+			}
+			if len(f.events.snapshot()) != mode {
+				t.Fatal("refused mode change reached history")
+			}
+			if mc.count(game.MsgTypeRoundModeChanged) != mode || mc.count(game.MsgTypeBarsUpdated) != bars ||
+				mc.count(game.MsgTypeClockChanged) != clock || mc.count(game.MsgTypeResolutionUpdate) != previews {
+				t.Fatal("refusal changed the round, bars, clock or preview")
+			}
+			closeTurnAndWait(t, master, mc)
+			f.awaitPersistedTurn(t, turnID)
+			switchRoundMode(t, master, mc, next, mode+1)
+		})
 	}
 }

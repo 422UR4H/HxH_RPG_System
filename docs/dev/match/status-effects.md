@@ -527,11 +527,14 @@ A única remoção feita pelo sistema (spec §10, decisão do dono 2026-11-27). 
 `MatchSession.EndBattleStatusEffects` (uma remoção `ChangeRemoved` por `openGuard`, fichas em ordem
 estável) e passa a mudança por `settleStatusChangeLocked` com `statusUndo{}` — o mesmo pós-caso-de-uso
 do `runStatusEffectChange` do mestre, sem cliente, sem âncora e **sem desfazer**
-(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam): uma Guarda aberta aplicada no turno aberto
-fica com a aplicação e a saída em `turnWrites.statusEffects`, gravadas juntas no fechamento. Fora de
-turno, `holdStatusEffectWritesLocked` manda gravar na hora. Depois do unlock, do
-`recordRoundModeChanged`, do `round_mode_changed` e do `broadcastBars`, `announceStatusChange` grava
-(fora de turno) e anuncia pelo `syncStatusViews`.
+(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam).
+
+Com o turno aberto, `SetRoundMode` recusa a troca antes de mudar a sessão. Uma Guarda aberta
+aplicada nesse turno continua em `turnWrites.statusEffects` até o fechamento gravar a aplicação.
+Só então o mestre pode passar para `Free`. Para as remoções do fim da batalha,
+`holdStatusEffectWritesLocked` sempre pede gravação imediata, sem identificador de turno ou ação.
+Depois de soltar a trava, a sala chama `recordRoundModeChanged`, anuncia `round_mode_changed` e
+as barras e chama `announceStatusChange`, que grava as remoções e anuncia pelo `syncStatusViews`.
 
 O `runStatusEffectChange` do mestre é as mesmas três peças: `statusBeforeLocked` → o caso de uso →
 `settleStatusChangeLocked` (com `statusUndo{allowed: true, restore}`) → `announceStatusChange`.
@@ -750,7 +753,7 @@ só sem outro movimento pendente. A distinção é do instante da saída, não d
 cancelada depois da saída e uma que abriu antes dela parecem iguais na fila de agora. Nunca meia
 cadeia, nunca garfo. A aceita volta ao mesmo lugar (`insertByArrival` + `PriorityQueue.InsertAt`,
 pela ordem de chegada), com as edições do mestre de novo (`reapplyEdits`: valor editado, capturas,
-dados retirados) e os valores derivados escritos de volta como estavam antes da saída
+dados retirados e a escolha privada sobre Escondido) e os valores derivados escritos de volta como estavam antes da saída
 (`restoreDerived`) — **não** derivados de novo: um turno fechado entre o enqueue e a saída daria
 outra velocidade, outro lugar na ordem do Race (o ledger muda no fechamento de um turno, quando o
 próprio personagem gasta os modificadores do duelo num ato e quando eles somem — `combat-engine.md`,

@@ -68,6 +68,8 @@ func TestStatusTickRepository(t *testing.T) {
 		)
 		round := charge(match, statustick.CauseRound, story.Add(sec(600)), story.Add(sec(601)),
 			statustick.CharacterCharge{CharacterID: a, Died: true, ColdDeath: true})
+		// ListForMatch desempata pelo UUID se o relógio der o mesmo microssegundo.
+		round.CreatedAt = jump.CreatedAt.Add(time.Microsecond)
 		if err := write(t, pool, []statustick.Charge{jump, round}, nil, time.Time{}); err != nil {
 			t.Fatalf("WriteTx: %v", err)
 		}

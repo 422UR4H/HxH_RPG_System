@@ -467,6 +467,9 @@ uma ficha real sempre tem).
 As devolvidas de um comando chegam **na ordem da fila**; o cliente põe cada uma de volta na
 fila/`ownQueue` diante de `beforeActionId` (ou no fim), uma a uma, e todas caem no lugar. Para o mestre, o `action_queued`
 que vem logo depois tem o mesmo `actionId` e só a redescreve (substitui no lugar).
+Se havia uma escolha explícita sobre Escondido, segue também
+[`hidden_attack_policy_updated`](match-combat-ws.md#set_hidden_attack_policy) só para o mestre.
+O jogador nunca recebe essa edição.
 
 ### `reaction_restored`
 
@@ -1165,8 +1168,9 @@ Para o front não procurar. **Nada disto está no fio**:
 
 "Fim da batalha" é o mestre trocar o round de **disputado para livre**
 ([`change_round_mode`](match-combat-ws.md#change_round_mode) com `mode: "Free"` vindo de `Race`).
-Nesse instante o servidor tira **todo `openGuard`** da mesa, como o sistema. Só essa transição:
-`Free → Race` e trocar para o regime que já está (`Race → Race`) não removem nada.
+A troca só é aceita entre turnos. Se o mestre tentar terminar a batalha com um turno aberto,
+o servidor recusa o pedido e todas as Guardas abertas continuam valendo. Só a transição
+`Race → Free` remove **todo `openGuard`** da mesa.
 
 - **O que o front recebe.** Depois do [`round_mode_changed`](match-combat-ws.md#round_mode_changed)
   (e do `bars_updated` da troca), um `status_effects_updated` por personagem que perdeu a Guarda
@@ -1175,15 +1179,13 @@ Nesse instante o servidor tira **todo `openGuard`** da mesa, como o sistema. Só
   do personagem continuam na lista. As mensagens viajam em pistas diferentes (o `round_mode_changed`
   pela de broadcast, a lista pela direta): **não há garantia de ordem** entre elas — o cliente não
   pode depender de uma vir antes da outra.
-- **Não é um desfazer**, nem para uma Guarda aberta aplicada no mesmo turno aberto: nada volta à
-  fila, nenhum `action_restored`/`reaction_restored`/`restore_refused`. O que a Guarda aberta tirou
-  continua tirado; o que o conjunto novo libera segue o caminho de qualquer mudança (a reação padrão
-  sentada e a fila são revistas; o mestre pode receber `action_queued` e `resolution_updated`).
-- **Histórico.** Cada Guarda aberta removida ganha um evento de saída (`removed`), **sem `actionId`**;
-  dentro de um turno aberto, com o `turnId` dele.
-- **Gravação** ([§12](#12-quando-é-gravado)): fora de turno, gravada antes do `status_effects_updated`;
-  com turno aberto, a saída vale ao vivo na hora e é gravada **com o fechamento do turno** (uma Guarda
-  aberta aplicada nesse turno grava a aplicação e a saída juntas, nessa ordem).
+- **Sem desfazer.** Nada volta à fila. Não há `action_restored`, `reaction_restored` nem
+  `restore_refused`. O mestre pode receber `action_queued` se a descrição de uma ação pendente
+  mudar. Como o turno já fechou, a troca não envia `resolution_updated`.
+- **Histórico.** Cada Guarda aberta removida gera um evento `removed` sem `actionId` nem `turnId`.
+- **[Gravação](#12-quando-é-gravado).** Se o mestre aplicar Guarda aberta durante o turno, o
+  fechamento grava a aplicação. Ao passar para `Free`, o servidor grava a remoção à parte, antes
+  do `status_effects_updated`.
 
 ## 11. Barras e `npc_added` mudaram
 

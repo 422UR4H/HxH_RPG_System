@@ -974,21 +974,26 @@ func TestFeintSequenceInterruptions(t *testing.T) {
 		expectSequence(t, r.s, 40)
 	})
 
-	t.Run("an open bluff cannot restart in another battle", func(t *testing.T) {
+	t.Run("a bluff cannot restart in another battle", func(t *testing.T) {
 		r := sequenceRig(t)
 		f := openFeint30(t, r, false)
 		setFeintReading(t, r, f, 42)
 		r.enqueue(t, r.px, sequenceAction(r.x, r.y, 20, true))
+		if !r.s.CounterattackAvailable(r.y, f.GetID(), true) {
+			t.Fatal("missing counterattack opening before refusal")
+		}
+		assertModeRefusedWithOpenTurn(t, r.s, enum.Free)
+		if res := r.s.ResolveOpenTurn(); res.CharacterResults[0].EffectiveDamage != 0 || !r.s.CounterattackAvailable(r.y, f.GetID(), true) {
+			t.Fatal("refusal changed the feint or its counterattack opening")
+		}
+		mustCloseOpenTurn(t, r.s)
 		for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
 			if _, err := r.s.SetRoundMode(mode); err != nil {
 				t.Fatal(err)
 			}
-			if res := r.s.ResolveOpenTurn(); res.CharacterResults[0].EffectiveDamage != 0 || r.s.CounterattackAvailable(r.y, f.GetID(), true) {
-				t.Fatal("efeito real ou brecha reativada")
+			if r.s.CounterattackAvailable(r.y, f.GetID(), true) {
+				t.Fatal("battle switch revived a closed feint")
 			}
-		}
-		if _, err := r.s.CloseOpenTurn(); err != nil {
-			t.Fatal(err)
 		}
 		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
 			t.Fatal("sequência reativada")
@@ -1294,12 +1299,20 @@ func TestFeintSequenceSurvivesStatusUndo(t *testing.T) {
 	})
 	t.Run("the end of the battle keeps the sequence over", func(t *testing.T) {
 		r, _, undo := setup(t, paralyzed(uuid.Nil))
+		assertModeRefusedWithOpenTurn(t, r.s, enum.Free)
+		// Ainda no mesmo turno, a recusa preserva a possibilidade de desfazer.
+		if back, refused := undo(); len(back) != 1 || len(refused) != 0 {
+			t.Fatal(back, refused)
+		}
+		if _, ok := r.s.FeintAgainst(r.x, r.y); !ok {
+			t.Fatal("refusal prevented the undo from restoring the sequence")
+		}
+		mustCloseOpenTurn(t, r.s)
 		for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
 			if _, err := r.s.SetRoundMode(mode); err != nil {
 				t.Fatal(err)
 			}
 		}
-		undo()
 		if _, ok := r.s.FeintAgainst(r.x, r.y); ok {
 			t.Fatal("a sequência voltou depois da batalha")
 		}

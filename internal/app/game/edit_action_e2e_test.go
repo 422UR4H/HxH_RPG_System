@@ -177,6 +177,7 @@ func TestEditActionRefusesDamageSkill(t *testing.T) {
 		t.Fatal("the master was never told an action was queued")
 	}
 	queued := lastActionQueued(t, masterMsgs)
+	queuedBefore := masterMsgs.count(game.MsgTypeActionQueued)
 	editedBefore := masterMsgs.count(game.MsgTypeActionEdited)
 
 	// the condition rides along: a refusal must not apply it either.
@@ -213,6 +214,10 @@ func TestEditActionRefusesDamageSkill(t *testing.T) {
 	}
 	if n := masterMsgs.count(game.MsgTypeActionEdited); n != editedBefore+1 {
 		t.Errorf("action_edited arrived %d time(s), want only the follow-up's", n-editedBefore)
+	}
+	// A confirmação da edição vem antes da nova descrição da ação na fila.
+	if !awaitCount(masterMsgs, game.MsgTypeActionQueued, queuedBefore+1, 2*time.Second) {
+		t.Fatal("the master never received the updated queued action")
 	}
 	got := lastActionQueued(t, masterMsgs)
 	if got.DamageSkill != "Force" || len(got.Conditions) != 1 || got.Conditions[0].Modifier != 5 {

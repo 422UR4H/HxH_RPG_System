@@ -22,7 +22,11 @@ type Viewer struct {
 	// (skilltest.HidesFinalTotal). HideReactionTotals é o mesmo para cada reação, pelo id dela.
 	HideHitTotal       bool
 	HideReactionTotals map[uuid.UUID]bool
-	// No histórico a ficha pode estar Escondida só na abertura de uma resposta.
+	// O atacante pode estar visível na abertura e Escondido ao responder
+	// como alvo. Hidden já inclui quem reagiu sem ser visto.
+	SawAttackerAtOpen bool
+	// Por id de reação, na abertura dela ou no fechamento se não abriu.
+	// Sem registro separado (nil), só existe a percepção por personagem.
 	HiddenReactions map[uuid.UUID]bool
 	// Owns is the set of character sheet UUIDs this viewer controls.
 	Owns map[uuid.UUID]bool
@@ -44,6 +48,18 @@ type Viewer struct {
 // quando ele não está Escondido para eles. Um mapa nil não esconde ninguém.
 func (v Viewer) Perceives(charID uuid.UUID) bool {
 	return v.IsMaster || v.Owns[charID] || !v.Hidden[charID]
+}
+
+// A mira e o Repelir podem ter leitores diferentes. Reconhecer quem
+// repeliu permite ver o golpe parar, sem revelar o alvo antes oculto.
+func (v Viewer) perceivesStop(attackerID, repellerID, reactionID uuid.UUID) bool {
+	if v.SawAttackerAtOpen || v.Perceives(attackerID) {
+		return true
+	}
+	if v.HiddenReactions == nil || reactionID == uuid.Nil {
+		return v.Perceives(repellerID)
+	}
+	return v.SeesAllOf(repellerID) || !v.HiddenReactions[reactionID]
 }
 
 // withoutConcealedTargets tira dos alvos de a quem este leitor não percebe. Cópia: a fatia é
@@ -231,12 +247,18 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 	}
 	out.HiddenTargetsHit = 0 // sempre recontado abaixo; nunca herdado da origem
 	out.CharacterResults = make([]CharacterResult, 0, len(res.CharacterResults))
-	cutTarget := false
+	cutTargets := make(map[uuid.UUID]bool)
+	hiddenStop := false
 	for _, cr := range res.CharacterResults {
-		// Um alvo Escondido que este leitor não percebe sai inteiro (resultado, golpe e fuga)
-		// até ser revelado (dono do produto, Q4).
-		if !v.Perceives(cr.TargetID) {
-			cutTarget = true
+		// Os resultados chegam na ordem da cadeia. Um segundo repelir depois da
+		// interrupção não muda quem parou o golpe.
+		if cr.ReactionStopsAttack && !cr.AttackStopped {
+			hiddenStop = !v.perceivesStop(res.AttackerID, cr.TargetID, cr.ReactionID)
+		}
+		// O corte tira o resultado inteiro, inclusive a fuga, mesmo do dono
+		// de um alvo ao qual o golpe não chegou.
+		if !v.Perceives(cr.TargetID) || (cr.AttackStopped && hiddenStop) {
+			cutTargets[cr.TargetID] = true
 			// Só o golpe que ACERTOU deixa rastro, e só como número (dono do produto, D2): o
 			// que esquivou, aparou ou foi barrado não revela que havia alguém ali.
 			if !cr.Avoided && !cr.AttackStopped {
@@ -255,7 +277,7 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 	// — inclusive a de quem esquivou, que não pode deixar rastro — e diria que havia um só alvo.
 	// Corta-se na cópia (ActionResult é valor; só o ponteiro Margin é refeito): a resolução do
 	// mestre segue intacta, e para o leitor ela lê como um ataque de vários alvos.
-	if cutTarget {
+	if len(cutTargets) > 0 {
 		out.ActionResult.Margin = nil
 	}
 	// A wall the table cannot see as itself — an unrevealed secret door — leaves no result for
@@ -283,11 +305,11 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		// are not.
 		out.Conditions = nil
 	}
-	// Um golpe num alvo Escondido que o leitor não percebe sai com o resultado dele (Q4).
+	// O golpe sai com o resultado do alvo, inclusive quando a cadeia parou antes dele.
 	if len(v.Hidden) > 0 && len(res.Blows) > 0 {
 		out.Blows = make([]*battle.Blow, 0, len(res.Blows))
 		for _, b := range res.Blows {
-			if v.Perceives(b.GetTargetID()) {
+			if v.Perceives(b.GetTargetID()) && !cutTargets[b.GetTargetID()] {
 				out.Blows = append(out.Blows, b)
 			}
 		}

@@ -125,6 +125,11 @@ continua passivo só quando o mestre o liga: o secreto **não** o liga (L6), ent
 
 ### D6 — Status da falha que o personagem já tem: pulado, sem erro
 
+Em `internal/application/match/skill_tests.go`, os status da falha entram na sessão antes de
+`DamageFromSkillTest`. A Defesa já considera os efeitos da própria falha. Um efeito posterior
+preserva o dano calculado, inclusive quando o mestre reconecta e recebe o lote aberto.
+`TestE2E_SkillTestFailureAppliesStatusBeforeDamage` compara os dois momentos no WebSocket.
+
 `statuseffect.ErrAlreadyApplied` vira `consequence.skipped`; o resto da falha vale e o lote segue. O
 card do mestre diz qual foi pulado. **Por quê:** a falha é um fato da cena, e um status repetido não pode
 anular o dano nem os outros status. A **soma** de intensidade/pontos na reaplicação é regra da fase 3
@@ -134,12 +139,13 @@ O Preso em que o personagem seguraria a si mesmo (`statuseffect.ErrSelfHolder`) 
 `skipped`, nunca aborta o acerto depois dos dados. O pedido já o recusa (`checkFailureDrafts`: quem
 segura não pode estar entre os que testam); o pulo é a defesa em profundidade.
 
-### D7 — A defesa que reduz o dano da falha subtrai o total dela
+### D7 — Como a Defesa reduz o dano da falha
 
-`final = max(0, bruto − total da defesa passiva)` (spec §8, §9.1, L4), a defesa passiva lida como a
-**defesa padrão** (Defesa + valor base do conjunto; **Guarda aberta obriga a rolar**; um status que tira a
-defesa padrão leva o bruto inteiro). Só quando `defendable`. **Por quê:** é a regra que o dono decidiu
-(L4) e que a defesa padrão da reação já lê. Na fase 4, PR 1, o soco também desconta o total
+Quando o dano é defensável, `DefenseRoll.Total` guarda o total da Defesa e
+`Defense = max(0, DefenseRoll.Total)` é o desconto. O dano final é `max(0, bruto − Defense)`.
+A Defesa segue a regra da defesa padrão (perícia Defesa + valor base do conjunto). **Guarda aberta
+obriga a rolar**. Um status que retira a defesa padrão ou um dano indefensável deixa o desconto em zero.
+Na fase 4, PR 1, o soco também desconta o total
 da Defesa quando ela vence. Só o soco pode devolver o excedente. A falha de lote permanece
 sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-atacante).
 
@@ -148,9 +154,8 @@ sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-a
 HP abaixo do mínimo da barra aplica o **Morto na hora** (com turno aberto, ao vivo e gravado no
 fechamento), pelo **mesmo caminho de status** (`DeathBySystem`; a fila do morto cai por
 `dropRefusedByStatusLocked`). **Por quê:** é o que o fechamento de turno já faz com o dano de combate; a
-armadilha não pode ter regra de morte própria. O **atordoamento** depois do dano (teste de Tenacidade
-contra o dano final) **não existe no motor, nem para o golpe**: chega na fase 3, para o golpe e para a
-armadilha ao mesmo tempo.
+armadilha não pode ter regra de morte própria. Depois do dano, o teste de Tenacidade usa o dano final como CD.
+Veja [o atordoamento da falha de um teste](#o-atordoamento-da-falha-de-um-teste).
 
 ### D9 — "Público" e "Passivo" são do lote; o padrão de "Público" é calculado no servidor
 
@@ -366,6 +371,21 @@ oposto ao da margem da Visão, alimenta a ação seguinte. Falha automática da
 Visão mantém o blefe e não cria diferença numérica. Ver
 [regras da sequência](../../game/testes.md#a-finta).
 
+Em `feintsPassedLocked`, o dono do alvo que passou vira leitor do teste
+desde `ResolvedAt`, mesmo desconectado ou sem ver o autor. O aviso
+`feint_perceived` identifica a ação e usa `viewerFor`, como a reconexão.
+Na abertura vale a percepção daquele instante. Se o primeiro sucesso vier
+por edição, vale a percepção registrada na abertura. Liberar a peça para
+o alvo depois não revela a ação passada. O mestre pode revelá-la no
+[histórico](../api/match-history.md#ações-de-quem-estava-escondido).
+A Guarda continua seguindo a visão atual do autor.
+
+A sala registra o leitor em `chainNews.feintReaders` antes de filtrar o aviso.
+Depois de soltar a trava, `announceChainNews` chama `syncFeintReaderBars` para
+entregar ao alvo a mesma visão de barras que ele teria ao reconectar. Se a
+imitação de movimento saiu das barras, o alvo recebe um novo `seq` mesmo sem
+ação seguinte na fila. Se a visão continua igual, o cache evita repetir o envio.
+
 ## Fase 3, PR 2 — testes automáticos, atordoamento e a corrente contra um status
 
 Plano `docs/superpowers/plans/2026-12-19-skill-tests-phase-3-pr2.md` (E9, E10, E12); contrato em
@@ -454,11 +474,6 @@ acontece). `edit_chain_test` não muda o `against`.
 - Um lote secreto para o jogador que lê o atordoamento da falha chega com `tests: []` e o teste em
   `automaticTests`.
 
-### Conhecido, não corrigido aqui
-
-`feintsPassedLocked` (fase 2, `chain.go`) concede ao leitor o instante de agora, depois de o teste da
-finta já ter sido resolvido: aquele leitor provavelmente não vê o teste no histórico. Anterior a este PR.
-
 ## Fase 4, PR 2 — Disputa do agarrão
 
 A intenção explícita em `attack.grab` distingue o [agarrão](combat-engine.md#agarrão-e-esmagamento)
@@ -491,8 +506,9 @@ consome uma das dez vagas da corrente manual.
 `recordEscape` guarda os empates
 em `tiedHolds` por efeito e personagem que segura, só no round **disputado**
 (dono, 2026-12-23). Até a troca de round ninguém repete a disputa empatada, mesmo com outra
-ação já enfileirada. A trava acaba com a batalha: `SetRoundMode`
-esquece os empates na sessão e no turno aberto, e gravar o round livre limpa `turns.tied_holds`.
+ação já enfileirada. Com turno aberto, `SetRoundMode` recusa a troca e preserva o empate.
+Quando a batalha acaba entre turnos, a sessão esquece os empates e a gravação do round livre
+limpa `turns.tied_holds`.
 A migração `20261223000003` guarda em `turns.tied_holds` os pares de
 identificadores dos empates do próprio turno, mesmo se o mestre tirar o teste.
 Na retomada, `FindActiveSession` lê só o round ativo. O round seguinte começa
@@ -592,6 +608,16 @@ preferência seja outra. O atalho `bestForAll` preenche `best` para as fichas da
 registre a falha automática sem dados. A edição conserva o `Check`, o instante e os dados.
 Comparações da mesma busca compartilham `Attempts`. Só os dados extras que faltarem
 podem cair. O grau de `PerceptionGrade` é uma sugestão exclusiva do mestre.
+
+Ao editar a Furtividade, `ReviseStealth` reaproveita o valor da perícia e o
+modificador de status do resultado anterior (o líquido menos a condição do mestre).
+A observação grava no JSON da tentativa o viés dos status **antes** do limite de
+dez níveis e os três cortes da escala. Assim a nova condição pode cancelar até
+uma desvantagem que já tinha atingido o limite. A sessão só completa os dados
+que faltam e aplica a diferença de CD às comparações originais. Observações
+antigas guardam apenas o viés líquido limitado e a condição anterior. Na primeira
+edição, a sessão recupera deles o viés disponível e adota os cortes vigentes.
+Se a CD ficou igual, os graus registrados permanecem iguais.
 
 No corpo a corpo, a [surpresa](combat-engine.md#surpresa-por-golpe) usa
 `PerceptionTarget.Active` com o conjunto da partida (2D10), uma rolagem por

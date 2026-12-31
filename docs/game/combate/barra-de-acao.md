@@ -41,6 +41,9 @@ No round livre o deslocamento normalmente é o **Shift**, que não rola dado.
 de round, barra que se esvazia, ordem que muda. Tudo o que vem abaixo vale quando o round
 está disputado.
 
+**O regime só muda com o turno fechado** (dono, 2026-12-30). Com um turno aberto, o mestre fecha o
+turno antes de trocar entre livre e disputado. Trocar no meio do round pode; no meio do turno, não.
+
 ## Round 0 — o único momento de calma
 
 No começo da batalha todo mundo declara sua primeira ação. Esse é o **round 0**: o único

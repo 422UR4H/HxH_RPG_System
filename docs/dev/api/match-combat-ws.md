@@ -436,8 +436,14 @@ Fora do golpe a percepção habitual continua passiva.
 
 A confirmação `hidden_attack_policy_updated` repete o conteúdo somente para
 o mestre. `match_full_state.hiddenAttackPolicies` recompõe as escolhas da sessão
-na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar
-a ação. A escolha se perde se a sala for recriada.
+na reconexão. Remova a escolha da interface ao cancelar, consumir ou encerrar a ação.
+
+Se o mestre desfizer o status e [devolver a mesma ação](match-status-effects.md#action_restored),
+a decisão explícita (`keep` ou `remove`) volta com as outras edições. Só o mestre recebe
+`hidden_attack_policy_updated` depois de `action_restored` e `action_queued`, com o mesmo
+`actionId`. Por exemplo, o golpe de espada devolvido com `keep` mantém o atacante Escondido.
+Uma ação recusada ou descartada não volta à lista. Outro golpe começa pela regra da arma.
+Recriar a sala perde as escolhas.
 
 | Código | Quando |
 |---|---|
@@ -1233,6 +1239,15 @@ turno, e o [`turn_closed`](#turn_closed) sai igual ao do `close_turn` — pela m
 `mode` ∈ `Free` | `Race`. **Free** não tem preço, média nem carry-over: a velocidade rolada
 é a ordem e nada tranca. **Race** é o regime com economia de barras.
 
+O mestre pode trocar de regime no meio do round, **só entre turnos**. Com turno aberto, até
+repetir o regime atual é recusado. Só o mestre recebe o erro. O turno e a prévia continuam como
+estavam, sem `resolution_updated`, mudança de barras, alteração no relógio ou evento no histórico.
+
+**Front.** Desabilite o botão de trocar regime enquanto houver turno aberto. Acompanhe
+[`turn_opened`](#turn_opened) e [`turn_closed`](#turn_closed). `open_next_action` e `pull_action`
+podem fechar um turno e abrir outro no mesmo comando. Na reconexão, confira também
+[`match_full_state.openTurn`](#match_full_state).
+
 O regime que a mesa recebe de volta é **lido da sessão**, não ecoado do pedido.
 
 **Dispara:** [`round_mode_changed`](#round_mode_changed) (mesa) e
@@ -1241,12 +1256,13 @@ O regime que a mesa recebe de volta é **lido da sessão**, não ecoado do pedid
 **Fim da batalha.** De `Race` para `Free` (só essa transição), o servidor tira toda Guarda aberta
 (`openGuard`) da mesa e manda o `status_effects_updated` de cada personagem que a perdeu, por
 destinatário (pista direta). Não há garantia de ordem entre o `round_mode_changed` (pista de
-difusão) e o `status_effects_updated` (pista direta). Não é um desfazer. Com turno aberto, a saída vale na
-hora e é gravada com o fechamento. Ver
+difusão) e o `status_effects_updated` (pista direta). O servidor grava a saída fora de turno,
+sem desfazer as consequências da Guarda aberta. Ver
 [match-status-effects.md, "Fim da batalha"](match-status-effects.md#fim-da-batalha-guarda-aberta-sai).
 
 **Erros:** `forbidden` · `invalid_payload` (`"Não entendi o pedido para trocar o regime do round."`) ·
-`match_not_started` · `game_error` (`O modo do round deve ser livre ou corrida.`).
+`match_not_started` · [`clock_not_set`](match-clock.md#6-catálogo-de-erros) · `game_error`
+(`Feche o turno aberto antes de trocar o regime do round.` ou `O modo do round deve ser livre ou corrida.`).
 
 ### `change_scene`
 
@@ -1602,10 +1618,11 @@ um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` 
 é uma atualização: substitui a entrada, nunca acrescenta outra.**
 
 **Também quando um modificador do duelo muda a velocidade dela** (2026-12-19): o bônus do repelir,
-a penalidade do aparar e a reserva da esquiva fechada nascem no fechamento de um turno.
+a penalidade do aparar e a reserva da esquiva fechada nascem ao fechar um turno disputado.
 A ação ou reação que usa velocidade de ação pode gastá-los. A primeira espera que usa
 o bônus ou a penalidade também gasta o ajuste. A reserva da esquiva não se gasta esperando.
-O fim do fluxo disputado para o personagem também encerra esses modificadores ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
+O fim do fluxo disputado para o personagem também encerra esses modificadores
+([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
 modificador do duelo"). Cada um desses comandos (`open_next_action`, `pull_action`, `close_turn`,
 `attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre **só** as ações da
 fila cuja descrição mudou — podendo chegar **antes** do `turn_closed`/`turn_opened` do mesmo
@@ -2465,7 +2482,7 @@ junto é de turno aberto.
 | `action.autoFailed` | `true` quando um efeito de status fez o acerto falhar **sem rolar** (`total` 0, `diceRolled` vazio, sem crítico). **Ausente** quando `false`. Só o teste de acerto leva o campo no fio; a reação traz apenas `total`. |
 | `targets` | **Na ordem da cadeia**: primeiro os alvos cuja reação foi aberta, na ordem em que o mestre as abriu; depois os demais alvos — com a reação anexada a eles, não aberta (a padrão sentada inclusive) —, na ordem de `action.targetId`. Vale para o payload aberto, o liquidado projetado, o `match_full_state.resolution` e o histórico. É assim que a ordem de abertura — que muda o desfecho — sobrevive à reconexão. Só personagens: parede não entra em `targets`. |
 | `targets[].avoided` | O golpe **não acertou este alvo, por qualquer meio**: esquiva, fuga, aparo, ou um aparo anterior que parou a corrente. **Não** é "esquivou" — pergunte a `reaction.kind` se a distinção importa. |
-| `targets[].attackStopped` | `true` quando um aparo **anterior** na corrente já tinha parado o golpe ao chegar a este alvo (`avoided` vem `true` junto). Distingue "esquivou" de "o golpe já tinha parado" quando `reaction.kind` é `nothing`. **Ausente** quando `false`. |
+| `targets[].attackStopped` | `true` quando um Repelir anterior interrompeu o golpe antes deste alvo, inclusive se ele escolheu `nothing`. Nesse caso, `avoided` vem `true`. Quem percebe o personagem que repeliu vê o resultado habitual. Quem percebe só o atacante recebe `attackStopped` sem o resultado de quem repeliu. Quem não percebe nenhum dos dois não recebe a entrada do alvo seguinte. Ausente quando `false`. Ver §6. |
 | `targets[].projectedDamage` | **Projeção.** O dano deste golpe só muda a Vida no fechamento do turno. É o dano **final** deste alvo: num acerto crítico, já dobrado. |
 | `targets[].criticalDamage` | `true` quando o acerto crítico **dobrou** o dano final deste alvo (só se havia dano: 0 continua 0 e o campo fica ausente). Cada alvo dobra o que ele mesmo toma; o resíduo que segue na cadeia não é dobrado. Segue a visibilidade do `projectedDamage` (é um fato sobre o dano). **Ausente** quando `false`. |
 | `targets[].dies` | **Só o mestre.** `true` quando, aplicado este dano, o HP do alvo ficaria **abaixo do mínimo** da barra (e ele ainda não está Morto). É **prévia**, por alvo e **não cumulativa** entre os turnos (cada resultado olha o HP atual da ficha); nada é aplicado antes do fechamento. Zerado para todo leitor que não é o mestre, com o turno aberto **ou** liquidado: a mesa sabe da morte pelo status `dead`, através da névoa ([`match-status-effects.md`](match-status-effects.md#morto-dead)). Muda quando o HP muda (inclusive a volta do Morto). **Ausente** quando `false`. |
@@ -2477,7 +2494,7 @@ junto é de turno aberto.
 | `targets[].escape` | O veredito de uma **fuga** (`escape`, `escapeGuard`, `closedEscape`) — **ausente** fora delas. `escaped` = `movePassed` **e** `dodgePassed` (os dois contra o acerto do atacante); só aí `avoided` é `true`. Ver [`open_reaction`](#open_reaction). |
 | `escape.awaitsMaster` | `true` = falhou **e** o mestre não escolheu onde a peça cai: no fechamento, ela fica onde está. Num payload liquidado (e no histórico), lê-se "ficou". |
 | `escape.landing` | Onde o mestre pôs a peça ([`edit_action`](#edit_action) `escapeLanding`), `[col, row, z]` — **presente só enquanto a fuga falha** e há escolha. Uma fuga que escapa não o mostra, mesmo com escolha guardada: vai ao destino. **No payload liquidado, sujeito à fog** — ausente para quem não é mestre nem dono do personagem e não enxerga a casa onde a peça caiu (ver §6, item 5). |
-| `targets[].payouts` | O que a reação **deste alvo rendeu**: o bônus ou a penalidade do aparar, a reserva da esquiva fechada. Ausente quando não rendeu nada, que é a maioria. **Sujeito à projeção** — ver §6. |
+| `targets[].payouts` | O que a reação **deste alvo rendeu**: o bônus ou a penalidade do aparar, a reserva da esquiva ou do escape fechado. No round livre, a reação fechada usa o menor teste e não gera reserva. Ausente quando não rendeu nada. **Sujeito à projeção** — ver §6. |
 | `reaction.stopsAttack` | É a contribuição **deste** aparo, não se alguém antes na corrente já parou o ataque. |
 | `reaction.systemBias` | A **Desvantagem que o próprio motor** pôs nas velocidades da reação (`actionSpeed` e, se ela move, `moveSpeed`): `-1` quando ela consumiu uma ação da fila (menos a fuga para o mesmo destino do movimento consumido) ou quem reage cancelou antes nesta rodada (ver [`attach_reaction`](#attach_reaction)). **Ausente** = nenhuma. Acumula com o viés que o mestre der no `edit_action` e com o dos efeitos de status: os níveis **somam e se cancelam** (um `+1` do mestre anula o `-1` do sistema; `+2` deixa uma vantagem líquida de 1 nível). O mesmo valor de `systemBias` da ação ([`reaction_opened`](#reaction_opened)), aqui para o painel não precisar cruzar mensagens. |
 | `pendingReactions` | Reações **anexadas e ainda não abertas** — a padrão sentada e o `nothing` inclusive. **Sempre master-only**, mesmo num payload liquidado. É a lista de tarefas do mestre (de quem ainda pode ganhar a palavra), não estado de mesa. A reação não aberta **está** no cálculo (em `targets[].reaction`, com `opened: false`); esta lista é o que deixa o mestre escolher a ordem. |
@@ -2718,9 +2735,9 @@ mundo precisa saber se as barras estão correndo.
 { "type": "round_mode_changed", "payload": { "mode": "Race" } }
 ```
 
-**Gravado antes de emitido.** A troca já está em `match_events` (e em `rounds.mode`) quando esta
-mensagem sai — inclusive com turno aberto. Um `GET /history` que comece depois de recebê-la já a
-traz.
+**Gravado antes de emitido.** Entre turnos, a troca efetiva já está em `match_events` e em
+`rounds.mode` quando esta mensagem sai. Um `GET /history` que comece depois de recebê-la já a
+traz. Com turno aberto, a mesa recusa o pedido e não anuncia o regime.
 
 ### `scene_changed`
 
@@ -3339,7 +3356,20 @@ Quando `isSettled` é `true`, o servidor projeta **uma cópia por destinatário*
 **Escondido (efeitos de status, PR 2).** A resolução liquidada vai a **todo** destinatário, mesmo
 a quem não percebe o ator Escondido (dono do produto: todos estão à mesa). O que sai é o **alvo**
 Escondido que o destinatário não percebe: o `targets[]` dele (com a fuga) não vem, até o mestre
-o revelar. O mestre e o dono do alvo o recebem sempre.
+o revelar. O dono percebe o próprio personagem.
+
+**Golpe interrompido por Repelir.** Para o atacante vale a abertura do turno, mesmo quando ele
+também é alvo e reage Escondido. Para quem repeliu vale a abertura da reação ou, se ela não abriu,
+o fechamento. Ver o Repelir não revela retroativamente quem estava Escondido ao entrar na mira.
+
+Quem percebe quem repeliu recebe os resultados de todos os alvos que percebe. Quem percebe só o
+atacante vê `attackStopped: true` no alvo seguinte que percebe, sem identificar quem parou o golpe.
+Para quem não percebe nenhum dos dois, os alvos que o golpe já não alcançaria ficam fora de
+`targets`, inclusive quando o leitor é dono de um deles. Saem também o `targetId` dessa entrada,
+a fuga e a margem do ataque. Esses alvos não somam em `hiddenTargetsHit`. Uma reação já aberta
+pelo mestre continua anunciada. Na reconexão, só o mestre recebe o cálculo do turno aberto.
+No histórico, a revelação dá acesso ao que aquele personagem permite, respeitada a visibilidade
+do turno inteiro. Ver [histórico da partida](match-history.md).
 
 ### O que isso significa na prática
 
@@ -3602,16 +3632,14 @@ ou a sala fechar porque todos saíram, que para a persistência é o mesmo que u
 do fechamento, o turno volta inteiro ao último fechamento: a peça da action, o arrasto do
 mestre, a porta que ele abriu e as master actions correspondentes somem juntos. O histórico
 nunca mostra uma master action de um turno que não foi gravado. Nenhum outro verbo encerra um
-turno sem fechá-lo: `change_scene` é recusado com turno aberto, `change_round_mode` troca o
-regime do MESMO round com o turno ainda aberto, e `kick_player` tira um jogador da mesa, não o
-turno.
+turno sem fechá-lo. O servidor recusa `change_scene` e `change_round_mode` com turno aberto.
+`kick_player` tira um jogador da mesa e mantém o turno.
 
 **O que fica de fora do "tudo junto"** — gravado na hora mesmo com turno aberto, ou fora da
 transação do turno:
 
-- a troca de regime ([`change_round_mode`](#change_round_mode)) — o evento em `match_events` e o
-  `mode` da linha do round são gravados no instante: pertencem ao **round**, não ao turno, e
-  sobrevivem a um reinício que perca o turno;
+- a troca de regime ([`change_round_mode`](#change_round_mode)) acontece entre turnos. O servidor
+  grava na hora o evento em `match_events` e o `mode` da linha do round.
 - a inscrição de um NPC — por [`add_npc`](#add_npc) ou pelo **pôr** de um NPC que ainda não
   participava — grava `match_participants` na hora; depois de um reinício que perca o turno, o
   NPC continua na partida, sem peça no tabuleiro.

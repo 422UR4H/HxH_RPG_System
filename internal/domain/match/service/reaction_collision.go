@@ -217,10 +217,13 @@ func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOut
 // A default reaction (and a nil one) takes the passive; every other kind rolls its own dice
 // instead — that is the "gamble the roll" the table describes. For the closed variants
 // the worse of Reflex and Evasion counts as the dodge: Evasion does not add to it, it enters
-// the Disadvantage logic. The reserve banked is |Reflex − Evasion|, for whoever comes at this
-// target until the target's next own act (while the disputed flow does not stop for him),
-// excluding the attacker who was just read; a zero gap banks nothing. Every
-// other kind gets no Evasion roll and no reserve.
+// the Disadvantage logic.
+//
+// Só o round disputado rende a diferença entre Reflexo e Evasão como reserva.
+// Ela vale contra terceiros até a próxima ação ou reação que usa velocidade
+// de ação ou até o fluxo parar. Movimento puro preserva a reserva.
+// No empate e no round livre a esquiva mantém o menor total e não gera reserva.
+// As demais modalidades não usam Evasão.
 //
 // O reflexo volta também à parte: nas fechadas o dodge pode ser a Evasion, e a falta de dados
 // do reflexo (ReactionOutcome.DiceShort) é lida nele mesmo.
@@ -240,7 +243,7 @@ func dodgeAndReserve(in ReactionInput, calc RollCalculator) (reflex, dodge, evas
 	if gap < 0 {
 		gap = -gap
 	}
-	if gap == 0 {
+	if in.FreeRound || gap == 0 {
 		return reflex, dodge, evasion, nil
 	}
 	m := match.Modifier{

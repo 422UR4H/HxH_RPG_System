@@ -605,7 +605,10 @@ segura não pode estar entre os que testam.`), antes de algum dado cair. Se aind
 Preso em que o personagem seguraria a si mesmo, ele é **pulado** para esse personagem (`skipped`), como o
 status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a regra é só do pedido.)
 
-**Dano.** `final = max(0, bruto − total da defesa)`. A defesa só conta se `defendable` é `true`: é a
+**Dano.** `final = max(0, raw − defense)`. Quando há teste de Defesa, `defenseRoll.total` registra
+o resultado e `defense = max(0, defenseRoll.total)` dá o desconto. Por exemplo, com Defesa base 11,
+penalidade 14 e dano bruto 5, `defenseRoll.total` é −3, `defense` é 0 e `final` é 5.
+A defesa só conta se `defendable` é `true`: é a
 **Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
 aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
 tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
@@ -728,8 +731,9 @@ para mantê-los. Uma lista vazia, `owner` ou `default` deixa só o mestre e o do
 mesmo que o efeito continue com o mesmo `effectId`. Um id superado, um jogador de
 fora, o mestre na lista ou uma duplicação geram recusa sem mudar a seleção.
 O mestre pode corrigir a tentativa do turno aberto e o empurrão feito entre turnos.
-A edição conserva as permissões e os dados anteriores. Alterar o viés pode pedir
-dados extras. Cada comparação conserva o ajuste de distância e de parede original.
+A edição usa a perícia e os efeitos de status do instante da tentativa e conserva
+as permissões. Alterar o viés pode pedir dados extras. A comparação por observador
+usa o resultado, o sentido, o ajuste de distância e parede e os cortes originais.
 
 Fechar o turno encerra a edição mesmo se a gravação precisar de nova tentativa.
 Editar uma Furtividade vigente de turno já encerrado gera `game_error`.
@@ -1171,8 +1175,17 @@ Visão passiva. O mestre encontra o teste em `feintChecks` e pode editar
 `subject`, `bias` e `modifier`. O empate já dá a leitura. Quando a Visão falha
 automaticamente, o alvo é enganado e a próxima ação recebe zero de diferença.
 
-Quem percebe na abertura vê a marca em `turn_opened`. A notificação
-`feint_perceived` também avisa o alvo que passou depois de uma edição.
+O alvo que vê o autor e passa na abertura vê a marca em `turn_opened`.
+Se passar depois de uma edição, recebe `feint_perceived` se viu o autor
+na abertura, mesmo que ele tenha ficado Escondido depois. Quem recebeu
+`actorHidden` continua sem o aviso se passar a ver o autor. A Guarda
+em `feint_guards_updated` acompanha a visão atual e só identifica o par.
+
+Se o alvo perceber a imitação de movimento por edição, as
+[barras](match-combat-ws.md#bars_updated) passam a mostrar a cobrança real, só na
+ação. Essa atualização independe de `feint_perceived` e preserva o sigilo do
+turno que abriu com `actorHidden`.
+
 O acesso adquirido permanece até o fim. A diferença e a oportunidade de
 contra-atacar seguem o resultado atual. Um alvo enganado vê o movimento ou
 o golpe imitado. Na liquidação, todos os que veem a ação descobrem o blefe.
