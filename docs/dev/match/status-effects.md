@@ -527,11 +527,14 @@ A única remoção feita pelo sistema (spec §10, decisão do dono 2026-11-27). 
 `MatchSession.EndBattleStatusEffects` (uma remoção `ChangeRemoved` por `openGuard`, fichas em ordem
 estável) e passa a mudança por `settleStatusChangeLocked` com `statusUndo{}` — o mesmo pós-caso-de-uso
 do `runStatusEffectChange` do mestre, sem cliente, sem âncora e **sem desfazer**
-(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam): uma Guarda aberta aplicada no turno aberto
-fica com a aplicação e a saída em `turnWrites.statusEffects`, gravadas juntas no fechamento. Fora de
-turno, `holdStatusEffectWritesLocked` manda gravar na hora. Depois do unlock, do
-`recordRoundModeChanged`, do `round_mode_changed` e do `broadcastBars`, `announceStatusChange` grava
-(fora de turno) e anuncia pelo `syncStatusViews`.
+(`undoInTurnAppliesLocked`/`giveBackLocked` não rodam).
+
+Com o turno aberto, `SetRoundMode` recusa a troca antes de mudar a sessão. Uma Guarda aberta
+aplicada nesse turno continua em `turnWrites.statusEffects` até o fechamento gravar a aplicação.
+Só então o mestre pode passar para `Free`. Para as remoções do fim da batalha,
+`holdStatusEffectWritesLocked` sempre pede gravação imediata, sem identificador de turno ou ação.
+Depois de soltar a trava, a sala chama `recordRoundModeChanged`, anuncia `round_mode_changed` e
+as barras e chama `announceStatusChange`, que grava as remoções e anuncia pelo `syncStatusViews`.
 
 O `runStatusEffectChange` do mestre é as mesmas três peças: `statusBeforeLocked` → o caso de uso →
 `settleStatusChangeLocked` (com `statusUndo{allowed: true, restore}`) → `announceStatusChange`.

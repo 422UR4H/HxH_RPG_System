@@ -17,7 +17,7 @@ que mata a latência de mesa.
 | `open_reaction` | mestre | dá a palavra a uma reaction anexada — **a ordem muda o resultado** |
 | `edit_action` | mestre | edita a action aberta; recalcula sem re-sortear |
 | `close_turn` | mestre | encerra de propósito; recusa se há reaction não aberta |
-| `change_round_mode` | mestre | `Free` ⇄ `Race` |
+| `change_round_mode` | mestre | `Free` ⇄ `Race`, só entre turnos |
 
 > `enqueue_action` com `reactToId` preenchido **é** o `attach_reaction`: `room.go` desvia para
 > `handleReaction`. Os dois campos viajam juntos ou nenhum — `reactToId` diz *"isto é reação"*

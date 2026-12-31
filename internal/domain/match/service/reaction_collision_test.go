@@ -98,6 +98,16 @@ func TestResolveReaction(t *testing.T) {
 		}
 	})
 
+	t.Run("free round keeps the lower roll without a reserve", func(t *testing.T) {
+		r := reactionWith(action.ReactClosedDodge, []int{10, 8}, []int{9, 4}, nil)
+		in := reactionInput(t, action.ReactClosedDodge, r, 14)
+		in.FreeRound = true
+		out := service.ResolveReaction(in)
+		if out.Dodge.Total != 13 || out.Evasion.Total != 13 || out.Avoided || len(out.Payouts) != 0 {
+			t.Fatalf("dodge=%d evasion=%d avoided=%v payouts=%v", out.Dodge.Total, out.Evasion.Total, out.Avoided, out.Payouts)
+		}
+	})
+
 	t.Run("escape abandons the safety net; escapeGuard keeps it", func(t *testing.T) {
 		fail := []int{1, 2} // 3, nowhere near
 		out := service.ResolveReaction(reactionInput(t, action.ReactEscape,

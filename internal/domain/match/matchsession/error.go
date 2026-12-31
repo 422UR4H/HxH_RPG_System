@@ -9,6 +9,7 @@ var (
 	ErrParticipantNotFound     = errtext.Sentence("Você não participa desta partida.")
 	ErrActionActorMismatch     = errtext.Sentence("Essa ação não é sua.")
 	ErrRoundHasOpenTurn        = errtext.Sentence("Feche o turno aberto antes de encerrar o round.")
+	ErrModeChangeWithOpenTurn  = errtext.Sentence("Feche o turno aberto antes de trocar o regime do round.")
 	ErrCharSheetNotFound       = errtext.Sentence("Esse personagem não está na partida.")
 	ErrNoActiveTurn            = errtext.Sentence("Não há turno ativo neste round.")
 	ErrCharacterStatusNotFound = errtext.Sentence("Esse personagem não está na partida.")

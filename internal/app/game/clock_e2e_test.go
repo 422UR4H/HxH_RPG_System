@@ -525,6 +525,29 @@ func TestConsecutiveAdjustsMergeWhileRunning(t *testing.T) {
 	}
 }
 
+func TestRefusedModeChangeKeepsClockRunningAndAdjustmentsMerged(t *testing.T) {
+	cf := newClockFixture(t, false, 0)
+	mc, pc := cf.connectCollectors(t)
+	sendWS(t, cf.masterConn, "play_clock", map[string]any{})
+	awaitClockChanged(t, pc, 1)
+	cf.openAttackTurn(t, cf.masterConn, cf.playerConn, mc)
+	awaitClockChanged(t, pc, 2)
+
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 60})
+	awaitClockChanged(t, pc, 3)
+	sendWS(t, cf.masterConn, "change_round_mode", game.ChangeRoundModePayload{Mode: "Race"})
+	awaitClockError(t, mc, "game_error")
+	cf.now.advance(3 * time.Second)
+	sendWS(t, cf.masterConn, "adjust_clock", map[string]any{"deltaSeconds": 30})
+	got := awaitClockChanged(t, pc, 4)
+	if !got.Clock.Running || strOf(got.Clock.StoryAt) != "2000-01-01T00:01:33" {
+		t.Fatalf("clock after refused change = %+v, want 00:01:33 running", got.Clock)
+	}
+	if evs := cf.repo.eventsOf(matchevent.KindClockAdjusted); len(evs) != 1 {
+		t.Fatalf("got %d adjustments, want one merged event across a refusal", len(evs))
+	}
+}
+
 // Sem gravação do evento, a janela não abre: o próximo ajuste é uma linha nova.
 func TestAdjustNotRecordedDoesNotOpenMergeWindow(t *testing.T) {
 	cf := newClockFixture(t, false, 0)

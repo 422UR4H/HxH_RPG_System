@@ -20,9 +20,9 @@ type IChangeRoundMode interface {
 // is the regime by itself; initiative, the game rule that will normally force it, is a later
 // slice.
 //
-// Switching mid-round is allowed on purpose. The economy simply starts from that moment:
-// nobody has acted yet as far as the bars are concerned, and the prices freeze on the next
-// selection.
+// O mestre pode trocar o regime no meio do round, entre turnos. As ações do Livre
+// não gastam as barras. Ao voltar ao Disputado, os gastos e os preços que já
+// estavam congelados nesse round continuam valendo.
 type ChangeRoundModeUC struct{}
 
 func NewChangeRoundModeUC() *ChangeRoundModeUC { return &ChangeRoundModeUC{} }

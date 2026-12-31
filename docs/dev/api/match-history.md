@@ -318,7 +318,8 @@ Notas sobre `resolution.targets[]`:
   Escondido, essa reação sai e o leitor conserva o que viu do ataque. O resultado de quem
   repeliu volta quando o leitor pode identificá-lo como alvo e como reator.
 - `payouts` é o que a reação **daquele alvo rendeu**: o bônus ou a penalidade do aparar, a
-  reserva da esquiva fechada. Ausente quando não rendeu nada, que é a maioria das reações.
+  reserva da esquiva ou do escape fechado. A reserva só nasce no round disputado. O histórico
+  preserva o que foi gravado nos turnos anteriores à correção. Sem modificador o campo é omitido.
   Um payout é um modificador acumulado no personagem, escrito na ficha no fechamento do
   turno; `againstKind` (`anyone` · `only` · `all_but`) é o ponto dele — diz **quem** pode
   contá-lo — e `againstId` é o personagem em que os dois últimos se apoiam (zero UUID em
@@ -394,9 +395,9 @@ Três tipos de coisa acontecem dentro de um round sem serem o turno de alguém (
 também vão a `rounds[].events` quando não pertencem a um turno: os efeitos de status e os testes de
 perícia, descritos nas suas seções):
 
-- **`roundModeChanged`** — o mestre trocou o regime do round. Gravado em `match_events` no
-  instante em que a troca é aplicada (`change_round_mode`); uma troca para o regime em que o
-  round já estava não é troca e não grava nada. **Público**, como o próprio regime.
+- **`roundModeChanged`** — o mestre trocou o regime do round entre turnos. O servidor grava o
+  evento em `match_events` na hora da troca ([`change_round_mode`](match-combat-ws.md#change_round_mode)).
+  Repetir o regime ou receber a recusa por turno aberto não gera evento. **Público**, como o próprio regime.
 - **master action** — tudo o que o mestre aplicou pelo `enqueue_master_action` e foi aceito:
   arrastar, pôr e tirar peça (`movePiece`, `placePiece`, `removePiece`), interagir com uma
   parede e revelá-la (`wallInteract`, `revealWall`), e as genéricas que só se penduram no

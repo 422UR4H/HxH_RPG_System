@@ -618,10 +618,12 @@ func (s *MatchSession) EndMatchAt(storyAt time.Time, confirmLong bool, real time
 	}, nil
 }
 
-// SetRoundMode puts the active round into a regime. Callers hold room.mu for writing: this
-// changes how every later selection is scored. Trocar de regime pausa o relógio e sobe o
-// limite; pedir o regime em que já está não faz nada.
+// SetRoundMode só aceita pedidos entre turnos, sob a trava de escrita da sala.
+// Uma troca efetiva muda a seleção das próximas ações, pausa o relógio e sobe o limite.
 func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
+	if s.activeRound.HasOpenTurn() {
+		return nil, ErrModeChangeWithOpenTurn
+	}
 	if !s.clock.IsSet() {
 		return nil, clock.ErrNotSet
 	}
@@ -635,9 +637,6 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 		s.dropDuelModifiers(true)
 		// A trava do empate também acaba, e não volta se outra batalha começar no mesmo round.
 		clear(s.tiedHolds)
-		if t := s.openTurn(); t != nil {
-			t.ForgetHoldTies()
-		}
 	}
 	real := s.now()
 	pause := s.clock.Pause(clock.PauseRoundMode, real)

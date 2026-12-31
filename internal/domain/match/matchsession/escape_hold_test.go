@@ -114,6 +114,7 @@ func TestEscapeHoldTieDoesNotLockInAFreeRound(t *testing.T) {
 		t.Fatalf("the second attempt must contest and escape: %+v", second.Hold)
 	}
 	// Um empate do livre não passa a travar quando a disputa começa no mesmo round.
+	mustCloseOpenTurn(t, f.s)
 	setMode(t, f.s, enum.Race)
 	if f.s.HoldTied(e.ID, *e.Params.HolderID) {
 		t.Fatal("the free tie became a lock")
@@ -130,10 +131,12 @@ func TestDisputedTieStopsLockingWhenTheBattleEnds(t *testing.T) {
 	if !f.s.HoldTied(e.ID, *e.Params.HolderID) {
 		t.Fatal("setup: the disputed tie must lock")
 	}
-	setMode(t, f.s, enum.Free)
-	if ties := f.s.GetActiveRound().CurrentTurn().TiedHolds(); len(ties) != 0 {
-		t.Errorf("the open turn would persist a tie of a battle that ended: %v", ties)
+	assertModeRefusedWithOpenTurn(t, f.s, enum.Free)
+	if ties := f.s.GetActiveRound().CurrentTurn().TiedHolds(); len(ties) != 1 || !f.s.HoldTied(e.ID, *e.Params.HolderID) {
+		t.Fatalf("the refusal lost the tie: %v", ties)
 	}
+	mustCloseOpenTurn(t, f.s)
+	setMode(t, f.s, enum.Free)
 	f.enqueueAgainst(t, e.ID)
 	setMode(t, f.s, enum.Race)
 	if f.s.HoldTied(e.ID, *e.Params.HolderID) {

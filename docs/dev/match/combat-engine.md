@@ -267,9 +267,9 @@ segurar as duas.
 A rolagem de **Evasão não soma** à esquiva ou ao escape. Ela entra na **lógica de
 Desvantagem**: rola-se os dois e vale o **pior**.
 
-> **O bônus é a diferença entre os dois valores** — a esquiva que o personagem não precisou
-> gastar. Ele vale **contra terceiros**: qualquer um que tente pegá-lo num instante de guarda
-> aberta.
+> No round disputado, **a diferença vira reserva contra terceiros**. Com Reflexo 18 e
+> Evasão 13, valem 13 de esquiva e 5 de reserva. No livre, valem os mesmos 13 de esquiva
+> e nenhuma reserva. Isso vale para a esquiva fechada e para o escape fechado.
 
 É literalmente a estratégia do Kuroro: esquivar sem usar o máximo, e guardar a sobra para quem
 vier de fora do duelo.
@@ -807,10 +807,17 @@ as velocidades guardarem os dados que já caíram (depois, viraria o valor passi
 `TakeLedgerChanged`/`TurnTransition.LedgerChanged`; a sala compara com o retrato de antes do
 comando, o mesmo caminho dos efeitos de status), antes do `bars_updated` que o comando já manda.
 
-**Round livre** (R4 fica sem efeito: o dono vai fazer a reação começar um round disputado): os modificadores nascem como no disputado e o fim de um round
-livre não os tira — mas zera a janela do round (`ResetRoundWindow`), como todo fechamento: num round
-disputado seguinte eles enfrentam o fim de round como qualquer outro, contado do começo daquele
-round. Trocar de `Free` para `Race` no meio do round mantém a janela (é o mesmo round).
+**Round livre.** Os modificadores do duelo só nascem no disputado. Na esquiva fechada e no
+escape fechado, `dodgeAndReserve` ainda compara Reflexo e Evasão no Livre. Um turno
+encerrado no Livre não ganha reserva se a mesa entrar no Disputado depois.
+
+**O regime vale até o fechamento do turno.** Com turno aberto, `SetRoundMode` devolve
+`ErrModeChangeWithOpenTurn` nos dois sentidos. A recusa mantém a prévia, sem outro
+`resolution_updated`. Com Reflexo 18 e Evasão 13, a prévia e o fechamento dão a mesma
+reserva, zero no Livre ou 5 no Disputado.
+
+O fim de um round livre zera a janela do round (`ResetRoundWindow`). Trocar de `Free` para
+`Race` no meio do round mantém essa janela.
 
 **Reinício do servidor:** perde-os, como perde as barras e a fila (nada disso é gravado). O
 `expiresAt` dos payouts gravados em `turns.resolution` é só registro do histórico.
@@ -1568,9 +1575,10 @@ fila — o que a tabela `actions`, chaveada pelo UUID da action, não comporta d
 
 `ChangeRoundModeUC` (`application/match/change_round_mode.go`) troca o regime do round ativo
 via `MatchSession.SetRoundMode` → `Round.SetMode`, restrito ao mestre (`ErrNotMatchMaster`
-para qualquer outro chamador). Trocar no meio do round é permitido de propósito: a economia
-simplesmente recomeça a contar dali — ninguém "já agiu" do ponto de vista das barras, e os
-preços congelam na próxima seleção. **Iniciativa continua de fora**: é a regra de jogo que
+para qualquer outro chamador). O mestre pode trocar no meio do round, **entre turnos**. As
+ações do Livre não gastam as barras. Ao entrar no Disputado, cada barra mantém
+os gastos e o preço que já congelou nesse round. A próxima seleção fixa os
+preços que ainda faltam. **Iniciativa continua de fora**: é a regra de jogo que
 normalmente forçaria `Race`, e fica para uma fatia futura; esta fase só entrega o regime em
 si, ligável pelo mestre.
 

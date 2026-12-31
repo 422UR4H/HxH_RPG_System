@@ -2796,6 +2796,12 @@ mappings:
 
   - code_path: internal/application/match/change_round_mode.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
@@ -2806,7 +2812,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      ChangeRoundModeUC troca o round ativo entre Free e Race, restrito ao mestre.
+      Só o mestre pode trocar o regime do round ativo entre Free e Race, entre turnos.
+      A volta ao Free encerra a batalha e tira a Guarda aberta fora do turno.
       Alcançável via change_round_mode/round_mode_changed. Iniciativa — a regra de
       jogo que normalmente forçaria Race — continua fora; isto só liga o regime.
       Fase 3.
@@ -2882,9 +2889,9 @@ mappings:
         confidence: directly_affected
     notes: >-
       ResolveReaction calcula o saldo do repelir pela margem menos a perda de velocidade,
-      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A reserva da esquiva fechada
-      (Dimension: DimDodge, Against: ScopeAllBut(atacante)) era escrita no ledger do
-      alvo e nunca lida de volta até esta fase ligar ResolveInput.Statuses até aqui.
+      função pura (deriva, nunca rola). Respeita o bloqueio da Defesa quando a fuga cai. A esquiva fechada
+      e o escape fechado usam o menor total de Reflexo e Evasão. Só no round disputado
+      geram reserva de esquiva contra terceiros (DimDodge, ScopeAllBut do atacante).
       Fase 8: a condição do mestre é lida em todas as derivações (reflexo, Evasion,
       aparo, defesa padrão via Action.DefaultDefense) — antes da reserva da esquiva
       fechada.
