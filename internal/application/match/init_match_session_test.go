@@ -807,14 +807,19 @@ func TestInitStampsRehydratedSceneOnlyWhenUnstamped(t *testing.T) {
 
 // fakeStatusEffectReader stands in for match.IStatusEffectReader.
 type fakeStatusEffectReader struct {
-	byChar map[uuid.UUID][]statuseffect.Effect
-	err    error
-	asked  []uuid.UUID
+	byChar      map[uuid.UUID][]statuseffect.Effect
+	err         error
+	asked       []uuid.UUID
+	removalsErr error
 }
 
 func (f *fakeStatusEffectReader) ListBySheets(_ context.Context, ids []uuid.UUID) (map[uuid.UUID][]statuseffect.Effect, error) {
 	f.asked = append([]uuid.UUID(nil), ids...)
 	return f.byChar, f.err
+}
+
+func (f *fakeStatusEffectReader) ListDeathRemovals(context.Context, uuid.UUID, []uuid.UUID) ([]uuid.UUID, error) {
+	return nil, f.removalsErr
 }
 
 func TestInitLoadsStatusEffects(t *testing.T) {
@@ -856,6 +861,15 @@ func TestInitLoadsStatusEffects(t *testing.T) {
 			WithStatusEffects(&fakeStatusEffectReader{err: boom})
 		if _, err := uc.Init(context.Background(), uuid.New()); !errors.Is(err, boom) {
 			t.Errorf("err = %v, want boom", err)
+		}
+	})
+
+	t.Run("a death removal read error aborts Init even without current effects", func(t *testing.T) {
+		boom := errors.New("death removal read failed")
+		uc := match.NewInitMatchSessionUC(repo, loader, &noopRoundRepo{}, nil, nil, nil).
+			WithStatusEffects(&fakeStatusEffectReader{removalsErr: boom})
+		if s, err := uc.Init(t.Context(), uuid.New()); s != nil || !errors.Is(err, boom) {
+			t.Fatalf("session returned = %t, err = %v, want no session and the read error", s != nil, err)
 		}
 	})
 

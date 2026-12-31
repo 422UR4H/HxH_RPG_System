@@ -193,6 +193,19 @@ func healToMax(t *testing.T, s *matchsession.MatchSession, charID uuid.UUID) {
 }
 
 func TestDeadMarksList(t *testing.T) {
+	t.Run("loaded removals respect the roster and the current death", func(t *testing.T) {
+		s, ids := raceSessionWithSheets(t, enum.Free, uuid.New(), uuid.New(), uuid.New())
+		revived, deadAgain := ids[0], ids[1]
+		s.SetStatusEffects(map[uuid.UUID][]statuseffect.Effect{
+			deadAgain: {{ID: uuid.New(), CharacterID: deadAgain, Kind: statuseffect.KindDead}},
+		})
+		s.LoadDeathRemovals([]uuid.UUID{revived, deadAgain, uuid.New()})
+		dead, undone := s.DeadMarks()
+		if len(undone) != 1 || undone[0] != revived || len(dead) != 1 || dead[0] != deadAgain {
+			t.Fatalf("dead = %v, undone = %v, want [%s] and [%s]", dead, undone, deadAgain, revived)
+		}
+	})
+
 	t.Run("dead marks list", func(t *testing.T) {
 		s := matchsession.NewMatchSession(uuid.New(), nil, nil)
 		dead, undone, never := uuid.New(), uuid.New(), uuid.New()

@@ -422,6 +422,52 @@ func countEvents(t *testing.T, pool *pgxpool.Pool) int {
 	return n
 }
 
+func TestListDeathRemovals(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	repo := pgstatuseffect.NewRepository(pool)
+	f := newEventFixture(t, pool, "revive")
+	owner := f.player.String()
+	sheet := func(name string) uuid.UUID {
+		return uuid.MustParse(pgtest.InsertTestCharacterSheet(t, pool, &owner, nil, nil, name))
+	}
+	absent, prone, applied, elsewhere := sheet("Absent"), sheet("Prone"), sheet("Applied"), sheet("Elsewhere")
+	campaign := pgtest.InsertTestCampaign(t, pool, owner, "Other")
+	other := uuid.MustParse(pgtest.InsertTestMatch(t, pool, owner, campaign, "Other"))
+	at := now()
+	op := func(match, id uuid.UUID, kind statuseffect.Kind, change statuseffect.Change) statuseffect.Write {
+		ev := f.event(change, at)
+		ev.MatchID = match
+		return statuseffect.Write{
+			Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: id, Kind: kind, AppliedAt: at, UpdatedAt: at},
+			Event:  ev, Delete: change == statuseffect.ChangeRemoved,
+		}
+	}
+	err := repo.Write(t.Context(), []statuseffect.Write{
+		op(f.match, f.sheet, statuseffect.KindDead, statuseffect.ChangeRemoved),
+		op(f.match, f.sheet, statuseffect.KindDead, statuseffect.ChangeRemoved),
+		op(f.match, absent, statuseffect.KindDead, statuseffect.ChangeRemoved),
+		op(f.match, prone, statuseffect.KindProne, statuseffect.ChangeRemoved),
+		op(f.match, applied, statuseffect.KindDead, statuseffect.ChangeApplied),
+		op(other, elsewhere, statuseffect.KindDead, statuseffect.ChangeRemoved),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []uuid.UUID{f.sheet, prone, applied, elsewhere}
+	got, err := repo.ListDeathRemovals(t.Context(), f.match, ids)
+	if err != nil || len(got) != 1 || got[0] != f.sheet {
+		t.Fatalf("removed deaths = %v (%v), want only %s once", got, err, f.sheet)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := repo.ListDeathRemovals(ctx, f.match, nil); err != nil || len(got) != 0 {
+		t.Errorf("empty roster = %v (%v), want no query", got, err)
+	}
+	if _, err := repo.ListDeathRemovals(ctx, f.match, ids); err == nil {
+		t.Error("expected the cancelled read to fail")
+	}
+}
+
 func TestWriteEvents(t *testing.T) {
 	pool := pgtest.SetupTestDB(t)
 	repo := pgstatuseffect.NewRepository(pool)

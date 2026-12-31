@@ -1,8 +1,10 @@
 package game_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,6 +69,54 @@ func barsOf(list []appmatch.SheetStatusBars, charID uuid.UUID) (appmatch.SheetSt
 }
 
 func TestDeathRevive(t *testing.T) {
+	t.Run("a saved removal survives an empty room until match end", func(t *testing.T) {
+		store := &fakeStatusEffectStore{}
+		f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
+		deadID, _, _ := f.npcDead(t)
+		master, player, blind, mc, _, _ := f.connectNoBoard(t)
+		sendWS(t, master, string(game.MsgTypeRemoveStatusEffect), map[string]any{"statusEffectId": deadID, "hp": 3})
+		if !mc.await(game.MsgTypeCharacterHpChanged, 2*time.Second) {
+			t.Fatal("master: no character_hp_changed")
+		}
+		_ = player.Close()
+		_ = blind.Close()
+		_ = master.Close()
+		if !waitUntil(2*time.Second, func() bool {
+			_, live := f.hub.GetRoom(f.matchUUID)
+			return !live
+		}) {
+			t.Fatal("the empty room never closed")
+		}
+
+		// A segunda sala nasce pelo Init real. Do Morto só sobrou o evento da gravação acima.
+		_, participants := f.newSheetsAndParticipants(t)
+		roster := &matchNPCFixtureRepo{masterUUID: f.masterUUID, participants: participants}
+		_, err := roster.Add(t.Context(), &appmatch.AddMatchNPCInput{
+			RequesterUUID: f.masterUUID, MatchUUID: f.matchUUID, SheetUUID: f.npcID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ends := &fakeMatchEndRepo{}
+		f.depsHook = func(d *game.RoomDeps) {
+			d.InitSessionUC = appmatch.NewInitMatchSessionUC(roster, &fakeInitSheetLoader{t}, d.RoundRepo, nil, nil, nil).
+				WithStatusEffects(store)
+			d.MatchEndRepo = ends
+		}
+		f.restart(t)
+		master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+		defer master.Close() //nolint:errcheck
+		defer player.Close() //nolint:errcheck
+		defer blind.Close()  //nolint:errcheck
+		sendWS(t, master, string(game.MsgTypeEndMatch), map[string]any{"storyAt": "2000-01-01T05:00:00"})
+		for _, c := range []*collector{mc, pc, bc} {
+			awaitMatchEnded(t, c)
+		}
+		if ws := ends.writes(); len(ws) != 1 || !slices.Equal(ws[0].DeadMarks, []appmatch.DeadMark{{SheetID: f.npcID}}) {
+			t.Fatalf("match end = %+v, want only the revived NPC's mark cleared", ws)
+		}
+	})
+
 	t.Run("remove dead out of turn writes status and hp together", func(t *testing.T) {
 		store := &fakeStatusEffectStore{}
 		f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
@@ -186,4 +236,19 @@ func TestDeathRevive(t *testing.T) {
 			t.Fatalf("error = %+v", e)
 		}
 	})
+}
+
+// O leitor só enxerga eventos que a gravação fora de turno confirmou.
+func (s *fakeStatusEffectStore) ListDeathRemovals(_ context.Context, matchID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	var removed []uuid.UUID
+	writes, _ := s.snapshot()
+	for _, ops := range writes {
+		for _, op := range ops {
+			if op.Event != nil && op.Event.MatchID == matchID && op.Event.Change == statuseffect.ChangeRemoved &&
+				op.Effect.Kind == statuseffect.KindDead && slices.Contains(ids, op.Effect.CharacterID) {
+				removed = append(removed, op.Effect.CharacterID)
+			}
+		}
+	}
+	return removed, nil
 }

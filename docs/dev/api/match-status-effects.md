@@ -642,6 +642,8 @@ deixa o HP no valor exato (−40 continua −40; o HP não é cortado no mínimo
 - **A ficha só é marcada no fim da partida:** `deadAt` (em `character-sheet.md`) recebe o instante
   real do fim; uma ficha que já tinha `deadAt` mantém a data anterior; quem teve a morte desfeita
   tem `deadAt` limpo no mesmo instante. Dentro da partida, o que diz "morto" é o status.
+  Por exemplo, um NPC morreu em A e o mestre removeu o Morto em B. Se todos saírem depois
+  de gravada a remoção e voltarem, encerrar B com o NPC vivo limpa a data de A.
 
 ### `blocked_by_status`
 

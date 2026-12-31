@@ -70,6 +70,7 @@ ao fechar o turno, antes de calcular a abertura seguinte.
 | Valores que o mestre sobrepôs | ✅ | `overridden_action_values`, drenados do `MatchSession` na mesma transação |
 | O que cada jogador viu, ao vivo, do movimento da action e do pouso de uma fuga | ✅ | `action_move_viewers` e `turn_landing_viewers`, na mesma transação — o `GET /history` projeta o `move`/`landing` por eles |
 | HP após o dano | ✅ | `UpdateStatusBars`, na transação do `PersistTurnClose` (`TurnCloseData.StatusBars`), nos **três** verbos que fecham turno |
+| Remoção de Morto já gravada | ✅ | A sessão recupera a remoção em `status_effect_events` da própria partida. [A marca da ficha só muda no encerramento](../status-effects.md#morte-fase-2). |
 | `Turn` **aberto** | ❌ | só memória |
 | `activeQueue` (ações declaradas, não abertas) | ❌ | **morre com o processo** |
 | Atos do mestre | ✅ | `master_actions` e `master_action_viewers`, no fechamento se o turno estiver aberto |
