@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -269,4 +270,79 @@ func TestE2E_MasterSeesWholeBoardWithoutFog(t *testing.T) {
 	if len(view.Pieces) != 1 {
 		t.Fatalf("master must see every piece: got %d, want 1", len(view.Pieces))
 	}
+}
+
+// Uma parede atrás da divisória só entra na memória quando o mestre leva
+// a peça do jogador para o outro lado, durante a reconexão desse jogador.
+func TestE2E_ReconnectKeepsFogMemoryAtMapSnapshot(t *testing.T) {
+	f := newFogFixture(t)
+	behind := f.wall
+	behind.ID = "behind"
+	behind.P1, behind.P2 = [2]float64{832, 64}, [2]float64{832, 256}
+	f.seedBoardWithWalls(t, []mapentity.WallSegment{f.wall, behind})
+
+	checkMap := func(conn *websocket.Conn, col int, wantBehind bool) {
+		t.Helper()
+		view := awaitMapFullState(t, conn, 2*time.Second)
+		assertPlayerCanSee(t, f, view)
+		piece := findPayloadPiece(t, view.Pieces, f.piece.ID)
+		if piece.Slot.Col == nil || *piece.Slot.Col != col {
+			t.Fatalf("posição da peça = %+v, esperava coluna %d", piece.Slot, col)
+		}
+		if view.FogMode != "explored" || !hasWall(view.Walls, f.wall.ID) {
+			t.Fatalf("esperava a divisória em névoa explorada, recebi %+v", view)
+		}
+		if got := hasWall(view.Walls, behind.ID); got != wantBehind {
+			t.Errorf("coluna %d, parede atrás da divisória no retrato = %t, esperava %t", col, got, wantBehind)
+		}
+	}
+
+	master := f.connectMaster(t)
+	defer master.Close() //nolint:errcheck
+	if view := awaitMapFullState(t, master, 2*time.Second); view == nil || !hasWall(view.Walls, behind.ID) {
+		t.Fatal("o mestre não recebeu a parede atrás da divisória")
+	}
+	player := f.connectPlayer(t)
+	defer player.Close() //nolint:errcheck
+	checkMap(player, 2, false)
+
+	// A captura da reconexão já soltou r.mu, mas o filtro ainda não leu Seen.
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	captured, first, next := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseFirst := sync.OnceFunc(func() { close(first) })
+	releaseNext := sync.OnceFunc(func() { close(next) })
+	defer releaseFirst()
+	defer releaseNext()
+	room.SetAfterMapSnapshotForTest(func() {
+		close(captured)
+		<-first
+	})
+	reconnected := f.connectPlayer(t)
+	defer reconnected.Close() //nolint:errcheck
+	select {
+	case <-captured:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a reconexão não capturou o tabuleiro")
+	}
+
+	// piece_moved sai depois de Remember e antes do novo map_full_state.
+	// Segure só o envio do novo retrato até ler o da reconexão.
+	room.SetAfterMapSnapshotForTest(func() { <-next })
+	sendMasterMove(t, master, f.sheetUUID, [3]int{10, 2, 0})
+	for _, want := range []game.MessageType{game.MsgTypeRoomState, game.MsgTypePieceMoved} {
+		if got := readMessage(t, reconnected).Type; got != want {
+			t.Fatalf("recebi %s, esperava %s", got, want)
+		}
+	}
+	releaseFirst()
+	checkMap(reconnected, 2, false)
+	if got := readMessage(t, reconnected).Type; got != game.MsgTypeMatchFullState {
+		t.Fatalf("recebi %s depois do mapa da reconexão, esperava match_full_state", got)
+	}
+	releaseNext()
+	checkMap(reconnected, 10, true)
+
+	// Fora da linha de visão outra vez, só a memória mantém a parede.
+	sendMasterMove(t, master, f.sheetUUID, [3]int{2, 2, 0})
+	checkMap(reconnected, 2, true)
 }

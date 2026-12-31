@@ -48,3 +48,9 @@ func (r *Room) TryWallCopiesForTest(id string) (board, session mapentity.WallSeg
 	session, _ = r.session.GetWall(id)
 	return r.walls[id], session, true
 }
+
+func (r *Room) SetAfterMapSnapshotForTest(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.afterMapSnapshot = fn
+}
