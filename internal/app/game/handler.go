@@ -148,9 +148,12 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Só o mestre pode tentar de novo e abrir outra sala nessa janela.
 	for attempt := 0; ; attempt++ {
 		room, end, err := h.masterRoom(ctx, matchUUID, masterUUID)
+		if errors.Is(err, ErrRoomClosed) && attempt == 0 && ctx.Err() == nil {
+			continue
+		}
 		if err != nil {
 			log.Printf("Não foi possível abrir a sala da partida %s: %v", matchUUID, err)
-			rejectWithClose(conn, NewErrorMessage("game_error", "Não foi possível carregar a partida. Tente entrar de novo."),
+			rejectWithClose(conn, resumeFailedMessage(),
 				websocket.CloseTryAgainLater, "try again later")
 			return
 		}
@@ -189,6 +192,20 @@ func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (
 			return nil, end, err
 		}
 		room = NewRoom(matchID, masterID, h.deps)
+	} else if room.GetSession() == nil {
+		// O outro socket pode estar em start_match. Só confira se é preciso
+		// reconstruir a sessão depois de ele terminar, inclusive se falhar.
+		if observe := room.deps.beforeMasterLock; observe != nil {
+			observe(&room.transitionMu, true)
+		}
+		room.transitionMu.Lock()
+		defer room.transitionMu.Unlock()
+		switch room.GetState() {
+		case RoomStateClosed:
+			return nil, nil, ErrRoomClosed
+		case roomStateStarting:
+			return room, nil, room.resumeStart(ctx)
+		}
 	}
 	if room.GetSession() == nil {
 		started, err := h.matchRepo.IsStarted(ctx, matchID)
@@ -207,6 +224,22 @@ func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (
 		return nil, nil, ErrRoomClosed
 	}
 	return room, nil, nil
+}
+
+func resumeFailedMessage() Message {
+	return NewErrorMessage("game_error", "Não foi possível carregar a partida. Tente entrar de novo.")
+}
+
+// A confirmação pode acontecer entre masterRoom e o registro em Run.
+// O socket que tentou iniciar continua aberto, só o novo recebe a recusa.
+func rejectPendingStart(c *Client, master bool) {
+	if master {
+		c.SendMessage(resumeFailedMessage())
+		c.CloseWith(websocket.CloseTryAgainLater, "try again later")
+		return
+	}
+	c.SendMessage(NewServerMessage(MsgTypeLobbyNotOpen, struct{}{}))
+	c.CloseWith(4001, "lobby not open")
 }
 
 func (h *Handler) readMatchEnd(ctx context.Context, matchUUID uuid.UUID) (*appmatch.MatchEndState, error) {

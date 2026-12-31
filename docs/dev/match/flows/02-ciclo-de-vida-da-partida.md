@@ -6,15 +6,19 @@
 stateDiagram-v2
     [*] --> Criada: POST /matches (CreateMatchUC)
     Criada --> Lobby: mestre abre o lobby (WS connect)
-    Lobby --> EmAndamento: MsgTypeStartMatch → StartMatchUC + InitMatchSessionUC
+    Lobby --> Iniciando: StartMatchUC confirma início e elenco
+    Iniciando --> Iniciando: nova tentativa do mestre
+    Iniciando --> EmAndamento: mapa e sessão prontos
     Lobby --> Cancelada: MsgTypeCancelLobby
     EmAndamento --> EmAndamento: cenas / rounds / turnos
-    EmAndamento --> [*]: (fim de partida — ainda não implementado)
+    EmAndamento --> [*]: end_match confirmado
 ```
 
-Antes de `StartMatch`, `Room.session == nil`. Toda mensagem de jogo responde
-`match_not_started`. O lobby já mexe em peças e paredes (`piece_moved`, `map_state_sync`),
-mas isso vive em `Room`, não na sessão.
+No lobby, a sala aceita `piece_moved` e `piece_removed`. Depois de confirmar
+o início, a sessão ainda pode estar ausente. Nesse intervalo a sala aguarda
+os filtros de visão e as permissões para publicar o tabuleiro. O estado
+**Iniciando** é interno. O [contrato do lobby](../../api/game-lobby.md#start_match)
+descreve o que cada conexão recebe.
 
 ## `start_match`: a fábrica da sessão
 
@@ -30,14 +34,18 @@ sequenceDiagram
     participant S as MatchSession
 
     M->>R: start_match
-    R->>SUC: Start(ctx, matchUUID, userUUID)
-    SUC->>Repo: StartMatch (grava gameStartAt)
-    Repo->>DB: UPDATE matches
+    opt ainda no lobby
+        R->>SUC: Start(ctx, matchUUID, userUUID)
+        SUC->>Repo: StartMatch
+        Repo->>DB: confirma início, inscrições e participantes
+    end
+    R->>DB: recarrega o mapa ativo e salva o tabuleiro, se houver
     R->>IUC: Init(ctx, matchUUID)
     IUC->>Repo: ListParticipantsByMatchUUID
-    loop cada participante com PlayerUUID
+    loop cada participante, inclusive NPC
         IUC->>Repo: GetCharacterSheetByUUID(sheet.UUID)
     end
+    IUC->>Repo: relógio, efeitos de status e permissões das barras
     IUC->>Repo: FindActiveSession(matchUUID)
     alt existe cena/round aberto no DB (retomada)
         Repo-->>IUC: *ActiveSessionData
@@ -48,14 +56,20 @@ sequenceDiagram
         Note over S: cena Roleplay vazia + round Free<br/>scenePersisted = roundPersisted = false
     end
     IUC-->>R: *MatchSession
-    R->>S: SetPieceSource(r)
     R->>S: SyncMapState(walls, grid)
-    R->>S: SyncPlayerMemories(nil, fog.FogModeExplored)
-    R->>S: RecomputeAllVisibility()
-    R-->>M: match_started + map_full_state por jogador
+    R->>S: SetPieceSource(r)
+    R->>S: SetMapUUID(mapUUID)
+    R->>S: SyncPlayerMemories(mems, fog.FogModeExplored)
+    R->>S: RecomputeVisibility por jogador
+    R->>Repo: EnsureSceneAndRound se o par for novo
+    R-->>M: match_started, map_full_state e bars_updated por destinatário
 ```
 
-Dois detalhes que importam:
+Se a recarga do mapa ou a criação da sessão falhar, o mestre pode repetir
+o comando ou reconectar. A sala evita uma segunda transação de início.
+A [trava da transição](../../websocket.md#máquina-de-estados) também impede que
+uma reconexão consulte o par ativo vazio enquanto o primeiro início ainda o
+está criando. Se a sala já fechou, a próxima recupera a partida do banco.
 
 - **`charSheets` (e `statuses`) é chaveado por `sheetUUID`, não por `playerUUID`.** As
   **peças do tabuleiro carregam o `sheetUUID`** como `CharacterID`, e é por esse eixo que a

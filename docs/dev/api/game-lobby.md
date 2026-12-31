@@ -51,9 +51,11 @@ mensagem “Não foi possível carregar a partida. Tente entrar de novo.” O so
 fecha com **1013** (`try again later`). O mestre pode tentar entrar de novo.
 Nenhum estado de sala ou mapa é enviado nessa conexão.
 
-Um jogador que chega durante a inicialização aguarda a entrada do mestre.
-Se a sala não abriu, recebe `lobby_not_open` e 4001. Se a partida acabou,
-vale `match_ended` e 4002.
+Um jogador que chega durante a inicialização aguarda o resultado, inclusive
+quando o mestre já está conectado e enviou [`start_match`](#start_match).
+Se a sala não abriu, recebe `lobby_not_open` e 4001. A recusa acontece antes
+de substituir uma conexão anterior da mesma conta. Se a partida acabou, vale
+`match_ended` e 4002.
 
 #### `connection_replaced`
 
@@ -72,13 +74,31 @@ same `register` path is shared by the lobby and a live match.
 
 #### `board_unavailable`
 
-If the match's board could not be loaded (and the room has no board yet), the connecting
-client — master or player — gets `{ "type": "error", "payload": { "code": "board_unavailable",
-"message": "the match board could not be loaded; reconnect to try again" } }` right after
-`room_state`. The connection stays open; reconnecting retries the load. Full contract in
+Ao entrar em uma sala que ainda não conseguiu carregar o tabuleiro, o mestre ou
+jogador recebe `error` com o código `board_unavailable` logo depois de `room_state`.
+A conexão continua aberta. Reconectar tenta a leitura de novo. Ver
 [`match-combat-ws.md`](match-combat-ws.md#board_unavailable).
 
 ### Client → Server
+
+#### `start_match`
+
+O mestre inicia a partida. Se falhar a gravação do início e dos participantes,
+o lobby continua aberto. Se a gravação já confirmou, a sala aguarda a recarga do
+mapa ativo, a sessão e as permissões de cada jogador antes de anunciar a partida.
+Uma partida sem mapa pode começar normalmente.
+
+Se falhar uma dessas etapas obrigatórias, o mestre recebe `error` com código
+`forbidden` **no mesmo socket, que continua aberto**. Ele pode repetir
+`start_match` ou [entrar de novo](#falha-ao-retomar-a-partida). A operação
+aproveita o início e o elenco já gravados. Enquanto falta a sessão, ninguém
+recebe o mapa do lobby, e os comandos de lobby não podem alterar o tabuleiro,
+cancelar a partida ou mudar o elenco.
+
+No sucesso, quem estava no lobby recebe `match_started`, `map_full_state` e
+`bars_updated` nessa ordem, com a visão de cada destinatário. Quem entra na
+partida já pronta recebe os retratos de reconexão. Repetir `start_match`
+com a partida em andamento continua retornando `forbidden`.
 
 #### `cancel_lobby`
 
@@ -102,13 +122,16 @@ cliente:
 
 - **quando a sala nasce** — o primeiro cliente (sempre o mestre, único caminho que cria a
   `Room`) a se conectar dispara a leitura;
-- **enquanto a partida ainda é lobby** (sem sessão viva), **a cada conexão do mestre** —
+- **enquanto a partida ainda é lobby**, **a cada conexão do mestre** —
   reconectar (aba nova, F5) recarrega, o que cobre uma edição do mapa antes do primeiro
   movimento;
-- **depois que a partida começa, só no nascimento** — um mestre que reconecta em pleno jogo
-  não reseta o tabuleiro ao vivo por baixo da sessão;
-- **qualquer conexão tenta de novo enquanto a sala não tem tabuleiro agora e a última
-  carga falhou** — o jogador também. Uma conexão que ainda não encontra tabuleiro recebe
+- **ao confirmar ou recuperar o início**, a sala recarrega o mapa ativo,
+  mesmo que já tenha carregado o anexo do lobby;
+- **se a sala foi recriada para uma partida em andamento**, o servidor carrega
+  o tabuleiro ao abri-la. Uma reconexão do mestre preserva o tabuleiro em uso.
+- **se a última carga falhou e a sala está sem tabuleiro**, qualquer conexão
+  pode repetir a leitura no lobby aberto ou com a sessão pronta. Uma conexão
+  que ainda não consegue carregar o tabuleiro recebe
   `board_unavailable`. A retentativa de um jogador reenvia o `map_full_state` aos demais só
   quando dá certo, e nunca reenvia `match_full_state` (só o registro do mestre, que segue a
   reidratação da sessão, faz isso). Um tabuleiro instalado nunca é recarregado por jogador.
@@ -141,7 +164,8 @@ Antes de B14 este verbo era como o mestre semeava o tabuleiro em memória do ser
 servidor não lia o mapa do banco, e derivava a linha de visão de cada jogador a partir do
 que chegava aqui. A seção anterior descreve como o servidor faz isso agora, sozinho.
 
-Erro se o remetente não for o mestre:
+O servidor também recusa a sincronização enquanto aguarda a recuperação do
+início. Nesse caso ou se o remetente não for o mestre, responde com `forbidden`.
 
 ```json
 { "type": "error", "payload": "{\"code\":\"forbidden\",\"message\":\"...\"}" }

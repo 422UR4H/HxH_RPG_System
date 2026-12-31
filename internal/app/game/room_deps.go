@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
@@ -169,6 +170,6 @@ type RoomDeps struct {
 	// RealTimeChargeEvery é o intervalo do tick que cobra os status com o relógio rodando; 0 =
 	// 1 s. Testes põem um valor alto e chamam o tick à mão (ChargeRealTimeForTest).
 	RealTimeChargeEvery time.Duration
-	// Barreira do teste de integração entre a inscrição e o fim da partida.
-	beforeMasterLock func(*Room, bool)
+	// Barreira de integração na chegada de um comando ou da retomada do mestre.
+	beforeMasterLock func(*sync.RWMutex, bool)
 }

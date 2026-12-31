@@ -2,22 +2,24 @@
 
 package game
 
-// ObserveMasterWait informa se o comando chegou à trava do mestre
+import "sync"
+
+// ObserveMasterWait informa se o comando ou a retomada chegou à trava
 // enquanto outro comando o impedia de prosseguir. A prova de integração
 // solta a transação de controle só depois dessa chegada.
 func (d *RoomDeps) ObserveMasterWait() <-chan bool {
 	waits := make(chan bool, 1)
-	d.beforeMasterLock = func(r *Room, exclusive bool) {
+	d.beforeMasterLock = func(lock *sync.RWMutex, exclusive bool) {
 		var available bool
 		if exclusive {
-			available = r.masterTurnMu.TryLock()
+			available = lock.TryLock()
 			if available {
-				r.masterTurnMu.Unlock()
+				lock.Unlock()
 			}
 		} else {
-			available = r.masterTurnMu.TryRLock()
+			available = lock.TryRLock()
 			if available {
-				r.masterTurnMu.RUnlock()
+				lock.RUnlock()
 			}
 		}
 		select {

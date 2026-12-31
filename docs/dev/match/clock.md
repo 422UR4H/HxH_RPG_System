@@ -301,8 +301,9 @@ fica só com o `round`.
 ### Cadeia de trava e latência
 
 `persistClock` segura `clockPersistMu` → `persistMu` → `r.mu`, a mesma cadeia do `end_match` e do
-`change_map` (que antes segura `transitionMu` para escrita, tomado no `handleClientMessage`; os outros
-comandos e o tick do tempo real o seguram para leitura); `closeSceneWithCharge` segura `persistMu` →
+`change_map`. A troca de mapa, o [início da partida e sua retomada](../websocket.md#máquina-de-estados)
+tomam antes `transitionMu` para escrita. Os outros comandos e o tick do tempo real tomam
+`transitionMu` para leitura. `closeSceneWithCharge` segura `persistMu` →
 `r.mu`. A prévia do `change_map` sai depois de soltar `clockPersistMu`/`persistMu`
 (`deliverClockOutcome` grava a pausa do tempo real pelo `persistClock`, que as toma de novo). Não há deadlock: nada que segura `persistMu` toma
 `clockPersistMu`, e nenhum chamador de `persistClock`/`announceClockPause` segura `persistMu`.
