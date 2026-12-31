@@ -23,9 +23,8 @@ const closeTextMatchEnded = "match ended"
 // handleEndMatch encerra a partida (spec 2026-11-08 §5, Ruling R2): valida na sessão e monta o
 // que a escrita precisa sob r.mu; grava tudo numa transação fora dele; só se a escrita deu certo
 // aplica o fim na sessão. Depois, match_ended à mesa inteira, toda conexão fecha com 4002 e a
-// sala para (RoomStateClosed: a próxima conexão cria outra sala, que o handler recusa porque a
-// partida está encerrada). Se a escrita falha, o mestre recebe game_error, a sessão fica intacta
-// e a sala segue.
+// sala para. O handler recusa a próxima conexão antes de criar outra sala. Se a escrita falha,
+// o mestre recebe game_error e a partida continua, inclusive com a pausa se o mestre saiu.
 func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	if !r.IsMaster(client.userUUID) {
 		client.SendMessage(NewErrorMessage("forbidden", ErrNotMaster.Error()))
@@ -51,6 +50,15 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		return
 	}
 
+	// Se o mestre sair durante a escrita e o fim falhar, grave a pausa da
+	// saída depois de soltar as travas de gravação, ainda no mesmo comando.
+	var sess *matchsession.MatchSession
+	var pause *clock.Pause
+	defer func() {
+		if pause != nil {
+			r.recordMasterLeftPause(sess, pause)
+		}
+	}()
 	// clockPersistMu antes de r.mu (a ordem de persistClock): nenhum checkpoint do relógio
 	// rodando grava entre o retrato do fim e a aplicação dele.
 	r.clockPersistMu.Lock()
@@ -62,7 +70,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	defer r.persistMu.Unlock()
 
 	r.mu.Lock()
-	sess := r.session
+	sess = r.session
 	if sess == nil {
 		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
@@ -74,6 +82,7 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
 		return
 	}
+	clockAtPlan := *sess.Clock()
 	data := r.matchEndDataLocked(sess, plan, brief)
 	// O fim está sendo gravado: o tick do tempo real não cobra nada daqui em diante (E2, o fim não
 	// cobra o salto final; e a cobrança no meio seria apagada pelo descarte das pendências abaixo).
@@ -81,15 +90,22 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	r.mu.Unlock()
 
 	if err := r.deps.MatchEndRepo.PersistMatchEnd(context.Background(), data); err != nil {
-		log.Printf("end_match FAILED — match %s NOT ended (session untouched): %v", r.matchUUID, err)
+		log.Printf("end_match FAILED — match %s NOT ended: %v", r.matchUUID, err)
 		r.mu.Lock()
 		r.ending = false
+		pause, r.pauseOnEndFailure = r.pauseOnEndFailure, nil
 		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("game_error", "Não foi possível encerrar a partida."))
 		return
 	}
 
 	r.mu.Lock()
+	if r.pauseOnEndFailure != nil {
+		// A saída pausou a sessão em um instante posterior ao do plano.
+		// O fim já gravado prevalece, inclusive se usou o horário mínimo.
+		*sess.Clock() = clockAtPlan
+		r.pauseOnEndFailure = nil
+	}
 	// Mesmo instante real do plano: o fim aplicado é o que foi gravado.
 	if _, err := sess.EndMatchAt(storyAt, payload.ConfirmLongSkip, plan.ClosedAt); err != nil {
 		// O banco já diz encerrada; a sala fecha do mesmo jeito.

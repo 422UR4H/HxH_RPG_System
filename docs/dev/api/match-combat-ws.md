@@ -1455,10 +1455,24 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
 Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
 
-**Falha ao ler os status do NPC (falha fechada):** se a leitura dos efeitos guardados na ficha
-falha, o NPC **não** entra: o mestre (só ele) recebe `error` `game_error` com "Não foi possível
-carregar os status do NPC. Tente de novo.", nenhum `npc_added` sai, e reenviar o `add_npc` tenta
-de novo. Assim um NPC guardado como Escondido nunca entra visível.
+**Inscrição durante o encerramento.** A sala conclui um comando antes de executar o
+outro, mesmo se o mestre trocar de conexão, a sala ficar vazia e ele voltar com o
+primeiro comando ainda em curso. Isso vale tanto para `add_npc` quanto para
+[pôr a peça](#enqueue_master_action) de um NPC que ainda não participa.
+
+- Se a inscrição começar primeiro, o [encerramento](match-clock.md#end_match) espera o
+  comando inteiro. Se o NPC entrar, o fim já considera a remoção de Morto dessa partida.
+- Se o encerramento começar primeiro e for gravado, o mestre recebe
+  [`match_ended`](match-clock.md#match_ended) e o socket fecha com **4002**. A inscrição
+  pendente não cria vínculo nem peça e não emite `npc_added`.
+- Se a gravação do fim falhar, a partida continua e a sala processa a inscrição pendente
+  da conexão ativa.
+
+**Falha ao ler os status do NPC.** Se falhar a leitura dos efeitos da ficha ou das remoções
+de Morto dessa ficha na partida, o NPC não entra na sessão. Só o mestre recebe `error` com
+`game_error` e "Não foi possível carregar os status do NPC. Tente de novo." O servidor não
+envia `npc_added`. Reenviar `add_npc` repete a leitura. Assim um NPC guardado como Escondido
+nunca entra visível.
 
 **Sem sessão viva (partida ainda no lobby):** só a escrita no banco acontece. `npc_added`
 ainda sai, só para o mestre, mas não há barras para publicar — nenhum `bars_updated` é emitido. O

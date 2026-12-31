@@ -37,16 +37,16 @@ player's side there is no way to tell a room that never opened from one that jus
 either way the lobby only reopens when the master reconnects. The master never sees this:
 on the same race it transparently retries against a freshly (re)created room.
 
-**Exceção — a partida acabou nessa janela.** Se o motivo de a sala ter fechado é um `end_match` que
-gravou depois da primeira conferência do handler, o `ErrRoomClosed` não vira 4001 nem retry:
-**jogador e mestre** recebem `match_ended` + close **4002** (`rejectClosedRoom` /
-`rejectMatchEnded` em `handler.go`; o mestre relê o fim antes de criar sala nova). Quem registra
-em uma sala que já encerrou mas ainda não parou recebe o mesmo `match_ended` + 4002.
+**Partida encerrada durante a conexão.** O fim pode ser gravado depois da primeira
+consulta, antes mesmo de o servidor procurar a sala. O servidor relê o fim antes de
+criar outra sala para o mestre ou de recusar a entrada de um jogador sem sala.
+Se a partida terminou, ambos recebem `match_ended` e fechamento **4002**. O mesmo
+vale para quem chega à sala já encerrada enquanto ela ainda atende registros.
 
 #### Falha ao retomar a partida
 
-Se o servidor não conseguir confirmar o início ou recuperar a sessão, inclusive
-as permissões de visão, o mestre recebe `error` com código `game_error` e a
+Se o servidor não conseguir reler o fim depois do upgrade, confirmar o início ou
+recuperar a sessão e suas permissões, o mestre recebe `error` com código `game_error` e a
 mensagem “Não foi possível carregar a partida. Tente entrar de novo.” O socket
 fecha com **1013** (`try again later`). O mestre pode tentar entrar de novo.
 Nenhum estado de sala ou mapa é enviado nessa conexão.

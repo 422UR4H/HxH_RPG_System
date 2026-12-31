@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -91,5 +92,60 @@ func TestClockCheckpointNeverRewindsTheChargedMark(t *testing.T) {
 
 	if r.writeClockCheckpoint(sess, stale, gen) || repo.count() != 0 {
 		t.Fatalf("a checkpoint with an older charged mark was written (%d saves)", repo.count())
+	}
+}
+
+type checkpointDuringEnd func(appmatch.MatchEndData) error
+
+func (write checkpointDuringEnd) PersistMatchEnd(_ context.Context, data appmatch.MatchEndData) error {
+	return write(data)
+}
+
+func (checkpointDuringEnd) ReadMatchEnd(context.Context, uuid.UUID) (*appmatch.MatchEndState, error) {
+	return nil, nil
+}
+
+// O fim avança a geração ao montar o plano, antes de gravar. Capture o
+// checkpoint dentro da gravação e execute a escrita depois do resultado,
+// como a goroutine que esperou a liberação de clockPersistMu.
+func TestClockCheckpointTakenDuringMatchEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		failure   error
+		wantSaves int
+	}{
+		{name: "committed"},
+		{name: "failed", failure: errors.New("end write failed"), wantSaves: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &countingClockRepo{}
+			now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+			r := NewRoom(uuid.New(), uuid.New(), RoomDeps{ClockRepo: repo, Now: func() time.Time { return now }})
+			sess := matchsession.NewMatchSession(r.matchUUID, nil, nil)
+			r.session = sess
+			if err := sess.Clock().Play(now); err != nil {
+				t.Fatal(err)
+			}
+			var snap clock.Snapshot
+			var gen uint64
+			r.deps.MatchEndRepo = checkpointDuringEnd(func(data appmatch.MatchEndData) error {
+				r.mu.RLock()
+				defer r.mu.RUnlock()
+				gen = r.clockWriteGen.Load()
+				snap = sess.ClockSnapshot(now.Add(5 * time.Second))
+				if !snap.Running || snap.StoryAt == nil || !snap.StoryAt.Equal(data.StoryAt.Add(5*time.Second)) {
+					t.Fatalf("checkpoint %+v, final time %v", snap, data.StoryAt)
+				}
+				return tc.failure
+			})
+			master := NewClient(r.masterUUID, nil, "master")
+			r.handleEndMatch(master, []byte(`{"storyAt":"2000-01-01T00:00:00"}`))
+			if gen == 0 || gen != r.clockWriteGen.Load() || sess.IsEnded() != (tc.failure == nil) {
+				t.Fatalf("checkpoint generation=%d, current=%d, ended=%t", gen, r.clockWriteGen.Load(), sess.IsEnded())
+			}
+			if wrote := r.writeClockCheckpoint(sess, snap, gen); wrote != (tc.wantSaves == 1) || repo.count() != tc.wantSaves {
+				t.Fatalf("checkpoint wrote=%t, saves=%d, want %d", wrote, repo.count(), tc.wantSaves)
+			}
+		})
 	}
 }

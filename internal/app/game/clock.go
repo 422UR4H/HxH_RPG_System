@@ -524,8 +524,8 @@ func (r *Room) announceClockPause(sess *matchsession.MatchSession, p *clock.Paus
 
 // pauseClockMasterLeft pausa o relógio quando a conexão do mestre sai (spec §3.4) — uma
 // conexão substituída por outra da mesma conta não chega aqui (removeClient devolve false).
-// Roda na goroutine do Run: manda direto aos clientes que restam, sem passar pelo canal
-// broadcast que o próprio Run drena.
+// Roda na goroutine do Run. Durante a gravação do fim, a sessão pausa agora
+// e o próprio end_match decide qual pausa persistir sem bloquear novos registros.
 func (r *Room) pauseClockMasterLeft() {
 	r.transitionMu.RLock()
 	defer r.transitionMu.RUnlock()
@@ -536,12 +536,19 @@ func (r *Room) pauseClockMasterLeft() {
 		p = sess.Clock().Pause(clock.PauseMasterLeft, r.now())
 		if p != nil {
 			r.clearClockMergeLocked()
+			if r.ending {
+				r.pauseOnEndFailure, p = p, nil
+			}
 		}
 	}
 	r.mu.Unlock()
-	if p == nil {
-		return
+	if p != nil {
+		r.recordMasterLeftPause(sess, p)
 	}
+}
+
+// Envio direto porque o próprio Run drena broadcast.
+func (r *Room) recordMasterLeftPause(sess *matchsession.MatchSession, p *clock.Pause) {
 	r.persistClock(sess, pauseEvent(p), "master_left")
 	data := r.clockChangedData(sess, pauseChange(p))
 	r.mu.RLock()
@@ -605,6 +612,12 @@ func (r *Room) writeClockCheckpoint(sess *matchsession.MatchSession, snap clock.
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
+	// Um checkpoint tirado durante a gravação do fim já tem a geração
+	// do plano. Depois de esperar as travas, confira também o resultado.
+	if r.endedMsg != nil || sess.IsEnded() {
+		r.mu.RUnlock()
+		return false
+	}
 	var snapMark time.Time
 	if snap.ChargedThrough != nil {
 		snapMark = *snap.ChargedThrough

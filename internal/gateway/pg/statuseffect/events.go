@@ -109,6 +109,28 @@ func insertEvent(ctx context.Context, tx pgx.Tx, op statuseffect.Write) error {
 	return nil
 }
 
+// ListDeathRemovals lê só as fichas com remoção de Morto. O evento de remoção
+// guarda o tipo mesmo quando a aplicação aconteceu em outra partida.
+func (r *Repository) ListDeathRemovals(ctx context.Context, matchUUID uuid.UUID, sheetUUIDs []uuid.UUID) ([]uuid.UUID, error) {
+	if len(sheetUUIDs) == 0 {
+		return nil, nil
+	}
+	const q = `
+		SELECT DISTINCT character_sheet_uuid
+		FROM status_effect_events
+		WHERE match_uuid = $1 AND character_sheet_uuid = ANY($2)
+		  AND change = 'removed' AND snapshot->>'kind' = 'dead'`
+	rows, err := r.q.Query(ctx, q, matchUUID, sheetUUIDs)
+	if err != nil {
+		return nil, fmt.Errorf("consultar remoções de Morto na partida %s: %w", matchUUID, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("ler remoções de Morto na partida %s: %w", matchUUID, err)
+	}
+	return ids, nil
+}
+
 // ListEventsByMatch agrega os papéis por evento na própria consulta. Uma linha
 // de bloqueio não concede visão. A presença do registro distingue [] de nil.
 func (r *Repository) ListEventsByMatch(ctx context.Context, matchUUID uuid.UUID) ([]statuseffect.EventRecord, error) {

@@ -402,8 +402,15 @@ mappings:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
     notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
+  - code_path: internal/app/game/clock_checkpoint_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Validade do checkpoint depois de uma gravação do relógio ou da decisão de encerrar.
   - code_path: internal/app/game/end_match.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -540,6 +547,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/character-sheet.md
@@ -548,7 +557,7 @@ mappings:
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
         reason: Catálogo dos status, o que pesa nos testes, crítico e morte, como o jogador lê
-    notes: Morte no fechamento do turno (applyDeaths), dead_at só no fim da partida, remove_status_effect com hp
+    notes: Morte no fechamento do turno (applyDeaths), remoções recuperadas por LoadDeathRemovals, dead_at só no fim da partida, remove_status_effect com hp
   - code_path: internal/domain/match/matchsession/dice.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -577,7 +586,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Eventos de status gravados com o efeito (snapshot, status_event_viewers, action_uuid), ListEventsByMatch, LatestListings
+    notes: Eventos de status gravados com o efeito (snapshot, status_event_viewers, action_uuid), ListEventsByMatch, LatestListings, ListDeathRemovals
   - code_path: internal/gateway/pg/statuseffect/reveals.go
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -1265,6 +1274,11 @@ mappings:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     notes: status_effect_events
+  - code_path: migrations/20261231000012_removed_deaths.sql
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Índice parcial das remoções de Morto por partida e ficha.
   - code_path: migrations/20261118000001_actions_hidden_from.sql
     dev_docs:
       - path: docs/dev/api/match-history.md
@@ -1690,7 +1704,10 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
     notes: >-
+      Init lê os efeitos atuais e as remoções de Morto da própria partida para as fichas participantes.
       B11 (spec §4.3): before building the session, Init reads the match's board and calls
       the SAME AddMatchNPCUC.Add for every piece whose character is not yet a participant
       — idempotent, and it never aborts Init (ErrSheetNotNPC/ErrCharacterSheetNotFound/
@@ -2082,12 +2099,15 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
     notes: >-
       applyMasterPieceAction — o braço de peça do enqueue_master_action (spec
       2026-09-27-combat-closure-back §4.3, B14 + o move de B9 + B11 com a sala viva):
       arrastar, pôr e tirar peça no meio da partida, com ou sem turno aberto;
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
+      Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
 
   - code_path: internal/app/game/master_action_record.go
     dev_docs:
@@ -2220,8 +2240,18 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/end_match_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Releitura antes de recriar uma sala e fechamento 4002 se o fim já foi gravado.
+
   - code_path: internal/app/game/handler.go
     dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2234,8 +2264,36 @@ mappings:
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
+  - code_path: internal/app/game/roster_integration.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Barreira do teste de integração na chegada do comando à trava do mestre.
+
+  - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      Reinscrição por add_npc ou pela peça em concorrência com end_match.
+      Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
+
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
@@ -2260,6 +2318,9 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: possibly_affected
     notes: >-
+      masterTurnMu exclui os demais comandos do mestre nas transições de turno
+      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +

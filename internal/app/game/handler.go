@@ -90,14 +90,11 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Partida encerrada (spec 2026-11-08 §5): mestre ou jogador, lobby ou mesa, recebe
 	// match_ended e o fechamento 4002 logo depois do upgrade — nenhuma sala nasce para ela.
 	// Lido antes do upgrade para uma falha de leitura ainda poder responder em HTTP.
-	var ended *appmatch.MatchEndState
-	if h.deps.MatchEndRepo != nil {
-		ended, err = h.deps.MatchEndRepo.ReadMatchEnd(r.Context(), matchUUID)
-		if err != nil {
-			log.Printf("read match end of %s: %v", matchUUID, err)
-			http.Error(w, `{"error":"could not read the match"}`, http.StatusInternalServerError)
-			return
-		}
+	ended, err := h.readMatchEnd(r.Context(), matchUUID)
+	if err != nil {
+		log.Printf("read match end of %s: %v", matchUUID, err)
+		http.Error(w, `{"error":"could not read the match"}`, http.StatusInternalServerError)
+		return
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
@@ -150,7 +147,7 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// A última conexão pode sair entre a consulta da sala e o registro.
 	// Só o mestre pode tentar de novo e abrir outra sala nessa janela.
 	for attempt := 0; ; attempt++ {
-		room, err := h.masterRoom(ctx, matchUUID, masterUUID)
+		room, end, err := h.masterRoom(ctx, matchUUID, masterUUID)
 		if err != nil {
 			log.Printf("Não foi possível abrir a sala da partida %s: %v", matchUUID, err)
 			rejectWithClose(conn, NewErrorMessage("game_error", "Não foi possível carregar a partida. Tente entrar de novo."),
@@ -158,6 +155,10 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if end != nil {
+			rejectMatchEnded(conn, matchUUID, end)
+			return
+		}
 		err = room.Register(client)
 		if err == nil {
 			break
@@ -170,12 +171,6 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close()
 			return
 		}
-		// A sala pode ter fechado porque a partida acabou de ser encerrada (o fim gravou depois da
-		// conferência lá em cima): então não há sala nova para ela.
-		if end := h.readMatchEnd(ctx, matchUUID); end != nil {
-			rejectMatchEnded(conn, matchUUID, end)
-			return
-		}
 	}
 
 	go client.WritePump()
@@ -184,48 +179,50 @@ func (h *Handler) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 // Só um lobby confirmado pode receber o tabuleiro sem os filtros da sessão.
 // A sala nova só é publicada depois de recuperar os efeitos e as permissões.
-func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (*Room, error) {
+func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (*Room, *appmatch.MatchEndState, error) {
 	room, exists := h.hub.GetRoom(matchID)
 	if !exists {
+		// Entre a leitura anterior ao upgrade e a reserva no Hub, a sala
+		// pode ter encerrado a partida. Só releia se for criar outra sala,
+		// inclusive na nova tentativa depois de ErrRoomClosed.
+		if end, err := h.readMatchEnd(ctx, matchID); err != nil || end != nil {
+			return nil, end, err
+		}
 		room = NewRoom(matchID, masterID, h.deps)
 	}
 	if room.GetSession() == nil {
 		started, err := h.matchRepo.IsStarted(ctx, matchID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if started {
 			session, err := h.deps.InitSessionUC.Init(ctx, matchID)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			room.RehydrateSession(session)
 		}
 	}
 	if !exists && h.hub.publishRoom(room) == nil {
-		return nil, ErrRoomClosed
+		return nil, nil, ErrRoomClosed
 	}
-	return room, nil
+	return room, nil, nil
 }
 
-// readMatchEnd relê o fim da partida (nil sem MatchEndRepo, sem fim, ou com erro de leitura —
-// logado: quem já passou pela primeira conferência segue o caminho de sempre).
-func (h *Handler) readMatchEnd(ctx context.Context, matchUUID uuid.UUID) *appmatch.MatchEndState {
+func (h *Handler) readMatchEnd(ctx context.Context, matchUUID uuid.UUID) (*appmatch.MatchEndState, error) {
 	if h.deps.MatchEndRepo == nil {
-		return nil
+		return nil, nil
 	}
-	end, err := h.deps.MatchEndRepo.ReadMatchEnd(ctx, matchUUID)
-	if err != nil {
-		log.Printf("re-read match end of %s: %v", matchUUID, err)
-		return nil
-	}
-	return end
+	return h.deps.MatchEndRepo.ReadMatchEnd(ctx, matchUUID)
 }
 
 // rejectClosedRoom recusa um jogador sem sala aberta: match_ended + 4002 se a partida acabou de
 // ser encerrada (a sala fechou com o fim, depois da primeira conferência), senão o 4001 do lobby.
 func (h *Handler) rejectClosedRoom(ctx context.Context, conn *websocket.Conn, matchUUID uuid.UUID) {
-	if end := h.readMatchEnd(ctx, matchUUID); end != nil {
+	end, err := h.readMatchEnd(ctx, matchUUID)
+	if err != nil {
+		log.Printf("re-read match end of %s: %v", matchUUID, err)
+	} else if end != nil {
 		rejectMatchEnded(conn, matchUUID, end)
 		return
 	}

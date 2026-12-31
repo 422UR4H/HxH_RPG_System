@@ -616,4 +616,6 @@ type IMatchEndRepository interface {
 type IStatusEffectReader interface {
 	// ListBySheets agrupa por ficha, em ordem applied_at, uuid. Nunca devolve nil.
 	ListBySheets(ctx context.Context, sheetUUIDs []uuid.UUID) (map[uuid.UUID][]statuseffect.Effect, error)
+	// ListDeathRemovals devolve as fichas pedidas que tiveram Morto removido nesta partida.
+	ListDeathRemovals(ctx context.Context, matchUUID uuid.UUID, sheetUUIDs []uuid.UUID) ([]uuid.UUID, error)
 }

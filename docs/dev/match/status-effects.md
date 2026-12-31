@@ -515,9 +515,16 @@ Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-1
   o fechamento as leva como leva qualquer ficha dele. **Efeito colateral intencional:** o flush leva
   **toda** ficha em `unwrittenSheets`, inclusive as de um fechamento que falhou antes — as duas
   coisas (status e HP) ficam pendentes juntas ou vão juntas.
-- **A marca da ficha (`dead_at`)** só é escrita no **fim da partida**: a sessão registra quem morreu
-  e quem teve a morte desfeita (`DeadMarks()`); `PersistMatchEnd` faz `dead_at = COALESCE(dead_at,
-  fim)` ou `NULL`, na transação do fim.
+- **Retomada da partida.** Além dos efeitos atuais, `InitMatchSessionUC` pede a
+  `ListDeathRemovals` os IDs das fichas participantes com remoção de Morto gravada nessa partida.
+  O índice parcial da migração `20261231000012` cobre esses eventos em `status_effect_events`
+  (`change = 'removed'` e `snapshot->>'kind' = 'dead'`). A aplicação pode ter ocorrido em outra
+  partida. Se a leitura falhar, a sessão não abre. `LoadDeathRemovals` recompõe `everDead`
+  sem reaplicar o efeito ou alterar a Vida.
+- **A marca da ficha (`dead_at`)** só muda no **fim da partida**. Para quem termina com Morto,
+  inclusive quem morreu de novo, `DeadMarks()` indica a morte e `PersistMatchEnd` preserva a
+  data anterior ou grava a data do fim. Para quem teve Morto e termina sem ele, a mesma
+  transação limpa a marca. As demais fichas ficam como estavam.
 
 ## Fim da batalha: a Guarda aberta sai
 
@@ -666,14 +673,23 @@ recebe. Um NPC Escondido para o jogador não gera card.
 
 ## NPC ao vivo
 
-`enrollLiveNPC` (add_npc com sessão viva): `readLiveNPCStatusEffects` lê os efeitos da ficha
-(`ListBySheets`, sem trava; falha = o `add_npc` é recusado ao mestre, com log) **antes** de o NPC entrar, e eles entram
-na sessão (`ReplaceStatusEffects`) na **mesma** seção de escrita do `AddNPC` — não há instante em
-que o NPC está no `charToPlayer` sem o Escondido dele (senão um jogador que se registrasse nesse
-meio ganharia o card do NPC, `npc_cards`, como se o visse). Depois `npc_added` vai ao mestre, os
-cards de NPC são refeitos (`refreshNPCCardsLocked`) e `syncSight()` manda barras e status. O
-`npc_added` (`sendToMaster`) e o `syncSight` seguinte correm na mesma goroutine e na mesma pista
-direta: o mestre recebe `npc_added` **antes** dos efeitos do NPC.
+`enrollLiveNPC` atende ao `add_npc` e à colocação da peça de um NPC ainda fora da sessão.
+Antes da entrada, `readLiveNPCStatusEffects` consulta os efeitos da ficha (`ListBySheets`) e
+as remoções de Morto dessa ficha na partida (`ListDeathRemovals`). Ambas as leituras ocorrem
+sem `r.mu`. Se uma falhar, a sala registra o erro e recusa a entrada.
+
+Depois que `AddNPC` aceita a ficha, a sala chama `ReplaceStatusEffects`, `LoadDeathRemovals` e
+`refreshNPCCardsLocked` na mesma seção de escrita. Assim o card do NPC fica protegido de quem
+não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a remoção de Morto
+mesmo se o NPC estava fora da lista quando a mesa reabriu. A mesma goroutine envia
+`npc_added` pelo `sendToMaster` e depois chama `syncSight`. Pela pista direta, o mestre recebe
+`npc_added` **antes** dos efeitos do NPC.
+
+Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
+`masterTurnMu` para leitura até o comando inteiro terminar. Se o NPC entrar, o
+`end_match` seguinte já encontra a remoção em `DeadMarks` e limpa `dead_at` se a
+ficha continuar viva. Se o fim for gravado primeiro, a inscrição pendente nem chega
+a escrever em `match_participants`.
 
 ## Histórico: eventos, listas, revelações e âncoras
 
