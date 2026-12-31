@@ -1767,7 +1767,8 @@ pendente do mesmo personagem. Uma reação que volta ao turno pelo desfazer de u
 | `actorId` | uuid | O personagem que reagiu (o NPC, quando o mestre reage por ele). |
 | `consumedActionIds` | uuid[] | As ações da fila que uma reação cobrada consumiu. |
 
-**Destino:** quem reagiu **e** o mestre — a mesma mensagem, o mesmo conteúdo. Quando quem
+**Destino:** quem reagiu **e** o mestre. O mestre recebe o `reactToId` real.
+A confirmação do jogador omite esse campo quando ele não vê o golpe. Quando quem
 reagiu é o mestre (reação de NPC), ele recebe **uma** cópia só. **A mesa não recebe nada**: que
 alguém reagiu não é notícia de mesa até o mestre abrir a reação.
 
