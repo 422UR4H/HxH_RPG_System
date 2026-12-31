@@ -361,6 +361,11 @@ custar Stamina.
 - **Uma velocidade de movimento falsa**, quando ela imita um ataque com movimento, rolada com a
   perícia do movimento imitado (PO, 2026-12-24). Ela serve só para a mesa ver: não muda a vez da
   finta, o que ela paga nem a posição da peça. Sem ela, as duas velocidades sairiam sempre iguais.
+- **As barras também imitam** (PO, 2026-12-30). Para quem não vê através da finta, enquanto ela
+  espera na fila, as duas barras sobem como subiriam com a ação imitada, e o preço do round a conta
+  como a ação imitada. Exemplo: a finta imita um movimento de velocidade 8 com preço 12; a barra de
+  movimento sobe 8, como a de um movimento de verdade, e não 12. A conta real aparece quando a finta
+  é liquidada. Sem isso, a barra denunciaria a finta antes da hora.
 
 **Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
 finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o

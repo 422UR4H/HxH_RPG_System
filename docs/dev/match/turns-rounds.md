@@ -38,7 +38,7 @@ Só entram as declarações que usam a barra, inclusive as que chegam no meio do
 enquanto ela não tiver preço. Quando uma ação abre, `FreezeAt` fixa os preços das barras
 com declarações pelo restante do round.
 A sessão registra em cada barra a contribuição da ação aberta. Para pagar, a parte
-negativa de um status persistente vale zero. A ordem preserva a velocidade real de
+negativa de um status ou ajuste do mestre vale zero. A ordem preserva a velocidade real de
 todas as ações, inclusive das que já abriram. Com velocidade −4 por status e 12
 guardados, a ação paga um preço de 12, fica com 0 e entra na ordem pela chave 8.
 
@@ -109,9 +109,14 @@ regime. As ações adiadas ficam na fila com os dados já rolados. Em cada barra
 preço, quem não agiu soma ao saldo o menor entre o preço e sua velocidade, até o
 teto de um preço. A sessão lê a próxima pendente, mesmo que tenha chegado depois do
 congelamento. Sem pendente, usa a passiva da ficha com os status atuais. A passiva
-não entra no cálculo do preço. Uma passiva ou uma velocidade reduzida por status a
-zero ou menos não acrescenta dívida. O crédito sem declaração preserva a passiva da
-ficha em sigilo para quem não é mestre nem dono do personagem.
+não entra no cálculo do preço. Uma passiva ou uma velocidade reduzida por status
+ou pelo mestre a zero ou menos não acrescenta dívida.
+
+Mestre e dono veem o saldo real. Para proteger a passiva da ficha, a sessão
+escolhe a pendente dos demais leitores pelos saldos públicos das duas barras.
+Uma finta que imita movimento entra na espera e no preço como a ação imitada
+para quem ainda não a reconheceu. A liquidação retira essa imitação. Veja
+[a projeção das barras](../api/match-combat-ws.md#bars_updated).
 
 A primeira espera que usa o bônus do repelir ou a penalidade do aparar consome o
 ajuste de velocidade, mesmo que ele deixe a barra negativa. `SpendWaitingSpeed`

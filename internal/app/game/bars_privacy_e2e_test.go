@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -96,7 +97,14 @@ func (b *barTable) next(t *testing.T, id uuid.UUID) {
 func (b *barTable) observerBars(t *testing.T) game.BarsUpdatedPayload {
 	t.Helper()
 	chatBarrier(t, b.master, b.mc, b.pc, b.bc)
-	live := lastBarsUpdated(t, b.bc)
+	var live game.BarsUpdatedPayload
+	if b.bc.count(game.MsgTypeBarsUpdated) > 0 {
+		live = lastBarsUpdated(t, b.bc)
+	} else {
+		// Quem já reconheceu a finta não recebe uma cópia idêntica ao liquidar.
+		prev, _ := fullStateFrom(t, "observer", b.bc)
+		live = prev.Bars
+	}
 	_ = b.other.Close()
 	b.other = connectWS(t, b.server.URL, b.bystanderUUID, b.matchUUID)
 	b.bc = collectFrom(b.other)
@@ -157,6 +165,95 @@ func TestPublicWaitingChoiceHidesTheIdleSheet(t *testing.T) {
 			check("combined", 24.5, 28.5, 24)
 			b.next(t, simple)
 			check("simple", 24.5, 22, 24)
+		})
+	}
+}
+
+func TestWaitingFeintBarsAcrossTurnsAndReconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		attack, perceived bool
+		feint, move       int
+	}{
+		{"move", false, false, 12, 12},
+		{"combined", true, false, 12, 10},
+		{"target sees through move", false, true, 8, 8},
+		{"target sees through combined", true, true, 8, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newBarTable(t, 0)
+			x, y := b.attackerID, b.victimID
+			b.next(t, b.enqueue(t, y, true, true, false, 8, 8, 8, 8))
+			faces := []int{tc.feint / 2, tc.feint / 2}
+			if tc.attack {
+				faces = append(faces, tc.move/2, tc.move/2)
+			}
+			id := b.enqueue(t, x, tc.attack, true, true, faces...)
+			b.next(t, uuid.Nil)
+			wantAction := 16
+			if tc.attack {
+				wantAction = tc.feint
+			}
+			check := func(stage string, revealed bool) {
+				t.Helper()
+				view := b.observerBars(t)
+				row := barsByChar(view)[x]
+				act, move := wantAction, tc.move
+				if revealed {
+					act, move = tc.feint, 16
+				}
+				if row.ActionCarry != float64(act) || row.MoveCarry != float64(move) {
+					t.Errorf("%s: observer carry %v/%v, want %d/%d", stage, row.ActionCarry, row.MoveCarry, act, move)
+				}
+				for _, c := range []*collector{b.mc, b.pc} {
+					owner := barsByChar(lastBarsUpdated(t, c))[x]
+					if owner.ActionCarry != float64(tc.feint) || owner.MoveCarry != 11 {
+						t.Errorf("%s: owner/master carry %v/%v", stage, owner.ActionCarry, owner.MoveCarry)
+					}
+				}
+				if stage == "wait" {
+					return
+				}
+				real := map[string]int{"action": tc.feint, "move": 18}
+				shown := map[string]int{"action": 18, "move": tc.move}
+				if tc.attack {
+					shown["action"] = tc.feint
+				}
+				if revealed {
+					shown = real
+				}
+				if !maps.Equal(view.Prices, shown) || !maps.Equal(lastBarsUpdated(t, b.pc).Prices, real) || !maps.Equal(lastBarsUpdated(t, b.mc).Prices, real) {
+					t.Errorf("%s: observer prices %v, want %v, real %v", stage, view.Prices, shown, lastBarsUpdated(t, b.mc).Prices)
+				}
+				if stage == "other" {
+					if len(row.ActionSpeeds)+len(row.MoveSpeeds) != 0 {
+						t.Errorf("pending speeds reached observer: %+v", row)
+					}
+					return
+				}
+				if revealed {
+					if !slices.Equal(row.ActionSpeeds, []int{tc.feint}) || len(row.MoveSpeeds) != 0 {
+						t.Errorf("%s: real payment %+v", stage, row)
+					}
+				} else if !slices.Equal(row.MoveSpeeds, []int{tc.move}) || (len(row.ActionSpeeds) != 0) != tc.attack {
+					t.Errorf("%s: imitated payment %+v", stage, row)
+				}
+			}
+			check("wait", false)
+			// Y congela os preços antes de X, mesmo quando X já pode pagar.
+			other := b.enqueue(t, y, true, true, false, 9, 9, 9, 9)
+			sendWS(t, b.master, "pull_action", map[string]any{"actionId": other})
+			if !awaitCount(b.mc, game.MsgTypeTurnOpened, 2, 2*time.Second) {
+				t.Fatal("missing other opening")
+			}
+			check("other", false)
+			b.next(t, id)
+			if !b.bc.await(game.MsgTypeTurnOpened, 2*time.Second) || (lastTurnOpened(t, b.bc).Action.Feint != nil) != tc.perceived {
+				t.Fatalf("wrong feint audience")
+			}
+			check("open", tc.perceived)
+			closeTurnAndWait(t, b.master, b.mc)
+			check("settled", true)
 		})
 	}
 }

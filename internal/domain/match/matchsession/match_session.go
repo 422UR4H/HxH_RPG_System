@@ -146,6 +146,8 @@ type MatchSession struct {
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
 	feintBars         *feintBars
+	feintPrices       feintPrices
+	feintWaits        []feintWait
 	publicLedgers     map[uuid.UUID]*match.ModifierLedger // só onde as duas esperas gastaram ajustes diferentes
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
@@ -1593,6 +1595,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 		// only through this last look must still settle. With no turn opened there is no public
 		// price to leak, so nothing freezes.
 		if s.activeRound.TurnCount() > 0 {
+			s.captureFeintBars(nil)
 			s.scheduler.FreezeAt(s.activeRound, prov)
 		}
 		tr.NoActionCanPay = true
@@ -2580,6 +2583,7 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	actual := s.closing(in)
 	visible := s.closing(s.publicSchedule(in))
 	dropped := s.closeRoundForDuels(&actual, &visible)
+	s.rememberFeintWait(actual, visible)
 	s.settleBars(actual, visible)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)

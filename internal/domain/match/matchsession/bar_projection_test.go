@@ -43,6 +43,11 @@ func TestWaitingBonusFollowsEachChoiceOnce(t *testing.T) {
 			if simple.Speed.Result != 6 || combined.Speed.Result != 7 || combined.Move.FinalSpeed != 7 {
 				t.Fatal("expected the same initial queue")
 			}
+			// Outra ficha espera com uma imitação. Ela não pode trocar a
+			// leitura do bônus de X pela do observador na conta do dono.
+			fake := fakeAttack(r.z, r.y)
+			fake.Attack, fake.Move = nil, dashBy(r.z).Move
+			r.enqueue(t, r.pz, fake)
 			wait := func(real, shown float64) {
 				t.Helper()
 				for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
@@ -50,6 +55,9 @@ func TestWaitingBonusFollowsEachChoiceOnce(t *testing.T) {
 				}
 				if _, err := r.s.CloseRound(); err != nil {
 					t.Fatal(err)
+				}
+				if owner := charView(t, r.s.PlayerBarsView(r.px, nil), r.x); owner.Action.Carry != real {
+					t.Errorf("owner carry %v, want %v", owner.Action.Carry, real)
 				}
 				got, _ := r.s.BarState(r.x, action.BarAction)
 				view, _ := r.s.PublicBarState(r.x, action.BarAction)

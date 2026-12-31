@@ -203,7 +203,8 @@ saldo_final = min(saldo, preço)
   mantém o valor base. A passiva só limita o crédito e nunca compõe o preço. Sem preço,
   o saldo fica como estava.
 - **Velocidade própria na espera.** A passiva, um status ou um ajuste do mestre podem deixar
-  a velocidade em zero ou abaixo. Nesse caso o crédito é zero. Quando o status sai, a sessão deriva de novo a velocidade da pendente
+  a velocidade em zero ou abaixo. Nesse caso o crédito é zero. Quando o status sai,
+  a sessão deriva de novo a velocidade da pendente
   com os mesmos dados. A penalidade de aparar ainda pode deixar dívida uma vez. Com −14 sobre
   10 e preço 12, o saldo vai a −4, depois 6, e o portão abre com 16. Com +3 de repelir sobre
   2 e preço 20, os saldos são 5, 7, 9 e assim por diante até a ação abrir com 21 no nono round.
@@ -214,7 +215,12 @@ saldo_final = min(saldo, preço)
 - **Visão do saldo.** A fila continua privada, mas o crédito da pendente depois do fechamento
   pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono veem o saldo real.
   Para os outros, `PublicBalance` acumula um preço a partir do saldo público anterior, com teto
-  e dívida. O portão, o preço e a ordem sempre usam os dados reais.
+  e dívida. A sessão também escolhe a pendente que limita a espera com os dois saldos
+  públicos. Uma simples de 6 e uma combinada de 7/7 podem trocar de lugar quando a
+  passiva da ficha muda. Reusar a escolha real revelaria essa diferença.
+  Se o bônus do repelir foi usado ou expirou só em uma conta, `publicLedgers` mantém
+  a cópia necessária para as esperas seguintes. Cada conta usa o próprio portão para
+  decidir a expiração. Só a real altera a fila, a ordem, a cobrança e as ações do mestre.
 - Com velocidades 1, 10, 12 e 13, o piso é 4 e o preço é 10. Quem espera com velocidade 1
   acumula 1 a 9 e age no décimo round. O preço também seria 10 sem essa declaração.
   Um quinto declarante de velocidade 4 passa pelo piso e baixa o preço para 4.
@@ -2414,12 +2420,19 @@ golpe compatível.
 
 ### O que o jogador vê até descobrir a finta
 
-Na abertura de um movimento imitado, a sessão guarda em memória os índices das
-barras, a velocidade e os preços que o movimento aparentaria cobrar.
-`PlayerBarsView` monta a vista de quem ainda não percebeu em cópia. A leitura
-adquirida por edição atualiza a vista. Na liquidação todos voltam a ver o
-débito verdadeiro. A prévia do mestre e a escolha da próxima ação sempre usam
-a barra real.
+A sessão guarda as velocidades do congelamento, inclusive se outra ação abriu
+primeiro. Para quem ainda não reconheceu a finta, `PlayerBarsView` aplica
+`ProjectAction` à cópia da fila e usa o mesmo agendador para preço e espera.
+Na imitação de movimento puro, só o movimento recebe a velocidade da Finta.
+Na combinada, o movimento tem sua própria rolagem. Uma edição posterior da
+fila preserva os preços e pode mudar a velocidade que limita o crédito.
+
+Na abertura, a sessão guarda os índices das velocidades e o pagamento imitado.
+A conta pública continua em paralelo. Quando a leitura chega ou o turno
+liquida, sai apenas a imitação daquela finta. O saldo anterior volta a proteger
+a passiva da ficha, inclusive na reconexão. Os registros das esperas ficam
+na sessão e não vão para o histórico. A prévia do mestre e a escolha da próxima
+ação usam a barra real.
 
 A sala envia a lista de Guardas particulares por destinatário, na reconexão e
 quando a lista muda. A liquidação identifica a finta pelo id da ação. O histórico

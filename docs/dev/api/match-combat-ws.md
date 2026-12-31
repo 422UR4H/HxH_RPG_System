@@ -1602,9 +1602,10 @@ um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` 
 é uma atualização: substitui a entrada, nunca acrescenta outra.**
 
 **Também quando um modificador do duelo muda a velocidade dela** (2026-12-19): o bônus do repelir,
-a penalidade do aparar e a reserva da esquiva fechada nascem no fechamento de um turno, são gastos
-quando o dono abre uma ação ou anexa uma reação, e somem no fim de um round disputado, no fim da
-batalha e na troca de cena ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
+a penalidade do aparar e a reserva da esquiva fechada nascem no fechamento de um turno.
+A ação ou reação que usa velocidade de ação pode gastá-los. A primeira espera que usa
+o bônus ou a penalidade também gasta o ajuste. A reserva da esquiva não se gasta esperando.
+O fim do fluxo disputado para o personagem também encerra esses modificadores ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
 modificador do duelo"). Cada um desses comandos (`open_next_action`, `pull_action`, `close_turn`,
 `attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre **só** as ações da
 fila cuja descrição mudou — podendo chegar **antes** do `turn_closed`/`turn_opened` do mesmo
@@ -1774,13 +1775,19 @@ visão, montada pelo servidor na pista direta (`dispatchPerPlayer`, a mesma de
 personagem, o próprio incluso — recebe os preços congelados, as velocidades públicas,
 a ordem vazia e o saldo visível para ele.
 
-Durante uma imitação de movimento, o jogador que ainda não percebeu a finta
-vê a velocidade em `move` no movimento puro ou nas duas barras na ação
-combinada. Na combinada, `move.speed` é uma rolagem falsa independente, da perícia
-do movimento imitado, sem efeito na ordem nem na cobrança. Preços e saldos acompanham essa vista, inclusive na reconexão.
-Ao perceber a finta ou na liquidação, o jogador passa a ver a cobrança real,
-somente na barra de ação. Use o último retrato com o maior `seq`. Não tente
-reconstruir os custos a partir dos retratos anteriores.
+A finta imita o movimento **desde a fila** para quem ainda não a reconheceu.
+O preço congelado conta a imitação mesmo quando outro personagem abre primeiro.
+A espera também segue essa leitura. Com preço 12 nas duas barras e saldo inicial
+zero, a finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
+Na combinada, a ação usa o total da Finta e o movimento usa sua própria rolagem
+falsa. As listas de velocidades só mostram o ato depois da abertura.
+
+Mestre e dono conhecem a finta. Quem a percebe passa a ver a cobrança real
+só em ação. Na liquidação, a conta da imitação sai também para os demais,
+preservando o sigilo da passiva e das outras fintas. No exemplo, o terceiro
+volta a ver os saldos de 8 e 12. Vale em `match_full_state.bars` e ao vivo.
+Use o último retrato com o maior `seq`. Não tente reconstruir os custos a
+partir dos retratos anteriores.
 
 **Exemplo — visão do MESTRE** (round disputado, nenhuma ação aberta ainda: preço só provisório.
 Na fila: `1111…`, com carry −1,5, mandou uma ação em 11; `2222…`, com carry 0, mandou duas, em 15
@@ -1928,8 +1935,10 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   declarada no meio do round. Sem pendente, vale a passiva com os status atuais. A passiva
   não muda o preço nem adiciona campos à mensagem. A lista de velocidades pendentes continua
   exclusiva do mestre.
-- **Quem declarou e esperou.** Depois do fechamento, todos que veem a linha recebem o crédito
-  real, inclusive em `match_full_state`. Com preço 12 e saldo anterior 0, uma pendente de
+- **Quem declarou e esperou.** Depois do fechamento, cada leitor recebe o crédito da
+  próxima pendente segundo os saldos que vê nas duas barras. Uma combinada disputa
+  com uma simples pela menor das duas chaves. O ajuste de uso único acompanha a
+  escolha de cada conta sem mudar a fila real. Com preço 12 e saldo anterior 0, uma pendente de
   velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
   e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
 - **Quem ficou sem declarar.** O mestre e o dono veem o crédito real. Para os demais, a barra
@@ -2510,7 +2519,7 @@ do turno. Os campos:
 | `source` | `system` ou `master`. |
 | `againstKind` | `anyone` · `only` · `all_but`. **É o ponto do payout**: diz QUEM pode contá-lo. |
 | `againstId` | O personagem em que `only`/`all_but` se apoiam. **Zero UUID** em `anyone` — que é exatamente o que esse caso significa, não um buraco. |
-| `expiresAt` | `next_own_act` · `end_of_turn` · `end_of_round`. Os três payouts do duelo (bônus do repelir, penalidade do aparar, reserva da esquiva fechada) nascem `next_own_act`: valem até a próxima ação ou reação de quem os ganhou que usa a velocidade de ação, ou até o fluxo disputado parar para ele ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um modificador do duelo"). `next_turn` só aparece em turnos gravados antes de 2026-12-19 (a regra antiga); leia-o como `next_own_act`. Nenhum valor é para cálculo no front: só rótulo. |
+| `expiresAt` | `next_own_act` · `end_of_turn` · `end_of_round`. Os três payouts do duelo (bônus do repelir, penalidade do aparar, reserva da esquiva fechada) nascem `next_own_act`: podem ser gastos pela ação ou reação do dono que usa velocidade de ação. A primeira espera que aproveita o bônus ou a penalidade gasta esse ajuste e preserva a reserva da esquiva. Os três vencem também quando o fluxo disputado termina para o dono ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um modificador do duelo"). `next_turn` só aparece em turnos gravados antes de 2026-12-19 (a regra antiga); leia-o como `next_own_act`. Nenhum valor é para cálculo no front: só rótulo. |
 | `reason` | Texto para humano. Não parseie. |
 
 > ⚠️ `applies`, `source`, `againstKind` e `expiresAt` são **snake_case**, como `rung`: são
