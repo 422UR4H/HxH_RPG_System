@@ -672,7 +672,7 @@ func TestPublicCampaignScheduleFollowsMatchVisibility(t *testing.T) {
 	repo := pgCampaign.NewRepository(pool)
 	owner := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "owner", "owner@test.com", "pass"))
 	visitor := pgtest.InsertTestUser(t, pool, "visitor", "visitor@test.com", "pass")
-	reader := mustParseUUID(t, visitor)
+	visitorID := mustParseUUID(t, visitor)
 	now := time.Now().UTC().Truncate(time.Second)
 	mixed := newTestCampaign(owner, nil, "Mixed")
 	early := newTestCampaign(owner, nil, "Early")
@@ -690,7 +690,7 @@ func TestPublicCampaignScheduleFollowsMatchVisibility(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE matches SET is_public=false WHERE title IN ('Hidden','Private')"); err != nil {
 		t.Fatal(err)
 	}
-	check := func(name string, first, second uuid.UUID, firstHour int) {
+	check := func(name string, reader, first, second uuid.UUID, firstHour int) {
 		t.Helper()
 		got, err := repo.ListPublicUpcomingCampaigns(ctx, now, reader)
 		if err != nil || len(got) != 3 {
@@ -707,9 +707,12 @@ func TestPublicCampaignScheduleFollowsMatchVisibility(t *testing.T) {
 			t.Errorf("%s: expected undated campaign last, got %s %v", name, got[2].Name, got[2].NextGameScheduledAt)
 		}
 	}
-	check("visitor", early.UUID, mixed.UUID, 3)
+	check("visitor", visitorID, early.UUID, mixed.UUID, 3)
 	// Uma ficha aceita só libera os horários da própria campanha, mesmo sem inscrição.
 	campaignID := mixed.UUID.String()
 	pgtest.InsertTestCharacterSheet(t, pool, &visitor, nil, &campaignID, "Gon")
-	check("member", mixed.UUID, early.UUID, 2)
+	check("member", visitorID, mixed.UUID, early.UUID, 2)
+
+	otherVisitorID := mustParseUUID(t, pgtest.InsertTestUser(t, pool, "other", "other@test.com", "pass"))
+	check("second visitor", otherVisitorID, early.UUID, mixed.UUID, 3)
 }
