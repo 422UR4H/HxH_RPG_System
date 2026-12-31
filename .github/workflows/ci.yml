@@ -53,6 +53,9 @@ jobs:
       - name: Unit tests
         run: go test ./...
 
+      - name: Race detection in game and match
+        run: go test -race -count=1 ./internal/app/game/ ./internal/domain/match/...
+
       - name: Integration tests
         # -p 1: pacotes de pg/ compartilham um banco e truncam as mesmas tabelas — em paralelo
         # (padrão do go test) isso deadlocka e viola FK entre pacotes; detalhes em .github/instructions/integration-tests.instructions.md
