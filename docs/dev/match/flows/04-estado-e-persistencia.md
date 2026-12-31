@@ -49,6 +49,14 @@ Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interaç�
 `open: true` e o tabuleiro gravado traz a porta fechada. O golpe continua a ser
 recalculado sobre o tabuleiro atual.
 
+Após uma edição, `TurnResolver` percorre os alvos na ordem atual de `targetId`.
+Para cada ocorrência de uma parede, lista o ataque se ela ainda estiver de pé.
+Em seguida inclui a interação daquela ocorrência na abertura, mesmo que a
+parede já tenha caído ou saído do mapa.
+As interações dos alvos retirados vêm no fim, na ordem em que aconteceram.
+Acrescentar um alvo não executa outra interação. A sessão descarta essa lista
+ao fechar o turno, antes de calcular a abertura seguinte.
+
 ## O que sobrevive a um restart
 
 | Estado | Persistido? | Onde |

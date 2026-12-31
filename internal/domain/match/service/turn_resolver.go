@@ -424,7 +424,13 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 		tr.resolveCounterattacks(in, res)
 
 		// Preserve a ordem de ataque e interação por parede nas novas leituras.
-		interactions := in.InteractionsAtOpen
+		// Cada ocorrência consome um resultado da abertura, sem alterar a lista da sessão.
+		byWall := make(map[string][]int, len(in.InteractionsAtOpen))
+		used := make([]bool, len(in.InteractionsAtOpen))
+		for i, wr := range in.InteractionsAtOpen {
+			id := wr.UpdatedWall.ID
+			byWall[id] = append(byWall[id], i)
+		}
 		for _, targetID := range a.TargetID {
 			switch in.Targets.CategorizeTarget(targetID) {
 			case TargetKindCharacter:
@@ -437,7 +443,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 				wall, found := in.Targets.GetWall(targetID.String())
 				if !found || wall.Destroyed {
 					// Rubble takes nothing: no blow lands on it, no passage is left to open.
-					continue
+					break
 				}
 				if a.Attack != nil && !a.Chain.Skipped {
 					raw, err := tr.rawDamage(in, a)
@@ -474,13 +480,23 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					Detail:  "action target is neither a character nor a wall segment",
 				})
 			}
-			if len(interactions) > 0 && interactions[0].UpdatedWall.ID == targetID.String() {
-				res.WallResults = append(res.WallResults, interactions[0])
-				interactions = interactions[1:]
+			if len(byWall) == 0 {
+				continue
+			}
+			id := targetID.String()
+			if pending := byWall[id]; len(pending) > 0 {
+				i := pending[0]
+				byWall[id] = pending[1:]
+				used[i] = true
+				res.WallResults = append(res.WallResults, in.InteractionsAtOpen[i])
 			}
 		}
 		// Destruir a porta ou editar os alvos depois não apaga o que já aconteceu.
-		res.WallResults = append(res.WallResults, interactions...)
+		for i, wr := range in.InteractionsAtOpen {
+			if !used[i] {
+				res.WallResults = append(res.WallResults, wr)
+			}
+		}
 	}
 
 	reactions := in.Turn.GetReactions()
