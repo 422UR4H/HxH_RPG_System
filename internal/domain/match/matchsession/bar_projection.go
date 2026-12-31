@@ -34,8 +34,15 @@ func (s *MatchSession) publicSchedule(in service.ScheduleInput) service.Schedule
 }
 
 type barClosing struct {
+	in      service.ScheduleInput
 	waiting service.WaitingActions
 	debt    map[uuid.UUID]int
+}
+
+func (s *MatchSession) closing(in service.ScheduleInput) barClosing {
+	waiting := s.scheduler.WaitingActions(in)
+	in.Provisional = s.scheduler.ProvisionalPrices(in)
+	return barClosing{in: in, waiting: waiting}
 }
 
 // Gasta o ajuste na conta em que a pendente foi escolhida. Só o ledger

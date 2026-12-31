@@ -141,3 +141,33 @@ func TestWaitingBonusExpiresAfterCancellationAndIdleRound(t *testing.T) {
 		t.Fatalf("observer carried expired bonus: %v, want 10 + 10", got)
 	}
 }
+
+// O saldo público deixa X pagar 20 com o golpe de 6 contra Z. A passiva
+// privada não basta. A perda do bônus guardado para Y também precisa de
+// duas leituras, senão a próxima espera revela qual saldo pagava.
+func TestWaitingBonusExpiryUsesTheProjectedGate(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.status(t, r.x).BarFor(action.BarAction).SetCarry(10.5, 15.5)
+	r.grant(t, r.x, repelBonus(r.y, 3))
+	r.s.SetRollSource(fixedSource{face: 3})
+	z := r.enqueue(t, r.px, attackOn(r.x, r.z))
+	r.priceRound(t, 20, 25)
+	closeRoundWhenNoActionCanPay(t, r.s)
+	if _, err := r.s.CancelAction(r.px, z.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	r.s.SetRollSource(fixedSource{face: 5})
+	y := r.enqueue(t, r.px, attackOn(r.x, r.y))
+	if y.Speed.Result != 13 {
+		t.Fatalf("real bonus should survive, speed %d", y.Speed.Result)
+	}
+	r.s.GetActiveRound().FreezePrice(action.BarAction, 40)
+	if _, err := r.s.CloseRound(); err != nil {
+		t.Fatal(err)
+	}
+	real, _ := r.s.BarState(r.x, action.BarAction)
+	shown, _ := r.s.PublicBarState(r.x, action.BarAction)
+	if real != 29.5 || shown != 30 {
+		t.Fatalf("carry %v/%v, want 29.5/30", real, shown)
+	}
+}

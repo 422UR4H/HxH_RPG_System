@@ -186,8 +186,6 @@ func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UU
 		}
 		return nil
 	}
-	in := s.scheduleInput()
-	in.Provisional = s.scheduler.ProvisionalPrices(in)
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
 	_, priced := s.activeRound.Price(action.BarAction)
@@ -196,32 +194,31 @@ func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UU
 		if public == nil && !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
-		could := s.couldActAtRoundClose(in, charID)
+		could := s.couldActAtRoundClose(actual.in, charID)
+		couldPublic := s.couldActAtRoundClose(visible.in, charID)
+		if public == nil {
+			clone := status.Ledger.Clone()
+			public = &clone
+		}
 		s.closeFeintRound(charID, could, turns)
 		// A velocidade da fila ainda contém o ajuste. Ele vale neste
 		// fechamento e sai antes de reordenar a fila do round seguinte.
 		spent := false
 		if priced && len(status.BarFor(action.BarAction).Speeds) == 0 {
-			if public == nil {
-				clone := status.Ledger.Clone()
-				public = &clone
-			}
 			s.spendWaiting(visible, charID, public)
 			spent = s.spendWaiting(actual, charID, &status.Ledger)
 		}
 		if status.Ledger.CloseRaceRound(could, turns) || spent {
 			changed = append(changed, charID)
 		}
-		if public != nil {
-			public.CloseRaceRound(could, turns)
-			if slices.Equal(public.All(), status.Ledger.All()) {
-				delete(s.publicLedgers, charID)
-			} else {
-				if s.publicLedgers == nil {
-					s.publicLedgers = make(map[uuid.UUID]*match.ModifierLedger)
-				}
-				s.publicLedgers[charID] = public
+		public.CloseRaceRound(couldPublic, turns)
+		if slices.Equal(public.All(), status.Ledger.All()) {
+			delete(s.publicLedgers, charID)
+		} else {
+			if s.publicLedgers == nil {
+				s.publicLedgers = make(map[uuid.UUID]*match.ModifierLedger)
 			}
+			s.publicLedgers[charID] = public
 		}
 	}
 	return changed
@@ -236,10 +233,10 @@ func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UU
 //   - senão (não agiu nela, ou ela nunca teve preço): podia.
 //
 // Os status não entram: quem não agiu por um status também perde (dono e PO, item 2b). in é a
-// entrada do agendador do round que fecha, montada uma vez por closeRoundForDuels.
+// entrada do agendador da conta real ou da pública, montada antes de gastar os ajustes.
 func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uuid.UUID) bool {
 	pending := false
-	for _, a := range s.activeQueue.All() {
+	for _, a := range in.Queue.All() {
 		if a.GetActorID() != charID || !a.ChargesActionBar() {
 			continue
 		}
@@ -251,8 +248,8 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 	if pending {
 		return false
 	}
-	carry, acted := s.BarState(charID, action.BarAction)
-	price, frozen := s.activeRound.Price(action.BarAction)
+	carry, acted := in.Bars.BarState(charID, action.BarAction)
+	price, frozen := in.Round.Price(action.BarAction)
 	if len(acted) == 0 || !frozen {
 		return true
 	}

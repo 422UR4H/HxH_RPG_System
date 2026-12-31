@@ -2577,8 +2577,8 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
 	in := s.scheduleInput()
-	actual := barClosing{waiting: s.scheduler.WaitingActions(in)}
-	visible := barClosing{waiting: s.scheduler.WaitingActions(s.publicSchedule(in))}
+	actual := s.closing(in)
+	visible := s.closing(s.publicSchedule(in))
 	dropped := s.closeRoundForDuels(&actual, &visible)
 	s.settleBars(actual, visible)
 	for _, status := range s.statuses {
