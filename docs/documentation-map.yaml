@@ -2290,6 +2290,12 @@ mappings:
         confidence: directly_affected
     notes: Desligamento e entrega de um registro aceito pela sala pronta.
 
+  - code_path: internal/app/game/room_broadcast_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
+
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
       - path: docs/dev/websocket.md
@@ -2375,6 +2381,7 @@ mappings:
         confidence: possibly_affected
     notes: >-
       transitionMu coordena a troca de mapa, o início e a retomada.
+      O chat espera uma vaga na fila sem tomar a trava da transição.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.

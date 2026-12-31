@@ -91,6 +91,12 @@ Ao registrar, a sala confere se o início continua pendente antes de substituir 
 socket da mesma conta ou enviar o mapa. Ver o
 [ciclo da partida](match/flows/02-ciclo-de-vida-da-partida.md).
 
+O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
+em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.
+Assim `Run` pode concluir um registro, entregar os retratos e voltar a
+distribuir a fila às conexões que estiverem na sala. Se `Run` sair, o
+fechamento de `done` libera o chat que ainda aguardava uma vaga.
+
 Fechar o lobby ou encerrar a partida pode coincidir com a parada do hub. Todas essas
 chamadas a `Room.Stop` fecham o canal `stop` uma única vez (`sync.Once`). O pedido
 de parada retorna sem esperar a saída da sala. Só `Room.Run` fecha `done`, ao sair.

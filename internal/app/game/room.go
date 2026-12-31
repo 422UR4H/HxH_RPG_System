@@ -118,8 +118,8 @@ type Room struct {
 	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
-	// O início, sua retomada e a troca de mapa excluem os comandos e o
-	// registro até instalar a sessão e entregar os retratos já filtrados.
+	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
+	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu    sync.RWMutex
 	lobbyAttachedAt time.Time
 	mapRevision     int64
@@ -333,6 +333,8 @@ type Room struct {
 	afterSessionWallUpdate func()
 	// afterMapSnapshot pausa o teste entre a captura sob r.mu e o filtro da névoa.
 	afterMapSnapshot func()
+	// beforeRegister pausa o teste depois que Run aceitou o registro e antes de tomar transitionMu.
+	beforeRegister func()
 
 	deps RoomDeps
 }
@@ -504,6 +506,22 @@ func (r *Room) Broadcast(data []byte) {
 	r.broadcast <- data
 }
 
+// O chat é igual para todos e independe do mapa. A ReadPump preserva
+// a ordem do remetente esperando uma vaga sem segurar transitionMu.
+// Run pode precisar dessa trava para terminar um registro antes de ler a fila.
+func (r *Room) handleChat(client *Client, raw json.RawMessage) {
+	var payload ChatPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para enviar a mensagem."))
+		return
+	}
+	data, _ := json.Marshal(NewClientMessage(MsgTypeChatMessage, client.userUUID, payload))
+	select {
+	case r.broadcast <- data:
+	case <-r.done:
+	}
+}
+
 // O fim da partida ou o fechamento do lobby pode coincidir com a parada do hub.
 func (r *Room) Stop() {
 	r.signalStop(func() { close(r.stop) })
@@ -534,6 +552,9 @@ func (r *Room) Run() {
 			go r.chargeRealTime()
 
 		case client := <-r.register:
+			if r.beforeRegister != nil {
+				r.beforeRegister()
+			}
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
 			r.mu.Lock()
@@ -1157,9 +1178,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		default:
 		}
 	}
-	if incoming.Type == MsgTypeStartMatch {
+	if incoming.Type == MsgTypeStartMatch || incoming.Type == MsgTypeChat {
 		if r.isMatchEnded() {
 			client.SendMessage(NewErrorMessage("match_already_ended", matchsession.ErrMatchEnded.Error()))
+		} else if incoming.Type == MsgTypeChat {
+			r.handleChat(client, incoming.Payload)
 		} else if err := r.StartMatch(client.userUUID); err != nil {
 			client.SendMessage(NewErrorMessage("forbidden", gameErrorText(err)))
 		}
@@ -1219,16 +1242,6 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		if err := r.KickPlayer(client.userUUID, kickPayload.PlayerUUID); err != nil {
 			client.SendMessage(NewErrorMessage("forbidden", gameErrorText(err)))
 		}
-
-	case MsgTypeChat:
-		var chatPayload ChatPayload
-		if err := json.Unmarshal(incoming.Payload, &chatPayload); err != nil {
-			client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para enviar a mensagem."))
-			return
-		}
-		outMsg := NewClientMessage(MsgTypeChatMessage, client.userUUID, chatPayload)
-		data, _ := json.Marshal(outMsg)
-		r.broadcast <- data
 
 	case MsgTypeOpenNextAction:
 		if !r.IsMaster(client.userUUID) {
