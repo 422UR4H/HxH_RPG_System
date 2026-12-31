@@ -141,7 +141,7 @@ A simulação estende esse trecho ao passar por segundos sem cobrança. Perda de
 de recuperação ou progresso no frio deslocam seu início até o último segundo com atividade. A
 cauda de um salto longo é apurada junto da conta da perda, sem percorrer os segundos vazios.
 Um retrato legado usa a própria marca como início. O livro legado usa o fim original da cobrança.
-A migração `20261230000005` preserva ambos os casos.
+A migração `20261231000013` preserva ambos os casos.
 
 ### Os caminhos
 
