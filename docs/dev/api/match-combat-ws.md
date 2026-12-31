@@ -1938,8 +1938,8 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   Cada leitor acompanha os créditos e débitos seguintes a partir do saldo que via. Assim,
   uma ação posterior ou a troca de cena não expõe a passiva do round anterior. O portão
   e a ordem sempre usam o saldo real.
-- **Velocidade abaixo de 1.** Uma redução persistente que leve a velocidade a zero ou menos
-  dá crédito zero e a parte negativa causada por ela também vale zero para pagar.
+- **Velocidade abaixo de 1.** Um status ou ajuste do mestre que leve a velocidade a zero ou menos
+  dá crédito zero. A parte negativa causada por ele também vale zero para pagar.
   Com 12 guardados, preço 12 e velocidade −4 por Debilitado, a ação abre com chave 8,
   registra 0 na barra e deixa saldo 0. Os totais da ação ou do movimento e a chave
   de ordem mantêm a velocidade real. Vale nas duas barras e na reconexão.

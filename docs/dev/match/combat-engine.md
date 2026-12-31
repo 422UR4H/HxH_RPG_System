@@ -159,7 +159,7 @@ número que não existe dentro da action. Ele nasce de estado do personagem: a m
 quantas ações já foram tomadas, e o preço.
 
 A chave usa as velocidades reais. O portão e a liquidação desconsideram a parcela
-negativa de um status persistente, inclusive em movimento. Com 12 guardados,
+negativa de um status persistente ou ajuste do mestre, inclusive em movimento. Com 12 guardados,
 velocidade −4 por Debilitado e preço 12, a chave é 8. O personagem paga 12 e fica com 0.
 Com 24 guardados, após a mesma ação, uma segunda de velocidade 10 tem chave
 `24 + média(−4, 10) − 12 = 15`. O saldo depois das duas é `24 + média(0, 10) − 24 = 5`.
@@ -202,8 +202,8 @@ saldo_final = min(saldo, preço)
   como a de Debilitado. Como o fechamento não rola dados, a desvantagem de Lento sozinha
   mantém o valor base. A passiva só limita o crédito e nunca compõe o preço. Sem preço,
   o saldo fica como estava.
-- **Velocidade própria na espera.** Uma velocidade passiva ou reduzida por status a zero ou
-  menos dá crédito zero. Quando o status sai, a sessão deriva de novo a velocidade da pendente
+- **Velocidade própria na espera.** A passiva, um status ou um ajuste do mestre podem deixar
+  a velocidade em zero ou abaixo. Nesse caso o crédito é zero. Quando o status sai, a sessão deriva de novo a velocidade da pendente
   com os mesmos dados. A penalidade de aparar ainda pode deixar dívida uma vez. Com −14 sobre
   10 e preço 12, o saldo vai a −4, depois 6, e o portão abre com 16. Com +3 de repelir sobre
   2 e preço 20, os saldos são 5, 7, 9 e assim por diante até a ação abrir com 21 no nono round.

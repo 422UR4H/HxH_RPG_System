@@ -26,7 +26,7 @@ type ResourceBar struct {
 	// público não deve permitir inferir a velocidade passiva da ficha.
 	observerBalance *float64
 	// A prioridade usa a soma real, inclusive nas ações seguintes. Só a
-	// conta do saldo desconsidera a parcela negativa dos status.
+	// conta do saldo desconsidera a parte negativa de status ou ajuste do mestre.
 	OrderAdjustment int
 	// Speeds is the ordered list of the speeds that ACTUALLY ACTED on this bar during the current
 	// round — a speed is appended when the master opens that action, never when it is enqueued. An

@@ -177,8 +177,8 @@ repelido Y. A barra junta 5 e o bônus fica guardado. Se o golpe contra Z abrir 
 perde o bônus por atacar outra pessoa. Se cancelar esse golpe, a próxima espera pelo golpe
 contra Y soma 4. A seguinte soma 1, com os mesmos dados.
 
-**Velocidade abaixo de 1 não afunda a barra** (dono, 2026-12-30). Se um status que dura deixa a
-velocidade em 0 ou abaixo (o Hisoka tem 11 e está Debilitado com −15: fica com −4), a barra não
+**Velocidade abaixo de 1 não afunda a barra** (dono, 2026-12-30). Se um status que dura, ou um
+ajuste do mestre na ação (PO, 2026-12-30), deixa a velocidade em 0 ou abaixo (o Hisoka tem 11 e está Debilitado com −15: fica com −4), a barra não
 perde nada por round: ela fica onde está. Ele não junta tempo enquanto a causa durar, e só age se
 a barra já tiver o bastante: o Hisoka que guardou 12 parado antes do Debilitado age uma vez com
 eles, fica com 0 (o status não afunda a barra nem ao pagar) e depois espera (dono, 2026-12-30).

@@ -3092,20 +3092,24 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 	a.Move.FinalSpeed = a.Move.Speed.Result
 }
 
-// Só o trecho abaixo de zero causado pelo status deixa de pesar no saldo.
+// O saldo ignora o trecho abaixo de zero causado pelo status ou ajuste do mestre.
 // Separe o ajuste do duelo antes de medir esse trecho com os mesmos dados.
 // Se a base já era −4 e aparar tirou 14, a barra ainda perde 14.
 func (s *MatchSession) statusBarRelief(out service.RollOutcome, in service.RollInput) int {
-	if out.Total >= 0 || in.Status.Penalty >= 0 {
+	penalty := in.Status.Penalty
+	if in.Condition != nil {
+		penalty += min(0, in.Condition.Modifier)
+	}
+	if out.Total >= 0 || penalty >= 0 {
 		return 0
 	}
 	raw := out.DiceTotal + out.SkillValue + out.Modifier
 	if in.Ledger != nil {
 		raw -= in.Ledger.TotalAmount(in.Dimension, in.AgainstIDs)
 	}
-	withStatus := s.rules.CriticalTotal(raw, out.IsCritical, out.IsCriticalFailure)
-	withoutStatus := s.rules.CriticalTotal(raw-in.Status.Penalty, out.IsCritical, out.IsCriticalFailure)
-	return min(-out.Total, max(0, min(0, withoutStatus)-withStatus))
+	withPenalty := s.rules.CriticalTotal(raw, out.IsCritical, out.IsCriticalFailure)
+	withoutPenalty := s.rules.CriticalTotal(raw-penalty, out.IsCritical, out.IsCriticalFailure)
+	return min(-out.Total, max(0, min(0, withoutPenalty)-withPenalty))
 }
 
 // actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.

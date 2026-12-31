@@ -86,8 +86,8 @@ type Action struct {
 	// velocidade.
 	RecoveryBonus SpeedBonus
 
-	// Parcela negativa de status que a barra desconsidera. Os testes e a
-	// ordem conservam a velocidade real, inclusive depois de a ação abrir.
+	// Parcela negativa de status ou ajuste do mestre que a barra desconsidera.
+	// Os testes e a ordem conservam a velocidade real mesmo depois da abertura.
 	StatusBarRelief SpeedBonus `json:"-"`
 
 	// ConsumedActionIDs is what this REACTION took off the queue when it was attached — one

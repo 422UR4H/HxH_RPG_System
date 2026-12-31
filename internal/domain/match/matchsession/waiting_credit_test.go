@@ -473,3 +473,50 @@ func TestRestoredSpeedKeepsItsStatusAdjustmentOnBothBars(t *testing.T) {
 	a = restored[0]
 	check()
 }
+
+func TestMasterSlowdownOnlyReducesTheOrderBelowZero(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		parry      int
+		carry, key float64
+		wantAction int
+	}{
+		{"banked credit pays both bars", 0, 12, 8, 0},
+		{"one parry still costs fourteen", 14, 26, 8, -14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			r.s.SetRollSource(fixedSource{face: 5})
+			if tc.parry != 0 {
+				r.grant(t, r.x, parryPenalty(tc.parry))
+			}
+			a := r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
+			for bar, field := range map[action.Bar]action.ConditionField{
+				action.BarAction: action.FieldSpeed, action.BarMove: action.FieldMoveSpeed,
+			} {
+				r.s.GetActiveRound().FreezePrice(bar, 12)
+				r.status(t, r.x).BarFor(bar).Balance = tc.carry
+				edit := conditionOn(a.GetID(), field, action.RollCondition{Modifier: -14})
+				if _, err := r.s.ApplyMasterAction(edit, r.py); err != nil {
+					t.Fatal(err)
+				}
+			}
+			view := r.s.BarsView(true)
+			if len(view.Order) != 1 || view.Order[0].Key != tc.key {
+				t.Fatalf("preview %+v, want one at key %v (raw speeds %v/%v)", view.Order, tc.key, a.Speed.Result, a.Move.FinalSpeed)
+			}
+			if got := mustOpen(t, r.s).ActionRef().GetID(); got != a.GetID() {
+				t.Fatal("stored credit did not pay for the combined action")
+			}
+			for bar, want := range map[action.Bar]int{action.BarAction: tc.wantAction, action.BarMove: 0} {
+				if _, got := r.s.PublicBarState(r.x, bar); !slices.Equal(got, []int{want}) {
+					t.Errorf("opened %s: %v, want [%d]", bar, got, want)
+				}
+			}
+			closeRoundWhenNoActionCanPay(t, r.s)
+			if got, _ := r.s.BarState(r.x, action.BarAction); got != 0 {
+				t.Errorf("action carry %v, want 0", got)
+			}
+		})
+	}
+}
