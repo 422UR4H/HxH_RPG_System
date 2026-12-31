@@ -1803,6 +1803,8 @@ mappings:
   # ─── Fog of War / Visibility (Phase 10-D, revised Phase 10-E) ───
   - code_path: internal/domain/match/entity/fog/
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -1810,7 +1812,10 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: possibly_affected
-    notes: FogMode enum, PlayerMemory (FeatureKind, FeatureRef) — fog domain entities; memory is now per observed wall id, not per grid cell; any change affects WS payload semantics documented in maps.md
+    notes: >-
+      FogMode e PlayerMemory registram a exploração por parede observada.
+      A marca Partial acompanha apenas a cópia para gravação quando a
+      memória anterior ainda não foi recuperada.
 
   - code_path: internal/domain/match/service/visibility.go
     dev_docs:
@@ -1846,6 +1851,8 @@ mappings:
 
   - code_path: internal/gateway/pg/fog/
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md
@@ -1856,9 +1863,10 @@ mappings:
       PlayerMemoryRepository (spec 2026-09-27-combat-closure-back §4.3) —
       Upsert/FindByMatchMap/DeleteByMatch against player_memories, Seen
       serialized as [{"kind":"wall","id":"<id>"}]. Task 3 wires it as BOTH
-      SaveMatchBoardUC's memory writer and RoomDeps.MemoryLoader — Upsert is
-      called from Room.persistBoard, FindByMatchMap from StartMatch and from
-      loadBoard's session-branch (a rehydrated session's memory seed point).
+      SaveMatchBoardUC's memory writer and RoomDeps.MemoryLoader.
+      Upsert substitui a memória completa. Uma cópia parcial acrescenta
+      pares de tipo e ID à memória do mesmo jogador, partida e mapa.
+      A carga, o início e a recuperação usam FindByMatchMap.
       CopyMatch (Task 18, B16) deletes dst's rows then INSERT…SELECTs src's into dst
       with a fresh id each, filtered to the source board's own map_id (fix round 1 —
       src is a past match that may hold orphan memories of some OTHER map it was once
@@ -2080,6 +2088,8 @@ mappings:
 
   - code_path: internal/app/game/board.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2091,6 +2101,8 @@ mappings:
     notes: >-
       No início, persistBoardLocked usa o contexto da transição para que a
       parada do Hub possa cancelar a gravação.
+      boardSnapshotLocked copia a exploração e a marca de memória parcial
+      para salvar entre turnos, fechar um turno ou trocar de mapa.
       pieceToPayload/payloadToPiece — the board's own entity<->wire conversion
       (spec 2026-09-27-combat-closure-back §4.3, B14). pieceToPayload reads
       Piece.Coord.Slot (any: SquareCoord/HexCoord or a map[string]any from a JSON
@@ -2113,7 +2125,6 @@ mappings:
       arrastar, pôr e tirar peça no meio da partida, com ou sem turno aberto;
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
-      Com o tabuleiro indisponível, recusa a colocação antes de inscrever o NPC.
       Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
 
   - code_path: internal/app/game/master_action_record.go
@@ -2337,16 +2348,21 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-maps-live.md
         confidence: directly_affected
-      - path: docs/dev/api/match-npcs.md
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Verifica a exploração herdada no início, a recuperação em outra conexão,
+      a persistência das paredes e a revisão após voltar ao primeiro mapa.
+
+  - code_path: internal/gateway/pg/round/live_fog_movement_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
     notes: >-
-      Falha da leitura de exploração no início com herança e na retomada.
-      Verifica as recusas antes da recuperação, o mapa entregue a cada conexão
-      e as paredes lembradas após salvar, reabrir e trocar de mapa.
-      Ao voltar ao primeiro mapa, a revisão barra ações antigas mesmo com
-      o tabuleiro indisponível.
+      Movimento durante a releitura, gravação no fechamento do turno e
+      bloqueio de fuga e queda pelas paredes com exploração parcial.
 
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
@@ -2414,9 +2430,8 @@ mappings:
       O chat espera uma vaga na fila sem tomar a trava da transição.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
-      Se a leitura da exploração falha na retomada, loadBoard conserva a
-      revisão e os mapas visitados já lidos. Só o registro do mestre com
-      tentativa de carga reenvia match_full_state aos demais, mesmo na falha.
+      Só o registro do mestre com tentativa de carga do tabuleiro reenvia
+      match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
@@ -2460,8 +2475,9 @@ mappings:
       interact/reveal all call it. RoomDeps.SaveBoardUC/MemoryLoader (nil = no
       persistence capability, same rule as LoadBoardUC).
       Se MemoryLoader falhar, resumeStart aguarda a nova tentativa do mestre.
-      Com a sessão restaurada, loadBoard só instala o tabuleiro depois de ler
-      a exploração do mapa ativo. Qualquer conexão pode repetir a carga.
+      Com a sessão restaurada, loadBoard mantém o tabuleiro instalado e
+      marca a exploração como parcial. Qualquer conexão pode completar a
+      memória dos jogadores sem alterar as posições nem a visão atual.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are

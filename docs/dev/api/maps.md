@@ -444,6 +444,11 @@ Vale para mestre e jogador, na mesa e no lobby: os dois desenham a grade e o fun
 | `visiblePolygons` | `[{x,y}][]` | Polígonos de visibilidade atuais do jogador em coordenadas LOCAIS da grade (pré-transform, o mesmo espaço de `p1`/`p2` das paredes); o cliente aplica o transform da grade (rotação, achatamento, origem) a cada vértice para desenhar. Omitido para o master e no lobby (sem partida ativa). O cliente usa este polígono como máscara de stencil: nítido dentro dele, esmaecido fora — não há dado de memória separado no payload. |
 | `fogMode` | `string` | `"live"` ou `"explored"`. Sempre presente. No lobby (sem sessão ativa), o valor enviado é `"live"` como placeholder. |
 
+Ao reabrir uma partida, se faltar a [memória da exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state),
+`walls` inclui por enquanto as descobertas desde a reabertura. Quando a
+leitura se recuperar, outro `map_full_state` inclui também as paredes lembradas.
+As peças e os polígonos continuam refletindo a posição atual.
+
 ##### Máscara de porta secreta não revelada
 
 Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`

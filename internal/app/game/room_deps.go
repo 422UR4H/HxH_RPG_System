@@ -99,7 +99,7 @@ type RoomDeps struct {
 	SaveBoardUC matchboarduc.ISaveMatchBoard
 	// MemoryLoader recupera a exploração de cada jogador no início, no registro
 	// após reinício e na troca de mapa. Sem leitor (nil), a exploração começa
-	// vazia. Com leitor, uma falha impede a carga do tabuleiro.
+	// vazia. Na retomada, o próximo registro repete a leitura se ela falhar.
 	MemoryLoader matchboarduc.IMemoryLoader
 	// SheetOwnership answers who owns a sheet, for the lobby's server-side piece ownership
 	// check (spec §4.3, "Quem move o quê", B14): the lobby has no charToPlayer, so

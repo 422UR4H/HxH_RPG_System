@@ -91,10 +91,10 @@ Ao registrar, a sala confere se o início continua pendente antes de substituir 
 socket da mesma conta ou enviar o mapa. Ver o
 [ciclo da partida](match/flows/02-ciclo-de-vida-da-partida.md).
 
-Com a sessão já restaurada, `MemoryLoader` faz parte da carga do tabuleiro
-no registro. Se a consulta falhar, a conexão permanece aberta com
-[`board_unavailable`](api/match-combat-ws.md#board_unavailable). Uma nova
-conexão de mestre ou jogador tenta recuperar o mapa e a exploração juntos.
+Com a sessão já restaurada, uma falha só na leitura da exploração mantém
+o mapa disponível. A próxima conexão tenta [completar a memória](api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
+sem recarregar o tabuleiro. Se a carga do próprio mapa falhar, vale
+[`board_unavailable`](api/match-combat-ws.md#board_unavailable).
 
 O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
 em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.

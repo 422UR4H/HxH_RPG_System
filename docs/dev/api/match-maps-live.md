@@ -20,11 +20,11 @@ e mudanças de Escondido que ficaram pendentes. Se a falha persistir, responde
 
 O sucesso e a reconexão usam `map_full_state`. O payload contém `mapUuid` (ausente sem mapa), `mapRevision` numérica (começa em zero, cresce a cada troca), e, apenas para o mestre, `visitedMapUuids` (UUIDs dos retratos, incluindo o atual quando existe). Uma sala sem mapa começa na revisão zero. Substitua todo o tabuleiro, inclusive listas vazias, névoa e fundo nulo. Descarte revisões anteriores. Os comandos espaciais da mesa levam `mapRevision` no envelope, obrigatório depois da primeira troca. O vínculo REST de abertura não acompanha a mudança.
 
-Na retomada, se a sala lê a revisão e os mapas visitados, mas falha ao ler
-a exploração, o tabuleiro fica [indisponível](match-combat-ws.md#board_unavailable).
-A revisão continua valendo. Depois de uma troca, o servidor recusa com
-`stale_map` um comando espacial sem revisão ou com revisão antiga, mesmo que
-a partida tenha voltado ao mapa inicial.
+Uma falha na leitura da exploração ao reabrir a sala preserva o mapa, a
+revisão e os IDs visitados. Mesmo após voltar ao mapa inicial, um comando
+espacial sem revisão ou com revisão antiga recebe `stale_map`. Se o mestre
+trocar de mapa antes de recuperar a exploração, a troca acrescenta as
+descobertas ao retrato de saída e consulta a memória própria do destino.
 
 A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. A revisita restaura o retrato e a exploração individual. O relógio para na confirmação. A troca simples conserva cena, round e recursos. O histórico recebe `mapEntered` na chegada.
 

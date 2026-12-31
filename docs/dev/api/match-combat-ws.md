@@ -1356,13 +1356,7 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
      apaga histórico; o personagem continua nas barras. O dono da peça (jogador) recebe um
      `map_full_state` com a linha de visão refeita — a peça era um dos pontos de onde ele via.
 
-   Com o [tabuleiro indisponível](#board_unavailable), o servidor não consegue
-   distinguir um arrasto de uma peça nova. Antes de criar uma peça ou inscrever
-   um NPC, recusa a colocação com `game_error` e a mensagem “Não foi possível
-   carregar o mapa. Entre de novo na partida.” Uma partida sem mapa por escolha
-   continua aceitando a colocação.
-
-   Quando a ação é aceita, sai `piece_moved` (arrastar, pôr) ou `piece_removed` (tirar) com a projeção de fog de
+   Sai `piece_moved` (arrastar, pôr) ou `piece_removed` (tirar) com a projeção de fog de
    [`piece_moved`](#piece_moved-servidor) **para todos, inclusive o mestre** — a tela dele
    espera essa confirmação; o `senderId` vem zero (autor servidor). Depois, o mestre recebe
    [`master_action_enqueued`](#master_action_enqueued) — **só ele**: o eco carrega a posição,
@@ -3283,11 +3277,14 @@ nova recebe normalmente tudo que se passar dali em diante.
 
 A sala envia esse erro quando está sem tabuleiro (sem `mapUUID`, peça ou
 parede) e falha a leitura no registro. Isso inclui um lobby cujo anexo foi
-removido. Na retomada da sessão, inclui também uma falha ao ler as paredes
-que cada jogador já viu no mapa ativo. O servidor aguarda essa leitura para
-instalar o tabuleiro. Enquanto a sala continuar sem tabuleiro depois da falha, cada
+removido. Enquanto a sala continuar sem tabuleiro depois da falha, cada
 conexão tenta carregar de novo. Uma leitura que confirma a ausência de
 mapa é um sucesso. Um jogador nunca recarrega um tabuleiro instalado.
+
+Se só a leitura da [exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
+falhar ao reabrir a sala, o tabuleiro continua disponível. As posições
+e paredes continuam valendo para movimentos, fugas e quedas. Recuperar
+a exploração não reenvia `match_full_state` a quem já estava na partida.
 
 Se já havia tabuleiro e falha a recarga ao reconectar o mestre no lobby,
 a sala conserva o tabuleiro. Já o [`start_match`](game-lobby.md#start_match)

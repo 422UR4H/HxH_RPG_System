@@ -211,9 +211,8 @@ func (r *Room) persistBoardLocked(ctx context.Context, reason string, outsideTur
 // boardSnapshotLocked is the board as it stands NOW — pieces, walls, grid, bg — and every
 // player's fog memory, copied so the write that follows can run after r.mu is released. nil
 // board when no map is attached: there is nothing to write a match_boards row for (matches
-// loadBoard's own (nil, nil) no-op for an unattached match). Both board writers take it:
-// persistBoardLocked, and persistClosedTurn for the turn's own transaction. The caller must
-// hold r.mu (read or write).
+// loadBoard's own (nil, nil) no-op for an unattached match). The caller must hold r.mu
+// (read or write).
 func (r *Room) boardSnapshotLocked() (*matchboard.Board, []fogentity.PlayerMemory) {
 	if r.mapUUID == uuid.Nil {
 		return nil, nil
@@ -235,6 +234,9 @@ func (r *Room) boardSnapshotLocked() (*matchboard.Board, []fogentity.PlayerMemor
 				// A copy, with its own Seen map: the snapshot must not alias state the session
 				// keeps mutating after r.mu is released.
 				cp := *m
+				// Vale para a gravação avulsa, o fechamento do turno e a troca
+				// de mapa, mesmo se a releitura terminar antes da escrita.
+				cp.Partial = r.partialMemory
 				cp.Seen = maps.Clone(m.Seen)
 				mems = append(mems, cp)
 			}

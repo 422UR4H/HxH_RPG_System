@@ -175,12 +175,6 @@ com a mensagem “Só o mestre pode fazer isso.”
 { "type": "error", "payload": "{\"code\":\"forbidden\",\"message\":\"...\"}" }
 ```
 
-Com sessão em andamento e [tabuleiro indisponível](#board_unavailable),
-o mestre ainda recebe `map_full_state` sem mapa. Se a sala já leu
-[a revisão e os mapas visitados](match-maps-live.md), esses dados seguem
-na resposta. Esse pedido legado não grava nada nem impede a próxima
-conexão de tentar a leitura de novo.
-
 #### Paredes que o jogador recebe em `map_full_state`
 
 Uma parede é enviada quando qualquer trecho dela está na linha de visão do jogador — o
@@ -196,6 +190,12 @@ registra a parede observada (por id), não a região do mapa: um modelo por cél
 falso negativo (parede vista cujo centro de célula nunca entrou no polígono era
 esquecida) e falso positivo (trecho ocluído numa célula iluminada era lembrado). Em modo
 `live` não há memória — a parede some ao sair da visão.
+
+Ao reabrir uma partida em andamento, se só a leitura da exploração falhar,
+a sala mantém o mapa e a visão atual. O jogador segue vendo as paredes
+descobertas desde a reabertura. A próxima conexão de mestre ou jogador tenta
+recuperar as anteriores. Quem já está na mesa e recupera paredes recebe outro
+`map_full_state`, sem reiniciar o combate. O mestre já vê o mapa completo.
 
 **O teste que revela é o teste que grava** (desenho aprovado em 2026-08-05; por que foi decidido: `docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md`): `FilterMapState` e `SeenWalls` usam a
 mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há

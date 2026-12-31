@@ -65,14 +65,20 @@ func (r *PlayerMemoryRepository) Upsert(ctx context.Context, m fogentity.PlayerM
 	// Timestamp generated in Go, not SQL now() (gateway-conventions.instructions.md).
 	updatedAt := time.Now().UTC()
 
+	// Sem a leitura anterior, acrescente só as descobertas da sala à linha
+	// bloqueada pelo conflito. A chave de uma descoberta é o par (kind, id).
 	const q = `
 		INSERT INTO player_memories (match_id, map_id, player_id, seen_features, updated_at)
 		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (match_id, map_id, player_id) DO UPDATE SET
-			seen_features = EXCLUDED.seen_features,
+			seen_features = CASE WHEN $6 THEN (
+				SELECT COALESCE(jsonb_agg(DISTINCT ref), '[]'::jsonb)
+				FROM jsonb_to_recordset(player_memories.seen_features || EXCLUDED.seen_features)
+					AS ref(kind text, id text)
+			) ELSE EXCLUDED.seen_features END,
 			updated_at = EXCLUDED.updated_at
 	`
-	_, err = r.q.Exec(ctx, q, m.MatchID, m.MapID, m.PlayerID, seen, updatedAt)
+	_, err = r.q.Exec(ctx, q, m.MatchID, m.MapID, m.PlayerID, seen, updatedAt, m.Partial)
 	if err != nil {
 		return fmt.Errorf("upsert player memory: %w", err)
 	}

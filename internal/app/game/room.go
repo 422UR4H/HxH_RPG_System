@@ -191,6 +191,9 @@ type Room struct {
 	// retries the load, a player's included, and tells the registering client with
 	// board_unavailable. Guarded by mu, like boardLoaded.
 	boardLoadFailed bool
+	// Com o mapa instalado, uma falha ao ler a exploração deixa só as
+	// descobertas da sessão em memória até o próximo registro.
+	partialMemory bool
 	// mapUUID is the map the room's board belongs to — set from Board.MapUUID in loadBoard.
 	// uuid.Nil means "no board loaded yet" (or no map attached at all), and persistBoard is a
 	// no-op in that state: there is nothing to write a match_boards row FOR (spec §4.3).
@@ -400,9 +403,8 @@ func (r *Room) GetSession() *matchsession.MatchSession {
 }
 
 // RehydrateSession restaura uma partida já iniciada antes do primeiro registro.
-// O UUID do mapa ainda é desconhecido. No registro, loadBoard instala mapa e
-// memória juntos. Até conseguir ler os dois, a sessão fica sem tabuleiro e
-// boardSnapshotLocked não grava a memória provisória.
+// O primeiro registro carrega o mapa e consulta a exploração com o UUID
+// dele. Uma falha só nessa consulta preserva a geometria da partida.
 func (r *Room) RehydrateSession(ctx context.Context, session *matchsession.MatchSession) {
 	r.mu.Lock()
 	if r.session != nil {
@@ -585,6 +587,14 @@ func (r *Room) Run() {
 				old.Close()
 				r.mu.Lock()
 			}
+			// Antes de incluir a conexão nos envios da mesa, tente completar
+			// a exploração sem recarregar o tabuleiro de um turno em curso.
+			if r.partialMemory && r.endedMsg == nil {
+				session, mapID, rev := r.session, r.mapUUID, r.mapRevision
+				r.mu.Unlock()
+				r.retryPlayerMemories(session, mapID, rev, client.userUUID)
+				r.mu.Lock()
+			}
 			// O fim pode ter sido gravado até durante a troca de conexão.
 			// Confira na mesma seção que inclui o cliente na lista do fim.
 			if endedMsg := r.endedMsg; endedMsg != nil {
@@ -630,7 +640,9 @@ func (r *Room) Run() {
 			var boardCleared bool
 			if shouldLoadBoard {
 				var loadFailed bool
-				boardCleared, loadFailed = r.loadBoard(context.Background())
+				ctx, cancel := r.contextUntilStop()
+				boardCleared, loadFailed = r.loadBoard(ctx)
+				cancel()
 				// A load that just failed changed nothing on the board: repushing the map would
 				// hand the others an empty map_full_state (clearing their board_unavailable
 				// state with no board) or an identical copy of the board they already have. Only
@@ -795,33 +807,26 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	board, err := r.deps.LoadBoardUC.Load(ctx, r.matchUUID)
 	var revision int64
 	var visited []uuid.UUID
-	var mapStateLoaded bool
 	if err == nil && r.deps.MapDestination != nil {
 		revision, visited, err = r.deps.MapDestination.MapState(ctx, r.matchUUID)
-		mapStateLoaded = err == nil
-	}
-	// Na retomada, a sessão já existe. Instalar o mapa sem recuperar a
-	// exploração faria a próxima gravação substituir as paredes já vistas.
-	var mems []fogentity.PlayerMemory
-	if err == nil && board != nil && r.deps.MemoryLoader != nil {
-		r.mu.RLock()
-		hasSession := r.session != nil
-		r.mu.RUnlock()
-		if hasSession {
-			mems, err = r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, board.MapUUID)
-		}
 	}
 	if err != nil {
 		log.Printf("load match board for match %s: %v", r.matchUUID, err)
 		r.mu.Lock()
-		// Se só a exploração falhou, a revisão lida continua valendo para
-		// recusar comandos antigos sem instalar o tabuleiro incompleto.
-		if mapStateLoaded {
-			r.mapRevision, r.visitedMaps = revision, visited
-		}
 		r.boardLoadFailed = true
 		r.mu.Unlock()
 		return false, true
+	}
+
+	// Na retomada, a posição das peças e as paredes precisam valer mesmo
+	// sem a exploração anterior. No início, resumeStart exige a leitura.
+	r.mu.RLock()
+	hasSession := r.session != nil
+	r.mu.RUnlock()
+	var mems []fogentity.PlayerMemory
+	var memoryErr error
+	if board != nil && hasSession {
+		mems, memoryErr = r.readPlayerMemories(ctx, board.MapUUID)
 	}
 
 	r.mu.Lock()
@@ -849,12 +854,64 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 		return false, false
 	}
 	r.installBoardLocked(board, mems)
+	r.partialMemory = memoryErr != nil
 	return false, false
+}
+
+func (r *Room) readPlayerMemories(ctx context.Context, mapID uuid.UUID) ([]fogentity.PlayerMemory, error) {
+	if mapID == uuid.Nil || r.deps.MemoryLoader == nil {
+		return nil, nil
+	}
+	mems, err := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapID)
+	if err != nil {
+		log.Printf("Falha ao ler a exploração da partida %s no mapa %s: %v", r.matchUUID, mapID, err)
+		return nil, err
+	}
+	return mems, nil
+}
+
+// O registro mantém transitionMu para leitura. Os comandos ainda podem
+// mover peças e descobrir paredes enquanto a consulta está no banco.
+func (r *Room) retryPlayerMemories(session *matchsession.MatchSession, mapID uuid.UUID, revision int64, joining uuid.UUID) {
+	ctx, cancel := r.contextUntilStop()
+	defer cancel()
+	mems, err := r.readPlayerMemories(ctx, mapID)
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	if r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
+		r.mu.Unlock()
+		return
+	}
+	changed := make(map[uuid.UUID]bool)
+	for _, m := range mems {
+		live, ok := session.GetPlayerMemory(m.PlayerID)
+		if !ok || m.MatchID != r.matchUUID || m.MapID != mapID {
+			continue
+		}
+		before := len(live.Seen)
+		maps.Copy(live.Seen, m.Seen)
+		if len(live.Seen) > before {
+			changed[m.PlayerID] = true
+		}
+	}
+	r.partialMemory = false
+	r.mu.Unlock()
+
+	// Quem entra já receberá o mapa atualizado. A visão do mestre é completa.
+	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
+		if master || pid == joining || !changed[pid] {
+			return nil
+		}
+		return r.buildMapFullState(pid, false)
+	})
 }
 
 func (r *Room) installBoardLocked(board *matchboard.Board, mems []fogentity.PlayerMemory) {
 	r.boardLoaded = true
 	r.boardLoadFailed = false
+	r.partialMemory = false
 	if !slices.Contains(r.visitedMaps, board.MapUUID) {
 		r.visitedMaps = append(r.visitedMaps, board.MapUUID)
 	}
@@ -906,6 +963,20 @@ func (r *Room) hasBoardLocked() bool {
 	return r.mapUUID != uuid.Nil || len(r.pieces) > 0 || len(r.walls) > 0
 }
 
+// Durante o registro e o início, Run pode estar esperando a própria
+// consulta terminar. A parada do Hub precisa cancelá-la por fora.
+func (r *Room) contextUntilStop() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-r.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
 func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	if !r.IsMaster(userUUID) {
 		return ErrNotMaster
@@ -916,7 +987,7 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	// Com um registro à espera de transitionMu, Run não consegue atender
 	// stop até terminar o início. A parada cancela a operação no banco.
 	// A simples saída do socket do mestre não cancela a partida.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := r.contextUntilStop()
 	defer func() {
 		if ctx.Err() != nil {
 			// A parada cancelou este início. Feche antes de soltar
@@ -926,13 +997,6 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 			r.mu.Unlock()
 		}
 		cancel()
-	}()
-	go func() {
-		select {
-		case <-r.stop:
-			cancel()
-		case <-ctx.Done():
-		}
 	}()
 
 	switch r.GetState() {
@@ -981,13 +1045,9 @@ func (r *Room) resumeStart(ctx context.Context) error {
 	r.mu.RLock()
 	mapUUID := r.mapUUID
 	r.mu.RUnlock()
-	var mems []fogentity.PlayerMemory
-	if mapUUID != uuid.Nil && r.deps.MemoryLoader != nil {
-		mems, err = r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapUUID)
-		if err != nil {
-			log.Printf("Falha ao ler a exploração da partida %s no mapa %s: %v", r.matchUUID, mapUUID, err)
-			return errtext.Sentence(boardUnavailableMessage)
-		}
+	mems, err := r.readPlayerMemories(ctx, mapUUID)
+	if err != nil {
+		return errtext.Sentence(boardUnavailableMessage)
 	}
 
 	r.mu.Lock()

@@ -194,6 +194,8 @@ func (f *openingTable) serve(t *testing.T) {
 		LoadBoardUC: f.reads, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories),
 		MemoryLoader: memories, MapDestination: f.reads, MapWriter: rounds,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
+		AttachReactionUC: appmatch.NewAttachReactionUC(), OpenReactionUC: appmatch.NewOpenReactionUC(),
+		EditActionUC:     appmatch.NewEditActionUC(),
 		OpenNextActionUC: appmatch.NewOpenNextActionUC(appmatch.NewCloseRoundUC()),
 		EnqueueActionUC:  appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),
 		AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets), SheetOwnership: sheets, StatusEffectRepo: effects,

@@ -11,7 +11,6 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
 	pgfog "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/fog"
-	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	pgmatchmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchmap"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
@@ -176,112 +175,84 @@ func TestMatchStartRetriesInheritedFog(t *testing.T) {
 	f.saveAndReloadFog(t, master, "antiga", "muro")
 }
 
-func syncUnavailableMap(t *testing.T, master *websocket.Conn) game.MapFullStatePayload {
+// Cada falha atinge só o SELECT da exploração no registro desta conexão.
+func (f *openingTable) failFogRead(t *testing.T, id uuid.UUID) (*websocket.Conn, game.MapFullStatePayload) {
 	t.Helper()
-	// A resposta do verbo legado é só para o mestre. Ela não instala o
-	// tabuleiro vazio, nem libera um arrasto que viraria peça nova.
-	command(t, master, "map_state_sync", map[string]any{"pieces": []game.PieceMovedPayload{{PieceID: "falsa"}}})
-	var empty game.MapFullStatePayload
-	readWS(t, master, game.MsgTypeMapFullState, &empty)
-	if empty.MapUUID != "" || len(empty.Pieces) > 0 || len(empty.Walls) > 0 {
-		t.Fatalf("sincronização legada instalou um tabuleiro: %+v", empty)
+	db := liveNPCMatch{pool: f.pool}
+	tx := db.hold(t, "LOCK TABLE player_memories IN ACCESS EXCLUSIVE MODE")
+	c := f.connect(t, id)
+	db.waitBlocked(t, tx, "FROM player_memories")
+	db.cancelBlocked(t, tx, "FROM player_memories")
+	readWS(t, c, game.MsgTypeRoomState, nil)
+	var view game.MapFullStatePayload
+	readWS(t, c, game.MsgTypeMapFullState, &view)
+	readWS(t, c, game.MsgTypeMatchFullState, nil)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	return empty
+	return c, view
 }
 
-func (f *openingTable) checkUnavailableBoardCommands(t *testing.T, master *websocket.Conn) {
+func (f *openingTable) reopenWithPartialFog(t *testing.T) *websocket.Conn {
 	t.Helper()
-	syncUnavailableMap(t, master)
-	both, forced := f.drag(), f.drag()
-	both.Remove = &game.RemovePiecePayload{}
-	forced.Move.Forced = true
-	owner, gm := f.player.String(), f.master.String()
-	outsider := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, f.pool, &owner, nil, nil, "Ausente"))
-	npc := uuid.MustParse(pgtest.InsertTestCharacterSheet(t, f.pool, nil, &gm, nil, "Visitante"))
-	for _, tc := range []struct {
-		action game.MasterActionPayload
-		code   string
-	}{
-		{game.MasterActionPayload{Move: f.drag().Move}, "invalid_action"},
-		{both, "invalid_action"},
-		{forced, "invalid_action"},
-		{game.MasterActionPayload{TargetIDs: both.TargetIDs, Remove: both.Remove}, "invalid_action"},
-		{game.MasterActionPayload{TargetIDs: []uuid.UUID{outsider}, Move: f.drag().Move}, "not_participant"},
-	} {
-		command(t, master, "enqueue_master_action", tc.action)
-		var p game.ErrorPayload
-		readWS(t, master, game.MsgTypeError, &p)
-		if p.Code != tc.code {
-			t.Errorf("esperava %s para %+v, recebi %+v", tc.code, tc.action, p)
-		}
-	}
-	for _, id := range []uuid.UUID{f.pc, npc} {
-		action := f.drag()
-		action.TargetIDs[0] = id
-		command(t, master, "enqueue_master_action", action)
-		fogError(t, master, "game_error")
-	}
-	f.startedAt(t) // Nenhuma inscrição de NPC no caminho de colocar peça.
-	if acts, err := pgmasteraction.NewRepository(f.pool).ListByMatch(t.Context(), f.match); err != nil || len(acts) != 0 {
-		t.Fatalf("ações durante a falha = %v, erro = %v", acts, err)
-	}
-}
-
-func TestMatchRecoveryRetriesPersistedFog(t *testing.T) {
-	pool := pgtest.SetupTestDB(t)
-	t.Cleanup(pool.Close)
-	f := newFogTable(t, pool, false, []string{"antiga"})
 	master := f.lobby(t, f.master)
 	command(t, master, "start_match", struct{}{})
 	readWS(t, master, game.MsgTypeBarsUpdated, nil)
 	f.hub.Stop()
 	f.serve(t)
-	db := liveNPCMatch{pool: pool}
-	tx := db.hold(t, "LOCK TABLE player_memories IN ACCESS EXCLUSIVE MODE")
-	master = f.connect(t, f.master)
-	db.waitBlocked(t, tx, "FROM player_memories")
-	db.cancelBlocked(t, tx, "FROM player_memories")
-	readUnavailableFog(t, master)
-	f.checkUnavailableBoardCommands(t, master)
-
-	// Uma segunda falha não pode entregar um mapa sem UUID ao jogador
-	// nem substituir o estado de indisponibilidade do mestre.
-	player := f.connect(t, f.player)
-	db.waitBlocked(t, tx, "FROM player_memories")
-	command(t, master, "enqueue_master_action", f.drag())
-	fogError(t, master, "game_error")
-	db.cancelBlocked(t, tx, "FROM player_memories")
-	readUnavailableFog(t, player)
-	var joined game.Message
-	if err := master.ReadJSON(&joined); err != nil || joined.Type != game.MsgTypePlayerJoined {
-		t.Fatalf("o mestre recebeu %s durante a falha do jogador, erro = %v", joined.Type, err)
-	}
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
+	master, view := f.failFogRead(t, f.master)
+	if view.MapUUID != f.board.String() || len(view.Pieces) != 2 || len(view.Walls) != 2 {
+		t.Fatalf("geometria perdida na retomada: %+v", view)
 	}
 	f.checkFog(t, f.board, "antiga")
-	view := f.filtered(t, f.connect(t, f.player), game.MsgTypeRoomState, game.MsgTypeMatchFullState)
-	checkWalls(t, view, "antiga", "muro")
-	var restored game.MapFullStatePayload
-	_ = master.SetReadDeadline(time.Now().Add(5 * time.Second))
-	var msg game.Message
-	for msg.Type != game.MsgTypePlayerJoined {
-		if err := master.ReadJSON(&msg); err != nil {
+	return master
+}
+
+func TestMatchRecoveryRetriesPersistedFog(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	t.Run("save before retry", func(t *testing.T) {
+		f := newFogTable(t, pool, false, []string{"antiga"})
+		f.saveAndReloadFog(t, f.reopenWithPartialFog(t), "antiga", "muro")
+	})
+	t.Run("master restores memory for connected player", func(t *testing.T) {
+		f := newFogTable(t, pool, false, []string{"antiga"})
+		f.reopenWithPartialFog(t)
+		// O tabuleiro ativo não pode depender de uma nova leitura.
+		f.reads.failBoard.Store(true)
+		f.reads.failMapState.Store(true)
+		player, view := f.failFogRead(t, f.player)
+		if len(view.Pieces) != 1 || view.Pieces[0].PieceID != "vigia" || len(view.VisiblePolygons) == 0 {
+			t.Fatalf("visão parcial do vigia = %+v", view)
+		}
+		checkWalls(t, view, "muro")
+		master := f.connect(t, f.master)
+		readWS(t, master, game.MsgTypeMatchFullState, nil)
+		var restored game.MapFullStatePayload
+		msg := f.playerMessage(t, player)
+		if msg.Type != game.MsgTypeMapFullState || json.Unmarshal(msg.Payload, &restored) != nil ||
+			restored.MapUUID != f.board.String() || len(restored.Pieces) != 1 || len(restored.VisiblePolygons) == 0 {
+			t.Fatalf("mapa recuperado do jogador = %s %s", msg.Type, msg.Payload)
+		}
+		checkWalls(t, restored, "antiga", "muro")
+		if next := f.playerMessage(t, player); next.Type != game.MsgTypeMasterJoined {
+			t.Fatalf("a recuperação da memória reenviou %s", next.Type)
+		}
+		f.saveAndReloadFog(t, master, "antiga", "muro")
+	})
+	t.Run("stop during retry", func(t *testing.T) {
+		f := newFogTable(t, pool, false, []string{"antiga"})
+		f.reopenWithPartialFog(t)
+		db := liveNPCMatch{pool: pool, hub: f.hub, match: f.match}
+		tx := db.hold(t, "LOCK TABLE player_memories IN ACCESS EXCLUSIVE MODE")
+		f.connect(t, f.player)
+		db.waitBlocked(t, tx, "FROM player_memories")
+		f.hub.Stop()
+		db.waitClosed(t)
+		if err := tx.Commit(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		switch msg.Type {
-		case game.MsgTypeMapFullState:
-			if err := json.Unmarshal(msg.Payload, &restored); err != nil {
-				t.Fatal(err)
-			}
-		case game.MsgTypeMatchFullState:
-			t.Fatal("a recarga pelo jogador reiniciou a sessão do mestre")
-		}
-	}
-	if restored.MapUUID != f.board.String() || len(restored.Pieces) != 2 {
-		t.Fatalf("o mestre não recuperou o tabuleiro: %+v", restored)
-	}
-	f.saveAndReloadFog(t, master, "antiga", "muro")
+	})
 }
 
 func TestMatchFogControls(t *testing.T) {
@@ -299,8 +270,14 @@ func TestMatchFogControls(t *testing.T) {
 			view := f.filtered(t, player, game.MsgTypeMatchStarted, game.MsgTypeBarsUpdated)
 			checkWalls(t, view, "muro")
 			master = f.restart(t)
+			// Uma leitura vazia válida já concluiu a carga. A entrada do
+			// jogador deve terminar mesmo sem acesso à tabela de exploração.
+			tx := liveNPCMatch{pool: pool}.hold(t, "LOCK TABLE player_memories IN ACCESS EXCLUSIVE MODE")
 			view = f.filtered(t, f.connect(t, f.player), game.MsgTypeRoomState, game.MsgTypeMatchFullState)
 			checkWalls(t, view, "muro")
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
 			f.saveAndReloadFog(t, master, "muro")
 		})
 	}
@@ -324,10 +301,9 @@ func TestMatchFogControls(t *testing.T) {
 		) WHERE uuid = $3`, f.match, f.board, other); err != nil {
 			t.Fatal(err)
 		}
-		master := f.lobby(t, f.master)
-		player := f.lobby(t, f.player)
-		command(t, master, "start_match", struct{}{})
-		f.filtered(t, player, game.MsgTypeMatchStarted, game.MsgTypeBarsUpdated)
+		master := f.reopenWithPartialFog(t)
+		player, view := f.failFogRead(t, f.player)
+		checkWalls(t, view, "muro")
 		checkWalls(t, changeFogMap(t, master, player, other, 0))
 		checkWalls(t, changeFogMap(t, master, player, f.board, 1), "antiga", "muro")
 		f.checkFog(t, other)
@@ -367,16 +343,11 @@ func TestMatchFogFailureKeepsMapRevision(t *testing.T) {
 		}
 	}
 
-	db := liveNPCMatch{pool: pool}
-	tx := db.hold(t, "LOCK TABLE player_memories IN ACCESS EXCLUSIVE MODE")
-	master = f.connect(t, f.master)
-	db.waitBlocked(t, tx, "FROM player_memories")
-	db.cancelBlocked(t, tx, "FROM player_memories")
-	readUnavailableFog(t, master)
-	checkRevision(syncUnavailableMap(t, master))
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	master, view := f.failFogRead(t, f.master)
+	checkRevision(view)
+	command(t, master, "map_state_sync", struct{}{})
+	readWS(t, master, game.MsgTypeMapFullState, &view)
+	checkRevision(view)
 	action := game.NewClientMessage(game.MsgTypeEnqueueAction, f.master, game.ActionPayload{
 		ActorID: f.npc, Move: &game.MovePayload{Category: "Shift", Position: [3]int{4, 2, 0}},
 	})
@@ -395,43 +366,49 @@ func TestMatchFogFailureKeepsMapRevision(t *testing.T) {
 		}
 	}
 
-	// Falhas anteriores à leitura da exploração também não podem apagar
-	// a última revisão conhecida ou instalar o tabuleiro.
+	player := f.filtered(t, f.connect(t, f.player), game.MsgTypeRoomState, game.MsgTypeMatchFullState)
+	checkWalls(t, player, "antiga", "muro")
+	if player.MapRevision != 2 || len(player.VisitedMapUUIDs) != 0 {
+		t.Errorf("mapa do jogador = %+v", player)
+	}
+	master = f.connect(t, f.master)
+	var full game.MatchFullStatePayload
+	readWS(t, master, game.MsgTypeMatchFullState, &full)
+	if len(full.Queue) != 0 {
+		t.Fatalf("ações obsoletas na fila = %+v", full.Queue)
+	}
+}
+
+func TestMatchFogControlsBoardFailures(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	f := newFogTable(t, pool, false, []string{"antiga"})
+	master := f.lobby(t, f.master)
+	command(t, master, "start_match", struct{}{})
+	readWS(t, master, game.MsgTypeBarsUpdated, nil)
+	f.hub.Stop()
+	f.serve(t)
 	f.reads.failBoard.Store(true)
+	readUnavailableFog(t, f.connect(t, f.master))
+	f.reads.failBoard.Store(false)
+	f.reads.failMapState.Store(true)
 	player := f.connect(t, f.player)
 	readUnavailableFog(t, player)
-	f.reads.failBoard.Store(false)
-	checkRevision(syncUnavailableMap(t, master))
-	f.reads.failMapState.Store(true)
-	master = f.connect(t, f.master)
-	readUnavailableFog(t, master)
+	readUnavailableFog(t, f.connect(t, f.master))
 	f.reads.failMapState.Store(false)
-	checkRevision(syncUnavailableMap(t, master))
-	// Só a tentativa do mestre reenvia o combate. O mapa continua pendente.
+	// Na falha do mapa de fato, só a tentativa do mestre reenvia o combate.
 	for _, want := range []game.MessageType{game.MsgTypeMatchFullState, game.MsgTypeMasterJoined} {
 		if got := f.playerMessage(t, player); got.Type != want {
 			t.Fatalf("na falha do mestre, jogador recebeu %s em vez de %s", got.Type, want)
 		}
 	}
-	f.checkFog(t, f.board, "antiga", "muro")
-
+	f.checkFog(t, f.board, "antiga")
 	master = f.connect(t, f.master)
-	readWS(t, master, game.MsgTypeRoomState, nil)
-	var view game.MapFullStatePayload
-	readWS(t, master, game.MsgTypeMapFullState, &view)
-	checkRevision(view)
-	var full game.MatchFullStatePayload
-	readWS(t, master, game.MsgTypeMatchFullState, &full)
-	if view.MapUUID != f.board.String() || len(view.Pieces) != 2 || len(full.Queue) != 0 {
-		t.Fatalf("após recuperar, mapa = %s, peças = %d, fila = %+v", view.MapUUID, len(view.Pieces), full.Queue)
-	}
+	readWS(t, master, game.MsgTypeMatchFullState, nil)
 	var filtered game.MapFullStatePayload
 	readWS(t, player, game.MsgTypeMapFullState, &filtered)
 	checkWalls(t, filtered, "antiga", "muro")
-	if filtered.MapUUID != f.board.String() || filtered.MapRevision != 2 || len(filtered.VisitedMapUUIDs) != 0 {
-		t.Errorf("mapa do jogador = %+v", filtered)
-	}
 	if msg := f.playerMessage(t, player); msg.Type != game.MsgTypeMatchFullState {
-		t.Fatalf("na recuperação pelo mestre, jogador recebeu %s depois do mapa", msg.Type)
+		t.Fatalf("na recuperação do mapa pelo mestre, jogador recebeu %s depois do mapa", msg.Type)
 	}
 }
