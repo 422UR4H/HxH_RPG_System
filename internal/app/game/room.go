@@ -136,6 +136,7 @@ type Room struct {
 	register   chan *Client
 	unregister chan *Client
 	stop       chan struct{}
+	stopOnce   sync.Once
 	// done is closed when Run returns — B7 (spec §4.6). Register and the unregister send in
 	// ReadPump both select on it, so neither blocks forever against a Room whose goroutine
 	// already exited: Register returns ErrRoomClosed instead of hanging on an unregister
@@ -494,12 +495,14 @@ func (r *Room) Broadcast(data []byte) {
 	r.broadcast <- data
 }
 
+// O fim da partida ou o fechamento do lobby pode coincidir com a parada do hub.
 func (r *Room) Stop() {
-	select {
-	case <-r.stop:
-	default:
-		close(r.stop)
-	}
+	r.signalStop(func() { close(r.stop) })
+}
+
+// Só uma chamada pode emitir o sinal, mesmo que o canal ainda esteja aberto.
+func (r *Room) signalStop(signal func()) {
+	r.stopOnce.Do(signal)
 }
 
 func (r *Room) Run() {
