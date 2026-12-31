@@ -148,9 +148,7 @@ type MatchSession struct {
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
 	feintBars         *feintBars
-	feintPrices       feintPrices
-	feintHistory      feintHistory
-	publicLedgers     map[uuid.UUID]*match.ModifierLedger // só onde as duas esperas gastaram ajustes diferentes
+	barAccounts       barAccounts
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
 	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
@@ -1988,10 +1986,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
-			s.feintHistory.record(waitChange{actor: cr.TargetID, earned: &m, turns: s.activeRound.TurnCount()})
-			if visible := s.publicLedgers[cr.TargetID]; visible != nil {
-				visible.AddEarned(m, s.activeRound.TurnCount())
-			}
+			s.recordBarChange(waitChange{actor: cr.TargetID, earned: &m, turns: s.activeRound.TurnCount()})
 		}
 		if len(cr.Payouts) > 0 && !slices.Contains(earned, cr.TargetID) {
 			earned = append(earned, cr.TargetID)
@@ -2607,11 +2602,9 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
 	in := s.scheduleInput()
 	actual := s.closing(in)
-	visible := s.closing(s.publicSchedule(in))
-	s.rememberFeintWait(actual.in)
-	dropped := s.closeRoundForDuels(&actual, &visible)
-	s.settleBars(actual, visible)
-	s.compactFeintWaits(false)
+	s.advanceBars(in.Queue.All(), uuid.Nil, true)
+	dropped := s.closeRoundForDuels(&actual)
+	s.settleBars(actual)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2651,19 +2644,20 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 // settleBars liquida cada barra pelo preço congelado. Sem preço o saldo não muda,
 // mas as velocidades ainda saem (uma fuga fechada pode ter usado a barra).
 // Quem esperou mantém a ação e os dados na fila para o próximo round.
-func (s *MatchSession) settleBars(actual, visible barClosing) {
+func (s *MatchSession) settleBars(actual barClosing) {
 	for _, bar := range viewBars {
 		price, frozen := s.activeRound.Price(bar)
 		for id, status := range s.statuses {
 			b := status.BarFor(bar)
+			carry := b.Balance
 			if frozen {
 				idle := 0
 				if len(b.Speeds) == 0 && actual.waiting[bar][id] == nil {
 					idle = max(0, s.passiveBarSpeed(id, bar))
 				}
-				b.SetCarry(actual.balance(id, bar, b.Balance, b.Speeds, price, idle),
-					visible.balance(id, bar, b.PublicBalance(), b.Speeds, price, price))
+				carry = actual.balance(id, bar, carry, b.Speeds, price, idle)
 			}
+			b.SetCarry(carry, s.barAccounts.current[uuid.Nil].carry[barKey{id, bar}])
 			b.ResetRound()
 		}
 	}
@@ -2692,20 +2686,31 @@ func (s *MatchSession) passiveBarSpeed(id uuid.UUID, bar action.Bar) int {
 // agiu segue com o saldo que tinha: o round foi interrompido, e o piso de quem fica parado é só do
 // round que termina (settleBars).
 func (s *MatchSession) carryBars() {
-	s.recordFeintBars(feintWait{interrupted: true})
-	eco := service.BarEconomy{}
-	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
-		price, frozen := s.activeRound.Price(bar)
-		for _, status := range s.statuses {
+	s.initBarAccounts()
+	prices := s.RoundPrices()
+	for _, bar := range viewBars {
+		for id, status := range s.statuses {
 			b := status.BarFor(bar)
-			if frozen && len(b.Speeds) > 0 {
-				b.SetCarry(eco.CloseBalance(b.Balance, b.Speeds, price),
-					eco.CloseBalance(b.PublicBalance(), b.Speeds, price))
+			k := barKey{id, bar}
+			closePayment := func(carry float64, ownPrices map[action.Bar]int) float64 {
+				if ownPrices == nil {
+					ownPrices = prices
+				}
+				if price, ok := ownPrices[bar]; ok && len(b.Speeds) > 0 {
+					return service.BarEconomy{}.CloseBalance(carry, b.Speeds, price)
+				}
+				return carry
 			}
+			for _, account := range s.barAccounts.current {
+				account.carry[k] = closePayment(account.carry[k], account.prices)
+			}
+			b.SetCarry(closePayment(b.Balance, prices), s.barAccounts.current[uuid.Nil].carry[k])
 			b.ResetRound()
 		}
 	}
-	s.compactFeintWaits(false)
+	for _, account := range s.barAccounts.current {
+		account.prices = nil
+	}
 }
 
 func (s *MatchSession) validateGrabTarget(actor uuid.UUID, targets []uuid.UUID) error {

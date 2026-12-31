@@ -1,6 +1,7 @@
 package matchsession
 
 import (
+	"maps"
 	"slices"
 	"sort"
 
@@ -61,32 +62,20 @@ func (s *MatchSession) PlayerBarsView(pid uuid.UUID, sees func(uuid.UUID) bool) 
 }
 
 func (s *MatchSession) barsView(isMaster bool, pid uuid.UUID, sees func(uuid.UUID) bool) BarsView {
-	in := s.scheduleInput()
 	view := BarsView{Prices: s.RoundPrices(), RoundTurns: s.RoundTurnCount()}
 	var mask *feintBars
-	var imitated map[barKey]float64
+	var account *barAccount
 	if !isMaster {
-		hidden := s.hiddenFeintMoves(pid)
-		imitated = s.feintAccountFor(pid, hidden).carry
-		if len(hidden) > 0 {
-			if s.feintBars != nil && hidden[s.feintBars.id] {
-				mask = s.feintBars
-			}
-			if s.feintPrices.initial != nil {
-				r := s.feintPrices.projected(hidden)
-				clear(view.Prices)
-				for _, bar := range viewBars {
-					if price, ok := r.Price(bar); ok {
-						view.Prices[bar] = price
-					}
-				}
-			}
+		account, mask = s.barAccountFor(pid)
+		if account != nil && account.prices != nil {
+			view.Prices = maps.Clone(account.prices)
 		}
 	}
 
 	var provisional map[action.Bar]int
 	var proj service.RoundProjection
 	if isMaster {
+		in := s.scheduleInput()
 		provisional = s.scheduler.ProvisionalPrices(in)
 		proj = s.scheduler.ProjectRound(in)
 		view.Provisional = provisional
@@ -117,14 +106,20 @@ func (s *MatchSession) barsView(isMaster bool, pid uuid.UUID, sees func(uuid.UUI
 					// O dono conhece a passiva, mas as reações fechadas continuam secretas.
 					carry, _ = s.BarState(id, bar)
 				}
-				if value, ok := imitated[barKey{id, bar}]; ok {
-					carry = value
+				if account != nil {
+					if value, ok := account.carry[barKey{id, bar}]; ok {
+						carry = value
+					}
 				}
 				if mask != nil && id == mask.actor {
 					if bar == action.BarMove {
-						bv.Acted = slices.Insert(bv.Acted, mask.moveIndex, mask.speed)
+						if mask.move {
+							bv.Acted = slices.Insert(bv.Acted, mask.moveIndex, account.payment.Move)
+						}
 					} else if mask.pure {
 						bv.Acted = slices.Delete(bv.Acted, mask.actionIndex, mask.actionIndex+1)
+					} else {
+						bv.Acted[mask.actionIndex] = account.payment.Action
 					}
 				}
 			}
@@ -161,10 +156,35 @@ func speedsOn(slots []service.OrderSlot, id uuid.UUID, bar action.Bar) []int {
 	return out
 }
 
-// Só existe durante a imitação de movimento. As posições são as da
+// Só existe durante a abertura de uma finta. As posições são as da
 // abertura, antes de qualquer reação e das edições posteriores do mestre.
 type feintBars struct {
-	id, actor                     uuid.UUID
-	pure                          bool
-	speed, actionIndex, moveIndex int
+	id, actor              uuid.UUID
+	pure, move             bool
+	actionIndex, moveIndex int
+}
+
+// ProjectOpenAction aplica o mesmo corte da declaração e ajusta só os
+// totais ainda imitados para a conta do leitor. O preço e o pagamento
+// continuam os da abertura, mesmo depois de uma edição do mestre.
+func (s *MatchSession) ProjectOpenAction(pid uuid.UUID, a action.Action, v service.Viewer) action.Action {
+	out := service.ProjectAction(a, v, false)
+	if s == nil || a.Feint == nil || out.Feint != nil {
+		return out
+	}
+	account, mask := s.barAccountFor(pid)
+	if mask == nil || mask.id != a.GetID() {
+		return out
+	}
+	projection := queueProjection{session: s, ledgers: account.ledgers, readings: waitReadings{a.GetID(): s.barReading(&a)}}
+	seq, _ := account.successor(&a)
+	shown := projection.barAction(&a, seq.margin, true)
+	out.Speed.Result = shown.Speed.Result
+	if out.Move != nil {
+		out.Move.FinalSpeed = shown.Move.FinalSpeed
+		if out.Move.Speed != nil {
+			out.Move.Speed.Result = shown.Move.FinalSpeed
+		}
+	}
+	return out
 }

@@ -218,9 +218,10 @@ saldo_final = min(saldo, preço)
   e dívida. A sessão também escolhe a pendente que limita a espera com os dois saldos
   públicos. Uma simples de 6 e uma combinada de 7/7 podem trocar de lugar quando a
   passiva da ficha muda. Reusar a escolha real revelaria essa diferença.
-  Se o bônus do repelir foi usado ou expirou só em uma conta, `publicLedgers` mantém
-  a cópia necessária para as esperas seguintes. Cada conta usa o próprio portão para
-  decidir a expiração. Só a real altera a fila, a ordem, a cobrança e as ações do mestre.
+  Cada `barAccount` gasta o bônus do repelir na declaração que o usa e avalia
+  sua validade pelo próprio portão. Se a penalidade de aparar reduz uma combinada
+  de 10/10 em 14, a espera a preço 12 deixa −4 em ação e 10 em movimento.
+  Só a conta real altera a fila, a ordem, a cobrança e as ações do mestre.
 - Com velocidades 1, 10, 12 e 13, o piso é 4 e o preço é 10. Quem espera com velocidade 1
   acumula 1 a 9 e age no décimo round. O preço também seria 10 sem essa declaração.
   Um quinto declarante de velocidade 4 passa pelo piso e baixa o preço para 4.
@@ -483,18 +484,22 @@ garantia forte. **O histórico não necessariamente terá as actionSpeeds em ord
 
 ### Movimentos empilhados (2026-11-06, D3–D6)
 
-Spec `docs/superpowers/specs/2026-11-06-stacked-moves-design.md`. Um personagem pode ter mais de um
-movimento na fila; o segundo **parte de onde o primeiro termina** e **nunca acontece antes dele**.
+Spec `docs/superpowers/specs/2026-11-06-stacked-moves-design.md`. Os movimentos de
+um mesmo personagem respeitam a ordem de chegada. Isso inclui as imitações.
+A origem do próximo deslocamento e o cancelamento em cascata seguem apenas
+os movimentos que deslocam a peça.
 
-- **Empilhar (D3).** `MatchSession.EnqueueAction` (`stackOnChainTail`): uma action com `Move`, quando
-  o personagem já tem na fila outra action com `Move`, ganha `Move.StackedOn` = o id da ÚLTIMA delas
+- **Empilhar (D3).** Em `MatchSession.EnqueueAction`, `stackOnChainTail` liga os
+  movimentos reais de um personagem. O novo recebe em `Move.StackedOn` o id do último
   em ordem de chegada (`MoveChainTail`) e `Move.From` = o `Position` dela (cópia). Sem movimento
   pendente antes, `From` fica a casa da peça, que a Room pôs. Só movimentos (puros ou combinados);
   uma action sem `Move` não empilha nem quebra a cadeia; um movimento que já abriu não é mais fim de
   cadeia. A Room faz a checagem de parede do enqueue a partir do mesmo fim de cadeia, na mesma seção
   crítica (`enqueueRefusalLocked`, sob `r.mu` de escrita com o `Execute`).
-- **Bloqueado (D4).** `Action.IsBlockedIn(pending)` é a regra num lugar só: `StackedOn` aponta uma
-  action entre os pendentes. `RoundScheduler.best` (logo `SelectNext`, `AnyEligible` e
+- **Bloqueado (D4).** `Action.IsBlockedIn(pending)` consulta os movimentos
+  anteriores do mesmo ator na fila em ordem de chegada. Se um movimento de 14
+  veio antes da finta de ataque com movimento 12/16, o 14 abre primeiro. A
+  imitação também segura um movimento posterior. `RoundScheduler.best` (logo `SelectNext`, `AnyEligible` e
   `ProjectRound`) pula os bloqueados — na projeção, "pendente" é o que a simulação ainda não
   escolheu, então um anterior adiado adia o empilhado e um anterior escolhido o libera; o Free
   (`PriorityQueue.ExtractMax`/`Peek`) também. `PullAction` de um bloqueado responde
@@ -2356,8 +2361,9 @@ A decisão fica na memória da sessão.
 ## Finta, leitura e brecha
 
 Em `Race`, `feint` declara a imitação com um outro personagem como alvo.
-`Action.HasRealMove()` separa deslocamento de imitação nos caminhos de tabuleiro,
-empilhamento e barra. A Finta substitui a Ligeireza. As edições de `speed` e
+`Action.HasRealMove()` indica se há deslocamento da peça e cobrança de movimento.
+A ordem na fila inclui também os movimentos imitados. A Finta substitui a
+Ligeireza. As edições de `speed` e
 `feint` ajustam o mesmo teste. Para comparar com a esquiva ou o repelir, use o acerto
 falso independente. A colisão calcula a reação e os modificadores. Ela termina antes
 do dano, do retorno, do Agarrar e da Tenacidade. A reação pode deslocar uma peça de
@@ -2443,12 +2449,19 @@ golpe compatível.
 
 ### O que o jogador vê até descobrir a finta
 
-A sessão guarda as velocidades do congelamento, inclusive se outra ação abriu
-primeiro. Para quem ainda não reconheceu a finta, `PlayerBarsView` aplica
-`ProjectAction` à cópia da fila e usa o mesmo agendador para preço e espera.
-Na imitação de movimento puro, só o movimento recebe a velocidade da Finta.
-Na combinada, o movimento tem sua própria rolagem. Uma edição posterior da
-fila preserva os preços e pode mudar a velocidade que limita o crédito.
+A sessão avança as contas de `barAccounts` ao fixar preços, abrir ações e
+fechar rounds. Em cada conta, `readerSchedule` fornece ao agendador os saldos,
+os ajustes, os vínculos e a fila que aquele leitor conhece. Uma finta ainda
+secreta se comporta como a ação imitada. Mesmo se imitar só ataque, ela
+deixa a declaração seguinte concorrer sem o bloqueio do vínculo secreto.
+
+A forma aparente determina quais ajustes incidem. O ataque contra quem o
+personagem repeliu, com a mesma arma, recebe o bônus uma única vez. Uma
+combinada recebe a diferença da finta anterior nas duas velocidades. A leitura
+conserva os dados, a perícia e as condições de cada teste. Para movimento
+puro imitado vale o teste de Finta, inclusive em `Shift`. Na combinada o
+movimento tem seu próprio teste. Uma edição posterior preserva os preços
+e pode mudar a velocidade que limita o crédito.
 
 Uma retirada privada da fila preserva o preço já congelado e o saldo já
 mostrado. Isso vale no cancelamento, no consumo por uma reação fechada e
@@ -2461,19 +2474,25 @@ o fim do round, inclusive no regime Livre. Na troca de cena, `carryBars`
 transfere o saldo de cada leitor com o teto do preço que ele via. Só os atos
 já abertos entram nessa conta. A interrupção não concede crédito de espera.
 
-O preço imitado pode mudar qual pendente de outro personagem tem a maior
-chave. Cada leitura conserva os saldos e modificadores que divergiram, usa
-a própria fila para gastar o bônus uma vez e verifica se o personagem podia
-agir para decidir a expiração. Quando várias fintas podem se revelar, a
-sessão guarda os dados desses fechamentos. Com uma só, bastam as contas
-com e sem a imitação. Quando as contas coincidem, a sessão descarta a diferença.
+Depois da revelação, a vantagem que o alvo concedeu é conhecida. Cada
+conta calcula a prioridade da abertura e o atraso trazido dos elos anteriores
+com seus próprios saldos. O portão dessa conta determina quando a margem e
+os ajustes vencem. Uma passiva que o leitor desconhece não pode escolher
+a próxima pendente, prolongar a margem nem mudar o preço seguinte.
 
-Na abertura, a sessão guarda os índices das velocidades e o pagamento imitado.
-A conta pública continua em paralelo. Quando a leitura chega ou o turno
-liquida, sai apenas a imitação daquela finta. O saldo anterior volta a proteger
-a passiva da ficha, inclusive na reconexão. Os registros das esperas ficam
-na sessão e não vão para o histórico. A prévia do mestre e a escolha da próxima
-ação usam a barra real.
+Com uma imitação, a sessão avança as duas leituras, com e sem ela. Quando
+há sobreposição, guarda o ponto de partida e os fatos comuns de cada
+`barStep` desde a segunda imitação. Ao revelar uma delas, `replayBars`
+recalcula apenas esse trecho e mantém as demais ocultas. Quando resta
+uma ou nenhuma, `compactBars` libera os passos. O espaço cresce com os
+passos guardados e com a fila, sem enumerar subconjuntos de fintas.
+
+Durante o turno, `ProjectOpenAction` aplica o corte de `ProjectAction` e
+mostra os totais aparentes a quem ainda não reconheceu a finta. A sessão
+mantém os pagamentos do instante da abertura. `PlayerBarsView` escolhe
+a conta já calculada conforme a Visão, tanto no envio ao vivo quanto na
+reconexão. Ler as barras não percorre rodadas passadas. As contas são
+transitórias. A prévia do mestre e a escolha da próxima ação usam a barra real.
 
 A sala envia a lista de Guardas particulares por destinatário, na reconexão e
 quando a lista muda. A liquidação identifica a finta pelo id da ação. O histórico

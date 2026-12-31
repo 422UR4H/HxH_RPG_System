@@ -25,26 +25,36 @@ type barTable struct {
 
 func newBarTable(t *testing.T, legerity int) *barTable {
 	t.Helper()
+	return newBarTableWithSkill(t, enum.Legerity, legerity, false)
+}
+
+func newBarTableWithSkill(t *testing.T, name enum.SkillName, level int, board bool) *barTable {
+	t.Helper()
 	f := newSkillTestFixture(t, nil, nil)
 	sheet, err := f.session.GetCharSheet(f.attackerID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill := sheet.GetPhysicalSkills()[enum.Legerity]
-	for range legerity {
+	skill := sheet.GetPhysicalSkills()[name]
+	for range level {
 		xp := skill.GetNextLvlAggregateExp() - skill.GetExpPoints()
-		if err := sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(xp), enum.Legerity); err != nil {
+		if err := sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(xp), name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := skill.GetValueForTest(); got != legerity {
-		t.Fatalf("legerity = %d, want %d", got, legerity)
+	if got := skill.GetValueForTest(); got != level {
+		t.Fatalf("%s = %d, want %d", name, got, level)
 	}
 	if _, err := f.session.SetRoundMode(enum.Race); err != nil {
 		t.Fatal(err)
 	}
 	b := &barTable{combatFixture: f}
-	b.master, b.owner, b.other, b.mc, b.pc, b.bc = f.connectNoBoard(t)
+	if board {
+		f.seedStatusBoard(t, statusNPCInSight)
+		b.master, b.owner, b.other, b.mc, b.pc, b.bc = f.connectTable(t)
+	} else {
+		b.master, b.owner, b.other, b.mc, b.pc, b.bc = f.connectNoBoard(t)
+	}
 	t.Cleanup(func() {
 		_ = b.master.Close()
 		_ = b.owner.Close()
@@ -68,11 +78,20 @@ func (b *barTable) enqueue(t *testing.T, actor uuid.UUID, attack, move, feint bo
 		a.Feint = &game.RollCheckPayload{}
 		a.TargetID = []uuid.UUID{b.bystanderID}
 	}
+	return b.declare(t, a, faces...)
+}
+
+func (b *barTable) declare(t *testing.T, a game.ActionPayload, faces ...int) uuid.UUID {
+	t.Helper()
 	b.inRoomLock(t, func() { b.setRollSource(&scriptedFaces{faces: faces}) })
 	n := b.mc.count(game.MsgTypeActionQueued)
-	sendWS(t, b.owner, "enqueue_action", a)
+	conn, client := b.owner, b.pc
+	if a.ActorID == b.bystanderID {
+		conn, client = b.other, b.bc
+	}
+	sendWS(t, conn, "enqueue_action", a)
 	if !awaitCount(b.mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
-		t.Fatalf("enqueue: %v", errorCodes(t, b.pc))
+		t.Fatalf("enqueue: %v", errorCodes(t, client))
 	}
 	return lastActionQueuedID(t, b.mc)
 }

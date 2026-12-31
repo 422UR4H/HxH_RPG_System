@@ -65,9 +65,10 @@ ActionSpeed { Bar int; RollCheck }
 Lista simples em ordem de chegada (não é mais heap): no regime Race a ordem é calculada na hora
 por `service.RoundScheduler` (chave por personagem, que muda a cada ação dele); a ordem de chegada
 desempata. No Free, `ExtractMax`/`Peek` escolhem pela `Action.OrderSpeed()` (a menor velocidade
-entre as barras que a ação cobra). Nos dois, um movimento empilhado num pendente
-(`Action.IsBlockedIn`, `action/stack.go`) não é candidato — ver `combat-engine.md`,
-*Movimentos empilhados*.
+entre as barras que a ação cobra). Nos dois regimes, `Action.IsBlockedIn`
+consulta os movimentos anteriores do mesmo ator na fila. Um movimento imitado
+espera os anteriores e faz os posteriores esperarem. Veja
+[Movimentos empilhados](combat-engine.md#movimentos-empilhados-2026-11-06-d3d6).
 
 | Método           | Descrição                                                    |
 |------------------|--------------------------------------------------------------|
@@ -96,8 +97,9 @@ entre as barras que a ação cobra). Nos dois, um movimento empilhado num penden
 - `Category enum.MoveCategory`, `From *[3]int` (origem: a casa da peça no enfileiramento, ou o
   destino do movimento anterior quando empilhado), `Position [3]int` (destino)
 - `Speed *RollCheck`, `Charge *RollCheck`, `FinalSpeed int`
-- `StackedOn uuid.UUID` — o movimento pendente do mesmo personagem sobre o qual este se empilhou
-  (`uuid.Nil` = não empilhado; spec 2026-11-06 D3)
+- `StackedOn uuid.UUID` identifica o movimento real anterior que fornece a origem
+  deste trecho e do qual depende seu cancelamento. Vale `uuid.Nil` sem essa
+  dependência física, inclusive quando a fila exige esperar por uma imitação.
 
 **Velocity** — vetor de velocidade:
 - `Speed float64`, `DirectionPlan float64`, `DirectionAlt float64`

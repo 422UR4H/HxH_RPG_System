@@ -1,21 +1,21 @@
 package action
 
-import "github.com/google/uuid"
-
-// IsBlockedIn diz se esta action está bloqueada pela fila dada: é um movimento empilhado
-// (Move.StackedOn != uuid.Nil) cujo anterior ainda está entre os pendentes (spec 2026-11-06 D4).
-// Uma action bloqueada não é candidata: não abre, não é puxada e não é o que uma reação consome
-// enquanto houver outra.
+// IsBlockedIn consulta os movimentos anteriores na fila, em ordem de
+// chegada. Uma imitação também espera e faz esperar, sem virar origem de
+// deslocamento ou de cancelamento em cascata. Move.StackedOn conserva
+// essa dependência física, que a projeção para um terceiro não expõe.
 //
-// É o ÚNICO lugar da regra. "Pendente" é o que quem pergunta diz que é: a fila de verdade para a
-// sessão e para a PriorityQueue, e o que ainda não foi escolhido na simulação de
-// RoundScheduler.ProjectRound.
+// A sessão e a prévia usam a mesma regra. Quando o anterior sai da fila
+// real ou simulada, o próximo fica livre imediatamente.
 func (a *Action) IsBlockedIn(pending []*Action) bool {
-	if a.Move == nil || a.Move.StackedOn == uuid.Nil {
+	if a.Move == nil {
 		return false
 	}
 	for _, p := range pending {
-		if p.GetID() == a.Move.StackedOn {
+		if p.GetID() == a.GetID() {
+			break
+		}
+		if p.GetID() == a.Move.StackedOn || p.Move != nil && p.GetActorID() == a.GetActorID() {
 			return true
 		}
 	}

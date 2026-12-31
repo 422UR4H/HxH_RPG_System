@@ -1181,10 +1181,12 @@ na abertura, mesmo que ele tenha ficado Escondido depois. Quem recebeu
 `actorHidden` continua sem o aviso se passar a ver o autor. A Guarda
 em `feint_guards_updated` acompanha a visão atual e só identifica o par.
 
-Se o alvo perceber a imitação de movimento por edição, as
-[barras](match-combat-ws.md#bars_updated) passam a mostrar a cobrança real, só na
-ação. Essa atualização independe de `feint_perceived` e preserva o sigilo do
-turno que abriu com `actorHidden`.
+Se o alvo perceber a imitação por edição, as
+[barras](match-combat-ws.md#bars_updated) passam a mostrar a cobrança da
+Finta, só na ação. O bônus do repelir que entraria no golpe imitado fica
+disponível na conta real. A Visão sempre enfrenta o total real da Finta.
+A atualização independe de `feint_perceived` e preserva o sigilo do turno que
+abriu com `actorHidden`.
 
 O acesso adquirido permanece até o fim. A diferença e a oportunidade de
 contra-atacar seguem o resultado atual. Um alvo enganado vê o movimento ou

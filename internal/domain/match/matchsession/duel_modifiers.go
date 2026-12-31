@@ -70,10 +70,7 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	}
 	act := match.OwnActOf(a, s.speedTargets(a))
 	spent, changed := status.Ledger.Act(act)
-	s.feintHistory.record(waitChange{actor: actorID, act: act})
-	if visible := s.publicLedgers[actorID]; visible != nil {
-		visible.Act(act)
-	}
+	s.recordBarChange(waitChange{actor: actorID, act: &act, reaction: a.ReactToID != uuid.Nil})
 	if len(spent.All()) > 0 {
 		if s.spent == nil {
 			s.spent = make(map[uuid.UUID]*match.ModifierLedger)
@@ -181,7 +178,7 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 // livre nada cai (R4), mas a janela do round recomeça (ResetRoundWindow), para o round disputado
 // seguinte contar do início dele. Devolve quem perdeu alguma; quem chama re-deriva as ações deles
 // na fila depois de o round novo existir. Cada conta registra a dívida de aparar uma vez.
-func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UUID {
+func (s *MatchSession) closeRoundForDuels(actual *barClosing) []uuid.UUID {
 	if s.activeRound.GetMode() != enum.Race {
 		for _, status := range s.statuses {
 			status.Ledger.ResetRoundWindow()
@@ -192,35 +189,19 @@ func (s *MatchSession) closeRoundForDuels(actual, visible *barClosing) []uuid.UU
 	var changed []uuid.UUID
 	_, priced := s.activeRound.Price(action.BarAction)
 	for charID, status := range s.statuses {
-		public := s.publicLedgers[charID]
-		if public == nil && !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
+		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
 		could := s.couldActAtRoundClose(actual.in, charID)
-		couldPublic := s.couldActAtRoundClose(visible.in, charID)
-		if public == nil {
-			clone := status.Ledger.Clone()
-			public = &clone
-		}
 		s.closeFeintRound(charID, could, turns)
 		// A velocidade da fila ainda contém o ajuste. Ele vale neste
 		// fechamento e sai antes de reordenar a fila do round seguinte.
 		spent := false
 		if priced && len(status.BarFor(action.BarAction).Speeds) == 0 {
-			s.spendWaiting(visible, charID, public)
 			spent = s.spendWaiting(actual, charID, &status.Ledger)
 		}
 		if status.Ledger.CloseRaceRound(could, turns) || spent {
 			changed = append(changed, charID)
-		}
-		public.CloseRaceRound(couldPublic, turns)
-		if slices.Equal(public.All(), status.Ledger.All()) {
-			delete(s.publicLedgers, charID)
-		} else {
-			if s.publicLedgers == nil {
-				s.publicLedgers = make(map[uuid.UUID]*match.ModifierLedger)
-			}
-			s.publicLedgers[charID] = public
 		}
 	}
 	return changed
@@ -266,14 +247,10 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
 	s.endFeints()
 	if rederive {
-		// O fim da batalha retira as fintas pendentes em sigilo.
-		// O round ainda tem os preços e saldos que cada leitor viu.
-		s.compactFeintWaits(true)
+		s.endBarDuel()
 	} else {
-		s.feintHistory = feintHistory{}
-		s.feintPrices = feintPrices{}
+		s.barAccounts = barAccounts{}
 	}
-	clear(s.publicLedgers)
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if status.Ledger.DropOwnAct() {

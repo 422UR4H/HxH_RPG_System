@@ -121,9 +121,7 @@ func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
 }
 
 func (s *MatchSession) settleFeint() {
-	if m := s.feintBars; m != nil {
-		delete(s.feintHistory.owners, m.id)
-	}
+	s.barAccounts.beforeReveal = nil
 	s.feintBars = nil
 	clear(s.suspendedFeints)
 	if p := s.feintPreview; p != nil {
@@ -132,6 +130,9 @@ func (s *MatchSession) settleFeint() {
 		}
 		if seq := s.feintSequences[p.actor]; seq != nil {
 			s.feintEdges[p.actor] = *p
+			s.recordBarChange(waitChange{actor: p.actor, revealed: &barReading{
+				speed: seq.link.Speed, margin: action.FeintMargin{Target: p.target, Amount: p.edge.Margin},
+			}})
 			if seq.next != uuid.Nil && !s.IsQueued(seq.next) {
 				s.stopFeint(p.actor)
 			}
@@ -185,6 +186,7 @@ type feintBinding struct{ next uuid.UUID }
 
 func (s *MatchSession) linkFeint(a *action.Action) {
 	actor, id := a.GetActorID(), a.GetID()
+	s.recordBarChange(waitChange{actor: actor, arrival: id})
 	if seq := s.feintSequences[actor]; seq != nil && seq.next == uuid.Nil {
 		seq.next = id
 		s.refreshSuccessor(actor)
@@ -280,20 +282,14 @@ func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 		owed = seq.link.OwedBy(a)
 	}
 	for owner, seq := range s.feintSequences {
-		if seq.next == uuid.Nil && !seq.link.MarginOnly || owner == actor && seq.next != id {
+		if seq.endsOnOpening(owner, a) {
 			s.stopFeint(owner)
 		}
 	}
 	if seq := s.feintSequences[actor]; seq != nil && a.HasRealMove() && !a.ChargesActionBar() {
 		seq.link = service.FeintLink{MarginOnly: true}
-		seq.acted, seq.next = true, uuid.Nil
-		for _, q := range s.activeQueue.All() {
-			if q.GetActorID() == actor && s.arrivals[q.GetID()] > s.arrivals[id] {
-				seq.next = q.GetID()
-				s.refreshSuccessor(actor)
-				break
-			}
-		}
+		seq.acted, seq.next = true, s.nextAfterMove(a)
+		s.refreshSuccessor(actor)
 		return
 	}
 	if a.Feint == nil {
@@ -314,6 +310,19 @@ func (s *MatchSession) openFeintLink(a *action.Action, priority float64) {
 	delete(s.feintNext, id)
 	s.feintSequences[actor] = &feintSequence{origin: id, next: next, turnsAtEarn: s.activeRound.TurnCount(),
 		link: service.FeintLink{Priority: priority, Speed: a.Speed.Result, Owed: owed}}
+}
+
+func (seq feintSequence) endsOnOpening(owner uuid.UUID, a *action.Action) bool {
+	return seq.next == uuid.Nil && !seq.link.MarginOnly || owner == a.GetActorID() && seq.next != a.GetID()
+}
+
+func (s *MatchSession) nextAfterMove(a *action.Action) uuid.UUID {
+	for _, q := range s.activeQueue.All() {
+		if q.GetActorID() == a.GetActorID() && s.arrivals[q.GetID()] > s.arrivals[a.GetID()] {
+			return q.GetID()
+		}
+	}
+	return uuid.Nil
 }
 
 func (s *MatchSession) reactDuringFeint(r *action.Action) {
@@ -380,6 +389,8 @@ func (s *MatchSession) suspendFeint(charID uuid.UUID) {
 		s.suspendedFeints = make(map[uuid.UUID]*suspendedFeint)
 	}
 	s.stopFeint(charID)
+	// Mesmo sem sucessora para sair da fila, o status tira a vez.
+	s.recordBarChange(waitChange{actor: charID, interrupted: true})
 	s.suspendedFeints[charID] = held
 }
 
@@ -410,6 +421,9 @@ func (s *MatchSession) effectsBlockingAction(charID uuid.UUID) []uuid.UUID {
 }
 
 func (s *MatchSession) resumeFeint(charID uuid.UUID) {
+	s.barAccounts.changes = slices.DeleteFunc(s.barAccounts.changes, func(c waitChange) bool {
+		return c.interrupted && c.actor == charID
+	})
 	held := s.suspendedFeints[charID]
 	delete(s.suspendedFeints, charID)
 	s.feintSequences[charID] = held.seq
@@ -429,14 +443,20 @@ func (s *MatchSession) closeFeintRound(actor uuid.UUID, couldAct bool, turns int
 	if seq == nil {
 		return
 	}
-	if couldAct && !seq.acted && turns > seq.turnsAtEarn {
+	if seq.expire(couldAct, turns) {
 		s.stopFeint(actor)
-		return
+	}
+}
+
+func (seq *feintSequence) expire(couldAct bool, turns int) bool {
+	if couldAct && !seq.acted && turns > seq.turnsAtEarn {
+		return true
 	}
 	seq.acted, seq.turnsAtEarn = false, 0
 	if !seq.link.MarginOnly {
 		seq.link.Late = true
 	}
+	return false
 }
 
 func (s *MatchSession) endFeints() {

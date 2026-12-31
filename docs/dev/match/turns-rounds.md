@@ -24,14 +24,17 @@ alterar o estado, mesmo se o pedido repetir o regime atual. Uma troca efetiva pr
 | Disputado (`Race`) | `RoundScheduler.SelectNext` escolhe a maior chave entre as ações que podem pagar. | `TurnTransition.NoActionCanPay` indica que o caso de uso deve avaliar o fim do round. |
 
 Nos dois regimes, o desempate segue a ordem de entrada. Um movimento empilhado
-espera o movimento anterior sair da fila. O mestre pode antecipar uma ação por
+espera o movimento anterior do mesmo personagem sair da fila. A ordem vale
+também se um deles é imitado. Só movimentos reais fornecem a origem do próximo
+trecho no tabuleiro. O mestre pode antecipar uma ação por
 UUID com `pull_action`, mesmo sem saldo suficiente. Uma ação não pode ultrapassar o
 movimento do qual depende nem a finta que a antecede. A sessão recusa a
 antecipação nesses casos antes de fechar o turno.
 
 ### Preço e ordem no round disputado
 
-Cada barra (`action` e `move`) tem um preço comum à mesa. Antes de extrair a ação,
+Cada barra (`action` e `move`) tem um preço comum às fichas. O preço mostrado
+em cada leitura considera as declarações como o leitor as reconhece. Antes de extrair a ação,
 `ProvisionalPrices` calcula o piso de cada barra ainda sem preço como um quarto da maior
 velocidade, arredondado para cima, com mínimo de 1. O preço é a menor velocidade que
 alcança o piso. Se todas forem zero ou negativas, o preço fica em 1.
@@ -115,8 +118,10 @@ ou pelo mestre a zero ou menos não acrescenta dívida.
 
 Mestre e dono veem o saldo real. Para proteger a passiva da ficha, a sessão
 escolhe a pendente dos demais leitores pelos saldos públicos das duas barras.
-Uma finta que imita movimento entra na espera e no preço como a ação imitada
-para quem ainda não a reconheceu. A liquidação retira essa imitação. Veja
+Para quem ainda não reconheceu uma finta, a ação imitada determina o preço,
+o crédito e o gasto dos ajustes. O vínculo secreto da finta não prende a declaração
+seguinte nessa conta. Depois da revelação, o leitor acompanha a continuação
+pela prioridade, pelo atraso e pelo portão que os saldos dele permitem calcular. Veja
 [a projeção das barras](../api/match-combat-ws.md#bars_updated).
 
 A primeira espera que usa o bônus do repelir ou a penalidade do aparar consome o

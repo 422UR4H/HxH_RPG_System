@@ -374,6 +374,12 @@ custar Stamina.
   como a ação imitada. Exemplo: a finta imita um movimento de velocidade 8 com preço 12; a barra de
   movimento sobe 8, como a de um movimento de verdade, e não 12. A conta real aparece quando a finta
   é liquidada. Sem isso, a barra denunciaria a finta antes da hora.
+- **A imitação vale para a fila inteira** (PO, 2026-12-31). Para quem não vê através da finta, ela
+  se comporta na fila como a ação imitada em tudo: um movimento imitado espera o movimento anterior
+  do mesmo personagem, como o de verdade; um golpe imitado segue a ordem e os vínculos que o golpe de
+  verdade teria. A conta de quem não vê nunca usa o que só a finta verdadeira sabe. Exemplo: X manda
+  um movimento de 14 e depois uma finta que imita ataque com movimento 12/16; para o alvo que não a
+  percebeu, o 14 abre antes, como abriria com o ataque de verdade.
 
 **Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
 finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o

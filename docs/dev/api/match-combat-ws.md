@@ -235,9 +235,14 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
 
 #### Movimentos empilhados
 
-(Spec `2026-11-06-stacked-moves-design.md`, D3–D6.) Quando um personagem enfileira uma ação com
-`move` enquanto já tem, **na fila**, outra ação com `move`, o novo movimento se **empilha** na
-última delas (o fim da cadeia, em ordem de chegada):
+(Spec `2026-11-06-stacked-moves-design.md`, D3–D6.) Os movimentos de um
+personagem aguardam os anteriores da fila, inclusive quando o movimento
+anterior ou o seguinte é imitado. Se o personagem declara um movimento de
+14 e depois uma finta de ataque com movimento 12/16, o 14 abre primeiro.
+
+Os movimentos reais do personagem também formam uma cadeia de deslocamentos.
+Cada trecho parte do destino do último movimento real ainda na fila. A
+imitação não fornece uma posição de partida nem cria cancelamento em cascata.
 
 - `move.stackedOn` (nas superfícies de saída — `action_queued`, `match_full_state.queue` e
   `ownQueue`, `turn_opened` do mestre e do dono) = o `actionId` dela. Ausente num movimento não
@@ -266,7 +271,8 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
   (abriu, foi consumido, ou a reação o re-apontou — D6): `action_queued`/`ownQueue` já entregues
   guardam o `stackedOn` de quando chegaram. **Um `stackedOn` cujo alvo não está mais pendente vale
   "não empilhado"** — o movimento é a cabeça da cadeia. O cliente decide pela fila que tem, não pelo
-  campo sozinho; não há evento novo para isso.
+  campo sozinho. A ordem entre movimentos continua valendo mesmo sem
+  `stackedOn` quando uma imitação está na frente.
 
 ##### `pending_moves` (servidor → mestre e dono)
 
@@ -390,8 +396,9 @@ Fintar não inicia o round disputado.
   ação, envie esse campo uma vez. Mantenha `tests` e `skills` fora da declaração.
   Pedir um teste avulso da perícia não declara uma finta.
 - Use `attack`, `move` ou os dois. Sem Agarrar, Carga, interação ou reação de finta.
-  A peça fica onde estava. O movimento imitado não se empilha nem usa a barra de
-  movimento. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
+  A peça fica onde estava. O movimento imitado respeita a
+  [ordem dos movimentos](#movimentos-empilhados) e cobra só a barra de ação
+  na conta real. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
   sem dano. O alvo enganado pode reagir ao acerto e paga pela reação.
   Omita `attack.spread`, reservado ao Agarrar.
 - Quando a imitação é só de movimento, o alvo serve para o teste de Visão.
@@ -1792,12 +1799,19 @@ visão, montada pelo servidor na pista direta (`dispatchPerPlayer`, a mesma de
 personagem, o próprio incluso — recebe os preços congelados, as velocidades públicas,
 a ordem vazia e o saldo visível para ele.
 
-A finta imita o movimento **desde a fila** para quem ainda não a reconheceu.
-O preço congelado conta a imitação mesmo quando outro personagem abre primeiro.
-A espera também segue essa leitura. Com preço 12 nas duas barras e saldo inicial
-zero, a finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
-Na combinada, a ação usa o total da Finta e o movimento usa sua própria rolagem
-falsa. As listas de velocidades só mostram o ato depois da abertura.
+A imitação vale **desde a fila** para quem ainda não reconheceu a finta.
+O preço congelado conta a ação imitada mesmo quando outro personagem abre
+primeiro. O vínculo secreto com a finta não bloqueia o ataque seguinte nessa
+leitura. Um movimento imitado espera o anterior do mesmo personagem e faz
+o seguinte esperar. Com preço 12 nas duas barras e saldo inicial zero, a
+finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
+
+Cada leitor vê os ajustes que a ação imitada usaria. Se um ataque de 8
+recebe +3 de repelir, a primeira espera usa 11. A próxima usa 8. Se abrir
+sem esperar, a barra e o ataque imitado mostram 11 na abertura, enquanto
+o mestre e o dono veem a Finta de 8 com o bônus ainda disponível. Na
+combinada, o movimento tem seu próprio teste e também recebe a diferença
+da finta anterior. As listas de velocidades só mostram o ato depois da abertura.
 
 Cancelar a pendente ou usá-la numa reação fechada é privado. A mesa conserva
 os preços congelados e os saldos já vistos, inclusive na reconexão. A retirada
@@ -1968,7 +1982,9 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   próxima pendente segundo os saldos que vê nas duas barras. Uma combinada disputa
   com uma simples pela menor das duas chaves. Cada conta acompanha o uso e a
   expiração do ajuste de velocidade, inclusive quando uma finta muda o preço
-  visto pelo leitor. Com preço 12 e saldo anterior 0, uma pendente de
+  visto pelo leitor. Depois de reconhecer a finta, a conta conserva a prioridade
+  e o atraso calculados com os saldos daquele leitor. A expiração da margem
+  também depende desses saldos. Com preço 12 e saldo anterior 0, uma pendente de
   velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
   e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
 - **Quem ficou sem declarar.** O mestre e o dono veem o crédito real. Para os demais, a barra
@@ -2078,8 +2094,9 @@ leitor, tanto nos golpes reais quanto nos imitados, os dados e o valor de períc
 ficam fora da velocidade. A mesma regra vale na reconexão.
 No movimento puro imitado, o servidor omite `targetId`, deixa
 `speed.rollCheck` com `skillName` vazio e `result` zero e informa a velocidade
-em `move.speed.result` e `move.finalSpeed`. Na ação combinada, as duas
-velocidades mostram o mesmo total. Aguarde `piece_moved` para mover a peça.
+em `move.speed.result` e `move.finalSpeed`. Na ação combinada, ataque e
+movimento têm totais próprios, com os ajustes da declaração que esse leitor
+vê em [`bars_updated`](#bars_updated). Aguarde `piece_moved` para mover a peça.
 
 ```json
 {

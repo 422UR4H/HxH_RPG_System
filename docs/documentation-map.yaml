@@ -2272,6 +2272,8 @@ mappings:
     notes: >-
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
+      turnActionWireLocked consulta ProjectOpenAction no envio do turno e na
+      reconexão. Os totais do golpe imitado incluem os ajustes daquela leitura.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +
       piece_moved/piece_removed/map_full_state broadcast; wall_hp_changed +
       wall_state_changed from WallResults. B14 (spec 2026-09-27-combat-closure-back
@@ -2442,9 +2444,11 @@ mappings:
       match_session.go resolve testes na reação que herdou a abertura,
       aplica a surpresa na primeira inclusão de cada alvo e anuncia
       releituras da corrente quando um status muda o resultado.
-      bars_view.go monta a visão das barras por leitor em PlayerBarsView.
-      bar_projection.go escolhe a espera com os dois saldos públicos e feint_bars.go
-      protege a imitação no preço e no crédito até a leitura ou liquidação.
+      bar_accounts.go calcula por leitor a fila, o preço, os ajustes e a validade
+      dos elos. bar_projection.go limita o crédito e a dívida de aparar.
+      feint_bars.go avança as contas e conserva os passos compartilhados durante
+      a sobreposição de imitações. bars_view.go consulta a conta em PlayerBarsView
+      e aplica os mesmos ajustes à declaração em ProjectOpenAction.
       Contrato em match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain
       services. Mudar seus métodos, campos ou as interfaces invertidas
@@ -2802,6 +2806,23 @@ mappings:
       sob ela), não da action, e um heap não re-chaveia item já inserido — a
       ordenação passou para service.RoundScheduler, calculada na hora da seleção.
       flows/05-lacunas.md §2 (resolvido na Fase 3).
+
+  - code_path: internal/domain/match/entity/action/stack.go
+    dev_docs:
+      - path: docs/dev/match/actions.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+    notes: >-
+      IsBlockedIn ordena movimentos reais e imitados do mesmo ator.
+      Move.StackedOn indica o trecho real que fornece a origem no mapa.
 
   - code_path: internal/domain/match/entity/action/bar.go
     dev_docs:

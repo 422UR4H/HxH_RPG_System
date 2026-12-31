@@ -1,6 +1,7 @@
 package matchsession_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -518,5 +519,99 @@ func TestMasterSlowdownOnlyReducesTheOrderBelowZero(t *testing.T) {
 				t.Errorf("action carry %v, want 0", got)
 			}
 		})
+	}
+}
+
+// Com preço 12 nas duas barras, a dívida de Leorio entra uma vez em
+// ação. Na mesma espera a barra de movimento recebe os 10 inteiros.
+func TestCombinedWaitChargesParryDebtOnlyOnAction(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.grant(t, r.x, parryPenalty(14))
+	for i, want := range [][2]float64{{-4, 10}, {6, 10}} {
+		r.s.SetRollSource(fixedSource{face: 6})
+		r.enqueue(t, r.py, attackMoveBy(r.y, r.z))
+		mustOpen(t, r.s)
+		if p := r.s.RoundPrices(); i == 0 && (p[action.BarAction] != 12 || p[action.BarMove] != 12) {
+			t.Fatalf("prices %v, want 12/12", p)
+		}
+		if i == 0 {
+			r.s.SetRollSource(fixedSource{face: 5})
+			r.enqueue(t, r.px, attackMoveBy(r.x, r.y))
+		}
+		closeRoundWhenNoActionCanPay(t, r.s)
+		for _, v := range []matchsession.BarsView{r.s.BarsView(true), r.s.PlayerBarsView(r.px, nil), r.s.PlayerBarsView(r.pz, nil)} {
+			row := charView(t, v, r.x)
+			if got := [2]float64{row.Action.Carry, row.Move.Carry}; got != want {
+				t.Errorf("wait %d: got %v, want %v", i+1, got, want)
+			}
+		}
+	}
+}
+
+// A condição do mestre deixa a base em −4. Só o aparar gera dívida.
+// A mesma parcela deve sobrar depois de esconder a finta, até quando
+// a penalidade nasceu no ato de repelir do próprio jogador.
+func TestParryWaitKeepsPersistentPenaltyOnImitatedAttack(t *testing.T) {
+	for _, debt := range []int{1, 14} {
+		for _, combined := range []bool{false, true} {
+			for _, fake := range []bool{false, true} {
+				t.Run(fmt.Sprintf("debt_%d/combined_%t/feint_%t", debt, combined, fake), func(t *testing.T) {
+					r := newDuelRig(t, enum.Race)
+					level := 0
+					if fake {
+						level = 2
+						r.raiseIdleSkill(t, enum.Legerity, level)
+					}
+					if debt == 1 {
+						r.s.SetRollSource(&scriptedFaces{faces: []int{8, 8, 2, 3, 2, 2, 2}})
+						hit := r.enqueue(t, r.py, attackOn(r.y, r.x))
+						r.s.SetRollSource(&scriptedFaces{faces: []int{8, 8 - level, 6, 6, 6, 6, 6}})
+						mustOpen(t, r.s)
+						repel := repelTo(r.x, hit.GetID(), [2]int{2, 2})
+						res := r.attach(t, r.px, repel)
+						if got := res.CharacterResults[0].Payouts; repel.Speed.Result != 16 || len(got) != 1 || got[0].Amount != -1 {
+							t.Fatalf("parry %+v, want -1", got)
+						}
+						if _, _, err := r.s.OpenReaction(repel.GetID()); err != nil {
+							t.Fatal(err)
+						}
+						closeRoundWhenNoActionCanPay(t, r.s)
+					} else {
+						r.grant(t, r.x, parryPenalty(debt))
+					}
+					r.s.SetRollSource(&scriptedFaces{faces: []int{8, 8, 8, 8, 2, 3, 2, 2, 2}})
+					r.enqueue(t, r.py, attackMoveBy(r.y, r.x))
+					r.s.SetRollSource(fixedSource{face: 3})
+					mustOpen(t, r.s)
+					r.s.SetRollSource(fixedSource{face: 5})
+					a := attackOn(r.x, r.y)
+					if combined {
+						a.Move = dashBy(r.x).Move
+					}
+					if fake {
+						a.Feint = &action.RollCheck{}
+					}
+					r.enqueue(t, r.px, a)
+					if _, err := r.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: -14}), r.pz); err != nil {
+						t.Fatal(err)
+					}
+					if a.Speed.Result != -4-debt {
+						t.Fatalf("adjusted speed %d", a.Speed.Result)
+					}
+					closeRoundWhenNoActionCanPay(t, r.s)
+					wantMove := 16.0
+					if combined {
+						wantMove = 10
+					}
+					row := charView(t, r.s.PlayerBarsView(r.pz, nil), r.x)
+					if row.Action.Carry != float64(-debt) || row.Move.Carry != wantMove {
+						t.Errorf("carry %g/%g, want %d/%g", row.Action.Carry, row.Move.Carry, -debt, wantMove)
+					}
+					if a.Speed.Result != -4 || r.holdsOwnAct(t, r.x) {
+						t.Fatalf("after spending, speed %d, want -4", a.Speed.Result)
+					}
+				})
+			}
+		}
 	}
 }
