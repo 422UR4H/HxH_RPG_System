@@ -191,19 +191,20 @@ type feintWait struct {
 	turns    int
 	ledgers  map[uuid.UUID]waitingLedgers
 	changes  []waitChange
+
+	interrupted bool
 }
 
 func (s *MatchSession) rememberFeintWait(in service.ScheduleInput) {
-	defer func() { s.feintPrices = feintPrices{} }()
 	pending := in.Queue.All()
 	s.rememberFeintMoves(pending)
 	f := &s.feintHistory
 	if len(f.owners) == 0 && len(f.visible) == 0 {
 		*f = feintHistory{}
+		s.feintPrices = feintPrices{}
 		return
 	}
 	w := feintWait{
-		prices: s.feintPrices, states: make(map[barKey]waitingBar),
 		queue: barQueueSnapshot(pending), links: in.Feints,
 		readings: make(waitReadings), ledgers: make(map[uuid.UUID]waitingLedgers),
 		turns: in.Round.TurnCount(), changes: f.changes,
@@ -217,11 +218,23 @@ func (s *MatchSession) rememberFeintWait(in service.ScheduleInput) {
 		}
 		w.readings[a.GetID()] = reading
 	}
+	s.recordFeintBars(w)
+}
+
+// Na troca de cena só os atos abertos atravessam o fechamento. A espera
+// interrompida não tem fila, modificadores nem crédito por ficar parado.
+func (s *MatchSession) recordFeintBars(w feintWait) {
+	f := &s.feintHistory
+	w.prices, s.feintPrices = s.feintPrices, feintPrices{}
+	if len(f.owners) == 0 && len(f.visible) == 0 {
+		return
+	}
+	w.states = make(map[barKey]waitingBar)
 	if w.prices.initial == nil {
 		w.prices.initial = s.RoundPrices()
 	}
 	for id, status := range s.statuses {
-		if visible := s.publicLedgers[id]; visible != nil || status.Ledger.HasOwnAct() {
+		if visible := s.publicLedgers[id]; !w.interrupted && (visible != nil || status.Ledger.HasOwnAct()) {
 			real := status.Ledger.Clone()
 			public := real
 			if visible != nil {
@@ -232,7 +245,7 @@ func (s *MatchSession) rememberFeintWait(in service.ScheduleInput) {
 		for _, bar := range viewBars {
 			b := status.BarFor(bar)
 			row := waitingBar{real: b.Balance, public: b.PublicBalance(), acted: slices.Clone(b.Speeds), order: b.OrderAdjustment}
-			if len(b.Speeds) == 0 {
+			if !w.interrupted && len(b.Speeds) == 0 {
 				row.idle = max(0, s.passiveBarSpeed(id, bar))
 			}
 			w.states[barKey{id, bar}] = row
@@ -257,9 +270,9 @@ type feintHistory struct {
 	visible, masked map[uuid.UUID]feintAccount
 }
 
-func (s *MatchSession) compactFeintWaits() {
+func (s *MatchSession) compactFeintWaits(endFlow bool) {
 	f := &s.feintHistory
-	if len(f.waits) == 0 {
+	if len(f.waits) == 0 && (!endFlow || len(f.owners)+len(f.visible)+len(f.masked) == 0) {
 		return
 	}
 	var single uuid.UUID
@@ -289,6 +302,9 @@ func (s *MatchSession) compactFeintWaits() {
 		}
 		if next.visible != nil {
 			account := s.compactAccount(pid, hidden)
+			if endFlow {
+				account.ledgers = nil
+			}
 			next.visible[pid] = account
 			if len(account.carry) > 0 || len(account.ledgers) > 0 {
 				distinct = true
@@ -301,6 +317,11 @@ func (s *MatchSession) compactFeintWaits() {
 	}
 	if !distinct {
 		next.visible = nil
+	}
+	if endFlow && s.feintPrices.initial != nil {
+		// A fila já perdeu as fintas. A leitura do preço congelado
+		// ainda depende de quem conhecia cada uma até o round terminar.
+		next.owners = f.owners
 	}
 	*f = next
 }
@@ -369,6 +390,15 @@ func (s *MatchSession) applyFeintWait(state *feintAccount, w feintWait, hidden m
 			}
 		}
 	}
+	r := w.prices.projected(hidden)
+	if w.interrupted {
+		for k, b := range w.states {
+			if price, frozen := r.Price(k.bar); frozen && len(b.acted) > 0 {
+				state.carry[k] = service.BarEconomy{}.CloseBalance(state.carry[k], b.acted, price)
+			}
+		}
+		return
+	}
 	for _, change := range w.changes {
 		if l := state.ledgers[change.actor]; l != nil {
 			if change.earned != nil {
@@ -389,7 +419,6 @@ func (s *MatchSession) applyFeintWait(state *feintAccount, w feintWait, hidden m
 		clone := ledger.Clone()
 		state.ledgers[id] = &clone
 	}
-	r := w.prices.projected(hidden)
 	p := queueProjection{session: s, ledgers: state.ledgers, readings: w.readings}
 	q := slices.Clone(w.queue)
 	for i, a := range q {

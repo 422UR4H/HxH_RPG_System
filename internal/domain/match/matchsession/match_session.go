@@ -2611,7 +2611,7 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	s.rememberFeintWait(actual.in)
 	dropped := s.closeRoundForDuels(&actual, &visible)
 	s.settleBars(actual, visible)
-	s.compactFeintWaits()
+	s.compactFeintWaits(false)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2692,6 +2692,7 @@ func (s *MatchSession) passiveBarSpeed(id uuid.UUID, bar action.Bar) int {
 // agiu segue com o saldo que tinha: o round foi interrompido, e o piso de quem fica parado é só do
 // round que termina (settleBars).
 func (s *MatchSession) carryBars() {
+	s.recordFeintBars(feintWait{interrupted: true})
 	eco := service.BarEconomy{}
 	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
 		price, frozen := s.activeRound.Price(bar)
@@ -2704,6 +2705,7 @@ func (s *MatchSession) carryBars() {
 			b.ResetRound()
 		}
 	}
+	s.compactFeintWaits(false)
 }
 
 func (s *MatchSession) validateGrabTarget(actor uuid.UUID, targets []uuid.UUID) error {

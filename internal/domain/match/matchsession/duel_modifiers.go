@@ -265,8 +265,14 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
 	s.endFeints()
-	s.feintHistory = feintHistory{}
-	s.feintPrices = feintPrices{}
+	if rederive {
+		// O fim da batalha retira as fintas pendentes em sigilo.
+		// O round ainda tem os preços e saldos que cada leitor viu.
+		s.compactFeintWaits(true)
+	} else {
+		s.feintHistory = feintHistory{}
+		s.feintPrices = feintPrices{}
+	}
 	clear(s.publicLedgers)
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {

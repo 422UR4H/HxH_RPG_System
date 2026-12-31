@@ -324,3 +324,61 @@ func TestWaitingFeintRemovalStaysPrivate(t *testing.T) {
 		}
 	}
 }
+
+// Mudar o regime mantém o round. A nova cena leva só os saldos. Nenhum
+// dos dois comandos liquida uma finta que ainda estava na fila.
+func TestWaitingFeintStaysPrivateWhenBattleEnds(t *testing.T) {
+	for _, command := range []string{"change_round_mode", "change_scene"} {
+		for _, kind := range []string{"movement", "cancelled", "pending"} {
+			t.Run(command+"/"+kind, func(t *testing.T) {
+				b := newBarTable(t, 0)
+				x, y := b.attackerID, b.victimID
+				id := b.enqueue(t, x, false, true, kind != "movement", 6, 6)
+				other := b.enqueue(t, y, true, true, false, 9, 9, 9, 9)
+				sendWS(t, b.master, "pull_action", map[string]any{"actionId": other})
+				if !b.mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+					t.Fatal("pull", errorCodes(t, b.mc))
+				}
+				closeTurnAndWait(t, b.master, b.mc)
+				if kind != "pending" {
+					sendWS(t, b.owner, "cancel_action", map[string]any{"actionId": id})
+					if !b.mc.await(game.MsgTypeActionCancelled, 2*time.Second) {
+						t.Fatal("cancel", errorCodes(t, b.pc))
+					}
+				}
+				check := func(stage string, fresh bool) {
+					t.Helper()
+					v := b.observerBars(t)
+					want := map[string]int{"action": 18, "move": 12}
+					if fresh {
+						want = nil
+					}
+					r := barsByChar(v)[y]
+					if !maps.Equal(v.Prices, want) || r.ActionBalance != 0 || r.MoveBalance != 6 {
+						t.Errorf("%s prices %v and Y %g/%g, want %v and 0/6", stage, v.Prices, r.ActionBalance, r.MoveBalance, want)
+					}
+				}
+				check("before", false)
+				scene := command == "change_scene"
+				if scene {
+					sendWS(t, b.master, command, game.ChangeScenePayload{Category: string(enum.Roleplay), BriefInitialDescription: "Ponte"})
+					if !b.mc.await(game.MsgTypeSceneChanged, 2*time.Second) {
+						t.Fatal("scene", errorCodes(t, b.mc))
+					}
+				} else {
+					sendWS(t, b.master, command, game.ChangeRoundModePayload{Mode: string(enum.Free)})
+					if !b.mc.await(game.MsgTypeRoundModeChanged, 2*time.Second) {
+						t.Fatal("mode", errorCodes(t, b.mc))
+					}
+				}
+				check("after", scene)
+				n := b.mc.count(game.MsgTypeRoundModeChanged)
+				sendWS(t, b.master, "change_round_mode", game.ChangeRoundModePayload{Mode: string(enum.Race)})
+				if !awaitCount(b.mc, game.MsgTypeRoundModeChanged, n+1, 2*time.Second) {
+					t.Fatal("mode again", errorCodes(t, b.mc))
+				}
+				check("race again", scene)
+			})
+		}
+	}
+}

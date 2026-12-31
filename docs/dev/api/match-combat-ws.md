@@ -1804,6 +1804,13 @@ os preços congelados e os saldos já vistos, inclusive na reconexão. A retirad
 por si só não envia `bars_updated` aos demais. Na espera seguinte, só as
 declarações que ainda estiverem na fila podem limitar o crédito.
 
+O fim da batalha também retira as fintas pendentes em sigilo. Mudar para
+Livre mantém os preços e os saldos que cada leitor via, mesmo na volta a
+Disputado no mesmo round. Trocar de cena abre um round sem preços. Nas
+barras em que o personagem agiu, cada leitor vê o saldo calculado com o
+preço que via, limitado a esse preço. Nas demais, o saldo anterior permanece
+sem crédito pela espera interrompida.
+
 Mestre e dono conhecem a finta. Quem a percebe passa a ver a cobrança real
 só em ação. Na liquidação, a conta da imitação sai também para os demais,
 preservando o sigilo da passiva e das outras fintas. No exemplo, o terceiro

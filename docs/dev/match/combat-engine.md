@@ -2455,6 +2455,12 @@ mostrado. Isso vale no cancelamento, no consumo por uma reação fechada e
 na retirada por status. Se o mestre desfizer o status, a mesma ação pode
 voltar e se revelar. Só uma pendente na fila no fechamento limita a espera.
 
+O fim da batalha encerra as sequências e os modificadores do duelo. A
+retirada das fintas pendentes preserva a leitura do preço congelado até
+o fim do round, inclusive no regime Livre. Na troca de cena, `carryBars`
+transfere o saldo de cada leitor com o teto do preço que ele via. Só os atos
+já abertos entram nessa conta. A interrupção não concede crédito de espera.
+
 O preço imitado pode mudar qual pendente de outro personagem tem a maior
 chave. Cada leitura conserva os saldos e modificadores que divergiram, usa
 a própria fila para gastar o bônus uma vez e verifica se o personagem podia

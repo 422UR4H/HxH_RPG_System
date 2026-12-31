@@ -5,6 +5,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -368,6 +369,123 @@ func TestWaitingFeintExpiresBonusAtTheVisibleGate(t *testing.T) {
 			real, _ := r.s.BarState(r.x, action.BarAction)
 			if real != wantReal || shown.Action.Carry != wantShown {
 				t.Fatalf("X carry %g/%g, want %g/%g", real, shown.Action.Carry, wantReal, wantShown)
+			}
+		})
+	}
+}
+
+// X e Z esperaram com duas imitações. X cancela em particular e o fim
+// da batalha retira Z. Cada dono conhecia só a sua, inclusive no preço
+// que Y pagou. A cena interrompida não pode creditar uma nova espera.
+func TestWaitingFeintInterruptedSceneKeepsEachReadersPayment(t *testing.T) {
+	for _, transition := range []string{"scene", "free then scene"} {
+		t.Run(transition, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			move := func(actor, owner uuid.UUID, face int) *action.Action {
+				r.s.SetRollSource(fixedSource{face: face})
+				a := fakeAttack(actor, r.y)
+				a.Attack, a.Move = nil, dashBy(actor).Move
+				return r.enqueue(t, owner, a)
+			}
+			x, z := move(r.x, r.px, 6), move(r.z, r.pz, 7)
+			// Com o crédito ocioso de 11 do dono e 16 público, Y traz
+			// −2/2 na conta real e −3/3 nas vistas dos demais.
+			r.status(t, r.y).BarFor(action.BarAction).SetCarry(-13, -19)
+			r.status(t, r.y).BarFor(action.BarMove).SetCarry(-9, -13)
+			for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+				r.s.GetActiveRound().FreezePrice(bar, 16)
+			}
+			if _, err := r.s.CloseRound(); err != nil {
+				t.Fatal(err)
+			}
+			r.s.SetRollSource(fixedSource{face: 9})
+			y := attackOn(r.y)
+			y.Move = dashBy(r.y).Move
+			r.enqueue(t, r.py, y)
+			if _, err := r.s.PullAction(y.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			mustCloseOpenTurn(t, r.s)
+			if _, err := r.s.CancelAction(r.px, x.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			r.grant(t, r.z, repelBonus(r.y, 3))
+			r.s.SetRollSource(fixedSource{face: 3})
+			other := r.enqueue(t, r.pz, attackOn(r.z, r.y))
+			if other.Speed.Result != 9 {
+				t.Fatal("expected the real bonus")
+			}
+			check := func(stage string, scene bool) {
+				t.Helper()
+				for _, tc := range []struct {
+					owner          uuid.UUID
+					action, move   int
+					yAction, yMove float64
+				}{
+					{r.px, 12, 14, 3, 7},
+					{r.pz, 14, 12, 1, 9},
+					{r.py, 18, 12, -2, 8},
+				} {
+					view := r.s.PlayerBarsView(tc.owner, nil)
+					row := charView(t, view, r.y)
+					if row.Action.Balance != tc.yAction || row.Move.Balance != tc.yMove {
+						t.Errorf("%s Y %v/%v, want %v/%v", stage, row.Action.Balance, row.Move.Balance, tc.yAction, tc.yMove)
+					}
+					if scene {
+						if len(view.Prices) > 0 || len(row.Action.Acted)+len(row.Move.Acted) > 0 {
+							t.Errorf("%s previous prices or speeds: %+v", stage, view)
+						}
+					} else if view.Prices[action.BarAction] != tc.action || view.Prices[action.BarMove] != tc.move {
+						t.Errorf("%s prices %v, want %d/%d", stage, view.Prices, tc.action, tc.move)
+					}
+				}
+				view := r.s.PlayerBarsView(r.py, nil)
+				a, b := charView(t, view, r.x), charView(t, view, r.z)
+				if a.Action.Carry != 16 || a.Move.Carry != 12 || b.Action.Carry != 16 || b.Move.Carry != 14 {
+					t.Errorf("%s changed the previous wait: X %+v Z %+v", stage, a, b)
+				}
+			}
+			check("before", false)
+			if transition == "free then scene" {
+				if _, err := r.s.SetRoundMode(enum.Free); err != nil {
+					t.Fatal(err)
+				}
+				check("free", false)
+			}
+			if _, _, _, err := r.s.ChangeScene(enum.Roleplay, "", matchsession.SceneClose{}); err != nil {
+				t.Fatal(err)
+			}
+			check("scene", true)
+			if r.s.IsQueued(z.GetID()) || !r.s.IsQueued(other.GetID()) || other.Speed.Result != 6 || r.holdsOwnAct(t, r.z) {
+				t.Fatalf("battle cleanup changed the wrong actions: %v, speed %d", r.s.PendingActions(), other.Speed.Result)
+			}
+			if _, err := r.s.SetRoundMode(enum.Race); err != nil {
+				t.Fatal(err)
+			}
+			check("new race", true)
+			for _, tc := range []struct {
+				bar  action.Bar
+				want float64
+			}{{action.BarAction, 4}, {action.BarMove, 2}} {
+				if got, speeds := r.s.BarState(r.y, tc.bar); got != tc.want || len(speeds) != 0 {
+					t.Errorf("real Y %s %v %v, want %v", tc.bar, got, speeds, tc.want)
+				}
+			}
+			// O primeiro ato da nova batalha custa a própria velocidade
+			// nas duas barras. As diferenças anteriores devem sobreviver.
+			if _, err := r.s.CancelAction(r.pz, other.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			r.s.SetRollSource(fixedSource{face: 9})
+			next := attackOn(r.y)
+			next.Move = dashBy(r.y).Move
+			r.enqueue(t, r.py, next)
+			if _, err := r.s.PullAction(next.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			closeRoundWhenNoActionCanPay(t, r.s)
+			if row := charView(t, r.s.PlayerBarsView(r.pz, nil), r.y); row.Action.Carry != 1 || row.Move.Carry != 9 {
+				t.Errorf("following round Y %v/%v, want 1/9", row.Action.Carry, row.Move.Carry)
 			}
 		})
 	}
