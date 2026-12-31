@@ -80,8 +80,8 @@ o round que termina quando o mestre troca de cena logo em seguida também não e
 ## Encerrando um combate
 
 Ao **trocar de cena**, o mestre encerra a contagem daquela cena de combate. Ele vê os rounds
-contados, os segundos já somados e os hiatos. Informa o **horário exato do fim da cena**,
-que respeita o mínimo (o limite, mais o segundo do round em andamento).
+contados, os segundos já somados e os hiatos. Informa o **horário exato do fim da cena**.
+Use a hora atual, somando um segundo se o round em andamento conta. Se o limite do relógio for posterior, use o limite.
 Pode ainda escrever uma **descrição final** da cena. Trocar de cena de conversa também permite a
 descrição final, mas sem resumo de combate.
 
