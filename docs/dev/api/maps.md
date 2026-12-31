@@ -471,7 +471,11 @@ server (`cmd/game`) — nunca pelo processo REST (`cmd/api`), que não tem acess
 
 #### `visibility_updated`
 
-Enviado a cada jogador individual quando seu LOS muda (ex.: após movimento de peça ou revelação de porta secreta). Nunca enviado ao master.
+Quando uma parede muda, a sala recalcula a visão de cada jogador e envia
+os polígonos a ele. O envio também ocorre ao revelar uma porta secreta,
+mesmo quando os polígonos permanecem iguais. O mestre não recebe esse
+evento. Quando uma peça de jogador se move, o dono recebe os polígonos
+no `map_full_state`.
 
 ```json
 {
@@ -630,6 +634,9 @@ parede, não o *estado* visto; guardar o estado é evolução futura (o valor de
 ### Fluxo de reveal de porta secreta
 
 1. Master envia `enqueue_master_action` com `interact.kind = "reveal"` e `targetIds: ["<wall-uuid>"]`.
-2. O servidor marca a parede como `revealed = true` no `MatchSession` e em memória.
+2. O servidor marca a parede como `revealed = true` na sessão e na sala.
+   Revelar a porta retira sua máscara e preserva a geometria. Se a recuperação
+   da exploração enviar um `map_full_state` nesse intervalo, o jogador mantém
+   os polígonos de visão e as peças que já enxergava.
 3. Servidor emite `wall_revealed` (broadcast a todos) com o `WallSegment` completo e real.
 4. Servidor recalcula o LOS de cada jogador e emite `visibility_updated` por jogador.

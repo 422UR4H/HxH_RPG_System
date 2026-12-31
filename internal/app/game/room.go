@@ -4005,7 +4005,7 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 		r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 		revealed = append(revealed, wallID)
 	}
-	// Revealing changes nothing about geometry but the cache must reflect Revealed; push LOS.
+	// Depois de wall_revealed, envie visibility_updated mesmo se a visão continuar igual.
 	r.pushVisibilityUpdates()
 	if len(revealed) == 0 {
 		return nil, nil

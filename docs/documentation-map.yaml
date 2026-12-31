@@ -2313,6 +2313,9 @@ mappings:
 
   - code_path: internal/app/game/room_fog_retry_test.go
     dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+        reason: O mapa reenviado durante a revelação da porta secreta preserva os polígonos e as peças à vista.
       - path: docs/dev/websocket.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2600,6 +2603,9 @@ mappings:
   # ─── Match: Fluxos (diagramas Mermaid do bounded context) ───
   - code_path: internal/domain/match/matchsession/
     dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+        reason: RevealSecretDoor altera a máscara da porta e preserva os polígonos de visão até o recálculo.
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md

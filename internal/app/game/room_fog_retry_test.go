@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -176,6 +177,52 @@ waitForBoth:
 		check(views[0], 2, 2)
 	}
 	check(views[1], 3, 2)
+}
+
+func TestFogRetryKeepsSightDuringSecretDoorReveal(t *testing.T) {
+	r, _, player, _ := newFogRetryRoom(t, nil)
+	door := r.walls["muro"]
+	sub := mapentity.DoorSubtypeBasic
+	door.WallType, door.DoorSubtype = mapentity.WallTypeSecretDoor, &sub
+	r.walls[door.ID] = door
+	r.session.UpdateWall(door)
+	npc := uuid.NewString()
+	r.pieces["npc"] = PieceMovedPayload{PieceID: "npc", CharacterID: npc, Slot: squareSlot(4, 2)}
+	before := decodeMapFull(t, r.buildMapFullState(player.userUUID, false))
+	if len(before.Walls) != 1 || before.Walls[0].WallType != string(mapentity.WallTypeWall) {
+		t.Fatal("a porta secreta deve aparecer como parede antes da revelação")
+	}
+	if len(before.VisiblePolygons) != 1 || !hasPieceForCharacter(before.Pieces, npc) {
+		t.Fatal("o jogador precisa enxergar o NPC antes da revelação")
+	}
+	mems, err := r.readPlayerMemories(t.Context(), r.mapUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A porta já foi marcada na sessão e na sala. A recuperação envia
+	// o mapa antes de wall_revealed e do recálculo de pushVisibilityUpdates.
+	r.session.RevealSecretDoor(door.ID)
+	r.walls[door.ID], _ = r.session.GetWall(door.ID)
+	r.transitionMu.RLock()
+	r.mergePlayerMemories(r.session, r.mapUUID, r.mapRevision, uuid.New(), mems)
+	r.transitionMu.RUnlock()
+
+	got := drainMapFullState(t, player)
+	if got == nil || len(got.Walls) != 2 {
+		t.Fatal("o jogador não recebeu o mapa com a parede recuperada")
+	}
+	if !slices.ContainsFunc(got.Walls, func(w WallSegmentPayload) bool {
+		return w.ID == door.ID && w.WallType == string(door.WallType) && w.Revealed && !w.Open
+	}) {
+		t.Error("a porta secreta deveria estar revelada e fechada")
+	}
+	if !hasPieceForCharacter(got.Pieces, npc) {
+		t.Error("o NPC à vista sumiu do mapa")
+	}
+	if len(got.VisiblePolygons) != 1 || !slices.Equal(got.VisiblePolygons[0], before.VisiblePolygons[0]) {
+		t.Error("revelar a porta alterou o polígono de visão")
+	}
 }
 
 type heldFogBoardSave struct {

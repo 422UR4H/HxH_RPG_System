@@ -3441,14 +3441,14 @@ func (s *MatchSession) InvalidateVisibilityCache() {
 	s.visCache = make(map[uuid.UUID][]service.VisibilityPolygon)
 }
 
-// RevealSecretDoor marks a wall as revealed (secret door is now visible to all)
-// and invalidates the visibility cache so the next recompute sees the change.
+// RevealSecretDoor retira a máscara da porta em FilterMapState. Como
+// Revealed não altera os obstáculos de ToLOSWalls, os polígonos continuam
+// válidos para quem recebe o mapa antes do próximo recálculo.
 func (s *MatchSession) RevealSecretDoor(wallID string) {
 	if w, ok := s.walls[wallID]; ok {
 		w.Revealed = true
 		s.walls[wallID] = w
 	}
-	s.InvalidateVisibilityCache()
 }
 
 func (s *MatchSession) GetFogMode() fog.FogMode               { return s.fogMode }
