@@ -332,7 +332,7 @@ catálogo padrão em `weapons_factory.go`, não placeholders.)
 | `weapons[].dice`, `.flatDamage`, `.defenseBonus` | Lidos do catálogo de armas (`item.WeaponsManager`), não recalculados no front — a bottom sheet precisa mostrar o que a arma faz **antes** do jogador escolher, e duplicar esta tabela no front é como as duas pontas começam a divergir. |
 | `weapons[].proficiencyLevel` | Nível de proficiência **desta ficha** na arma. |
 | `weapons` | Ordem **estável**: itera `enum.GetAllWeaponNames()`, não o mapa de proficiências — um mapa Go embaralha a ordem a cada request, e a lista trocando de ordem faz a bottom sheet "dançar". |
-| `skills` | O **vocabulário** que o wire do combate aceita (`enum.AllSkillNames()`), não um menu — a Fase 6 não desenha seletor de perícia porque a corrente de testes ainda não é executada pelo motor (ver `docs/dev/match/flows/05-lacunas.md`). Existe só para o front nunca mais inventar uma string. |
+| `skills` | Vocabulário de perícias aceitas no combate (`enum.AllSkillNames()`). Para declarar um teste da [corrente](match-skill-tests.md#161-o-envio), use o nome em `tests[].skill`. |
 
 Uma proficiência numa arma que o catálogo não reconhece é pulada da lista (com log de aviso
 no servidor) em vez de derrubar a resposta inteira — falta de dado, não falta de request.

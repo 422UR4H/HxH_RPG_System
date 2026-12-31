@@ -162,9 +162,11 @@ teste sozinho também vale: **é uma ação**, entra na fila como qualquer outra
 - **Antes de o mestre abrir a ação**, só o mestre vê os testes. Nem você, que enviou, vê o resultado
   (senão cancelaria ao ver um dado ruim). Você vê só o que marcou.
 - **Depois de o mestre abrir a ação**, a mesa vê os testes junto com o resto da ação, na mesma regra de
-  [quem vê o teste](#quem-vê-o-teste): um teste de percepção, por exemplo, fica só entre o mestre e o
-  dono. O mestre também pode marcar um teste como secreto. Nesses testes não existe o jeito "dificuldade
-  à vista", porque ninguém vê nada antes de a ação abrir.
+  [quem vê o teste](#quem-vê-o-teste). Visão e Audição ficam só entre o mestre e o dono **por padrão**.
+  Se o mestre troca uma Acrobacia pública por Visão ou Audição, o teste continua público para
+  os mesmos jogadores. Quem só passou a enxergar o personagem depois não ganha acesso.
+  O mestre também pode marcar um teste como secreto. Na corrente não existe o jeito
+  "dificuldade à vista", porque os jogadores só veem os resultados depois da abertura.
 
 ### A margem passa para o teste seguinte
 

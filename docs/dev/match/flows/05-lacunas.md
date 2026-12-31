@@ -86,19 +86,23 @@ silêncio leria, um ano depois, como um turno que simplesmente não mirou naquel
 
 ## Regras escritas que o código não executa
 
-### A corrente de testes — a maior
+<a id="a-corrente-de-testes--a-maior"></a>
 
-`match_session.go` rola cada `Skill` da action e **ninguém lê o resultado**. A única leitura de
-`Skills` em toda a colisão é a `Evasion` da esquiva fechada, por nome.
+### O que ainda cabe ao mestre na corrente
 
-A regra está em [`docs/game/combate/acoes.md`](../../../game/combate/acoes.md): cada perícia é
-um teste com CD própria, a margem atravessa de um teste para o próximo, errar por 10 ou mais
-mata a corrente. **Nada disso existe em código** — então a edição de perícias que a Fase 5
-entregou muda uma lista que não decide nada.
+`skills[]` é legado. A sessão deriva `rollCheck.result`, mas nenhum desfecho usa
+esse total. A esquiva e a fuga fechadas usam a entrada `Evasion` pelo nome.
 
-> O que fica em aberto de propósito: a consequência para quem falha (guarda aberta, caído, dano
-> igual à diferença). É sistema de status, não existe, e a decisão de produto é explícita —
-> o sistema propõe um padrão, o mestre substitui.
+Na [corrente](../../api/match-skill-tests.md#161-o-envio), `tests` declara os testes e
+`chain` pode ordenar os passos da ação. Na reação, os testes sempre vêm primeiro.
+[`Chain.Walk`](../skill-tests.md#o-walk) passa a margem e aplica o
+[patamar do 10](../../../game/testes.md#o-patamar-do-10-quando-o-resto-falha-sozinho).
+Se a queda compromete o corpo, o sistema abre a Guarda. O mestre decide se aplica
+Caído ou dano de queda.
+
+Em [`lockpick` e `examine`](../../api/match-combat-ws.md#interagir-com-parede-alcance-e-tranca),
+o jogador pode incluir um teste na ação. O mestre julga o resultado da interação e,
+se o arrombamento deu certo, destranca a passagem.
 
 ### `ReboundDamage`
 

@@ -75,15 +75,22 @@ ações ali — os personagens podem ter conversado, se reposicionado ou procura
 O jogo não sabe quanto tempo o hiato durou; **o mestre se lembra e soma** esse tempo ao relógio. Ao
 encerrar o combate, o mestre vê a lista de hiatos (a última ação antes e a primeira depois de cada
 um) para acertar o horário. Um round que termina com ações ainda esperando na fila não é hiato, e
-o round que termina quando o mestre troca de cena logo em seguida também não: ali o combate acabou.
+o round que termina quando o mestre troca de cena logo em seguida também não entra na lista.
 
 ## Encerrando um combate
 
-Um combate termina quando o mestre **troca de cena**. Nesse momento ele vê quantos rounds foram
-contados e quantos segundos isso deu (já somados), os hiatos, e informa o **horário exato do fim
-do combate** — que não pode ser antes do mínimo (o limite, mais o segundo do round em andamento).
+Ao **trocar de cena**, o mestre encerra a contagem daquela cena de combate. Ele vê os rounds
+contados, os segundos já somados e os hiatos. Informa o **horário exato do fim da cena**,
+que respeita o mínimo (o limite, mais o segundo do round em andamento).
 Pode ainda escrever uma **descrição final** da cena. Trocar de cena de conversa também permite a
 descrição final, mas sem resumo de combate.
+
+Trocar de cena, por si só, mantém a
+[Guarda aberta](combate/efeitos-de-status.md#guarda-a-posição-em-que-o-personagem-está)
+que todos veem. Se a disputa continua na ponte depois de começar na rua, a Guarda
+continua aberta. Ela sai sozinha quando o mestre muda o round de **disputado para livre**.
+A brecha particular da [finta de ataque](testes.md#a-falha-por-10-ou-mais-numa-finta-de-ataque)
+acaba com a sequência, inclusive na troca de cena.
 
 ## Encerrando a partida
 

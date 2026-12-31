@@ -50,6 +50,7 @@ type chainMsg struct {
 				Skill string `json:"skill"`
 			} `json:"subject"`
 			State   string `json:"state"`
+			Public  bool   `json:"public"`
 			Total   *int   `json:"total"`
 			Bonus   *int   `json:"bonus"`
 			Breaks  *bool  `json:"breaks"`
@@ -318,6 +319,52 @@ func TestChainHappensOnOpenPlayersSeeIt(t *testing.T) {
 	}
 	if m := lastChainUpdate(t, "master", mc); !m.Chain.Happened || m.TurnID == nil {
 		t.Fatalf("master: chain after open = %+v, want happened in the open turn", m)
+	}
+}
+
+func TestChainSkillEditKeepsPublicChoiceAndReaders(t *testing.T) {
+	for _, skill := range []string{"Vision", "Hearing"} {
+		t.Run(skill, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, &fakeStatusEffectStore{})
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			h.openNPCAttack(t)
+			actor := h.f.npcID
+			hidden := h.hide(t, actor, map[string]any{"mode": "players", "playerIds": []uuid.UUID{h.f.playerUUID}})
+			sendWS(t, h.master, "add_chain_test", map[string]any{
+				"actionId": lastTurnOpened(t, h.mc).ActionID, "position": 0,
+				"subject": map[string]any{"skill": "Acrobatics"}, "public": true,
+			})
+			awaitChainCount(t, "reader", h.pc, 1)
+			before := lastChainUpdate(t, "reader", h.pc).Chain.Tests
+			if len(before) != 1 || before[0].Subject.Skill != "Acrobatics" {
+				t.Fatalf("original reader got %+v, want Acrobatics", before)
+			}
+			id := before[0].ID
+
+			// O outro jogador passa a enxergar o NPC entre a inclusão e a troca de perícia.
+			sendWS(t, h.master, "edit_status_effect", map[string]any{
+				"statusEffectId": hidden, "visibility": map[string]any{"mode": "public"},
+			})
+			awaitStatusCount(t, "newcomer", h.bc, 1)
+			assertKinds(t, "newcomer", lastStatusUpdateFor(t, h.bc, actor).StatusEffects, "hidden")
+			sendWS(t, h.master, "edit_chain_test", map[string]any{
+				"testId": id, "subject": map[string]any{"skill": skill},
+			})
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			if got := lastChainUpdate(t, "master", h.mc).Chain.Tests; len(got) != 1 || !got[0].Public || got[0].Subject.Skill != skill {
+				t.Errorf("master got %+v, want public %s", got, skill)
+			}
+			if got := lastChainUpdate(t, "reader", h.pc).Chain.Tests; len(got) != 1 || got[0].ID != id || got[0].Subject.Skill != skill {
+				t.Errorf("original reader got %+v, want the same test with %s", got, skill)
+			}
+			for _, u := range chainUpdates(t, h.bc) {
+				if len(u.Chain.Tests) != 0 {
+					t.Errorf("newcomer received tests: %+v", u.Chain.Tests)
+				}
+			}
+		})
 	}
 }
 

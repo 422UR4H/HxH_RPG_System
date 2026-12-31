@@ -1048,8 +1048,8 @@ ainda não está escrito, e é ele que impede `MasterAction` de ser um caso part
 
 #### A corrente de testes
 
-Cada `Skill` de uma action é um teste com CD própria (`Skill.Difficulty`), e eles resolvem
-**em corrente**:
+Cada teste da [corrente](../api/match-skill-tests.md#161-o-envio) é um `skilltest.Check`.
+O jogador declara os testes em `tests` e pode ordenar os passos da ação em `chain`.
 
 | De onde vem a CD | Quando |
 |---|---|
@@ -2102,10 +2102,9 @@ mesmo tendo um valor `Option` legítimo em mãos. O acesso a campo do Go é léx
 ONDE o código que toca um campo privado pode ser ESCRITO, não onde o valor resultante pode ser
 CHAMADO — é essa distinção que a primeira tentativa errou.
 
-⛔ **Ainda em aberto, e esta fase deliberadamente não fechou isso:** ninguém lê o resultado de
-uma `Skill` **para decidir um desfecho** (desde a fase 2 cada `Skill` tem o total derivado, com a
-condição do mestre e os efeitos de status, em `RollCheck.Result`, mas nada o consome). A corrente de testes está escrita em `docs/game/combate/acoes.md` e não existe em
-código, então adicionar e remover skills muda uma lista que não decide nada.
+Editar `Action.Skills` altera a lista legada. O total de cada entrada (`RollCheck.Result`)
+inclui a condição do mestre e os efeitos de status. Para alterar a
+[corrente de testes](#a-corrente-de-testes), use os [comandos da corrente](../api/match-skill-tests.md#164-os-quatro-comandos-do-mestre).
 
 ## Pendências estruturais
 
