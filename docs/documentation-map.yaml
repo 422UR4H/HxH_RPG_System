@@ -271,8 +271,8 @@ mappings:
       GET /charactersheets/{uuid}/combat-catalogue — armas que ESTA ficha sabe usar
       (proficiências + Fist sempre, nunca duplicado) com os números que decidem o que a arma
       faz (dice/flatDamage/defenseBonus, lidos de item.WeaponsManager), mais o vocabulário de
-      enum.SkillName que o wire de combate aceita (não é seletor: a corrente de testes ainda
-      não roda, ver flows/05-lacunas.md). Autorização reusa IGetCharacterSheet — quem lê a
+      enum.SkillName que o combate aceita, inclusive em tests[].skill na corrente
+      (docs/dev/api/match-skill-tests.md §16). Autorização reusa IGetCharacterSheet — quem lê a
       ficha lê o catálogo. Documentado junto das outras rotas de ficha, não em doc própria.
       Nasceu da ausência que o front supriu inventando "combat_strength" — ver
       docs/superpowers/specs/2026-09-20-backend-prep-front-combat-design.md §11.

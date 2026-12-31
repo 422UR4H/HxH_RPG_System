@@ -53,8 +53,8 @@ projeção por leitor, que tem histórico de bugs (`docs/dev/fog-of-war-postmort
 
 ## Arrombar (relacionado)
 
-`lockpick` não rola nada: a corrente de testes de `skills` não é executada (contrato §10) e o
-front não tem UI de classe de dificuldade. Decisão do dono: quando houver teste, arrombar é
-**Destreza** se teste de atributo físico existir; senão **Accuracy**. Hoje não existe teste de
-atributo (`SkillNameFrom` só aceita `enum.SkillName`; `Dexterity` é `AttributeName`). Até lá, o
-mestre lê a tentativa e destranca pela mão dele.
+[`lockpick`](../../api/match-combat-ws.md#interagir-com-parede-alcance-e-tranca) não gera
+um teste automático. Um teste enviado em `tests` entra na corrente, mas a decisão sobre a
+tranca continua com o mestre. Se a tentativa deu certo, ele destranca à mão.
+Para uma futura automação, o dono indicou **Destreza** se houver teste de atributo físico
+e **Accuracy** caso contrário.

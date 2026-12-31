@@ -71,7 +71,7 @@ A **corrente** (testes dentro da ação e da reação) é outro fluxo, descrito 
 | Mensagem | Destino |
 |---|---|
 | [`skill_test_batch_updated`](#5-skill_test_batch_updated) | **por destinatário**: o mestre sempre, com o lote inteiro; cada jogador só se lê algum teste do lote, e só com os testes que lê |
-| `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão-match_full_state) |
+| `match_full_state.skillTestBatches`, `.skillTestRollMissing`, `.skillTestPrivateByDefault` | quem conecta/reconecta — [§10](#10-reconexão--match_full_state) |
 | [`action_chain_updated`](#162-action_chain_updated), [`feint_perceived`](#166-a-finta), [`reaction_configuring`](#167-o-card-configurando-a-reação), `match_full_state.chains`/`.configuringReactions` | a corrente (§16) |
 | [`character_hp_changed`](match-combat-ws.md#character_hp_changed), [`status_effects_updated`](match-status-effects.md#8-status_effects_updated), `action_cancelled` | o que a falha causou — mensagens que já existem, na ordem de [§11](#11-ordem-das-mensagens) |
 
@@ -315,7 +315,7 @@ outros testes do lote **não** recebem), depois o que a falha causou ([§11](#11
 tinham desfecho ficam como estão. O lote ganha `concludedAt` e `rollMissing` (a escolha do mestre).
 
 **A escolha vira a preferência do mestre**, gravada **por usuário, em todas as partidas dele**: o
-próximo `match_full_state` do mestre traz `skillTestRollMissing` com ela ([§10](#10-reconexão-match_full_state)).
+próximo `match_full_state` do mestre traz `skillTestRollMissing` com ela ([§10](#10-reconexão--match_full_state)).
 O padrão, sem escolha gravada, é `true`. Se a gravação falhar, o conclude **vale mesmo assim** (a
 preferência fica só na sala; vai para o log).
 
@@ -524,7 +524,7 @@ Resumo por campo:
 
 ## 7. Quem vê o teste e a marca "Público"
 
-A lista de leitores de cada teste é **fixada no pedido** e nunca recalculada. O mestre **sempre** vê tudo
+No lote, a lista de leitores de cada teste é **fixada no pedido** e nunca recalculada. O mestre **sempre** vê tudo
 e **não entra** na lista (não é linha). Para os jogadores:
 
 | Situação | Quem lê cada teste |
@@ -554,7 +554,7 @@ a ver o que já era dele.
 
 (`Stealth`/Furtividade, `Feint`/Finta e o resto: ligadas.) Presente no pedido, `public` vale como veio.
 
-**A tabela vem no `match_full_state` do mestre** (`skillTestPrivateByDefault`, [§10](#10-reconexão-match_full_state))
+**A tabela vem no `match_full_state` do mestre** (`skillTestPrivateByDefault`, [§10](#10-reconexão--match_full_state))
 para a tela mostrar o padrão ao montar o pedido — mas **o front não precisa decidir**: mande `public`
 só se o mestre mexeu na marca; o servidor calcula o resto (e o padrão depende também dos status da falha,
 que a tabela não cobre — por isso o `batch.public` devolvido é a verdade).
@@ -828,8 +828,8 @@ clique e só há atualização de `stealth` se a tentativa original ganhar leito
 Para o front não procurar. **Nada disto está no fio** (a corrente, a reação com teste e o card "configurando" entraram na fase 2: [§16](#16-a-corrente--testes-dentro-da-ação-e-da-reação)):
 
 - **Testes que o sistema pede sozinho** de resistência ao entrar num status e de
-  equilíbrio do Tato. (A Recuperação, a Cura de quem sangra e o atordoamento depois do
-  dano chegam na fase 3, PR 2: [Mudanças da fase 3, PR 2](#mudanças-da-fase-3-pr-2).)
+  equilíbrio do Tato. A Recuperação, a Cura de quem sangra desacordado e o atordoamento
+  depois do dano já usam [testes automáticos](#automatic_tests).
 - **"Cada parte na vez da sua barra"** na corrente (spec §17.9) e o salto com CD calculada pelo sistema:
   dependem do redesenho do movimento.
 - **Dado digitado / dado físico** e a configuração "o jogador rola os testes que o sistema rola": futuro
@@ -1144,8 +1144,13 @@ Detalhes que valem para os quatro:
 - Editar o teste contra a **finta** só aceita `subject`, `bias` e `modifier`; o teste da finta **não
   pode ser removido**.
 - **A economia não se refaz**: uma edição no turno aberto muda o desfecho, nunca as barras já cobradas.
-- Quem lia cada teste é **fixado uma vez** por teste: mudar `public`/`displayMode` depois **não dá nem tira
-  leitores**; um teste acrescentado ganha os dele na hora (a regra da [§7](#7-quem-vê-o-teste-e-a-marca-público)).
+- O servidor [define os leitores](#7-quem-vê-o-teste-e-a-marca-público) **uma vez por teste**,
+  quando a corrente acontece. Se o mestre acrescenta um teste depois, a lista dele é definida
+  na inclusão. Mudar `public` ou `displayMode` depois não altera a lista de leitores.
+- `Vision` e `Hearing` são privados **por padrão na criação**. Se o mestre muda só o
+  `subject` de um teste público para uma dessas perícias, `public` continua `true`.
+  Quem já lia o teste vê a nova perícia. Quem passou a enxergar o personagem depois
+  da fixação dos leitores fica de fora.
 
 ### 16.5 Negar
 

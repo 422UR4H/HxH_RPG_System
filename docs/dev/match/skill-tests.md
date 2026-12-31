@@ -218,7 +218,7 @@ vivo e manda `[]` (falha fechada).
 | Fase | O que reusa | O que precisa acrescentar |
 |---|---|---|
 | 2 — corrente, reação, finta | `Check` com `Origin` (`OriginAction`/`OriginReaction`); a margem como parcela do modificador no `Derive`; `Producer = system` para o teste que o mestre acrescenta na ação; `skill_test_viewers` com `granted_at` para a **finta** | a lista ordenada de `Check`s por ação; `Margin() <= -10`; **ler `granted_at` no histórico** (pendência acima); a ordem da corrente (§5.4) — **feito**, ver Fase 2 |
-| 3 — testes automáticos, saídas dos status | `Check` com `Producer = system`, `OriginAutomatic`; a consequência (status + dano) do `SkillTestsUC.settle`; o atordoamento depois do dano (L3) | o gatilho dos testes (resistência, equilíbrio, Recuperação); a soma de intensidade na reaplicação (D6) |
+| 3 — testes automáticos, saídas dos status | `Check` com `Producer = system` e `OriginAutomatic`, as consequências de `SkillTestsUC.settle` e o atordoamento depois do dano (L3) | [Recuperação, Cura e atordoamento](#fase-3-pr-2--testes-automáticos-atordoamento-e-a-corrente-contra-um-status) já rodam, assim como a soma na reaplicação (D6). Faltam os testes automáticos de resistência na entrada e de equilíbrio do Tato. |
 | 4 — agarrar, carregado, dano que volta | o dano da falha e a defesa passiva (D7) | PR 1 aplica o total da Defesa contra punho (D7) |
 | 5 — percepção por jogador | `skill_test_viewers` (a base do "quem vê daqui para frente"); a tabela irmã para ações e eventos de status | [cálculo e configurações por ficha](#percepção-por-ficha), barras para outros jogadores |
 | armazenamento do teste fora de lote | o domínio já cumpria D1 (`Origin`, `Producer`) | **feito** na fase 2: migração `20261212000000` (`batch_uuid` nulo, `origin_kind`, `action_uuid`, `actions.chain`); `findSkillTest` procura também na corrente |
@@ -226,7 +226,7 @@ vivo e manda `[]` (falha fechada).
 
 ## Fase 2 — a corrente (T1–T15)
 
-Contrato do fio: [`match-skill-tests.md` §14](../api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
+Contrato do fio: [`match-skill-tests.md` §16](../api/match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação).
 Spec: §5 e §17. A corrente é a **lista ordenada de passos** de uma ação ou reação, com os testes que o
 jogador marcou no painel de ação; a margem de um teste passa ao seguinte e faltar 10 ou mais derruba o
 resto.
@@ -326,8 +326,10 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   para ações mirabolantes"); a recusa de uma nova tentativa de sair avisa que a anterior empatou.
 - **Forma "sumida" do `action_chain_updated`**: quem leu um teste e já não tem o que ler recebe a mesma
   mensagem com `tests: []` (`steps: []` se a corrente saiu da sessão ou ele não percebe o ator).
-- **Leitores de um teste da corrente são fixados uma vez** (`Check.ViewersFixed`, em memória): editar
-  `public`/`displayMode` depois não dá nem tira linhas.
+- `grantChainViewersLocked` **fixa os leitores uma vez** (`Check.ViewersFixed`), quando a
+  corrente acontece ou quando o mestre acrescenta o teste depois. Editar `public` ou
+  `displayMode` mais tarde não muda a lista. [Trocar apenas a perícia](../api/match-skill-tests.md#164-os-quatro-comandos-do-mestre)
+  também preserva `Check.Public`, inclusive na troca para Visão ou Audição.
 - **Um teste acrescentado no turno aberto não muda a barra** já cobrada (`Chain.Tests` fica como na abertura).
 - **Negada nunca devolve a barra**; fica em `cancelled_actions` com `denied = true`.
 - **O movimento pulado na abertura sai da ação aberta do jogador** (`turn_opened` e `openTurn`,

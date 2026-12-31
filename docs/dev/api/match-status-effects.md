@@ -613,7 +613,12 @@ pode reordená-la), pelo mesmo caminho de uma velocidade editada: o mestre receb
 todos recebem `bars_updated`. Com o turno aberto, o cálculo do
 mestre (`resolution_updated`) é refeito.
 
-Ainda **não** pesa: a recuperação/dano por round, os testes automáticos, o Fadiga/Asfixia e o Nen.
+O total derivado do legado `skills[]` (`rollCheck.result`, com condição e status)
+não entra na [corrente de testes](match-skill-tests.md#161-o-envio), que usa `tests` e `chain`.
+
+O [round de status](#o-round-de-status) cobra a perda de Vida e as recuperações.
+Os [testes automáticos](match-skill-tests.md#automatic_tests) incluem os de recuperação
+e o de Tenacidade após o dano. Fadiga, Asfixia e Nen continuam [fora](#10-o-que-ainda-não-existe).
 
 ### Morto (`dead`)
 
@@ -1135,9 +1140,15 @@ No `status_effects_updated` e no `match_full_state.statusEffects`, um jogador re
 A névoa ainda filtra quem recebe o efeito, sem transformar uma lista compartilhada em exclusiva.
 Nos demais casos a chave é omitida. A lista e o campo `public` continuam exclusivos do mestre.
 
-Por exemplo, ao liberar um NPC Escondido só para Ana, a lista contém apenas Ana
-e ela recebe `onlyYou: true`. O mestre enxerga o NPC pelo papel dele e fica fora da
-contagem. Se o Escondido é um PJ de outro jogador, o dono também conta.
+Se o mestre libera um NPC Escondido só para Ana, ela recebe `onlyYou: true`.
+O mestre fica fora da contagem. Se ele escolhe só Ana para ver um PJ Escondido
+de outro jogador, há dois casos.
+
+- **Lista manual de Escondido** (`visibility.mode: "players"`). Entre os jogadores,
+  só Ana recebe o efeito, com `onlyYou: true`. O dono vê o personagem, mas só vê o efeito se
+  estiver na [lista](#visibilidade-lista-de-quem-vê).
+- **[Tentativa de Furtividade vigente](#leitores-de-escondido-e-empurrão)**.
+  A lista efetiva inclui também o dono do PJ. Ele e Ana recebem o efeito sem `onlyYou`.
 
 ## 10. O que ainda não existe
 
@@ -1150,8 +1161,6 @@ Para o front não procurar. **Nada disto está no fio**:
   escapes é **provisória** (TODO até o redesenho do movimento).
 - **Aplicar o `dead` à mão**: recusado de propósito; o Morto entra só pela regra e o mestre pode
   desfazer a morte ([§6](#morto-dead)).
-- **Os testes de `skills[]` ainda não decidem desfecho**: ganham o total derivado
-  (`rollCheck.result`, com condição e status), mas nada o lê até a corrente de testes.
 - **Morte e névoa**: o `dead` é público e segue a névoa como todo status público; a mesa não recebe
   nenhum aviso próprio ("quem morreu") além do status e do HP para quem vê a barra.
 - **"Não usa habilidades"** (Atônito/Atordoado/Paralisado): espera o Nen (TODO).

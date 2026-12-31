@@ -60,6 +60,27 @@ func TestStealthFailedTurnCloseDoesNotReopenEditing(t *testing.T) {
 	}
 }
 
+func TestManualHiddenOnPCOnlyListsChosenPlayer(t *testing.T) {
+	h := newHiddenTable(t)
+	actor := h.f.attackerID
+	h.hide(t, actor, map[string]any{"mode": "players", "playerIds": []uuid.UUID{h.f.bystanderUUID}})
+	chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+	assertStatusCount(t, "owner", h.pc, 0)
+	got := lastStatusUpdateFor(t, h.bc, actor).StatusEffects
+	assertKinds(t, "chosen", got, "hidden")
+	if !got[0].OnlyYou {
+		t.Error("the selected player is the only reader of the manual effect")
+	}
+
+	owner := reconnectMatchFullState(t, h.f, h.player, h.f.playerUUID)
+	assertKinds(t, "owner on reconnect", owner.StatusEffects[actor])
+	chosen := reconnectMatchFullState(t, h.f, h.blind, h.f.bystanderUUID)
+	assertKinds(t, "chosen on reconnect", chosen.StatusEffects[actor], "hidden")
+	if !chosen.StatusEffects[actor][0].OnlyYou {
+		t.Error("missing onlyYou on reconnect")
+	}
+}
+
 func TestStealthCountsOnlyPlayersForExclusiveVisibility(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -92,6 +113,8 @@ func TestStealthCountsOnlyPlayersForExclusiveVisibility(t *testing.T) {
 				if vis == nil || len(vis.PlayerIDs) != 1 || vis.PlayerIDs[0] != h.f.bystanderUUID {
 					t.Errorf("NPC readers = %+v, want only the selected player", vis)
 				}
+			} else {
+				assertKinds(t, "owner", lastStatusUpdateFor(t, h.pc, actor).StatusEffects, "hidden")
 			}
 			got := lastStatusUpdateFor(t, h.bc, actor).StatusEffects
 			assertKinds(t, "chosen", got, "hidden")

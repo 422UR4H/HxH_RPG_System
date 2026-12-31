@@ -1048,17 +1048,21 @@ ainda não está escrito, e é ele que impede `MasterAction` de ser um caso part
 
 #### A corrente de testes
 
-Cada `Skill` de uma action é um teste com CD própria (`Skill.Difficulty`), e eles resolvem
-**em corrente**:
+Cada teste da [corrente](../api/match-skill-tests.md#161-o-envio) é um `skilltest.Check`.
+O jogador declara os testes em `tests` e pode ordenar os passos da ação em `chain`.
 
 | De onde vem a CD | Quando |
 |---|---|
 | o resultado do adversário, por subtração direta | teste direto contra personagem — acerto × esquiva, dano × defesa |
-| **o mestre, à mão** | todo o resto — se o personagem consegue mesmo o mortal que descreveu |
+| **o mestre, à mão** | dificuldade de uma manobra — se o personagem consegue mesmo o mortal que descreveu |
+| o efeito Preso por coisa | ao tentar sair, o teste herda a CD e o modo de exibição do efeito, inclusive `explicit`, no instante em que a corrente acontece |
+| a carga escolhida + 10 | teste de Carga com pontos no golpe carregado |
+| sem CD | ao tratar um status ou enquanto a dificuldade estiver em branco. Se o Preso por coisa ainda estiver sem CD na hora da tentativa, o personagem continua preso |
 
-**A margem atravessa.** O que sobra de um teste entra no próximo — folga ajuda, negativo
-desconta. **Errar por 10 ou mais mata a corrente**: a action falha e os testes seguintes não
-acontecem. O mestre pode mudar essa margem ou deixar a corrente seguir mesmo assim.
+**A margem atravessa.** Em geral, a sobra vira bônus no teste seguinte e a falta vira
+penalidade. Sem CD, o teste não passa margem nem derruba a corrente. Se faltarem **10 ou mais**,
+os passos seguintes não acontecem. O mestre pode ajustar a margem ou deixar a corrente
+seguir. No golpe carregado, faltar 10 ou mais na Carga abre a Guarda, mas o golpe sai.
 
 > A mesma **forma** aparece em três lugares — o saldo atravessa rounds, o dano atravessa alvos
 > na cadeia, a margem atravessa testes. É uma semelhança útil de notar e **não é uma regra**:
@@ -2102,10 +2106,9 @@ mesmo tendo um valor `Option` legítimo em mãos. O acesso a campo do Go é léx
 ONDE o código que toca um campo privado pode ser ESCRITO, não onde o valor resultante pode ser
 CHAMADO — é essa distinção que a primeira tentativa errou.
 
-⛔ **Ainda em aberto, e esta fase deliberadamente não fechou isso:** ninguém lê o resultado de
-uma `Skill` **para decidir um desfecho** (desde a fase 2 cada `Skill` tem o total derivado, com a
-condição do mestre e os efeitos de status, em `RollCheck.Result`, mas nada o consome). A corrente de testes está escrita em `docs/game/combate/acoes.md` e não existe em
-código, então adicionar e remover skills muda uma lista que não decide nada.
+Editar `Action.Skills` altera a lista legada. O total de cada entrada (`RollCheck.Result`)
+inclui a condição do mestre e os efeitos de status. Para alterar a
+[corrente de testes](#a-corrente-de-testes), use os [comandos da corrente](../api/match-skill-tests.md#164-os-quatro-comandos-do-mestre).
 
 ## Pendências estruturais
 

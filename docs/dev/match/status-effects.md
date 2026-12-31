@@ -157,7 +157,8 @@ viés quando a `Reaction` do teste é a da peça; `rolledOnly` faz a defesa padr
 O Debilitado pesa em **todo** teste da aptidão (acerto, reflexo, evasão, defesa, repelir,
 `actionSpeed`, `moveSpeed` e `skills[]`). **`skills[]`** ganhou o total derivado
 (`RollCheck.Result`, decisão 5): `deriveSkills` o recalcula na chegada, a cada edição do mestre e a
-cada mudança de status, e nada o lê para um desfecho ainda (a corrente de testes lerá).
+cada mudança de status. A [corrente de testes](skill-tests.md#fase-2--a-corrente-t1t15)
+usa seus próprios `skilltest.Check`. Ela não lê esse total de `skills[]`.
 
 **Escapes (provisório).** O Caído e a Guarda aberta põem desvantagem nos **dois** testes de **cada
 um** dos três escapes (o reflexo e o `moveSpeed`, ambos com `Reaction: escape`); o Caído também
@@ -520,10 +521,15 @@ Decisões do dono: spec §16.4 itens 28–32 e `docs/superpowers/specs/2026-11-1
 
 ## Fim da batalha: a Guarda aberta sai
 
-A única remoção feita pelo sistema (spec §10, decisão do dono 2026-11-27). No braço
-`MsgTypeChangeRoundMode` (`room.go`), na mesma seção crítica do `Execute`, quando o regime foi de
-`Race` para `Free` (o `SetRoundMode` que não muda nada não conta): `endBattleStatusEffectsLocked`
-(`status_effects.go`) tira o retrato de antes (`statusBeforeLocked`), chama
+`change_scene` cria outro round em `Free` (`planSceneChange`) e preserva o `openGuard`
+público. Só mudar o regime do mesmo round de `Race` para `Free` dispara a remoção
+do fim da batalha. A [brecha particular da finta](../../game/testes.md#a-falha-por-10-ou-mais-numa-finta-de-ataque)
+termina com a sequência na troca de cena.
+
+No tratamento de `MsgTypeChangeRoundMode` (`room.go`), a sala remove a Guarda pública
+na mesma seção crítica do `Execute` (decisão do dono de 2026-11-27, spec §10).
+`endBattleStatusEffectsLocked` (`status_effects.go`) tira o retrato de antes
+(`statusBeforeLocked`), chama
 `MatchSession.EndBattleStatusEffects` (uma remoção `ChangeRemoved` por `openGuard`, fichas em ordem
 estável) e passa a mudança por `settleStatusChangeLocked` com `statusUndo{}` — o mesmo pós-caso-de-uso
 do `runStatusEffectChange` do mestre, sem cliente, sem âncora e **sem desfazer**
@@ -893,8 +899,10 @@ e os leitores atuais somente na partida dela. O mestre controla a visibilidade p
 [tentativa](../api/match-skill-tests.md#comandos-do-mestre). O ícone passa pela mesma
 lista da peça. `status_event_viewers` conserva a audiência original.
 
-A lista efetiva inclui o dono de PJ, além dos jogadores escolhidos. O mestre
-vê todos os NPCs por função e não entra nessa contagem nem em `onlyYou`.
+Sem tentativa vigente, `PerceivedEffect` preserva a lista manual explícita.
+Para ver o efeito, até o dono de PJ precisa constar nela. Com a tentativa vigente,
+`PerceivedEffect` inclui o dono do PJ na lista efetiva. O mestre vê todos os NPCs
+por função e fica fora da contagem de [`onlyYou`](../api/match-status-effects.md#exclusividade-de-um-efeito).
 Com Escondido mantido, o sucesso na [surpresa](combat-engine.md#surpresa-por-golpe)
 amplia a mesma lista por jogador. Não há evento de aplicação de status nem
 mudança nos leitores antigos. `relayHiddenChange` confere a visão de novo ao

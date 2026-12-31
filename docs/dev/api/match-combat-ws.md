@@ -1038,7 +1038,7 @@ independente — mande só o que muda.
 > | `speed` | qualquer | sim para o saldo do repelir, preservando a média paga | passiva fora do regime Race |
 > | `moveSpeed` | a ação | **não** — a peça já andou na abertura, e nada testa contra o movimento de uma ação | — |
 > | `feint` | a finta | **sim**, mesmo teste de `speed` | velocidade e leitura do alvo |
-> | outro `skillName` | qualquer | **não** — ninguém lê o resultado das perícias (corrente de testes) | — |
+> | outro `skillName` | qualquer | **não** — edita o legado `skills[]`. Para mudar um teste da corrente, use [`edit_chain_test`](match-skill-tests.md#164-os-quatro-comandos-do-mestre) | — |
 >
 > Tudo é aceito e guardado — a regra pode crescer; a tela é que esconde o que não muda nada.
 >
@@ -1767,7 +1767,8 @@ pendente do mesmo personagem. Uma reação que volta ao turno pelo desfazer de u
 | `actorId` | uuid | O personagem que reagiu (o NPC, quando o mestre reage por ele). |
 | `consumedActionIds` | uuid[] | As ações da fila que uma reação cobrada consumiu. |
 
-**Destino:** quem reagiu **e** o mestre — a mesma mensagem, o mesmo conteúdo. Quando quem
+**Destino:** quem reagiu **e** o mestre. O mestre recebe o `reactToId` real.
+A confirmação do jogador omite esse campo quando ele não vê o golpe. Quando quem
 reagiu é o mestre (reação de NPC), ele recebe **uma** cópia só. **A mesa não recebe nada**: que
 alguém reagiu não é notícia de mesa até o mestre abrir a reação.
 
@@ -2214,9 +2215,13 @@ turno abriu, e só. `actorId`, `actionId` e `action` **saem da mensagem** (a cha
 `"actionType": ""` na reduzida é **de propósito**: o tipo da ação também é do ator e não pode
 vazar; a chave continua lá (vazia) para o formato da mensagem não mudar.
 
-Numa mensagem normal `actorHidden` não vem, e `actorId`/`actionId`/`action` estão sempre lá. A
-regra é lida no instante em que a mensagem é montada. Quem recebe a reduzida não tem alvo para
-reagir (a reação padrão sentada continua valendo).
+Numa mensagem normal `actorHidden` não vem, e `actorId`/`actionId`/`action` estão sempre lá.
+A identidade do ator fica fixada na abertura. Mesmo com a mensagem reduzida, o alvo
+pode responder pelas opções de [`reaction_options_updated`](#reaction_options_updated).
+Copie o `actorId` da ficha e o `reactToId` opaco da opção em [`attach_reaction`](#attach_reaction).
+A referência só vale para aquela ficha. Quando o servidor aceita a reação, a referência
+expira e o [`reaction_attached`](#reaction_attached) do jogador omite o `reactToId` oculto.
+Sem resposta, continua valendo a reação padrão.
 
 **Alvo Escondido.** Com o ator visível, um alvo que o destinatário não percebe **sai de
 `action.targetId`** (de todo destinatário que não o percebe, o dono do ator incluído) — aqui, no

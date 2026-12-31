@@ -34,8 +34,9 @@ Uma habilidade que permita agir numa parede de longe passa pela mão do mestre.
 
 - Um personagem **não abre** uma porta ou janela trancada: a tentativa não muda nada.
 - **Fechar** funciona sempre, trancada ou não.
-- **Arrombar fechadura** ainda não rola teste (a corrente de testes de perícia não existe): a
-  tentativa é declarada e o mestre decide. Se deu certo, ele destranca.
+- **Arrombar fechadura** não gera um teste automático. Você pode incluir um
+  [teste na ação](../testes.md#testes-dentro-da-ação--a-corrente). O mestre decide se a tentativa
+  deu certo e, em caso de sucesso, destranca a passagem.
 - O **mestre** abre e fecha qualquer passagem, trancada ou não, e **tranca e destranca** portas
   e janelas.
 
