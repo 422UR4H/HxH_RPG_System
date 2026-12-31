@@ -40,9 +40,14 @@ campo, por si só, não permite concluir que o jogador está sem inscrição.
 
 **Auth:** JWT
 
-Para o jogador descobrir campanhas onde submeter a ficha. Lista as campanhas **públicas** cujo
-master **não** é o usuário, ordenadas pela partida agendada mais próxima no futuro; campanhas sem
-partida futura vêm no fim, sem `nextGameScheduledAt`.
+Lista as campanhas públicas de outros mestres. Para cada campanha, o servidor escolhe
+a próxima partida futura que o leitor pode ver e ordena a lista por esse horário.
+Uma partida privada só entra nessa escolha para quem tem ficha aceita na campanha,
+mesmo sem inscrição na partida. Uma submissão pendente não basta.
+
+Se nenhuma partida futura for visível, a campanha aparece no fim da lista e o campo
+`nextGameScheduledAt` é omitido. Uma partida privada invisível também não influencia
+a posição da campanha.
 
 ### Response 200
 

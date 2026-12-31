@@ -80,8 +80,10 @@ Note que o limite de `BriefDescription` é **64** para Scenario e **255** para C
   master.
 
 - **ListPublicUpcomingCampaigns** (`GET /public/campaigns`): campanhas públicas de **outros**
-  masters (as do próprio usuário ficam de fora), ordenadas pela próxima partida agendada
-  (`game_scheduled_at ASC NULLS LAST`; sem partida futura vão para o fim). O "agora" vem do UC
+  mestres. Antes do `DISTINCT ON`, a consulta restringe as partidas futuras às públicas
+  ou às de campanhas em que o leitor tem ficha aceita. Vale o vínculo da ficha com a
+  campanha, como em `ExistsSheetInCampaign`. A ordenação por horário usa
+  `ASC NULLS LAST` e deixa no fim quem não tem partida futura visível. O "agora" vem do UC
   (`time.Now()`), nunca `NOW()` no SQL. Índice `idx_matches_campaign_uuid_game_scheduled_at`.
   Contrato: [`api/campaign.md`](api/campaign.md).
 
