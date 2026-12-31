@@ -587,12 +587,15 @@ func (r *Room) Run() {
 				old.Close()
 				r.mu.Lock()
 			}
-			// Antes de incluir a conexão nos envios da mesa, tente completar
-			// a exploração sem recarregar o tabuleiro de um turno em curso.
+			// Antes de incluir a nova conexão, solte as duas travas para
+			// consultar a exploração. A publicação toma a escrita por conta
+			// própria e o registro volta a ler o estado atual da sala.
 			if r.partialMemory && r.endedMsg == nil {
 				session, mapID, rev := r.session, r.mapUUID, r.mapRevision
 				r.mu.Unlock()
+				r.transitionMu.RUnlock()
 				r.retryPlayerMemories(session, mapID, rev, client.userUUID)
+				r.transitionMu.RLock()
 				r.mu.Lock()
 			}
 			// O fim pode ter sido gravado até durante a troca de conexão.
@@ -870,8 +873,7 @@ func (r *Room) readPlayerMemories(ctx context.Context, mapID uuid.UUID) ([]fogen
 	return mems, nil
 }
 
-// O registro mantém transitionMu para leitura. Os comandos ainda podem
-// mover peças e descobrir paredes enquanto a consulta está no banco.
+// Enquanto a exploração é lida, a mesa pode mover peças ou trocar de mapa.
 func (r *Room) retryPlayerMemories(session *matchsession.MatchSession, mapID uuid.UUID, revision int64, joining uuid.UUID) {
 	ctx, cancel := r.contextUntilStop()
 	defer cancel()
@@ -879,6 +881,11 @@ func (r *Room) retryPlayerMemories(session *matchsession.MatchSession, mapID uui
 	if err != nil {
 		return
 	}
+	// Um movimento também captura e enfileira o mapa do dono da peça.
+	// Ordene a união e o envio com o comando inteiro para que o último
+	// retrato preserve tanto a posição quanto as paredes recuperadas.
+	r.transitionMu.Lock()
+	defer r.transitionMu.Unlock()
 	r.mu.Lock()
 	if r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
 		r.mu.Unlock()

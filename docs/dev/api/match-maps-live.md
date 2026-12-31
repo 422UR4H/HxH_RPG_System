@@ -34,6 +34,8 @@ A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. 
 
 Na sala, `transitionMu` deixa comandos comuns compartilharem a leitura. A troca de mapa,
 o [início e sua retomada](game-lobby.md#start_match) tomam a trava para escrita.
+A recuperação da exploração também toma a escrita depois da consulta.
+Se ocorreu uma troca nesse intervalo, a sala descarta a leitura da revisão anterior.
 Na troca, a ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
 
 ## Mudanças da fase 3, PR 2

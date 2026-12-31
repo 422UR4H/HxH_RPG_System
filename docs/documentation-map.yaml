@@ -2308,6 +2308,16 @@ mappings:
         confidence: directly_affected
     notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
 
+  - code_path: internal/app/game/room_fog_retry_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Ordem dos mapas recebidos quando a recuperação da exploração e
+      o movimento da peça do jogador concorrem.
+
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
       - path: docs/dev/websocket.md
@@ -2478,6 +2488,8 @@ mappings:
       Com a sessão restaurada, loadBoard mantém o tabuleiro instalado e
       marca a exploração como parcial. Qualquer conexão pode completar a
       memória dos jogadores sem alterar as posições nem a visão atual.
+      Depois da consulta, retryPlayerMemories toma transitionMu para escrita
+      até enfileirar os mapas atualizados para os jogadores afetados.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are

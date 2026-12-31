@@ -93,7 +93,13 @@ socket da mesma conta ou enviar o mapa. Ver o
 
 Com a sessão já restaurada, uma falha só na leitura da exploração mantém
 o mapa disponível. A próxima conexão tenta [completar a memória](api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
-sem recarregar o tabuleiro. Se a carga do próprio mapa falhar, vale
+sem recarregar o tabuleiro. A sala solta `transitionMu` e `r.mu` antes
+de consultar o banco. Só depois da leitura toma `transitionMu` para escrita,
+incorpora as descobertas e enfileira os mapas atualizados. Se uma peça se
+mover durante a recuperação, o último mapa enviado ao dono da peça reflete
+a posição nova e as paredes recuperadas. O registro retoma `transitionMu`
+para leitura ao entregar o estado à nova conexão.
+Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).
 
 O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
