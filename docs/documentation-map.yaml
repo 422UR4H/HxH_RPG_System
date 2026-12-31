@@ -404,6 +404,8 @@ mappings:
     notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
   - code_path: internal/app/game/end_match.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -2233,8 +2235,18 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/end_match_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Releitura antes de recriar uma sala e fechamento 4002 se o fim já foi gravado.
+
   - code_path: internal/app/game/handler.go
     dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2269,6 +2281,8 @@ mappings:
 
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
@@ -2301,6 +2315,7 @@ mappings:
     notes: >-
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +

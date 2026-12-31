@@ -1455,8 +1455,9 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
 Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
 
-**Inscrição durante o encerramento.** Mesmo se o mestre reconectar, a sala conclui um
-comando antes de executar o outro. Isso vale tanto para `add_npc` quanto para
+**Inscrição durante o encerramento.** A sala conclui um comando antes de executar o
+outro, mesmo se o mestre trocar de conexão, a sala ficar vazia e ele voltar com o
+primeiro comando ainda em curso. Isso vale tanto para `add_npc` quanto para
 [pôr a peça](#enqueue_master_action) de um NPC que ainda não participa.
 
 - Se a inscrição começar primeiro, o [encerramento](match-clock.md#end_match) espera o

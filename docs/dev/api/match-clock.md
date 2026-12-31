@@ -281,11 +281,16 @@ aceitar a inscrição pendente.
 
 **Sucesso:** o servidor grava tudo numa transação ([§7](#o-que-persiste-em-qual-transação)),
 **e só então** aplica o fim na sessão, manda [`match_ended`](#match_ended) à mesa inteira, fecha
-**toda** conexão com o código **4002** (`"match ended"`) e para a sala. Se a gravação falha:
-`game_error` `"could not end the match"`, a sessão fica intacta e a sala segue — o mestre pode tentar
-de novo. Fila e reações em memória são descartadas. **Não** há `clock_changed` no fim: o
-`match_ended` carrega o instante final. O tempo real, se ligado, é pausado (motivo `end`) e
-registrado no histórico como `clockRealTime`.
+**toda** conexão com o código **4002** (`"match ended"`) e para a sala. Fila e reações em
+memória são descartadas. O instante final vem em `match_ended`, sem `clock_changed`. Se o
+tempo real estava ligado, o histórico registra uma única pausa `clockRealTime` com motivo
+`end`, mesmo se o mestre sair durante a gravação.
+
+**Falha ao gravar o fim.** A conexão que enviou o comando recebe `game_error` com a
+mensagem “Não foi possível encerrar a partida.” se ainda estiver ativa. A partida continua
+e o mestre pode tentar de novo. Se o mestre saiu durante a gravação com o tempo real ligado,
+a pausa vale desde a saída. A reconexão já mostra o relógio parado e a sala grava a pausa
+com motivo `masterLeft` quando a tentativa de encerrar falha.
 
 **Erros:** `forbidden` · `invalid_payload` (`"Não entendi o pedido para encerrar a partida."`, `storyAt must be
 2006-01-02T15:04:05`, `O resumo final deve ter no máximo 255 caracteres.`) · `match_not_started` · os da lista de

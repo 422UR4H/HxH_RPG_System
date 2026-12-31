@@ -317,6 +317,9 @@ type Room struct {
 	// ending: o end_match planejou o fim e está gravando (fora de mu). Enquanto vale, o tempo real
 	// não cobra (chargeRealTime). Protegido por mu.
 	ending bool
+	// A saída do mestre durante a gravação só gera pausa própria se o
+	// fim falhar. O comando em curso recolhe a pausa sob r.mu.
+	pauseOnEndFailure *clock.Pause
 	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
 	// de mu (a janela da N-2). nil em produção.
 	afterTickCharge func()
@@ -529,34 +532,32 @@ func (r *Room) Run() {
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
 			r.mu.Lock()
-			endedMsg := r.endedMsg
 			old, hadOld := r.clients[client.userUUID]
-			r.mu.Unlock()
-			// Entrou depois do fim (a sala ainda não parou): o mesmo match_ended e o 4002 de quem
-			// estava à mesa, sem entrar nela.
-			if endedMsg != nil {
-				sendMatchEnded(client, endedMsg)
-				r.transitionMu.RUnlock()
-				continue
-			}
-
 			// B4 (spec §4.6): the same account connecting again — a second tab, a reload that
 			// raced its own close — means the LAST connection wins. The old one is told and
 			// closed BEFORE the new one is written into r.clients. Neither the send nor the
 			// close runs with r.mu held: SendMessage/Close never touch the room's state.
 			// Close() signals `done`, never closes `send` — the old client's own WritePump
 			// flushes this error out before it tears the connection down, and the unregister
-			// its ReadPump sends afterwards is a no-op: by then r.clients[userUUID] already
+			// its ReadPump sends afterwards cannot remove the user: r.clients[userUUID]
 			// points at the NEW client, so the pointer guard below skips the removal instead
 			// of evicting the connection that replaced it (review focus 5).
-			if hadOld && old != client {
+			if r.endedMsg == nil && hadOld && old != client {
+				r.mu.Unlock()
 				old.SendMessage(NewErrorMessage(
 					"connection_replaced", "Sua conta entrou de novo em outro lugar.",
 				))
 				old.Close()
+				r.mu.Lock()
 			}
-
-			r.mu.Lock()
+			// O fim pode ter sido gravado até durante a troca de conexão.
+			// Confira na mesma seção que inclui o cliente na lista do fim.
+			if endedMsg := r.endedMsg; endedMsg != nil {
+				r.mu.Unlock()
+				sendMatchEnded(client, endedMsg)
+				r.transitionMu.RUnlock()
+				continue
+			}
 			r.clients[client.userUUID] = client
 			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
 			delete(r.optionViews, client.userUUID)
@@ -684,31 +685,26 @@ func (r *Room) Run() {
 			client.SetRoom(r)
 
 		case client := <-r.unregister:
-			// Guard: only remove if this exact client pointer is still registered.
-			// A reconnecting user (e.g. React Strict Mode double-invoke) may have
-			// already replaced the map entry before the old goroutine unregisters —
-			// without this check the new connection would be evicted and the room
-			// would close spuriously.
-			if !r.removeClient(client) {
-				continue
+			// Só a saída da conexão atual remove o usuário e pausa o relógio.
+			if r.removeClient(client) {
+				r.dropConfiguringOf(client.userUUID)
+				r.broadcastPlayerLeft(client)
+				if r.IsMaster(client.userUUID) {
+					r.pauseClockMasterLeft()
+				}
 			}
 
-			r.dropConfiguringOf(client.userUUID)
-			r.broadcastPlayerLeft(client)
-			// A conexão do mestre saiu (substituída não chega aqui): o relógio pausa já, antes
-			// do retorno da sala vazia — gravar vale mesmo sem ninguém para avisar.
-			if r.IsMaster(client.userUUID) {
-				r.pauseClockMasterLeft()
-			}
-
-			r.mu.RLock()
-			empty := len(r.clients) == 0
-			r.mu.RUnlock()
-			if empty {
+			// Uma conexão substituída ainda pode estar executando um comando
+			// do mestre. Run precisa continuar atendendo registros e envios,
+			// sem esperar a trava. Toda ReadPump que começou um comando já
+			// instalou o defer de unregister. Ao soltar a trava e sair, ela
+			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
+			if r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
 				r.mu.Lock()
 				r.state = RoomStateClosed
 				dropped := r.describeDroppedTurnLocked()
 				r.mu.Unlock()
+				r.masterTurnMu.Unlock()
 				logDroppedTurn(r.matchUUID, dropped)
 				return
 			}

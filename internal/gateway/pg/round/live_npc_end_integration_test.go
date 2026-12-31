@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,11 +42,13 @@ import (
 )
 
 type liveNPCMatch struct {
+	hub        *game.Hub
 	pool       *pgxpool.Pool
 	match, npc uuid.UUID
 	deadAt     time.Time
 	wsURL      string
 	wait       <-chan bool
+	advance    func(time.Duration)
 }
 
 func (m liveNPCMatch) connect(t *testing.T) *websocket.Conn {
@@ -91,6 +94,10 @@ func readWS(t *testing.T, c *websocket.Conn, kind game.MessageType, payload any)
 			return
 		}
 		switch msg.Type {
+		case game.MsgTypeClockChanged:
+			if kind == game.MsgTypeMatchEnded {
+				t.Fatal("extra clock change before match end")
+			}
 		case game.MsgTypeBarsUpdated, game.MsgTypeCharacterVitalsUpdated:
 			if kind == game.MsgTypeMatchStarted {
 				t.Fatalf("unexpected %s in lobby", msg.Type)
@@ -146,19 +153,27 @@ func reviveAndRemoveNPC(t *testing.T, pool *pgxpool.Pool) liveNPCMatch {
 	hub := game.NewHub()
 	t.Cleanup(hub.Stop)
 	roster := appmatch.NewAddMatchNPCUC(matches, sheets, matches)
+	var elapsed atomic.Int64
 	deps := game.RoomDeps{
+		Now:                 func() time.Time { return a.data.GameEndAt.Add(time.Hour + time.Duration(elapsed.Load())) },
+		RealTimeChargeEvery: time.Hour, ClockCheckpointEvery: time.Hour,
 		LoadBoardUC: load, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories), MemoryLoader: memories,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
 		InitSessionUC:    appmatch.NewInitMatchSessionUC(matches, sheets, rounds, load, roster, clocks).WithStatusEffects(effects),
 		StartMatchUC:     appmatch.NewStartMatchUC(matches), AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets),
 		SheetOwnership: sheets, StatusEffectRepo: effects, StatusEffectsUC: appmatch.NewStatusEffectsUC(),
-		RoundRepo: rounds, MatchEndRepo: rounds, ClockRepo: clocks, EnqueueMasterActionUC: appmatch.NewEnqueueMasterActionUC(),
+		RoundRepo: rounds, MatchEndRepo: rounds, ClockRepo: clocks,
+		ClockUC: appmatch.NewClockCommandsUC(matches), EnqueueMasterActionUC: appmatch.NewEnqueueMasterActionUC(),
 	}
 	wait := deps.ObserveMasterWait()
 	router.Get("/ws", game.NewHandler(hub, matches, nil, deps).HandleWebSocket)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
-	m := liveNPCMatch{wait: wait, pool: pool, match: b, npc: npc, deadAt: a.data.GameEndAt, wsURL: "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?token=" + token + "&match_uuid=" + b.String()}
+	m := liveNPCMatch{
+		hub: hub, wait: wait, pool: pool, match: b, npc: npc, deadAt: a.data.GameEndAt,
+		advance: func(d time.Duration) { elapsed.Add(int64(d)) },
+		wsURL:   "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?token=" + token + "&match_uuid=" + b.String(),
+	}
 
 	c := m.connect(t)
 	readWS(t, c, game.MsgTypeRoomState, nil)
@@ -176,19 +191,8 @@ func reviveAndRemoveNPC(t *testing.T, pool *pgxpool.Pool) liveNPCMatch {
 	if hp.CharacterID != npc || hp.HP != 3 {
 		t.Fatalf("revival: %+v", hp)
 	}
-	if err := c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	_ = c.Close()
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		if _, ok := hub.GetRoom(b); !ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the empty room never closed")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	closeMaster(t, c)
+	m.waitClosed(t)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, server.URL+"/matches/"+b.String()+"/npcs/"+npc.String(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -207,15 +211,75 @@ func reviveAndRemoveNPC(t *testing.T, pool *pgxpool.Pool) liveNPCMatch {
 	return m
 }
 
+func closeMaster(t *testing.T, c *websocket.Conn) {
+	t.Helper()
+	if err := c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+}
+
+func (m liveNPCMatch) waitClosed(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if _, ok := m.hub.GetRoom(m.match); !ok {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("empty room never closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// O mestre troca de conexão com um comando da antiga preso no banco.
+// A nova conexão também sai antes da conclusão desse comando.
+func (m liveNPCMatch) dropReplacement(t *testing.T) *game.Room {
+	t.Helper()
+	c := m.reconnect(t)
+	room, ok := m.hub.GetRoom(m.match)
+	if !ok {
+		t.Fatal("missing room before disconnect")
+	}
+	closeMaster(t, c)
+	for deadline := time.Now().Add(5 * time.Second); room.ClientCount() != 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("replacement did not leave the room")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return room
+}
+
+func (m liveNPCMatch) returnToEmptyRoom(t *testing.T) *websocket.Conn {
+	t.Helper()
+	room := m.dropReplacement(t)
+	c := m.connect(t)
+	state := m.readWithoutNPC(t, c)
+	if state.Clock == nil || state.Clock.Running {
+		t.Fatal("master's departure did not pause the clock on reconnect")
+	}
+	if active, ok := m.hub.GetRoom(m.match); !ok || active != room {
+		t.Error("new room published while previous command was still running")
+	}
+	return c
+}
+
 func (m liveNPCMatch) reconnect(t *testing.T) *websocket.Conn {
 	t.Helper()
 	c := m.connect(t)
+	m.readWithoutNPC(t, c)
+	return c
+}
+
+func (m liveNPCMatch) readWithoutNPC(t *testing.T, c *websocket.Conn) game.MatchFullStatePayload {
+	t.Helper()
 	var state game.MatchFullStatePayload
 	readWS(t, c, game.MsgTypeMatchFullState, &state)
 	if _, ok := state.Vitals[m.npc]; ok {
 		t.Fatal("NPC already in session")
 	}
-	return c
+	return state
 }
 
 func (m liveNPCMatch) check(t *testing.T, ended, enrolled bool) {
@@ -355,36 +419,89 @@ func (m liveNPCMatch) expectEnded(t *testing.T, c *websocket.Conn, enrolled bool
 	m.check(t, true, enrolled)
 }
 
+func (m liveNPCMatch) playClock(t *testing.T, c *websocket.Conn) string {
+	t.Helper()
+	m.send(t, c, "play_clock", struct{}{})
+	var changed game.ClockChangedPayload
+	readWS(t, c, game.MsgTypeClockChanged, &changed)
+	if !changed.Clock.Running || changed.Clock.StoryAt == nil {
+		t.Fatal("clock did not start")
+	}
+	return *changed.Clock.StoryAt
+}
+
+func (m liveNPCMatch) checkPause(t *testing.T, reason string, seconds int) {
+	t.Helper()
+	var stopped bool
+	var count, elapsed int
+	var got string
+	err := m.pool.QueryRow(t.Context(), `
+		SELECT running_since IS NULL, count(*), min(payload->>'reason'), min((payload->>'elapsedSeconds')::int)
+		FROM match_clocks JOIN match_events USING(match_uuid)
+		WHERE match_uuid=$1 AND kind='clockRealTime'
+		GROUP BY running_since`, m.match).Scan(&stopped, &count, &got, &elapsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("clock stopped=%t, count=%d reason=%s elapsed=%d", stopped, count, got, elapsed)
+	if !stopped || count != 1 || got != reason || elapsed != seconds {
+		t.Errorf("want only %s pause, %d seconds", reason, seconds)
+	}
+}
+
 func TestLiveNPCAndMatchEnd(t *testing.T) {
 	pool := pgtest.SetupTestDB(t)
 	defer pool.Close()
 	const (
-		rowLock   = "SELECT uuid FROM matches WHERE uuid = $1 FOR NO KEY UPDATE"
-		update    = "UPDATE matches SET game_end_at"
-		eventLock = "LOCK TABLE status_effect_events IN ACCESS EXCLUSIVE MODE"
-		read      = "FROM status_effect_events"
+		rowLock    = "SELECT uuid FROM matches WHERE uuid = $1 FOR NO KEY UPDATE"
+		update     = "UPDATE matches SET game_end_at"
+		rosterLock = "LOCK TABLE match_participants IN SHARE MODE"
+		insert     = "INSERT INTO match_participants"
+		eventLock  = "LOCK TABLE status_effect_events IN ACCESS EXCLUSIVE MODE"
+		read       = "FROM status_effect_events"
 	)
 	for _, tc := range []struct {
-		name                        string
-		endFirst, sequential, piece bool
+		name                                        string
+		endFirst, sequential, piece, empty, running bool
 	}{
 		{name: "end first", endFirst: true},
 		{name: "add first"},
 		{name: "sequential", sequential: true},
 		{name: "end before placement", endFirst: true, piece: true},
 		{name: "placement before end", piece: true},
+		{name: "end first across empty room", endFirst: true, empty: true},
+		{name: "insert first across empty room", empty: true},
+		{name: "end across empty room with clock running", endFirst: true, empty: true, running: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pgtest.TruncateAll(t, pool)
 			m := reviveAndRemoveNPC(t, pool)
 			c := m.reconnect(t)
+			room, ok := m.hub.GetRoom(m.match)
+			if !ok {
+				t.Fatal("room missing after reopen")
+			}
+			reconnect := m.reconnect
+			if tc.empty {
+				reconnect = m.returnToEmptyRoom
+			}
 			if tc.endFirst {
 				// O fim já copiou as marcas de morte. A trava da linha
 				// ainda permite a chave estrangeira de match_participants.
 				row := m.hold(t, rowLock, m.match)
-				m.end(t, c)
+				if tc.running {
+					// O round livre não contou. O mínimo é o instante
+					// atual, e a gravação do fim leva mais cinco segundos.
+					minimum := m.playClock(t, c)
+					m.send(t, c, "end_match", map[string]any{"storyAt": minimum})
+				} else {
+					m.end(t, c)
+				}
 				m.waitBlocked(t, row, update)
-				c = m.reconnect(t)
+				if tc.running {
+					m.advance(5 * time.Second)
+				}
+				c = reconnect(t)
 				if !m.add(t, c, tc.piece) {
 					readWS(t, c, game.MsgTypeNPCAdded, nil)
 					t.Error("NPC accepted after the end had taken its snapshot")
@@ -394,19 +511,23 @@ func TestLiveNPCAndMatchEnd(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				// O vínculo já existe. Ainda falta ler a remoção de Morto
-				// e instalar o NPC na sessão. A segunda barreira segura o
-				// UPDATE para inspecionar o que foi aceito antes do fim.
-				events := m.hold(t, eventLock)
+				// Ao esvaziar, segure o INSERT para que outra sala, se
+				// criada, nasça sem o NPC. Com a mesa ocupada, retenha a
+				// leitura da remoção depois que o vínculo já existe.
+				lock, query := eventLock, read
+				if tc.empty {
+					lock, query = rosterLock, insert
+				}
+				pending := m.hold(t, lock)
 				m.add(t, c, tc.piece)
-				m.waitBlocked(t, events, read)
-				c = m.reconnect(t)
+				m.waitBlocked(t, pending, query)
+				c = reconnect(t)
 				row := m.hold(t, rowLock, m.match)
 				if !tc.sequential && !m.end(t, c) {
 					m.waitBlocked(t, row, update)
 					t.Error("match end took its snapshot during enrollment")
 				}
-				if err := events.Commit(t.Context()); err != nil {
+				if err := pending.Commit(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 				m.expectAdded(t, c)
@@ -423,6 +544,12 @@ func TestLiveNPCAndMatchEnd(t *testing.T) {
 				}
 			}
 			m.expectEnded(t, c, !tc.endFirst)
+			if !room.GetSession().IsEnded() {
+				t.Error("end persisted but the live session refused it")
+			}
+			if tc.running {
+				m.checkPause(t, "end", 0)
+			}
 			if tc.piece {
 				m.checkPiece(t, !tc.endFirst)
 			}
@@ -433,19 +560,106 @@ func TestLiveNPCAndMatchEnd(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		m := reviveAndRemoveNPC(t, pool)
 		c := m.reconnect(t)
+		m.playClock(t, c)
 		row := m.hold(t, rowLock, m.match)
 		m.end(t, c)
 		m.waitBlocked(t, row, update)
-		c = m.reconnect(t)
+		m.advance(5 * time.Second)
+		c = m.returnToEmptyRoom(t)
 		if !m.add(t, c, false) {
 			t.Error("enrollment did not wait for end result")
 		}
 		m.cancelBlocked(t, row, update)
+		var paused game.ClockChangedPayload
+		readWS(t, c, game.MsgTypeClockChanged, &paused)
+		if paused.Clock.Running || paused.Change.Reason != "masterLeft" || paused.Change.ElapsedSeconds != 5 {
+			t.Fatalf("pause after failed end: %+v", paused)
+		}
 		m.expectAdded(t, c)
+		m.checkPause(t, "masterLeft", 5)
 		if err := row.Commit(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		m.check(t, false, true)
+		m.end(t, c)
+		m.expectEnded(t, c, true)
+		m.checkPause(t, "masterLeft", 5)
+	})
+
+	t.Run("failed end releases empty room", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		m := reviveAndRemoveNPC(t, pool)
+		c := m.reconnect(t)
+		m.playClock(t, c)
+		row := m.hold(t, rowLock, m.match)
+		m.end(t, c)
+		m.waitBlocked(t, row, update)
+		m.advance(5 * time.Second)
+		m.dropReplacement(t)
+		m.cancelBlocked(t, row, update)
+		m.waitClosed(t)
+		if err := row.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		m.check(t, false, false)
+		m.checkPause(t, "masterLeft", 5)
+		c = m.reconnect(t)
+		m.add(t, c, false)
+		m.expectAdded(t, c)
+		m.end(t, c)
+		m.expectEnded(t, c, true)
+		m.checkPause(t, "masterLeft", 5)
+	})
+
+	t.Run("hub can stop with end pending in empty room", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		m := reviveAndRemoveNPC(t, pool)
+		c := m.reconnect(t)
+		row := m.hold(t, rowLock, m.match)
+		m.end(t, c)
+		m.waitBlocked(t, row, update)
+		m.dropReplacement(t)
+		m.hub.Stop()
+		m.waitClosed(t)
+		if err := row.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// O Hub parou sem esperar o UPDATE. Termine a escrita da sala antes
+		// de entregar o banco ao cenário seguinte.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		for {
+			var ended bool
+			if err := pool.QueryRow(ctx, "SELECT game_end_at IS NOT NULL FROM matches WHERE uuid=$1", m.match).Scan(&ended); err != nil {
+				t.Fatal(err)
+			}
+			if ended {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		m.check(t, true, false)
+	})
+
+	t.Run("accepted enrollment releases empty room", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		m := reviveAndRemoveNPC(t, pool)
+		c := m.reconnect(t)
+		roster := m.hold(t, rosterLock)
+		m.add(t, c, false)
+		m.waitBlocked(t, roster, insert)
+		m.dropReplacement(t)
+		if err := roster.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		m.waitClosed(t)
+		m.check(t, false, true)
+		c = m.connect(t)
+		var state game.MatchFullStatePayload
+		readWS(t, c, game.MsgTypeMatchFullState, &state)
+		if v := state.Vitals[m.npc]; v.HP == nil || v.HP.Current != 3 {
+			t.Fatalf("reopened without revived NPC: %+v", v)
+		}
 		m.end(t, c)
 		m.expectEnded(t, c, true)
 	})

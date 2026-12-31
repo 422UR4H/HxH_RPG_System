@@ -61,10 +61,11 @@ aberto é gravado antes do fechamento dele.
   round ainda não gravados + cena/round ativos fechados, relógio parado no instante final,
   `clockRealTime` da pausa, as barras de HP ainda não gravadas (`MatchEndData.StatusBars`: o fim é a última escrita da partida), `campaigns.story_current_at` e `story_current_at` das fichas
   participantes (ambos com `GREATEST`, nunca regridem). A sala **grava antes de aplicar** o fim na
-  sessão (`PlanEndMatch` calcula sem mutar; `EndMatchAt` aplica no mesmo instante real): se a
-  gravação falha, a sessão fica intacta. Depois: `match_ended` → toda conexão fecha com 4002
-  `"match ended"` → `RoomStateClosed`. Uma partida encerrada recusa qualquer conexão nova
-  (`ReadMatchEnd` no handler, antes de criar sala).
+  sessão. `PlanEndMatch` calcula sem mutar e `EndMatchAt` aplica no mesmo instante real.
+  A sala então envia `match_ended` e fecha toda conexão com 4002 (`"match ended"`).
+  Uma partida encerrada recusa qualquer conexão nova (`ReadMatchEnd` no handler,
+  antes de criar sala). Se a gravação falha, a partida continua e vale a
+  [pausa pela saída do mestre](#mestre-sai), se houve.
 
 ## Fusão de ajustes
 
@@ -105,6 +106,17 @@ carimba o `story_started_at` da cena ativa quando o relógio fica definido — n
 `clockRealTime`, manda `clock_changed` direto às conexões que restam, sem passar pelo canal
 `broadcast` que o próprio `Run` drena). `removeClient` devolve `false` para uma conexão
 **substituída** pela mesma conta, que portanto não pausa nada.
+
+Se a conexão nova também sair durante a gravação do fim, a sessão pausa o tempo real
+na saída. Quem volta já vê o relógio parado. `Run` guarda a pausa em `pauseOnEndFailure`
+para continuar atendendo conexões enquanto `end_match` detém as travas de gravação.
+
+- Em caso de sucesso, a transação já gravou a pausa `end`. A sala restaura o relógio
+  usado no plano antes de chamar `EndMatchAt`. Assim a saída posterior não aumenta
+  o mínimo exigido para o encerramento já gravado.
+- Em caso de falha, o próprio `end_match` grava e anuncia a pausa `masterLeft` depois
+  de liberar `persistMu` e `clockPersistMu`, ainda sob a trava dos comandos do mestre.
+  Se ninguém voltou, a sala só fecha depois dessa tentativa de gravação.
 
 ## Duas pistas e o `seq`
 
