@@ -11,6 +11,18 @@
 > por destinatário), mais as fases 7 e 8 do combate no front (reações e regência). O que ainda
 > está oco: [`flows/05-lacunas.md`](flows/05-lacunas.md).
 
+## Índice por assunto
+
+| Assunto | Neste capítulo | Capítulos relacionados |
+|---|---|---|
+| Turno e round | [Ciclo da ação](#ciclo-de-uma-action) · [Duas barras](#economia-de-turno--duas-barras) · [Fim do round](#quando-o-round-fecha) | [Ordem da fila](turns-rounds.md#como-a-próxima-ação-é-escolhida) · [Fluxo da ação](flows/03-fluxo-de-acao.md) |
+| Edições e dados | [Rolagem](#rolagem) · [Edição do mestre](#a-edição-do-mestre) · [Valores originais](#os-valores-deslocados) | [Corrente de testes](skill-tests.md#fase-2--a-corrente-t1t15) · [Efeitos de status](status-effects.md#rolagens-fase-2) |
+| Reações | [Passivas e ativas](#reações) · [Modificadores do duelo](#até-quando-vale-um-modificador-do-duelo) · [Escape](#o-escape-esquiva-e-movimento-e-a-peça-só-no-fechamento-b13) | [Catálogo de reações](../../game/combate/reacoes.md#o-catálogo) |
+| Dano | [Vários alvos](#resolução-com-vários-alvos-é-uma-cadeia) · [Dano devolvido](#o-dano-que-volta-ao-atacante) · [Golpe carregado](#golpe-carregado) | [Cálculo do dano](../../game/combate/acoes.md#dano) · [Teste de Carga](skill-tests.md#golpe-carregado) |
+| Agarrão | [Esmagamento](#agarrão-e-esmagamento) · [Soltar](#soltar-um-personagem) | [Preso pelo agarrão](status-effects.md#preso-pelo-agarrão) · [Disputa para sair](skill-tests.md#disputa-para-sair-do-preso) |
+| Golpes vinculados | [Finta](#finta-leitura-e-brecha) · [Contra-ataque](#contra-ataque-no-turno-original) · [Surpresa](#surpresa-por-golpe) | [Continuação da finta](turns-rounds.md#continuação-de-uma-finta) · [Resultado dos contra-ataques](../api/match-combat-ws.md#resultado-dos-contra-ataques) |
+| Visibilidade | [Quem vê o quê](#visibilidade) · [Barras por destinatário](#as-barras-são-por-destinatário) | [Percepção por ficha](skill-tests.md#percepção-por-ficha) · [Resolução no WebSocket](../api/match-combat-ws.md#6-resolution_updated-tem-dois-eixos) · [Histórico](../api/match-history.md) |
+
 ## Princípios
 
 1. **Servidor autoritativo em tudo.** Todo cálculo roda no Go. O client do mestre envia
