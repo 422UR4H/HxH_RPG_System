@@ -217,7 +217,7 @@ func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (
 			if err != nil {
 				return nil, nil, err
 			}
-			room.RehydrateSession(session)
+			room.RehydrateSession(ctx, session)
 		}
 	}
 	if !exists && h.hub.publishRoom(room) == nil {

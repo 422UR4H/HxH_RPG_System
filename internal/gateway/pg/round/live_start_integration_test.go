@@ -124,7 +124,7 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable
 		t.Fatal(err)
 	}
 	f := &openingTable{
-		pool: pool, hub: game.NewHub(), master: uuid.MustParse(master), player: uuid.MustParse(player),
+		pool: pool, master: uuid.MustParse(master), player: uuid.MustParse(player),
 		campaign: uuid.MustParse(campaign), match: uuid.MustParse(id),
 	}
 	sheets := pgsheet.NewRepository(pool)
@@ -157,15 +157,25 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable
 	}}}, nil); err != nil {
 		t.Fatal(err)
 	}
+	f.serve(t)
+	if board {
+		f.attach(t)
+	}
+	return f
+}
+
+// Um novo processo abre a mesma partida sem reaproveitar a sala anterior.
+func (f *openingTable) serve(t *testing.T) {
+	t.Helper()
+	f.hub = game.NewHub()
+	pool := f.pool
+	sheets, effects := pgsheet.NewRepository(pool), pgstatuseffect.NewRepository(pool)
 	rounds, matches := roundrepo.NewRepository(pool), pgmatch.NewRepository(pool)
 	enrollments := pgenrollment.NewRepository(pool)
 	boards := pgmatchboard.NewRepository(pool)
 	clocks, memories := pgclock.NewRepository(pool), pgfog.NewPlayerMemoryRepository(pool)
 	load := matchboarduc.NewLoadMatchBoardUC(boards, pgmatchmap.NewRepository(pool), pgmap.NewRepository(pool))
 	f.reads = &openingReads{IRoundRepository: rounds, IStatusEffectReader: effects, LoadMatchBoardUC: load}
-	if board {
-		f.attach(t)
-	}
 	roster := appmatch.NewAddMatchNPCUC(matches, sheets, matches)
 	init := appmatch.NewInitMatchSessionUC(matches, sheets, f.reads, openingScan{f.reads}, roster, clocks).
 		WithStatusEffects(f.reads).WithVitalViewers(matches).WithPerceptionRules(matches)
@@ -182,20 +192,20 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable
 	}
 	f.wait = deps.ObserveMasterWait()
 	handler := game.NewHandler(f.hub, matches, enrollments, deps)
-	f.joined = make(chan struct{}, 1)
+	joined := make(chan struct{}, 1)
+	f.joined = joined
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.HandleWebSocket(w, r)
 		if r.URL.Query().Get("nickname") == "vigia" {
 			select {
-			case f.joined <- struct{}{}:
+			case joined <- struct{}{}:
 			default:
 			}
 		}
 	}))
 	t.Cleanup(f.hub.Stop)
 	t.Cleanup(server.Close)
-	f.url = "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?match_uuid=" + id + "&token="
-	return f
+	f.url = "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?match_uuid=" + f.match.String() + "&token="
 }
 
 func (f *openingTable) attach(t *testing.T) {
@@ -574,6 +584,21 @@ func TestMatchStartKeepsHiddenPiecePrivate(t *testing.T) {
 		readWS(t, master, game.MsgTypeMatchStarted, nil)
 		f.filtered(t, player, game.MsgTypeMatchStarted, game.MsgTypeBarsUpdated)
 	})
+	t.Run("non master while pending", func(t *testing.T) {
+		f := newOpeningTable(t, pool, true)
+		master := f.lobby(t, f.master)
+		player := f.lobby(t, f.player)
+		f.failStart(t, master)
+		for _, kind := range []string{"add_npc", "enqueue_master_action", "map_state_sync"} {
+			command(t, player, kind, game.AddNPCPayload{CharacterSheetUUID: f.npc})
+			msg := f.playerMessage(t, player)
+			var p game.ErrorPayload
+			if err := json.Unmarshal(msg.Payload, &p); err != nil || msg.Type != game.MsgTypeError ||
+				p.Code != "forbidden" || p.Message != "Só o mestre pode fazer isso." {
+				t.Errorf("%s alterou a recusa de permissão: %s %s", kind, msg.Type, msg.Payload)
+			}
+		}
+	})
 }
 
 func TestMatchStartAndMasterReconnectCreateOnePair(t *testing.T) {
@@ -608,18 +633,26 @@ func TestMatchStartAndMasterReconnectCreateOnePair(t *testing.T) {
 		t.Fatal("a retomada não chegou à inicialização")
 	}
 	readWS(t, player, game.MsgTypeMatchStarted, nil)
-	var scenes, rounds int
-	err := pool.QueryRow(t.Context(), `SELECT count(DISTINCT s.uuid), count(r.uuid)
-        FROM scenes s LEFT JOIN rounds r ON r.scene_uuid=s.uuid AND r.finished_at IS NULL
-        WHERE s.match_uuid=$1 AND s.finished_at IS NULL`, f.match).Scan(&scenes, &rounds)
-	if err != nil || scenes != 1 || rounds != 1 || f.reads.emptyReads.Load() != 1 {
-		t.Errorf("leituras vazias = %d, cenas = %d, rounds = %d, erro = %v", f.reads.emptyReads.Load(), scenes, rounds, err)
+	if got := f.reads.emptyReads.Load(); got != 1 {
+		t.Errorf("leituras vazias = %d, esperava uma", got)
 	}
+	f.checkOpenPairs(t, 1)
 	pair, err := roundrepo.NewRepository(pool).FindActiveSession(t.Context(), f.match)
 	room, ok := f.hub.GetRoom(f.match)
 	if err != nil || pair == nil || !ok || room.GetSession() == nil ||
 		room.GetSession().GetActiveScene().GetID() != pair.SceneID || room.GetSession().GetActiveRound().GetID() != pair.RoundID {
 		t.Errorf("a sessão diverge do par ativo: %+v, erro = %v", pair, err)
+	}
+}
+
+func (f *openingTable) checkOpenPairs(t *testing.T, want int) {
+	t.Helper()
+	var scenes, rounds int
+	err := f.pool.QueryRow(t.Context(), `SELECT count(DISTINCT s.uuid), count(r.uuid)
+        FROM scenes s LEFT JOIN rounds r ON r.scene_uuid=s.uuid AND r.finished_at IS NULL
+        WHERE s.match_uuid=$1 AND s.finished_at IS NULL`, f.match).Scan(&scenes, &rounds)
+	if err != nil || scenes != want || rounds != want {
+		t.Errorf("esperava %d pares abertos, cenas = %d, rounds = %d, erro = %v", want, scenes, rounds, err)
 	}
 }
 
@@ -727,6 +760,7 @@ func TestMatchStartStopsWithHub(t *testing.T) {
 		{"board", "LOCK TABLE match_boards IN SHARE MODE", "INSERT INTO match_boards"},
 		{"effects", "LOCK TABLE character_status_effects IN ACCESS EXCLUSIVE MODE", "FROM character_status_effects e"},
 		{"scene", "LOCK TABLE scenes IN SHARE MODE", "INSERT INTO scenes"},
+		{"round", "LOCK TABLE rounds IN SHARE MODE", "INSERT INTO rounds"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newOpeningTable(t, pool, true)
@@ -736,6 +770,9 @@ func TestMatchStartStopsWithHub(t *testing.T) {
 			command(t, master, "start_match", struct{}{})
 			db.waitBlocked(t, row, tc.query)
 			player := f.waitingPlayer(t)
+			if tc.name == "round" {
+				f.checkOpenPairs(t, 0)
+			}
 			f.hub.Stop()
 			for _, c := range []*websocket.Conn{master, player} {
 				_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -757,6 +794,51 @@ func TestMatchStartStopsWithHub(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.waitClosed(t)
+			if tc.name == "scene" || tc.name == "round" {
+				f.reopenAfterStop(t)
+			}
 		})
 	}
+}
+
+func (f *openingTable) reopenAfterStop(t *testing.T) {
+	t.Helper()
+	f.checkOpenPairs(t, 0)
+	at := f.startedAt(t)
+	f.serve(t)
+	master := f.connect(t, f.master)
+	readWS(t, master, game.MsgTypeMatchFullState, nil)
+	f.checkOpenPairs(t, 1)
+	f.filtered(t, f.connect(t, f.player), game.MsgTypeRoomState, game.MsgTypeMatchFullState)
+	if got := f.startedAt(t); !at.Equal(got) {
+		t.Errorf("o horário de início mudou de %v para %v", at, got)
+	}
+}
+
+func TestMatchStartStopsDuringFreshRecovery(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	f := newOpeningTable(t, pool, true)
+	master := f.lobby(t, f.master)
+	f.failStart(t, master)
+	closeMaster(t, master)
+	db := liveNPCMatch{pool: pool, hub: f.hub, match: f.match}
+	db.waitClosed(t)
+	f.reads.failEffects.Store(false)
+	row := db.hold(t, "LOCK TABLE scenes IN SHARE MODE")
+	retry := f.connect(t, f.master)
+	db.waitBlocked(t, row, "INSERT INTO scenes")
+	f.hub.Stop()
+	_ = retry.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var msg game.Message
+	if err := retry.ReadJSON(&msg); err != nil || msg.Type != game.MsgTypeError {
+		t.Fatalf("retomada interrompida = %s, erro = %v", msg.Type, err)
+	}
+	if _, _, err := retry.ReadMessage(); !websocket.IsCloseError(err, 1013) {
+		t.Fatalf("fechamento da retomada = %v", err)
+	}
+	if err := row.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.reopenAfterStop(t)
 }

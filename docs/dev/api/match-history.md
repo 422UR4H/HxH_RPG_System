@@ -185,6 +185,8 @@ Notas sobre `scenes[]` e `rounds[]`:
   `change_scene` e quando um round acaba — nenhuma ação na fila consegue mais pagar o preço — e
   outro nasce (o fim de um e o nascimento do outro vão juntos, na mesma transação). Uma cena em
   que se só conversou, um round que fechou sem turno — aparecem, com `turns: []`.
+  A sala grava a cena e o primeiro round na mesma transação. Uma interrupção
+  entre as duas escritas não deixa uma cena incompleta no histórico.
 - `mode` do round é o **último** regime em que ele esteve. Por onde ele passou, e quando, está
   nos `events` (`roundModeChanged`).
 - `finishedAt` ausente = round/cena ainda aberto.
@@ -954,7 +956,14 @@ curl -s -H "Authorization: Bearer $TOKEN_JOGADOR" \
 
 ### Entrada em um mapa
 
-O evento de round `mapEntered` é público. A abertura com mapa registra uma entrada. Cada [troca confirmada](match-maps-live.md) registra outra, mesmo antes do primeiro turno. Não há registro ao reconectar. O nome vem da campanha no instante da visita e permanece no histórico após uma renomeação. `storyAt` é omitido sem relógio definido. Se a cena também mudou, a entrada pertence ao novo round, no horário de chegada.
+O evento de round `mapEntered` é público. A abertura com mapa registra uma
+entrada, inclusive quando o mestre reconecta e conclui um início pendente
+na mesma sala. Uma reconexão comum ou a recriação da sala não gera outra
+entrada. Cada [troca confirmada](match-maps-live.md) registra outra, mesmo
+antes do primeiro turno. O nome vem da campanha no instante da visita e
+permanece no histórico após uma renomeação. `storyAt` é omitido sem relógio
+definido. Se a cena também mudou, a entrada pertence ao novo round, no horário
+de chegada.
 
 ```json
 {"uuid":"7065e855-f1a8-4a25-a0c1-213f30d2e845","kind":"mapEntered","createdAt":"2026-12-21T18:00:00Z","payload":{"mapUuid":"ab166fef-d06b-4075-a0ac-8a19ca541be8","name":"Ponte","storyAt":"2000-01-02T14:00:00"}}

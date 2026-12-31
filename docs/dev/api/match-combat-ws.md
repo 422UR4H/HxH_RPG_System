@@ -2824,11 +2824,11 @@ por cima e apagar o NPC da tela. `bars_updated` é o caminho documentado para "q
 que mexe nas barras", e é o único que incrementa `seq`. Mesmo assim `bars_updated.characters` já basta para
 desenhar o NPC nas barras, então o front não precisa esperar o `npc_added`.
 
-**Sem sessão viva (lobby), não há `bars_updated` nenhum atrás** — não existem barras para
-publicar. `npc_added` ainda sai, como confirmação de que o roster no banco mudou; o NPC só
-entra em combate quando a sala nascer (ver [`add_npc`](#add_npc)).
-
-**Disparado por:** [`add_npc`](#add_npc) aceito — com sessão viva ou não.
+**No lobby aberto**, o [`add_npc`](#add_npc) aceito confirma a inscrição no
+banco com `npc_added`. As barras só chegam ao iniciar a partida. Se o início
+já foi gravado e a sessão ainda precisa de recuperação, o comando do mestre
+recebe `game_error` e não emite `npc_added`. O jogador continua recebendo
+`forbidden` com “Só o mestre pode fazer isso.”
 
 ### `npc_cards`
 
@@ -3469,7 +3469,7 @@ a CD oculta impedir a leitura. Não deduza o valor por outras parcelas.
 | `invalid_payload` | O `payload` não casa com a struct daquele `type`. A mensagem nomeia qual. | Todas. |
 | `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `adjust_status_bar`, `set_vital_viewers`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). | `piece_moved`, `piece_removed`. |
-| `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
+| `match_not_started` | `"A partida ainda não começou."` | Comandos que exigem sessão. O mestre pode enviar [`add_npc`](#add_npc) no lobby aberto. Se o início aguarda recuperação, esse comando recebe `game_error`. |
 | `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
 | `invalid_status_bar` · `stale_status_bar` | [Ajustes das barras da ficha](match-status-effects.md#adjust_status_bar). | `adjust_status_bar` |
 | `status_effect_invalid` · `status_effect_exists` · `status_effect_not_found` · `unknown_character` · `restore_refused` | Comandos de efeitos de status (`restore_refused`: uma ação ou reação que o desfazer não pôde devolver, só ao mestre) — gatilhos em [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature). | `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |

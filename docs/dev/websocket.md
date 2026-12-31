@@ -214,7 +214,9 @@ type IKickPlayer interface {
 Depois do registro, as goroutines da sala não dependem do contexto HTTP.
 O contexto de `StartMatch` é cancelado por `Room.Stop`, inclusive com um registro
 à espera de `transitionMu`. A desconexão do mestre por si só deixa o comando
-terminar. A retomada durante a conexão usa o contexto reservado por `Hub.lockEntry`.
+terminar. A retomada durante a conexão usa o contexto reservado por `Hub.lockEntry`,
+inclusive ao gravar a cena e o round em uma sala recriada. Assim a parada pode
+interromper a gravação antes mesmo de o Hub publicar a sala.
 
 ## Referências de Código
 

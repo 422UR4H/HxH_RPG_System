@@ -410,7 +410,7 @@ func (r *Room) GetSession() *matchsession.MatchSession {
 // them, once the map is known. SyncPlayerMemories(nil, ...) below is a safe placeholder in
 // the meantime — nothing observable can happen between the two calls, since no message is
 // processed until Register completes.
-func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
+func (r *Room) RehydrateSession(ctx context.Context, session *matchsession.MatchSession) {
 	r.mu.Lock()
 	if r.session != nil {
 		r.mu.Unlock()
@@ -448,7 +448,7 @@ func (r *Room) RehydrateSession(session *matchsession.MatchSession) {
 	// The active pair is usually rows already — FindActiveSession rebuilt the session from them.
 	// It is not when the match had none to find (started before B15, or the start-time write
 	// failed): the session then opened a fresh pair, which becomes rows now, at birth (§4.5).
-	r.ensureActiveSceneAndRound(context.Background(), "rehydrate")
+	r.ensureActiveSceneAndRound(ctx, "rehydrate")
 }
 
 func (r *Room) IsMaster(userUUID uuid.UUID) bool {
@@ -1196,7 +1196,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	}
 	r.transitionMu.RLock()
 	defer r.transitionMu.RUnlock()
-	if r.GetState() == roomStateStarting {
+	if r.IsMaster(client.userUUID) && r.GetState() == roomStateStarting {
 		// Esses comandos podem alterar ou enviar o tabuleiro e o elenco
 		// mesmo sem sessão. Os demais mantêm as próprias recusas.
 		switch incoming.Type {

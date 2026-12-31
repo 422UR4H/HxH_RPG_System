@@ -2304,6 +2304,10 @@ mappings:
 
   - code_path: internal/gateway/pg/round/live_start_integration_test.go
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md
@@ -2316,7 +2320,8 @@ mappings:
         confidence: directly_affected
     notes: >-
       O handler real e o PostgreSQL verificam a espera por filtros e mapa, as
-      retomadas, a gravação de turnos e névoa, o par de cena e round e a parada.
+      recusas por permissão, as retomadas, a gravação de turnos e névoa e a
+      reabertura após a parada entre as escritas de cena e round.
 
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
@@ -3183,6 +3188,14 @@ mappings:
       overridden_action_values.
 
   # ─── Match: Persistência de turno (gateway) ───
+  - code_path: internal/gateway/pg/round/ensure_scene_and_round.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: A transação grava o par de cena e round por inteiro, inclusive na retomada da sala.
+
   - code_path: internal/gateway/pg/round/
     dev_docs:
       - path: docs/dev/api/match-history.md

@@ -164,8 +164,9 @@ Antes de B14 este verbo era como o mestre semeava o tabuleiro em memória do ser
 servidor não lia o mapa do banco, e derivava a linha de visão de cada jogador a partir do
 que chegava aqui. A seção anterior descreve como o servidor faz isso agora, sozinho.
 
-O servidor também recusa a sincronização enquanto aguarda a recuperação do
-início. Nesse caso ou se o remetente não for o mestre, responde com `forbidden`.
+O servidor recusa a sincronização do mestre com `forbidden` enquanto aguarda
+a recuperação do início. Para um jogador, a recusa continua sendo `forbidden`
+com a mensagem “Só o mestre pode fazer isso.”
 
 ```json
 { "type": "error", "payload": "{\"code\":\"forbidden\",\"message\":\"...\"}" }

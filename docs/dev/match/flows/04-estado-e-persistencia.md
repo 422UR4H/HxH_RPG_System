@@ -128,7 +128,12 @@ fora de `r.mu`:
 | `change_scene` | `IRoundRepository.CloseSceneAndRound` | `Room` |
 | round acaba sem turno fechado no mesmo comando (nenhuma ação na fila consegue mais pagar o preço) | `IRoundRepository.PersistRoundClose` (fim + round seguinte, uma transação) | `Room` |
 | `start_match` no lobby | `IRepository.StartMatch` (início e participantes na mesma transação) | `StartMatchUC` |
-| início confirmado, inclusive na retomada | `IRoundRepository.EnsureSceneAndRound` se o par ainda não estiver gravado | `Room` |
+| início confirmado, inclusive na retomada | `IRoundRepository.EnsureSceneAndRound` (uma transação se o par ainda não estiver gravado) | `Room` |
+
+Uma parada entre os dois comandos `INSERT` desfaz a cena e permite à próxima sala
+abrir um único par de cena e round. Os fechamentos de turno, de round, de
+cena e de partida e a troca de mapa usam o mesmo gravador dentro das suas
+próprias transações.
 
 Se a recarga do tabuleiro ou a criação da sessão falhar depois de confirmar
 o início, a [retomada](02-ciclo-de-vida-da-partida.md) preserva o horário e
