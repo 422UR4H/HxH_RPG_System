@@ -134,9 +134,10 @@ cliente:
 - **se a última carga falhou e a sala está sem tabuleiro**, qualquer conexão
   pode repetir a leitura no lobby aberto ou com a sessão pronta. Uma conexão
   que ainda não consegue carregar o tabuleiro recebe
-  `board_unavailable`. A retentativa de um jogador reenvia o `map_full_state` aos demais só
-  quando dá certo, e nunca reenvia `match_full_state` (só o registro do mestre, que segue a
-  reidratação da sessão, faz isso). Um tabuleiro instalado nunca é recarregado por jogador.
+  `board_unavailable`. Só uma leitura bem-sucedida reenvia `map_full_state`
+  aos demais. Com sessão ativa, a tentativa do mestre também reenvia
+  `match_full_state` mesmo se a leitura falhar. A do jogador não reenvia
+  esse retrato. Um tabuleiro instalado nunca é recarregado por jogador.
 
 O `map_full_state` que cada cliente recebe ao se conectar (ver `piece_moved`/`piece_removed`
 em [`match-combat-ws.md`](match-combat-ws.md)) já reflete esse tabuleiro, filtrado por LOS do
@@ -175,8 +176,10 @@ com a mensagem “Só o mestre pode fazer isso.”
 ```
 
 Com sessão em andamento e [tabuleiro indisponível](#board_unavailable),
-o mestre ainda recebe `map_full_state` sem mapa. Esse pedido legado não
-grava nada nem impede a próxima conexão de tentar a leitura de novo.
+o mestre ainda recebe `map_full_state` sem mapa. Se a sala já leu
+[a revisão e os mapas visitados](match-maps-live.md), esses dados seguem
+na resposta. Esse pedido legado não grava nada nem impede a próxima
+conexão de tentar a leitura de novo.
 
 #### Paredes que o jogador recebe em `map_full_state`
 

@@ -3077,7 +3077,11 @@ omite `openTurn` e a corrente da ação. Aguarde `turn_opened` e, quando couber,
 e a origem do trajeto oculto continuam fora de `action.move`. A posição atual da
 peça segue as mensagens do mapa.
 
-Quem já estava conectado também recebe `match_full_state` (logo depois do `map_full_state` reenviado) quando a sessão é restaurada depois de um reinício do servidor, e **só no registro do mestre** (é ele que segue a reidratação; a retentativa de carga de um jogador, ver [`board_unavailable`](#board_unavailable), jamais reenvia `match_full_state` aos demais, ou a UI armada de todos seria zerada) — o jogador que chegou antes da reidratação foi recebido sem sessão e, sem isso, ficaria sem ele.
+Quem chegou antes da restauração da sessão também precisa receber o retrato.
+Com sessão ativa, quando o registro do mestre tenta carregar o tabuleiro,
+a sala reenvia `match_full_state` aos demais. Se a leitura der certo,
+`map_full_state` vem antes. A tentativa de um jogador preserva o estado
+de combate de quem já estava conectado (ver [`board_unavailable`](#board_unavailable)).
 
 ### `piece_moved` (também servidor → cliente, na ABERTURA do turno)
 
@@ -3299,10 +3303,12 @@ e, em `enqueue_action`, Furtividade, busca ou golpe corpo a corpo de quem está
 Escondido com CD. A fila, as barras e a tentativa vigente ficam intactas.
 Quando a sala confirma que a partida não tem mapa, vale a comparação a distância zero.
 
-**A conexão continua aberta**, e o `match_full_state` segue sendo enviado como sempre. Se uma
-tentativa disparada por outra conexão der certo depois, quem está conectado recebe o
-`map_full_state` normalmente, e ele substitui este estado de falha. Uma tentativa que
-falha de novo não manda nada aos demais conectados: o estado de falha deles continua valendo.
+**A conexão continua aberta**. Com sessão ativa, quem conecta recebe
+`match_full_state` depois do erro. Se outra conexão recuperar o tabuleiro,
+os demais recebem `map_full_state` e saem do estado de falha. Se a nova
+tentativa falhar, a sala não reenvia o mapa. A tentativa do mestre com
+sessão ativa reenvia `match_full_state` aos demais mesmo na falha.
+A tentativa do jogador nunca reenvia esse retrato aos demais.
 
 **O que o cliente faz:** mostrar que o carregamento do mapa falhou e sugerir recarregar a
 página. Recarregar = reconectar, e a reconexão tenta carregar de novo.

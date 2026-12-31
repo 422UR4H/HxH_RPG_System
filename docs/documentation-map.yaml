@@ -2313,6 +2313,8 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2322,7 +2324,8 @@ mappings:
     notes: >-
       O handler real e o PostgreSQL verificam a espera por filtros e mapa, as
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
-      reabertura após a parada entre as escritas de cena e round.
+      reabertura após a parada entre as escritas de cena e round. Os testes
+      podem cancelar só a leitura da revisão e dos mapas visitados.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:
@@ -2342,6 +2345,8 @@ mappings:
       Falha da leitura de exploração no início com herança e na retomada.
       Verifica as recusas antes da recuperação, o mapa entregue a cada conexão
       e as paredes lembradas após salvar, reabrir e trocar de mapa.
+      Ao voltar ao primeiro mapa, a revisão barra ações antigas mesmo com
+      o tabuleiro indisponível.
 
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
@@ -2409,6 +2414,9 @@ mappings:
       O chat espera uma vaga na fila sem tomar a trava da transição.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
+      Se a leitura da exploração falha na retomada, loadBoard conserva a
+      revisão e os mapas visitados já lidos. Só o registro do mestre com
+      tentativa de carga reenvia match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.

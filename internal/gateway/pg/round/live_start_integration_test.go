@@ -50,6 +50,7 @@ type openingReads struct {
 	appmatch.IStatusEffectReader
 	*matchboarduc.LoadMatchBoardUC
 	failBoard, failEffects, failScan atomic.Bool
+	failMapState                     atomic.Bool
 	firstRead, secondRead, release   chan struct{}
 	emptyReads                       atomic.Int32
 }
@@ -65,6 +66,13 @@ func (r *openingReads) Load(ctx context.Context, id uuid.UUID) (*matchboard.Boar
 		ctx = failQuery(ctx)
 	}
 	return r.LoadMatchBoardUC.Load(ctx, id)
+}
+
+func (r *openingReads) MapState(ctx context.Context, id uuid.UUID) (int64, []uuid.UUID, error) {
+	if r.failMapState.Load() {
+		ctx = failQuery(ctx)
+	}
+	return r.LoadMatchBoardUC.MapState(ctx, id)
 }
 
 func (r *openingReads) ListBySheets(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]statuseffect.Effect, error) {
@@ -184,7 +192,7 @@ func (f *openingTable) serve(t *testing.T) {
 		KickPlayerUC: enrollment.NewKickPlayerUC(matches, enrollments),
 		StartMatchUC: appmatch.NewStartMatchUC(matches), InitSessionUC: init,
 		LoadBoardUC: f.reads, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories),
-		MemoryLoader: memories, MapDestination: load, MapWriter: rounds,
+		MemoryLoader: memories, MapDestination: f.reads, MapWriter: rounds,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
 		OpenNextActionUC: appmatch.NewOpenNextActionUC(appmatch.NewCloseRoundUC()),
 		EnqueueActionUC:  appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),

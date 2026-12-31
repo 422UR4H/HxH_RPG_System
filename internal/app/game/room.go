@@ -795,8 +795,10 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	board, err := r.deps.LoadBoardUC.Load(ctx, r.matchUUID)
 	var revision int64
 	var visited []uuid.UUID
+	var mapStateLoaded bool
 	if err == nil && r.deps.MapDestination != nil {
 		revision, visited, err = r.deps.MapDestination.MapState(ctx, r.matchUUID)
+		mapStateLoaded = err == nil
 	}
 	// Na retomada, a sessão já existe. Instalar o mapa sem recuperar a
 	// exploração faria a próxima gravação substituir as paredes já vistas.
@@ -812,6 +814,11 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	if err != nil {
 		log.Printf("load match board for match %s: %v", r.matchUUID, err)
 		r.mu.Lock()
+		// Se só a exploração falhou, a revisão lida continua valendo para
+		// recusar comandos antigos sem instalar o tabuleiro incompleto.
+		if mapStateLoaded {
+			r.mapRevision, r.visitedMaps = revision, visited
+		}
 		r.boardLoadFailed = true
 		r.mu.Unlock()
 		return false, true
