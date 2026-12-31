@@ -141,6 +141,13 @@ o elenco. A sala relê o mapa ativo e associa seu UUID à sessão antes de
 calcular a visão. Assim o fechamento do turno grava a memória da névoa
 no mesmo mapa que recebeu os movimentos.
 
+Ao recriar a sala, `RehydrateSession` ainda não conhece o mapa. No registro,
+`loadBoard` lê também a exploração antes de instalar o tabuleiro. Se a leitura
+falhar, a sala continua sem UUID de mapa e `boardSnapshotLocked` não entrega
+memórias para gravação. Assim o próximo salvamento não substitui descobertas
+anteriores por uma lista incompleta. A próxima conexão pode
+[recuperar o tabuleiro](../../api/match-combat-ws.md#board_unavailable).
+
 Erros de persistência durante o jogo são **logados e ignorados** — a partida em memória é a
 autoridade em runtime. É uma escolha consciente (não travar a mesa por causa do banco), mas
 significa que divergência memória↔banco passa silenciosa.

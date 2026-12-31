@@ -84,9 +84,11 @@ A conexão continua aberta. Reconectar tenta a leitura de novo. Ver
 #### `start_match`
 
 O mestre inicia a partida. Se falhar a gravação do início e dos participantes,
-o lobby continua aberto. Se a gravação já confirmou, a sala aguarda a recarga do
-mapa ativo, a sessão e as permissões de cada jogador antes de anunciar a partida.
-Uma partida sem mapa pode começar normalmente.
+o lobby continua aberto. Depois da confirmação, a sala aguarda o mapa ativo,
+a sessão e as permissões de cada jogador antes de anunciar a partida. Com mapa,
+também precisa ler a exploração de cada jogador, inclusive a que veio por
+[herança](match-maps.md). Uma leitura sem descobertas é válida. Uma partida
+sem mapa pode começar normalmente.
 
 Se falhar uma dessas etapas obrigatórias, o mestre recebe `error` com código
 `forbidden` **no mesmo socket, que continua aberto**. Ele pode repetir
@@ -171,6 +173,10 @@ com a mensagem “Só o mestre pode fazer isso.”
 ```json
 { "type": "error", "payload": "{\"code\":\"forbidden\",\"message\":\"...\"}" }
 ```
+
+Com sessão em andamento e [tabuleiro indisponível](#board_unavailable),
+o mestre ainda recebe `map_full_state` sem mapa. Esse pedido legado não
+grava nada nem impede a próxima conexão de tentar a leitura de novo.
 
 #### Paredes que o jogador recebe em `map_full_state`
 

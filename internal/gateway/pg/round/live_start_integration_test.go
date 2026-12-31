@@ -28,6 +28,7 @@ import (
 	pgenrollment "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/enrollment"
 	pgfog "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/fog"
 	pgmap "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/map"
+	pgmasteraction "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/masteraction"
 	pgmatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	pgmatchboard "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchboard"
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
@@ -183,7 +184,8 @@ func (f *openingTable) serve(t *testing.T) {
 		KickPlayerUC: enrollment.NewKickPlayerUC(matches, enrollments),
 		StartMatchUC: appmatch.NewStartMatchUC(matches), InitSessionUC: init,
 		LoadBoardUC: f.reads, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories),
-		MemoryLoader: memories, MapDestination: load,
+		MemoryLoader: memories, MapDestination: load, MapWriter: rounds,
+		MasterActionRepo: pgmasteraction.NewRepository(pool),
 		OpenNextActionUC: appmatch.NewOpenNextActionUC(appmatch.NewCloseRoundUC()),
 		EnqueueActionUC:  appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),
 		AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets), SheetOwnership: sheets, StatusEffectRepo: effects,
@@ -471,7 +473,7 @@ func (f *openingTable) playerMessage(t *testing.T, c *websocket.Conn) game.Messa
 	return m
 }
 
-func (f *openingTable) filtered(t *testing.T, c *websocket.Conn, first, last game.MessageType) {
+func (f *openingTable) filtered(t *testing.T, c *websocket.Conn, first, last game.MessageType) game.MapFullStatePayload {
 	t.Helper()
 	var view game.MapFullStatePayload
 	for _, want := range []game.MessageType{first, game.MsgTypeMapFullState, last} {
@@ -494,6 +496,7 @@ func (f *openingTable) filtered(t *testing.T, c *websocket.Conn, first, last gam
 	if view.MapUUID != f.board.String() || len(view.Pieces) != 1 || view.Pieces[0].PieceID != "vigia" || len(view.VisiblePolygons) == 0 {
 		t.Fatalf("esperava só o vigia e sua visão no mapa %v, recebi %+v", f.board, view)
 	}
+	return view
 }
 
 func TestMatchStartKeepsHiddenPiecePrivate(t *testing.T) {

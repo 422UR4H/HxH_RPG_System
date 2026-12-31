@@ -206,9 +206,13 @@ tabuleiro e o fog vão na transação do `PersistTurnClose`, com o turno); fora 
 `Room.persistBoard(reason)`. Uma falha é logada e engolida — a jogada em memória continua
 valendo, só a gravação que se perde (mesma política de `persistClosedTurn`).
 
-**O fog do jogador vai junto.** Cada salvamento também grava a memória explorada de cada
-jogador (`player_memories`, ver [`maps.md`](maps.md)) — a mesma gravação, para que um
-reinício do servidor devolva tabuleiro e memória juntos e nunca um sem o outro.
+**Exploração por jogador.** Com a sessão ativa, a sala grava em `player_memories`
+as [paredes já vistas](maps.md#map_full_state) por partida, mapa e jogador. Se a consulta não
+encontrar uma linha ou trouxer uma lista vazia, o jogador começa com o que vê
+agora. Se a consulta falhar, o [início aguarda nova tentativa](game-lobby.md#start_match).
+Ao reabrir uma partida em andamento, vale
+[`board_unavailable`](match-combat-ws.md#board_unavailable). A leitura seguinte
+recupera as paredes anteriores e acrescenta as que agora estão à vista.
 
 **Reinício:** ver a tabela em [`match-combat-ws.md`](match-combat-ws.md#reinício-recarga-queda).
 

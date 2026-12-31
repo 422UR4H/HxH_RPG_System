@@ -56,6 +56,9 @@ sequenceDiagram
         Note over S: cena Roleplay vazia + round Free<br/>scenePersisted = roundPersisted = false
     end
     IUC-->>R: *MatchSession
+    opt há mapa ativo
+        R->>DB: lê a exploração dos jogadores neste mapa
+    end
     R->>S: SyncMapState(walls, grid)
     R->>S: SetPieceSource(r)
     R->>S: SetMapUUID(mapUUID)
@@ -65,8 +68,8 @@ sequenceDiagram
     R-->>M: match_started, map_full_state e bars_updated por destinatário
 ```
 
-Se a recarga do mapa ou a criação da sessão falhar, o mestre pode repetir
-o comando ou reconectar. A sala evita uma segunda transação de início.
+Se o servidor não conseguir ler o mapa, criar a sessão ou recuperar a exploração,
+o mestre pode repetir o comando ou reconectar. A sala evita uma segunda transação de início.
 A [trava da transição](../../websocket.md#máquina-de-estados) também impede que
 uma reconexão consulte o par ativo vazio enquanto o primeiro início ainda o
 está criando. Se a sala já fechou, a próxima recupera a partida do banco.

@@ -118,6 +118,8 @@ partida, o game server roda o MESMO caminho do `add_npc` — `AddMatchNPCUC`, in
 `npc_added` e [`character_vitals_updated`](match-status-effects.md#character_vitals_updated)
 para o mestre e `bars_updated` — e só então cria a peça. Um NPC que já participa só
 ganha a peça. Tirar a peça (`remove`) **não** o desinscreve.
+Enquanto o [tabuleiro estiver indisponível](match-combat-ws.md#board_unavailable),
+a tentativa de pôr a peça falha antes de inscrever o NPC.
 
 Nos dois caminhos pelo WS, se o mestre reconectar e pedir o fim da partida durante a
 inscrição, o fim espera o comando inteiro. Se o fim já estiver em curso, a inscrição

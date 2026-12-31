@@ -2113,6 +2113,7 @@ mappings:
       arrastar, pôr e tirar peça no meio da partida, com ou sem turno aberto;
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
+      Com o tabuleiro indisponível, recusa a colocação antes de inscrever o NPC.
       Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
 
   - code_path: internal/app/game/master_action_record.go
@@ -2323,6 +2324,25 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round.
 
+  - code_path: internal/gateway/pg/round/live_fog_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Falha da leitura de exploração no início com herança e na retomada.
+      Verifica as recusas antes da recuperação, o mapa entregue a cada conexão
+      e as paredes lembradas após salvar, reabrir e trocar de mapa.
+
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2430,12 +2450,10 @@ mappings:
       applyClosedEscapes, before persistClosedTurn — since 2026-10-01 the close's board
       goes inside PersistTurnClose's transaction instead) and the master's wall
       interact/reveal all call it. RoomDeps.SaveBoardUC/MemoryLoader (nil = no
-      persistence capability, same rule as LoadBoardUC). StartMatch and
-      RehydrateSession seed a session's fog memory from MemoryLoader instead of
-      SyncPlayerMemories(nil, ...) — RehydrateSession itself still seeds none (its
-      own doc comment explains why: the real mapUUID is not known until
-      loadBoard runs moments later, on the same register path, which is where a
-      rehydrated session's persisted memory now actually arrives).
+      persistence capability, same rule as LoadBoardUC).
+      Se MemoryLoader falhar, resumeStart aguarda a nova tentativa do mestre.
+      Com a sessão restaurada, loadBoard só instala o tabuleiro depois de ler
+      a exploração do mapa ativo. Qualquer conexão pode repetir a carga.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are

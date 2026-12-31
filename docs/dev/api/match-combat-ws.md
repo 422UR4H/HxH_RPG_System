@@ -1356,7 +1356,13 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
      apaga histórico; o personagem continua nas barras. O dono da peça (jogador) recebe um
      `map_full_state` com a linha de visão refeita — a peça era um dos pontos de onde ele via.
 
-   Sai `piece_moved` (arrastar, pôr) ou `piece_removed` (tirar) com a projeção de fog de
+   Com o [tabuleiro indisponível](#board_unavailable), o servidor não consegue
+   distinguir um arrasto de uma peça nova. Antes de criar uma peça ou inscrever
+   um NPC, recusa a colocação com `game_error` e a mensagem “Não foi possível
+   carregar o mapa. Entre de novo na partida.” Uma partida sem mapa por escolha
+   continua aceitando a colocação.
+
+   Quando a ação é aceita, sai `piece_moved` (arrastar, pôr) ou `piece_removed` (tirar) com a projeção de fog de
    [`piece_moved`](#piece_moved-servidor) **para todos, inclusive o mestre** — a tela dele
    espera essa confirmação; o `senderId` vem zero (autor servidor). Depois, o mestre recebe
    [`master_action_enqueued`](#master_action_enqueued) — **só ele**: o eco carrega a posição,
@@ -3096,8 +3102,10 @@ motor de combate acrescenta:
 > continua acontecendo em pleno combate.
 
 > **O tabuleiro é do servidor desde B14** (spec §4.3, "Quem carrega") — carregado do banco
-> quando a sala nasce e, enquanto a partida é lobby, a cada conexão do mestre; depois que
-> começa, só no nascimento. `map_state_sync` **não escreve mais nada**: é aceito, ignorado,
+> quando a sala nasce, a cada conexão do mestre no lobby e na confirmação do início.
+> Na partida em andamento, a sala conserva o tabuleiro instalado e
+> [repete a leitura se a carga falhou](#board_unavailable).
+> `map_state_sync` **não escreve mais nada**: é aceito, ignorado,
 > e responde só ao remetente com o `map_full_state` atual — será removido do contrato
 > quando a Fase 13 tirar o envio do front. Ver a seção "O tabuleiro é do servidor" em
 > [`game-lobby.md`](game-lobby.md) para o detalhe completo.
@@ -3271,7 +3279,9 @@ nova recebe normalmente tudo que se passar dali em diante.
 
 A sala envia esse erro quando está sem tabuleiro (sem `mapUUID`, peça ou
 parede) e falha a leitura no registro. Isso inclui um lobby cujo anexo foi
-removido. Enquanto a sala continuar sem tabuleiro depois da falha, cada
+removido. Na retomada da sessão, inclui também uma falha ao ler as paredes
+que cada jogador já viu no mapa ativo. O servidor aguarda essa leitura para
+instalar o tabuleiro. Enquanto a sala continuar sem tabuleiro depois da falha, cada
 conexão tenta carregar de novo. Uma leitura que confirma a ausência de
 mapa é um sucesso. Um jogador nunca recarrega um tabuleiro instalado.
 

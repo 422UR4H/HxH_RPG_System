@@ -77,7 +77,7 @@ Lobby → Starting (interno) → Playing → Closed
   início e do elenco. Uma falha antes da confirmação mantém o lobby aberto.
 - **Starting** → **Playing** quando `resumeStart` instala a sessão, o mapa ativo
   e os filtros. O estado interno `roomStateStarting` nunca sai em `room_state`.
-  Se a recarga do mapa ou `Init` falhar, o mestre pode repetir
+  Se falhar a recarga do mapa, `Init` ou a leitura da exploração, o mestre pode repetir
   [`start_match`](api/game-lobby.md#start_match) ou reconectar. Ambos retomam
   a preparação da sessão a partir do início gravado.
 - **Playing** → **Closed** quando a sala fica sem clientes e sem comandos do mestre em curso, quando o `end_match` é gravado (`match_ended` e fechamento 4002) ou via `Hub.Stop()`.
@@ -90,6 +90,11 @@ cobre também a gravação do par e os envios iniciais. O I/O fica fora de `r.mu
 Ao registrar, a sala confere se o início continua pendente antes de substituir um
 socket da mesma conta ou enviar o mapa. Ver o
 [ciclo da partida](match/flows/02-ciclo-de-vida-da-partida.md).
+
+Com a sessão já restaurada, `MemoryLoader` faz parte da carga do tabuleiro
+no registro. Se a consulta falhar, a conexão permanece aberta com
+[`board_unavailable`](api/match-combat-ws.md#board_unavailable). Uma nova
+conexão de mestre ou jogador tenta recuperar o mapa e a exploração juntos.
 
 O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
 em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.

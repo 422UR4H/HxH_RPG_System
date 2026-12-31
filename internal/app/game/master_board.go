@@ -164,25 +164,28 @@ func (r *Room) masterMoveOrPlacePiece(
 		return "", masteraction.PieceContent{}, nil, false
 	}
 	_, participant := session.GetCharToPlayer()[charID.String()]
+	unavailable := r.boardLoadFailed && !r.hasBoardLocked()
 	r.mu.Unlock()
 
-	// Place. A character that is not a participant has to become one first, and only the
-	// master's NPC can: a player's character enters a match by enrollment, not by the master
-	// dropping a token. The ownership read is I/O, so it runs unlocked.
-	if !participant {
-		if r.deps.SheetOwnership != nil {
-			rel, err := r.deps.SheetOwnership.GetCharacterSheetRelationshipUUIDs(context.Background(), charID)
-			if err == nil && rel.PlayerUUID != nil {
-				client.SendMessage(NewErrorMessage("not_participant",
-					"Um personagem de jogador que não está na partida não pode ir para o mapa."))
-				return "", masteraction.PieceContent{}, nil, false
-			}
-			// A read error falls through on purpose: enrollLiveNPC reads the sheet again through
-			// AddMatchNPCUC, whose guards answer it (not_found, invalid_npc) exactly as add_npc does.
+	// Só um NPC do mestre pode entrar pela peça. A consulta de posse fica
+	// fora de r.mu e preserva a recusa de PJ mesmo durante uma falha do mapa.
+	if !participant && r.deps.SheetOwnership != nil {
+		rel, err := r.deps.SheetOwnership.GetCharacterSheetRelationshipUUIDs(context.Background(), charID)
+		if err == nil && rel.PlayerUUID != nil {
+			client.SendMessage(NewErrorMessage("not_participant",
+				"Um personagem de jogador que não está na partida não pode ir para o mapa."))
+			return "", masteraction.PieceContent{}, nil, false
 		}
-		if !r.enrollLiveNPC(client, charID) {
-			return "", masteraction.PieceContent{}, nil, false // already answered
-		}
+		// Se a consulta falhar, enrollLiveNPC relê a ficha e aplica as recusas de add_npc.
+	}
+	// Sem a leitura, um arrasto criaria outra peça e a sala passaria a
+	// considerar o tabuleiro instalado. Recuse antes de inscrever um NPC.
+	if unavailable {
+		client.SendMessage(NewErrorMessage("game_error", boardUnavailableMessage))
+		return "", masteraction.PieceContent{}, nil, false
+	}
+	if !participant && !r.enrollLiveNPC(client, charID) {
+		return "", masteraction.PieceContent{}, nil, false // already answered
 	}
 
 	visible := true

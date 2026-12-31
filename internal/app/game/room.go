@@ -399,17 +399,10 @@ func (r *Room) GetSession() *matchsession.MatchSession {
 	return r.session
 }
 
-// RehydrateSession restores session after a backend restart. Only called when
-// the match was already started in DB but the in-memory Room has no session.
-//
-// It seeds NO persisted fog memory itself: this runs BEFORE Register, on purpose (see the
-// comment at its one call site in handler.go), which is BEFORE loadBoard has ever run for
-// this fresh Room — so the real mapUUID a memory needs (spec §4.3) is not known here yet.
-// loadBoard's own session-branch, moments later on the SAME goroutine's path through Run's
-// register case, is what loads the persisted rows and calls SyncPlayerMemories again with
-// them, once the map is known. SyncPlayerMemories(nil, ...) below is a safe placeholder in
-// the meantime — nothing observable can happen between the two calls, since no message is
-// processed until Register completes.
+// RehydrateSession restaura uma partida já iniciada antes do primeiro registro.
+// O UUID do mapa ainda é desconhecido. No registro, loadBoard instala mapa e
+// memória juntos. Até conseguir ler os dois, a sessão fica sem tabuleiro e
+// boardSnapshotLocked não grava a memória provisória.
 func (r *Room) RehydrateSession(ctx context.Context, session *matchsession.MatchSession) {
 	r.mu.Lock()
 	if r.session != nil {
@@ -805,35 +798,23 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	if err == nil && r.deps.MapDestination != nil {
 		revision, visited, err = r.deps.MapDestination.MapState(ctx, r.matchUUID)
 	}
+	// Na retomada, a sessão já existe. Instalar o mapa sem recuperar a
+	// exploração faria a próxima gravação substituir as paredes já vistas.
+	var mems []fogentity.PlayerMemory
+	if err == nil && board != nil && r.deps.MemoryLoader != nil {
+		r.mu.RLock()
+		hasSession := r.session != nil
+		r.mu.RUnlock()
+		if hasSession {
+			mems, err = r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, board.MapUUID)
+		}
+	}
 	if err != nil {
 		log.Printf("load match board for match %s: %v", r.matchUUID, err)
 		r.mu.Lock()
 		r.boardLoadFailed = true
 		r.mu.Unlock()
 		return false, true
-	}
-
-	// Whether there is already a live session to seed memories for is read under its OWN
-	// lock, before the (possible) memory read below — a DB round trip must never run inside
-	// the critical section that applies the board, the same reason LoadBoardUC.Load itself
-	// ran above, outside any lock. This is the ONLY place loadBoard's session-branch ever
-	// really fires for a session that did not just come from THIS call (see boardLoaded's own
-	// doc comment): a session set by RehydrateSession, moments earlier and with no mapUUID to
-	// seed memories from yet (spec §4.3; RehydrateSession itself seeds none — this is where a
-	// rehydrated session's persisted fog memory actually arrives).
-	r.mu.RLock()
-	hasSession := r.session != nil
-	r.mu.RUnlock()
-
-	var mems []fogentity.PlayerMemory
-	if board != nil && hasSession && r.deps.MemoryLoader != nil {
-		m, merr := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, board.MapUUID)
-		if merr != nil {
-			log.Printf("load match board: load player memories for match %s map %s: %v",
-				r.matchUUID, board.MapUUID, merr)
-		} else {
-			mems = m
-		}
 	}
 
 	r.mu.Lock()
@@ -995,11 +976,10 @@ func (r *Room) resumeStart(ctx context.Context) error {
 	r.mu.RUnlock()
 	var mems []fogentity.PlayerMemory
 	if mapUUID != uuid.Nil && r.deps.MemoryLoader != nil {
-		m, merr := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapUUID)
-		if merr != nil {
-			log.Printf("start_match: load player memories for match %s map %s: %v", r.matchUUID, mapUUID, merr)
-		} else {
-			mems = m
+		mems, err = r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapUUID)
+		if err != nil {
+			log.Printf("Falha ao ler a exploração da partida %s no mapa %s: %v", r.matchUUID, mapUUID, err)
+			return errtext.Sentence(boardUnavailableMessage)
 		}
 	}
 
