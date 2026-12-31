@@ -67,8 +67,8 @@ func (s *MatchSession) barsView(isMaster bool, pid uuid.UUID, sees func(uuid.UUI
 	var imitated map[barKey]float64
 	if !isMaster {
 		hidden := s.hiddenFeintMoves(pid)
+		imitated = s.feintAccountFor(pid, hidden).carry
 		if len(hidden) > 0 {
-			imitated = s.feintCarryFor(hidden, func(id uuid.UUID) bool { return s.charToPlayer[id.String()] == pid })
 			if s.feintBars != nil && hidden[s.feintBars.id] {
 				mask = s.feintBars
 			}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -160,4 +161,50 @@ func TestWaitingFeintPricesAlsoApplyToTheOtherRows(t *testing.T) {
 	if y.Action.Carry != 4 || y.Move.Carry != 0 {
 		t.Fatalf("Y should return to true prices after settlement: %+v", y)
 	}
+}
+
+func TestWaitingFeintRestoredByStatusCanStillBeRevealed(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	x := fakeAttack(r.x, r.y)
+	x.Attack, x.Move = nil, dashBy(r.x).Move
+	r.enqueue(t, r.px, x)
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		r.s.GetActiveRound().FreezePrice(bar, 16)
+	}
+	if _, err := r.s.CloseRound(); err != nil {
+		t.Fatal(err)
+	}
+	r.s.SetRollSource(fixedSource{face: 9})
+	y := attackOn(r.y)
+	y.Move = dashBy(r.y).Move
+	r.enqueue(t, r.py, y)
+	if _, err := r.s.PullAction(y.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(p, m int, act, move float64) {
+		t.Helper()
+		view := r.s.PlayerBarsView(r.pz, nil)
+		row := charView(t, view, r.x)
+		if view.Prices[action.BarAction] != p || view.Prices[action.BarMove] != m || row.Action.Carry != act || row.Move.Carry != move {
+			t.Errorf("prices %v, X %v/%v, want %d/%d and %v/%v", view.Prices, row.Action.Carry, row.Move.Carry, p, m, act, move)
+		}
+	}
+	check(18, 12, 16, 12)
+	setEffects(r.s, r.x, kindOnly(r.x, statuseffect.KindStunned))
+	drops := r.s.DropRefusedByStatus(r.x)
+	check(18, 12, 16, 12)
+	setEffects(r.s, r.x)
+	if restored, refused := r.s.RestoreCancelledByStatus(drops); len(restored) != 1 || restored[0].GetID() != x.GetID() {
+		t.Fatalf("restored %v, refused %v", restored, refused)
+	}
+	check(18, 12, 16, 12)
+	if _, err := r.s.PullAction(x.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	check(18, 12, 16, 12)
+	if _, err := r.s.CloseOpenTurn(); err != nil {
+		t.Fatal(err)
+	}
+	check(12, 18, 12, 16)
 }

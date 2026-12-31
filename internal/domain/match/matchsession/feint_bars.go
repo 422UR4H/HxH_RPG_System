@@ -1,6 +1,7 @@
 package matchsession
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -11,17 +12,27 @@ import (
 	"github.com/google/uuid"
 )
 
-// A fila continua privada. Só o preço e o crédito que ela determina
-// imitam o movimento até o leitor reconhecer a finta ou o turno liquidar.
+// A fila é privada. Cancelar, trocar por uma reação ou retirar por status
+// não revela a finta que já entrou num preço ou numa espera. Só a leitura
+// ou a liquidação daquela ação retira a imitação dos fatos anteriores.
+func (s *MatchSession) rememberFeintMoves(pending []*action.Action) {
+	for _, a := range pending {
+		if a.Feint == nil || a.Move == nil {
+			continue
+		}
+		if s.feintHistory.owners == nil {
+			s.feintHistory.owners = make(map[uuid.UUID]uuid.UUID)
+		}
+		s.feintHistory.owners[a.GetID()] = s.charToPlayer[a.GetActorID().String()]
+	}
+}
+
 func (s *MatchSession) hiddenFeintMoves(pid uuid.UUID) map[uuid.UUID]bool {
 	hidden := make(map[uuid.UUID]bool)
-	for _, a := range s.activeQueue.All() {
-		if a.Feint != nil && a.Move != nil && s.charToPlayer[a.GetActorID().String()] != pid {
-			hidden[a.GetID()] = true
+	for id, owner := range s.feintHistory.owners {
+		if owner != pid && !s.FeintReader(id, pid) {
+			hidden[id] = true
 		}
-	}
-	if m := s.feintBars; m != nil && s.charToPlayer[m.actor.String()] != pid && !s.FeintReader(m.id, pid) {
-		hidden[m.id] = true
 	}
 	return hidden
 }
@@ -76,6 +87,7 @@ func (s *MatchSession) captureFeintBars(opened *action.Action) {
 				speed: shown.BarSpeed(action.BarMove), actionIndex: len(acts), moveIndex: len(moves)}
 		}
 	}
+	s.rememberFeintMoves(pending)
 	if s.feintPrices.initial == nil {
 		prices := s.RoundPrices()
 		if len(prices) == len(viewBars) || !slices.ContainsFunc(pending, func(a *action.Action) bool {
@@ -154,9 +166,10 @@ type feintWait struct {
 
 func (s *MatchSession) rememberFeintWait(actual, public barClosing) {
 	defer func() { s.feintPrices = feintPrices{} }()
-	hidden := s.hiddenFeintMoves(uuid.Nil)
-	if len(hidden) == 0 {
-		s.feintWaits = nil
+	s.rememberFeintMoves(actual.in.Queue.All())
+	f := &s.feintHistory
+	if len(f.owners) == 0 && len(f.visible) == 0 {
+		*f = feintHistory{}
 		return
 	}
 	w := feintWait{
@@ -187,37 +200,80 @@ func (s *MatchSession) rememberFeintWait(actual, public barClosing) {
 			w.states[barKey{id, bar}] = row
 		}
 	}
-	// Uma única finta só tem duas leituras. Conserve os saldos da
-	// imitação como ponto de partida, sem acumular rounds de espera.
-	// Na sobreposição, preserve os fatos até saber qual se revela antes.
-	if len(hidden) == 1 && len(s.feintWaits) > 0 {
-		third := s.feintCarryFor(hidden, func(uuid.UUID) bool { return false })
-		owner := s.feintCarryFor(hidden, func(uuid.UUID) bool { return true })
-		for k, carry := range third {
-			row := w.states[k]
-			row.public, row.real = carry, owner[k]
-			w.states[k] = row
-		}
-		s.feintWaits = nil
-	}
-	s.feintWaits = append(s.feintWaits, w)
-	s.feintWaits = slices.Delete(s.feintWaits, 0, s.firstHiddenWait(hidden))
+	f.waits = append(f.waits, w)
+	s.compactFeintWaits()
 }
 
-func (s *MatchSession) firstHiddenWait(hidden map[uuid.UUID]bool) int {
-	for i, wait := range s.feintWaits {
-		for _, a := range wait.queue {
-			if hidden[a.GetID()] {
-				return i
-			}
-		}
-	}
-	return len(s.feintWaits)
+type feintAccount struct {
+	carry map[barKey]float64
 }
 
-func (s *MatchSession) feintCarryFor(hidden map[uuid.UUID]bool, owns func(uuid.UUID) bool) map[barKey]float64 {
-	carry := make(map[barKey]float64)
-	for _, w := range s.feintWaits[s.firstHiddenWait(hidden):] {
+// Se ainda há várias fintas na fila, cada uma pode se revelar primeiro.
+// Com uma só bastam duas contas por leitor, com e sem a imitação. Quando
+// nenhuma pode mais abrir, basta o saldo deixado pelas retiradas privadas.
+type feintHistory struct {
+	owners          map[uuid.UUID]uuid.UUID
+	waits           []feintWait
+	single          uuid.UUID
+	visible, masked map[uuid.UUID]feintAccount
+}
+
+func (s *MatchSession) compactFeintWaits() {
+	f := &s.feintHistory
+	var single uuid.UUID
+	for _, a := range s.activeQueue.All() {
+		if _, ok := f.owners[a.GetID()]; !ok {
+			continue
+		}
+		if single != uuid.Nil {
+			return
+		}
+		single = a.GetID()
+	}
+	next := feintHistory{single: single}
+	if single != uuid.Nil {
+		next.owners = map[uuid.UUID]uuid.UUID{single: f.owners[single]}
+		next.masked = make(map[uuid.UUID]feintAccount)
+	}
+	if len(f.visible) > 0 || len(f.owners) > len(next.owners) {
+		next.visible = make(map[uuid.UUID]feintAccount)
+	}
+	save := func(pid uuid.UUID) {
+		hidden := s.hiddenFeintMoves(pid)
+		if hidden[single] {
+			next.masked[pid] = s.feintAccountFor(pid, hidden)
+			delete(hidden, single)
+		}
+		if next.visible != nil {
+			next.visible[pid] = s.feintAccountFor(pid, hidden)
+		}
+	}
+	save(uuid.Nil)
+	for pid := range s.participants {
+		save(pid)
+	}
+	*f = next
+}
+
+func (s *MatchSession) feintAccountFor(pid uuid.UUID, hidden map[uuid.UUID]bool) feintAccount {
+	f := &s.feintHistory
+	accounts := f.visible
+	if hidden[f.single] {
+		accounts = f.masked
+	}
+	result, ok := accounts[pid]
+	if !ok {
+		result = accounts[uuid.Nil]
+	}
+	if len(f.waits) == 0 || (len(hidden) == 0 && result.carry == nil) {
+		return result
+	}
+	owns := func(id uuid.UUID) bool { return pid != uuid.Nil && s.charToPlayer[id.String()] == pid }
+	carry := maps.Clone(result.carry)
+	if carry == nil {
+		carry = make(map[barKey]float64)
+	}
+	for _, w := range f.waits {
 		for k, b := range w.states {
 			if _, ok := carry[k]; !ok {
 				carry[k] = b.public
@@ -251,5 +307,5 @@ func (s *MatchSession) feintCarryFor(hidden map[uuid.UUID]bool, owns func(uuid.U
 			carry[k] = closing.balance(k.actor, k.bar, carry[k], b.acted, price, idle)
 		}
 	}
-	return carry
+	return feintAccount{carry: carry}
 }

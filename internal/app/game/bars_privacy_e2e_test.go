@@ -257,3 +257,70 @@ func TestWaitingFeintBarsAcrossTurnsAndReconnect(t *testing.T) {
 		})
 	}
 }
+
+// Cancelar a pendente ou usá-la numa reação ainda fechada é privado.
+// A mesa vê os mesmos saldos e preços que veria com o movimento real.
+func TestWaitingFeintRemovalStaysPrivate(t *testing.T) {
+	for _, command := range []string{"cancel_action", "attach_reaction"} {
+		for _, fake := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/feint_%t", command, fake), func(t *testing.T) {
+				b := newBarTable(t, 0)
+				x, y := b.attackerID, b.victimID
+				b.next(t, b.enqueue(t, y, true, true, false, 8, 8, 8, 8))
+				id := b.enqueue(t, x, false, true, fake, 6, 6)
+				b.next(t, uuid.Nil)
+				b.inRoomLock(t, func() { b.setRollSource(faceSource(9)) })
+				n := b.mc.count(game.MsgTypeActionQueued)
+				sendWS(t, b.owner, "enqueue_action", game.ActionPayload{
+					ActorID: y, TargetID: []uuid.UUID{x},
+					Attack: &game.AttackPayload{Hit: game.RollCheckPayload{SkillName: enum.Accuracy.String()}},
+					Move:   &game.MovePayload{Category: string(enum.Dash), Position: [3]int{1, 2}},
+				})
+				if !awaitCount(b.mc, game.MsgTypeActionQueued, n+1, 2*time.Second) {
+					t.Fatal("missing attack")
+				}
+				attack := lastActionQueuedID(t, b.mc)
+				sendWS(t, b.master, "pull_action", map[string]any{"actionId": attack})
+				if !awaitCount(b.mc, game.MsgTypeTurnOpened, 2, 2*time.Second) {
+					t.Fatal("missing pull")
+				}
+				before := b.observerBars(t)
+				prev := barsByChar(before)[x]
+				if before.Prices["action"] != 18 || before.Prices["move"] != 12 || prev.ActionCarry != 16 || prev.MoveCarry != 12 {
+					t.Fatalf("unexpected initial prices %v, X %+v", before.Prices, prev)
+				}
+				b.inRoomLock(t, func() { b.setRollSource(faceSource(4)) })
+				if command == "cancel_action" {
+					sendWS(t, b.owner, command, map[string]any{"actionId": id})
+					if !b.mc.await(game.MsgTypeActionCancelled, 2*time.Second) {
+						t.Fatalf("cancel failed: %v", errorCodes(t, b.pc))
+					}
+				} else {
+					sword := "Sword"
+					sendWS(t, b.owner, command, game.ActionPayload{ActorID: x, ReactToID: attack,
+						ReactionKind: "repel", Repel: &game.RepelPayload{Weapon: &sword}})
+					if !b.mc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+						t.Fatalf("reaction failed: %v", errorCodes(t, b.pc))
+					}
+				}
+				chatBarrier(t, b.owner, b.mc, b.pc, b.bc)
+				sent := b.bc.count(game.MsgTypeBarsUpdated)
+				after := b.observerBars(t)
+				if sent != 0 || !maps.Equal(before.Prices, after.Prices) || !reflect.DeepEqual(before.Characters, after.Characters) {
+					t.Errorf("private change sent %d updates, prices %v, X %+v", sent, after.Prices, barsByChar(after)[x])
+				}
+				if command == "cancel_action" {
+					b.next(t, uuid.Nil)
+					if row := barsByChar(b.observerBars(t))[x]; row.ActionCarry != 18 || row.MoveCarry != 12 {
+						t.Errorf("idle round at the frozen price: %+v", row)
+					}
+					b.next(t, b.enqueue(t, y, true, true, false, 10, 10, 10, 10))
+					b.next(t, uuid.Nil)
+					if row := barsByChar(b.observerBars(t))[x]; row.ActionCarry != 40 || row.MoveCarry != 40 {
+						t.Errorf("removed declaration still limits waiting credit: %+v", row)
+					}
+				}
+			})
+		}
+	}
+}

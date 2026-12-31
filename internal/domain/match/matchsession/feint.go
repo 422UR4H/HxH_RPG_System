@@ -121,6 +121,9 @@ func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
 }
 
 func (s *MatchSession) settleFeint() {
+	if m := s.feintBars; m != nil {
+		delete(s.feintHistory.owners, m.id)
+	}
 	s.feintBars = nil
 	clear(s.suspendedFeints)
 	if p := s.feintPreview; p != nil {

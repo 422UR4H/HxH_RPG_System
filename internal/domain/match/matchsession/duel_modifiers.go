@@ -263,7 +263,7 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
 	s.endFeints()
-	s.feintWaits = nil
+	s.feintHistory = feintHistory{}
 	s.feintPrices = feintPrices{}
 	clear(s.publicLedgers)
 	var changed []uuid.UUID

@@ -149,7 +149,7 @@ type MatchSession struct {
 	feintPreview      *feintReading
 	feintBars         *feintBars
 	feintPrices       feintPrices
-	feintWaits        []feintWait
+	feintHistory      feintHistory
 	publicLedgers     map[uuid.UUID]*match.ModifierLedger // só onde as duas esperas gastaram ajustes diferentes
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
