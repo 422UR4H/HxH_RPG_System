@@ -294,8 +294,10 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// tabuleiro o listariam.
 	// Falha na leitura = recusa (falha fechada): um NPC guardado como Escondido entraria
 	// catalogado como visível e o card dele vazaria. Reenviar o add_npc tenta de novo.
-	effects, effectsOK, readErr := r.readLiveNPCStatusEffects(sheetUUID)
+	status, readErr := r.readLiveNPCStatusEffects(sheetUUID)
 	if readErr != nil {
+		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — o add_npc foi recusado: %v",
+			sheetUUID, r.matchUUID, readErr)
 		client.SendMessage(NewErrorMessage("game_error", "Não foi possível carregar os status do NPC. Tente de novo."))
 		return false
 	}
@@ -307,8 +309,9 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	var addErr error
 	if session != nil {
 		addErr = session.AddNPC(sheetUUID, sheet, r.masterUUID)
-		if addErr == nil && effectsOK {
-			session.ReplaceStatusEffects(sheetUUID, effects)
+		if addErr == nil && status != nil {
+			session.ReplaceStatusEffects(sheetUUID, status.effects)
+			session.LoadDeathRemovals(status.deathRemovals)
 		}
 		// O card entra no catálogo na MESMA seção de escrita do AddNPC: um registro de jogador
 		// no meio não vê o NPC sem o Escondido dele.
@@ -341,22 +344,29 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	return true
 }
 
-// readLiveNPCStatusEffects lê os efeitos de status guardados na ficha de um NPC que vai entrar
-// na sessão viva (o InitMatchSessionUC só lê os de quem já estava na partida). Não manda nada e
-// não toca a sessão: o enrollLiveNPC os põe nela junto do AddNPC, e o syncSight manda a cada um
-// as barras e a lista que ele vê. ok=false sem repositório (o NPC entra sem status); com falha na
-// leitura devolve err (no log) e o chamador recusa o add_npc — falha fechada.
+type liveNPCStatus struct {
+	effects       []statuseffect.Effect
+	deathRemovals []uuid.UUID
+}
+
+// readLiveNPCStatusEffects lê os efeitos da ficha e as remoções de Morto nesta partida.
+// O NPC pode ter ficado fora da lista quando o InitMatchSessionUC reabriu a mesa.
+// Sem repositório devolve nil. Se uma leitura falhar, enrollLiveNPC recusa a entrada.
 //
 // O chamador NÃO segura r.mu (é I/O).
-func (r *Room) readLiveNPCStatusEffects(sheetUUID uuid.UUID) (effects []statuseffect.Effect, ok bool, err error) {
-	if r.deps.StatusEffectRepo == nil {
-		return nil, false, nil
+func (r *Room) readLiveNPCStatusEffects(sheetUUID uuid.UUID) (*liveNPCStatus, error) {
+	repo := r.deps.StatusEffectRepo
+	if repo == nil {
+		return nil, nil
 	}
-	byChar, err := r.deps.StatusEffectRepo.ListBySheets(context.Background(), []uuid.UUID{sheetUUID})
+	ctx, ids := context.Background(), []uuid.UUID{sheetUUID}
+	byChar, err := repo.ListBySheets(ctx, ids)
 	if err != nil {
-		log.Printf("leitura dos efeitos de status do NPC %s FALHOU na partida %s — o add_npc foi recusado: %v",
-			sheetUUID, r.matchUUID, err)
-		return nil, false, err
+		return nil, err
 	}
-	return byChar[sheetUUID], true, nil
+	removed, err := repo.ListDeathRemovals(ctx, r.matchUUID, ids)
+	if err != nil {
+		return nil, err
+	}
+	return &liveNPCStatus{effects: byChar[sheetUUID], deathRemovals: removed}, nil
 }

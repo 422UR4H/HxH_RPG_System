@@ -33,7 +33,7 @@ type ICancelledActionRepo interface {
 // turno aberto, as gravações vão no PersistTurnClose. A implementação real é
 // pgstatuseffect.Repository.
 type IStatusEffectRepo interface {
-	ListBySheets(ctx context.Context, sheetUUIDs []uuid.UUID) (map[uuid.UUID][]statuseffect.Effect, error)
+	appmatch.IStatusEffectReader
 	// Write grava as operações e as barras (bars) numa transação só; bars são as fichas cujo HP
 	// a mudança de status moveu (a volta do Morto) ou que uma gravação anterior não gravou.
 	Write(ctx context.Context, ops []statuseffect.Write, bars []appmatch.SheetStatusBars) error

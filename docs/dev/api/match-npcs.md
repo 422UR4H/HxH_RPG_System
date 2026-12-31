@@ -106,6 +106,11 @@ até o mestre reenviar `add_npc` pelo WS: o verbo tolera a "duplicata" que o ban
 (o NPC já está em `match_participants`, `ErrNPCAlreadyInMatch`) e sincroniza a sessão mesmo
 assim — é assim que o REST-no-meio-da-partida se resolve.
 
+Se o mestre reviveu um NPC sem peça e o retirou da lista enquanto a sala estava vazia,
+o NPC fica fora da sessão quando a mesa reabre. Se o mestre o reinscrever com `add_npc`,
+a sessão recupera também a [remoção de Morto](match-status-effects.md#morto-dead) gravada
+nessa partida. Se o NPC continuar fora da sessão, o encerramento preserva a marca da ficha.
+
 **Pôr a peça de um NPC no tabuleiro também o inscreve.** Com a partida em andamento, o mestre
 põe uma peça pelo WS (`enqueue_master_action` com `move`, ver
 [`match-combat-ws.md`](match-combat-ws.md) §4); se o personagem é NPC dele e ainda não está na

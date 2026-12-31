@@ -2092,12 +2092,15 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
     notes: >-
       applyMasterPieceAction — o braço de peça do enqueue_master_action (spec
       2026-09-27-combat-closure-back §4.3, B14 + o move de B9 + B11 com a sala viva):
       arrastar, pôr e tirar peça no meio da partida, com ou sem turno aberto;
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
+      Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
 
   - code_path: internal/app/game/master_action_record.go
     dev_docs:

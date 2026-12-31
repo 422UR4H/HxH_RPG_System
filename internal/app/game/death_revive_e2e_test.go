@@ -69,53 +69,87 @@ func barsOf(list []appmatch.SheetStatusBars, charID uuid.UUID) (appmatch.SheetSt
 }
 
 func TestDeathRevive(t *testing.T) {
-	t.Run("a saved removal survives an empty room until match end", func(t *testing.T) {
-		store := &fakeStatusEffectStore{}
-		f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
-		deadID, _, _ := f.npcDead(t)
-		master, player, blind, mc, _, _ := f.connectNoBoard(t)
-		sendWS(t, master, string(game.MsgTypeRemoveStatusEffect), map[string]any{"statusEffectId": deadID, "hp": 3})
-		if !mc.await(game.MsgTypeCharacterHpChanged, 2*time.Second) {
-			t.Fatal("master: no character_hp_changed")
-		}
-		_ = player.Close()
-		_ = blind.Close()
-		_ = master.Close()
-		if !waitUntil(2*time.Second, func() bool {
-			_, live := f.hub.GetRoom(f.matchUUID)
-			return !live
-		}) {
-			t.Fatal("the empty room never closed")
-		}
+	for _, tc := range []struct {
+		name              string
+		inRoster, addLive bool
+	}{
+		{name: "a saved removal survives an empty room until match end", inRoster: true},
+		{name: "add_npc restores the saved removal after the NPC left the roster", addLive: true},
+		{name: "an NPC left off the roster keeps its death mark"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeStatusEffectStore{}
+			f := newCombatFixture(t, withBystander, withNPCTarget, withStatusEffectStore(store))
+			deadID, _, _ := f.npcDead(t)
+			master, player, blind, mc, _, _ := f.connectNoBoard(t)
+			sendWS(t, master, string(game.MsgTypeRemoveStatusEffect), map[string]any{"statusEffectId": deadID, "hp": 3})
+			if !mc.await(game.MsgTypeCharacterHpChanged, 2*time.Second) {
+				t.Fatal("master: no character_hp_changed")
+			}
+			_ = player.Close()
+			_ = blind.Close()
+			_ = master.Close()
+			if !waitUntil(2*time.Second, func() bool {
+				_, live := f.hub.GetRoom(f.matchUUID)
+				return !live
+			}) {
+				t.Fatal("the empty room never closed")
+			}
+			writes, _ := store.snapshot()
+			if len(writes) != 1 {
+				t.Fatalf("expected one saved removal, got %d writes", len(writes))
+			}
+			assertOps(t, "revival", writes[0], "-"+op(f.npcID, "dead"))
 
-		// A segunda sala nasce pelo Init real. Do Morto só sobrou o evento da gravação acima.
-		_, participants := f.newSheetsAndParticipants(t)
-		roster := &matchNPCFixtureRepo{masterUUID: f.masterUUID, participants: participants}
-		_, err := roster.Add(t.Context(), &appmatch.AddMatchNPCInput{
-			RequesterUUID: f.masterUUID, MatchUUID: f.matchUUID, SheetUUID: f.npcID,
+			// A segunda sala nasce pelo Init real. Um NPC sem peça pode ter saído
+			// da lista pelo DELETE durante o intervalo e voltar depois pelo add_npc.
+			_, participants := f.newSheetsAndParticipants(t)
+			roster := &matchNPCFixtureRepo{masterUUID: f.masterUUID, participants: participants}
+			if tc.inRoster {
+				_, err := roster.Add(t.Context(), &appmatch.AddMatchNPCInput{
+					RequesterUUID: f.masterUUID, MatchUUID: f.matchUUID, SheetUUID: f.npcID,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			ends := &fakeMatchEndRepo{}
+			f.depsHook = func(d *game.RoomDeps) {
+				loader := &fakeInitSheetLoader{t}
+				d.InitSessionUC = appmatch.NewInitMatchSessionUC(roster, loader, d.RoundRepo, nil, nil, nil).
+					WithStatusEffects(store)
+				d.StatusEffectRepo = store
+				d.AddLiveNPCUC = appmatch.NewAddLiveNPCUC(roster, loader)
+				d.MatchEndRepo = ends
+			}
+			f.restart(t)
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			if tc.addLive {
+				sendAddNPC(t, master, f.npcID)
+				if !mc.await(game.MsgTypeNPCAdded, 2*time.Second) || !slices.Equal(npcAddedIDs(t, mc), []uuid.UUID{f.npcID}) {
+					t.Fatalf("expected npc_added for %s, got %v", f.npcID, messageTypes(mc.snapshotMessages()))
+				}
+			}
+			sendWS(t, master, string(game.MsgTypeEndMatch), map[string]any{"storyAt": "2000-01-01T05:00:00"})
+			for _, c := range []*collector{mc, pc, bc} {
+				awaitMatchEnded(t, c)
+			}
+			var want []appmatch.DeadMark
+			if tc.inRoster || tc.addLive {
+				want = []appmatch.DeadMark{{SheetID: f.npcID}}
+			}
+			ws := ends.writes()
+			if len(ws) != 1 {
+				t.Fatalf("expected one match end, got %d", len(ws))
+			}
+			if !slices.Equal(ws[0].DeadMarks, want) {
+				t.Fatalf("DeadMarks = %+v, want %+v", ws[0].DeadMarks, want)
+			}
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ends := &fakeMatchEndRepo{}
-		f.depsHook = func(d *game.RoomDeps) {
-			d.InitSessionUC = appmatch.NewInitMatchSessionUC(roster, &fakeInitSheetLoader{t}, d.RoundRepo, nil, nil, nil).
-				WithStatusEffects(store)
-			d.MatchEndRepo = ends
-		}
-		f.restart(t)
-		master, player, blind, mc, pc, bc := f.connectNoBoard(t)
-		defer master.Close() //nolint:errcheck
-		defer player.Close() //nolint:errcheck
-		defer blind.Close()  //nolint:errcheck
-		sendWS(t, master, string(game.MsgTypeEndMatch), map[string]any{"storyAt": "2000-01-01T05:00:00"})
-		for _, c := range []*collector{mc, pc, bc} {
-			awaitMatchEnded(t, c)
-		}
-		if ws := ends.writes(); len(ws) != 1 || !slices.Equal(ws[0].DeadMarks, []appmatch.DeadMark{{SheetID: f.npcID}}) {
-			t.Fatalf("match end = %+v, want only the revived NPC's mark cleared", ws)
-		}
-	})
+	}
 
 	t.Run("remove dead out of turn writes status and hp together", func(t *testing.T) {
 		store := &fakeStatusEffectStore{}
@@ -251,4 +285,36 @@ func (s *fakeStatusEffectStore) ListDeathRemovals(_ context.Context, matchID uui
 		}
 	}
 	return removed, nil
+}
+
+type failedDeathRemovalRead struct {
+	*fakeStatusEffectStore
+}
+
+func (*failedDeathRemovalRead) ListDeathRemovals(context.Context, uuid.UUID, []uuid.UUID) ([]uuid.UUID, error) {
+	return nil, errors.New("private database error")
+}
+
+func TestLiveNPCRefusesFailedDeathRemovalRead(t *testing.T) {
+	npcID := uuid.New()
+	uc := &recordingAddLiveNPC{sheet: newCombatSheet(t)}
+	f := newCombatFixture(t, withAddLiveNPC(uc), withRoomDeps(func(d *game.RoomDeps) {
+		d.StatusEffectRepo = &failedDeathRemovalRead{&fakeStatusEffectStore{}}
+	}))
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc, pc := collectFrom(master), collectFrom(player)
+	sendAddNPC(t, master, npcID)
+	chatBarrier(t, master, mc, pc)
+	if got := npcAddedIDs(t, mc); len(got) != 0 {
+		t.Fatalf("unexpected npc_added after failed death removal read: %v", got)
+	}
+	if got := errorCodes(t, mc); !slices.Equal(got, []string{"game_error"}) {
+		t.Fatalf("expected game_error for the master, got %v", got)
+	}
+	if got := errorCodes(t, pc); len(got) > 0 {
+		t.Fatalf("unexpected error for player: %v", got)
+	}
+	assertNoCards(t, "player", pc)
 }
