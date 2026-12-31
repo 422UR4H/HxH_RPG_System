@@ -1799,6 +1799,11 @@ zero, a finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
 Na combinada, a ação usa o total da Finta e o movimento usa sua própria rolagem
 falsa. As listas de velocidades só mostram o ato depois da abertura.
 
+Cancelar a pendente ou usá-la numa reação fechada é privado. A mesa conserva
+os preços congelados e os saldos já vistos, inclusive na reconexão. A retirada
+por si só não envia `bars_updated` aos demais. Na espera seguinte, só as
+declarações que ainda estiverem na fila podem limitar o crédito.
+
 Mestre e dono conhecem a finta. Quem a percebe passa a ver a cobrança real
 só em ação. Na liquidação, a conta da imitação sai também para os demais,
 preservando o sigilo da passiva e das outras fintas. No exemplo, o terceiro
@@ -1954,8 +1959,9 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   exclusiva do mestre.
 - **Quem declarou e esperou.** Depois do fechamento, cada leitor recebe o crédito da
   próxima pendente segundo os saldos que vê nas duas barras. Uma combinada disputa
-  com uma simples pela menor das duas chaves. O ajuste de uso único acompanha a
-  escolha de cada conta sem mudar a fila real. Com preço 12 e saldo anterior 0, uma pendente de
+  com uma simples pela menor das duas chaves. Cada conta acompanha o uso e a
+  expiração do ajuste de velocidade, inclusive quando uma finta muda o preço
+  visto pelo leitor. Com preço 12 e saldo anterior 0, uma pendente de
   velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
   e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
 - **Quem ficou sem declarar.** O mestre e o dono veem o crédito real. Para os demais, a barra

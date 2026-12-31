@@ -70,6 +70,7 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	}
 	act := match.OwnActOf(a, s.speedTargets(a))
 	spent, changed := status.Ledger.Act(act)
+	s.feintHistory.record(waitChange{actor: actorID, act: act})
 	if visible := s.publicLedgers[actorID]; visible != nil {
 		visible.Act(act)
 	}
@@ -89,8 +90,9 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 // A prévia usa o mesmo Act da abertura. Uma cópia por personagem
 // conserva o gasto entre elos sem afetar a fila ou o ledger da sessão.
 type queueProjection struct {
-	session *MatchSession
-	ledgers map[uuid.UUID]*match.ModifierLedger
+	session  *MatchSession
+	ledgers  map[uuid.UUID]*match.ModifierLedger
+	readings waitReadings
 }
 
 func (s *MatchSession) newQueueProjection() service.QueueProjection {
@@ -134,7 +136,7 @@ func (p *queueProjection) projectSpeed(next *action.Action, margin action.FeintM
 	if ledger := p.ledgers[a.GetActorID()]; ledger != nil {
 		view = ledger.ViewFor(match.OwnActOf(&a, a.TargetID))
 	}
-	p.session.readSpeeds(&a, a.SystemBias, &view)
+	p.session.readSpeeds(&a, a.SystemBias, &view, p.readings)
 	return &a
 }
 

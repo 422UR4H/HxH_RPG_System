@@ -208,3 +208,167 @@ func TestWaitingFeintRestoredByStatusCanStillBeRevealed(t *testing.T) {
 	}
 	check(12, 18, 12, 16)
 }
+
+// O preço do movimento de Z troca a escolha de X entre a simples de
+// 6 contra Y e a combinada de 7/7 contra Z. Só a simples usa o bônus.
+func TestWaitingFeintConsumesBonusOnceAtTheVisiblePrice(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		fake, remove, overlap bool
+	}{
+		{"actual movement", false, false, false},
+		{"imitation", true, false, false},
+		{"imitation withdrawn", true, true, false},
+		{"two imitations", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+				r.status(t, r.z).BarFor(bar).SetCarry(-20, -20)
+			}
+			r.s.SetRollSource(fixedSource{face: 4})
+			z := dashBy(r.z)
+			if tc.fake {
+				z = fakeAttack(r.z, r.y)
+				z.Attack, z.Move = nil, dashBy(r.z).Move
+			}
+			r.enqueue(t, r.pz, z)
+			wait := func(face int, wantA, wantM float64) {
+				t.Helper()
+				r.s.SetRollSource(fixedSource{face: face})
+				y := attackOn(r.y)
+				y.Move = dashBy(r.y).Move
+				r.enqueue(t, r.py, y)
+				closeRoundWhenNoActionCanPay(t, r.s)
+				if !tc.remove && !r.s.IsQueued(z.GetID()) {
+					t.Fatal("Z opened unexpectedly")
+				}
+				row := charView(t, r.s.PlayerBarsView(r.py, nil), r.x)
+				if row.Action.Carry != wantA || row.Move.Carry != wantM {
+					t.Errorf("X carry %g/%g, want %g/%g", row.Action.Carry, row.Move.Carry, wantA, wantM)
+				}
+			}
+			wait(9, 18, 8)
+			if tc.overlap {
+				r.s.SetRollSource(fixedSource{face: 3})
+				other := fakeAttack(r.z, r.x)
+				other.Attack, other.Move = nil, dashBy(r.z).Move
+				r.enqueue(t, r.pz, other)
+			}
+			r.grant(t, r.x, repelBonus(r.y, 3))
+			r.s.SetRollSource(&scriptedFaces{faces: []int{1, 2, 2, 2, 2, 2, 2}})
+			simple := r.enqueue(t, r.px, attackOn(r.x, r.y))
+			r.s.SetRollSource(&scriptedFaces{faces: []int{3, 4, 3, 4, 2, 2, 2, 2, 2}})
+			combo := attackOn(r.x, r.z)
+			combo.Move = dashBy(r.x).Move
+			r.enqueue(t, r.px, combo)
+			if simple.Speed.Result != 6 || combo.Speed.Result != 7 || combo.Move.FinalSpeed != 7 {
+				t.Fatal("bad speeds")
+			}
+			wait(10, 24, 15)
+			if tc.fake && (!r.holdsOwnAct(t, r.x) || simple.Speed.Result != 6) {
+				t.Fatal("projection spent the real bonus")
+			}
+			if _, err := r.s.CancelAction(r.px, combo.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.remove {
+				if _, err := r.s.CancelAction(r.pz, z.GetID()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wait(10, 27, 40)
+			if real, _ := r.s.BarState(r.x, action.BarAction); tc.fake && (real != 21 || simple.Speed.Result != 3 || r.holdsOwnAct(t, r.x)) {
+				t.Fatalf("real carry %v, simple speed %d", real, simple.Speed.Result)
+			}
+			if tc.overlap {
+				// Uma releitura da fila por status não altera o crédito passado.
+				weak := effectOf(r.x, statuseffect.KindWeakened, statuseffect.Params{Penalty: 8})
+				weak.Aptitude = statuseffect.AptitudePhysical
+				setEffects(r.s, r.x, weak)
+				if row := charView(t, r.s.PlayerBarsView(r.py, nil), r.x); row.Action.Carry != 27 {
+					t.Errorf("status changed a previous wait: %+v", row)
+				}
+			}
+		})
+	}
+}
+
+func TestWaitingFeintExpiresBonusAtTheVisibleGate(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		combined, strike bool
+	}{
+		{"only the observer could pay", false, false},
+		{"only the actor could pay", true, false},
+		{"actor then strikes another target", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDuelRig(t, enum.Race)
+			r.status(t, r.z).BarFor(action.BarAction).SetCarry(-20, -20)
+			r.s.SetRollSource(fixedSource{face: 4})
+			z := fakeAttack(r.z, r.y)
+			z.Attack, z.Move = nil, dashBy(r.z).Move
+			r.enqueue(t, r.pz, z)
+			r.s.SetRollSource(fixedSource{face: 9})
+			y := attackOn(r.y)
+			y.Move = dashBy(r.y).Move
+			r.enqueue(t, r.py, y)
+			closeRoundWhenNoActionCanPay(t, r.s)
+			r.grant(t, r.x, repelBonus(r.y, 3))
+			r.s.SetRollSource(fixedSource{face: 3})
+			x := attackOn(r.x, r.z)
+			// A simples paga 20 só com o saldo imitado de 18. Na
+			// combinada o movimento paga 16 só com o saldo real de 11.
+			price, wantReal, wantShown := 20, 27.0, 30.0
+			if tc.combined {
+				x.Move = dashBy(r.x).Move
+				price, wantReal, wantShown = 14, 24.0, 27.0
+			}
+			r.enqueue(t, r.px, x)
+			r.s.GetActiveRound().FreezePrice(action.BarAction, price)
+			r.s.GetActiveRound().FreezePrice(action.BarMove, 16)
+			turn := r.enqueue(t, r.py, bareAction(r.y))
+			if _, err := r.s.PullAction(turn.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.s.CloseOpenTurn(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.s.CloseRound(); err != nil {
+				t.Fatal(err)
+			}
+			if r.holdsOwnAct(t, r.x) == tc.combined {
+				t.Fatal("wrong actual expiry")
+			}
+			if tc.strike {
+				// Abertura contra Z perde o bônus que só a projeção conservou.
+				r.s.GetActiveRound().FreezePrice(action.BarAction, 6)
+				r.s.GetActiveRound().FreezePrice(action.BarMove, 6)
+				if _, err := r.s.PullAction(x.GetID()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.s.CloseOpenTurn(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.s.CloseRound(); err != nil {
+					t.Fatal(err)
+				}
+				wantReal, wantShown = 16, 16
+			} else if _, err := r.s.CancelAction(r.px, x.GetID()); err != nil {
+				t.Fatal(err)
+			}
+			r.s.SetRollSource(fixedSource{face: 5})
+			r.enqueue(t, r.px, attackOn(r.x, r.y))
+			r.s.GetActiveRound().FreezePrice(action.BarAction, 40)
+			if _, err := r.s.CloseRound(); err != nil {
+				t.Fatal(err)
+			}
+			shown := charView(t, r.s.PlayerBarsView(r.py, nil), r.x)
+			real, _ := r.s.BarState(r.x, action.BarAction)
+			if real != wantReal || shown.Action.Carry != wantShown {
+				t.Fatalf("X carry %g/%g, want %g/%g", real, shown.Action.Carry, wantReal, wantShown)
+			}
+		})
+	}
+}

@@ -2450,6 +2450,18 @@ Na imitação de movimento puro, só o movimento recebe a velocidade da Finta.
 Na combinada, o movimento tem sua própria rolagem. Uma edição posterior da
 fila preserva os preços e pode mudar a velocidade que limita o crédito.
 
+Uma retirada privada da fila preserva o preço já congelado e o saldo já
+mostrado. Isso vale no cancelamento, no consumo por uma reação fechada e
+na retirada por status. Se o mestre desfizer o status, a mesma ação pode
+voltar e se revelar. Só uma pendente na fila no fechamento limita a espera.
+
+O preço imitado pode mudar qual pendente de outro personagem tem a maior
+chave. Cada leitura conserva os saldos e modificadores que divergiram, usa
+a própria fila para gastar o bônus uma vez e verifica se o personagem podia
+agir para decidir a expiração. Quando várias fintas podem se revelar, a
+sessão guarda os dados desses fechamentos. Com uma só, bastam as contas
+com e sem a imitação. Quando as contas coincidem, a sessão descarta a diferença.
+
 Na abertura, a sessão guarda os índices das velocidades e o pagamento imitado.
 A conta pública continua em paralelo. Quando a leitura chega ou o turno
 liquida, sai apenas a imitação daquela finta. O saldo anterior volta a proteger

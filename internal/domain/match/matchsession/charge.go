@@ -754,6 +754,7 @@ func (s *MatchSession) grantRecoveryLeftover(charID uuid.UUID, amount int) bool 
 		Reason:    "recovery leftover",
 	}
 	status.Ledger.Add(bonus)
+	s.feintHistory.record(waitChange{actor: charID, earned: &bonus})
 	if visible := s.publicLedgers[charID]; visible != nil {
 		visible.Add(bonus)
 	}

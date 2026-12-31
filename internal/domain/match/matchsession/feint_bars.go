@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -15,7 +16,8 @@ import (
 // A fila é privada. Cancelar, trocar por uma reação ou retirar por status
 // não revela a finta que já entrou num preço ou numa espera. Só a leitura
 // ou a liquidação daquela ação retira a imitação dos fatos anteriores.
-func (s *MatchSession) rememberFeintMoves(pending []*action.Action) {
+func (s *MatchSession) rememberFeintMoves(pending []*action.Action) bool {
+	found := false
 	for _, a := range pending {
 		if a.Feint == nil || a.Move == nil {
 			continue
@@ -24,7 +26,9 @@ func (s *MatchSession) rememberFeintMoves(pending []*action.Action) {
 			s.feintHistory.owners = make(map[uuid.UUID]uuid.UUID)
 		}
 		s.feintHistory.owners[a.GetID()] = s.charToPlayer[a.GetActorID().String()]
+		found = true
 	}
+	return found
 }
 
 func (s *MatchSession) hiddenFeintMoves(pid uuid.UUID) map[uuid.UUID]bool {
@@ -45,6 +49,10 @@ func barQueueSnapshot(pending []*action.Action) action.PriorityQueue {
 		c := *a
 		if c.Move != nil {
 			m := *c.Move
+			if m.Speed != nil {
+				v := *m.Speed
+				m.Speed = &v
+			}
 			c.Move = &m
 		}
 		q.Insert(&c)
@@ -87,12 +95,10 @@ func (s *MatchSession) captureFeintBars(opened *action.Action) {
 				speed: shown.BarSpeed(action.BarMove), actionIndex: len(acts), moveIndex: len(moves)}
 		}
 	}
-	s.rememberFeintMoves(pending)
+	found := s.rememberFeintMoves(pending)
 	if s.feintPrices.initial == nil {
 		prices := s.RoundPrices()
-		if len(prices) == len(viewBars) || !slices.ContainsFunc(pending, func(a *action.Action) bool {
-			return a.Feint != nil && a.Move != nil
-		}) {
+		if len(prices) == len(viewBars) || !found {
 			return
 		}
 		s.feintPrices.initial = prices
@@ -152,21 +158,45 @@ func (b priorBars) OrderAdjustment(id uuid.UUID, bar action.Bar) int {
 	return b.states[barKey{id, bar}].order
 }
 
+// Uma conta que usou o bônus em outra espera acompanha também os atos
+// e ganhos posteriores. As demais partem do ledger do próprio fechamento.
+type waitChange struct {
+	actor  uuid.UUID
+	act    match.OwnAct
+	earned *match.Modifier
+	turns  int
+}
+
+func (f *feintHistory) record(change waitChange) {
+	if len(f.waits) > 0 || len(f.visible) > 0 || len(f.masked) > 0 {
+		f.changes = append(f.changes, change)
+	}
+}
+
+type waitReadings map[uuid.UUID][2]service.StatusRoll
+
+type waitingLedgers struct {
+	real, public match.ModifierLedger
+}
+
 // Ao revelar uma finta, outra pode continuar na fila. Guarde os fatos da
 // espera durante esse intervalo para retirar só a imitação que acabou.
 // Nenhuma leitura consulta a passiva atual nem altera a fila ou o ledger.
 type feintWait struct {
-	prices               feintPrices
-	states               map[barKey]waitingBar
-	queue                action.PriorityQueue
-	links                map[uuid.UUID]service.FeintLink
-	realSpeed            map[int]int
-	realDebt, publicDebt map[uuid.UUID]int
+	prices   feintPrices
+	states   map[barKey]waitingBar
+	queue    action.PriorityQueue
+	links    map[uuid.UUID]service.FeintLink
+	readings waitReadings
+	turns    int
+	ledgers  map[uuid.UUID]waitingLedgers
+	changes  []waitChange
 }
 
-func (s *MatchSession) rememberFeintWait(actual, public barClosing) {
+func (s *MatchSession) rememberFeintWait(in service.ScheduleInput) {
 	defer func() { s.feintPrices = feintPrices{} }()
-	s.rememberFeintMoves(actual.in.Queue.All())
+	pending := in.Queue.All()
+	s.rememberFeintMoves(pending)
 	f := &s.feintHistory
 	if len(f.owners) == 0 && len(f.visible) == 0 {
 		*f = feintHistory{}
@@ -174,38 +204,46 @@ func (s *MatchSession) rememberFeintWait(actual, public barClosing) {
 	}
 	w := feintWait{
 		prices: s.feintPrices, states: make(map[barKey]waitingBar),
-		queue: barQueueSnapshot(public.in.Queue.All()), links: public.in.Feints,
-		realDebt: actual.debt, publicDebt: public.debt,
+		queue: barQueueSnapshot(pending), links: in.Feints,
+		readings: make(waitReadings), ledgers: make(map[uuid.UUID]waitingLedgers),
+		turns: in.Round.TurnCount(), changes: f.changes,
 	}
-	// O bônus de uma espera pública pode ter saído em outro round.
-	// O dono usa a velocidade real mesmo vendo a imitação de um terceiro.
-	for i, a := range actual.in.Queue.All() {
-		if a.Speed.Result != w.queue[i].Speed.Result {
-			if w.realSpeed == nil {
-				w.realSpeed = make(map[int]int)
-			}
-			w.realSpeed[i] = a.Speed.Result
+	f.changes = nil
+	for _, a := range w.queue {
+		reading := s.speedReading(a, nil)
+		if a.FakesMoveSpeed() {
+			skill, _ := moveSkill(a.Move.Category)
+			reading[1] = s.statusRoll(a.GetActorID(), moveSpeedTest(skill))
 		}
+		w.readings[a.GetID()] = reading
 	}
 	if w.prices.initial == nil {
 		w.prices.initial = s.RoundPrices()
 	}
 	for id, status := range s.statuses {
+		if visible := s.publicLedgers[id]; visible != nil || status.Ledger.HasOwnAct() {
+			real := status.Ledger.Clone()
+			public := real
+			if visible != nil {
+				public = visible.Clone()
+			}
+			w.ledgers[id] = waitingLedgers{real, public}
+		}
 		for _, bar := range viewBars {
 			b := status.BarFor(bar)
 			row := waitingBar{real: b.Balance, public: b.PublicBalance(), acted: slices.Clone(b.Speeds), order: b.OrderAdjustment}
-			if len(b.Speeds) == 0 && public.waiting[bar][id] == nil {
+			if len(b.Speeds) == 0 {
 				row.idle = max(0, s.passiveBarSpeed(id, bar))
 			}
 			w.states[barKey{id, bar}] = row
 		}
 	}
 	f.waits = append(f.waits, w)
-	s.compactFeintWaits()
 }
 
 type feintAccount struct {
-	carry map[barKey]float64
+	carry   map[barKey]float64
+	ledgers map[uuid.UUID]*match.ModifierLedger
 }
 
 // Se ainda há várias fintas na fila, cada uma pode se revelar primeiro.
@@ -214,12 +252,16 @@ type feintAccount struct {
 type feintHistory struct {
 	owners          map[uuid.UUID]uuid.UUID
 	waits           []feintWait
+	changes         []waitChange
 	single          uuid.UUID
 	visible, masked map[uuid.UUID]feintAccount
 }
 
 func (s *MatchSession) compactFeintWaits() {
 	f := &s.feintHistory
+	if len(f.waits) == 0 {
+		return
+	}
 	var single uuid.UUID
 	for _, a := range s.activeQueue.All() {
 		if _, ok := f.owners[a.GetID()]; !ok {
@@ -238,21 +280,56 @@ func (s *MatchSession) compactFeintWaits() {
 	if len(f.visible) > 0 || len(f.owners) > len(next.owners) {
 		next.visible = make(map[uuid.UUID]feintAccount)
 	}
+	distinct := false
 	save := func(pid uuid.UUID) {
 		hidden := s.hiddenFeintMoves(pid)
 		if hidden[single] {
-			next.masked[pid] = s.feintAccountFor(pid, hidden)
+			next.masked[pid] = s.compactAccount(pid, hidden)
 			delete(hidden, single)
 		}
 		if next.visible != nil {
-			next.visible[pid] = s.feintAccountFor(pid, hidden)
+			account := s.compactAccount(pid, hidden)
+			next.visible[pid] = account
+			if len(account.carry) > 0 || len(account.ledgers) > 0 {
+				distinct = true
+			}
 		}
 	}
 	save(uuid.Nil)
 	for pid := range s.participants {
 		save(pid)
 	}
+	if !distinct {
+		next.visible = nil
+	}
 	*f = next
+}
+
+// Depois de liquidar as barras, conserve só o que divergiu da conta
+// habitual daquele leitor. Ao voltar a coincidir, a retirada não deixa
+// fila, identificador nem saldo extra na sessão.
+func (s *MatchSession) compactAccount(pid uuid.UUID, hidden map[uuid.UUID]bool) feintAccount {
+	a := s.feintAccountFor(pid, hidden)
+	for k, value := range a.carry {
+		b := s.statuses[k.actor].BarFor(k.bar)
+		carry := b.PublicBalance()
+		if pid != uuid.Nil && s.charToPlayer[k.actor.String()] == pid {
+			carry = b.Balance
+		}
+		if value == carry {
+			delete(a.carry, k)
+		}
+	}
+	for id, ledger := range a.ledgers {
+		base := s.publicLedgers[id]
+		if base == nil || (pid != uuid.Nil && s.charToPlayer[id.String()] == pid) {
+			base = &s.statuses[id].Ledger
+		}
+		if slices.Equal(ledger.All(), base.All()) {
+			delete(a.ledgers, id)
+		}
+	}
+	return a
 }
 
 func (s *MatchSession) feintAccountFor(pid uuid.UUID, hidden map[uuid.UUID]bool) feintAccount {
@@ -265,47 +342,82 @@ func (s *MatchSession) feintAccountFor(pid uuid.UUID, hidden map[uuid.UUID]bool)
 	if !ok {
 		result = accounts[uuid.Nil]
 	}
-	if len(f.waits) == 0 || (len(hidden) == 0 && result.carry == nil) {
+	if len(f.waits) == 0 || (len(hidden) == 0 && len(result.carry) == 0 && len(result.ledgers) == 0) {
 		return result
 	}
 	owns := func(id uuid.UUID) bool { return pid != uuid.Nil && s.charToPlayer[id.String()] == pid }
-	carry := maps.Clone(result.carry)
-	if carry == nil {
-		carry = make(map[barKey]float64)
+	state := feintAccount{carry: maps.Clone(result.carry), ledgers: make(map[uuid.UUID]*match.ModifierLedger)}
+	if state.carry == nil {
+		state.carry = make(map[barKey]float64)
+	}
+	for id, l := range result.ledgers {
+		c := l.Clone()
+		state.ledgers[id] = &c
 	}
 	for _, w := range f.waits {
-		for k, b := range w.states {
-			if _, ok := carry[k]; !ok {
-				carry[k] = b.public
-				if owns(k.actor) {
-					carry[k] = b.real
-				}
-			}
-		}
-		r := w.prices.projected(hidden)
-		q := shownQueue(w.queue, hidden)
-		for i, speed := range w.realSpeed {
-			if owns(q[i].GetActorID()) {
-				a := *q[i]
-				a.Speed.Result = speed
-				q[i] = &a
-			}
-		}
-		in := service.ScheduleInput{Queue: &q, Round: r, Bars: priorBars{w.states, carry}, Feints: w.links}
-		closing := barClosing{waiting: s.scheduler.WaitingActions(in)}
-		for k, b := range w.states {
-			price, frozen := r.Price(k.bar)
-			if !frozen {
-				continue
-			}
-			idle := price
-			closing.debt = w.publicDebt
+		s.applyFeintWait(&state, w, hidden, owns)
+	}
+	return state
+}
+
+func (s *MatchSession) applyFeintWait(state *feintAccount, w feintWait, hidden map[uuid.UUID]bool, owns func(uuid.UUID) bool) {
+	for k, b := range w.states {
+		if _, ok := state.carry[k]; !ok {
+			state.carry[k] = b.public
 			if owns(k.actor) {
-				idle = b.idle
-				closing.debt = w.realDebt
+				state.carry[k] = b.real
 			}
-			carry[k] = closing.balance(k.actor, k.bar, carry[k], b.acted, price, idle)
 		}
 	}
-	return feintAccount{carry: carry}
+	for _, change := range w.changes {
+		if l := state.ledgers[change.actor]; l != nil {
+			if change.earned != nil {
+				l.AddEarned(*change.earned, change.turns)
+			} else {
+				l.Act(change.act)
+			}
+		}
+	}
+	for id, saved := range w.ledgers {
+		if state.ledgers[id] != nil {
+			continue
+		}
+		ledger := saved.public
+		if owns(id) {
+			ledger = saved.real
+		}
+		clone := ledger.Clone()
+		state.ledgers[id] = &clone
+	}
+	r := w.prices.projected(hidden)
+	p := queueProjection{session: s, ledgers: state.ledgers, readings: w.readings}
+	q := slices.Clone(w.queue)
+	for i, a := range q {
+		if state.ledgers[a.GetActorID()] != nil {
+			q[i] = p.projectSpeed(a, a.Chain.Feint)
+		}
+	}
+	q = shownQueue(q, hidden)
+	in := service.ScheduleInput{Queue: &q, Round: r, Bars: priorBars{w.states, state.carry}, Feints: w.links}
+	closing := s.closing(in)
+	closing.readings = w.readings
+	_, priced := r.Price(action.BarAction)
+	for id, ledger := range state.ledgers {
+		could := s.couldActAtRoundClose(closing.in, id)
+		if priced && len(w.states[barKey{id, action.BarAction}].acted) == 0 {
+			s.spendWaiting(&closing, id, ledger)
+		}
+		ledger.CloseRaceRound(could, w.turns)
+	}
+	for k, b := range w.states {
+		price, frozen := r.Price(k.bar)
+		if !frozen {
+			continue
+		}
+		idle := price
+		if owns(k.actor) {
+			idle = b.idle
+		}
+		state.carry[k] = closing.balance(k.actor, k.bar, state.carry[k], b.acted, price, idle)
+	}
 }

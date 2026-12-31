@@ -1988,6 +1988,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
+			s.feintHistory.record(waitChange{actor: cr.TargetID, earned: &m, turns: s.activeRound.TurnCount()})
 			if visible := s.publicLedgers[cr.TargetID]; visible != nil {
 				visible.AddEarned(m, s.activeRound.TurnCount())
 			}
@@ -2607,9 +2608,10 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	in := s.scheduleInput()
 	actual := s.closing(in)
 	visible := s.closing(s.publicSchedule(in))
+	s.rememberFeintWait(actual.in)
 	dropped := s.closeRoundForDuels(&actual, &visible)
-	s.rememberFeintWait(actual, visible)
 	s.settleBars(actual, visible)
+	s.compactFeintWaits()
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2983,11 +2985,12 @@ func (s *MatchSession) PendingActions() []*action.Action { return s.activeQueue.
 // restrição "escape" (o Caído e a Guarda aberta põem a desvantagem nos dois testes dela). Uma
 // mudança de status volta aqui pelo rederiveForStatus.
 func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
-	s.readSpeeds(a, systemBias, nil)
+	s.readSpeeds(a, systemBias, nil, nil)
 }
 
 // A projeção usa a cópia da ação e nunca completa dados ou publica mudanças.
-func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger) {
+// Na releitura de uma espera, as perícias e os status são os daquele fechamento.
+func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger, saved waitReadings) {
 	if a == nil {
 		return
 	}
@@ -3000,6 +3003,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
 	derive := s.deriveCheck
+	readings, historical := saved[a.GetID()]
 	projecting := projected != nil
 	if projecting {
 		derive = func(rc *action.RollCheck, in service.RollInput) service.RollOutcome {
@@ -3051,7 +3055,10 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 			a.Feint = &a.Speed.RollCheck
 		}
 		a.Speed.SkillName = speedTest.Skill.String()
-		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
+		if !historical {
+			a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
+			readings[0] = s.statusRoll(a.GetActorID(), speedTest)
+		}
 		// The system's bias makes a passive reading roll against the base value, like the master's:
 		// os dados que ele pede caem aqui, na primeira vez que os pede (deriveCheck).
 		speedIn := service.RollInput{
@@ -3063,7 +3070,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 			Dimension:  match.DimActionSpeed,
 			SystemBias: systemBias,
 			AgainstIDs: against,
-			Status:     s.statusRoll(a.GetActorID(), speedTest),
+			Status:     readings[0],
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action + extra.Action,
 		}
@@ -3090,11 +3097,14 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		a.Move.Speed = &action.RollCheck{}
 	}
 	a.Move.Speed.SkillName = skill.String()
-	a.Move.Speed.SkillValue = skillValueOn(sheet, skill)
-	moveTest := moveSpeedTest(skill)
-	if a.ReactionKind.Displaces() {
-		// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
-		moveTest.Reaction = statuseffect.ReactionEscape
+	if !historical {
+		a.Move.Speed.SkillValue = skillValueOn(sheet, skill)
+		moveTest := moveSpeedTest(skill)
+		if a.ReactionKind.Displaces() {
+			// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
+			moveTest.Reaction = statuseffect.ReactionEscape
+		}
+		readings[1] = service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest)
 	}
 	moveIn := service.RollInput{
 		SkillName:  a.Move.Speed.SkillName,
@@ -3104,7 +3114,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		// No ledger on the move bar: the accumulated difference is an actionSpeed bonus.
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
-		Status:     service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest),
+		Status:     readings[1],
 		Bonus:      a.RecoveryBonus.Move + extra.Move,
 	}
 	out := derive(a.Move.Speed, moveIn)

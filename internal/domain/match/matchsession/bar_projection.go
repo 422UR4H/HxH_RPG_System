@@ -34,9 +34,10 @@ func (s *MatchSession) publicSchedule(in service.ScheduleInput) service.Schedule
 }
 
 type barClosing struct {
-	in      service.ScheduleInput
-	waiting service.WaitingActions
-	debt    map[uuid.UUID]int
+	in       service.ScheduleInput
+	waiting  service.WaitingActions
+	debt     map[uuid.UUID]int
+	readings waitReadings
 }
 
 func (s *MatchSession) closing(in service.ScheduleInput) barClosing {
@@ -56,8 +57,9 @@ func (s *MatchSession) spendWaiting(c *barClosing, id uuid.UUID, ledger *match.M
 		// Só a parcela de uma vez pode criar dívida. Releia os mesmos
 		// dados sem ela para preservar também o cálculo dos críticos.
 		projection := queueProjection{
-			session: s,
-			ledgers: map[uuid.UUID]*match.ModifierLedger{id: ledger},
+			session:  s,
+			ledgers:  map[uuid.UUID]*match.ModifierLedger{id: ledger},
+			readings: c.readings,
 		}
 		base := projection.projectSpeed(a, a.Chain.Feint).Speed.Result
 		if c.debt == nil {
