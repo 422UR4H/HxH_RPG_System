@@ -26,7 +26,8 @@ type barAccounts struct {
 
 	// Enquanto houver sobreposição, a próxima revelação pode ser qualquer
 	// uma. Guarde o ponto de partida e os fatos comuns, não uma conta para
-	// cada subconjunto. Só uma revelação precisa percorrer esse intervalo.
+	// cada subconjunto. A revelação de uma finta que já passou pela
+	// fila pode exigir a releitura desse intervalo.
 	masked readerAccounts
 	steps  []barStep
 }
@@ -117,6 +118,8 @@ func (s *MatchSession) initBarAccounts() {
 func (s *MatchSession) advanceBars(q action.PriorityQueue, opening uuid.UUID, closeRound bool) {
 	s.initBarAccounts()
 	b := &s.barAccounts
+	reveal := opening != uuid.Nil && q[len(q)-1].Feint != nil
+	fresh := reveal && !b.pending[opening]
 	// Se uma declaração comum já fixou cada preço, a última consulta
 	// sem abertura não pode mudar nenhuma leitura.
 	var act, move bool
@@ -141,20 +144,31 @@ func (s *MatchSession) advanceBars(q action.PriorityQueue, opening uuid.UUID, cl
 	b.priced = !closeRound && (b.priced || act && move)
 	step := s.newBarStep(q, opening, closeRound)
 	b.changes = nil
+	var beforeStep readerAccounts
 	if len(b.pending) > 1 {
 		s.snapshotBarStep(&step)
 		b.steps = append(b.steps, step)
+		// Uma finta que aparece só ao abrir não mudou o passado.
+		// As duas leituras partem da mesma conta. O passo fica guardado
+		// para quando uma das imitações anteriores se revelar.
+		if fresh {
+			beforeStep = b.current.clone()
+		}
 	} else if b.known != nil {
 		s.applyBarStep(b.known, step, nil)
 	}
 	s.applyBarStep(b.current, step, b.pending)
-	reveal := opening != uuid.Nil && q[len(q)-1].Feint != nil
 	if reveal {
 		// A Visão pode ser concedida na abertura ou numa edição posterior.
 		// As duas leituras ficam prontas até o fechamento desse turno.
 		b.beforeReveal = b.current
 		delete(b.pending, opening)
-		b.current = s.replayBars(b.pending)
+		if beforeStep != nil {
+			b.current = beforeStep
+			s.applyBarStep(b.current, step, b.pending)
+		} else {
+			b.current = s.replayBars(b.pending)
+		}
 	}
 	if closeRound || reveal {
 		s.compactBars()

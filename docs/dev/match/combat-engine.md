@@ -2482,9 +2482,14 @@ a próxima pendente, prolongar a margem nem mudar o preço seguinte.
 
 Com uma imitação, a sessão avança as duas leituras, com e sem ela. Quando
 há sobreposição, guarda o ponto de partida e os fatos comuns de cada
-`barStep` desde a segunda imitação. Ao revelar uma delas, `replayBars`
-recalcula apenas esse trecho e mantém as demais ocultas. Quando resta
-uma ou nenhuma, `compactBars` libera os passos. O espaço cresce com os
+`barStep` desde a segunda imitação. Se uma finta entra na conta pela
+primeira vez ao abrir, as duas leituras partem do saldo atual e aplicam
+só esse passo. O passo continua guardado para a revelação das anteriores.
+
+Quando a finta já figurava na conta, `replayBars` recalcula o trecho de
+sobreposição e mantém as demais ocultas. Se resta uma só, `compactBars`
+reconstitui a alternativa revelada dela antes de liberar os passos. Sem
+imitações pendentes, os passos também saem. O espaço cresce com os
 passos guardados e com a fila, sem enumerar subconjuntos de fintas.
 
 Durante o turno, `ProjectOpenAction` aplica o corte de `ProjectAction` e

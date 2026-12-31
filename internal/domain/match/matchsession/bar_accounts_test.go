@@ -11,8 +11,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// Duas imitações que esperam vários rounds. A releitura de um estado
-// parado deve custar o mesmo, sem refazer os fechamentos acumulados.
+// Enquanto duas imitações esperam, Z declara e abre outra a cada round.
+// A consulta e a finta nova não precisam refazer as esperas anteriores.
+// Revelar cada uma das antigas ainda precisa de todas essas esperas.
 func TestOverlappingFeintsAdvanceOncePerRound(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reverse_%t", reverse), func(t *testing.T) {
@@ -29,25 +30,46 @@ func TestOverlappingFeintsAdvanceOncePerRound(t *testing.T) {
 				return a
 			}
 			x, y := move(r.x, r.px), move(r.y, r.py)
-			var initial float64
-			for i := range 12 {
-				r.s.SetRollSource(fixedSource{face: 9})
-				z := attackOn(r.z)
-				z.Move = dashBy(r.z).Move
-				r.enqueue(t, r.pz, z)
+			r.s.SetRollSource(fixedSource{face: 9})
+			z := attackOn(r.z)
+			z.Move = dashBy(r.z).Move
+			r.enqueue(t, r.pz, z)
+			closeRoundWhenNoActionCanPay(t, r.s)
+
+			first, second := r.x, r.y
+			fresh := func() {
+				t.Helper()
+				a := fakeAttack(r.z, first)
+				first, second = second, first // o elo anterior não acrescenta margem
+				a.Attack, a.Move = nil, dashBy(r.z).Move
+				r.enqueue(t, r.pz, a)
+				if opened := mustOpen(t, r.s); opened == nil || opened.ActionRef().GetID() != a.GetID() {
+					t.Fatal("the new feint did not open")
+				}
+				if p := r.s.PlayerBarsView(r.px, nil).Prices; p[action.BarAction] != 1 || p[action.BarMove] != 18 {
+					t.Fatalf("hidden prices %v, want 1/18", p)
+				}
+				mustCloseOpenTurn(t, r.s)
+				if p := r.s.PlayerBarsView(r.px, nil).Prices; p[action.BarAction] != 18 || p[action.BarMove] != 1 {
+					t.Fatalf("revealed prices %v, want 18/1", p)
+				}
 				closeRoundWhenNoActionCanPay(t, r.s)
 				if !r.s.IsQueued(x.GetID()) || !r.s.IsQueued(y.GetID()) {
 					t.Fatal("stalled imitation opened")
 				}
-				if i == 0 || i == 11 {
-					allocs := testing.AllocsPerRun(4, func() { r.s.PlayerBarsView(r.pz, nil) })
-					if i == 0 {
-						initial = allocs
-					} else if allocs > initial*2 {
-						t.Errorf("allocations per view grew with elapsed rounds: %.0f to %.0f", initial, allocs)
-					}
-				}
 			}
+			view := func() { r.s.PlayerBarsView(r.pz, nil) }
+			firstView, firstRound := testing.AllocsPerRun(4, view), testing.AllocsPerRun(2, fresh)
+			for range 12 {
+				fresh()
+			}
+			if n := testing.AllocsPerRun(4, view); n > 2*firstView {
+				t.Errorf("allocations per view grew with elapsed rounds: %.0f to %.0f", firstView, n)
+			}
+			if n := testing.AllocsPerRun(2, fresh); n > 2*firstRound {
+				t.Errorf("allocations per fresh feint grew with elapsed rounds: %.0f to %.0f", firstRound, n)
+			}
+
 			check := func(a, b *action.Action, wantA, wantB barPair) {
 				t.Helper()
 				v := r.s.PlayerBarsView(r.pz, nil)
@@ -61,7 +83,9 @@ func TestOverlappingFeintsAdvanceOncePerRound(t *testing.T) {
 			if reverse {
 				x, y = y, x
 			}
-			hidden, revealed := barPair{18, 0}, barPair{0, 18}
+			// Enquanto sobra uma imitação, ela fixa o movimento em 1.
+			// Sem as duas, só o primeiro round cobrou movimento, a 18.
+			hidden, revealed := barPair{18, 0}, barPair{0, 1}
 			check(x, y, hidden, hidden)
 			for i, a := range []*action.Action{x, y} {
 				if _, err := r.s.ApplyMasterAction(conditionOn(a.GetID(), action.FieldSpeed, action.RollCondition{Modifier: 3}), r.pz); err != nil {
@@ -79,7 +103,7 @@ func TestOverlappingFeintsAdvanceOncePerRound(t *testing.T) {
 				if i == 0 {
 					check(x, y, revealed, hidden)
 				} else {
-					check(x, y, revealed, revealed)
+					check(x, y, barPair{0, 18}, barPair{0, 18})
 				}
 			}
 		})
