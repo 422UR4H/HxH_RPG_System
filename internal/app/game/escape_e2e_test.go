@@ -67,10 +67,15 @@ func (f *combatFixture) setEscapeReading(
 		}},
 	} {
 		before := masterMsgs.count(game.MsgTypeActionEdited)
+		resolved := masterMsgs.count(game.MsgTypeResolutionUpdate)
 		sendWS(t, master, string(game.MsgTypeEditAction), edit)
 		if !awaitCount(masterMsgs, game.MsgTypeActionEdited, before+1, 2*time.Second) {
 			t.Fatalf("the reading edit was never acknowledged; the master received: %v",
 				messageTypes(masterMsgs.snapshotMessages()))
+		}
+		// O cálculo vem depois da confirmação. Se ficar pendente, pode ser contado na próxima edição ou abertura.
+		if !awaitCount(masterMsgs, game.MsgTypeResolutionUpdate, resolved+1, 2*time.Second) {
+			t.Fatal("no resolution_updated followed the reading edit")
 		}
 	}
 }

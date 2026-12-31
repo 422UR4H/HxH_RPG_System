@@ -2785,13 +2785,8 @@ func TestE2E_ChangeSceneRejectsAnUnknownCategoryForTheRightReason(t *testing.T) 
 // destino, falhou → onde o mestre escolheu, ou fica) e os testes delas moram em
 // escape_e2e_test.go.
 
-// openAttackOn has the attacker hit the victim and the master open that turn, and returns the
-// open action's ID — what a reaction's reactToId must point at.
-//
-// The wire has no field carrying the action's own ID (it is a different UUID from the turn's
-// on purpose), so it is read straight off the fixture's own session — the same move
-// combatFixture.victimHP and areaFixture.awaitTurnOpened make, safe in this quiet window with
-// nothing else in flight.
+// openAttackOn abre o ataque e devolve o actionId que o mestre recebeu em turn_opened.
+// É a esse ID que o reactToId da reação se refere.
 func (f *combatFixture) openAttackOn(t *testing.T, player *websocket.Conn, master *websocket.Conn, masterMsgs *collector) uuid.UUID {
 	t.Helper()
 	f.enqueueAttack(t, player)
@@ -2809,12 +2804,11 @@ func (f *combatFixture) openAttackOn(t *testing.T, player *websocket.Conn, maste
 	if !awaitCount(masterMsgs, game.MsgTypeResolutionUpdate, resolved+1, 3*time.Second) {
 		t.Fatal("the open's resolution_updated never arrived")
 	}
-	turn := f.session.GetActiveRound().CurrentTurn()
-	if turn == nil {
-		t.Fatal("no current turn on the session right after turn_opened")
+	actionID := lastTurnOpened(t, masterMsgs).ActionID
+	if actionID == uuid.Nil {
+		t.Fatal("the master received turn_opened without the attack's actionId")
 	}
-	act := turn.GetAction()
-	return act.GetID()
+	return actionID
 }
 
 // attachEscape answers the open attack with an escape of the given KIND: the movement that
@@ -3002,9 +2996,11 @@ func TestE2E_OpenReactionGateStopsAMoveOnANonDisplacingReactionEvenIfAttachedDir
 	reaction.ReactionKind = action.ReactDodge
 	reactionID := reaction.GetID()
 
-	// Nothing else touches the session between openAttackOn's last round-trip and here, the
-	// same quiet-window guarantee openAttackOn's own doc comment relies on.
-	if _, err := f.session.AttachReaction(f.playerUUID, reaction); err != nil {
+	// Mesmo depois do resolution_updated, syncReactionOptions ainda pode ler
+	// as reações do turno. A alteração direta usa a mesma trava da sala.
+	var err error
+	f.inRoomLock(t, func() { _, err = f.session.AttachReaction(f.playerUUID, reaction) })
+	if err != nil {
 		t.Fatalf("AttachReaction: %v (a free dodge must attach cleanly at the domain layer — "+
 			"the mapper is the ONLY thing that is supposed to refuse this shape)", err)
 	}

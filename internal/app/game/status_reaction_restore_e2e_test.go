@@ -269,6 +269,9 @@ func TestRemoveStatusEffect_InTurnUndo_ARestoredSeatIsTheMastersOnly(t *testing.
 	rt := &reactionTable{hiddenTable: h}
 	rt.turnID = h.openNPCAttack(t)
 	rt.actionID = lastTurnOpened(t, h.mc).ActionID
+	if !h.mc.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
+		t.Fatal("the master never received the opening resolution_updated")
+	}
 	seat, seated := rt.pending(t)
 	if !seated {
 		t.Fatalf("the victim's pending reaction %s is not a seat", seat)

@@ -87,6 +87,9 @@ func TestE2E_ChangeMapJumpPreviewThenConfirm(t *testing.T) {
 	if hp, _ := cf.hpOf(t, cf.attackerID); hp != hp0-20 || hp != pv.Characters[0].HP {
 		t.Fatalf("HP = %d, want %d (the preview's)", hp, hp0-20)
 	}
+	if !pc.await(game.MsgTypeCharacterHpChanged, 2*time.Second) {
+		t.Fatal("the owner never received character_hp_changed after the confirm")
+	}
 	if ch := hpChangesFor(t, pc, cf.attackerID); len(ch) != 1 || ch[0].HPChange != -20 {
 		t.Fatalf("owner hp changes = %+v", ch)
 	}
