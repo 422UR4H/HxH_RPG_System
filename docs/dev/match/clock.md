@@ -87,13 +87,21 @@ que renasce (`loadOrCreateClock`) encontra `running_since` no banco e **pausa em
 (o instante do checkpoint, cujo `story_at` já é o valor naquele momento) com motivo `restart`;
 perde no máximo um intervalo, nunca soma o tempo parado.
 
-O checkpoint tira retrato e geração (`clockWriteGen`) na goroutine do `Run` e grava em outra
-(`writeClockCheckpoint`, sob `clockPersistMu`). Todo retrato entregue a uma gravação passa por
-`clockSnapshotForWriteLocked`, que incrementa a geração — inclusive os de `PersistTurnClose`,
-`PersistRoundClose`, `CloseSceneAndRound` e `PersistMatchEnd`, que gravam `match_clocks` sem
-`persistClock`. Se a geração mudou enquanto o checkpoint esperava, ele desiste: não sobrescreve um
-relógio mais novo (ex.: o pausado de uma troca de cena) com o rodando dele. Sobra a janela entre a
-comparação e o fim do `Save`.
+A sala coleta o retrato e a geração (`clockWriteGen`) na goroutine de `Run`.
+Outra goroutine chama `writeClockCheckpoint`. Se a geração mudou enquanto
+esperava `clockPersistMu`, a sala descarta o retrato. A chamada a
+`clockSnapshotForWriteLocked` avança a geração ao preparar os dados, inclusive
+para `PersistTurnClose`, `PersistRoundClose` e `CloseSceneAndRound`.
+Para um fechamento que não toma `clockPersistMu`, ainda existe uma janela
+entre a comparação e o fim do `Save`.
+
+No encerramento da partida, `matchEndDataLocked` avança a geração **antes** de
+`PersistMatchEnd`. Um checkpoint coletado durante a transação já tem essa mesma
+geração e pode trazer o relógio rodando. Depois de obter `clockPersistMu` e
+`persistMu`, a sala confere sob `r.mu` se o fim foi confirmado (`endedMsg`)
+ou aplicado à sessão (`IsEnded`). Em qualquer dos casos descarta o retrato,
+preservando o horário final e a pausa. Se a gravação do fim falhar, um
+checkpoint ainda atual pode ser gravado normalmente.
 
 **Primeira cena.** Ela nasce antes de o relógio ter horário; `MatchSession.StampSceneStartIfUnset`
 carimba o `story_started_at` da cena ativa quando o relógio fica definido — na criação da sessão

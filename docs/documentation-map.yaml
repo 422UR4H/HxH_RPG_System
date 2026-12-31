@@ -402,6 +402,11 @@ mappings:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
     notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
+  - code_path: internal/app/game/clock_checkpoint_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Validade do checkpoint depois de uma gravação do relógio ou da decisão de encerrar.
   - code_path: internal/app/game/end_match.go
     dev_docs:
       - path: docs/dev/match/clock.md

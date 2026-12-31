@@ -612,6 +612,12 @@ func (r *Room) writeClockCheckpoint(sess *matchsession.MatchSession, snap clock.
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
+	// Um checkpoint tirado durante a gravação do fim já tem a geração
+	// do plano. Depois de esperar as travas, confira também o resultado.
+	if r.endedMsg != nil || sess.IsEnded() {
+		r.mu.RUnlock()
+		return false
+	}
 	var snapMark time.Time
 	if snap.ChargedThrough != nil {
 		snapMark = *snap.ChargedThrough
