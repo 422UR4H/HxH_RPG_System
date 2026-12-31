@@ -211,13 +211,17 @@ func (state *barAccount) update(step barStep) {
 
 func (s *MatchSession) openReaderLink(state *barAccount, step barStep, in service.ScheduleInput) {
 	opened := (*in.Queue)[len(step.queue)-1]
+	actor, id := opened.GetActorID(), opened.GetID()
 	if opened.Feint == nil && step.queue[len(step.queue)-1].Feint != nil {
-		// O pagamento aparente e os ajustes que lhe deram origem
-		// permanecem disponíveis até a revelação, inclusive na reconexão.
+		// Essa conta só serve ao turno aberto até a revelação. Como no
+		// ato real, uma edição só pode reler os ajustes que o ato usou.
+		if ledger := state.ledgers[actor]; ledger != nil {
+			spent, _ := ledger.Act(match.OwnActOf(opened, opened.TargetID))
+			state.ledgers[actor] = &spent
+		}
 		state.payment = action.SpeedBonus{Action: opened.BarSpeed(action.BarAction), Move: opened.BarSpeed(action.BarMove)}
 		return
 	}
-	actor, id := opened.GetActorID(), opened.GetID()
 	for owner, seq := range state.links {
 		if seq.endsOnOpening(owner, opened) {
 			delete(state.links, owner)

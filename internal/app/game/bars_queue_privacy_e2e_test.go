@@ -602,3 +602,79 @@ func TestRepelBonusLeavesTheActualVisionCheckUnchanged(t *testing.T) {
 		})
 	}
 }
+
+// Trocar o alvo de uma ação aberta só pode reaplicar o bônus que o
+// golpe usou. O preço e o pagamento ficam no alvo da abertura.
+func TestImitatedStrikeRetargetReadsOnlySpentModifiers(t *testing.T) {
+	for _, fake := range []bool{false, true} {
+		for _, move := range []int{0, 12} {
+			for _, tc := range []struct {
+				repelledFirst bool
+				bonus, paid   int
+			}{
+				{false, 0, 14}, {true, 0, 14}, {false, 3, 14}, {true, 3, 17},
+			} {
+				name := fmt.Sprintf("feint_%t/move_%d/bonus_%d/repelled_first_%t", fake, move, tc.bonus, tc.repelledFirst)
+				t.Run(name, func(t *testing.T) {
+					b := newBarTableWithSkill(t, enum.Brake, 0, true)
+					x, y := b.attackerID, b.victimID
+					hit := b.queue(t, y, x, 16, 0, false)
+					b.next(t, hit)
+					b.repel(t, hit, tc.bonus)
+					initial, other := b.npcID, y
+					if tc.repelledFirst {
+						initial, other = other, initial
+					}
+					strike := b.queue(t, x, initial, 14, move, fake)
+					b.next(t, strike)
+					chatBarrier(t, b.master, b.mc, b.pc, b.bc)
+					open := lastTurnOpened(t, b.bc)
+					if p := open.Action.Speed.RollCheck.Result; p == nil || *p != tc.paid || open.Action.Feint != nil {
+						t.Fatalf("opening %+v, want attack of %d", open.Action, tc.paid)
+					}
+					realPaid, realMove, wantNext := tc.paid, move, 8
+					if fake {
+						realPaid, realMove, wantNext = 14, 0, 8+tc.bonus
+					}
+					checkPayment := func(bars game.BarsUpdatedPayload, a, m int) {
+						t.Helper()
+						var moves []int
+						if m != 0 {
+							moves = []int{m}
+						}
+						row := barsByChar(bars)[x]
+						if bars.Prices["action"] != a || bars.Prices["move"] != m || !slices.Equal(row.ActionSpeeds, []int{a}) || !slices.Equal(row.MoveSpeeds, moves) {
+							t.Errorf("prices %v, paid %v/%v, want %d/%d", bars.Prices, row.ActionSpeeds, row.MoveSpeeds, a, m)
+						}
+					}
+					for _, edit := range []struct {
+						target uuid.UUID
+						speed  int
+					}{{other, 14}, {initial, tc.paid}} {
+						sendWS(t, b.master, "edit_action", map[string]any{"targetIds": []uuid.UUID{edit.target}})
+						v := b.observerBars(t)
+						full, _ := fullStateFrom(t, "observer", b.bc)
+						if full.OpenTurn == nil || full.OpenTurn.ActionID != strike || full.OpenTurn.Action.Feint != nil || !slices.Equal(full.OpenTurn.Action.TargetID, []uuid.UUID{edit.target}) {
+							t.Fatalf("retarget to %v failed: %v", edit.target, errorCodes(t, b.mc))
+						}
+						roll := full.OpenTurn.Action.Speed.RollCheck
+						if roll.Result == nil {
+							t.Fatal("missing attack speed after retarget")
+						}
+						if *roll.Result != edit.speed {
+							t.Errorf("after retarget to %v, speed %d, want %d", edit.target, *roll.Result, edit.speed)
+						}
+						checkPayment(v, tc.paid, move)
+						checkPayment(lastBarsUpdated(t, b.mc), realPaid, realMove)
+						checkPayment(lastBarsUpdated(t, b.pc), realPaid, realMove)
+					}
+					b.next(t, uuid.Nil)
+					next := b.queue(t, x, y, 8, 0, false)
+					if got := queuedSpeed(t, b.mc, next); got != wantNext {
+						t.Errorf("real follow-up speed %d, want %d", got, wantNext)
+					}
+				})
+			}
+		}
+	}
+}

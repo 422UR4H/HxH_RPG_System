@@ -1813,6 +1813,12 @@ o mestre e o dono veem a Finta de 8 com o bônus ainda disponível. Na
 combinada, o movimento tem seu próprio teste e também recebe a diferença
 da finta anterior. As listas de velocidades só mostram o ato depois da abertura.
 
+Trocar o alvo de um ataque aberto preserva o preço e o pagamento. O total
+do ataque só pode incluir o bônus de repelir que ele usou na abertura.
+Se o golpe abriu contra outro adversário, redirecioná-lo ao repelido
+não recupera o bônus. Se abriu com o bônus, trocou de alvo e voltou ao
+repelido, o total volta a incluí-lo. Vale também para a imitação na reconexão.
+
 Cancelar a pendente ou usá-la numa reação fechada é privado. A mesa conserva
 os preços congelados e os saldos já vistos, inclusive na reconexão. A retirada
 por si só não envia `bars_updated` aos demais. Na espera seguinte, só as

@@ -2489,10 +2489,13 @@ passos guardados e com a fila, sem enumerar subconjuntos de fintas.
 
 Durante o turno, `ProjectOpenAction` aplica o corte de `ProjectAction` e
 mostra os totais aparentes a quem ainda não reconheceu a finta. A sessão
-mantém os pagamentos do instante da abertura. `PlayerBarsView` escolhe
-a conta já calculada conforme a Visão, tanto no envio ao vivo quanto na
-reconexão. Ler as barras não percorre rodadas passadas. As contas são
-transitórias. A prévia do mestre e a escolha da próxima ação usam a barra real.
+mantém os pagamentos do instante da abertura. Na conta da imitação,
+`ModifierLedger.Act` separa os ajustes que o golpe usou ao abrir. Uma edição
+do alvo só pode reaplicar esses ajustes. A Finta real conserva o bônus do
+repelir. `PlayerBarsView` escolhe a conta já calculada conforme a Visão,
+tanto no envio ao vivo quanto na reconexão. Ler as barras não percorre
+rodadas passadas. As contas são transitórias. A prévia do mestre e a
+escolha da próxima ação usam a barra real.
 
 A sala envia a lista de Guardas particulares por destinatário, na reconexão e
 quando a lista muda. A liquidação identifica a finta pelo id da ação. O histórico
