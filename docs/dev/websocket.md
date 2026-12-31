@@ -47,9 +47,16 @@ A reação abre antes da nova resolução, inclusive quando a percepção muda o
 Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. O servidor
 reconstrói a sessão antes de publicar a sala. Falha ao ler a partida ou recuperar
 suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
-O desligamento cancela as leituras pendentes. A nova conexão do mestre pode
-receber o estado enquanto a anterior conclui uma transição, mas seus comandos
-aguardam o término da abertura.
+O desligamento cancela as leituras pendentes.
+
+A nova conexão do mestre pode receber o estado enquanto a anterior conclui um
+comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
+`close_turn` e [`end_match`](api/match-clock.md#end_match). Os outros comandos do
+mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
+[inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
+da ação do mestre. A trava vem antes de `transitionMu` e das
+[travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
+confere `client.done` e descarta comandos de uma conexão que já fechou.
 
 ## Máquina de Estados
 

@@ -119,6 +119,10 @@ partida, o game server roda o MESMO caminho do `add_npc` — `AddMatchNPCUC`, in
 para o mestre e `bars_updated` — e só então cria a peça. Um NPC que já participa só
 ganha a peça. Tirar a peça (`remove`) **não** o desinscreve.
 
+Nos dois caminhos pelo WS, se o mestre reconectar e pedir o fim da partida durante a
+inscrição, o fim espera o comando inteiro. Se o fim já estiver em curso, a inscrição
+[aguarda o resultado](match-combat-ws.md#add_npc).
+
 **Remoção continua só-na-próxima-sala.** O `DELETE` abaixo não tem par ao vivo: tirar um NPC
 de uma sessão em andamento esbarra em regras de combate ainda não decididas (ação dele na
 fila, turno aberto com ele como ator/alvo, reação pendente) e fica registrado como lacuna em

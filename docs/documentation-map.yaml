@@ -2247,8 +2247,34 @@ mappings:
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
+  - code_path: internal/app/game/roster_integration.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Barreira do teste de integração na chegada do comando à trava do mestre.
+
+  - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      Reinscrição por add_npc ou pela peça em concorrência com end_match.
+      Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
+
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
@@ -2273,6 +2299,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: possibly_affected
     notes: >-
+      masterTurnMu exclui os demais comandos do mestre nas transições de turno
+      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +

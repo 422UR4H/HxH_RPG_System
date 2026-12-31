@@ -2257,8 +2257,9 @@ destino. Há no máximo um deslocamento de escape do atacante original.
 A sala usa a trava da sessão para marcar a abertura do corpo a corpo de um
 Escondido. Mesmo um efeito manual pode ganhar a primeira CD na chegada da peça.
 `MarkSurprisePending` impede respostas antecipadas durante a gravação do turno
-anterior e o deslocamento. `masterTurnMu` serializa os três comandos de mudança
-de turno com outros comandos do mestre, inclusive ao substituir a conexão.
+anterior e o deslocamento. A [trava `masterTurnMu`](../websocket.md#arquitetura)
+serializa as três mudanças de turno e o encerramento da partida com os outros
+comandos do mestre, inclusive ao substituir a conexão.
 Os comandos dos jogadores podem continuar, assim como os ajustes simultâneos
 de relógio e barra fora da transição.
 `SetSurprised(parentID, actorID, failed)` termina a espera de cada alvo, inclusive em

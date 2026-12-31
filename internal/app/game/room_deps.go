@@ -169,4 +169,6 @@ type RoomDeps struct {
 	// RealTimeChargeEvery é o intervalo do tick que cobra os status com o relógio rodando; 0 =
 	// 1 s. Testes põem um valor alto e chamam o tick à mão (ChargeRealTimeForTest).
 	RealTimeChargeEvery time.Duration
+	// Barreira do teste de integração entre a inscrição e o fim da partida.
+	beforeMasterLock func(*Room, bool)
 }

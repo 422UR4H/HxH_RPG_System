@@ -670,7 +670,7 @@ recebe. Um NPC Escondido para o jogador não gera card.
 `enrollLiveNPC` atende ao `add_npc` e à colocação da peça de um NPC ainda fora da sessão.
 Antes da entrada, `readLiveNPCStatusEffects` consulta os efeitos da ficha (`ListBySheets`) e
 as remoções de Morto dessa ficha na partida (`ListDeathRemovals`). Ambas as leituras ocorrem
-sem a trava da sala. Se uma falhar, a sala registra o erro e recusa a entrada.
+sem `r.mu`. Se uma falhar, a sala registra o erro e recusa a entrada.
 
 Depois que `AddNPC` aceita a ficha, a sala chama `ReplaceStatusEffects`, `LoadDeathRemovals` e
 `refreshNPCCardsLocked` na mesma seção de escrita. Assim o card do NPC fica protegido de quem
@@ -678,6 +678,12 @@ não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a rem
 mesmo se o NPC estava fora da lista quando a mesa reabriu. A mesma goroutine envia
 `npc_added` pelo `sendToMaster` e depois chama `syncSight`. Pela pista direta, o mestre recebe
 `npc_added` **antes** dos efeitos do NPC.
+
+Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
+`masterTurnMu` para leitura até o comando inteiro terminar. Se o NPC entrar, o
+`end_match` seguinte já encontra a remoção em `DeadMarks` e limpa `dead_at` se a
+ficha continuar viva. Se o fim for gravado primeiro, a inscrição pendente nem chega
+a escrever em `match_participants`.
 
 ## Histórico: eventos, listas, revelações e âncoras
 

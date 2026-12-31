@@ -1455,6 +1455,18 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
 Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
 
+**Inscrição durante o encerramento.** Mesmo se o mestre reconectar, a sala conclui um
+comando antes de executar o outro. Isso vale tanto para `add_npc` quanto para
+[pôr a peça](#enqueue_master_action) de um NPC que ainda não participa.
+
+- Se a inscrição começar primeiro, o [encerramento](match-clock.md#end_match) espera o
+  comando inteiro. Se o NPC entrar, o fim já considera a remoção de Morto dessa partida.
+- Se o encerramento começar primeiro e for gravado, o mestre recebe
+  [`match_ended`](match-clock.md#match_ended) e o socket fecha com **4002**. A inscrição
+  pendente não cria vínculo nem peça e não emite `npc_added`.
+- Se a gravação do fim falhar, a partida continua e a sala processa a inscrição pendente
+  da conexão ativa.
+
 **Falha ao ler os status do NPC.** Se falhar a leitura dos efeitos da ficha ou das remoções
 de Morto dessa ficha na partida, o NPC não entra na sessão. Só o mestre recebe `error` com
 `game_error` e "Não foi possível carregar os status do NPC. Tente de novo." O servidor não

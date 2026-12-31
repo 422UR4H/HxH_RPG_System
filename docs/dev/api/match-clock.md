@@ -274,6 +274,11 @@ Em seguida `bars_updated`, como antes.
 `Feche o turno aberto antes de encerrar o round.` · `clock_below_limit` ·
 `clock_long_skip_unconfirmed`.
 
+Mesmo após reconexão, `end_match` espera os comandos do mestre em curso. Isso inclui
+[inscrever um NPC](match-combat-ws.md#add_npc) por `add_npc` ou ao pôr a peça. Se o fim
+for gravado primeiro, a nova conexão recebe `match_ended` e fecha com **4002** sem
+aceitar a inscrição pendente.
+
 **Sucesso:** o servidor grava tudo numa transação ([§7](#o-que-persiste-em-qual-transação)),
 **e só então** aplica o fim na sessão, manda [`match_ended`](#match_ended) à mesa inteira, fecha
 **toda** conexão com o código **4002** (`"match ended"`) e para a sala. Se a gravação falha:

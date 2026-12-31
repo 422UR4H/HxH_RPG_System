@@ -110,9 +110,10 @@ type IEditAction = appmatch.IEditAction
 type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
-	// A reconexão troca o socket, mas a conexão anterior pode ainda estar
-	// abrindo o turno. A transição exclui outros comandos do mestre. Fora
-	// dela, o relógio e o ajuste de barras podem prosseguir em paralelo.
+	// A reconexão troca o socket sem interromper o comando em curso.
+	// Mudar de turno e encerrar a partida excluem os demais comandos do
+	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
+	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
 	// Commands normally run concurrently. A switch spans validation, I/O, installation
 	// and direct delivery, so no command can operate on a half-replaced board.
@@ -1091,11 +1092,15 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	if r.IsMaster(client.userUUID) {
-		switch incoming.Type {
-		case MsgTypeOpenNextAction, MsgTypePullAction, MsgTypeCloseTurn:
+		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
+			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
+		if observe := r.deps.beforeMasterLock; observe != nil {
+			observe(r, exclusive)
+		}
+		if exclusive {
 			r.masterTurnMu.Lock()
 			defer r.masterTurnMu.Unlock()
-		default:
+		} else {
 			r.masterTurnMu.RLock()
 			defer r.masterTurnMu.RUnlock()
 		}
