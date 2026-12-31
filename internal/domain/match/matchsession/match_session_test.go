@@ -1453,6 +1453,34 @@ func currentHP(t *testing.T, cs *csSheet.CharacterSheet) int {
 	return bar.GetCurrent()
 }
 
+func TestRaceNextBlowSkipsDestroyedDoor(t *testing.T) {
+	a, b, id := uuid.New(), uuid.New(), uuid.New()
+	s, actors := raceSessionWithSheets(t, enum.Race, a, b)
+	s.SetRollSource(fixedTopFaceSource{})
+	door := mapentity.WallSegment{ID: id.String(), WallType: mapentity.WallTypeDoor, HP: 1, MaxHP: 1}
+	s.SyncMapState([]mapentity.WallSegment{door}, mapentity.GridShape{})
+	if err := s.EnqueueAction(a, attackBy(actors[0], id)); err != nil {
+		t.Fatal(err)
+	}
+	mustOpen(t, s)
+	if w, _ := s.GetWall(door.ID); w.HP != 1 {
+		t.Fatal("preview applied damage before closing")
+	}
+	if err := s.EnqueueAction(b, attackBy(actors[1], id)); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := s.OpenNextAction()
+	if err != nil || tr.OpenedResolution == nil {
+		t.Fatalf("second attack did not open: %v", err)
+	}
+	if w, _ := s.GetWall(door.ID); !w.Destroyed || w.HP != 0 {
+		t.Errorf("first blow did not destroy the door: %+v", w)
+	}
+	if got := tr.OpenedResolution.WallResults; len(got) != 0 {
+		t.Errorf("second blow hit rubble: %+v", got)
+	}
+}
+
 func TestMatchSession_DamageIsAppliedOnlyOnTurnClose(t *testing.T) {
 	matchUUID := uuid.New()
 	playerA, playerB := uuid.New(), uuid.New()

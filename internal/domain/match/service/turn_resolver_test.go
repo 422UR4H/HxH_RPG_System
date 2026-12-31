@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -228,6 +229,24 @@ func TestTurnResolver_Resolve_WallTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("a blow reads the live door while the failed interaction stays locked", func(t *testing.T) {
+		a := action.NewAction(uuid.New(), []uuid.UUID{wallID}, uuid.Nil, nil, action.ActionSpeed{},
+			nil, nil, &action.Attack{}, nil, nil, nil, &action.Interact{Kind: action.InteractToggle})
+		locked := wall
+		locked.Locked = true
+		in := resolveWith(turn.NewTurn(*a), mockWallReader{wallID: wallID.String(), wall: locked})
+		opening := resolver.Resolve(in)
+		if len(opening.WallResults) != 2 || opening.WallResults[1].Failure != "locked" {
+			t.Fatalf("expected attack and failed interaction, got %+v", opening.WallResults)
+		}
+		in.InteractionsAtOpen = opening.WallResults[1:]
+		in.Targets = reader
+		got := resolver.Resolve(in).WallResults
+		if len(got) != 2 || got[0].Kind != service.WallResultKindAttack || got[0].UpdatedWall.Locked || got[1] != opening.WallResults[1] {
+			t.Errorf("expected attack on unlocked door and original failure, got %+v", got)
+		}
+	})
+
 	t.Run("lockpick has no roll yet: changes nothing, says so", func(t *testing.T) {
 		a := action.NewAction(uuid.New(), []uuid.UUID{wallID}, uuid.Nil, nil, action.ActionSpeed{},
 			nil, nil, nil, nil, nil, nil, &action.Interact{Kind: action.InteractLockpick})
@@ -254,6 +273,44 @@ func TestTurnResolver_Resolve_WallTargets(t *testing.T) {
 			t.Errorf("expected 0 WallResults when targets=nil, got %d", len(res.WallResults))
 		}
 	})
+}
+
+func TestTurnResolver_OpeningInteractionsByOccurrence(t *testing.T) {
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	opened := func(id uuid.UUID) service.WallResult {
+		return service.WallResult{
+			UpdatedWall: mapentity.WallSegment{ID: id.String(), WallType: mapentity.WallTypeDoor, Open: true},
+			Kind:        service.WallResultKindInteract,
+		}
+	}
+	first, second := opened(a), opened(a)
+	// Resultados distintos tornam visível qual ocorrência foi consumida.
+	first.UpdatedWall.Locked, first.UpdatedWall.Open, first.Failure = true, false, "locked"
+	doorB, doorC := opened(b), opened(c)
+	for _, tc := range []struct {
+		name    string
+		targets []uuid.UUID
+		want    []service.WallResult
+	}{
+		{"extra occurrence does not toggle again", []uuid.UUID{a, a, a}, []service.WallResult{first, second, doorB, doorC}},
+		{"removed occurrences keep opening order", []uuid.UUID{a}, []service.WallResult{first, doorB, doorC, second}},
+		{"absent wall keeps its place", []uuid.UUID{c, a}, []service.WallResult{doorC, first, doorB, second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			act := action.NewAction(uuid.New(), tc.targets, uuid.Nil, nil, action.ActionSpeed{},
+				nil, nil, nil, nil, nil, nil, &action.Interact{Kind: action.InteractToggle})
+			in := resolveWith(turn.NewTurn(*act), mockWallReader{wallID: a.String(), wall: second.UpdatedWall})
+			opening := []service.WallResult{doorB, first, doorC, second}
+			in.InteractionsAtOpen = slices.Clone(opening)
+			got := service.TurnResolver{}.Resolve(in).WallResults
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("walls = %+v, want %+v", got, tc.want)
+			}
+			if !slices.Equal(in.InteractionsAtOpen, opening) {
+				t.Fatal("reading the turn changed the opening interactions")
+			}
+		})
+	}
 }
 
 // TestResolve_ClosedDodgeReserveIsRead pins the wiring from round 1 review: a closed dodge's

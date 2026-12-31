@@ -1495,6 +1495,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/turns-rounds.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
     notes: >-
       TurnResolver — routes Action targets (character vs wall) and computes resolution.
       Fase 8: lê a condição do mestre no acerto e no dano (só o ajuste; viés recusado);
@@ -2206,6 +2208,8 @@ mappings:
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
