@@ -11,13 +11,20 @@ import (
 
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/google/uuid"
 )
 
-type savedFog []fog.PlayerMemory
+type savedFog struct {
+	memory fog.PlayerMemory
+	read   chan struct{}
+}
 
 func (m savedFog) FindByMatchMap(context.Context, uuid.UUID, uuid.UUID) ([]fog.PlayerMemory, error) {
-	return m, nil
+	if m.read != nil {
+		close(m.read)
+	}
+	return []fog.PlayerMemory{m.memory}, nil
 }
 
 func TestFogRetryOrdersMapUpdates(t *testing.T) {
@@ -32,7 +39,8 @@ func TestFogRetryOrdersMapUpdates(t *testing.T) {
 	}
 }
 
-func testFogRetryOrder(t *testing.T, first string, limit <-chan time.Time) {
+func newFogRetryRoom(t *testing.T, read chan struct{}) (*Room, *Client, *Client, []byte) {
+	t.Helper()
 	grid := mapentity.GridShape{Kind: mapentity.GridKindSquare, Cols: 20, Rows: 20, CellSize: 64}
 	wall := mapentity.WallSegment{
 		ID: "muro", P1: [2]float64{512, 0}, P2: [2]float64{512, 640},
@@ -49,10 +57,9 @@ func testFogRetryOrder(t *testing.T, first string, limit <-chan time.Time) {
 	}
 	mem := fog.NewPlayerMemory(id, r.matchUUID, r.mapUUID)
 	mem.Seen[fog.FeatureRef{Kind: fog.FeatureWall, ID: old.ID}] = struct{}{}
-	r.deps.MemoryLoader = savedFog{*mem}
+	r.deps.MemoryLoader = savedFog{memory: *mem, read: read}
 	master, player := NewClient(r.masterUUID, nil, "mestre"), NewClient(id, nil, "vigia")
 	r.clients[r.masterUUID], r.clients[id] = master, player
-	joined := NewClient(uuid.New(), nil, "outro")
 	raw, err := json.Marshal(NewClientMessage(MsgTypeEnqueueMasterAction, r.masterUUID, MasterActionPayload{
 		TargetIDs: []uuid.UUID{uuid.MustParse(r.pieces["own"].CharacterID)},
 		Move:      &MovePayload{Position: [3]int{3, 2, 0}},
@@ -60,6 +67,13 @@ func testFogRetryOrder(t *testing.T, first string, limit <-chan time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return r, master, player, raw
+}
+
+func testFogRetryOrder(t *testing.T, first string, limit <-chan time.Time) {
+	r, master, player, raw := newFogRetryRoom(t, nil)
+	joined := NewClient(uuid.New(), nil, "outro")
 
 	// Pause o primeiro envio ao vigia depois da captura, antes de enfileirar.
 	captured, release := make(chan struct{}), make(chan struct{})
@@ -104,15 +118,15 @@ func testFogRetryOrder(t *testing.T, first string, limit <-chan time.Time) {
 		second = moved
 	}
 	// O movimento segura masterTurnMu antes de tentar a leitura de
-	// transitionMu. Espere a disputa com a escrita da recuperação ou, se
+	// mapPublishMu. Espere a disputa com a escrita da recuperação ou, se
 	// faltar a exclusão, o segundo envio ultrapassar o primeiro. Esperas
 	// em RWMutex não contam como bloqueio para synctest.Wait.
 waitForBoth:
 	for {
 		if r.masterTurnMu.TryLock() {
 			r.masterTurnMu.Unlock()
-		} else if r.transitionMu.TryRLock() {
-			r.transitionMu.RUnlock()
+		} else if r.mapPublishMu.TryRLock() {
+			r.mapPublishMu.RUnlock()
 		} else {
 			break
 		}
@@ -162,4 +176,65 @@ waitForBoth:
 		check(views[0], 2, 2)
 	}
 	check(views[1], 3, 2)
+}
+
+type heldFogBoardSave struct {
+	started, release chan struct{}
+	saved            *matchboard.Board
+}
+
+func (s *heldFogBoardSave) Save(ctx context.Context, b *matchboard.Board, _ []fog.PlayerMemory) error {
+	close(s.started)
+	<-s.release
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.saved = b
+	return nil
+}
+
+func TestRoomStopDuringFogRetryWithPendingBoardSave(t *testing.T) {
+	read := make(chan struct{})
+	r, master, _, raw := newFogRetryRoom(t, read)
+	save := &heldFogBoardSave{started: make(chan struct{}), release: make(chan struct{})}
+	r.deps.SaveBoardUC = save
+	hub := NewHub()
+	hub.publishRoom(r)
+	defer hub.Stop()
+
+	// O arrasto já enviou a posição. A gravação continua em voo durante
+	// a releitura da memória e a parada da sala.
+	moved := make(chan struct{})
+	go func() {
+		r.handleClientMessage(master, raw)
+		close(moved)
+	}()
+	release := sync.OnceFunc(func() { close(save.release) })
+	defer release()
+	withinTimeout(t, 2*time.Second, "início da gravação", func() { <-save.started })
+	joined := NewClient(uuid.New(), nil, "outro")
+	if err := r.Register(joined); err != nil {
+		t.Fatal(err)
+	}
+	withinTimeout(t, 2*time.Second, "leitura da exploração", func() { <-read })
+	hub.Stop()
+	waitForStoppedRoom(t, r)
+	select {
+	case <-joined.roomReady:
+	default:
+		t.Fatal("a parada descartou o registro aceito")
+	}
+	if r.partialMemory {
+		t.Fatal("a sala não incorporou a memória recuperada")
+	}
+
+	release()
+	withinTimeout(t, 2*time.Second, "fim da gravação", func() { <-moved })
+	if save.saved == nil || len(save.saved.Pieces) != 1 {
+		t.Fatal("a parada descartou o arrasto aceito")
+	}
+	p, err := pieceToPayload(save.saved.Pieces[0])
+	if err != nil || slotPosition(p.Slot) != [3]int{3, 2, 0} {
+		t.Fatalf("peça gravada = %+v, erro = %v", p, err)
+	}
 }

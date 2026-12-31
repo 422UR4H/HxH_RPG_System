@@ -120,7 +120,11 @@ type Room struct {
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
-	transitionMu    sync.RWMutex
+	transitionMu sync.RWMutex
+	// A recuperação da névoa exclui só os envios que podem alterar o
+	// mapa de quem já está na mesa. Tome mapPublishMu depois de
+	// transitionMu e antes de r.mu. Solte-a antes de gravar no banco.
+	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
 	mapRevision     int64
 	visitedMaps     []uuid.UUID
@@ -587,15 +591,19 @@ func (r *Room) Run() {
 				old.Close()
 				r.mu.Lock()
 			}
-			// Antes de incluir a nova conexão, solte as duas travas para
-			// consultar a exploração. A publicação toma a escrita por conta
-			// própria e o registro volta a ler o estado atual da sala.
+			// Enquanto a exploração é lida, a mesa pode mover peças ou
+			// trocar de mapa. Confira a revisão depois de voltar à leitura.
 			if r.partialMemory && r.endedMsg == nil {
 				session, mapID, rev := r.session, r.mapUUID, r.mapRevision
 				r.mu.Unlock()
 				r.transitionMu.RUnlock()
-				r.retryPlayerMemories(session, mapID, rev, client.userUUID)
+				ctx, cancel := r.contextUntilStop()
+				mems, err := r.readPlayerMemories(ctx, mapID)
+				cancel()
 				r.transitionMu.RLock()
+				if err == nil {
+					r.mergePlayerMemories(session, mapID, rev, client.userUUID, mems)
+				}
 				r.mu.Lock()
 			}
 			// O fim pode ter sido gravado até durante a troca de conexão.
@@ -873,19 +881,14 @@ func (r *Room) readPlayerMemories(ctx context.Context, mapID uuid.UUID) ([]fogen
 	return mems, nil
 }
 
-// Enquanto a exploração é lida, a mesa pode mover peças ou trocar de mapa.
-func (r *Room) retryPlayerMemories(session *matchsession.MatchSession, mapID uuid.UUID, revision int64, joining uuid.UUID) {
-	ctx, cancel := r.contextUntilStop()
-	defer cancel()
-	mems, err := r.readPlayerMemories(ctx, mapID)
-	if err != nil {
-		return
-	}
-	// Um movimento também captura e enfileira o mapa do dono da peça.
-	// Ordene a união e o envio com o comando inteiro para que o último
-	// retrato preserve tanto a posição quanto as paredes recuperadas.
-	r.transitionMu.Lock()
-	defer r.transitionMu.Unlock()
+// O registro já retomou a leitura de transitionMu. Ordene a união e o
+// reenvio com os avisos e mapas das peças e paredes, sem esperar pela
+// gravação de um comando que já enviou a nova posição.
+func (r *Room) mergePlayerMemories(
+	session *matchsession.MatchSession, mapID uuid.UUID, revision int64, joining uuid.UUID, mems []fogentity.PlayerMemory,
+) {
+	r.mapPublishMu.Lock()
+	defer r.mapPublishMu.Unlock()
 	r.mu.Lock()
 	if r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
 		r.mu.Unlock()
@@ -3585,6 +3588,27 @@ func (r *Room) dispatchPerPlayer(build func(playerID uuid.UUID, isMaster bool) *
 	}
 }
 
+// Um aviso de peça, parede ou visão não pode ser desfeito por um
+// map_full_state que a recuperação capturou antes da mudança.
+func (r *Room) dispatchMapChange(build func(uuid.UUID, bool) *Message) {
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
+	r.dispatchPerPlayer(build)
+}
+
+// O mapa do dono também precisa sair antes da recuperação se a captura
+// ainda não inclui as paredes que ela vai acrescentar.
+func (r *Room) sendOwnerMap(owner uuid.UUID) {
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
+	r.mu.RLock()
+	c := r.clients[owner]
+	r.mu.RUnlock()
+	if c != nil {
+		c.SendMessage(*r.buildMapFullState(owner, false))
+	}
+}
+
 func (r *Room) sendToMaster(msg Message) {
 	r.mu.RLock()
 	c, ok := r.clients[r.masterUUID]
@@ -3888,7 +3912,7 @@ func (r *Room) broadcastWallStateChanged(wallID string, open, locked bool) {
 		Open:   open,
 		Locked: locked,
 	})
-	r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
+	r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 }
 
 // broadcastWallStateChangedGated sends wall_state_changed to everyone, except that an
@@ -3919,7 +3943,7 @@ func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) 
 // The master always receives it. The payload carries no wall type, so this never leaks
 // secret-door identity.
 func (r *Room) broadcastWallHpChanged(w mapentity.WallSegment) {
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if !isMaster && !domainservice.IsWallInSight(w, r.visibilityFor(pid)) {
 			return nil
 		}
@@ -3978,7 +4002,7 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 			continue
 		}
 		msg := NewServerMessage(MsgTypeWallRevealed, WallRevealedPayload{Wall: toWallSegmentPayload(w)})
-		r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
+		r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 		revealed = append(revealed, wallID)
 	}
 	// Revealing changes nothing about geometry but the cache must reflect Revealed; push LOS.
@@ -3991,7 +4015,7 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 
 // pushVisibilityUpdates recomputes each player's LOS and sends them a visibility_updated.
 func (r *Room) pushVisibilityUpdates() {
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if isMaster {
 			return nil
 		}
@@ -4735,7 +4759,7 @@ func (r *Room) relayPieceMove(payload, old PieceMovedPayload, hadOld bool, origi
 	}
 	views := r.sessionViewsPer(gate)
 
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if origin != uuid.Nil && pid == origin {
 			return nil // mover already applied the move locally
 		}
@@ -4781,13 +4805,7 @@ func (r *Room) relayPieceMove(payload, old PieceMovedPayload, hadOld bool, origi
 	}
 	// The cache was refreshed even for an owner who is not connected — they would otherwise
 	// reconnect onto a stale polygon. Only the push needs somebody on the other end.
-	r.mu.RLock()
-	ownerClient, online := r.clients[owner]
-	r.mu.RUnlock()
-	if online {
-		msg := r.buildMapFullState(owner, r.IsMaster(owner))
-		ownerClient.SendMessage(*msg)
-	}
+	r.sendOwnerMap(owner)
 	return views
 }
 
@@ -5358,7 +5376,7 @@ func (r *Room) relayPieceRemoved(old PieceMovedPayload, hadOld bool, origin uuid
 	}
 	views := r.sessionViewsPer(gate)
 
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if origin != uuid.Nil && pid == origin {
 			return nil
 		}
@@ -5395,12 +5413,7 @@ func (r *Room) relayPieceRemoved(old PieceMovedPayload, hadOld bool, origin uuid
 		log.Printf("piece removal recompute visibility for %s: %v", owner, err)
 		return views
 	}
-	r.mu.RLock()
-	ownerClient, online := r.clients[owner]
-	r.mu.RUnlock()
-	if online {
-		ownerClient.SendMessage(*r.buildMapFullState(owner, false))
-	}
+	r.sendOwnerMap(owner)
 	return views
 }
 

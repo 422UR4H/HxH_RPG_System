@@ -144,12 +144,13 @@ no mesmo mapa que recebeu os movimentos.
 Ao recriar a sala de uma partida em andamento, `loadBoard` usa o UUID do
 mapa ativo para ler a exploração. Uma falha só nessa consulta mantém o mapa
 instalado e marca a memória como parcial. O próximo registro consulta apenas
-a exploração, sem reter `transitionMu` ou `r.mu`. Depois da consulta, toma
-`transitionMu` para escrita. Sob `r.mu`, confere o fim da partida, a sessão,
-o mapa e a revisão antes de acrescentar as paredes recuperadas às descobertas
-de cada jogador. As peças e os polígonos de visão do turno permanecem como
-estão. A sala solta `r.mu` e mantém a [trava da transição](../../websocket.md#máquina-de-estados)
-até enfileirar os mapas dos jogadores afetados.
+a exploração, sem reter `transitionMu` ou `r.mu`. Depois da consulta, retoma
+`transitionMu` para leitura e toma `mapPublishMu` para escrita. Sob `r.mu`,
+confere o fim da partida, a sessão, o mapa e a revisão antes de acrescentar
+as paredes recuperadas às descobertas de cada jogador. As peças e os
+polígonos de visão do turno permanecem como estão. A sala solta `r.mu` e
+mantém [a trava de publicação](../../websocket.md#máquina-de-estados) até
+enfileirar os mapas dos jogadores afetados que já estavam conectados.
 
 `boardSnapshotLocked` marca cada cópia parcial com `PlayerMemory.Partial`.
 A marca acompanha a gravação avulsa, o fechamento do turno e a troca de

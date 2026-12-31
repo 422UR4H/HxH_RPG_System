@@ -495,6 +495,9 @@ mappings:
     notes: Comandos do mestre, status_effects_updated, onlyYou, projeção, momento da gravação, blocked_by_status, statusNotes
   - code_path: internal/app/game/sight.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: Os avisos de peça por Escondido compartilham a trava de publicação do mapa.
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -2316,7 +2319,8 @@ mappings:
         confidence: directly_affected
     notes: >-
       Ordem dos mapas recebidos quando a recuperação da exploração e
-      o movimento da peça do jogador concorrem.
+      o movimento da peça do jogador concorrem. Parada da sala com
+      o registro aceito e a gravação do movimento ainda em curso.
 
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
@@ -2488,8 +2492,10 @@ mappings:
       Com a sessão restaurada, loadBoard mantém o tabuleiro instalado e
       marca a exploração como parcial. Qualquer conexão pode completar a
       memória dos jogadores sem alterar as posições nem a visão atual.
-      Depois da consulta, retryPlayerMemories toma transitionMu para escrita
-      até enfileirar os mapas atualizados para os jogadores afetados.
+      Depois da consulta, o registro retoma a leitura de transitionMu.
+      mergePlayerMemories toma mapPublishMu para escrita até enfileirar
+      os mapas dos jogadores afetados já conectados. Os avisos de mapa
+      e o mapa do dono da peça usam a leitura, sem incluir a gravação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are
