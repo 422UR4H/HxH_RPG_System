@@ -445,6 +445,10 @@ depois (mesa **ou lobby**, mestre ou jogador inscrito): o handler responde `matc
 com 4002 logo depois do upgrade, sem criar sala. (A checagem de mestre/inscrito vem antes: quem
 não pode entrar continua recebendo `403` no handshake.)
 
+Quem está [entrando ou trocando de conexão](game-lobby.md#partida-encerrada-durante-a-conexão)
+também recebe o fim. Os estados iniciais já enfileirados vêm antes de
+`match_ended`. A sala descarta os que ainda estava preparando.
+
 ```json
 {
   "type": "match_ended",

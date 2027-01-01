@@ -62,7 +62,10 @@ aberto é gravado antes do fechamento dele.
   `clockRealTime` da pausa, as barras de HP ainda não gravadas (`MatchEndData.StatusBars`: o fim é a última escrita da partida), `campaigns.story_current_at` e `story_current_at` das fichas
   participantes (ambos com `GREATEST`, nunca regridem). A sala **grava antes de aplicar** o fim na
   sessão. `PlanEndMatch` calcula sem mutar e `EndMatchAt` aplica no mesmo instante real.
-  A sala então envia `match_ended` e fecha toda conexão com 4002 (`"match ended"`).
+  A sala então enfileira `match_ended` e sinaliza o fechamento 4002 (`"match ended"`)
+  na mesma seção de `r.mu` em que publica `endedMsg`. Assim, o
+  [registro em curso](../websocket.md#máquina-de-estados) pode terminar sem
+  atrasar o fim ou enviar outro estado depois dele.
   Uma partida encerrada recusa qualquer conexão nova (`ReadMatchEnd` no handler,
   antes de criar sala). Se a gravação falha, a partida continua e vale a
   [pausa pela saída do mestre](#mestre-sai), se houve.

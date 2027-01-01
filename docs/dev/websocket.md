@@ -14,7 +14,16 @@ Hub (1)
 
 - **Hub** — gerencia salas em `map[uuid.UUID]*Room` protegido por `sync.RWMutex`. `GetOrCreateRoom` cria a sala (recebendo UCs de domínio) e inicia sua goroutine (`go room.Run()`). `Stop()` encerra todas as salas.
 - **Room** — event loop baseado em `select` com canais: `broadcast`, `register`, `unregister`, `stop`. Cada sala roda em sua própria goroutine. Recebe toda dependência externa num struct só, `RoomDeps` (`room_deps.go`: `StartMatchUC`, `KickPlayerUC`, carga e gravação do tabuleiro etc.); campo `nil` = capacidade ausente. Ver `.github/instructions/game-server.instructions.md`.
-- **Client** — encapsula `gorilla/websocket.Conn` com duas goroutines: `ReadPump` (lê mensagens do WS e delega a `room.handleClientMessage`) e `WritePump` (escreve do canal `send` e envia pings). **Ninguém fecha `send`:** encerrar uma conexão (desconexão, troca de conexão, expulsão, fim de partida) é `Close()`/`CloseWith()`, que fecham o `done`; a `WritePump` esvazia a fila e só então escreve o quadro de fechamento. Fechar `send` derrubaria o processo (`send on closed channel`) se outra goroutine estivesse enviando naquele instante.
+- **Client** — encapsula `gorilla/websocket.Conn` com duas goroutines. A `ReadPump` lê as mensagens e as delega a `room.handleClientMessage`. A `WritePump` escreve do canal `send` e envia pings. **Ninguém fecha `send`** porque um envio concorrente derrubaria o processo (`send on closed channel`). Quando o cliente fecha `done`, a `WritePump` esvazia a fila e só então escreve o quadro de fechamento.
+
+`Client.closeAfter` enfileira a última mensagem, quando há uma, e fecha `done`
+sob a mesma trava que `sendData`. Só o primeiro fechamento vale. Assim,
+[`connection_replaced`](api/game-lobby.md#connection_replaced) e
+[`match_ended`](api/match-clock.md#match_ended) não se acumulam na mesma conexão.
+A ordem das travas é `r.mu` → `chainLedger` → `closeMu` → `npcCardLedger`
+quando o envio usa todas elas. A escrita no socket fica fora dessas travas.
+Se a fila estiver cheia, o servidor registra o descarte da última mensagem
+e mantém o código de fechamento.
 
 Constantes do Client:
 
@@ -113,6 +122,13 @@ inclusive os reenvios a quem já estava na mesa. Se o mestre arrastar
 uma peça após a captura, a sala pode calcular a nova visão enquanto
 filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
 fila depois dos retratos. O envio de `match_ended` independe dessa trava.
+
+Quando o banco confirma o [fim da partida](api/game-lobby.md#partida-encerrada-durante-a-conexão),
+`handleEndMatch` toma `r.mu`, enfileira o fim e sinaliza 4002 nas conexões
+ativas. Antes de soltar a trava, esvazia `clients` e publica `endedMsg`.
+Os avisos de entrada e saída consultam essa lista sob a mesma trava.
+Se `Run` ainda não incluiu a conexão na lista, ele próprio entrega
+`endedMsg` e 4002 ao retomar o registro.
 
 No lobby, os avisos de movimento e remoção pulam a conta de origem.
 Quando o comando muda o tabuleiro e a conexão que o enviou já fechou,

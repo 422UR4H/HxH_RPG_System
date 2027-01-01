@@ -18,7 +18,7 @@ const maxChainLedger = 64
 // lugar dele vai de novo a leitura mais nova já enviada, porque ele vem logo depois do
 // turn_opened ou do reaction_opened a que pertence.
 //
-// A trava é segura até a mensagem entrar na fila. Ordem: r.mu → chainLedger → npcCardLedger.
+// A trava é segura até a mensagem entrar na fila. Ordem: r.mu → chainLedger → closeMu → npcCardLedger.
 type chainLedger struct {
 	mu   sync.Mutex
 	last map[uuid.UUID]sentChain

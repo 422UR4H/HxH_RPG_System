@@ -31,8 +31,8 @@ type Client struct {
 	room      *Room
 	roomReady chan struct{}
 	done      chan struct{}
-	// closeMu protege done e closeFrame: o quadro de fechamento é fixado junto do fechamento,
-	// para a WritePump ler o mesmo que CloseWith gravou.
+	// closeMu ordena os envios com o fechamento. A WritePump lê o quadro
+	// depois de esvaziar a fila, sem segurar a trava ao escrever no socket.
 	closeMu sync.Mutex
 	// closeFrame é o quadro de fechamento que a WritePump escreve ao sair (CloseWith); nil é o
 	// fechamento sem código de sempre.
@@ -97,8 +97,16 @@ func (c *Client) SendMessage(msg Message) {
 
 // sendData enfileira uma mensagem já serializada. Para um jogador, passa pelo livro de cards:
 // um NPC citado pela primeira vez nesta conexão ganha o npc_cards logo antes. Nunca toma r.mu
-// (é chamada com r.mu na mão em vários lugares); só a trava do livro, que é uma folha.
+// (é chamada com r.mu na mão em vários lugares). Ordem de travas no cliente:
+// correntes, closeMu e livro de cards. O fim nunca separa o card da mensagem dele.
 func (c *Client) sendData(data []byte) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	select {
+	case <-c.done:
+		return
+	default:
+	}
 	if c.npcCards != nil {
 		c.npcCards.sendWith(data, c.enqueue)
 		return
@@ -107,46 +115,47 @@ func (c *Client) sendData(data []byte) {
 }
 
 // enqueue é o envio sem bloqueio: com o buffer cheio a mensagem cai, com log. Diz se a mensagem
-// entrou na fila.
+// entrou na fila. O chamador segura closeMu e já conferiu done.
 func (c *Client) enqueue(data []byte) bool {
-	select {
-	case <-c.done:
-		return false // shutting down; nothing is draining send anymore
-	default:
-	}
 	select {
 	case c.send <- data:
 		return true
-	case <-c.done:
-		return false
 	default:
-		log.Printf("client %s send buffer full, dropping message", c.userUUID)
+		if c.closeFrame != nil {
+			log.Printf("client %s send buffer full, dropping final message before close %q", c.userUUID, c.closeFrame)
+		} else {
+			log.Printf("client %s send buffer full, dropping message", c.userUUID)
+		}
 		return false
 	}
 }
 
 func (c *Client) Close() {
-	c.closeMu.Lock()
-	defer c.closeMu.Unlock()
-	select {
-	case <-c.done:
-	default:
-		close(c.done)
-	}
+	c.closeAfter(nil, nil)
 }
 
 // CloseWith fecha como Close, mas a WritePump, depois de esvaziar o que já está na fila, escreve
 // o quadro de fechamento com esse código e texto (ex.: 4002 "match ended"). Um cliente já
 // fechado fica como estava.
 func (c *Client) CloseWith(code int, text string) {
+	c.closeAfter(nil, websocket.FormatCloseMessage(code, text))
+}
+
+// closeAfter enfileira a mensagem final e sinaliza o fechamento sem
+// abrir uma janela para outro envio. Preserva o primeiro fechamento.
+func (c *Client) closeAfter(last, frame []byte) {
 	c.closeMu.Lock()
 	defer c.closeMu.Unlock()
 	select {
 	case <-c.done:
+		return
 	default:
-		c.closeFrame = websocket.FormatCloseMessage(code, text)
-		close(c.done)
 	}
+	c.closeFrame = frame
+	if last != nil {
+		c.enqueue(last)
+	}
+	close(c.done)
 }
 
 func (c *Client) closeMessage() []byte {
