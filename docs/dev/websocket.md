@@ -45,11 +45,19 @@ surpresa com `keep`, o sucesso atualiza a lista da tentativa para o mestre.
 A reação abre antes da nova resolução, inclusive quando a percepção muda o alcance.
 
 Na retomada, `Hub.lockEntry` reserva só a partida que está entrando. Se precisar
-criar uma sala, o servidor relê o fim antes de reconstruir a sessão. A partida
-pode ter terminado desde a leitura anterior ao upgrade. Nesse caso o mestre
-recebe `match_ended` e fechamento 4002. Falha ao reler o fim ou recuperar
-suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
-O desligamento cancela as leituras pendentes.
+criar uma sala, `masterRoom` relê o fim antes de chamar `Init`. A partida pode
+ter terminado desde a leitura anterior ao upgrade. Nesse caso o mestre recebe
+[`match_ended` e fechamento 4002](api/match-clock.md#match_ended). Se a releitura
+falhar, o mestre recebe [`game_error` e fechamento 1013](api/game-lobby.md#falha-ao-retomar-a-partida)
+e pode tentar entrar de novo. Nos dois casos, o servidor não grava cena ou round
+nem publica a sala.
+
+Sem cena e round ativos, `FindActiveSession` devolve `nil` tanto para uma
+partida encerrada quanto para uma partida antiga ainda em andamento. Por isso
+a conferência do fim vem primeiro. Se a partida continua, `Init` cria o par
+que falta e `RehydrateSession` tenta gravá-lo. Uma falha ao recuperar as
+permissões também fecha a conexão do mestre com 1013. O desligamento cancela
+as leituras pendentes.
 
 A nova conexão do mestre pode receber o estado enquanto a anterior conclui um
 comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,

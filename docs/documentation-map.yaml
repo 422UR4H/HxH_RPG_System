@@ -2246,7 +2246,12 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
-    notes: Releitura antes de recriar uma sala e fechamento 4002 se o fim já foi gravado.
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >
+      Releitura antes de iniciar a sessão. Fim confirmado (4002) e falha de leitura
+      (1013) impedem a gravação de cena e round. A retomada de uma partida ativa
+      sem par gravado cria o par uma única vez.
 
   - code_path: internal/app/game/handler.go
     dev_docs:
