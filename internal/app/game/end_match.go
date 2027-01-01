@@ -123,16 +123,14 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	msg, _ := json.Marshal(NewServerMessage(MsgTypeMatchEnded, MatchEndedPayload{
 		MatchID: r.matchUUID, StoryAt: storyPtr(plan.StoryAt), GameEndAt: plan.ClosedAt.UTC().Format(time.RFC3339),
 	}))
-	r.endedMsg = msg
-	clients := make([]*Client, 0, len(r.clients))
+	// Antes de publicar o fim, reserve a última mensagem de cada conexão.
+	// Os avisos diretos de entrada e saída também consultam clients sob r.mu.
 	for _, c := range r.clients {
-		clients = append(clients, c)
-	}
-	r.mu.Unlock()
-
-	for _, c := range clients {
 		sendMatchEnded(c, msg)
 	}
+	clear(r.clients)
+	r.endedMsg = msg
+	r.mu.Unlock()
 	r.Stop()
 }
 
@@ -154,12 +152,7 @@ func (r *Room) isMatchEnded() bool {
 // pelo canal broadcast: a sala para logo depois e o Run pode sair antes de drená-lo. A WritePump
 // esvazia a fila (match_ended) e só então escreve o 4002.
 func sendMatchEnded(c *Client, msg []byte) {
-	select {
-	case c.send <- msg:
-	default:
-		log.Printf("dropping match_ended for slow client %s", c.userUUID)
-	}
-	c.CloseWith(closeCodeMatchEnded, closeTextMatchEnded)
+	c.closeAfter(msg, websocket.FormatCloseMessage(closeCodeMatchEnded, closeTextMatchEnded))
 }
 
 // matchEndDataLocked monta a escrita do fim a partir do plano: o par ativo fechado (cópias), os

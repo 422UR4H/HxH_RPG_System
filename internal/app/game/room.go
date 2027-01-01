@@ -576,21 +576,19 @@ func (r *Room) Run() {
 				continue
 			}
 			old, hadOld := r.clients[client.userUUID]
-			// B4 (spec §4.6): the same account connecting again — a second tab, a reload that
-			// raced its own close — means the LAST connection wins. The old one is told and
-			// closed BEFORE the new one is written into r.clients. Neither the send nor the
-			// close runs with r.mu held: SendMessage/Close never touch the room's state.
-			// Close() signals `done`, never closes `send` — the old client's own WritePump
-			// flushes this error out before it tears the connection down, and the unregister
-			// its ReadPump sends afterwards cannot remove the user: r.clients[userUUID]
-			// points at the NEW client, so the pointer guard below skips the removal instead
-			// of evicting the connection that replaced it (review focus 5).
+			// B4 (spec §4.6). Em outra aba ou na recarga, a última conexão
+			// vence. Antes de incluí-la em clients, closeAfter reserva o aviso
+			// e o fechamento da anterior juntos, fora de r.mu. Se o fim da
+			// partida chegou primeiro, mantém o match_ended e o 4002.
+			// Fechar done deixa a WritePump esvaziar send antes de sair.
+			// Quando Run atender o unregister da ReadPump antiga, removeClient
+			// confere o ponteiro e preserva a substituta (review focus 5).
 			if r.endedMsg == nil && hadOld && old != client {
 				r.mu.Unlock()
-				old.SendMessage(NewErrorMessage(
+				replaced, _ := json.Marshal(NewErrorMessage(
 					"connection_replaced", "Sua conta entrou de novo em outro lugar.",
 				))
-				old.Close()
+				old.closeAfter(replaced, nil)
 				r.mu.Lock()
 			}
 			// Enquanto a exploração é lida, a mesa pode mover peças ou
@@ -783,7 +781,7 @@ func (r *Room) Run() {
 			r.mu.RLock()
 			for _, client := range r.clients {
 				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
-				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
+				// A trava do livro vem por último, depois de r.mu e closeMu.
 				client.sendData(message)
 			}
 			r.mu.RUnlock()

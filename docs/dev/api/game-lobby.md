@@ -37,11 +37,23 @@ player's side there is no way to tell a room that never opened from one that jus
 either way the lobby only reopens when the master reconnects. The master never sees this:
 on the same race it transparently retries against a freshly (re)created room.
 
-**Partida encerrada durante a conexão.** O fim pode ser gravado depois da primeira
-consulta, antes mesmo de o servidor procurar a sala. O servidor relê o fim antes de
-criar outra sala para o mestre ou de recusar a entrada de um jogador sem sala.
+#### Partida encerrada durante a conexão
+
+O fim pode ser gravado depois da primeira consulta, antes mesmo de o servidor
+procurar a sala. O servidor relê o fim antes de criar outra sala para o mestre
+ou de recusar a entrada de um jogador sem sala.
 Se a partida terminou, ambos recebem `match_ended` e fechamento **4002**. O mesmo
 vale para quem chega à sala já encerrada enquanto ela ainda atende registros.
+
+Uma conexão já aceita que ainda aguarda a entrada na mesa quando a sala confirma
+o fim recebe apenas `match_ended` e o fechamento **4002**. Se a sala já começou
+a enviar os estados iniciais, as mensagens enfileiradas antes do fim mantêm a
+ordem. Por exemplo, o jogador pode receber `room_state`, `match_ended`
+e **4002** sem receber o mapa nem `match_full_state`.
+
+Na troca de conexão, a anterior que já recebeu
+[`connection_replaced`](#connection_replaced) fecha logo depois desse aviso.
+Se o fim chegou primeiro, as duas recebem `match_ended` e **4002**.
 
 #### Falha ao retomar a partida
 

@@ -414,8 +414,10 @@ mappings:
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
-        confidence: possibly_affected
-    notes: end_match, match_ended, fechamento 4002
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: end_match publica o fim com match_ended e 4002 já reservados para as conexões ativas.
 
   # ─── Texto de erro em português ───
   - code_path: internal/domain/errtext/
@@ -1033,6 +1035,8 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: possibly_affected
     notes: 'A última leitura de cada corrente fica por último em cada conexão (Client.SendMessage)'
   - code_path: internal/app/game/chain_commands.go
     dev_docs:
@@ -2273,6 +2277,21 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/end_match_registration_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+    notes: Fila dos clientes durante a captura do mapa e a substituição de uma conexão.
+  - code_path: internal/app/game/end_match_registration_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Registro aceito antes da inclusão na sala recebe apenas match_ended e 4002 se a partida terminar.
+
   - code_path: internal/app/game/end_match_e2e_test.go
     dev_docs:
       - path: docs/dev/api/game-lobby.md
@@ -2490,6 +2509,7 @@ mappings:
     notes: >-
       transitionMu coordena a troca de mapa, o início e a retomada.
       O chat espera uma vaga na fila sem tomar a trava da transição.
+      No registro, a conexão anterior fecha com connection_replaced ou com o fim da partida.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia
@@ -2587,6 +2607,7 @@ mappings:
         confidence: directly_affected
     notes: >-
       WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)
+      closeAfter protege a última mensagem e o fechamento contra envios concorrentes.
       No lobby, lobbyChanges identifica as edições feitas pela própria conexão
       enquanto a sala prepara um mapa atualizado para ela.
 
