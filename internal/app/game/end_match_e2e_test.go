@@ -6,11 +6,13 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchevent"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -27,7 +29,7 @@ type fakeMatchEndRepo struct {
 	// hideReads faz as primeiras leituras dizerem "não encerrada" — o fim que chega entre a
 	// primeira conferência do handler e a entrada na sala.
 	hideReads int
-	readErr   error
+	readErr   error // falha só na primeira leitura após as ocultas
 	// onPersist roda no começo do PersistMatchEnd (fora da trava do fake): o que acontece
 	// enquanto o fim está sendo gravado.
 	onPersist func()
@@ -77,7 +79,9 @@ func (f *fakeMatchEndRepo) ReadMatchEnd(context.Context, uuid.UUID) (*appmatch.M
 		return nil, nil
 	}
 	if f.readErr != nil {
-		return nil, f.readErr
+		err := f.readErr
+		f.readErr = nil
+		return nil, err
 	}
 	if f.state == nil {
 		return nil, nil
@@ -344,10 +348,41 @@ func TestPlayerConnectDuringEndGets4002(t *testing.T) {
 	}
 }
 
+type countedSessionInit struct {
+	uc    *appmatch.InitMatchSessionUC
+	calls atomic.Int32
+}
+
+func (c *countedSessionInit) Init(ctx context.Context, id uuid.UUID) (*matchsession.MatchSession, error) {
+	c.calls.Add(1)
+	return c.uc.Init(ctx, id)
+}
+
+// Uma partida iniciada sem par ativo pode ser antiga ou já ter terminado.
+// FindActiveSession devolve nil nos dois casos. Cada retomada cria e grava um par.
+func newMatchWithoutActivePair(t *testing.T) (*clockFixture, func(int)) {
+	t.Helper()
+	init := &countedSessionInit{}
+	cf := newClockFixture(t, false, 0, withRoomDeps(func(d *game.RoomDeps) {
+		init.uc = appmatch.NewInitMatchSessionUC(&matchNPCFixtureRepo{}, &fakeInitSheetLoader{t}, d.RoundRepo, nil, nil, nil)
+		d.InitSessionUC = init
+	}))
+	return cf, func(want int) {
+		t.Helper()
+		if got := int(init.calls.Load()); got != want {
+			t.Errorf("Init calls = %d, want %d", got, want)
+		}
+		scenes, rounds := cf.roundRepo.ensuredSceneIDs(), cf.roundRepo.ensuredRoundIDs()
+		if len(scenes) != want || len(rounds) != want {
+			t.Errorf("ensured scenes %v and rounds %v, want %d pairs", scenes, rounds, want)
+		}
+	}
+}
+
 // Entre a primeira leitura e a entrada do mestre, o fim pode ter sido
 // gravado e a sala já ter saído. Nesse caso a sala não pode renascer.
 func TestMasterConnectDuringEndGets4002(t *testing.T) {
-	cf := newClockFixture(t, false, 0)
+	cf, assertRestores := newMatchWithoutActivePair(t)
 	cf.ends.finish(appmatch.MatchEndState{GameEndAt: cf.now.Now()})
 	cf.ends.setReads(1, nil)
 	conn := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
@@ -358,13 +393,14 @@ func TestMasterConnectDuringEndGets4002(t *testing.T) {
 	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, 4002) {
 		t.Fatalf("close = %v, want 4002", err)
 	}
+	assertRestores(0)
 	if cf.hub.RoomCount() != 0 {
 		t.Fatal("recreated finished room")
 	}
 }
 
 func TestMatchEndRecheckOnlyBeforeCreatingRoom(t *testing.T) {
-	cf := newClockFixture(t, false, 0)
+	cf, assertRestores := newMatchWithoutActivePair(t)
 	cf.ends.setReads(1, errors.New("second read failed"))
 	conn := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
 	defer conn.Close() //nolint:errcheck
@@ -376,22 +412,27 @@ func TestMatchEndRecheckOnlyBeforeCreatingRoom(t *testing.T) {
 	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, 1013) {
 		t.Fatalf("close = %v, want 1013", err)
 	}
+	assertRestores(0)
 	if cf.hub.RoomCount() != 0 {
 		t.Fatal("published room after failed recheck")
 	}
 
-	cf.ends.setReads(0, nil)
 	master := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
 	defer master.Close() //nolint:errcheck
 	if got := readMessage(t, master); got.Type != game.MsgTypeRoomState {
 		t.Fatalf("retry got %s", got.Type)
 	}
+	if !collectFrom(master).await(game.MsgTypeMatchFullState, 2*time.Second) {
+		t.Fatal("retry did not restore the active match")
+	}
+	assertRestores(1)
 	cf.ends.setReads(1, errors.New("unnecessary read"))
 	replacement := connectWS(t, cf.server.URL, cf.masterUUID, cf.matchUUID)
 	defer replacement.Close() //nolint:errcheck
 	if got := readMessage(t, replacement); got.Type != game.MsgTypeRoomState {
 		t.Fatalf("reconnect to active room got %s", got.Type)
 	}
+	assertRestores(1)
 }
 
 // As fichas cujo HP um fechamento de turno não conseguiu gravar vão na transação do fim: é a
