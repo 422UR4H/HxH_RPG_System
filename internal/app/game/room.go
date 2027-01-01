@@ -342,6 +342,8 @@ type Room struct {
 	afterMapSnapshot func()
 	// beforeRegister pausa o teste depois que Run aceitou o registro e antes de tomar transitionMu.
 	beforeRegister func()
+	// beforeLobbyRemove pausa o teste depois de aceitar o comando do mestre.
+	beforeLobbyRemove func()
 
 	deps RoomDeps
 }
@@ -3619,6 +3621,27 @@ func (r *Room) sendOwnerMap(owner uuid.UUID) {
 	}
 }
 
+// No lobby, o aviso de movimento ou remoção pula a conta de origem.
+// Só o socket antigo desenhou a mudança. Se o registro do substituto
+// capturou o mapa antes dela, atualize a tela sem ecoar o comando.
+// Como no registro, nenhum outro aviso pode ultrapassar essa captura.
+func (r *Room) sendReplacementLobbyMap(origin *Client) {
+	select {
+	case <-origin.done:
+	default:
+		return
+	}
+	r.mapPublishMu.Lock()
+	defer r.mapPublishMu.Unlock()
+
+	r.mu.RLock()
+	current := r.clients[origin.userUUID]
+	r.mu.RUnlock()
+	if current != nil && current != origin {
+		current.SendMessage(*r.buildMapFullState(origin.userUUID, r.IsMaster(origin.userUUID)))
+	}
+}
+
 func (r *Room) sendToMaster(msg Message) {
 	r.mu.RLock()
 	c, ok := r.clients[r.masterUUID]
@@ -4882,6 +4905,7 @@ func (r *Room) handlePieceMoved(client *Client, payload PieceMovedPayload) {
 		}
 	}
 
+	r.sendReplacementLobbyMap(client)
 	// "lobby": persistBoard itself only writes once a map is attached (r.mapUUID != uuid.Nil);
 	// restricting this call to the LOBBY phase specifically is T4's job (spec §4.3, "Quando
 	// persiste" lists "movimento e remoção no lobby" as its own line, distinct from the
@@ -5310,6 +5334,7 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 
 	r.mu.RLock()
 	isMaster := r.masterUUID == client.userUUID
+	beforeRemove := r.beforeLobbyRemove
 	r.mu.RUnlock()
 
 	if !isMaster {
@@ -5317,6 +5342,9 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 		return
 	}
 
+	if beforeRemove != nil {
+		beforeRemove()
+	}
 	r.mu.Lock()
 	old, hadOld := r.pieces[payload.PieceID]
 	delete(r.pieces, payload.PieceID)
@@ -5328,6 +5356,7 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 	}
 
 	r.relayPieceRemoved(old, hadOld, client.userUUID)
+	r.sendReplacementLobbyMap(client)
 	// "lobby" — see handlePieceMoved's own comment; the same rule applies here.
 	r.persistBoard("lobby")
 }

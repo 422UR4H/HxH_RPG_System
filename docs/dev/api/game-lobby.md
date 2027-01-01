@@ -153,6 +153,10 @@ decide" para o servidor ser a autoridade — inclusive recusando os dois verbos 
 fora do lobby. Contrato completo (tabela mestre/jogador × lobby/partida, payloads, mensagens
 de erro) em [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server).
 
+Se a conexão anterior terminar um arrasto ou uma remoção depois da
+captura do primeiro mapa, a nova conexão recebe outro `map_full_state`
+com a mudança. A conta de origem continua sem eco do comando.
+
 #### `map_state_sync` (obsoleto desde B14)
 
 **Não escreve mais nada no tabuleiro.** O servidor aceita a mensagem e **ignora o

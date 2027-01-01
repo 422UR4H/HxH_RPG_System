@@ -2407,6 +2407,29 @@ mappings:
       Reinscrição por add_npc ou pela peça em concorrência com end_match.
       Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
 
+  - code_path: internal/app/game/export_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Permite pausar o registro e a remoção no lobby, conferir a peça sob a
+      trava da sala e acompanhar a captura do mapa nos testes do WebSocket.
+
+  - code_path: internal/app/game/lobby_board_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Comandos do lobby, posse da peça e substituição da conexão antes
+      ou depois do arrasto do jogador e da remoção pelo mestre.
+      Confere a ausência de eco e os filtros do mapa atualizado.
+
   - code_path: internal/app/game/fog_e2e_test.go
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2522,6 +2545,9 @@ mappings:
       trava para escrita antes de incluir a conexão e a solta depois dos
       retratos iniciais. Os avisos de mapa, inclusive os de porta secreta
       só para o mestre, e o mapa do dono da peça usam a leitura.
+      No lobby, sendReplacementLobbyMap usa a escrita para atualizar o
+      mapa da conexão substituta após o comando da conexão anterior.
+      Os avisos de movimento e remoção continuam pulando a conta de origem.
       Consultas e gravações ficam fora da trava de publicação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.

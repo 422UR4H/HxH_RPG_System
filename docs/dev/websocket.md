@@ -114,6 +114,12 @@ uma peça após a captura, a sala pode calcular a nova visão enquanto
 filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
 fila depois dos retratos. O envio de `match_ended` independe dessa trava.
 
+No lobby, os avisos de movimento e remoção pulam a conta de origem.
+Se a conexão que enviou o comando já fechou, `sendReplacementLobbyMap`
+toma `mapPublishMu` para escrita e confere em `clients` se há outra
+conexão da mesma conta. Nesse caso, enfileira para ela um novo mapa com
+os filtros do destinatário. A sala solta a trava antes de gravar o tabuleiro.
+
 Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).
 

@@ -1,11 +1,14 @@
 package game_test
 
 import (
+	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/google/uuid"
 )
 
@@ -368,5 +371,181 @@ func TestLobbyPieceMoved_ARemovalDuringTheOwnershipCheckIsNotResurrected(t *test
 	if got := f.boards.saveCount(); got != afterRemoval {
 		t.Fatalf("saveCount = %d, want %d — the refused, stale-approved move must not persist "+
 			"a resurrection on top of the removal", got, afterRemoval)
+	}
+}
+
+// Só a conexão que arrastou ou apagou a peça já desenhou a mudança.
+// Na troca, a mesma conta pode receber um mapa capturado antes dela.
+func TestLobbyFirstMapFromReplacedSocket(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		remove, inFlight bool
+	}{
+		{name: "map before move", inFlight: true},
+		{name: "move before map"},
+		{name: "map before removal", remove: true, inFlight: true},
+		{name: "removal before map", remove: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCombatFixture(t, inLobby)
+			hidden := squarePiece("hidden", uuid.New(), 4, 3)
+			hidden.Visible = false
+			seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{
+				squarePiece(attackerPieceID, f.attackerID, 2, 3), hidden,
+			}, nil)
+			master, player := f.connect(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			mc, pc := collectFrom(master), collectFrom(player)
+			if !pc.await(game.MsgTypeMapFullState, 2*time.Second) || !mc.await(game.MsgTypeMapFullState, 2*time.Second) {
+				t.Fatal("faltou o mapa inicial do lobby")
+			}
+			room, _ := f.hub.GetRoom(f.matchUUID)
+			saves, loads := f.boards.saveCount(), f.boards.loadCount()
+			sender, observer := player, master
+			who, origin, other, action := f.playerUUID, pc, mc, game.MsgTypePieceMoved
+			send := func() { sendPieceMoved(t, player, attackerPieceID, f.attackerID.String(), 3, 3) }
+			if tc.remove {
+				sender, observer = master, player
+				who, origin, other, action = f.masterUUID, mc, pc, game.MsgTypePieceRemoved
+				send = func() { sendWS(t, master, string(action), game.PieceRemovedPayload{PieceID: attackerPieceID}) }
+			}
+			connect := func() *collector {
+				c := connectWS(t, f.server.URL, who, f.matchUUID)
+				t.Cleanup(func() { _ = c.Close() })
+				return collectFrom(c)
+			}
+			var next *collector
+			switch {
+			case !tc.inFlight:
+				send()
+				chatBarrier(t, sender, mc, pc)
+				next = connect()
+			case tc.remove:
+				// masterRoom já soltou transitionMu. O registro espera o
+				// comando da conexão anterior passar pela conferência de client.done.
+				register, remove, capture := pauseLobby(t), pauseLobby(t), pauseLobby(t)
+				room.SetLobbyHooksForTest(register.pause, remove.pause)
+				next = connect()
+				register.await(t)
+				send()
+				remove.await(t)
+				// A recarga reenvia o mapa ao jogador antes da captura do mestre.
+				room.SetAfterMapSnapshotForTest(func() { room.SetAfterMapSnapshotForTest(capture.pause) })
+				register.resume()
+				capture.await(t)
+				room.SetAfterMapSnapshotForTest(nil)
+				if f.boards.loadCount() != loads+1 {
+					t.Fatal("faltou a recarga do mestre")
+				}
+				remove.resume()
+				if !waitUntil(2*time.Second, func() bool {
+					_, exists := room.LobbyPieceForTest(attackerPieceID)
+					return !exists
+				}) {
+					t.Fatal("a sala não removeu a peça com a captura suspensa")
+				}
+				capture.resume()
+			default:
+				entered, unblock := f.sheets.armBlock(f.attackerID)
+				move := sync.OnceFunc(unblock)
+				defer move()
+				send()
+				select {
+				case <-entered:
+				case <-time.After(2 * time.Second):
+					t.Fatal("faltou a consulta de posse")
+				}
+				captured, resume := pauseMapSnapshot(room)
+				defer resume()
+				next = connect()
+				awaitMapCapture(t, captured)
+				move()
+				if !waitUntil(2*time.Second, func() bool {
+					p, ok := room.LobbyPieceForTest(attackerPieceID)
+					return ok && p.Slot.Col != nil && *p.Slot.Col == 3
+				}) {
+					t.Fatal("a sala não moveu a peça com a captura suspensa")
+				}
+				resume()
+			}
+			f.boards.awaitSaves(saves+1, 2*time.Second)
+			if f.boards.saveCount() != saves+1 || !next.await(game.MsgTypeMapFullState, 2*time.Second) {
+				t.Fatal("faltou a gravação única ou o mapa do substituto")
+			}
+			chatBarrier(t, observer, other, next)
+			if other.count(action) != 1 || findMessage(t, other.snapshotMessages(), action).SenderID != who {
+				t.Fatalf("aviso ao outro participante = %v", messageTypes(other.snapshotMessages()))
+			}
+			if origin.count(action) != 0 || next.count(action) != 0 || origin.count(game.MsgTypeMapFullState) != 1 {
+				t.Fatalf("eco à conta de origem, antes %v, depois %v", messageTypes(origin.snapshotMessages()), messageTypes(next.snapshotMessages()))
+			}
+			if tc.remove {
+				board, err := f.boards.Load(context.Background(), f.matchUUID)
+				if err != nil || board == nil || len(board.Pieces) != 1 || board.Pieces[0].ID != hidden.ID {
+					t.Fatalf("remoção não persistida, tabuleiro %v, erro %v", board, err)
+				}
+			} else if col, row := storedSquare(t, f, attackerPieceID); col != 3 || row != 3 {
+				t.Fatalf("posição gravada = (%d, %d)", col, row)
+			}
+			checkReplacementMaps(t, next, tc.remove, tc.inFlight)
+		})
+	}
+}
+
+func checkReplacementMaps(t *testing.T, next *collector, master, inFlight bool) {
+	t.Helper()
+	msgs := next.snapshotMessages()
+	wantMaps := 1
+	if inFlight {
+		wantMaps = 2
+	}
+	if msgs[0].Type != game.MsgTypeRoomState || next.count(game.MsgTypeMapFullState) != wantMaps {
+		t.Fatalf("substituto recebeu %v, esperava room_state e %d mapa(s)", messageTypes(msgs), wantMaps)
+	}
+	if inFlight {
+		var first game.MapFullStatePayload
+		if err := json.Unmarshal(findMessage(t, msgs, game.MsgTypeMapFullState).Payload, &first); err != nil {
+			t.Fatal(err)
+		}
+		p := findPayloadPiece(t, first.Pieces, attackerPieceID)
+		if p.Slot.Col == nil || *p.Slot.Col != 2 || hasPiece(first.Pieces, "hidden") != master {
+			t.Fatalf("primeira captura incorreta, peças %v", first.Pieces)
+		}
+	}
+	last := lastMapFullState(t, next)
+	if hasPiece(last.Pieces, "hidden") != master {
+		t.Fatal("o mapa atualizado não respeitou a visibilidade da peça")
+	}
+	if master {
+		if hasPiece(last.Pieces, attackerPieceID) {
+			t.Fatal("o mestre ainda vê a peça removida")
+		}
+		return
+	}
+	p := findPayloadPiece(t, last.Pieces, attackerPieceID)
+	if p.Slot.Col == nil || *p.Slot.Col != 3 {
+		t.Fatal("o jogador não recebeu a peça na coluna 3")
+	}
+}
+
+type lobbyBarrier struct {
+	entered       chan struct{}
+	pause, resume func()
+}
+
+func pauseLobby(t *testing.T) lobbyBarrier {
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resume)
+	return lobbyBarrier{entered, func() { close(entered); <-release }, resume}
+}
+
+func (b lobbyBarrier) await(t *testing.T) {
+	t.Helper()
+	select {
+	case <-b.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a sala não atingiu a barreira")
 	}
 }
