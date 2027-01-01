@@ -509,6 +509,212 @@ func (f *openingTable) filtered(t *testing.T, c *websocket.Conn, first, last gam
 	return view
 }
 
+func (f *openingTable) readBothPieces(t *testing.T, c *websocket.Conn) {
+	t.Helper()
+	var view game.MapFullStatePayload
+	readWS(t, c, game.MsgTypeMapFullState, &view)
+	var pc, npc bool
+	for _, p := range view.Pieces {
+		switch p.PieceID {
+		case "vigia":
+			pc = p.CharacterID == f.pc.String()
+		case "segredo":
+			npc = p.CharacterID == f.npc.String() && p.Slot.Col != nil && *p.Slot.Col == 4 &&
+				p.Slot.Row != nil && *p.Slot.Row == 3
+		}
+	}
+	if view.MapUUID != f.board.String() || len(view.Pieces) != 2 || !pc || !npc {
+		t.Fatalf("esperava o vigia e o NPC em (4, 3), recebi %+v", view)
+	}
+}
+
+func (f *openingTable) joinWithNPC(t *testing.T, visible bool) {
+	t.Helper()
+	c := f.connect(t, f.player)
+	if !visible {
+		f.filtered(t, c, game.MsgTypeRoomState, game.MsgTypeMatchFullState)
+		return
+	}
+	readWS(t, c, game.MsgTypeRoomState, nil)
+	var cards game.NPCCardsPayload
+	readWS(t, c, game.MsgTypeNPCCards, &cards)
+	if len(cards.Cards) != 1 || cards.Cards[0].CharacterID != f.npc {
+		t.Fatalf("cards do jogador = %+v", cards)
+	}
+	f.readBothPieces(t, c)
+	readWS(t, c, game.MsgTypeMatchFullState, nil)
+}
+
+func (f *openingTable) prepareBoardNPC(t *testing.T, rostered, hidden bool) {
+	t.Helper()
+	if !rostered {
+		if err := pgmatch.NewRepository(f.pool).RemoveNPCParticipant(t.Context(), f.match, f.npc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !hidden {
+		if _, err := f.pool.Exec(t.Context(), "DELETE FROM character_status_effects WHERE character_sheet_uuid=$1", f.npc); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBoardNPCVisibilityAtStart(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	for _, tc := range []struct {
+		name                         string
+		rostered, failScan, verified bool
+	}{
+		{name: "rostered", rostered: true, verified: true},
+		{name: "rostered with failed scan", rostered: true, failScan: true, verified: true},
+		{name: "enrolled by scan", verified: true},
+		{name: "unverified after failed scan", failScan: true},
+	} {
+		for _, status := range []string{"hidden", "no effects"} {
+			t.Run(tc.name+"/"+status, func(t *testing.T) {
+				f := newOpeningTable(t, pool, true)
+				f.prepareBoardNPC(t, tc.rostered, status == "hidden")
+				master := f.lobby(t, f.master)
+				f.reads.failScan.Store(tc.failScan)
+				command(t, master, "start_match", struct{}{})
+				readWS(t, master, game.MsgTypeMatchStarted, nil)
+				f.readBothPieces(t, master)
+				f.joinWithNPC(t, tc.verified && status == "no effects")
+				if !tc.verified {
+					// Reentrar na mesma sala não repete a leitura auxiliar.
+					f.reads.failScan.Store(false)
+					f.joinWithNPC(t, false)
+
+					// Se a sala renasce sem tabuleiro, o jogador pode recuperá-lo.
+					// O sucesso dessa recarga ainda não confirma os status do NPC.
+					f.hub.Stop()
+					f.serve(t)
+					f.reads.failScan.Store(true)
+					f.reads.failBoard.Store(true)
+					master = f.connect(t, f.master)
+					var failure game.ErrorPayload
+					readWS(t, master, game.MsgTypeError, &failure)
+					if failure.Code != "board_unavailable" {
+						t.Fatalf("recarga do tabuleiro = %+v", failure)
+					}
+					f.reads.failBoard.Store(false)
+					f.joinWithNPC(t, false)
+					f.readBothPieces(t, master)
+
+					f.hub.Stop()
+					f.serve(t)
+					f.readBothPieces(t, f.connect(t, f.master))
+					f.joinWithNPC(t, status == "no effects")
+				}
+				f.startedAt(t)
+				f.checkOpenPairs(t, 1)
+			})
+		}
+	}
+}
+
+func TestBoardNPCVisibilityOnLiveEnrollment(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	for _, tc := range []struct {
+		name            string
+		hidden, replace bool
+	}{
+		{name: "existing visible piece"},
+		{name: "existing hidden piece", hidden: true},
+		{name: "remove and place again", replace: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOpeningTable(t, pool, true)
+			f.prepareBoardNPC(t, false, tc.hidden)
+			master := f.lobby(t, f.master)
+			player := f.lobby(t, f.player)
+			f.reads.failScan.Store(true)
+			command(t, master, "start_match", struct{}{})
+			readWS(t, master, game.MsgTypeMatchStarted, nil)
+			f.readBothPieces(t, master)
+			f.filtered(t, player, game.MsgTypeMatchStarted, game.MsgTypeBarsUpdated)
+
+			move := game.MasterActionPayload{TargetIDs: []uuid.UUID{f.npc}, Move: &game.MovePayload{Position: [3]int{5, 3, 0}}}
+			command(t, master, "enqueue_master_action", move)
+			readWS(t, master, game.MsgTypePieceMoved, nil)
+			readWS(t, master, game.MsgTypeMasterActionEnqueued, nil)
+			if tc.replace {
+				command(t, master, "enqueue_master_action", game.MasterActionPayload{
+					TargetIDs: []uuid.UUID{f.npc}, Remove: &game.RemovePiecePayload{},
+				})
+				readWS(t, master, game.MsgTypePieceRemoved, nil)
+				readWS(t, master, game.MsgTypeMasterActionEnqueued, nil)
+			}
+			// O chat segue os comandos do mestre. Até aqui o jogador não
+			// recebe o arrasto ou a retirada, nem pelo histórico.
+			command(t, master, "chat", game.ChatPayload{Message: "antes"})
+			for msg := f.playerMessage(t, player); msg.Type != game.MsgTypeChatMessage; msg = f.playerMessage(t, player) {
+				if msg.Type == game.MsgTypeMasterActionRecorded {
+					t.Fatal("o jogador recebeu aviso de uma ação de peça desconhecida")
+				}
+			}
+			records, err := pgmasteraction.NewRepository(pool).ListByMatch(t.Context(), f.match)
+			want := 1
+			if tc.replace {
+				want++
+			}
+			if err != nil || len(records) != want {
+				t.Fatalf("ações do mestre = %d, esperava %d, erro %v", len(records), want, err)
+			}
+			for _, record := range records {
+				if _, ok := record.ProjectFor(false, f.player); ok {
+					t.Fatalf("ação da peça fora do elenco chegou ao histórico do jogador: %s", record.Kind)
+				}
+			}
+
+			if tc.replace {
+				command(t, master, "enqueue_master_action", move)
+			} else {
+				command(t, master, "add_npc", game.AddNPCPayload{CharacterSheetUUID: f.npc})
+			}
+			readWS(t, master, game.MsgTypeNPCAdded, nil)
+			command(t, master, "chat", game.ChatPayload{Message: "depois"})
+			f.checkEnrolledPiece(t, player, tc.hidden, tc.replace)
+			f.startedAt(t)
+		})
+	}
+}
+
+func (f *openingTable) checkEnrolledPiece(t *testing.T, player *websocket.Conn, hidden, replace bool) {
+	t.Helper()
+	_ = player.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var cards, pieces int
+	for {
+		var msg game.Message
+		if hidden {
+			msg = f.playerMessage(t, player)
+		} else if err := player.ReadJSON(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Type == game.MsgTypeChatMessage {
+			break
+		}
+		switch msg.Type {
+		case game.MsgTypeNPCCards:
+			cards++
+		case game.MsgTypePieceMoved:
+			pieces++
+			var p game.PieceMovedPayload
+			if err := json.Unmarshal(msg.Payload, &p); err != nil || cards != 1 || p.CharacterID != f.npc.String() ||
+				p.Slot.Col == nil || *p.Slot.Col != 5 || p.Slot.Row == nil || *p.Slot.Row != 3 || (!replace && p.PieceID != "segredo") {
+				t.Fatalf("esperava card e peça em (5, 3), recebi %d cards e %s, erro %v", cards, msg.Payload, err)
+			}
+		case game.MsgTypeNPCAdded, game.MsgTypePieceRemoved:
+			t.Fatalf("aviso indevido ao jogador: %s", msg.Type)
+		}
+	}
+	if !hidden && (cards != 1 || pieces != 1) {
+		t.Fatalf("após confirmar a ficha, recebeu %d cards e %d peças", cards, pieces)
+	}
+}
+
 func TestMatchStartKeepsHiddenPiecePrivate(t *testing.T) {
 	pool := pgtest.SetupTestDB(t)
 	t.Cleanup(pool.Close)

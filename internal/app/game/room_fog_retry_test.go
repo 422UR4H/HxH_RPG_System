@@ -186,7 +186,7 @@ func TestFogRetryKeepsSightDuringSecretDoorReveal(t *testing.T) {
 	door.WallType, door.DoorSubtype = mapentity.WallTypeSecretDoor, &sub
 	r.walls[door.ID] = door
 	r.session.UpdateWall(door)
-	npc := uuid.NewString()
+	npc := registerFogNPC(t, r).String()
 	r.pieces["npc"] = PieceMovedPayload{PieceID: "npc", CharacterID: npc, Slot: squareSlot(4, 2)}
 	before := decodeMapFull(t, r.buildMapFullState(player.userUUID, false))
 	if len(before.Walls) != 1 || before.Walls[0].WallType != string(mapentity.WallTypeWall) {

@@ -495,6 +495,13 @@ mappings:
     notes: Comandos do mestre, status_effects_updated, onlyYou, projeção, momento da gravação, blocked_by_status, statusNotes
   - code_path: internal/app/game/sight.go
     dev_docs:
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+        reason: B11 mantém a peça da ficha fora do elenco só para o mestre.
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
         reason: Os avisos de peça por Escondido compartilham a trava de publicação do mapa.
@@ -2129,6 +2136,7 @@ mappings:
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
       Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
+      Se a peça já existia, envia a posição atual aos jogadores que a enxergam.
 
   - code_path: internal/app/game/master_action_record.go
     dev_docs:
@@ -2354,6 +2362,8 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
+      B11 cruza inscrição e leitura auxiliar, com e sem Escondido, e verifica
+      a recuperação na reabertura e na inscrição ao vivo.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:

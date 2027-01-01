@@ -304,6 +304,7 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	// Write lock: AddNPC writes the session's sheets, statuses and charToPlayer. With no
 	// session (the lobby) there is nothing live to inject into — the row just written is
 	// what InitMatchSessionUC will load when the match starts.
+	r.mapPublishMu.RLock()
 	r.mu.Lock()
 	session := r.session
 	var addErr error
@@ -317,9 +318,11 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		// no meio não vê o NPC sem o Escondido dele.
 		if addErr == nil {
 			r.refreshNPCCardsLocked()
+			r.showEnrolledPiecesLocked(sheetUUID)
 		}
 	}
 	r.mu.Unlock()
+	r.mapPublishMu.RUnlock()
 	if errors.Is(addErr, matchsession.ErrCharacterAlreadyInSession) {
 		client.SendMessage(NewErrorMessage("npc_already_in_match", gameErrorText(addErr)))
 		return false
@@ -337,11 +340,28 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	r.sendToMaster(NewServerMessage(MsgTypeNPCAdded, NPCAddedPayload{CharacterID: sheetUUID}))
 	if session != nil {
 		r.publishVitals(sheetUUID, nil, 0)
-		// Efeitos e card do NPC já estão na sessão e no catálogo (acima); o syncSight é a
-		// primeira mensagem a citá-lo aos jogadores.
+		// As barras e os efeitos chegam depois da peça, quando ela já estava no mapa.
 		r.syncSight()
 	}
 	return true
+}
+
+// Um add_npc pode confirmar os status de uma ficha que já tinha peças
+// no mapa. Até a inscrição, só o mestre as via. Na colocação normal a
+// peça ainda não existe e o próprio movimento vai anunciá-la.
+// O chamador segura mapPublishMu e r.mu.
+func (r *Room) showEnrolledPiecesLocked(sheetUUID uuid.UUID) {
+	for _, p := range r.pieces {
+		id, err := uuid.Parse(p.CharacterID)
+		if err != nil || id != sheetUUID {
+			continue
+		}
+		for pid, c := range r.clients {
+			if pid != r.masterUUID && r.seesPieceLocked(pid, p) {
+				c.SendMessage(NewServerMessage(MsgTypePieceMoved, p))
+			}
+		}
+	}
 }
 
 type liveNPCStatus struct {

@@ -33,7 +33,7 @@ type pieceViewFixture struct {
 func newPieceViewFixture(t *testing.T) *pieceViewFixture {
 	t.Helper()
 	room, masterUUID, playerUUID, sheetUUID := liveMatchRoom(t)
-	npcChar := uuid.New()
+	npcChar := registerFogNPC(t, room)
 
 	door := mapentity.WallSegment{
 		ID: pieceViewDoorID, P1: [2]float64{0, 192}, P2: [2]float64{192, 192},

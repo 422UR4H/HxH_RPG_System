@@ -3,11 +3,13 @@ package game
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
+	cssheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	fogentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
@@ -398,6 +400,33 @@ func drainMapFullState(t *testing.T, c *Client) *MapFullStatePayload {
 	}
 }
 
+// Nos testes de névoa o NPC precisa estar na sessão para que só a
+// geometria ou a visibilidade da peça possa escondê-lo.
+func registerFogNPC(t *testing.T, r *Room) uuid.UUID {
+	t.Helper()
+	sheet, err := cssheet.NewCharacterSheetFactory().Build(nil, &r.masterUUID, nil, cssheet.CharacterProfile{NickName: "Guarda", FullName: "Guarda"}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet.UUID = uuid.New()
+	if err := r.session.AddNPC(sheet.UUID, sheet, r.masterUUID); err != nil {
+		t.Fatal(err)
+	}
+	return sheet.UUID
+}
+
+func TestMapKeepsUnlinkedPiecesAndRecognizesRosterUUIDs(t *testing.T) {
+	r, _, player, _ := liveMatchRoom(t)
+	known := strings.ToUpper(registerFogNPC(t, r).String())
+	r.pieces["npc"] = PieceMovedPayload{PieceID: "npc", CharacterID: known, Slot: squareSlot(2, 1)}
+	r.pieces["token"] = PieceMovedPayload{PieceID: "token", Slot: squareSlot(2, 2)}
+	recompute(t, r, player)
+	view := decodeMapFull(t, r.buildMapFullState(player, false))
+	if !hasPieceForCharacter(view.Pieces, known) || !hasPieceForCharacter(view.Pieces, "") {
+		t.Fatalf("esperava o NPC inscrito e a peça sem ficha, recebi %+v", view.Pieces)
+	}
+}
+
 func hasPieceForCharacter(pieces []PieceMovedPayload, characterID string) bool {
 	for _, p := range pieces {
 		if p.CharacterID == characterID {
@@ -416,7 +445,7 @@ func TestBuildMapFullState_PlayerDoesNotSeePieceBehindWall(t *testing.T) {
 	// liveMatchRoom puts w1 at x=192 spanning y 0..320, and the player's piece at
 	// slot (1,1) → local (96,96). Slot (4,1) → local (288,96) is on the far side.
 	room.pieces["enemy"] = PieceMovedPayload{
-		PieceID: "enemy", CharacterID: uuid.New().String(), Slot: squareSlot(4, 1),
+		PieceID: "enemy", CharacterID: registerFogNPC(t, room).String(), Slot: squareSlot(4, 1),
 	}
 
 	withinTimeout(t, 3*time.Second, "RecomputeVisibility", func() {
@@ -449,7 +478,7 @@ func TestLateHiddenChangeCannotUndoTheNewFieldOfView(t *testing.T) {
 	r.clients[player] = c
 	recompute(t, r, player)
 	before := r.pieceSightLocked()
-	r.pieces["other"] = PieceMovedPayload{PieceID: "other", CharacterID: uuid.NewString(), Slot: squareSlot(2, 1)}
+	r.pieces["other"] = PieceMovedPayload{PieceID: "other", CharacterID: registerFogNPC(t, r).String(), Slot: squareSlot(2, 1)}
 	after := r.pieceSightLocked()
 	if !after[player]["other"] {
 		t.Fatal("expected the other piece in sight before the escape")

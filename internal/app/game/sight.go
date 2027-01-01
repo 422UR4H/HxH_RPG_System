@@ -215,10 +215,9 @@ func (r *Room) sessionHiddenFromLocked() map[uuid.UUID]map[uuid.UUID]uuid.UUID {
 	return out
 }
 
-// pieceHiddenForLocked é o predicado de toda porta da névoa: "esta peça está escondida para
-// pid". Dois motivos à parte: a peça está com visible:false (global, gravado com o tabuleiro)
-// ou o personagem dela está Escondido para pid (por jogador, nunca escrito em Visible). O
-// mestre só cai no primeiro — e só onde a porta já o aplicava a ele.
+// pieceHiddenForLocked protege o mapa e os avisos de movimento e retirada.
+// Na partida, só conhecemos os status das fichas do elenco. Fora dele,
+// a peça fica só para o mestre. O lobby mantém a visibilidade do tabuleiro.
 //
 // O chamador segura r.mu (leitura basta).
 func (r *Room) pieceHiddenForLocked(pid uuid.UUID, p PieceMovedPayload) bool {
@@ -228,6 +227,11 @@ func (r *Room) pieceHiddenForLocked(pid uuid.UUID, p PieceMovedPayload) bool {
 	charID, err := uuid.Parse(p.CharacterID)
 	if err != nil {
 		return false
+	}
+	if r.session != nil && pid != r.masterUUID {
+		if _, ok := r.session.GetCharToPlayer()[charID.String()]; !ok {
+			return true
+		}
 	}
 	return r.hiddenFromLocked(pid, charID)
 }

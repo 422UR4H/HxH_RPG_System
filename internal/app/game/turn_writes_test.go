@@ -29,7 +29,7 @@ func TestTurnWrites_RecordOpenedReactionMoveViews(t *testing.T) {
 
 	t.Run("a third party who sees the destination is recorded Full", func(t *testing.T) {
 		r, playerUUID, _ := fogTestRoom(t)
-		reactor := uuid.New() // nobody's: the player is a third party to it
+		reactor := registerFogNPC(t, r) // O jogador vê a reação de outro personagem.
 		r.pieces["reactor"] = PieceMovedPayload{PieceID: "reactor", CharacterID: reactor.String(), Slot: squareSlot(1, 0)}
 		turnID := openTurn(r)
 		react := escape(reactor)
@@ -95,7 +95,7 @@ func TestTurnWrites_RecordOpenedReactionMoveViews(t *testing.T) {
 
 	t.Run("the close drains it with the rest of the turn", func(t *testing.T) {
 		r, playerUUID, _ := fogTestRoom(t)
-		reactor := uuid.New()
+		reactor := registerFogNPC(t, r)
 		r.pieces["reactor"] = PieceMovedPayload{PieceID: "reactor", CharacterID: reactor.String(), Slot: squareSlot(1, 0)}
 		turnID := openTurn(r)
 		react := escape(reactor)
