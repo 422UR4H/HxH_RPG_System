@@ -139,9 +139,12 @@ cliente:
   `match_full_state` mesmo se a leitura falhar. A do jogador não reenvia
   esse retrato. Um tabuleiro instalado nunca é recarregado por jogador.
 
-O `map_full_state` que cada cliente recebe ao se conectar (ver `piece_moved`/`piece_removed`
-em [`match-combat-ws.md`](match-combat-ws.md)) já reflete esse tabuleiro, filtrado por LOS do
-mesmo jeito de sempre — completo para o mestre, recortado por linha de visão para o jogador.
+Quando há tabuleiro, tanto na entrada quanto na troca de conexão, o
+[mapa](maps.md#map_full_state) chega depois de `room_state` e, com sessão
+ativa, antes de [`match_full_state`](match-combat-ws.md#match_full_state).
+O mestre vê o tabuleiro completo. Na partida, cada jogador recebe o recorte
+da sua visão. Os avisos de movimento posteriores à captura chegam depois
+desses retratos.
 
 #### `piece_moved` / `piece_removed` são só do lobby (B14)
 

@@ -686,6 +686,7 @@ func (f *openingTable) checkEnrolledPiece(t *testing.T, player *websocket.Conn, 
 	t.Helper()
 	_ = player.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var cards, pieces int
+	var sawBars bool
 	for {
 		var msg game.Message
 		if hidden {
@@ -706,12 +707,25 @@ func (f *openingTable) checkEnrolledPiece(t *testing.T, player *websocket.Conn, 
 				p.Slot.Col == nil || *p.Slot.Col != 5 || p.Slot.Row == nil || *p.Slot.Row != 3 || (!replace && p.PieceID != "segredo") {
 				t.Fatalf("esperava card e peça em (5, 3), recebi %d cards e %s, erro %v", cards, msg.Payload, err)
 			}
+		case game.MsgTypeBarsUpdated:
+			var bars game.BarsUpdatedPayload
+			if err := json.Unmarshal(msg.Payload, &bars); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range bars.Characters {
+				if c.CharacterID == f.npc {
+					if pieces != 1 {
+						t.Fatal("as barras do NPC chegaram antes da peça")
+					}
+					sawBars = true
+				}
+			}
 		case game.MsgTypeNPCAdded, game.MsgTypePieceRemoved:
 			t.Fatalf("aviso indevido ao jogador: %s", msg.Type)
 		}
 	}
-	if !hidden && (cards != 1 || pieces != 1) {
-		t.Fatalf("após confirmar a ficha, recebeu %d cards e %d peças", cards, pieces)
+	if !hidden && (cards != 1 || pieces != 1 || !sawBars) {
+		t.Fatalf("após confirmar a ficha, recebeu %d cards e %d peças, barras = %t", cards, pieces, sawBars)
 	}
 }
 

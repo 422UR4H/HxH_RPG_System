@@ -121,9 +121,9 @@ type Room struct {
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu sync.RWMutex
-	// A recuperação da névoa exclui só os envios que podem alterar o
-	// mapa de quem já está na mesa. Tome mapPublishMu depois de
-	// transitionMu e antes de r.mu. Solte-a antes de gravar no banco.
+	// O registro e a recuperação da névoa excluem os avisos que
+	// o mapa capturado poderia desfazer. Ordem de aquisição:
+	// transitionMu, mapPublishMu, r.mu. Nenhum I/O sob mapPublishMu.
 	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
 	mapRevision     int64
@@ -606,27 +606,7 @@ func (r *Room) Run() {
 				}
 				r.mu.Lock()
 			}
-			// O fim pode ter sido gravado até durante a troca de conexão.
-			// Confira na mesma seção que inclui o cliente na lista do fim.
-			if endedMsg := r.endedMsg; endedMsg != nil {
-				r.mu.Unlock()
-				sendMatchEnded(client, endedMsg)
-				r.transitionMu.RUnlock()
-				continue
-			}
-			r.clients[client.userUUID] = client
-			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
-			delete(r.optionViews, client.userUUID)
-			delete(r.guardViews, client.userUUID)
-			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
-			// qualquer mensagem que lhe vá daqui em diante.
-			r.refreshNPCCardsLocked()
 			isMaster := r.IsMaster(client.userUUID)
-			if isMaster {
-				// Um socket novo do mestre nasce sem ponto de vista: o front reenvia o
-				// watch_piece_view se ainda quiser assistir por uma peça.
-				r.masterViewPieceID = ""
-			}
 			// The board loads at the room's birth and, while still a lobby, on every master
 			// reconnect — exactly the moment map_state_sync used to arrive in production
 			// (spec §4.3, "Quem carrega", B14). After the pending-start check,
@@ -646,14 +626,47 @@ func (r *Room) Run() {
 			retryBoard := r.boardLoadFailed && noBoard
 			shouldLoadBoard := (isMaster && (r.session == nil || !r.boardLoaded)) ||
 				retryBoard || (r.session != nil && !r.boardLoaded && r.deps.MapDestination != nil)
+			ended := r.endedMsg != nil
 			r.mu.Unlock()
 
-			var boardCleared bool
-			if shouldLoadBoard {
-				var loadFailed bool
+			var boardCleared, loadFailed bool
+			if shouldLoadBoard && !ended {
 				ctx, cancel := r.contextUntilStop()
 				boardCleared, loadFailed = r.loadBoard(ctx)
 				cancel()
+			}
+			if isMaster && !ended {
+				r.loadSkillTestPreference(client.userUUID)
+			}
+
+			// A partir da inclusão em clients, até um aviso enviado antes de
+			// capturar o primeiro mapa já teria este socket como destinatário.
+			// As leituras acima ficam fora da trava de publicação.
+			r.mapPublishMu.Lock()
+			r.mu.Lock()
+			// O fim pode ter sido gravado até durante a troca de conexão.
+			// Confira na mesma seção que inclui o cliente na lista do fim.
+			if endedMsg := r.endedMsg; endedMsg != nil {
+				r.mu.Unlock()
+				r.mapPublishMu.Unlock()
+				sendMatchEnded(client, endedMsg)
+				r.transitionMu.RUnlock()
+				continue
+			}
+			r.clients[client.userUUID] = client
+			// Esta conexão só terá uma oferta depois do retrato inicial ou de turn_opened.
+			delete(r.optionViews, client.userUUID)
+			delete(r.guardViews, client.userUUID)
+			// Os cards de NPC desta conexão (só jogador): catálogo e Escondidos de agora, antes de
+			// qualquer mensagem que lhe vá daqui em diante.
+			r.refreshNPCCardsLocked()
+			if isMaster {
+				// Um socket novo do mestre nasce sem ponto de vista: o front reenvia o
+				// watch_piece_view se ainda quiser assistir por uma peça.
+				r.masterViewPieceID = ""
+			}
+			r.mu.Unlock()
+			if shouldLoadBoard {
 				// A load that just failed changed nothing on the board: repushing the map would
 				// hand the others an empty map_full_state (clearing their board_unavailable
 				// state with no board) or an identical copy of the board they already have. Only
@@ -724,13 +737,10 @@ func (r *Room) Run() {
 			// or reconnects mid-combat still needs the bars, the round regime, the open turn
 			// and — if they are the master — its resolution, or they sit blind until something
 			// changes by luck.
-			if isMaster {
-				// A preferência do mestre entra no match_full_state dele: lida aqui, sem r.mu.
-				r.loadSkillTestPreference(client.userUUID)
-			}
 			r.mu.Lock()
 			sent := r.sendMatchFullStateLocked(client)
 			r.mu.Unlock()
+			r.mapPublishMu.Unlock()
 			if !isMaster && retryBoard && !boardUnavailable {
 				// O mapa voltou para quem já estava na mesa, mas só o recém-chegado recebeu o retrato.
 				r.syncSight()
@@ -3589,7 +3599,7 @@ func (r *Room) dispatchPerPlayer(build func(playerID uuid.UUID, isMaster bool) *
 }
 
 // Um aviso de peça, parede ou visão não pode ser desfeito por um
-// map_full_state que a recuperação capturou antes da mudança.
+// map_full_state capturado antes da mudança no registro ou na recuperação.
 func (r *Room) dispatchMapChange(build func(uuid.UUID, bool) *Message) {
 	r.mapPublishMu.RLock()
 	defer r.mapPublishMu.RUnlock()
@@ -3906,13 +3916,14 @@ func barsViewKey(p BarsUpdatedPayload) []byte {
 	return key
 }
 
-func (r *Room) broadcastWallStateChanged(wallID string, open, locked bool) {
-	msg := NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{
-		WallID: wallID,
-		Open:   open,
-		Locked: locked,
+func (r *Room) broadcastWallStateChanged(state WallStateChangedPayload, masterOnly bool) {
+	msg := NewServerMessage(MsgTypeWallStateChanged, state)
+	r.dispatchMapChange(func(_ uuid.UUID, master bool) *Message {
+		if masterOnly && !master {
+			return nil
+		}
+		return &msg
 	})
-	r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 }
 
 // broadcastWallStateChangedGated sends wall_state_changed to everyone, except that an
@@ -3927,15 +3938,11 @@ func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) 
 	r.mu.RLock()
 	w, ok := r.walls[wallID]
 	r.mu.RUnlock()
-	if ok && w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed {
-		r.sendToMaster(NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{
-			WallID: wallID,
-			Open:   open,
-			Locked: locked,
-		}))
+	masterOnly := ok && w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed
+	r.broadcastWallStateChanged(WallStateChangedPayload{WallID: wallID, Open: open, Locked: locked}, masterOnly)
+	if masterOnly {
 		return r.sessionViews(seenByNone)
 	}
-	r.broadcastWallStateChanged(wallID, open, locked)
 	return r.sessionViews(seenByAll)
 }
 
@@ -5541,15 +5548,9 @@ func (r *Room) broadcastWallResults(session *matchsession.MatchSession, res *dom
 			r.mirrorWallLocked(wr.UpdatedWall)
 			r.mu.Unlock()
 			// Unrevealed secret doors must not leak their open/locked state to players.
-			if wr.UpdatedWall.WallType == mapentity.WallTypeSecretDoor && !wr.UpdatedWall.Revealed {
-				r.sendToMaster(NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{
-					WallID: wr.UpdatedWall.ID,
-					Open:   wr.UpdatedWall.Open,
-					Locked: wr.UpdatedWall.Locked,
-				}))
-			} else {
-				r.broadcastWallStateChanged(wr.UpdatedWall.ID, wr.UpdatedWall.Open, wr.UpdatedWall.Locked)
-			}
+			w := wr.UpdatedWall
+			r.broadcastWallStateChanged(WallStateChangedPayload{WallID: w.ID, Open: w.Open, Locked: w.Locked},
+				w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed)
 			changed = true
 		default:
 			continue

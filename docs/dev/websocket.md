@@ -105,9 +105,14 @@ posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
 
-A entrega inicial de quem entra segue a ordem normal do registro.
-Um aviso de movimento pode chegar antes do primeiro mapa, que ainda
-mostra a posição no instante da captura.
+Na entrada ou troca de conexão, `Run` consulta o tabuleiro e a preferência
+do mestre, quando necessário, antes de tomar `mapPublishMu` para escrita.
+Sob `r.mu`, confere o fim da partida e inclui a conexão em `clients`.
+Mantém a trava de publicação até enfileirar os [retratos iniciais](api/maps.md#map_full_state),
+inclusive os reenvios a quem já estava na mesa. Se o mestre arrastar
+uma peça após a captura, a sala pode calcular a nova visão enquanto
+filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
+fila depois dos retratos. O envio de `match_ended` independe dessa trava.
 
 Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).
