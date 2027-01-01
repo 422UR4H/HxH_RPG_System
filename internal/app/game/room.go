@@ -3636,10 +3636,28 @@ func (r *Room) sendReplacementLobbyMap(origin *Client) {
 
 	r.mu.RLock()
 	current := r.clients[origin.userUUID]
-	r.mu.RUnlock()
-	if current != nil && current != origin {
-		current.SendMessage(*r.buildMapFullState(origin.userUUID, r.IsMaster(origin.userUUID)))
+	if current == nil || current == origin {
+		r.mu.RUnlock()
+		return
 	}
+	before := current.lobbyChanges
+	r.mu.RUnlock()
+
+	isMaster := r.IsMaster(current.userUUID)
+	msg := r.buildMapFullState(current.userUUID, isMaster)
+	// O substituto já pode editar a mesa. Confira e enfileire na mesma
+	// leitura, pois o aviso dessa edição também pula a conta de origem.
+	r.mu.RLock()
+	if current.lobbyChanges == before {
+		current.SendMessage(*msg)
+		r.mu.RUnlock()
+		return
+	}
+	r.mu.RUnlock()
+
+	// Basta recapturar uma vez. A ReadPump desse socket só poderá ler
+	// outro comando após publicar a edição, que aguarda mapPublishMu.
+	current.SendMessage(*r.buildMapFullState(current.userUUID, isMaster))
 }
 
 func (r *Room) sendToMaster(msg Message) {
@@ -4641,10 +4659,9 @@ func computeLobbyMapState(allWalls []mapentity.WallSegment, pieceProj []domainse
 // instead of growing a second path — and why it stays on piece_moved rather than a new type,
 // which would have to duplicate the pair to keep the "walked out of sight" case.
 //
-// origin is the player whose own browser already applied this move locally and must therefore
-// not be echoed back to. It is uuid.Nil when the SERVER is the mover — nobody predicted that
-// one, so nobody is skipped and the envelope goes out as a server message (senderId zero),
-// which is how a client tells the two apart if it ever needs to.
+// origin é a conexão que já desenhou o arrasto no lobby. O aviso pula a
+// conta dela. Quando o servidor move, chama relayPieceMove diretamente
+// com uuid.Nil e o aviso sem remetente vai a todos que podem ver a peça.
 //
 // The owner is not a parameter: it comes from payload.CharacterID through GetCharToPlayer().
 // The PLAYER who owns the moved character gets a fresh map_full_state, because their line of
@@ -4655,13 +4672,14 @@ func computeLobbyMapState(allWalls []mapentity.WallSegment, pieceProj []domainse
 // The caller must NOT hold r.mu — this takes it, and so do gridShape, visibilityFor,
 // dispatchPerPlayer and buildMapFullState. The short lock/unlock blocks here and in
 // relayPieceMove are deliberate: nothing that sends to a client runs inside a critical section.
-func (r *Room) applyAndRelayPieceMove(payload PieceMovedPayload, origin uuid.UUID) {
+func (r *Room) applyAndRelayPieceMove(payload PieceMovedPayload, origin *Client) {
 	r.mu.Lock()
 	old, hadOld := r.pieces[payload.PieceID]
 	r.pieces[payload.PieceID] = payload
+	origin.lobbyChanges++
 	r.mu.Unlock()
 
-	r.relayPieceMove(payload, old, hadOld, origin)
+	r.relayPieceMove(payload, old, hadOld, origin.userUUID)
 }
 
 // applyAndRelayPieceMoveIfOwned is applyAndRelayPieceMove, guarded: it only writes when the
@@ -4681,7 +4699,7 @@ func (r *Room) applyAndRelayPieceMove(payload PieceMovedPayload, origin uuid.UUI
 //
 // The caller must NOT hold r.mu.
 func (r *Room) applyAndRelayPieceMoveIfOwned(
-	payload PieceMovedPayload, origin uuid.UUID, requireCharacterID string,
+	payload PieceMovedPayload, origin *Client, requireCharacterID string,
 ) bool {
 	r.mu.Lock()
 	old, hadOld := r.pieces[payload.PieceID]
@@ -4690,9 +4708,10 @@ func (r *Room) applyAndRelayPieceMoveIfOwned(
 		return false
 	}
 	r.pieces[payload.PieceID] = payload
+	origin.lobbyChanges++
 	r.mu.Unlock()
 
-	r.relayPieceMove(payload, old, hadOld, origin)
+	r.relayPieceMove(payload, old, hadOld, origin.userUUID)
 	return true
 }
 
@@ -4889,13 +4908,13 @@ func (r *Room) handlePieceMoved(client *Client, payload PieceMovedPayload) {
 	r.mu.RUnlock()
 
 	if isMaster {
-		r.applyAndRelayPieceMove(payload, client.userUUID)
+		r.applyAndRelayPieceMove(payload, client)
 	} else {
 		if !r.playerOwnsExistingPiece(client.userUUID, payload, existing, hadExisting) {
 			client.SendMessage(NewErrorMessage("forbidden", ErrPieceNotOwnedByPlayer.Error()))
 			return
 		}
-		if !r.applyAndRelayPieceMoveIfOwned(payload, client.userUUID, existing.CharacterID) {
+		if !r.applyAndRelayPieceMoveIfOwned(payload, client, existing.CharacterID) {
 			// The piece playerOwnsExistingPiece just approved is gone now, or its
 			// CharacterID changed under us (e.g. the master's handlePieceRemoved ran while
 			// the ownership I/O above was in flight, unlocked) — refuse instead of
@@ -5347,7 +5366,10 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 	}
 	r.mu.Lock()
 	old, hadOld := r.pieces[payload.PieceID]
-	delete(r.pieces, payload.PieceID)
+	if hadOld {
+		delete(r.pieces, payload.PieceID)
+		client.lobbyChanges++
+	}
 	r.mu.Unlock()
 	if !hadOld {
 		// Nothing was there: the relay still goes out under the id the client named, as it
@@ -5356,7 +5378,9 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 	}
 
 	r.relayPieceRemoved(old, hadOld, client.userUUID)
-	r.sendReplacementLobbyMap(client)
+	if hadOld {
+		r.sendReplacementLobbyMap(client)
+	}
 	// "lobby" — see handlePieceMoved's own comment; the same rule applies here.
 	r.persistBoard("lobby")
 }

@@ -3315,6 +3315,10 @@ tentativa falhar, a sala não reenvia o mapa. A tentativa do mestre com
 sessão ativa reenvia `match_full_state` aos demais mesmo na falha.
 A tentativa do jogador nunca reenvia esse retrato aos demais.
 
+Se a recarga do mestre falhar no lobby e a conexão anterior terminar
+uma remoção de peça ausente, o mestre continua com `board_unavailable`.
+O aviso aos demais participantes não gera um mapa vazio para o mestre.
+
 **O que o cliente faz:** mostrar que o carregamento do mapa falhou e sugerir recarregar a
 página. Recarregar = reconectar, e a reconexão tenta carregar de novo.
 

@@ -2428,7 +2428,8 @@ mappings:
     notes: >-
       Comandos do lobby, posse da peça e substituição da conexão antes
       ou depois do arrasto do jogador e da remoção pelo mestre.
-      Confere a ausência de eco e os filtros do mapa atualizado.
+      Confere a ausência de eco, os filtros do mapa atualizado, as edições
+      da nova conexão e a falha de carga ao remover uma peça ausente.
 
   - code_path: internal/app/game/fog_e2e_test.go
     dev_docs:
@@ -2546,7 +2547,9 @@ mappings:
       retratos iniciais. Os avisos de mapa, inclusive os de porta secreta
       só para o mestre, e o mapa do dono da peça usam a leitura.
       No lobby, sendReplacementLobbyMap usa a escrita para atualizar o
-      mapa da conexão substituta após o comando da conexão anterior.
+      mapa da conexão substituta após uma mudança pela conexão anterior.
+      Se o destinatário editar o tabuleiro antes do envio, a sala refaz a
+      captura uma vez. A remoção de peça ausente dispensa a atualização.
       Os avisos de movimento e remoção continuam pulando a conta de origem.
       Consultas e gravações ficam fora da trava de publicação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
@@ -2580,7 +2583,12 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
-    notes: WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)
+      No lobby, lobbyChanges identifica as edições feitas pela própria conexão
+      enquanto a sala prepara um mapa atualizado para ela.
 
   - code_path: internal/app/api/
     dev_docs:
