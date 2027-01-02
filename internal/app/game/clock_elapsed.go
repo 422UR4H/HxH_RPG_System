@@ -51,6 +51,10 @@ func (r *Room) chargeElapsedLocked(sess *matchsession.MatchSession, real time.Ti
 		}
 		if plan != nil && plan.StoppedBeforeDeath != nil {
 			paid.pause = sess.Clock().PauseAt(clock.PauseDying, *plan.StoppedBeforeDeath, real)
+			// A pausa pode voltar à origem da prévia sem mudar a marca nem a Vida.
+			if r.clockPreview != nil {
+				r.clockPreview.plan.Invalidate()
+			}
 			r.clearClockMergeLocked()
 			r.dyingWarning = &dyingWarning{ids: plan.Dying(), at: plan.StoppedBeforeDeath.Add(time.Second)}
 			paid.warning = r.dyingWarningPayloadLocked()

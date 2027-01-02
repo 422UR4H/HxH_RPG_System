@@ -101,6 +101,12 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 		client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
 		return
 	}
+	// Uma confirmação só autoriza avanço. Nem refundHp pode convertê-la em recuo.
+	if confirm != nil && !to.After(from) {
+		r.mu.Unlock()
+		client.SendMessage(NewErrorMessage(previewStale, gameErrorText(matchsession.ErrChargePlanStale)))
+		return
+	}
 	var paid elapsedCharge
 	if confirm == nil {
 		paid = r.chargeElapsedLocked(sess, real)
@@ -132,6 +138,9 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 	// Já validado (PlanMove, mesma trava, mesmo instante): o movimento não falha.
 	if _, err := r.deps.ClockUC.Set(sess, r.masterUUID, client.userUUID, to, true, real); err != nil {
 		log.Printf("clock %s of match %s: the validated move failed after the charge: %v", kind, r.matchUUID, err)
+	} else if r.clockPreview != nil {
+		// O id continua conhecido. Voltar à hora inicial não restaura a prévia.
+		r.clockPreview.plan.Invalidate()
 	}
 	mv := r.noteClockMoveLocked(from, to, real)
 	r.dyingWarning, r.deathAllowedAt = nil, nil
@@ -202,6 +211,7 @@ func (r *Room) chargeForwardLocked(
 func (r *Room) previewLocked(
 	sess *matchsession.MatchSession, kind string, to time.Time, plan *matchsession.ChargePlan, real time.Time,
 ) *clockHold {
+	plan.HoldAt(sess.Clock().Now(real))
 	pv := &clockPreview{id: uuid.New(), kind: kind, to: to, plan: plan}
 	r.clockPreview = pv
 	return r.holdForMasterLocked(sess, NewServerMessage(MsgTypeClockJumpPreview, jumpPreviewPayloadOf(pv.id, plan)), real)

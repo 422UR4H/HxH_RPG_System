@@ -292,6 +292,8 @@ nos dois casos.
   **não** trava: rola de novo no segundo seguinte.
 - **Stale:** `ErrChargePlanStale` quando `statusVersion` mudou (sobe em `ReplaceStatusEffects`,
   `SetStatusEffects`, `applyDamage`, `ApplyCharge`, `Refund`) ou a marca não é mais o `From` do plano.
+  Na [prévia do salto](clock.md#a-prévia-do-salto), mudar a hora da história também invalida o plano,
+  mesmo se a marca continuar igual.
 - **Ordem do `ApplyCharge`:** marca → efeitos → Vida (`applyDamage`, uma linha por personagem com o total)
   → sobra (só `round`) → `applyDeaths` (Morto + fila) → `rederiveForStatus` → linha no livro →
   `ResolvedAt = now` nos testes. O resultado (`ChargeResult`) leva `Writes`, `Damaged`, `Deaths`,
@@ -301,7 +303,8 @@ nos dois casos.
   do round só entra no próximo segundo (a marca já está no segundo de agora).
 - **Troca de cena:** **uma** cobrança `clock` do trecho todo (o segundo do round + o salto até
   `storyAt`), `SimulateSceneChange` sem mutar e `ChangeSceneWithCharge` conferindo o plano (versão,
-  marca, destino, tipo; nil quando era devido = stale). `drained` é lido **antes** da cobrança.
+  marca, origem da prévia, destino e tipo, com recusa de `nil` se havia algo a cobrar).
+  `drained` é lido **antes** da cobrança.
 
 ### O livro de cobranças (`statustick`, `status_ticks`)
 
@@ -412,7 +415,7 @@ no novo turno.
 
 - **A sobra se perde num reinício** (como a fila).
 - **Um teste que falha sozinho trava** pelo resto da cobrança (acima).
-- **A prévia fica velha** quando o tempo real anda entre ela e a confirmação; o mestre pede de novo
+- **A prévia fica velha** quando a hora da história muda antes da confirmação. O mestre pede de novo
   ([`clock.md`](clock.md#a-prévia-do-salto)).
 - **A morte imprevisível** pelo último desconto depois da Cura entra na hora, mesmo no tempo real
   ([`clock.md`](clock.md#tempo-real-e-a-pausa-antes-da-morte)).

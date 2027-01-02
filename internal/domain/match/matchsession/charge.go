@@ -41,7 +41,7 @@ const (
 	ChargeRealTime = statustick.CauseRealTime
 )
 
-// ErrChargePlanStale: entre a simulação e a aplicação um efeito, a Vida ou a marca mudou.
+// ErrChargePlanStale: entre a simulação e a aplicação um efeito, a Vida, a hora de origem ou a marca mudou.
 var ErrChargePlanStale = errtext.Sentence("A situação mudou desde a prévia. Peça o salto de novo.")
 
 // ChargeResult é o que ApplyCharge mudou na sessão, para a sala gravar e anunciar.
@@ -101,6 +101,8 @@ type ChargePlan struct {
 	// parou); a morte seria no segundo seguinte.
 	StoppedBeforeDeath *time.Time
 	version            uint64
+	previewOrigin      *time.Time
+	invalidated        bool
 	chars              []*simChar
 	tests              []*skilltest.Check
 	// dying são os personagens que morreriam no segundo seguinte a StoppedBeforeDeath (o
@@ -623,7 +625,7 @@ func (c *simChar) writes(now time.Time) (final []statuseffect.Effect, writes []s
 
 // ApplyCharge escreve a simulação na sessão: os efeitos, a Vida (pelo applyDamage), as mortes
 // (applyDeaths: o Morto e a fila), a sobra (só round), a marca do relógio e a linha do livro.
-// Nada rola de novo. ErrChargePlanStale se um efeito, a Vida ou a marca mudou desde a simulação.
+// Nada rola de novo. ErrChargePlanStale se um efeito, a Vida, a hora de origem ou a marca mudou desde a simulação.
 // nil sem erro quando o plano é nil ou vazio (a marca anda mesmo assim).
 func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult, error) {
 	if p == nil {
@@ -726,9 +728,22 @@ func (s *MatchSession) ApplyCharge(p *ChargePlan, now time.Time) (*ChargeResult,
 	return res, nil
 }
 
-// planStale: um efeito, a Vida ou a marca mudou desde a simulação.
+// HoldAt fixa a hora da história no instante em que a sala pede confirmação.
+// Após um recuo sem devolução, essa hora fica atrás da marca From.
+func (p *ChargePlan) HoldAt(origin time.Time) { p.previewOrigin = &origin }
+
+// Invalidate impede que um ajuste seguido do inverso restaure a prévia,
+// mesmo que a marca e os efeitos permaneçam iguais.
+func (p *ChargePlan) Invalidate() { p.invalidated = true }
+
+// planStale: um efeito, a Vida, a hora de origem ou a marca mudou desde a simulação.
 func (s *MatchSession) planStale(p *ChargePlan) bool {
-	return p.version != s.statusVersion || !s.clock.ChargedThrough().Equal(p.From)
+	if p.invalidated || p.version != s.statusVersion || !s.clock.ChargedThrough().Equal(p.From) {
+		return true
+	}
+	// Entre ticks, a hora pode avançar sem mudança na marca. A troca de
+	// cena também pode virar o segundo após a leitura da sala.
+	return p.previewOrigin != nil && !s.clock.Now(s.now()).Equal(*p.previewOrigin)
 }
 
 // StatusVersion é o contador das mudanças de efeito e de Vida (uma prévia guarda o seu).

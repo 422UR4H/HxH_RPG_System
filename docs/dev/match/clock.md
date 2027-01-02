@@ -203,17 +203,32 @@ vêm antes da prévia ou da pergunta. Um `confirmPreview` que não é a prévia 
 Sem `confirmPreview`, o avanço chama `SimulateCharge(to, clock, false)`. Com `ChargePlan.NeedsPreview()`
 (perda de Vida ou morte pelo frio), a sala guarda o plano (`clockPreview`, um por vez: o novo troca
 o anterior; o `previewId` é um uuid próprio, não o da cobrança), manda `clock_jump_preview` só ao
-mestre e **não move** o relógio. Sem esses dois gatilhos, aplica na hora. Com `confirmPreview`, outro tipo
-ou outro destino → `clock_preview_stale`; senão `ApplyCharge` do plano guardado (os **mesmos** dados:
-nada re-rola) e `ErrChargePlanStale` (versão dos status ou marca mudaram) → `clock_preview_stale`. Uma
-confirmação velha não apaga a prévia. Os dados de uma prévia descartada se perdem; pedir de novo rola
-de novo (o contrato).
+mestre e **não move** o relógio. Sem esses dois gatilhos, aplica na hora. A confirmação válida
+aplica o plano guardado com os mesmos dados. Outro comando, outro destino (inclusive outro
+`map:<mapUuid>`) ou `ErrChargePlanStale` gera `clock_preview_stale`. A recusa mantém o id.
+Pedir uma prévia nova troca o id e rola de novo.
 
-**Prévia velha com o tempo real.** Uma prévia ou pergunta com o relógio rodando pausa com
-`awaitingMaster`. Na troca de cena, a pausa usa o instante do acerto da sala.
-`SimulateSceneChange` lê o `now` da sessão. Numa virada de segundo entre as duas
-leituras a confirmação pode dar `clock_preview_stale` e o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto. A prévia da troca
-de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_preview_stale`.
+**A origem do salto e a marca.** `previewLocked` chama `ChargePlan.HoldAt` com a hora da história
+no instante da pausa. `ChargePlan.From` continua sendo a marca de cobrança que aparece em `from`.
+Se o relógio recua de 00:00:10 para 00:00:05 sem devolver Vida, a prévia anterior vence.
+Uma nova prévia para 00:00:20 parte de 00:00:05 e cobra apenas os dez segundos além da marca.
+A sala chama `Invalidate` após um ajuste bem-sucedido para que voltar a 00:00:10 não restaure
+a prévia antiga. Se um avanço virou recuo, `handleClockMove`
+recusa a confirmação antes de chamar `rewindLocked`, inclusive com `refundHp`.
+
+**Tempo real.** A prévia ou pergunta pausa o relógio com `awaitingMaster`. Se o mestre der play,
+`planStale` compara a hora da história com a origem guardada antes de aplicar a cobrança. Essa
+conferência vale entre ticks, quando ainda podem coincidir a marca e a versão dos status.
+O tempo real passado com o relógio parado não altera a origem.
+
+A [pausa antes da morte](#tempo-real-e-a-pausa-antes-da-morte) pode devolver o relógio à hora
+da prévia se o próximo segundo for fatal. A marca e a versão dos status podem continuar iguais.
+Por isso, `chargeElapsedLocked` chama `Invalidate` na pausa, mesmo sem tentativa de confirmação
+entre o play e o tick. O id continua conhecido e o mestre precisa pedir outra prévia.
+
+Na troca de cena, `SimulateSceneChange` lê o `now` da sessão e a pausa usa o instante do acerto da sala.
+Se o segundo virar entre as leituras ou durante a confirmação, o mestre pode receber
+`clock_preview_stale` e pedir de novo.
 
 ### O recuo e a devolução
 

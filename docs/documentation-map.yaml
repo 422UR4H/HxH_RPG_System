@@ -1298,6 +1298,13 @@ mappings:
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
     notes: Recusas antes do acerto, cobrança no tick seguinte, consumo de dados e substituição de reação já aberta, inclusive o alvo do contra-ataque.
+  - code_path: internal/app/game/clock_preview_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Origem da prévia em ajustes, trocas de cena e mapa, recuo sem devolução, tempo real entre ticks e pausa antes da morte.
   - code_path: internal/app/game/clock_charge.go
     dev_docs:
       - path: docs/dev/match/clock.md
