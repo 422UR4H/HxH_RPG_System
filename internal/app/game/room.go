@@ -1204,7 +1204,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// Esses comandos podem alterar ou enviar o tabuleiro e o elenco
 		// mesmo sem sessão. Os demais mantêm as próprias recusas.
 		switch incoming.Type {
-		case MsgTypeMapStateSync, MsgTypeEnqueueMasterAction:
+		case MsgTypeMapStateSync, MsgTypeEnqueueMasterAction, MsgTypeKickPlayer:
 			client.SendMessage(NewErrorMessage("forbidden", ErrAlreadyPlaying.Error()))
 			return
 		case MsgTypeAddNPC:

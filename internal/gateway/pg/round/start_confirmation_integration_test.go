@@ -168,6 +168,37 @@ func (f *openingTable) failConfirmationRead(t *testing.T, master *websocket.Conn
 	readWS(t, master, game.MsgTypeChatMessage, nil)
 }
 
+func (f *openingTable) checkKickRefused(t *testing.T, master *websocket.Conn) {
+	t.Helper()
+	command(t, master, "kick_player", game.KickPlayerPayload{PlayerUUID: f.player})
+	// Expulsar um jogador desconectado não gera aviso. O eco no mesmo
+	// socket confirma que a sala já processou o pedido.
+	command(t, master, "chat", game.ChatPayload{Message: "depois da expulsão"})
+	var reply struct {
+		Type    game.MessageType  `json:"type"`
+		Payload game.ErrorPayload `json:"payload"`
+	}
+	if err := master.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := master.ReadJSON(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Type != game.MsgTypeError || reply.Payload.Code != "forbidden" {
+		t.Errorf("kick_player com confirmação pendente = %+v", reply)
+	}
+	if reply.Type != game.MsgTypeChatMessage {
+		readWS(t, master, game.MsgTypeChatMessage, nil)
+	}
+	var status string
+	err := f.pool.QueryRow(t.Context(), `
+		SELECT status FROM enrollments
+		WHERE match_uuid = $1 AND character_sheet_uuid = $2`, f.match, f.pc).Scan(&status)
+	if err != nil || status != "accepted" {
+		t.Errorf("inscrição após kick_player = %q, erro = %v", status, err)
+	}
+}
+
 func TestMatchStartAfterConfirmationReadFailure(t *testing.T) {
 	pgtest.SetupTestDB(t).Close()
 	for _, tc := range []struct {
@@ -186,6 +217,9 @@ func TestMatchStartAfterConfirmationReadFailure(t *testing.T) {
 				at = f.startedAt(t)
 			}
 			f.failConfirmationRead(t, master, release)
+			if tc.rollback {
+				f.checkKickRefused(t, master)
+			}
 			if tc.reconnect && !tc.rollback {
 				master = f.connect(t, f.master)
 				readWS(t, master, game.MsgTypeMatchFullState, nil)
