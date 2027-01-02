@@ -379,6 +379,9 @@ e de **Celeridade** (Ligeireza, Repelir, Finta) [dono, 2026-12-13].
   Agilidade. Nenhum dos dois engole o outro.
 - **Quem vê:** o mestre e o jogador do personagem.
 - **Sai:** pela causa.
+- **Reação devolvida.** Se você ficou Lento enquanto uma reação estava fora do turno,
+  a desvantagem já vale quando ela volta. A barra mantém a cobrança original.
+  Veja o [exemplo do Repelir](reacoes.md#repelir).
 - **Não é do Lento:** proibir dash ou salto. Isso é do Lesionado com o movimento inutilizado.
 - ⏳ **Em aberto até o redesenho do movimento:** se ele também encurta a distância percorrida.
 - **Vem de:** o primeiro degrau do Congelando.

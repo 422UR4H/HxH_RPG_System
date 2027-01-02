@@ -393,17 +393,19 @@ o registro de devolução do efeito é descartado.
 **Devolver as reações trocadas (o mesmo `restoreCancelledActions: true`).** Uma reação **não
 aberta** do personagem que **este** efeito tirou do turno aberto ([§6](#o-que-o-efeito-refaz-nas-pendências),
 item 2 — as que o mestre vê em `swappedReactionIds`, [§8](#8-status_effects_updated)) volta
-**exatamente como estava**: o **mesmo id** (`reactionId`), os mesmos dados já rolados, as mesmas
-velocidades e `consumedActionIds`, o mesmo lugar entre as reações do turno, sentada ou não, com a
-escolha de pouso e as edições do mestre — nunca rolada de novo. Ela entra no lugar da sentada que
-está lá (padrão ou `nothing`), que sai; a âncora (`actionId`) que tinha seguido a reação para a
-sentada **volta com ela**. O servidor **revalida** e recusa, com motivo: o turno dela não é mais
-o aberto; o reator saiu da partida ou não é mais alvo da ação do turno; outro status ainda a
-recusa; o reator **mandou outra reação** depois (a nova fica: é a última palavra dele); o mestre
-já **abriu** a reação que ficou no lugar. Recusada por outro status aplicado neste mesmo turno, ela
-passa para o `swappedReactionIds` dele, como as ações. **A barra:** a reação cobrou na chegada e o
-status nunca devolveu essa cobrança; com a mesma reação de volta, a barra volta a ser coerente.
-Recusada (ou sem a flag), a reação fica fora do turno e a cobrança fica.
+com o **mesmo id** (`reactionId`), os **mesmos dados** e `consumedActionIds`, no mesmo lugar
+entre as reações do turno, sentada ou não, com a escolha de pouso e as edições do mestre.
+O servidor **deriva a velocidade com os status atuais** já na devolução, antes da prévia.
+Só rola os dados que faltarem. **A barra conserva o valor cobrado na chegada**, mesmo que
+a velocidade do duelo mude.
+
+A reação devolvida substitui a sentada (padrão ou `nothing`). A âncora (`actionId`) que
+tinha seguido a reação para a sentada **volta com ela**. O servidor **revalida** a reação
+e informa o motivo de cada recusa. Ela não volta se o turno dela já fechou, se o reator
+saiu da partida ou deixou de ser alvo da ação, se outro status ainda a impede ou se o mestre
+já **abriu** a reação que ficou no lugar. Se o reator **mandou outra reação**, vale a nova.
+Recusada por outro status aplicado neste mesmo turno, ela passa para o `swappedReactionIds`
+dele, como as ações. Recusada ou sem a flag, a reação fica fora do turno e a cobrança fica.
 
 **Dispara (devolvidas)**, por ação, na ordem da fila: [`action_restored`](#action_restored) ao
 **mestre** e ao **dono** (ação de NPC: só ao mestre), e, ao mestre, logo depois, o `action_queued`

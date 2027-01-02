@@ -522,7 +522,13 @@ mappings:
     game_docs:
       - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
-    notes: Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
+    notes: >-
+      Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus.
+      RestoreSwappedReactions relê as velocidades com os status atuais e conserva a barra paga.
   - code_path: internal/application/match/status_effects.go
     dev_docs:
       - path: docs/dev/match/status-effects.md

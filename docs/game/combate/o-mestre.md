@@ -211,9 +211,11 @@ status faz está em [Efeitos de Status](efeitos-de-status.md); aqui está só co
   da hora.
 - **Desfazer no mesmo turno:** tirar um status no mesmo turno aberto em que ele foi aplicado é
   desfazer, "como se nunca tivesse existido". Se o status tinha tirado ações da fila ou trocado
-  uma reação, o mestre é perguntado: **"Devolver?"**, com a lista do que volta. Devolvido, volta
-  igual: a mesma ação, no mesmo lugar da fila, com os mesmos dados e as edições que o mestre tinha
-  feito. O que não puder voltar chega ao mestre com o motivo em português. Fora do turno, ou
+  uma reação, o mestre vê a lista do que pode voltar e a pergunta **“Devolver?”**. Cada ação ou
+  reação volta ao seu lugar com os mesmos dados e as edições do mestre. A velocidade da reação
+  considera os status que continuam valendo. Só rolam os dados que faltarem e a barra mantém
+  a cobrança original. Veja o [exemplo do Repelir](reacoes.md#repelir).
+  O que não puder voltar chega ao mestre com o motivo em português. Fora do turno, ou
   depois que o turno fechou, não há pergunta.
 
   **Exemplo.** Você decidiu manter o atacante Escondido depois de um golpe de espada. O atacante
