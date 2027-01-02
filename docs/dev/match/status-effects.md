@@ -580,8 +580,15 @@ movimento e retirada, inclusive os leitores gravados no histórico. Ele preserva
 e `public`; os demais, o que `Listed` dá, e só se `seesCharacterLocked`. `syncStatusViews` compara
 com o que cada um recebeu da última vez (`statusViews`, por jogador e personagem) e manda um
 `status_effects_updated` só quando difere; quem não vê o personagem agora não recebe nem tem o
-cache tocado (fica com o último estado visto). Lista vazia e sem entrada no cache valem o mesmo
-(não há o que apagar).
+cache tocado (fica com o último estado visto).
+
+`syncStatusSight` reúne, sem repetir, as fichas com efeitos na sessão e as que
+ainda têm uma lista em `statusViews`. Assim, mesmo que o mestre remova o último
+efeito na névoa, a sala [atualiza quem volta a ver a ficha](../api/match-status-effects.md#visão-névoa).
+Se o jogador vê a ficha, mas nenhum efeito, a sala envia `[]` apenas se ele
+recebeu uma lista antes. `noteStatusViewLocked` então apaga a entrada desse
+jogador para a ficha. Na reconexão, o cache recomeça com as listas visíveis
+do `match_full_state`.
 
 **`syncSight`** é o ponto de reacerto depois de tudo que pode mudar a visão (peça que andou ou
 saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogador, a vista dele) +

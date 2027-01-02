@@ -242,6 +242,114 @@ func TestSight_StatusOnEnteringSight(t *testing.T) {
 	}
 }
 
+func TestSight_ClearsLastStatusAfterPieceMoved(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight, moveBoardWall)
+	master, player, observer, mc, pc, bc := f.connectTable(t)
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer closeLobbySocket(observer)
+
+	// Os dois veem a peça, só o observador recebe o efeito.
+	sendApplyStatus(t, master, map[string]any{
+		"characterIds": []uuid.UUID{f.npcID}, "kind": "prone",
+		"visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{f.bystanderUUID}},
+	})
+	chatBarrier(t, master, mc, pc, bc)
+	effects := lastStatusUpdateFor(t, bc, f.npcID).StatusEffects
+	assertKinds(t, "observer", effects, "prone")
+	id := effects[0].ID
+
+	sendMasterMove(t, master, f.npcID, [3]int{4, 4, 0})
+	awaitPieceRemoved(t, "observer", bc, statusNPCPieceID, 1)
+	sendWS(t, master, "remove_status_effect", map[string]any{"statusEffectId": id})
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "observer", bc, 1)
+	assertStatusCount(t, "master", mc, 2)
+	assertEmptyStatusList(t, mc, f.npcID)
+
+	start := len(bc.snapshotMessages())
+	sendMasterMove(t, master, f.npcID, [3]int{16, 4, 0})
+	chatBarrier(t, master, mc, pc, bc)
+	moved := firstIndexAfter(bc, game.MsgTypePieceMoved, start)
+	cleared := firstIndexAfter(bc, game.MsgTypeStatusEffectsUpdated, start)
+	if moved < 0 || cleared <= moved || lastPieceMoved(t, bc).PieceID != statusNPCPieceID {
+		t.Fatalf("expected NPC move then status clear, got %v", messageTypes(bc.snapshotMessages()[start:]))
+	}
+	assertEmptyStatusList(t, bc, f.npcID)
+
+	// A lista vazia não se repete em outra passagem pela névoa.
+	sendMasterMove(t, master, f.npcID, [3]int{4, 4, 0})
+	sendMasterMove(t, master, f.npcID, [3]int{16, 4, 0})
+	chatBarrier(t, master, mc, pc, bc)
+	awaitPieceMoved(t, "player", pc, statusNPCPieceID, 2)
+	awaitPieceMoved(t, "observer", bc, statusNPCPieceID, 2)
+	assertStatusCount(t, "observer", bc, 2)
+	assertStatusCount(t, "master", mc, 2)
+	assertStatusCount(t, "player", pc, 0)
+	for _, msg := range pc.snapshotMessages() {
+		if strings.Contains(string(msg.Payload), id.String()) {
+			t.Fatalf("player: %s exposed a private effect", msg.Type)
+		}
+	}
+}
+
+func assertEmptyStatusList(t *testing.T, c *collector, charID uuid.UUID) {
+	t.Helper()
+	got := lastStatusUpdate(t, c)
+	if got.CharacterID != charID || got.StatusEffects == nil || len(got.StatusEffects) != 0 {
+		t.Fatalf("expected statusEffects: [] for %s, got %#v", charID, got)
+	}
+}
+
+func TestSight_HiddenDefersStatusClearUntilReveal(t *testing.T) {
+	f := newStatusFixture(t)
+	f.seedStatusBoard(t, statusNPCInSight)
+	master, player, observer, mc, pc, bc := f.connectTable(t)
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(observer)
+
+	prone := applyProneAndWait(t, master, mc, f.npcID).StatusEffects[0].ID
+	chatBarrier(t, master, mc, pc, bc)
+	assertKinds(t, "player", lastStatusUpdateFor(t, pc, f.npcID).StatusEffects, "prone")
+	assertKinds(t, "observer", lastStatusUpdateFor(t, bc, f.npcID).StatusEffects, "prone")
+	sendApplyStatus(t, master, map[string]any{"characterIds": []uuid.UUID{f.npcID}, "kind": "hidden"})
+	chatBarrier(t, master, mc, pc, bc)
+	awaitPieceRemoved(t, "observer", bc, statusNPCPieceID, 1)
+	awaitPieceRemoved(t, "player", pc, statusNPCPieceID, 1)
+	hidden := lastStatusUpdate(t, mc).StatusEffects
+	assertKinds(t, "master", hidden, "prone", "hidden")
+
+	// O Caído continua na ficha, mas só o mestre pode lê-lo. O jogador
+	// reconectado já começa sem esse efeito. O observador ainda tem a lista antiga.
+	start := len(bc.snapshotMessages())
+	closeLobbySocket(player)
+	player, pc, _, _ = f.reconnectSight(t, player, f.playerUUID)
+	defer closeLobbySocket(player)
+	sendWS(t, master, "edit_status_effect", map[string]any{
+		"statusEffectId": prone, "visibility": map[string]any{"mode": "players", "playerIds": []uuid.UUID{}},
+	})
+	sendMasterMove(t, master, f.npcID, [3]int{16, 5, 0})
+	chatBarrier(t, master, mc, pc, bc)
+	assertStatusCount(t, "observer", bc, 1)
+	for _, msg := range append(bc.snapshotMessages()[start:], pc.snapshotMessages()...) {
+		for _, secret := range []string{f.npcID.String(), statusNPCPieceID, hidden[1].ID.String(), prone.String()} {
+			if strings.Contains(string(msg.Payload), secret) {
+				t.Fatalf("%s exposed %s while the NPC was hidden", msg.Type, secret)
+			}
+		}
+	}
+
+	sendWS(t, master, "remove_status_effect", map[string]any{"statusEffectId": hidden[1].ID})
+	chatBarrier(t, master, mc, pc, bc)
+	awaitPieceMoved(t, "observer", bc, statusNPCPieceID, 1)
+	awaitPieceMoved(t, "player", pc, statusNPCPieceID, 1)
+	assertKinds(t, "master", lastStatusUpdate(t, mc).StatusEffects, "prone")
+	assertStatusCount(t, "observer", bc, 2)
+	assertEmptyStatusList(t, bc, f.npcID)
+	assertStatusCount(t, "reconnected player", pc, 0)
+}
+
 func TestSight_BarsFollowSight(t *testing.T) {
 	f := newStatusFixture(t)
 	f.seedStatusBoard(t, statusNPCBehindWall, moveBoardWall)
