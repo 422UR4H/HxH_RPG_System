@@ -14,8 +14,8 @@ import (
 // these into a full view.
 func TestGatePieceMoveLocked_Edges(t *testing.T) {
 	room, playerUUID, _ := fogTestRoom(t)
-	actor := uuid.New()
-	hiddenActor := uuid.New()
+	actor := registerFogNPC(t, room)
+	hiddenActor := registerFogNPC(t, room)
 	hidden := false
 	room.pieces["actor"] = PieceMovedPayload{PieceID: "actor", CharacterID: actor.String(), Slot: squareSlot(1, 0)}
 	room.pieces["hidden"] = PieceMovedPayload{

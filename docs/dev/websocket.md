@@ -98,8 +98,10 @@ de consultar o banco. Depois, retoma `transitionMu` para leitura e toma
 `mapPublishMu` para escrita até incorporar as descobertas e enfileirar os
 mapas dos jogadores afetados que **já estavam conectados**.
 
-A sala toma `mapPublishMu` para leitura ao enviar avisos de peça, parede
-ou visão e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
+A [inscrição de NPC](match/status-effects.md#npc-ao-vivo) também toma
+`mapPublishMu` para escrita, depois das consultas, até enfileirar o aviso de
+uma peça já presente. A sala usa a leitura para os demais avisos de peça,
+parede ou visão e para enviar o mapa ao dono da peça. Se a peça de um jogador já
 conectado se mover durante a recuperação, o último mapa dele inclui a
 posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a

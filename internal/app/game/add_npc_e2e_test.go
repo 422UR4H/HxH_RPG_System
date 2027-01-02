@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -348,5 +351,174 @@ func TestE2E_AddNPCInTheLobbyRostersItWithoutBars(t *testing.T) {
 	}
 	if n := playerMsgs.count(game.MsgTypeNPCAdded); n != 0 {
 		t.Fatalf("the player got %d npc_added in the lobby, want 0", n)
+	}
+}
+
+func seedUnconfirmedNPC(t *testing.T, f *combatFixture, npc uuid.UUID) {
+	t.Helper()
+	seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{
+		squarePiece(attackerPieceID, f.attackerID, 2, 3),
+		squarePiece("npc", npc, 4, 3),
+	}, nil)
+}
+
+func TestAddNPCRefreshesWatchedPC(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		online, hidden bool
+	}{
+		{"visible", true, false},
+		{"offline owner", false, false},
+		{"hidden", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			npc := uuid.New()
+			store := &fakeStatusEffectStore{}
+			if tc.hidden {
+				store.effects = map[uuid.UUID][]statuseffect.Effect{npc: {{
+					ID: uuid.New(), CharacterID: npc, Kind: statuseffect.KindHidden,
+					AppliedAt: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+				}}}
+			}
+			uc := &recordingAddLiveNPC{sheet: newCombatSheet(t)}
+			f := newCombatFixture(t, withAddLiveNPC(uc), withStatusEffectStore(store))
+			seedUnconfirmedNPC(t, f, npc)
+			master := connectWS(t, f.server.URL, f.masterUUID, f.matchUUID)
+			defer master.Close() //nolint:errcheck
+			mc := collectFrom(master)
+			if !mc.await(game.MsgTypeMatchFullState, 2*time.Second) || !hasPiece(lastMapFullState(t, mc).Pieces, "npc") {
+				t.Fatal("faltou a peça no mapa do mestre")
+			}
+			var pc *collector
+			clients := []*collector{mc}
+			if tc.online {
+				player := connectWS(t, f.server.URL, f.playerUUID, f.matchUUID)
+				defer player.Close() //nolint:errcheck
+				pc = collectFrom(player)
+				if !pc.await(game.MsgTypeMatchFullState, 2*time.Second) || hasPiece(lastMapFullState(t, pc).Pieces, "npc") {
+					t.Fatal("o jogador deveria começar sem o NPC")
+				}
+				clients = append(clients, pc)
+			}
+			sendWS(t, master, string(game.MsgTypeWatchPieceView), game.WatchPieceViewPayload{PieceID: attackerPieceID})
+			before := lastOf[game.PieceViewPayload](t, mc, game.MsgTypePieceView)
+			if !slices.Equal(before.PieceIDs, []string{attackerPieceID}) {
+				t.Fatalf("perspectiva antes da inscrição = %v", before.PieceIDs)
+			}
+			sendAddNPC(t, master, npc)
+			chatBarrier(t, master, clients...)
+			if !slices.Equal(npcAddedIDs(t, mc), []uuid.UUID{npc}) {
+				t.Fatal("faltou confirmar a inscrição ao mestre")
+			}
+			if pc != nil {
+				if tc.hidden {
+					assertNoCards(t, "jogador", pc)
+					if firstNaming(pc, npc, 0) >= 0 {
+						t.Fatal("o jogador recebeu o NPC Escondido")
+					}
+				} else {
+					assertCardRightBefore(t, "jogador", pc, f, npc, 0, game.MsgTypePieceMoved)
+				}
+			}
+			want := []string{attackerPieceID}
+			if !tc.hidden {
+				want = []string{"npc", attackerPieceID}
+			}
+			after := lastOf[game.PieceViewPayload](t, mc, game.MsgTypePieceView)
+			if mc.count(game.MsgTypePieceView) != 2 || after.PieceID != attackerPieceID || !slices.Equal(after.PieceIDs, want) {
+				t.Fatalf("esperava nova perspectiva %v, última = %v, mensagens = %v", want, after.PieceIDs, messageTypes(mc.snapshotMessages()))
+			}
+		})
+	}
+}
+
+type heldLiveNPC struct {
+	sheet            *csSheet.CharacterSheet
+	started, release chan struct{}
+}
+
+func (u heldLiveNPC) Execute(context.Context, *appmatch.AddMatchNPCInput) (*csSheet.CharacterSheet, error) {
+	close(u.started)
+	<-u.release
+	return u.sheet, nil
+}
+
+func TestAddNPCAndOwnerMap(t *testing.T) {
+	for _, first := range []string{"map", "enrollment"} {
+		t.Run(first, func(t *testing.T) {
+			npc := uuid.New()
+			uc := heldLiveNPC{sheet: newCombatSheet(t), started: make(chan struct{}), release: make(chan struct{})}
+			f := newCombatFixture(t, withAddLiveNPC(uc))
+			seedUnconfirmedNPC(t, f, npc)
+			resumeNPC := sync.OnceFunc(func() { close(uc.release) })
+			defer resumeNPC()
+			master, player := f.connect(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			mc, pc := collectFrom(master), collectFrom(player)
+			if !pc.await(game.MsgTypeMatchFullState, 2*time.Second) || !mc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+				t.Fatal("faltou o estado inicial")
+			}
+			sendAddNPC(t, master, npc)
+			select {
+			case <-uc.started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("a inscrição não começou")
+			}
+			next := connectWS(t, f.server.URL, f.masterUUID, f.matchUUID)
+			defer next.Close() //nolint:errcheck
+			nc := collectFrom(next)
+			if !nc.await(game.MsgTypeMatchFullState, 2*time.Second) {
+				t.Fatal("faltou o estado da nova conexão do mestre")
+			}
+			chatBarrier(t, next, pc, nc)
+			start := len(pc.snapshotMessages())
+			move := func() { sendMasterMove(t, next, f.attackerID, [3]int{3, 3, 0}) }
+			if first == "map" {
+				room, _ := f.hub.GetRoom(f.matchUUID)
+				captured, release := make(chan struct{}), make(chan struct{})
+				resumeMap := sync.OnceFunc(func() { close(release) })
+				defer resumeMap()
+				room.SetAfterMapSnapshotForTest(func() {
+					close(captured)
+					<-release
+				})
+				move()
+				select {
+				case <-captured:
+				case <-time.After(2 * time.Second):
+					t.Fatal("o movimento não chegou à captura durante a inscrição")
+				}
+				resumeNPC()
+				// Espere a disputa pela publicação ou, se faltar a exclusão,
+				// a confirmação da inscrição antes da entrega do mapa antigo.
+				if !waitUntil(2*time.Second, func() bool {
+					return room.MapWriterWaitingForTest() || nc.count(game.MsgTypeNPCAdded) > 0
+				}) {
+					t.Fatal("a inscrição não chegou à publicação")
+				}
+				resumeMap()
+			} else {
+				resumeNPC()
+				awaitPieceMoved(t, "jogador", pc, "npc", 1)
+				move()
+			}
+			if !nc.await(game.MsgTypeNPCAdded, 2*time.Second) {
+				t.Fatal("faltou confirmar a inscrição")
+			}
+			chatBarrier(t, next, pc, nc)
+			assertCardRightBefore(t, "jogador", pc, f, npc, start, game.MsgTypePieceMoved)
+			board := firstIndexAfter(pc, game.MsgTypeMapFullState, start)
+			piece := firstNaming(pc, npc, start)
+			hasNPC := hasPiece(lastMapFullState(t, pc).Pieces, "npc")
+			if board < 0 || (first == "map" && (piece < board || hasNPC)) || (first == "enrollment" && (piece > board || !hasNPC)) {
+				t.Fatalf("mapa do dono com NPC = %t, mensagens = %v", hasNPC, messageTypes(pc.snapshotMessages()[start:]))
+			}
+			if !waitUntil(2*time.Second, func() bool {
+				return pc.count(game.MsgTypeBarsUpdated) > 0 && barsCarry(lastBarsUpdated(t, pc), npc)
+			}) {
+				t.Fatal("faltaram as barras do NPC visível")
+			}
+		})
 	}
 }

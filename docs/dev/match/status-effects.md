@@ -567,8 +567,14 @@ A **visão** é somada pela sala em `seesCharacterLocked` (`sight.go`): o dono s
 Escondido (`hiddenFromLocked`, que reusa `Listed` com o mesmo `Subject` da projeção —
 `statusSubjectLocked` existe para as duas contas nunca divergirem) não é visto por quem está fora
 da lista; sem tabuleiro, todos; com tabuleiro, o personagem precisa de peça, a peça não
-escondida **para esse jogador** (`pieceHiddenForLocked`: `visible:false` global **ou** Escondido
-por jogador, nunca escrito em `Visible`) e o centro dela dentro da visão do jogador.
+escondida **para esse jogador** e o centro dela dentro da visão do jogador.
+
+Na partida, `pieceHiddenForLocked` considera `visible:false`, Escondido por jogador
+e a [ficha fora do elenco](../api/match-npcs.md#enquanto-a-sala-não-confirmou-os-status).
+A sala busca o UUID da ficha em `GetCharToPlayer()` porque a consulta obrigatória
+dos status só cobre o elenco. O filtro vale para o mapa e para os avisos de
+movimento e retirada, inclusive os leitores gravados no histórico. Ele preserva
+`Visible` no tabuleiro.
 
 **Projeção por destinatário** (`projectStatusEffectsLocked`): o mestre vê tudo com `visibility`
 e `public`; os demais, o que `Listed` dá, e só se `seesCharacterLocked`. `syncStatusViews` compara
@@ -687,6 +693,18 @@ não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a rem
 mesmo se o NPC estava fora da lista quando a mesa reabriu. A mesma goroutine envia
 `npc_added` pelo `sendToMaster` e depois chama `syncSight`. Pela pista direta, o mestre recebe
 `npc_added` **antes** dos efeitos do NPC.
+
+Se a peça já estava no tabuleiro, `showEnrolledPiecesLocked` a envia após
+atualizar o catálogo, na mesma seção de escrita. A sala toma `mapPublishMu`
+para escrita depois das consultas e antes de `r.mu`. Se a recuperação da
+névoa ou o movimento do PJ já capturou um mapa para o jogador, esse mapa
+entra na fila antes do aviso da peça. Quem passa a enxergar o NPC recebe
+o card se necessário, depois `piece_moved` e as barras atualizadas.
+
+Depois de soltar as duas travas, a sala confirma a inscrição ao mestre.
+Se já havia peça, `pushMasterPieceView` atualiza a perspectiva observada,
+mesmo sem o dono do PJ conectado. Na colocação normal a peça ainda não
+existe nessa etapa e o próprio movimento a anuncia.
 
 Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
 `masterTurnMu` para leitura até o comando inteiro terminar. Se o NPC entrar, o

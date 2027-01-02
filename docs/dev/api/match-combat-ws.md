@@ -1453,7 +1453,9 @@ NOVO (`seq` maior) que já lista o NPC — **não** `match_full_state` (ver
 [`npc_added`](#npc_added) em §5). **Ordem garantida ao mestre:** `npc_added` sai por
 `sendToMaster` (pista direta) e o `syncSight` que manda `bars_updated` e `status_effects_updated`
 roda logo depois, na mesma goroutine e na mesma pista — o mestre recebe `npc_added` primeiro.
-Para os jogadores nada disso é `npc_added`: o NPC chega pela névoa e por `bars_updated`.
+Se a [peça já estava no mapa](match-npcs.md#enquanto-a-sala-não-confirmou-os-status),
+cada jogador que agora a enxerga recebe `piece_moved` com a posição atual
+antes de `bars_updated`. O `npc_added` continua exclusivo do mestre.
 
 **Inscrição durante o encerramento.** A sala conclui um comando antes de executar o
 outro, mesmo se o mestre trocar de conexão, a sala ficar vazia e ele voltar com o
@@ -3130,6 +3132,7 @@ ver a linha da peça oculta.
 | Quem **enviou** o `piece_moved` (o `senderId` do envelope) | **nada** — mestre ou jogador. O browser dele já desenhou o arrasto; ninguém é ecoado para si mesmo. Este corte vem **antes** de todos os outros, inclusive do corte de mestre. Só não se aplica ao movimento de autor SERVIDOR, que não tem remetente. |
 | Mestre (quando não é o remetente) | `piece_moved` — sem gate de fog, mesmo com `visible: false` |
 | Jogador, peça marcada `visible: false` (oculta) | **nada**, **em combate.** Com sessão viva `relayPieceMove` corta a peça oculta antes de olhar linha de visão — nem `piece_moved` nem `piece_removed`, mesmo para quem enxergaria o destino a olho nu. **No lobby (sem sessão) é o contrário:** o ramo de lobby devolve a mensagem a todo mundo **antes** do teste de oculta, porque no lobby não há fog nenhum. A regra é do combate, não do protocolo. |
+| Jogador, peça de [ficha fora do elenco](match-npcs.md#enquanto-a-sala-não-confirmou-os-status) | Em partida, nada. A sala ainda não confirmou os status dessa ficha. |
 | Jogador, peça visível, enxerga o **destino** | `piece_moved`, com a posição nova |
 | Jogador, peça visível, só enxergava a **origem** (a peça "saiu de vista") | `piece_removed`. Uma peça que não estava no tabuleiro antes não tem origem: aí não há metade `piece_removed`, só a metade `piece_moved` para quem enxerga o destino. |
 | Jogador, peça visível, não enxergava nem origem nem destino | nada |

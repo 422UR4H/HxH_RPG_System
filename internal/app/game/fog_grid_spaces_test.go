@@ -65,8 +65,8 @@ func TestFog_RotatedGrid_LocalWallHidesThePieceBehindIt(t *testing.T) {
 		Sense: mapentity.SenseSight, HP: 100, MaxHP: 100,
 	}
 	room, playerUUID := fogRoomOn(t, grid, []mapentity.WallSegment{wall}, squareSlot(1, 1))
-	room.pieces["near"] = PieceMovedPayload{PieceID: "near", CharacterID: uuid.NewString(), Slot: squareSlot(2, 1)}
-	room.pieces["behind"] = PieceMovedPayload{PieceID: "behind", CharacterID: uuid.NewString(), Slot: squareSlot(4, 1)}
+	room.pieces["near"] = PieceMovedPayload{PieceID: "near", CharacterID: registerFogNPC(t, room).String(), Slot: squareSlot(2, 1)}
+	room.pieces["behind"] = PieceMovedPayload{PieceID: "behind", CharacterID: registerFogNPC(t, room).String(), Slot: squareSlot(4, 1)}
 	recompute(t, room, playerUUID)
 
 	view := decodeMapFull(t, room.buildMapFullState(playerUUID, false))
@@ -119,8 +119,8 @@ func TestFog_HexGrid_LocalWallHidesThePieceBehindIt(t *testing.T) {
 		Sense: mapentity.SenseSight, HP: 100, MaxHP: 100,
 	}
 	room, playerUUID := fogRoomOn(t, grid, []mapentity.WallSegment{wall}, hexSlot(1, 0))
-	room.pieces["near"] = PieceMovedPayload{PieceID: "near", CharacterID: uuid.NewString(), Slot: hexSlot(2, 0)}
-	room.pieces["behind"] = PieceMovedPayload{PieceID: "behind", CharacterID: uuid.NewString(), Slot: hexSlot(4, 0)}
+	room.pieces["near"] = PieceMovedPayload{PieceID: "near", CharacterID: registerFogNPC(t, room).String(), Slot: hexSlot(2, 0)}
+	room.pieces["behind"] = PieceMovedPayload{PieceID: "behind", CharacterID: registerFogNPC(t, room).String(), Slot: hexSlot(4, 0)}
 	recompute(t, room, playerUUID)
 
 	view := decodeMapFull(t, room.buildMapFullState(playerUUID, false))

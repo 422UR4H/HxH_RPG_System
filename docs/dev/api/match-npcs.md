@@ -148,6 +148,33 @@ montar a sessão. Para cada peça cujo personagem ainda não é participante, el
   servidor registra o erro e segue. A [recarga do mapa ativo](match-maps.md)
   feita pela sala antes de chamar `Init` no início da partida continua obrigatória.
 
+### Enquanto a sala não confirmou os status
+
+A consulta de status cobre só as fichas do elenco. Se o NPC ficar de fora, a
+partida continua e o mestre vê a peça. Os jogadores não a recebem no
+[`map_full_state`](maps.md#map_full_state), mesmo dentro do campo de visão.
+Se o mestre arrastar ou retirar a peça, os jogadores também ficam sem o
+aviso e sem acesso à ação no histórico. A sala conserva o valor de `visible`
+no tabuleiro.
+
+A peça identifica a ficha pelo UUID, sem indicar seu dono. A proteção vale para
+qualquer UUID de ficha fora do elenco, inclusive o de um personagem de jogador
+que não entrou na partida. Peças sem ficha e o [lobby](match-maps.md)
+mantêm as regras próprias.
+
+Reconectar à mesma sala ou recarregar o tabuleiro não inscreve a ficha.
+O mestre pode usar [`add_npc`](match-combat-ws.md#add_npc) para confirmar o NPC
+ao vivo. Se a sala for recriada, `Init` tenta inscrevê-lo de novo. Confirmados os
+status, cada jogador só recebe a peça se a enxergar, respeitando inclusive
+[Escondido](match-status-effects.md#hidden-escondido).
+
+Se a peça já estava no tabuleiro, a confirmação ao vivo também atualiza a
+[perspectiva observada pelo mestre](maps.md#piece_view-servidor--mestre).
+Se o movimento de um PJ gerar um novo mapa para o dono, esse mapa chega
+antes do aviso da peça do NPC ou já considera a inscrição e a visão do PJ.
+
+### Nova tentativa
+
 **É idempotente.** Chamar `Init` de novo sobre o mesmo estado (uma reidratação, por exemplo)
 não gera uma segunda inscrição: a peça do NPC já enrolado aparece na primeira leitura de
 participantes, então `Add` nem é chamado de novo. Isso também conserta, sem tocar no banco à
