@@ -148,6 +148,7 @@ type MatchSession struct {
 	feintEdges        map[uuid.UUID]feintReading // somente leituras fechadas
 	feintPreview      *feintReading
 	feintBars         *feintBars
+	barAccounts       barAccounts
 	feintSequences    map[uuid.UUID]*feintSequence
 	feintNext         map[uuid.UUID]*feintBinding // por finta pendente
 	unboundFeint      map[uuid.UUID]*feintBinding // por ator, inclusive no desfazer de status
@@ -1491,16 +1492,23 @@ func (s *MatchSession) BarState(charID uuid.UUID, bar action.Bar) (float64, []in
 	return b.Balance, b.Speeds
 }
 
-// PublicBarState is BarState without the speeds that are still secret: a reaction's speed stays
-// hidden until the master opens that reaction or its turn closes. BarState is unchanged, since
-// the economy has to read every speed.
+// OrderAdjustment recupera a parte das velocidades já abertas que só entra na ordem.
+func (s *MatchSession) OrderAdjustment(id uuid.UUID, bar action.Bar) int {
+	if status := s.statuses[id]; status != nil {
+		return status.BarFor(bar).OrderAdjustment
+	}
+	return 0
+}
+
+// PublicBarState protege a passiva de quem não declarou e as velocidades
+// das reações até a abertura delas ou o fechamento do turno. A economia usa BarState.
 func (s *MatchSession) PublicBarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
 	status, ok := s.statuses[charID]
 	if !ok {
 		return 0, nil
 	}
 	b := status.BarFor(bar)
-	return b.Balance, b.PublicSpeeds()
+	return b.PublicBalance(), b.PublicSpeeds()
 }
 
 // RoundPrices returns the frozen price of each bar that has priced this round. Read by the
@@ -1586,6 +1594,7 @@ func (s *MatchSession) openNextAction() (*TurnTransition, error) {
 		// only through this last look must still settle. With no turn opened there is no public
 		// price to leak, so nothing freezes.
 		if s.activeRound.TurnCount() > 0 {
+			s.captureFeintBars(nil)
 			s.scheduler.FreezeAt(s.activeRound, prov)
 		}
 		tr.NoActionCanPay = true
@@ -1637,7 +1646,7 @@ func (s *MatchSession) recordActed(a *action.Action) {
 		return
 	}
 	for _, bar := range a.Bars() {
-		status.BarFor(bar).RecordSpeed(a.SpeedOn(bar))
+		status.BarFor(bar).RecordPayment(a.SpeedOn(bar), a.BarSpeed(bar), uuid.Nil)
 	}
 }
 
@@ -1977,6 +1986,7 @@ func (s *MatchSession) applyResolution(res *service.TurnResolution) (out []Damag
 		}
 		for _, m := range cr.Payouts {
 			status.Ledger.AddEarned(m, s.activeRound.TurnCount())
+			s.recordBarChange(waitChange{actor: cr.TargetID, earned: &m, turns: s.activeRound.TurnCount()})
 		}
 		if len(cr.Payouts) > 0 && !slices.Contains(earned, cr.TargetID) {
 			earned = append(earned, cr.TargetID)
@@ -2473,7 +2483,7 @@ func (s *MatchSession) chargeReactionBars(r *action.Action) {
 		return
 	}
 	for _, bar := range r.ReactionKind.Bars() {
-		status.BarFor(bar).RecordSecretSpeed(r.GetID(), r.SpeedOn(bar))
+		status.BarFor(bar).RecordPayment(r.SpeedOn(bar), r.BarSpeed(bar), r.GetID())
 	}
 }
 
@@ -2590,8 +2600,11 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 		return nil, nil, ErrRoundHasOpenTurn
 	}
 	// O item 2b lê as barras do round que fecha: antes de settleBars, que as zera.
-	dropped := s.closeRoundForDuels()
-	s.settleBars()
+	in := s.scheduleInput()
+	actual := s.closing(in)
+	s.advanceBars(in.Queue.All(), uuid.Nil, true)
+	dropped := s.closeRoundForDuels(&actual)
+	s.settleBars(actual)
 	for _, status := range s.statuses {
 		status.ExpireModifiers(match.LifetimeEndOfRound)
 	}
@@ -2628,35 +2641,43 @@ func (s *MatchSession) CloseRoundWithCharge() (*round.Round, *ChargeResult, erro
 	return closed, charge, nil
 }
 
-// settleBars turns each character's round into the balance they carry into the next one, then
-// clears the round's speed history.
-//
-//	acted:  min(carry + mean(acted) − len(acted) × price, price)
-//	silent: min(carry + price, price)   — standing still trades an action for time, and the
-//	                                      trade is worth exactly one round's price
-//
-// The ceiling is the price on both branches, which is why standing still stops paying after a
-// single round instead of compounding: whoever acts also reaches the ceiling in a few rounds.
-//
-// A bar that never priced keeps its balance — nobody acted on that clock, so no round happened
-// on it, and inventing a floor there would hand out free time. Its speeds still go: a closed
-// escape charges the move bar without pricing it, and a leftover speed would read as "already
-// acted" in the next round.
-//
-// Nothing is done to the queue. An action that never reached the price was never recorded as
-// having acted, so it simply belongs to the next round, carrying the roll it already made.
-func (s *MatchSession) settleBars() {
-	eco := service.BarEconomy{}
-	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+// settleBars liquida cada barra pelo preço congelado. Sem preço o saldo não muda,
+// mas as velocidades ainda saem (uma fuga fechada pode ter usado a barra).
+// Quem esperou mantém a ação e os dados na fila para o próximo round.
+func (s *MatchSession) settleBars(actual barClosing) {
+	for _, bar := range viewBars {
 		price, frozen := s.activeRound.Price(bar)
-		for _, status := range s.statuses {
+		for id, status := range s.statuses {
 			b := status.BarFor(bar)
+			carry := b.Balance
 			if frozen {
-				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+				idle := 0
+				if len(b.Speeds) == 0 && actual.waiting[bar][id] == nil {
+					idle = max(0, s.passiveBarSpeed(id, bar))
+				}
+				carry = actual.balance(id, bar, carry, b.Speeds, price, idle)
 			}
+			b.SetCarry(carry, s.barAccounts.current[uuid.Nil].carry[barKey{id, bar}])
 			b.ResetRound()
 		}
 	}
+}
+
+// passiveBarSpeed limita o crédito de quem não declarou nessa barra. Usa os
+// status atuais da ficha sem rolar dados e não participa do preço.
+func (s *MatchSession) passiveBarSpeed(id uuid.UUID, bar action.Bar) int {
+	test := actionSpeedTest
+	if bar == action.BarMove {
+		skill, _ := moveSkill(enum.Shift)
+		test = moveSpeedTest(skill)
+	}
+	value := 0
+	if sheet := s.charSheets[id]; sheet != nil {
+		value = skillValueOn(sheet, test.Skill)
+	}
+	return (service.RollCalculator{}).Derive(s.rules, action.RollAttempts{}, service.RollInput{
+		SkillName: test.Skill.String(), SkillValue: value, Passive: true, Status: s.statusRoll(id, test),
+	}).Total
 }
 
 // carryBars mantém as barras quando a cena troca no meio de um round (dono, 2026-12-23: elas nunca
@@ -2665,16 +2686,30 @@ func (s *MatchSession) settleBars() {
 // agiu segue com o saldo que tinha: o round foi interrompido, e o piso de quem fica parado é só do
 // round que termina (settleBars).
 func (s *MatchSession) carryBars() {
-	eco := service.BarEconomy{}
-	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
-		price, frozen := s.activeRound.Price(bar)
-		for _, status := range s.statuses {
+	s.initBarAccounts()
+	prices := s.RoundPrices()
+	for _, bar := range viewBars {
+		for id, status := range s.statuses {
 			b := status.BarFor(bar)
-			if frozen && len(b.Speeds) > 0 {
-				b.Balance = eco.CloseBalance(b.Balance, b.Speeds, price)
+			k := barKey{id, bar}
+			closePayment := func(carry float64, ownPrices map[action.Bar]int) float64 {
+				if ownPrices == nil {
+					ownPrices = prices
+				}
+				if price, ok := ownPrices[bar]; ok && len(b.Speeds) > 0 {
+					return service.BarEconomy{}.CloseBalance(carry, b.Speeds, price)
+				}
+				return carry
 			}
+			for _, account := range s.barAccounts.current {
+				account.carry[k] = closePayment(account.carry[k], account.prices)
+			}
+			b.SetCarry(closePayment(b.Balance, prices), s.barAccounts.current[uuid.Nil].carry[k])
 			b.ResetRound()
 		}
+	}
+	for _, account := range s.barAccounts.current {
+		account.prices = nil
 	}
 }
 
@@ -2957,11 +2992,12 @@ func (s *MatchSession) PendingActions() []*action.Action { return s.activeQueue.
 // restrição "escape" (o Caído e a Guarda aberta põem a desvantagem nos dois testes dela). Uma
 // mudança de status volta aqui pelo rederiveForStatus.
 func (s *MatchSession) deriveSpeeds(a *action.Action, systemBias int) {
-	s.readSpeeds(a, systemBias, nil)
+	s.readSpeeds(a, systemBias, nil, nil)
 }
 
 // A projeção usa a cópia da ação e nunca completa dados ou publica mudanças.
-func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger) {
+// Na releitura de uma espera, as perícias e os status são os daquele fechamento.
+func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *match.ModifierLedger, saved waitReadings) {
 	if a == nil {
 		return
 	}
@@ -2974,6 +3010,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 	// pass a literal 0 that would silently flatten a reaction's swap-disadvantage to neutral.
 	a.SystemBias = systemBias
 	derive := s.deriveCheck
+	readings, historical := saved[a.GetID()]
 	projecting := projected != nil
 	if projecting {
 		derive = func(rc *action.RollCheck, in service.RollInput) service.RollOutcome {
@@ -3025,10 +3062,13 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 			a.Feint = &a.Speed.RollCheck
 		}
 		a.Speed.SkillName = speedTest.Skill.String()
-		a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
+		if !historical {
+			a.Speed.SkillValue = skillValueOn(sheet, speedTest.Skill)
+			readings[0] = s.statusRoll(a.GetActorID(), speedTest)
+		}
 		// The system's bias makes a passive reading roll against the base value, like the master's:
 		// os dados que ele pede caem aqui, na primeira vez que os pede (deriveCheck).
-		a.Speed.Result = derive(&a.Speed.RollCheck, service.RollInput{
+		speedIn := service.RollInput{
 			SkillName:  a.Speed.SkillName,
 			SkillValue: a.Speed.SkillValue,
 			Passive:    a.Feint == nil && s.activeRound.GetMode() != enum.Race,
@@ -3037,10 +3077,13 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 			Dimension:  match.DimActionSpeed,
 			SystemBias: systemBias,
 			AgainstIDs: against,
-			Status:     s.statusRoll(a.GetActorID(), speedTest),
+			Status:     readings[0],
 			// A sobra da recuperação (E4), lida acima do ledger.
 			Bonus: a.RecoveryBonus.Action + extra.Action,
-		}).Total
+		}
+		out := derive(&a.Speed.RollCheck, speedIn)
+		a.Speed.Result = out.Total
+		a.StatusBarRelief.Action = s.statusBarRelief(out, speedIn)
 		if !projecting && a.Chain.ChargePoints > 0 {
 			previous := a.Chain.StrikeSpeed
 			syncStrikeSpeed(a, s.chains[a.GetID()])
@@ -3061,13 +3104,16 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		a.Move.Speed = &action.RollCheck{}
 	}
 	a.Move.Speed.SkillName = skill.String()
-	a.Move.Speed.SkillValue = skillValueOn(sheet, skill)
-	moveTest := moveSpeedTest(skill)
-	if a.ReactionKind.Displaces() {
-		// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
-		moveTest.Reaction = statuseffect.ReactionEscape
+	if !historical {
+		a.Move.Speed.SkillValue = skillValueOn(sheet, skill)
+		moveTest := moveSpeedTest(skill)
+		if a.ReactionKind.Displaces() {
+			// O teste de movimento de uma fuga é o segundo teste dela (spec §16.4 itens 34 e 37).
+			moveTest.Reaction = statuseffect.ReactionEscape
+		}
+		readings[1] = service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest)
 	}
-	a.Move.Speed.Result = derive(a.Move.Speed, service.RollInput{
+	moveIn := service.RollInput{
 		SkillName:  a.Move.Speed.SkillName,
 		SkillValue: a.Move.Speed.SkillValue,
 		Passive:    passive,
@@ -3075,12 +3121,35 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		// No ledger on the move bar: the accumulated difference is an actionSpeed bonus.
 		Dimension:  match.DimActionSpeed,
 		SystemBias: systemBias,
-		Status:     service.StatusRollOf(s.reactionEffects(a.GetActorID(), a.ReactToID), moveTest),
+		Status:     readings[1],
 		Bonus:      a.RecoveryBonus.Move + extra.Move,
-	}).Total
+	}
+	out := derive(a.Move.Speed, moveIn)
+	a.Move.Speed.Result = out.Total
+	a.StatusBarRelief.Move = s.statusBarRelief(out, moveIn)
 	// Charge is deliberately not read. The momentum accumulating into CharacterStatus.Velocity
 	// is the movement slice's, and the bar works without it (spec §5, Fase 3).
 	a.Move.FinalSpeed = a.Move.Speed.Result
+}
+
+// O saldo ignora o trecho abaixo de zero causado pelo status ou ajuste do mestre.
+// Separe o ajuste do duelo antes de medir esse trecho com os mesmos dados.
+// Se a base já era −4 e aparar tirou 14, a barra ainda perde 14.
+func (s *MatchSession) statusBarRelief(out service.RollOutcome, in service.RollInput) int {
+	penalty := in.Status.Penalty
+	if in.Condition != nil {
+		penalty += min(0, in.Condition.Modifier)
+	}
+	if out.Total >= 0 || penalty >= 0 {
+		return 0
+	}
+	raw := out.DiceTotal + out.SkillValue + out.Modifier
+	if in.Ledger != nil {
+		raw -= in.Ledger.TotalAmount(in.Dimension, in.AgainstIDs)
+	}
+	withPenalty := s.rules.CriticalTotal(raw, out.IsCritical, out.IsCriticalFailure)
+	withoutPenalty := s.rules.CriticalTotal(raw-penalty, out.IsCritical, out.IsCriticalFailure)
+	return min(-out.Total, max(0, min(0, withoutPenalty)-withPenalty))
 }
 
 // actionSpeedTest e moveSpeedTest são as velocidades como a leitura dos status as enxerga.

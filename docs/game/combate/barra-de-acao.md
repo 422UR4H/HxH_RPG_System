@@ -77,10 +77,11 @@ o saldo nem a possibilidade de agir. A velocidade do golpe fica registrada
 
 ## O preço de agir
 
-Todo mundo paga o mesmo por ação: **a menor velocidade do round**.
+Todo mundo paga o mesmo por ação. O preço é **a menor velocidade que alcança
+o [piso do preço](#o-piso-do-preço)**.
 
-Quem foi o mais lento do round age por último e começa o round seguinte do zero. Quem foi
-mais rápido sobra troco — e é esse troco que decide se ele age de novo.
+Quem começa sem saldo e tem a velocidade exata do preço age uma vez e termina no zero.
+Quem tem mais velocidade pode ficar com troco e agir de novo.
 
 ### Um exemplo
 
@@ -112,6 +113,22 @@ E tem mais: como a média puxou p2 de 12 para 9, ele passa a agir **depois de p3
 É isso que impede o mais rápido de dominar a batalha de graça. Agir mais vezes é sempre
 possível — só não é grátis.
 
+### O piso do preço
+
+O piso é **um quarto da maior velocidade do round**, arredondado para cima, e nunca menos que **1**
+(dono, 2026-12-31). Ele não é o preço: ele diz **quem entra na conta do preço**. Quem rolou abaixo
+do piso não puxa o preço para baixo. O preço é a menor velocidade entre os que ficaram no piso ou
+acima dele. Vale nas duas barras, a de ação e a de movimento.
+
+Sem o piso, um personagem muito lento (Lento, Debilitado) puxaria o preço para baixo, e o round se
+esticaria em dezenas de ações enquanto todos esperam por ele. Com o piso, a luta dos outros fica
+exatamente como seria sem ele, e o lento espera, juntando a própria velocidade, até alcançar o preço.
+
+**Exemplo.** A tem velocidade 1; B, 10; C, 12; D, 13. O piso é 4 (13 ÷ 4 = 3,25, arredondado para
+4). A fica fora da conta, e o preço é 10, a menor entre B, C e D. B, C e D agem uma vez por round,
+como agiriam sem A. A junta 1 por round e age a cada 10 rounds: continua 10 vezes mais lento que B,
+como deve ser.
+
 ### Quando ninguém consegue pagar
 
 Às vezes um round começa e todos os que declararam estão em dívida: nenhuma ação cabe no preço. Então
@@ -122,22 +139,57 @@ consegue pagar espera o próximo.
 **Exemplo.** Só o Gon e o Killua têm ação na fila. O Gon deve 40 e tirou 14; o Killua deve 50 e tirou
 20. A ação do Gon fica em −26 e a do Killua em −30. O Gon age, e continua devendo.
 
+**A exceção nunca abre a ação de quem está travado** (dono, 2026-12-30): quem tem velocidade abaixo
+de 1 naquela barra fica de fora, e a vez passa ao próximo. Se só sobrarem travados, nenhuma ação
+abre. Vale nas duas barras.
+
 ## O que sobra atravessa o round
 
 O que sobrar na sua barra vai para o próximo round, como crédito ou como dívida. Trocar de cena ou de mapa no meio do round também não zera a barra.
 
-**Existe um teto: você nunca carrega mais que o preço daquele round.** Isso impede
-acumular tempo indefinidamente — ficar parado dois rounds seguidos não rende mais do que
-ficar parado um.
+**Existe um teto: você nunca carrega mais que o preço daquele round.** Quando sua barra chega
+a esse valor, continuar parado já não rende tempo extra.
 
 ### Ficar parado é legítimo
 
-Se você não agir, carrega o piso do round. Isso é de propósito: em batalha, muitas vezes o
+Se você não agir, carrega o preço do round, ou a sua própria velocidade, se ela for menor (PO, 2026-12-30). Isso é de propósito: em batalha, muitas vezes o
 certo é **parar e ler a luta** — analisar o contexto, esperar uma brecha, montar a estratégia.
 
 Quem fica parado começa o round seguinte um pouco mais rápido. É uma troca justa: **você
 trocou uma ação por tempo**. E é uma vantagem que dura um round só — quem age também chega ao
 teto depois de alguns rounds.
+
+O personagem lento junta a própria velocidade a cada round, tenha escolhido ficar parado
+ou só esperado o saldo. Quem fica parado de propósito não ganha mais tempo que a própria
+velocidade. Por exemplo, se o preço é 12 e a sua velocidade é 11, você junta 11.
+
+Quem não declarou nada no round não rolou velocidade. Para ele, vale a velocidade passiva da
+ficha, com os status (PO, 2026-12-30). Ela serve só para esse limite e não entra no preço, que
+continua vindo de quem declarou.
+
+**O bônus e a penalidade de uma vez só entram uma vez** (dono, 2026-12-30). O bônus do repelir e a
+penalidade do aparar valem para a próxima ação. Se ela espera na fila, eles entram na barra só no
+primeiro round; nos seguintes, a barra junta a velocidade da ação sem eles. Exemplo: o Leorio aparou
+e ficou com −14; ele rola 10 para o próximo ataque, e o preço é 12. A barra fica em −4 no primeiro
+round, 6 no segundo (−4 + 10) e 16 no terceiro, quando ele age. Se o −14 entrasse todo round, ele
+afundaria em −4, −8, −12 e nunca agiria.
+
+**Se há mais de uma ação na fila**, o bônus só entra na espera que o usa. Por exemplo, com
+preço 20, você tem um golpe de velocidade 5 contra Z e outro de 1 contra Y, com +3 por ter
+repelido Y. A barra junta 5 e o bônus fica guardado. Se o golpe contra Z abrir primeiro, você
+perde o bônus por atacar outra pessoa. Se cancelar esse golpe, a próxima espera pelo golpe
+contra Y soma 4. A seguinte soma 1, com os mesmos dados.
+
+**Velocidade abaixo de 1 não afunda a barra** (dono, 2026-12-30). Se um status que dura, ou um
+ajuste do mestre na ação (PO, 2026-12-30), deixa a velocidade em 0 ou abaixo (o Hisoka tem 11 e está Debilitado com −15: fica com −4), a barra não
+perde nada por round: ela fica onde está. Ele não junta tempo enquanto a causa durar, e só age se
+a barra já tiver o bastante: o Hisoka que guardou 12 parado antes do Debilitado age uma vez com
+eles, fica com 0 (o status não afunda a barra nem ao pagar) e depois espera (dono, 2026-12-30).
+Quando o status sai, ela volta a subir. Vale nas duas barras.
+
+Se o status já deixou a velocidade em −4 e o aparar ainda cobra 14, a primeira espera tira
+14 da barra. A parte que vem do status vale zero já nessa espera. Nos rounds seguintes a
+barra fica em −14 até o status sair, se ela começou em zero.
 
 ## Duas barras, não uma
 
@@ -193,6 +245,11 @@ Você pode mandar uma ação a qualquer momento, e ela **entra na fila com a vel
 rolou** — mesmo que essa velocidade seja maior que a de ações que já aconteceram no round. O
 sistema não volta atrás para reordenar o que já foi jogado.
 
+Se a ação continuar na fila até o fim do round e você não tiver agido nessa barra, a
+velocidade que rolou vale no lugar da passiva para calcular quanto você leva. O preço
+já definido continua o mesmo. Se a barra ainda não tinha preço, sua declaração entra
+na conta deste round. A regra vale separadamente para ação e movimento.
+
 > Se você quer recuar e atacar mas **na sua ordem**, não use o cait: mande as duas ações
 > separadas. O cait existe justamente para quando tanto faz — ou quando você quer as duas ao
 > mesmo tempo.
@@ -229,8 +286,8 @@ por troca. As outras ações continuam na fila, sem a vantagem da sequência.
 
 **O mestre** vê cada ação assim que ela é enviada — as dos jogadores e as dos NPCs dele — com a
 velocidade de cada uma, a ordem em que vão acontecer e o que fica para o próximo round. Antes de
-a primeira ação do round ser aberta, ele já vê o **preço provisório**: a menor velocidade
-pendente, que é exatamente o preço que vai valer. O saldo que ele vê em cada barra já considera
+a primeira ação do round ser aberta, ele já vê o **preço provisório** com o filtro do piso.
+Esse preço vale se a fila continuar igual. O saldo que ele vê em cada barra já considera
 só a **próxima** ação a abrir; as que vêm depois só pesam quando chegar a vez delas.
 
 **O jogador** vê, no que mandou, só o card da própria ação — **sem número**. Ninguém vê as ações
@@ -243,7 +300,24 @@ O **preço do round** aparece para todos quando o mestre abre a primeira ação 
 mesa pequena dá para deduzir algo dele antes — por exemplo, que o preço é a velocidade da sua
 própria ação pendente — e isso é aceito.
 
-> Esconder as ações pendentes impede que alguém cancele uma ação só porque rolou mal.
+> Enquanto o round ainda está em andamento, o card da ação pendente esconde a rolagem.
+
+**A barra pode mostrar quem é lento, mas não a velocidade de quem está parado** (dono,
+2026-12-30). Na batalha, os personagens veem o que os outros fazem: perceber que alguém se move ou
+age devagar é legítimo, e até importante. Por isso, depois do primeiro round, a barra de quem espera
+a ação abrir pode subir pela velocidade de ação que ele rolou, e qualquer um pode deduzir que ela é
+lenta. O próprio dono também, e cancelar uma ação porque ela está lenta demais é legítimo. Também é
+legítimo ver que alguém está parado. O que a barra não pode entregar é a **velocidade de quem está
+parado**, que vem da ficha. Para o mestre e para o dono do personagem, ela mostra o valor real. Para
+os outros, a barra de quem está parado sobe até o preço do round, como a de qualquer um que fica
+parado sem pressa (PO, 2026-12-30).
+
+**O seu saldo segue o preço que você vê** (PO, 2027-01-02). Às vezes um segredo de outro
+personagem muda o preço do round: uma finta que você não percebeu, a velocidade de quem está parado.
+Aí o preço que você vê é diferente do real, e o saldo que você vê do seu próprio personagem é
+contado com esse mesmo preço. Por alguns rounds, ele pode ficar alguns pontos diferente do real.
+Mostrar o saldo real entregaria o segredo, porque o preço sai dessa conta. O mestre usa sempre a
+conta real.
 
 No round **livre** não há preço nem média, então não há barra para acompanhar.
 Se a mesa passar de disputado para livre no meio do round, use a velocidade simples

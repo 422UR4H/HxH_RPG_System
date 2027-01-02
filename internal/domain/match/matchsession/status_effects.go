@@ -547,7 +547,8 @@ type StatusDrop struct {
 
 // derivedSnapshot são os campos que o discardEdits recalcula (pelo deriveSpeeds) numa ação que
 // sai da fila, como estavam no instante ANTES da saída: a velocidade da ação (perícia, valor,
-// dados e resultado), a do movimento, o FinalSpeed e o viés do sistema. O desfazer os escreve
+// dados e resultado), a do movimento, o FinalSpeed, o ajuste de status das duas barras
+// e o viés do sistema. O desfazer os escreve
 // de volta em vez de derivar de novo: o ledger do personagem pode ter mudado desde o enqueue ou
 // a última edição (um turno que fechou paga ou expira modificadores de actionSpeed), e uma
 // velocidade derivada de novo poria a ação noutro lugar da ordem do Race. As exceções
@@ -555,14 +556,15 @@ type StatusDrop struct {
 // mudaram entre a saída e o desfazer, a velocidade guardada carregaria um bônus já gasto ou
 // deixaria de fora um status que pesa nas ações que ficaram na fila.
 type derivedSnapshot struct {
-	speed      action.ActionSpeed
-	moveSpeed  *action.RollCheck
-	finalSpeed int
-	systemBias int
+	statusBarRelief action.SpeedBonus
+	speed           action.ActionSpeed
+	moveSpeed       *action.RollCheck
+	finalSpeed      int
+	systemBias      int
 }
 
 func snapshotDerived(a *action.Action) derivedSnapshot {
-	d := derivedSnapshot{speed: a.Speed, systemBias: a.SystemBias}
+	d := derivedSnapshot{speed: a.Speed, systemBias: a.SystemBias, statusBarRelief: a.StatusBarRelief}
 	if a.Move != nil {
 		d.finalSpeed = a.Move.FinalSpeed
 		if a.Move.Speed != nil {
@@ -576,6 +578,7 @@ func snapshotDerived(a *action.Action) derivedSnapshot {
 // restoreDerived escreve de volta o que snapshotDerived guardou.
 func restoreDerived(a *action.Action, d derivedSnapshot) {
 	a.Speed, a.SystemBias = d.speed, d.systemBias
+	a.StatusBarRelief = d.statusBarRelief
 	if a.Move == nil {
 		return
 	}

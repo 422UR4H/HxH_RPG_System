@@ -2544,7 +2544,7 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 	if v.IsMaster {
 		return actionwire.From(act, actionwire.Full)
 	}
-	out := actionwire.From(domainservice.ProjectAction(act, v, false), actionwire.Opened)
+	out := actionwire.From(r.session.ProjectOpenAction(pid, act, v), actionwire.Opened)
 	// O movimento que a corrente pulou na abertura não aconteceu: o jogador não o recebe (o dono
 	// também não). Vale o valor da abertura, não o de agora: a peça não anda depois (§17.3d). O
 	// mestre fica com move e o effect da corrente.

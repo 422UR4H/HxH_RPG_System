@@ -372,6 +372,26 @@ custar Stamina.
 - **Uma velocidade de movimento falsa**, quando ela imita um ataque com movimento, rolada com a
   perícia do movimento imitado (PO, 2026-12-24). Ela serve só para a mesa ver: não muda a vez da
   finta, o que ela paga nem a posição da peça. Sem ela, as duas velocidades sairiam sempre iguais.
+- **As barras também imitam** (PO, 2026-12-30). Para quem não vê através da finta, enquanto ela
+  espera na fila, as duas barras sobem como subiriam com a ação imitada, e o preço do round a conta
+  como a ação imitada. Exemplo: a finta imita um movimento de velocidade 8 com preço 12; a barra de
+  movimento sobe 8, como a de um movimento de verdade, e não 12. A conta real aparece quando a finta
+  é liquidada. Sem isso, a barra denunciaria a finta antes da hora.
+- **A imitação vale para a fila inteira** (PO, 2026-12-31). Para quem não vê através da finta, ela
+  se comporta na fila como a ação imitada em tudo: um movimento imitado espera o movimento anterior
+  do mesmo personagem, como o de verdade; um golpe imitado segue a ordem e os vínculos que o golpe de
+  verdade teria. A conta de quem não vê nunca usa o que só a finta verdadeira sabe. Exemplo: X manda
+  um movimento de 14 e depois uma finta que imita ataque com movimento 12/16; para o alvo que não a
+  percebeu, o 14 abre antes, como abriria com o ataque de verdade.
+- **A barra sobe com a ação que vai abrir** (PO, 2027-01-02). Quando o golpe de verdade está ligado
+  à finta, a finta abre antes dele, mesmo que ele seja mais rápido. Para quem não vê através da
+  finta, enquanto ela espera, a barra sobe com a velocidade que a finta mostra, e não com a do golpe
+  seguinte. Sem isso, a barra prometeria um golpe e abriria outro mais lento, e a diferença
+  denunciaria a finta. Exemplo: o Hisoka manda uma finta de 12 e depois um golpe de 14 contra o Gon,
+  e espera um round. Para o Gon, que não percebeu a finta, a barra do Hisoka sobe 12 e abre um golpe
+  de 12. Com dois golpes de verdade, subiria 14 e abriria o 14. As duas telas contam uma história
+  possível: como a fila é secreta, o 14 podia ter sido mandado depois. O critério: a tela nunca
+  contradiz uma história possível.
 
 **Bônus do repelir.** Fintar conserva o bônus sem gastá-lo. Ele não entra na velocidade da
 finta. Se você fizer várias fintas, o bônus ainda pode acelerar o golpe de verdade contra o

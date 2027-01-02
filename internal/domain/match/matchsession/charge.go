@@ -745,14 +745,16 @@ func (s *MatchSession) grantRecoveryLeftover(charID uuid.UUID, amount int) bool 
 	if !ok {
 		return false
 	}
-	status.Ledger.Add(match.Modifier{
+	bonus := match.Modifier{
 		Amount:    amount,
 		Applies:   match.DimBarSpeed,
 		Source:    match.SourceSystem,
 		Against:   match.ScopeAnyone(),
 		ExpiresAt: match.LifetimeNextOwnAct,
 		Reason:    "recovery leftover",
-	})
+	}
+	status.Ledger.Add(bonus)
+	s.recordBarChange(waitChange{actor: charID, earned: &bonus})
 	return true
 }
 

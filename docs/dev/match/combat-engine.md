@@ -155,7 +155,7 @@ essa chave; empate, quem entrou primeiro.
 
 **A velocidade que rolou e a posição na fila deixaram de ser a mesma coisa.**
 
-> **chave da n-ésima ação de um personagem = média(velocidades até n) − (n−1) × preço**
+> **chave da n-ésima ação de um personagem = saldo anterior + média(velocidades reais até n) − (n−1) × preço**
 
 No exemplo canônico (p1=20, p2=23, p3=11, preço=11, segunda rolagem de p2 = 17):
 
@@ -170,8 +170,13 @@ Ordem: **p2 → p1 → p3 → p2**. A segunda ação de p2 **rolou 17 e entra na
 número que não existe dentro da action. Ele nasce de estado do personagem: a média do round,
 quantas ações já foram tomadas, e o preço.
 
-Simetria útil: **a chave é o saldo antes de pagar aquela ação**; o saldo depois é
-`chave − preço`. É a mesma conta lida em dois momentos.
+A chave usa as velocidades reais. O portão e a liquidação desconsideram a parcela
+negativa de um status persistente ou ajuste do mestre, inclusive em movimento. Com 12 guardados,
+velocidade −4 por Debilitado e preço 12, a chave é 8. O personagem paga 12 e fica com 0.
+Com 24 guardados, após a mesma ação, uma segunda de velocidade 10 tem chave
+`24 + média(−4, 10) − 12 = 15`. O saldo depois das duas é `24 + média(0, 10) − 24 = 5`.
+`OrderAdjustment` conserva a diferença da soma para ordenar a fila real e a simulada.
+A Carga continua atrasando a chave.
 
 ⚠️ **Consequência estrutural: a fila não pode guardar a chave.** `PriorityQueue` ordena hoje
 por `Action.Speed.Result`, um valor guardado. Mas a chave muda quando o personagem manda outra
@@ -183,9 +188,11 @@ linearmente, então o heap nunca pagou o próprio custo.
 ### Fechamento do round, por barra
 
 ```
-saldo_final = média(velocidades das ações daquela barra que AGIRAM no round)
-            − (nº dessas ações × preço do round)
-saldo_final = min(saldo_final, preço do round)          // teto
+piso  = max(1, ⌈maior velocidade ÷ 4⌉)
+preço = menor velocidade declarada que alcança o piso
+se agiu      saldo = saldo anterior + média das velocidades usadas − quantidade de usos × preço
+se não agiu  saldo = saldo anterior + min(preço, velocidade própria)
+saldo_final = min(saldo, preço)
 ```
 
 - **A média não arredonda.** Ela é guardada com a fração (`float64` no código): truncar seria
@@ -193,9 +200,45 @@ saldo_final = min(saldo_final, preço do round)          // teto
   longo dos rounds pelo carry. O exemplo canônico continua dando inteiro exato.
 - **A média é por round**, e conta **só as ações que efetivamente agiram**. Uma ação enviada
   mas que não coube no round pertence ao round seguinte e **não entra na média deste**.
-- **Preço do round** (`ActionBarCoast`) = a menor velocidade daquela barra na rodada.
+- **Preço do round** (`ActionBarCoast`). Cada barra considera as declarações que a usam,
+  inclusive as adiadas. A maior velocidade define o piso. Só as velocidades iguais ou
+  superiores ao piso disputam o mínimo. Se todas forem zero ou negativas, o motor mantém
+  o preço mínimo de 1. Sem declarações, a barra continua sem preço.
 - **Carry-over** atravessa para o round seguinte, como crédito ou débito, limitado ao teto.
-- Quem não agiu carrega o piso. É legítimo e não é punido.
+- Quem não agiu usa a velocidade da próxima ação pendente naquela barra, mesmo sem saldo.
+  A prioridade considera as duas barras de uma ação combinada antes de liquidar qualquer uma.
+  Uma simples de chave 2 vem antes de uma combinada de chaves 3 e 1. A primeira limita o
+  crédito de ação a 2 e a combinada limita o de movimento a 1.
+  Sem declaração, usa a passiva da ficha com os status no fechamento. Para ação vale Ligeireza
+  e para movimento vale o `Brake` passivo do shift. O limite considera penalidades numéricas
+  como a de Debilitado. Como o fechamento não rola dados, a desvantagem de Lento sozinha
+  mantém o valor base. A passiva só limita o crédito e nunca compõe o preço. Sem preço,
+  o saldo fica como estava.
+- **Velocidade própria na espera.** A passiva, um status ou um ajuste do mestre podem deixar
+  a velocidade em zero ou abaixo. Nesse caso o crédito é zero. Quando o status sai,
+  a sessão deriva de novo a velocidade da pendente
+  com os mesmos dados. A penalidade de aparar ainda pode deixar dívida uma vez. Com −14 sobre
+  10 e preço 12, o saldo vai a −4, depois 6, e o portão abre com 16. Com +3 de repelir sobre
+  2 e preço 20, os saldos são 5, 7, 9 e assim por diante até a ação abrir com 21 no nono round.
+  Se um status já reduziu a velocidade a −4 e o aparar cobra 14, só esses 14 geram dívida.
+  A projeção com os mesmos dados sem o ajuste isola a parcela de uma vez, inclusive em críticos.
+  Só a declaração que determinou o crédito pode consumir o ajuste na espera. Se outro golpe
+  abrir antes, vale a regra de perda de `ModifierLedger.Act`. Cancelá-lo não gasta o bônus.
+- **Visão do saldo.** A fila continua privada, mas o crédito da pendente depois do fechamento
+  pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono usam a
+  passiva da ficha. O saldo do dono segue o preço que ele vê, inclusive quando um
+  segredo de outro personagem faz esse preço divergir do real.
+  Para os outros, `PublicBalance` acumula um preço a partir do saldo público anterior, com teto
+  e dívida. A sessão também escolhe a pendente que limita a espera com os dois saldos
+  públicos. Uma simples de 6 e uma combinada de 7/7 podem trocar de lugar quando a
+  passiva da ficha muda. Reusar a escolha real revelaria essa diferença.
+  Cada `barAccount` gasta o bônus do repelir na declaração que o usa e avalia
+  sua validade pelo próprio portão. Se a penalidade de aparar reduz uma combinada
+  de 10/10 em 14, a espera a preço 12 deixa −4 em ação e 10 em movimento.
+  Só a conta real altera a fila, a ordem, a cobrança e as ações do mestre.
+- Com velocidades 1, 10, 12 e 13, o piso é 4 e o preço é 10. Quem espera com velocidade 1
+  acumula 1 a 9 e age no décimo round. O preço também seria 10 sem essa declaração.
+  Um quinto declarante de velocidade 4 passa pelo piso e baixa o preço para 4.
 - **Agir de novo sempre acontece** quando há saldo — o que a segunda rolagem decide é o custo
   posterior. Uma rolagem fraca puxa a média para baixo, atrasa a própria segunda ação dentro
   do round e pode deixar débito para o seguinte.
@@ -204,27 +247,24 @@ saldo_final = min(saldo_final, preço do round)          // teto
 
 ### O preço congela na primeira ação aberta
 
-O preço é fixado quando o mestre **abre a primeira ação do round** — a menor velocidade entre
-as que já estavam na fila — e **não muda mais até o round fechar**.
+Na primeira abertura, cada barra com declarações congela o preço calculado com a ação que vai abrir
+ainda na fila. O piso só filtra a escolha do preço. A chave e a média usam as velocidades reais.
 
-**Action atrasada ainda age neste round.** Se a velocidade dela for alta, ela entra na fila
-no próprio valor e pode ser a **próxima a abrir**, passando na frente do que ainda não
-ocorreu. O que não acontece é desfazer o que já foi jogado.
+**Declaração no meio do round.** A ação entra com a velocidade rolada e pode ser a próxima
+a abrir. Cada barra já congelada conserva seu preço. Na que ainda não congelou, a declaração
+participa do cálculo provisório deste round. Se continuar pendente na virada, participa também
+do próximo. Para quem não agiu na barra, a próxima pendente substitui a passiva no limite
+do crédito, mesmo que tenha chegado depois do congelamento.
 
-**Quem não alcança o preço fica de fora do round.** Não paga nada, não vai a saldo negativo:
-leva **a rolagem cheia** para o round seguinte.
-
-> Medido na **barra** (`carry + rolagem`), não na rolagem crua — ver "Quem pode agir". No
-> round 0 dá no mesmo, porque o carry é zero.
-
-> O teto não é violado nisso. Como o preço é a menor velocidade da mesa no congelamento, quem
-> ficou de fora rolou **abaixo** dele — o que ele carrega já é menor que o teto por
-> construção.
+**Quem não alcança o preço** com saldo anterior mais velocidade espera com a rolagem intacta.
+A dívida continua valendo. Se ninguém puder pagar antes da primeira abertura, vale
+a prioridade entre as ações com velocidade positiva em todas as barras que usam.
+Se todas estiverem travadas, nenhuma abre. Depois da primeira vale o portão normal.
 
 #### Preço provisório
 
 Antes da primeira abertura a barra ainda não tem preço, mas o preço que vai congelar já é
-conhecido: a menor velocidade pendente por barra não congelada (só disputado). Essa conta é uma
+calculado pela mesma regra de seleção (só disputado). Essa conta é uma
 função só de leitura, usada tanto pelo congelamento (`RoundScheduler.FreezeAt`) quanto pela projeção (que a
 publica como **preço provisório**). A projeção pontua a barra não congelada contra o provisório
 — chave e portão — então a ordem publicada ao mestre é a que a mesa vai jogar se nada mais
@@ -233,7 +273,7 @@ chegar (F5 do spec `2026-11-04-live-bars`). `OpenNextAction` e `PullAction` calc
 #### Saldo ao vivo
 
 `BarEconomy.Balance(carry, velocidades, preço)` é o saldo sem teto: `carry + média − n × preço`;
-sem preço (nem congelado, nem provisório) é o próprio carry. O teto só vale em `CloseBalance`.
+sem preço (nem congelado, nem provisório) é o próprio carry. O teto só vale no fechamento, em `CloseBalance` e `IdleBalance`.
 No wire, `actionBalance`/`moveBalance` é esse saldo ao vivo (para o mestre, as velocidades
 contadas são as que agiram **mais só a próxima pendente**; para o jogador, só as públicas); o carry vai em
 `actionCarry`/`moveCarry`.
@@ -361,14 +401,12 @@ Não é "quando as barras acabam". A barra **não zera** — termina em qualquer
 negativo. E não é sobre a chave: uma ação com chave abaixo do preço ainda acontece, se já
 tinha passado no porteiro.
 
-**Um personagem que não enviou action não tem saldo.** Saldo só significa alguma coisa se
-houver action pendente para pagar com ele. Quem tem crédito sobrando de um round anterior mas
-nunca mandou nada **não segura o round**: simplesmente não age, e a barra é limitada ao teto e
-carregada para o seguinte.
+Quem não tem ação na fila não segura o round. Ao fechar, o crédito de quem ficou parado
+segue o mesmo limite de quem esperou por saldo.
 
-Por isso **não existe deadlock e não é preciso "passar a vez"**. E o round fecha sozinho mesmo
-com alguém muito rápido: cada ação extra derruba a média e o troco, até o porteiro fechar. É
-auto-limitante.
+Depois de aberto o primeiro turno, a falta de ações elegíveis fecha o round.
+Com todas as ações travadas antes do primeiro turno, a fila e o relógio ficam como estão.
+O mestre pode alterar as condições ou receber outras declarações.
 
 ### Como o carry-over entra no round seguinte
 
@@ -378,7 +416,7 @@ O saldo que atravessou **soma na barra** do round novo, antes de qualquer pagame
 
 Vem do desenho: *"quando um jogador envia sua action, o sistema rola a actionSpeed somada à
 iniciativa (ou não), que define o valor da barra"*, e o excedente *"é um bônus que fica na
-barra de ação"*. É também o que faz o teto estabilizar em vez de crescer: quem fica parado
+barra de ação"*. É também o que faz o teto estabilizar em vez de crescer: quem age uma vez
 com rolagem 20 e preço 11 leva 9; no round seguinte tem `20 + 9 = 29`, paga 11, sobra 18 →
 limitado a 11. Estabiliza.
 
@@ -460,18 +498,22 @@ garantia forte. **O histórico não necessariamente terá as actionSpeeds em ord
 
 ### Movimentos empilhados (2026-11-06, D3–D6)
 
-Spec `docs/superpowers/specs/2026-11-06-stacked-moves-design.md`. Um personagem pode ter mais de um
-movimento na fila; o segundo **parte de onde o primeiro termina** e **nunca acontece antes dele**.
+Spec `docs/superpowers/specs/2026-11-06-stacked-moves-design.md`. Os movimentos de
+um mesmo personagem respeitam a ordem de chegada. Isso inclui as imitações.
+A origem do próximo deslocamento e o cancelamento em cascata seguem apenas
+os movimentos que deslocam a peça.
 
-- **Empilhar (D3).** `MatchSession.EnqueueAction` (`stackOnChainTail`): uma action com `Move`, quando
-  o personagem já tem na fila outra action com `Move`, ganha `Move.StackedOn` = o id da ÚLTIMA delas
+- **Empilhar (D3).** Em `MatchSession.EnqueueAction`, `stackOnChainTail` liga os
+  movimentos reais de um personagem. O novo recebe em `Move.StackedOn` o id do último
   em ordem de chegada (`MoveChainTail`) e `Move.From` = o `Position` dela (cópia). Sem movimento
   pendente antes, `From` fica a casa da peça, que a Room pôs. Só movimentos (puros ou combinados);
   uma action sem `Move` não empilha nem quebra a cadeia; um movimento que já abriu não é mais fim de
   cadeia. A Room faz a checagem de parede do enqueue a partir do mesmo fim de cadeia, na mesma seção
   crítica (`enqueueRefusalLocked`, sob `r.mu` de escrita com o `Execute`).
-- **Bloqueado (D4).** `Action.IsBlockedIn(pending)` é a regra num lugar só: `StackedOn` aponta uma
-  action entre os pendentes. `RoundScheduler.best` (logo `SelectNext`, `AnyEligible` e
+- **Bloqueado (D4).** `Action.IsBlockedIn(pending)` consulta os movimentos
+  anteriores do mesmo ator na fila em ordem de chegada. Se um movimento de 14
+  veio antes da finta de ataque com movimento 12/16, o 14 abre primeiro. A
+  imitação também segura um movimento posterior. `RoundScheduler.best` (logo `SelectNext`, `AnyEligible` e
   `ProjectRound`) pula os bloqueados — na projeção, "pendente" é o que a simulação ainda não
   escolheu, então um anterior adiado adia o empilhado e um anterior escolhido o libera; o Free
   (`PriorityQueue.ExtractMax`/`Peek`) também. `PullAction` de um bloqueado responde
@@ -618,14 +660,13 @@ tempo.** Logo o relógio único compara valor com valor, sem conversão.
 
 | Custo | O que é | Subtraído de |
 |---|---|---|
-| `ActionBarCoast` | preço do round = menor velocidade da rodada | da **barra** |
+| `ActionBarCoast` | menor velocidade da barra que alcança o piso | da **barra** |
 | `actionCoast` | vem do **Peso Excedente** (carga além do peso do personagem) | da **actionSpeed** da própria action |
 
 A actionSpeed final ainda soma `moveSpeed` em arremetida/investida, e sofre cálculo
 trigonométrico sobre o vetor `targetSpeed` quando o alvo está em movimento.
 
-**A "regra do 2×" não existe como regra** — é consequência aritmética de o preço ser o menor
-do round.
+Sem saldo anterior, uma primeira ação com o dobro do preço deixa saldo para outra.
 
 **Cada barra tem o seu próprio preço**, calculado separadamente — mas as duas correm num
 relógio só. Decidido; não reabrir.
@@ -769,8 +810,10 @@ ataque repelido). `Act` decide entrada por entrada:
 
 A ação age quando o mestre a abre (`OpenNextAction`/`PullAction`, logo depois de a ação abrir); a
 reação, quando é anexada (`AttachReactionWithChain`, logo depois de
-`deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Ação cancelada, adiada ou que
-nunca abre não faz nada; a ação da fila que uma reação consome sai junto com a reação, que é o ato
+`deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Cancelar ou adiar uma ação
+não conta como agir. Se a ação gerou crédito de espera, `SpendWaitingSpeed` já consumiu o
+ajuste de velocidade aplicável, sem gastar a reserva da esquiva. A ação da fila que uma reação
+consome sai junto com a reação, que é o ato
 (um `closedEscape` que consome "andar + atacar o repelido" perde o bônus). O ato **continua lendo
 o que usou**:
 a sessão guarda o livro gasto por id do ato (`MatchSession.spent`, limpo no fechamento do turno), e
@@ -1623,8 +1666,10 @@ perdido, não divergente). Por isso não há nada além das duas linhas de round
 transação.
 
 Num round disputado sem nenhum turno (`ScheduleInput.Unstarted`), `best` tenta primeiro com o
-portão. Se ninguém consegue pagar, repete sem ele, e a melhor ação abre com a dívida. O empilhado
-e a continuação de uma finta na fila seguem bloqueados. A projeção desliga a marca depois da
+portão. Se ninguém consegue pagar, a segunda passagem só permite abrir em dívida
+quem tiver velocidade de pelo menos 1 em cada barra cobrada. A chave pode ser negativa.
+O movimento empilhado e a continuação de uma finta ainda na fila seguem bloqueados.
+A projeção desliga a marca depois da
 primeira ação, então a prévia e a execução coincidem.
 
 ⚠️ **`ProjectOrder` e `SelectNext` compartilham a pontuação inteira, não só o desempate.** Os
@@ -2334,8 +2379,9 @@ A decisão fica na memória da sessão.
 ## Finta, leitura e brecha
 
 Em `Race`, `feint` declara a imitação com um outro personagem como alvo.
-`Action.HasRealMove()` separa deslocamento de imitação nos caminhos de tabuleiro,
-empilhamento e barra. A Finta substitui a Ligeireza. As edições de `speed` e
+`Action.HasRealMove()` indica se há deslocamento da peça e cobrança de movimento.
+A ordem na fila inclui também os movimentos imitados. A Finta substitui a
+Ligeireza. As edições de `speed` e
 `feint` ajustam o mesmo teste. Para comparar com a esquiva ou o repelir, use o acerto
 falso independente. A colisão calcula a reação e os modificadores. Ela termina antes
 do dano, do retorno, do Agarrar e da Tenacidade. A reação pode deslocar uma peça de
@@ -2421,12 +2467,66 @@ golpe compatível.
 
 ### O que o jogador vê até descobrir a finta
 
-Na abertura de um movimento imitado, a sessão guarda em memória os índices das
-barras, a velocidade e os preços que o movimento aparentaria cobrar.
-`PlayerBarsView` monta a vista de quem ainda não percebeu em cópia. A leitura
-adquirida por edição atualiza a vista. Na liquidação todos voltam a ver o
-débito verdadeiro. A prévia do mestre e a escolha da próxima ação sempre usam
-a barra real.
+A sessão avança as contas de `barAccounts` ao fixar preços, abrir ações e
+fechar rounds. Em cada conta, `readerSchedule` fornece ao agendador os saldos,
+os ajustes, os vínculos e a fila que aquele leitor conhece. Uma finta ainda
+secreta se comporta como a ação imitada. Há uma exceção no crédito da
+espera. Se ela imita um ataque simples ou combinado, `WaitBehindStrike`
+tira a sucessora vinculada da disputa pelo crédito de ação. O leitor
+vê a velocidade do golpe que abrirá, inclusive os ajustes aparentes.
+Uma imitação só de movimento deixa o ataque seguinte disputar o crédito
+de ação. O preço e o portão continuam usando a fila projetada.
+
+A forma aparente determina quais ajustes incidem. O ataque contra quem o
+personagem repeliu, com a mesma arma, recebe o bônus uma única vez. Uma
+combinada recebe a diferença da finta anterior nas duas velocidades. A leitura
+conserva os dados, a perícia e as condições de cada teste. Para movimento
+puro imitado vale o teste de Finta, inclusive em `Shift`. Na combinada o
+movimento tem seu próprio teste. Uma edição posterior preserva os preços
+e pode mudar a velocidade que limita o crédito.
+
+Uma retirada privada da fila preserva o preço já congelado e o saldo já
+mostrado. Isso vale no cancelamento, no consumo por uma reação fechada e
+na retirada por status. Se o mestre desfizer o status, a mesma ação pode
+voltar e se revelar. Só uma pendente na fila no fechamento limita a espera.
+
+O fim da batalha encerra as sequências e os modificadores do duelo. A
+retirada das fintas pendentes preserva a leitura do preço congelado até
+o fim do round, inclusive no regime Livre. Na troca de cena, `carryBars`
+transfere o saldo de cada leitor com o teto do preço que ele via. Só os atos
+já abertos entram nessa conta. A interrupção não concede crédito de espera.
+
+Depois da revelação, a vantagem que o alvo concedeu é conhecida. Cada
+conta calcula a prioridade da abertura e o atraso trazido dos elos anteriores
+com seus próprios saldos. O portão dessa conta determina quando a margem e
+os ajustes vencem. A conta escolhe a pendente antes de vencer o elo.
+Se ele vencer, `closeReaderBars` recalcula a velocidade dessa mesma
+pendente sem a margem, antes de gastar o ajuste da espera. Assim uma
+combinada de 8/8 que perde +6 com preço 14 e saldo de ação 1 dá saldo
+de ação 9, como na liquidação real. Uma passiva que o leitor desconhece não pode escolher
+a próxima pendente, prolongar a margem nem mudar o preço seguinte.
+
+Com uma imitação, a sessão avança as duas leituras, com e sem ela. Quando
+há sobreposição, guarda o ponto de partida e os fatos comuns de cada
+`barStep` desde a segunda imitação. Se uma finta entra na conta pela
+primeira vez ao abrir, as duas leituras partem do saldo atual e aplicam
+só esse passo. O passo continua guardado para a revelação das anteriores.
+
+Quando a finta já figurava na conta, `replayBars` recalcula o trecho de
+sobreposição e mantém as demais ocultas. Se resta uma só, `compactBars`
+reconstitui a alternativa revelada dela antes de liberar os passos. Sem
+imitações pendentes, os passos também saem. O espaço cresce com os
+passos guardados e com a fila, sem enumerar subconjuntos de fintas.
+
+Durante o turno, `ProjectOpenAction` aplica o corte de `ProjectAction` e
+mostra os totais aparentes a quem ainda não reconheceu a finta. A sessão
+mantém os pagamentos do instante da abertura. Na conta da imitação,
+`ModifierLedger.Act` separa os ajustes que o golpe usou ao abrir. Uma edição
+do alvo só pode reaplicar esses ajustes. A Finta real conserva o bônus do
+repelir. `PlayerBarsView` escolhe a conta já calculada conforme a Visão,
+tanto no envio ao vivo quanto na reconexão. Ler as barras não percorre
+rodadas passadas. As contas são transitórias. A prévia do mestre e a
+escolha da próxima ação usam a barra real.
 
 A sala envia a lista de Guardas particulares por destinatário, na reconexão e
 quando a lista muda. A liquidação identifica a finta pelo id da ação. O histórico

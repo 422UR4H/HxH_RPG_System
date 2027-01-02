@@ -86,6 +86,10 @@ type Action struct {
 	// velocidade.
 	RecoveryBonus SpeedBonus
 
+	// Parcela negativa de status ou ajuste do mestre que a barra desconsidera.
+	// Os testes e a ordem conservam a velocidade real mesmo depois da abertura.
+	StatusBarRelief SpeedBonus `json:"-"`
+
 	// ConsumedActionIDs is what this REACTION took off the queue when it was attached — one
 	// pending action of the reactor per bar its kind charges, the best-keyed one
 	// (scheduler.BestPendingFor), a combined action counted once. nil on a free reaction, on a

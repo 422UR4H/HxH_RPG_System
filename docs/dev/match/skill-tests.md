@@ -384,9 +384,11 @@ A Guarda continua seguindo a visão atual do autor.
 
 A sala registra o leitor em `chainNews.feintReaders` antes de filtrar o aviso.
 Depois de soltar a trava, `announceChainNews` chama `syncFeintReaderBars` para
-entregar ao alvo a mesma visão de barras que ele teria ao reconectar. Se a
-imitação de movimento saiu das barras, o alvo recebe um novo `seq` mesmo sem
-ação seguinte na fila. Se a visão continua igual, o cache evita repetir o envio.
+entregar ao alvo a mesma visão de barras que ele teria ao reconectar. Se
+a revelação muda a cobrança, os ajustes do golpe ou o preço, o alvo recebe
+um novo `seq` mesmo sem ação seguinte na fila. Se a visão continua igual,
+o cache evita repetir o envio. A Visão enfrenta o total real da Finta,
+inclusive quando o golpe imitado receberia um bônus de repelir.
 
 ## Fase 3, PR 2 — testes automáticos, atordoamento e a corrente contra um status
 

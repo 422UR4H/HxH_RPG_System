@@ -22,6 +22,12 @@ type ResourceBar struct {
 	// from an average that rarely divides evenly, and it crosses rounds, so truncating it
 	// would compound an error the rules never asked for.
 	Balance float64
+	// SetCarry guarda aqui o saldo do observador genérico quando ele difere
+	// do saldo real por causa da passiva da ficha ou de uma imitação.
+	observerBalance *float64
+	// A prioridade usa a soma real, inclusive nas ações seguintes. Só a
+	// conta do saldo desconsidera a parte negativa de status ou ajuste do mestre.
+	OrderAdjustment int
 	// Speeds is the ordered list of the speeds that ACTUALLY ACTED on this bar during the current
 	// round — a speed is appended when the master opens that action, never when it is enqueued. An
 	// action still waiting in the queue is not in here, which is exactly what lets one that never
@@ -34,7 +40,35 @@ type ResourceBar struct {
 	secret map[uuid.UUID]int
 }
 
-// RecordSpeed appends a speed rolled on this bar during the current round.
+// SetCarry conserva o saldo da economia e a parcela visível a terceiros.
+func (b *ResourceBar) SetCarry(actual, visible float64) {
+	b.Balance = actual
+	b.observerBalance = nil
+	if visible != actual {
+		b.observerBalance = &visible
+	}
+}
+
+// PublicBalance inclui apenas o crédito que os outros jogadores podem ver.
+func (b *ResourceBar) PublicBalance() float64 {
+	if b.observerBalance != nil {
+		return *b.observerBalance
+	}
+	return b.Balance
+}
+
+// RecordPayment registra o que entrou na média e conserva a diferença
+// para a prioridade. A reação fechada mantém o pagamento em segredo.
+func (b *ResourceBar) RecordPayment(raw, paid int, secretID uuid.UUID) {
+	b.OrderAdjustment += raw - paid
+	if secretID == uuid.Nil {
+		b.RecordSpeed(paid)
+	} else {
+		b.RecordSecretSpeed(secretID, paid)
+	}
+}
+
+// RecordSpeed acrescenta uma contribuição à média da barra neste round.
 func (b *ResourceBar) RecordSpeed(speed int) {
 	b.Speeds = append(b.Speeds, speed)
 }
@@ -79,5 +113,6 @@ func (b *ResourceBar) PublicSpeeds() []int {
 // untouched: it is the carry-over into the next round, as credit or as debt.
 func (b *ResourceBar) ResetRound() {
 	b.Speeds = nil
+	b.OrderAdjustment = 0
 	b.secret = nil
 }

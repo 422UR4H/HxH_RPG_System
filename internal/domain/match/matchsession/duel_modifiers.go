@@ -17,6 +17,7 @@ import (
 // as reações neutras o preservam. Os demais atos o perdem (match.ModifierLedger.Act).
 // A sessão registra o gasto na abertura da ação ou no envio da reação, conserva
 // os modificadores usados pelo ato e avisa quais personagens tiveram mudanças.
+// Na primeira espera, consome só o ajuste que entrou no crédito da pendente.
 
 // speedTargets é contra quem o ato é lido: os alvos da ação e, numa reação, o autor da ação a
 // que ela responde (o oponente repelido de um repelir é quem o atacou). Uma ação com vários
@@ -67,7 +68,9 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 	if !ok {
 		return
 	}
-	spent, changed := status.Ledger.Act(match.OwnActOf(a, s.speedTargets(a)))
+	act := match.OwnActOf(a, s.speedTargets(a))
+	spent, changed := status.Ledger.Act(act)
+	s.recordBarChange(waitChange{actor: actorID, act: &act, reaction: a.ReactToID != uuid.Nil})
 	if len(spent.All()) > 0 {
 		if s.spent == nil {
 			s.spent = make(map[uuid.UUID]*match.ModifierLedger)
@@ -84,8 +87,9 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 // A prévia usa o mesmo Act da abertura. Uma cópia por personagem
 // conserva o gasto entre elos sem afetar a fila ou o ledger da sessão.
 type queueProjection struct {
-	session *MatchSession
-	ledgers map[uuid.UUID]*match.ModifierLedger
+	session  *MatchSession
+	ledgers  map[uuid.UUID]*match.ModifierLedger
+	readings waitReadings
 }
 
 func (s *MatchSession) newQueueProjection() service.QueueProjection {
@@ -129,7 +133,7 @@ func (p *queueProjection) projectSpeed(next *action.Action, margin action.FeintM
 	if ledger := p.ledgers[a.GetActorID()]; ledger != nil {
 		view = ledger.ViewFor(match.OwnActOf(&a, a.TargetID))
 	}
-	p.session.readSpeeds(&a, a.SystemBias, &view)
+	p.session.readSpeeds(&a, a.SystemBias, &view, p.readings)
 	return &a
 }
 
@@ -173,25 +177,30 @@ func (s *MatchSession) TakeLedgerChanged() []uuid.UUID {
 // com elas vivas perde as que ele podia usar e não usou (ModifierLedger.CloseRaceRound). Num round
 // livre nada cai (R4), mas a janela do round recomeça (ResetRoundWindow), para o round disputado
 // seguinte contar do início dele. Devolve quem perdeu alguma; quem chama re-deriva as ações deles
-// na fila depois de o round novo existir.
-func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
+// na fila depois de o round novo existir. Cada conta registra a dívida de aparar uma vez.
+func (s *MatchSession) closeRoundForDuels(actual *barClosing) []uuid.UUID {
 	if s.activeRound.GetMode() != enum.Race {
 		for _, status := range s.statuses {
 			status.Ledger.ResetRoundWindow()
 		}
 		return nil
 	}
-	in := s.scheduleInput()
-	in.Provisional = s.scheduler.ProvisionalPrices(in)
 	turns := s.activeRound.TurnCount()
 	var changed []uuid.UUID
+	_, priced := s.activeRound.Price(action.BarAction)
 	for charID, status := range s.statuses {
 		if !status.Ledger.HasOwnAct() && s.feintSequences[charID] == nil {
 			continue
 		}
-		could := s.couldActAtRoundClose(in, charID)
+		could := s.couldActAtRoundClose(actual.in, charID)
 		s.closeFeintRound(charID, could, turns)
-		if status.Ledger.CloseRaceRound(could, turns) {
+		// A velocidade da fila ainda contém o ajuste. Ele vale neste
+		// fechamento e sai antes de reordenar a fila do round seguinte.
+		spent := false
+		if priced && len(status.BarFor(action.BarAction).Speeds) == 0 {
+			spent = s.spendWaiting(actual, charID, &status.Ledger)
+		}
+		if status.Ledger.CloseRaceRound(could, turns) || spent {
 			changed = append(changed, charID)
 		}
 	}
@@ -207,10 +216,10 @@ func (s *MatchSession) closeRoundForDuels() []uuid.UUID {
 //   - senão (não agiu nela, ou ela nunca teve preço): podia.
 //
 // Os status não entram: quem não agiu por um status também perde (dono e PO, item 2b). in é a
-// entrada do agendador do round que fecha, montada uma vez por closeRoundForDuels.
+// entrada do agendador da conta real ou da pública, montada antes de gastar os ajustes.
 func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uuid.UUID) bool {
 	pending := false
-	for _, a := range s.activeQueue.All() {
+	for _, a := range in.Queue.All() {
 		if a.GetActorID() != charID || !a.ChargesActionBar() {
 			continue
 		}
@@ -222,8 +231,8 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 	if pending {
 		return false
 	}
-	carry, acted := s.BarState(charID, action.BarAction)
-	price, frozen := s.activeRound.Price(action.BarAction)
+	carry, acted := in.Bars.BarState(charID, action.BarAction)
+	price, frozen := in.Round.Price(action.BarAction)
 	if len(acted) == 0 || !frozen {
 		return true
 	}
@@ -237,6 +246,11 @@ func (s *MatchSession) couldActAtRoundClose(in service.ScheduleInput, charID uui
 // sala.
 func (s *MatchSession) dropDuelModifiers(rederive bool) []uuid.UUID {
 	s.endFeints()
+	if rederive {
+		s.endBarDuel()
+	} else {
+		s.barAccounts = barAccounts{}
+	}
 	var changed []uuid.UUID
 	for charID, status := range s.statuses {
 		if status.Ledger.DropOwnAct() {

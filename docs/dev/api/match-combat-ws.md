@@ -235,9 +235,14 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
 
 #### Movimentos empilhados
 
-(Spec `2026-11-06-stacked-moves-design.md`, D3–D6.) Quando um personagem enfileira uma ação com
-`move` enquanto já tem, **na fila**, outra ação com `move`, o novo movimento se **empilha** na
-última delas (o fim da cadeia, em ordem de chegada):
+(Spec `2026-11-06-stacked-moves-design.md`, D3–D6.) Os movimentos de um
+personagem aguardam os anteriores da fila, inclusive quando o movimento
+anterior ou o seguinte é imitado. Se o personagem declara um movimento de
+14 e depois uma finta de ataque com movimento 12/16, o 14 abre primeiro.
+
+Os movimentos reais do personagem também formam uma cadeia de deslocamentos.
+Cada trecho parte do destino do último movimento real ainda na fila. A
+imitação não fornece uma posição de partida nem cria cancelamento em cascata.
 
 - `move.stackedOn` (nas superfícies de saída — `action_queued`, `match_full_state.queue` e
   `ownQueue`, `turn_opened` do mestre e do dono) = o `actionId` dela. Ausente num movimento não
@@ -266,7 +271,8 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
   (abriu, foi consumido, ou a reação o re-apontou — D6): `action_queued`/`ownQueue` já entregues
   guardam o `stackedOn` de quando chegaram. **Um `stackedOn` cujo alvo não está mais pendente vale
   "não empilhado"** — o movimento é a cabeça da cadeia. O cliente decide pela fila que tem, não pelo
-  campo sozinho; não há evento novo para isso.
+  campo sozinho. A ordem entre movimentos continua valendo mesmo sem
+  `stackedOn` quando uma imitação está na frente.
 
 ##### `pending_moves` (servidor → mestre e dono)
 
@@ -390,8 +396,9 @@ Fintar não inicia o round disputado.
   ação, envie esse campo uma vez. Mantenha `tests` e `skills` fora da declaração.
   Pedir um teste avulso da perícia não declara uma finta.
 - Use `attack`, `move` ou os dois. Sem Agarrar, Carga, interação ou reação de finta.
-  A peça fica onde estava. O movimento imitado não se empilha nem usa a barra de
-  movimento. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
+  A peça fica onde estava. O movimento imitado respeita a
+  [ordem dos movimentos](#movimentos-empilhados) e cobra só a barra de ação
+  na conta real. A velocidade é o teste de Finta. Um ataque tem acerto falso separado,
   sem dano. O alvo enganado pode reagir ao acerto e paga pela reação.
   Omita `attack.spread`, reservado ao Agarrar.
 - Quando a imitação é só de movimento, o alvo serve para o teste de Visão.
@@ -726,9 +733,11 @@ vem primeiro. Nos demais empates vale a ordem de chegada.
    transação. **Uma rodada em que nenhum turno abriu não acaba**: sem turno aberto, sem turno
    fechando agora e `bars_updated.roundTurns == 0`, o comando é recusado com `game_error`
    `Ainda não há turno aberto neste round.` e nenhum turno abre (o mestre não roda o
-   relógio de rodada vazia em rodada vazia). Isso só acontece com a fila vazia: se todas as ações
-   estão em dívida num round sem turno, a primeira de `bars_updated.order` abre mesmo assim e a dívida
-   segue. O preço da barra **não** congela nessa recusa (ele só congela
+   relógio de rodada vazia em rodada vazia). A recusa vale com a fila vazia ou se só
+   restarem ações travadas. Na primeira abertura, se ninguém puder pagar, o servidor
+   segue a ordem de prioridade e pula as ações com velocidade real abaixo de 1 em
+   qualquer barra cobrada. A primeira que passar abre em dívida. O movimento imitado
+   pela finta não cobra barra. Quem tiver saldo suficiente já pode abrir normalmente. O preço da barra **não** congela nessa recusa (ele só congela
    quando uma ação abre); o `bars_updated` do passo 1 sai mesmo assim, só que sem preço novo.
 4. Senão: [`turn_opened`](#turn_opened) — mesa — e
    [`resolution_updated`](#resolution_updated) **master-only** do turno recém-aberto
@@ -1630,9 +1639,11 @@ um `edit_action` naquela ação na fila. **Um `action_queued` com um `actionId` 
 é uma atualização: substitui a entrada, nunca acrescenta outra.**
 
 **Também quando um modificador do duelo muda a velocidade dela** (2026-12-19): o bônus do repelir,
-a penalidade do aparar e a reserva da esquiva fechada nascem ao fechar um turno disputado, são gastos
-quando o dono abre uma ação ou anexa uma reação, e somem no fim de um round disputado, no fim da
-batalha e na troca de cena ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
+a penalidade do aparar e a reserva da esquiva fechada nascem ao fechar um turno disputado.
+A ação ou reação que usa velocidade de ação pode gastá-los. A primeira espera que usa
+o bônus ou a penalidade também gasta o ajuste. A reserva da esquiva não se gasta esperando.
+O fim do fluxo disputado para o personagem também encerra esses modificadores
+([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um
 modificador do duelo"). Cada um desses comandos (`open_next_action`, `pull_action`, `close_turn`,
 `attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre **só** as ações da
 fila cuja descrição mudou — podendo chegar **antes** do `turn_closed`/`turn_opened` do mesmo
@@ -1799,25 +1810,58 @@ nada na fila — nunca `null`, nunca ausente.
 
 **Direção:** servidor → cliente. **Destino:** **por destinatário** — cada cliente recebe a SUA
 visão, montada pelo servidor na pista direta (`dispatchPerPlayer`, a mesma de
-[`turn_opened`](#turn_opened)). Não é broadcast: ação pendente é segredo do mestre, e um número
-rolado que chegasse ao jogador antes de o mestre abrir a ação lhe permitiria cancelar a que
-rolou mal. **A lista `characters` é por jogador** (efeitos de status, 2026-11-17): o jogador recebe só os personagens que **é dono ou enxerga agora** (mesma visão da névoa e do Escondido de [`match-status-effects.md`](match-status-effects.md#7-quem-vê-o-quê-lista-e-visão)); o mestre, todos. Um personagem que sai da vista some da lista dele no `bars_updated` seguinte, e reaparece ao voltar; quem a vista não mudou não recebe nada. O **mestre** vê a visão viva inteira (cada envio, na hora); o **jogador** — para todo
-personagem, o próprio incluso — vê só o que o mestre já abriu: preços congelados, velocidades
-públicas, ordem vazia.
+[`turn_opened`](#turn_opened)). Só o mestre recebe as velocidades na fila. **A lista `characters` é por jogador** (efeitos de status, 2026-11-17): o jogador recebe só os personagens que **é dono ou enxerga agora** (mesma visão da névoa e do Escondido de [`match-status-effects.md`](match-status-effects.md#7-quem-vê-o-quê-lista-e-visão)); o mestre, todos. Um personagem que sai da vista some da lista dele no `bars_updated` seguinte, e reaparece ao voltar; quem a vista não mudou não recebe nada. O **mestre** vê a visão viva inteira (cada envio, na hora); o **jogador** — para todo
+personagem, o próprio incluso — recebe os preços congelados, as velocidades públicas,
+a ordem vazia e o saldo visível para ele.
 
-Durante uma imitação de movimento, o jogador que ainda não percebeu a finta
-vê a velocidade em `move` no movimento puro ou nas duas barras na ação
-combinada. Na combinada, `move.speed` é uma rolagem falsa independente, da perícia
-do movimento imitado, sem efeito na ordem nem na cobrança. Preços e saldos acompanham essa vista, inclusive na reconexão.
-Ao perceber a finta ou na liquidação, o jogador passa a ver a cobrança real,
-somente na barra de ação. Use o último retrato com o maior `seq`. Não tente
-reconstruir os custos a partir dos retratos anteriores.
+A imitação vale **desde a fila** para quem ainda não reconheceu a finta.
+O preço congelado conta a ação imitada mesmo quando outro personagem abre
+primeiro. Se o golpe seguinte estiver ligado a uma finta de ataque, simples
+ou combinada, a espera na barra de ação usa a velocidade que a finta mostra.
+Depois de outro personagem abrir a 40, uma finta de 12 seguida de um golpe
+de 14 dá `actionCarry` 12 e abre a 12. Com dois ataques reais, o saldo
+e a abertura são 14. O vínculo não muda o preço visto pelo jogador.
+Um movimento imitado espera o anterior do mesmo personagem e faz
+o seguinte esperar. Com preço 12 nas duas barras e saldo inicial zero, a
+finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
+
+Cada leitor vê os ajustes que a ação imitada usaria. Se um ataque de 8
+recebe +3 de repelir, a primeira espera usa 11. A próxima usa 8. Se abrir
+sem esperar, a barra e o ataque imitado mostram 11 na abertura, enquanto
+o mestre e o dono veem a Finta de 8 com o bônus ainda disponível. Na
+combinada, o movimento tem seu próprio teste e também recebe a diferença
+da finta anterior. As listas de velocidades só mostram o ato depois da abertura.
+
+Trocar o alvo de um ataque aberto preserva o preço e o pagamento. O total
+do ataque só pode incluir o bônus de repelir que ele usou na abertura.
+Se o golpe abriu contra outro adversário, redirecioná-lo ao repelido
+não recupera o bônus. Se abriu com o bônus, trocou de alvo e voltou ao
+repelido, o total volta a incluí-lo. Vale também para a imitação na reconexão.
+
+Cancelar a pendente ou usá-la numa reação fechada é privado. A mesa conserva
+os preços congelados e os saldos já vistos, inclusive na reconexão. A retirada
+por si só não envia `bars_updated` aos demais. Na espera seguinte, só as
+declarações que ainda estiverem na fila podem limitar o crédito.
+
+O fim da batalha também retira as fintas pendentes em sigilo. Mudar para
+Livre mantém os preços e os saldos que cada leitor via, mesmo na volta a
+Disputado no mesmo round. Trocar de cena abre um round sem preços. Nas
+barras em que o personagem agiu, cada leitor vê o saldo calculado com o
+preço que via, limitado a esse preço. Nas demais, o saldo anterior permanece
+sem crédito pela espera interrompida.
+
+Mestre e dono conhecem a finta. Quem a percebe passa a ver a cobrança real
+só em ação. Na liquidação, a conta da imitação sai também para os demais,
+preservando o sigilo da passiva e das outras fintas. No exemplo, o terceiro
+volta a ver os saldos de 8 e 12. Vale em `match_full_state.bars` e ao vivo.
+Use o último retrato com o maior `seq`. Não tente reconstruir os custos a
+partir dos retratos anteriores.
 
 **Exemplo — visão do MESTRE** (round disputado, nenhuma ação aberta ainda: preço só provisório.
 Na fila: `1111…`, com carry −1,5, mandou uma ação em 11; `2222…`, com carry 0, mandou duas, em 15
 e em 9. Cada número segue as regras — o teste `TestRoundScheduler_ContractBarsExample` os fixa):
 
-- **Preço provisório 9:** a menor velocidade na fila, **a adiada inclusa**.
+- **Preço provisório 9:** a menor velocidade na fila, **a adiada inclusa**. O piso de 4 não altera o preço.
 - **`2222…`:** a de 15 é a primeira dela — portão `0 + 15 = 15 ≥ 9`, chave `15`. A de 9 é a
   segunda, e o portão dela é o que a primeira deixa: `15 − 9 = 6 < 9` → **adiada**.
   Saldo ao vivo `0 + 15 − 1 × 9 = 6` (a adiada não conta).
@@ -1911,7 +1955,7 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 |---|---|---|---|
 | `seq` | sim | sim | **Ordena os snapshots, e o cliente PRECISA usar.** Isto é estado completo: **guarde o maior `seq` aplicado e DESCARTE qualquer coisa menor.** É o mesmo número nas cópias de um mesmo retrato, sobe uma vez por retrato. **O `seq` que o jogador vê pode pular** (ver "Entrega ao jogador"). |
 | `prices` | sim | sim | Preço **congelado** da rodada por barra (`"action"`, `"move"`). Barra que ainda não congelou **está ausente do mapa**. Público (o jogador o vê quando o mestre abre a primeira ação da rodada). |
-| `provisionalPrices` | sim | **omitido** | Preço que cada barra **ainda não congelada** congelaria agora (a menor velocidade pendente naquela barra). Só no regime disputado; **omitido (`omitempty`) quando vazio** — toda barra com trabalho já congelou. |
+| `provisionalPrices` | sim | **omitido** | Em cada barra **ainda não congelada**, a menor velocidade pendente que alcança o piso `max(1, ⌈maior ÷ 4⌉)` daquela barra. Se todas forem zero ou negativas, o preço fica em 1. Só no regime disputado. **Omitido (`omitempty`) quando vazio**. |
 | `characters` | sim | sim | Todo personagem em combate (NPCs inclusos), **ordenado por `characterId`** — a ordem é estável entre atualizações. Nunca `null`. |
 | `order` | sim | **sempre `[]`** | Projeção de quem age em seguida, **maior `key` primeiro**. Carrega quem e em qual barra, e **nada que identifique a ação**. Para o jogador a chave seria o canal por onde a velocidade rolada vazaria, por isso ele recebe vazio (nunca `null`, nunca ausente). |
 | `roundTurns` | sim | sim | Quantos turnos abriram na rodada atual. `0` = nada aconteceu ainda: `open_next_action` não encerra essa rodada. |
@@ -1938,8 +1982,10 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   depois que a PRÓXIMA ação pagar: `acted ++ pending[0]`, nunca todas as pendentes (as de trás
   só entram quando forem a próxima). No exemplo acima, `[23, 17]` pendentes e preço 11 dão
   `+12`, não `−2`. O jogador não tem pendentes: o dele segue só com as públicas.
-- `actionSpeeds` / `moveSpeeds`: velocidades que **já agiram**. Uma ação combinada aparece nas
-  listas das **duas** barras. Nunca `null` (`[]` vazio).
+- `actionSpeeds` e `moveSpeeds` guardam as contribuições para a média das ações e reações
+  que já agiram. Uma ação combinada aparece nas duas barras. Uma entrada 0 paga um preço
+  e conta na média. Sem entradas, a lista é `[]`. As listas de pendentes e adiadas seguem
+  a mesma conta, inclusive na imitação de movimento.
 - `pending*` / `deferred*`: **só do mestre.** São `omitempty` — **ausentes quando vazios**,
   inclusive para o mestre; para o jogador, sempre ausentes. Leia ausência como lista vazia. Toda
   ação da fila que a projeção abre neste round é pendente; as que sobram são adiadas. Uma ação
@@ -1952,10 +1998,44 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   mestre vê a velocidade da reação já no `attach_reaction`.
 - **O saldo do jogador pode pular.** Velocidade escondida fica fora do número dele até ficar
   pública; o pulo quando ela fica pública é esperado, não bug.
+- **Saldo após o fechamento.** Quem não agiu numa barra com preço recebe o menor entre o preço e
+  sua velocidade, até o teto de um preço. Conta a velocidade da próxima pendente, mesmo que
+  declarada no meio do round. Sem pendente, vale a passiva com os status atuais. A passiva
+  não muda o preço nem adiciona campos à mensagem. A lista de velocidades pendentes continua
+  exclusiva do mestre.
+- **Quem declarou e esperou.** Depois do fechamento, cada leitor recebe o crédito da
+  próxima pendente segundo os saldos que vê nas duas barras. Uma combinada disputa
+  com uma simples pela menor das duas chaves. Cada conta acompanha o uso e a
+  expiração do ajuste de velocidade, inclusive quando uma finta muda o preço
+  visto pelo leitor. Depois de reconhecer a finta, a conta conserva a prioridade
+  e o atraso calculados com os saldos daquele leitor. A expiração da margem
+  também depende desses saldos. Se ela vencer, a pendente escolhida dá crédito
+  com a velocidade sem a margem. Com preço 12 e saldo anterior 0, uma pendente de
+  velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
+  e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
+- **Saldo do próprio personagem.** Se um segredo alheio muda o preço que o jogador vê,
+  até o saldo da ficha dele usa esse preço, ao vivo e em `match_full_state.bars`.
+  Por exemplo, com preço visível 16 e real 17, quem alcança o teto vê 16 de crédito
+  e o mestre usa 17. Mostrar 17 ao jogador revelaria o preço oculto.
+- **Quem ficou sem declarar.** A conta do dono usa a passiva da ficha com o preço que ele vê.
+  O mestre usa a passiva e o preço reais. Para os demais, a barra
+  soma um preço ao saldo que eles viam, com o mesmo teto. Com preço 12, saldo 0 e passiva 11,
+  eles veem 12 e o dono vê 11. Vale por barra, para PJs e NPCs, ao vivo e na reconexão.
+  Cada leitor acompanha os créditos e débitos seguintes a partir do saldo que via. Assim,
+  uma ação posterior ou a troca de cena não expõe a passiva do round anterior. O portão
+  e a ordem sempre usam o saldo real.
+- **Velocidade abaixo de 1.** Um status ou ajuste do mestre que leve a velocidade a zero ou menos
+  dá crédito zero. A parte negativa causada por ele também vale zero para pagar.
+  Com 12 guardados, preço 12 e velocidade −4 por Debilitado, a ação abre com chave 8,
+  registra 0 na barra e deixa saldo 0. Os totais da ação ou do movimento e a chave
+  de ordem mantêm a velocidade real. Vale nas duas barras e na reconexão.
+  O ajuste de velocidade do repelir ou do aparar entra uma única vez na espera
+  e pode gerar dívida no primeiro round. Com −4 de velocidade por status e −14 do aparar,
+  a barra perde 14 uma vez. Os rounds seguintes usam os mesmos dados sem esse ajuste.
 - **Chaves de `order` antes da primeira abertura.** Enquanto o preço da barra não congelou, a
-  chave e o portão usam o **preço provisório** — a menor velocidade pendente, exatamente a que vai
-  congelar. Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Depois do
-  congelamento vale o preço congelado. `key` é fracionária e **não arredondada** (arredondar é
+  chave e o portão usam o **preço provisório** calculado com as declarações daquela barra.
+  Assim a ordem publicada ao mestre é a que será jogada se nada mais chegar. Uma declaração
+  posterior preserva o preço de cada barra já congelada. `key` é fracionária e **não arredondada** (arredondar é
   exibição, do cliente).
 
 **Entrega ao jogador**
@@ -2045,8 +2125,9 @@ leitor, tanto nos golpes reais quanto nos imitados, os dados e o valor de períc
 ficam fora da velocidade. A mesma regra vale na reconexão.
 No movimento puro imitado, o servidor omite `targetId`, deixa
 `speed.rollCheck` com `skillName` vazio e `result` zero e informa a velocidade
-em `move.speed.result` e `move.finalSpeed`. Na ação combinada, as duas
-velocidades mostram o mesmo total. Aguarde `piece_moved` para mover a peça.
+em `move.speed.result` e `move.finalSpeed`. Na ação combinada, ataque e
+movimento têm totais próprios, com os ajustes da declaração que esse leitor
+vê em [`bars_updated`](#bars_updated). Aguarde `piece_moved` para mover a peça.
 
 ```json
 {
@@ -2520,7 +2601,7 @@ do turno. Os campos:
 | `source` | `system` ou `master`. |
 | `againstKind` | `anyone` · `only` · `all_but`. **É o ponto do payout**: diz QUEM pode contá-lo. |
 | `againstId` | O personagem em que `only`/`all_but` se apoiam. **Zero UUID** em `anyone` — que é exatamente o que esse caso significa, não um buraco. |
-| `expiresAt` | `next_own_act` · `end_of_turn` · `end_of_round`. Os três payouts do duelo (bônus do repelir, penalidade do aparar, reserva da esquiva fechada) nascem `next_own_act`: valem até a próxima ação ou reação de quem os ganhou que usa a velocidade de ação, ou até o fluxo disputado parar para ele ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um modificador do duelo"). `next_turn` só aparece em turnos gravados antes de 2026-12-19 (a regra antiga); leia-o como `next_own_act`. Nenhum valor é para cálculo no front: só rótulo. |
+| `expiresAt` | `next_own_act` · `end_of_turn` · `end_of_round`. Os três payouts do duelo (bônus do repelir, penalidade do aparar, reserva da esquiva fechada) nascem `next_own_act`: podem ser gastos pela ação ou reação do dono que usa velocidade de ação. A primeira espera que aproveita o bônus ou a penalidade gasta esse ajuste e preserva a reserva da esquiva. Os três vencem também quando o fluxo disputado termina para o dono ([`combat-engine.md`](../match/combat-engine.md), "Até quando vale um modificador do duelo"). `next_turn` só aparece em turnos gravados antes de 2026-12-19 (a regra antiga); leia-o como `next_own_act`. Nenhum valor é para cálculo no front: só rótulo. |
 | `reason` | Texto para humano. Não parseie. |
 
 > ⚠️ `applies`, `source`, `againstKind` e `expiresAt` são **snake_case**, como `rung`: são

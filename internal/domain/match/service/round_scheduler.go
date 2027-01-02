@@ -19,6 +19,7 @@ import (
 // of speeds this character has ALREADY OPENED on that bar this round — never the pending ones.
 type BarStateSource interface {
 	BarState(charID uuid.UUID, bar action.Bar) (carry float64, acted []int)
+	OrderAdjustment(charID uuid.UUID, bar action.Bar) int
 }
 
 // FeintLink pertence à sucessora. Enquanto a origem espera na fila, só
@@ -74,11 +75,14 @@ type ScheduleInput struct {
 	// (key and gate) against it instead of treating the bar as price-less. Projections set it, and
 	// so does OpenNextAction: it selects against the price it will freeze only once an action opens.
 	Provisional map[action.Bar]int
-	// Unstarted: nenhum turno abriu no round disputado. Se ninguém consegue pagar, a melhor ação
-	// abre mesmo assim e leva a dívida (PO, 2026-12-24), e só ela: a partir daí vale o portão.
+	// Sem turno nem pagante, a melhor ação com velocidade de pelo menos 1
+	// em cada barra pode abrir em dívida. Depois dela só vale o portão.
 	Unstarted     bool
 	Feints        map[uuid.UUID]FeintLink
 	NewProjection func() QueueProjection
+	// Só na espera de quem vê um ataque imitado, a sucessora não
+	// disputa o crédito de ação antes dele. Preço e portão não mudam.
+	WaitBehindStrike map[uuid.UUID]bool
 }
 
 // QueueProjection acompanha os modificadores durante uma única simulação.
@@ -95,8 +99,8 @@ type QueueProjection interface {
 type OrderSlot struct {
 	ActorID uuid.UUID
 	Bars    []action.Bar
-	// Speeds is the action's speed on each bar it charges. Internal: the wire type is
-	// BarSlotPayload, which does not carry it.
+	// Speeds traz a contribuição para cada barra, usada na prévia de saldo.
+	// A chave usa as velocidades reais. BarSlotPayload leva só a chave e as barras.
 	Speeds map[action.Bar]int
 	Key    float64
 }
@@ -105,37 +109,46 @@ type OrderSlot struct {
 // stateless domain service: all the state lives in the Round and behind BarStateSource.
 type RoundScheduler struct{}
 
-// ProvisionalPrices is the price each not-yet-frozen bar WILL freeze at: the smallest speed
-// among the queued actions charging it. Bars already frozen in the round, and bars without
-// queued work, are absent. It is Race only — nil for any other mode (or a missing round/queue).
+// ProvisionalPrices considera apenas as ações da fila que usam cada barra ainda sem preço.
+// O piso filtra quem pode definir o preço. As velocidades reais continuam decidindo
+// a ordem e o saldo, inclusive para quem ficou abaixo do piso.
 func (RoundScheduler) ProvisionalPrices(in ScheduleInput) map[action.Bar]int {
 	if in.Round == nil || in.Queue == nil || in.Round.GetMode() != enum.Race {
 		return nil
 	}
-	lowest := map[action.Bar]int{}
-	for _, a := range in.Queue.All() {
+	pending := in.Queue.All()
+	prices := map[action.Bar]int{}
+	// A maior velocidade positiva sempre entra na conta. Se todas forem nulas ou
+	// negativas, conservar o mínimo de 1 para a barra com declarações.
+	for _, a := range pending {
 		for _, bar := range a.Bars() {
-			if _, frozen := in.Round.Price(bar); frozen {
-				continue
-			}
-			speed := a.SpeedOn(bar)
-			if current, seen := lowest[bar]; !seen || speed < current {
-				lowest[bar] = speed
+			if _, frozen := in.Round.Price(bar); !frozen {
+				prices[bar] = max(1, prices[bar], a.SpeedOn(bar))
 			}
 		}
 	}
-	return lowest
+	if len(prices) == 0 {
+		return prices
+	}
+	floors := map[action.Bar]int{}
+	for bar, fastest := range prices {
+		// Arredonda para cima sem somar 3 ao maior inteiro possível.
+		floors[bar] = 1 + (fastest-1)/4
+	}
+	for _, a := range pending {
+		for _, bar := range a.Bars() {
+			speed := a.SpeedOn(bar)
+			if floor, pricing := floors[bar]; pricing && speed >= floor {
+				prices[bar] = min(prices[bar], speed)
+			}
+		}
+	}
+	return prices
 }
 
-// FreezeAt freezes the given prices on the round — what the session got from
-// ProvisionalPrices. The price of a bar is the smallest speed among its pending actions when
-// its first action is chosen; it is frozen per bar, not per round, and never moves afterwards:
-// a slower action arriving later simply may not reach it and sits the round out with its roll
-// intact. A Free round has no price (ProvisionalPrices is nil there), so nothing freezes.
-//
-// The session computes ProvisionalPrices before an action opens (the action about to open
-// still counts in the minimum) and freezes them with this only once something actually
-// opened: the price is public from the first opened action, never from a command that failed.
+// FreezeAt congela os preços calculados ainda com a ação escolhida na fila, só depois
+// que ela abriu. A barra que já tinha preço o mantém mesmo com novas declarações.
+// No round livre não há preços.
 func (RoundScheduler) FreezeAt(r *round.Round, prices map[action.Bar]int) {
 	for bar, price := range prices {
 		r.FreezePrice(bar, price)
@@ -172,8 +185,8 @@ func (rs RoundScheduler) best(in ScheduleInput, candidates []*action.Action) (in
 	return idx, key
 }
 
-// bestPassing sem gated ignora só o saldo: o empilhado e a continuação de uma finta que ainda
-// espera na fila seguem bloqueados.
+// A exceção ignora a falta de saldo, mas preserva os bloqueios da fila
+// e exige velocidade positiva em cada barra que a ação realmente cobra.
 func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Action, gated bool) (int, float64) {
 	bestIdx, bestKey := -1, 0.0
 	for i, a := range candidates {
@@ -184,7 +197,7 @@ func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Acti
 			continue
 		}
 		key, ok := rs.Priority(in, a)
-		if !ok && (gated || in.Feints[a.GetID()].PendingOrigin != uuid.Nil) {
+		if !ok && (gated || in.Feints[a.GetID()].PendingOrigin != uuid.Nil || !canOpenInDebt(a)) {
 			continue
 		}
 		if bestIdx == -1 || in.precedes(a, key, candidates[bestIdx], bestKey) {
@@ -192,6 +205,15 @@ func (rs RoundScheduler) bestPassing(in ScheduleInput, candidates []*action.Acti
 		}
 	}
 	return bestIdx, bestKey
+}
+
+func canOpenInDebt(a *action.Action) bool {
+	for _, bar := range a.Bars() {
+		if a.SpeedOn(bar) < 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // AnyEligible reports whether any pending action passes the gate that applies to it. Its
@@ -342,7 +364,7 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 func slotOf(a *action.Action) OrderSlot {
 	speeds := map[action.Bar]int{}
 	for _, bar := range a.Bars() {
-		speeds[bar] = a.SpeedOn(bar)
+		speeds[bar] = a.BarSpeed(bar)
 	}
 	return OrderSlot{ActorID: a.GetActorID(), Bars: a.Bars(), Speeds: speeds}
 }
@@ -359,8 +381,9 @@ type simKey struct {
 //
 // It keeps RoundScheduler stateless — it is created per call and dies with it.
 type simulatedBars struct {
-	base  BarStateSource
-	extra map[simKey][]int
+	base        BarStateSource
+	extra       map[simKey][]int
+	adjustments map[simKey]int
 }
 
 func (s *simulatedBars) BarState(charID uuid.UUID, bar action.Bar) (float64, []int) {
@@ -379,12 +402,26 @@ func (s *simulatedBars) BarState(charID uuid.UUID, bar action.Bar) (float64, []i
 	return carry, out
 }
 
+func (s *simulatedBars) OrderAdjustment(id uuid.UUID, bar action.Bar) int {
+	delta := s.adjustments[simKey{char: id, bar: bar}]
+	if s.base != nil {
+		delta += s.base.OrderAdjustment(id, bar)
+	}
+	return delta
+}
+
 // open records, inside the simulation only, that an action opened — on every bar it charges,
 // because a combined action moves both averages.
 func (s *simulatedBars) open(a *action.Action) {
 	for _, bar := range a.Bars() {
 		k := simKey{char: a.GetActorID(), bar: bar}
-		s.extra[k] = append(s.extra[k], a.SpeedOn(bar))
+		s.extra[k] = append(s.extra[k], a.BarSpeed(bar))
+		if delta := a.SpeedOn(bar) - a.BarSpeed(bar); delta != 0 {
+			if s.adjustments == nil {
+				s.adjustments = make(map[simKey]int)
+			}
+			s.adjustments[k] += delta
+		}
 	}
 }
 
@@ -425,6 +462,48 @@ func (rs RoundScheduler) Priority(in ScheduleInput, a *action.Action) (float64, 
 func (rs RoundScheduler) Admits(in ScheduleInput, a *action.Action) bool {
 	_, ok := rs.Priority(in, a)
 	return ok
+}
+
+// WaitingActions liga cada barra à declaração que limita o crédito de cada personagem.
+type WaitingActions map[action.Bar]map[uuid.UUID]*action.Action
+
+// WaitingActions escolhe a próxima declaração de cada personagem por barra antes
+// de liquidar qualquer saldo. A ação combinada disputa pela menor chave, como
+// na abertura. Mesmo sem saldo, vale a primeira desbloqueada. Se só houver
+// declarações bloqueadas na barra, a melhor delas ainda limita o crédito.
+func (rs RoundScheduler) WaitingActions(in ScheduleInput) WaitingActions {
+	if in.Queue == nil || in.Queue.IsEmpty() {
+		return nil
+	}
+	type choice struct {
+		act     *action.Action
+		key     float64
+		blocked bool
+	}
+	best := map[simKey]choice{}
+	pending := in.Queue.All()
+	for _, a := range pending {
+		key, _ := rs.Priority(in, a)
+		blocked := a.IsBlockedIn(pending) || in.Feints[a.GetID()].PendingOrigin != uuid.Nil
+		for _, bar := range a.Bars() {
+			if bar == action.BarAction && in.WaitBehindStrike[a.GetID()] {
+				continue
+			}
+			k := simKey{char: a.GetActorID(), bar: bar}
+			prev := best[k]
+			if prev.act == nil || (prev.blocked && !blocked) || (prev.blocked == blocked && in.precedes(a, key, prev.act, prev.key)) {
+				best[k] = choice{act: a, key: key, blocked: blocked}
+			}
+		}
+	}
+	waiting := WaitingActions{}
+	for k, pick := range best {
+		if waiting[k.bar] == nil {
+			waiting[k.bar] = map[uuid.UUID]*action.Action{}
+		}
+		waiting[k.bar][k.char] = pick.act
+	}
+	return waiting
 }
 
 // BestPendingFor returns the pending action that would open first for one character on one
@@ -527,8 +606,13 @@ func (rs RoundScheduler) keyOnBar(in ScheduleInput, a *action.Action, bar action
 	// place of the real key let an ineligible action's sentinel outrank an eligible one's
 	// genuinely negative key. Returning the real key regardless of ok closes that without
 	// touching what ok means to either caller.
+	// A média da chave inclui as velocidades reais de todas as ações.
+	// Reponha na soma a diferença dos pagamentos anteriores, só para a ordem.
+	if len(acted) > 0 {
+		speed += in.Bars.OrderAdjustment(a.GetActorID(), bar)
+	}
 	key := eco.Key(carry, acted, speed, price) - float64(a.QueueDelay(bar))
-	if !eco.IsEligible(carry, acted, speed, price) {
+	if !eco.IsEligible(carry, acted, a.BarSpeed(bar), price) {
 		return key, false
 	}
 	return key, true

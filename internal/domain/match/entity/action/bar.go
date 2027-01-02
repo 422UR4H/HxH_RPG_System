@@ -39,7 +39,8 @@ func (a *Action) Bars() []Bar {
 	return []Bar{BarMove}
 }
 
-// HasRealMove indica um movimento que participa da fila, das barras e do mapa.
+// HasRealMove indica um movimento que cobra a barra e desloca a peça.
+// A ordem entre movimentos na fila também vale para uma imitação.
 func (a *Action) HasRealMove() bool { return a.Move != nil && a.Feint == nil }
 
 // PaidStrike indica o repelir ou o contra-ataque, inclusive o que caiu na reação padrão e guarda
@@ -51,7 +52,8 @@ func (a *Action) PaidStrike() bool {
 
 // FakesMoveSpeed indica a finta que imita um ataque com movimento. Ela rola uma velocidade de
 // movimento só para a mesa ver: duas velocidades iguais denunciariam a imitação (PO, 2026-12-24).
-// A fila, as barras e o mapa a ignoram. Na que imita só movimento, a mesa vê o total da Finta.
+// A ordem entre movimentos continua valendo. A chave e o pagamento reais
+// usam só a Finta. Na que imita só movimento, a mesa vê o total da Finta.
 func (a *Action) FakesMoveSpeed() bool { return a.Feint != nil && a.Move != nil && a.Attack != nil }
 
 // chargesActionBar reports whether the action carries anything paid from the action bar, as
@@ -114,6 +116,19 @@ func (a *Action) SpeedOn(bar Bar) int {
 		return 0
 	}
 	return a.Speed.Result
+}
+
+// BarSpeed é a contribuição para o saldo. SpeedOn continua sendo a velocidade
+// real para a ordem, o preço e a exceção que abre a primeira ação de um devedor.
+func (a *Action) BarSpeed(bar Bar) int {
+	speed := a.SpeedOn(bar)
+	if speed >= 0 {
+		return speed
+	}
+	if bar == BarMove {
+		return speed + a.StatusBarRelief.Move
+	}
+	return speed + a.StatusBarRelief.Action
 }
 
 // SpeedBonus é um bônus em cada barra (velocidade da ação e do movimento).

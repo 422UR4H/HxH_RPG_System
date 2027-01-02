@@ -1570,11 +1570,17 @@ mappings:
         confidence: directly_affected
     notes: WallContactSlots — the cells that touch a wall (reach for interact, out_of_reach); mirrors the front's wallContactSlots
 
+  # O ajuste de velocidade também pode ser gasto antes do ato, na primeira
+  # espera que o inclui no crédito. Veja SpendWaitingSpeed e duel_modifiers.go.
   - code_path: internal/domain/match/modifier.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
     notes: >-
@@ -1596,10 +1602,14 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+    notes: A sessão gasta os modificadores no ato ou na primeira espera aplicável e atualiza a fila com os mesmos dados. A reserva da esquiva não paga a espera.
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:
@@ -2323,6 +2333,8 @@ mappings:
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
+      turnActionWireLocked consulta ProjectOpenAction no envio do turno e na
+      reconexão. Os totais do golpe imitado incluem os ajustes daquela leitura.
       Lobby lifecycle WS messages (cancel_lobby, lobby_closed, lobby_not_open) +
       piece_moved/piece_removed/map_full_state broadcast; wall_hp_changed +
       wall_state_changed from WallResults. B14 (spec 2026-09-27-combat-closure-back
@@ -2480,15 +2492,27 @@ mappings:
         confidence: possibly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/testes.md
+        confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
       match_session.go resolve testes na reação que herdou a abertura,
       aplica a surpresa na primeira inclusão de cada alvo e anuncia
       releituras da corrente quando um status muda o resultado.
-      bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
-      match-combat-ws.md § bars_updated, regra em combat-engine.md.
+      bar_accounts.go calcula por leitor a fila, o preço, os ajustes e a validade
+      dos elos. O saldo próprio usa o preço visível. A espera considera
+      o ataque imitado antes da sucessora e exclui a margem vencida.
+      bar_projection.go limita o crédito e a dívida de aparar.
+      feint_bars.go avança as contas e conserva os passos compartilhados durante
+      a sobreposição de imitações. bars_view.go consulta a conta em PlayerBarsView
+      e aplica os mesmos ajustes à declaração em ProjectOpenAction.
+      Contrato em match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain
       services. Mudar seus métodos, campos ou as interfaces invertidas
       (TargetReader, PiecePositionSource) invalida os diagramas de módulos e de
@@ -2807,12 +2831,16 @@ mappings:
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
     notes: >-
-      ResourceBar é a forma das DUAS barras (ActionBar e MoveBar, dentro de
-      CharacterStatus): Balance (saldo que carrega entre rounds) e Speeds (histórico
-      das velocidades roladas no round corrente). Fase 1 só definiu a forma — a
-      aritmética de fechamento do round (média, preço, teto, carry-over) chegou na
-      Fase 3, em service.BarEconomy e service.RoundScheduler.
+      ResourceBar mantém o saldo real e as velocidades usadas. PublicBalance
+      protege a passiva em ambas as barras, inclusive após a reconexão.
 
   - code_path: internal/domain/match/entity/action/roll_condition.go
     dev_docs:
@@ -2842,6 +2870,23 @@ mappings:
       ordenação passou para service.RoundScheduler, calculada na hora da seleção.
       flows/05-lacunas.md §2 (resolvido na Fase 3).
 
+  - code_path: internal/domain/match/entity/action/stack.go
+    dev_docs:
+      - path: docs/dev/match/actions.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
+    notes: >-
+      IsBlockedIn ordena movimentos reais e imitados do mesmo ator.
+      Move.StackedOn indica o trecho real que fornece a origem no mapa.
+
   - code_path: internal/domain/match/entity/action/bar.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -2850,9 +2895,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      Bar (action/move) e Bars() — quais barras uma action cobra; uma ação combinada
-      (Move + Attack na mesma Action) cobra as duas. SpeedOn(bar) devolve a
-      velocidade certa por barra, sem re-rolar nada. Fase 3.
+      Bars identifica as barras cobradas. SpeedOn lê a velocidade real para ordem
+      e preço. BarSpeed lê a contribuição para o saldo, inclusive na prévia.
 
   - code_path: internal/domain/match/service/bar_economy.go
     dev_docs:
@@ -2864,18 +2908,28 @@ mappings:
     notes: >-
       Aritmética de uma barra, stateless: Mean (float64, nunca trunca), Balance,
       Key (só ordena) e IsEligible (os DOIS porteiros — primeira ação contra a
-      barra, segunda em diante contra o troco), CloseBalance (carry-over com teto).
+      barra, segunda em diante contra o troco), CloseBalance e IdleBalance
+      (saldo com teto e crédito de quem esperou limitado pela própria velocidade).
       Entradas são int; tudo derivado é float64. Fase 3.
 
   - code_path: internal/domain/match/service/round_scheduler.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
-      FreezeAt congela o preço por barra na primeira seleção que vê trabalho
+      WaitingActions respeita WaitBehindStrike só na barra de ação da
+      imitação, sem alterar os preços e a seleção de quem abre.
+      Na falta de pagantes, a primeira abertura por dívida exige velocidade
+      positiva em cada barra usada. A chave preserva as velocidades reais.
+      ProvisionalPrices usa o piso por barra para filtrar as declarações e seleciona
+      a menor velocidade restante. FreezeAt congela o preço por barra na primeira seleção que vê trabalho
       pendente nela. SelectNext escolhe a próxima ação a abrir; AnyEligible é o
       predicado de fechamento do round (sua negação); ProjectOrder é a barra geral
       publicada. keyOf/keyOnBar computam a chave na hora — nunca guardada — e

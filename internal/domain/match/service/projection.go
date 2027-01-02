@@ -354,6 +354,7 @@ func ProjectAction(a action.Action, v Viewer, isSettled bool) action.Action {
 				mv := *a.Move
 				if a.Attack == nil {
 					mv.FinalSpeed = a.Speed.Result
+					out.StatusBarRelief.Move = a.StatusBarRelief.Action
 					out.TargetID, out.Speed = nil, action.ActionSpeed{}
 				}
 				if mv.Speed != nil {

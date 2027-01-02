@@ -502,3 +502,34 @@ func TestStackedMoves_NoOriginCannotProduceAVectorAfterPlacement(t *testing.T) {
 		t.Error("a destination from a declaration without a piece became a usable origin")
 	}
 }
+
+// A precedência entre movimentos é de ordem de chegada. A geometria e
+// a remoção em cascata continuam seguindo só os deslocamentos físicos.
+func TestImitatedMovementOrdersButDoesNotAnchorRealMoves(t *testing.T) {
+	r := newDuelRig(t, enum.Race)
+	r.s.SetRollSource(fixedSource{face: 6})
+	head := r.enqueue(t, r.px, moveTo(r.x, 1, 1, 0))
+	fake := fakeAttack(r.x, r.y)
+	fake.Move = moveTo(r.x, 8, 8, 0).Move
+	r.enqueue(t, r.px, fake)
+	r.enqueue(t, r.px, bareAction(r.x)) // ocupa o vínculo da finta
+	last := r.enqueue(t, r.px, moveTo(r.x, 3, 1, 0))
+	if last.Move.StackedOn != head.GetID() || r.s.MoveChainTail(r.x) != last {
+		t.Fatal("the imitation changed the physical chain")
+	}
+	if _, err := r.s.PullAction(fake.GetID()); !errors.Is(err, matchsession.ErrStackedOnPending) {
+		t.Fatalf("imitation jumped ahead of the real movement: %v", err)
+	}
+	if _, err := r.s.PullAction(head.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.s.PullAction(last.GetID()); !errors.Is(err, matchsession.ErrStackedOnPending) {
+		t.Fatalf("real movement jumped ahead of the imitation: %v", err)
+	}
+	if dropped, err := r.s.CancelAction(r.px, fake.GetID()); err != nil || len(dropped) != 1 || !r.s.IsQueued(last.GetID()) {
+		t.Fatalf("imitation cancellation affected displacement: %v, %v", dropped, err)
+	}
+	if _, err := r.s.PullAction(last.GetID()); err != nil {
+		t.Fatal(err)
+	}
+}
