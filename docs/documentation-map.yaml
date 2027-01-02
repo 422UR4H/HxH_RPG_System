@@ -514,7 +514,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-        reason: Os avisos de peça por Escondido e o reenvio do mapa após uma mudança de visão compartilham a trava de publicação.
+        reason: A entrada e os avisos de peça por Escondido aguardam a publicação da visão final do lote de paredes.
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -548,6 +548,7 @@ mappings:
     notes: >-
       Ordem de arrastos, remoção, mudança da porta, barras e status com comandos concorrentes.
       O mapa do dono precede a remoção por Escondido e o arrasto fica no histórico da cena original.
+      Quem entra durante um lote de paredes já recebe a visão final no primeiro mapa.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -1879,7 +1880,9 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: Visão a cada parede do lote, abertura do turno pelo atalho e descoberta ao chegar.
+    notes: >-
+      Visão a cada parede, abertura do turno pelo atalho e descoberta ao chegar.
+      O lote publica a visão final uma única vez, inclusive com uma tentativa sem efeito no fim.
 
   - code_path: internal/app/game/secret_door_preview_e2e_test.go
     dev_docs:
@@ -2632,7 +2635,7 @@ mappings:
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       As interações usam a descoberta de cada jogador para os avisos de porta e o movimento.
       A prévia de uma interação com porta secreta aguarda a visão da chegada e inclui as reações já aceitas.
-      pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
+      wallSightBatch registra a visão por mudança e publica os polígonos e mapas finais antes de syncSight.
       masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
       empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu
       ordena arrastos e colocações entre abas sem bloquear add_npc. Os demais leitores de
@@ -2685,8 +2688,9 @@ mappings:
       mergePlayerMemories toma mapPublishMu para escrita até enfileirar
       os mapas dos jogadores afetados já conectados. Run também toma essa
       trava para escrita antes de incluir a conexão e a solta depois dos
-      retratos iniciais. Os avisos de dispatchMapChange, inclusive os de
-      porta secreta só para o mestre, e o mapa do dono usam a leitura.
+      retratos iniciais. As interações com paredes também usam a escrita
+      até publicar a visão final do lote. Os avisos de dispatchMapChange
+      e o mapa do dono usam a leitura.
       No lobby, loadBoard compara lobbySaved antes da consulta com lobbyEdits
       ao instalar o resultado para preservar a última edição do mesmo anexo.
       No lobby, sendReplacementLobbyMap usa a escrita para atualizar o

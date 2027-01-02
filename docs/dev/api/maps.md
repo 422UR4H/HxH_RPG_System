@@ -509,11 +509,18 @@ Quando uma parede muda, a sala recalcula a visão de todos os participantes,
 inclusive de quem está desconectado. Um [teste público](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
 pedido em seguida já usa essa visão para definir seus leitores.
 
-Cada jogador conectado recebe os polígonos depois do aviso da parede que lhe
-couber (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`). Se descobriu
-uma porta ou mudou o conjunto de peças ou paredes à vista, recebe em seguida o [mapa filtrado](#map_full_state)
-antes das atualizações de barras e status. Trancar ou revelar uma porta
-sem mudar a visão mantém o envio dos polígonos e dispensa o reenvio do mapa.
+Cada jogador conectado recebe os polígonos depois dos avisos de parede que
+lhe couberem (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`).
+A sala envia um único `visibility_updated` com os polígonos finais do lote.
+Isso vale tanto para a mão direta do mestre quanto para as interações
+aplicadas na abertura do turno.
+
+Quem passou a ver um conjunto diferente de peças ou paredes entre o início
+e o fim do lote recebe em seguida um [mapa filtrado](#map_full_state), antes
+das atualizações de barras e status. Quem descobriu uma porta ou explorou
+uma parede nova também recebe o mapa, mesmo que a visão volte à inicial.
+Trancar ou revelar uma porta sem mudar a visão mantém o envio dos polígonos
+e dispensa o reenvio do mapa.
 
 O mestre não recebe `visibility_updated`. Quando uma peça de jogador se move,
 o dono recebe os polígonos no `map_full_state`.
@@ -642,8 +649,8 @@ Momentos do reenvio:
 - na resposta ao `watch_piece_view`;
 - depois de cada `piece_moved`/`piece_removed` (qualquer peça — inclusive NPC, movimento do
   turno, fuga, arrasto do mestre);
-- depois de cada recálculo de visão dos jogadores (`visibility_updated`): porta aberta/fechada,
-  parede derrubada, porta secreta revelada;
+- depois de `visibility_updated`, ao fim do lote de interações, da derrubada de
+  uma parede ou da revelação de uma porta secreta.
 - depois de cada `map_full_state` que reenvia o tabuleiro inteiro (início da partida,
   recarga do tabuleiro).
 
@@ -669,7 +676,8 @@ Entre interações do mesmo lote, a sala atualiza a visão. Por exemplo, o
 mestre abre uma porta secreta e fecha a porta comum que permitia vê-la.
 O jogador que a viu abrir conserva a descoberta. Na ordem inversa, ele só
 vê a porta comum fechar. Se a mão do mestre abre e fecha a própria porta
-secreta no mesmo lote, quem a viu recebe os dois avisos.
+secreta no mesmo lote, quem a viu recebe os dois avisos. Depois chegam os
+polígonos finais e o mapa com a porta já conhecida e fechada.
 
 **Vazamento conhecido (adiado):** um jogador que já conhece uma porta fica
 sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da

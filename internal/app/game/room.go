@@ -356,7 +356,7 @@ type Room struct {
 	afterTickPersist func()
 	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
 	afterSessionWallUpdate func()
-	// Barreiras de teste antes do recálculo da visão e do aviso de remoção.
+	// Barreiras de teste antes de publicar a visão e avisar a remoção.
 	afterWallNotice    func()
 	afterMasterRemoval func()
 	// afterMapSnapshot pausa o teste entre a captura sob r.mu e o filtro da névoa.
@@ -2508,6 +2508,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				views  map[uuid.UUID]masteraction.View
 			}
 			var changed []wallRecord
+			var lastApplied bool
+			sight := r.beginWallSight()
 			for i, targetID := range ma.TargetID {
 				wallID := targetID.String()
 				r.mu.RLock()
@@ -2531,23 +2533,28 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				if ma.Interact.Kind == action.InteractDestroy {
 					// Destroyed lives in the HP news, gated by line of sight to the wall — what
 					// an attack that brought it down would have sent.
-					r.broadcastWallHpChanged(updated)
+					sight.broadcastWallHpChanged(updated)
 					views = r.sessionViews(seenWall(updated))
 				} else {
-					views = r.broadcastWallStateChangedGated(wallID, updated.Open, updated.Locked)
+					views = sight.broadcastWallStateChangedGated(wallID, updated.Open, updated.Locked)
 				}
 				changed = append(changed, wallRecord{wallID: wallID, views: views})
 				// A próxima parede do lote já usa a visão e as descobertas desta mudança.
-				if i+1 < len(ma.TargetID) {
-					r.pushVisibilityUpdates()
+				lastApplied = i+1 == len(ma.TargetID)
+				if !lastApplied {
+					sight.update()
 				}
 			}
 			r.refreshStrikeReach()
 			if r.afterWallNotice != nil {
 				r.afterWallNotice()
 			}
-			// Wall geometry may have changed (open/close) → recompute and push LOS.
-			r.pushVisibilityUpdates()
+			// Preserve a leitura de alcance antes do último recálculo.
+			// Se só os primeiros alvos se aplicaram, a visão já está atual.
+			if lastApplied || len(changed) == 0 {
+				sight.update()
+			}
+			sight.finish()
 			r.persistBoardOutsideTurn("wall_interact")
 			for _, c := range changed {
 				r.recordMasterAction(masteraction.KindWallInteract,
@@ -4062,7 +4069,8 @@ func barsViewKey(p BarsUpdatedPayload) []byte {
 
 // O histórico da mão do mestre e o aviso usam os mesmos leitores. O
 // recálculo seguinte guarda também quem passou a enxergar a porta aberta.
-func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) map[uuid.UUID]masteraction.View {
+func (b *wallSightBatch) broadcastWallStateChangedGated(wallID string, open, locked bool) map[uuid.UUID]masteraction.View {
+	r := b.room
 	r.mu.RLock()
 	w := r.walls[wallID]
 	private := domainservice.PrivateDoor(w)
@@ -4075,7 +4083,7 @@ func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) 
 	}
 	r.mu.RUnlock()
 	msg := NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{WallID: wallID, Open: open, Locked: locked})
-	r.dispatchMapChange(func(pid uuid.UUID, master bool) *Message {
+	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
 		if private && !master && views[pid] != masteraction.ViewFull {
 			return nil
 		}
@@ -4087,8 +4095,9 @@ func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) 
 // broadcastWallHpChanged dispatches wall_hp_changed only to clients who can see the wall.
 // The master always receives it. The payload carries no wall type, so this never leaks
 // secret-door identity.
-func (r *Room) broadcastWallHpChanged(w mapentity.WallSegment) {
-	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
+func (b *wallSightBatch) broadcastWallHpChanged(w mapentity.WallSegment) {
+	r := b.room
+	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
 		if !isMaster && !domainservice.IsWallInSight(w, r.visibilityFor(pid)) {
 			return nil
 		}
@@ -4160,10 +4169,9 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 
 // O aviso da parede já saiu. O mapa atualizado precisa chegar antes das barras e dos status.
 func (r *Room) pushVisibilityUpdates() {
-	r.publishWallSight()
-	// O que mudou a visão dos jogadores (uma parede, uma revelação) muda a da peça observada também.
-	r.pushMasterPieceView()
-	r.syncSight()
+	sight := r.beginWallSight()
+	sight.update()
+	sight.finish()
 }
 
 // buildPieceView é o piece_view da peça que o mestre observa: o que ela vê agora, de onde
@@ -5675,24 +5683,28 @@ func (r *Room) mirrorWallLocked(w mapentity.WallSegment) {
 // O golpe chega aplicado. O aviso de dano depende da visão da parede e
 // não carrega o tipo dela, inclusive para uma porta ainda desconhecida.
 func (r *Room) broadcastWallDamage(res *domainservice.TurnResolution) {
-	if res == nil {
+	if res == nil || len(res.WallResults) == 0 {
 		return
 	}
+	sight := r.beginWallSight()
+	defer sight.finish()
 	changed := false
 	for _, wr := range res.WallResults {
 		if wr.Kind == domainservice.WallResultKindAttack && wr.Failure == "" {
-			r.broadcastWallHpChanged(wr.UpdatedWall)
+			sight.broadcastWallHpChanged(wr.UpdatedWall)
 			changed = true
 		}
 	}
 	if changed {
-		r.pushVisibilityUpdates()
+		sight.update()
 	}
 }
 
 // Depois de gravar o turno anterior e mover a peça, cada interação lê o
 // tabuleiro deixado pela anterior. Uma tentativa sem efeito não gera aviso.
 func (r *Room) applyOpeningInteractions(session *matchsession.MatchSession, a *action.Action, res *domainservice.TurnResolution) {
+	sight := r.beginWallSight()
+	defer sight.finish()
 	index := 0
 	for i, wr := range res.WallResults {
 		if wr.Kind != domainservice.WallResultKindInteract {
@@ -5707,8 +5719,8 @@ func (r *Room) applyOpeningInteractions(session *matchsession.MatchSession, a *a
 		}
 		r.mu.Unlock()
 		if wr.Failure == "" {
-			r.broadcastWallStateChangedGated(w.ID, w.Open, w.Locked)
-			r.pushVisibilityUpdates()
+			sight.broadcastWallStateChangedGated(w.ID, w.Open, w.Locked)
+			sight.update()
 		}
 		r.mu.Lock()
 		session.RecordInteractionReaders(index)

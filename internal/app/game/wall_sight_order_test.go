@@ -391,3 +391,60 @@ func TestWallSightMasterDragBeforeHidden(t *testing.T) {
 		t.Fatalf("owner received %v, want drag map before NPC removal", got)
 	}
 }
+
+// Entre os dois toggles, a porta esconde o guarda. Um jogador que
+// entra ao fim do lote deve recebê-lo já no primeiro mapa.
+func TestWallSightRegistrationDuringBatch(t *testing.T) {
+	grid := mapentity.GridShape{Kind: mapentity.GridKindSquare, Cols: 20, Rows: 20, CellSize: 64}
+	door := mapentity.WallSegment{
+		ID: pieceViewDoorID, P1: [2]float64{512, 0}, P2: [2]float64{512, 1280},
+		WallType: mapentity.WallTypeDoor, Sense: mapentity.SenseSight, HP: 50, MaxHP: 50, Open: true,
+	}
+	r, pid := fogRoomOn(t, grid, []mapentity.WallSegment{door}, squareSlot(2, 2))
+	npc := registerFogNPC(t, r)
+	r.pieces["guard"] = PieceMovedPayload{PieceID: "guard", CharacterID: npc.String(), Slot: squareSlot(12, 2)}
+	recompute(t, r, pid)
+	r.boardLoaded = true
+	paused, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	r.afterWallNotice = func() { close(paused); <-resume }
+	go r.Run()
+	defer r.Stop()
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	id := uuid.MustParse(door.ID)
+	raw := pieceViewRaw(t, MsgTypeEnqueueMasterAction, MasterActionPayload{
+		TargetIDs: []uuid.UUID{id, id}, Interact: &InteractPayload{Kind: "toggle"},
+	})
+	go func() {
+		defer close(done)
+		r.handleClientMessage(NewClient(r.masterUUID, nil, "master"), raw)
+	}()
+	withinTimeout(t, 2*time.Second, "wall notices", func() { <-paused })
+	player := NewClient(pid, nil, "player")
+	if err := r.Register(player); err != nil {
+		t.Fatal(err)
+	}
+	// Se o registro pode entrar antes da publicação, deixe-o acabar.
+	if r.mapPublishMu.TryRLock() {
+		r.mapPublishMu.RUnlock()
+		withinTimeout(t, 2*time.Second, "early registration", func() { <-player.roomReady })
+	}
+	release()
+	withinTimeout(t, 2*time.Second, "registration and batch", func() {
+		<-player.roomReady
+		<-done
+	})
+	var maps int
+	for _, msg := range drainAll(t, player) {
+		if msg.Type == MsgTypeMapFullState {
+			maps++
+			board := decodeMapFull(t, &msg)
+			if !hasPieceForCharacter(board.Pieces, npc.String()) || len(board.Walls) != 1 || !board.Walls[0].Open {
+				t.Errorf("map %d does not show the guard through the open door", maps)
+			}
+		}
+	}
+	if maps != 1 {
+		t.Errorf("received %d maps on registration, want 1", maps)
+	}
+}

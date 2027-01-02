@@ -1403,10 +1403,11 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    A mão direta dispensa confirmação. Para uma porta secreta sem revelação
    pública, [`wall_state_changed`](maps.md#wall_state_changed) chega ao mestre,
    a quem já a descobriu e a quem a vê abrir. A sala processa `targetIds` em
-   ordem. Depois de cada mudança, cada jogador recebe
-   [`visibility_updated`](maps.md#visibility_updated) antes da próxima parede.
-   Quem descobriu uma porta ou passou a ver um conjunto diferente de peças
-   e paredes recebe também `map_full_state`. Essa interação
+   ordem e atualiza a visão entre as mudanças. Depois dos avisos das paredes,
+   cada jogador conectado recebe um [`visibility_updated`](maps.md#visibility_updated)
+   com os polígonos finais do lote. Quem descobriu uma porta, explorou uma
+   parede nova ou passou a ver um conjunto diferente de peças e paredes
+   recebe também `map_full_state`. Essa interação
    **retorna sem ack**. Um `targetId` que EXISTE no tabuleiro mas cujo `interact.kind` não se
    aplica a ele (`lockpick`/`examine` — exigem rolagem, ainda não implementado) é ignorado em
    silêncio; um `targetId` que o servidor não conhece de jeito nenhum responde `unknown_wall`
@@ -2542,7 +2543,9 @@ junto é de turno aberto.
   passagem aberta quando o golpe cair sem saber quem a abriu.
   Com várias paredes em `targetId`, cada interação tem seus próprios
   leitores. Se a segunda porta dá visão da primeira, a descoberta vale
-  dali em diante.
+  dali em diante. Quando há uma ou mais interações aplicadas, cada jogador
+  conectado recebe um único [`visibility_updated`](maps.md#visibility_updated)
+  após os avisos das paredes do lote.
   O [histórico](match-history.md) conserva os dois instantes.
 - Numa interação com porta secreta sem revelação pública, a primeira prévia
   do mestre espera a aplicação de todas as interações do turno e os avisos

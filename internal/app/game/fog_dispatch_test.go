@@ -196,7 +196,9 @@ func TestBroadcastWallStateChangedGated_UnrevealedSecretDoorIsMasterOnly(t *test
 	room.clients[masterUUID] = master
 	room.clients[playerUUID] = player
 
-	room.broadcastWallStateChangedGated("sd1", true, false)
+	sight := room.beginWallSight()
+	sight.broadcastWallStateChangedGated("sd1", true, false)
+	sight.finish()
 
 	select {
 	case data := <-master.send:

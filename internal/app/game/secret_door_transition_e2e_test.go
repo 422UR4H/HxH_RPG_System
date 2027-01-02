@@ -59,6 +59,97 @@ func secretNotices(t *testing.T, c *collector) []bool {
 	return states
 }
 
+// O primeiro mapa vem na conexão. Só a visão do fim do lote deve seguir
+// os avisos das paredes, mesmo quando uma descoberta aconteceu no meio.
+func checkBatchSight(t *testing.T, c *collector, newMap bool) {
+	t.Helper()
+	wantMaps := 1
+	if newMap {
+		wantMaps++
+	}
+	events := messageTypes(c.snapshotMessages())
+	vis := slices.Index(events, game.MsgTypeVisibilityUpdated)
+	if c.count(game.MsgTypeVisibilityUpdated) != 1 || c.count(game.MsgTypeMapFullState) != wantMaps ||
+		slices.Contains(events[vis+1:], game.MsgTypeWallStateChanged) {
+		t.Errorf("want one sight update after the walls and %d maps including the initial map, got %v", wantMaps, events)
+	}
+	if !newMap || vis < 0 {
+		return
+	}
+	board := lastMapFullState(t, c)
+	polys := lastOf[game.VisibilityUpdatedPayload](t, c, game.MsgTypeVisibilityUpdated).VisiblePolygons
+	if !slices.Contains(events[vis+1:], game.MsgTypeMapFullState) || len(polys) != 1 ||
+		len(board.VisiblePolygons) != 1 || !slices.Equal(polys[0], board.VisiblePolygons[0]) {
+		t.Errorf("map does not follow the final polygons: %v", events)
+	}
+}
+
+// O observador conhece A como parede. B fecha antes da tentativa em A.
+// Nem a contagem dos avisos pode identificar a porta secreta atrás de B.
+func TestSecretDoorBatchBehindDivider(t *testing.T) {
+	for _, who := range []string{"npc", "master"} {
+		for _, typ := range []mapentity.WallType{mapentity.WallTypeSecretDoor, mapentity.WallTypeWall} {
+			t.Run(who+"/"+string(typ), func(t *testing.T) {
+				f := newCombatFixture(t, withBystander, withNPCTarget)
+				a, b := secretPassage(), moveBoardWall
+				a.P1, a.P2, a.Sense, a.WallType = moveBoardWall.P1, moveBoardWall.P2, mapentity.SenseSight, typ
+				if typ == mapentity.WallTypeWall {
+					a.DoorSubtype = nil
+				}
+				b.ID, b.WallType, b.Open = secondDoorID, mapentity.WallTypeDoor, true
+				b.P1[0], b.P2[0] = 576, 576
+				seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{
+					squarePiece(attackerPieceID, f.attackerID, 12, 4),
+					squarePiece(statusNPCPieceID, f.npcID, 9, 5),
+					squarePiece(bystanderPieceID, f.bystanderID, 5, 5),
+				}, []mapentity.WallSegment{a, b})
+				master, player, observer, mc, pc, bc := f.connectTable(t)
+				defer closeLobbySocket(master)
+				defer closeLobbySocket(player)
+				defer closeLobbySocket(observer)
+				checkSecretMap(t, lastMapFullState(t, bc), false, false)
+				targets := []string{b.ID, a.ID}
+				if who == "npc" {
+					request := doorRequest(f.npcID, "toggle")
+					request["targetId"], request["confirm"] = targets, true
+					sendWS(t, master, "enqueue_action", request)
+					openNext(t, master, mc)
+				} else {
+					sendWS(t, master, "enqueue_master_action", map[string]any{
+						"targetIds": targets, "interact": map[string]any{"kind": "toggle"},
+					})
+				}
+				chatBarrier(t, master, mc, pc, bc)
+				checkBatchSight(t, bc, true)
+				board := lastMapFullState(t, bc)
+				checkSecretMap(t, board, false, false)
+				notice := lastOf[game.WallStateChangedPayload](t, bc, game.MsgTypeWallStateChanged)
+				if bc.count(game.MsgTypeWallStateChanged) != 1 || notice.WallID != b.ID || notice.Open || hasPiece(board.Pieces, statusNPCPieceID) {
+					t.Errorf("observer should see only B close and lose the NPC, got %+v, %+v", notice, board.Pieces)
+				}
+				secret := typ == mapentity.WallTypeSecretDoor
+				wantNotices := 1
+				if secret {
+					wantNotices++
+				}
+				if mc.count(game.MsgTypeVisibilityUpdated) != 0 || mc.count(game.MsgTypeWallStateChanged) != wantNotices {
+					t.Errorf("unexpected master updates: %v", messageTypes(mc.snapshotMessages()))
+				}
+				checkBatchSight(t, pc, secret)
+				checkSecretMap(t, lastMapFullState(t, pc), secret, secret)
+				if who == "npc" {
+					closeTurnAndWait(t, master, mc)
+					chatBarrier(t, master, mc, pc, bc)
+					walls := lastResolutionUpdated(t, bc).Walls
+					if len(walls) != 2 || walls[1].WallID != a.ID || walls[1].Failure != "notApplicable" || walls[1].Open {
+						t.Errorf("observer should see a failed toggle on A, got %+v", walls)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestSecretDoorMasterBatchFollowsEachChange(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -68,6 +159,7 @@ func TestSecretDoorMasterBatchFollowsEachChange(t *testing.T) {
 		{"through", []string{reachDoorID, secondDoorID}, []bool{true}},
 		{"blocked", []string{secondDoorID, reachDoorID}, nil},
 		{"double", []string{reachDoorID, reachDoorID}, []bool{true, false}},
+		{"same sight", []string{secondDoorID, secondDoorID}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDoorTransition(t, false, true, false)
@@ -83,6 +175,9 @@ func TestSecretDoorMasterBatchFollowsEachChange(t *testing.T) {
 			if got := secretNotices(t, pc); !slices.Equal(got, tc.seen) || len(secretNotices(t, bc)) != 0 {
 				t.Errorf("secret notices %v, want %v", got, tc.seen)
 			}
+			checkBatchSight(t, pc, tc.name != "same sight")
+			checkBatchSight(t, bc, false)
+			checkSecretMap(t, lastMapFullState(t, pc), len(tc.seen) > 0, len(tc.seen) == 1)
 			records := f.masterActions.await(t, 2, 2*time.Second)
 			for i, id := range tc.targets {
 				_, playerSaw := records[i].ProjectFor(false, f.playerUUID)
@@ -137,6 +232,9 @@ func TestSecretDoorTurnBatchFollowsEachChange(t *testing.T) {
 			if got := secretNotices(t, pc); !slices.Equal(got, want) || len(secretNotices(t, bc)) != 0 {
 				t.Errorf("secret notices %v, want %v", got, want)
 			}
+			checkBatchSight(t, pc, true)
+			checkBatchSight(t, bc, false)
+			checkSecretMap(t, lastMapFullState(t, pc), tc.known, tc.known && !tc.secretOpen)
 			closeTurnAndWait(t, master, mc)
 			chatBarrier(t, master, mc, pc, bc)
 			for pid, c := range map[uuid.UUID]*collector{f.masterUUID: mc, f.playerUUID: pc, f.bystanderUUID: bc} {

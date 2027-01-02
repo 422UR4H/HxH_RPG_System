@@ -339,7 +339,9 @@ func TestFirstMasterMapBeforeSecretDoorChange(t *testing.T) {
 	started, sent := make(chan struct{}), make(chan struct{})
 	go func() {
 		close(started)
-		r.broadcastWallStateChangedGated(id, false, door.Locked)
+		sight := r.beginWallSight()
+		sight.broadcastWallStateChangedGated(id, false, door.Locked)
+		sight.finish()
 		close(sent)
 	}()
 	<-started
