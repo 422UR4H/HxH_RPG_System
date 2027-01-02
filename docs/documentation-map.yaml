@@ -1266,7 +1266,14 @@ mappings:
       - path: docs/game/tempo.md
         confidence: directly_affected
         reason: Segundos vencidos e pausa antes da morte.
-    notes: Acerto do tempo real pelo tick e antes de pausar ou mudar efeitos.
+    notes: Acerto do tempo real pelo tick e antes de pausar ou mudar efeitos. Preserva a referência ao aviso de cada pausa antes da morte.
+  - code_path: internal/app/game/clock_dying_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: Validade do aviso de morte após gravar a pausa, retomada, novas pausas e projeção da Vida e do aviso por destinatário.
   - code_path: internal/app/game/clock_elapsed_e2e_test.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -1315,7 +1322,7 @@ mappings:
       - path: docs/game/tempo.md
         confidence: directly_affected
         reason: 'Os status e o relógio: prévia do salto, devolução no recuo, pausa antes da morte'
-    notes: 'Prévia do salto, pergunta do recuo e devolução, tempo real (ticker, pausa dying, deathAllowedAt), announce_dying, gravação com turno aberto (sem TurnID)'
+    notes: 'Prévia do salto, pergunta do recuo e devolução, tempo real (ticker, identidade da pausa dying até o envio, deathAllowedAt), announce_dying, gravação com turno aberto (sem TurnID)'
   - code_path: internal/application/match/get_match_history_automatic.go
     dev_docs:
       - path: docs/dev/api/match-history.md

@@ -700,8 +700,13 @@ com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo 
 ```
 
 `characterIds`: quem morreria; `at` (naïve): o segundo da morte. Volta no `match_full_state` do mestre
-(`dyingWarning`, mesma forma) enquanto o relógio está parado por esse motivo; some no próximo `play_clock`,
-ajuste ou troca de cena.
+(`dyingWarning`, mesma forma) enquanto o relógio está parado por esse motivo. Some no próximo `play_clock`,
+ajuste ou troca de cena ou mapa.
+
+A pausa chega com `running: false`. Se o mestre retomar o relógio antes de a sala enviar
+a pausa, ela descarta o `clock_changed` e o `dying_warning` daquela pausa. A Vida já cobrada
+continua valendo e a atualização de Vida pode chegar depois da retomada. Uma nova pausa
+antes da morte tem seu próprio aviso.
 
 **Dar ▶ de novo** (`play_clock`) cobra aquele segundo e a morte entra. A sala envia
 `character_hp_changed` só se a Vida mudou, `action_cancelled` para as ações canceladas e

@@ -386,22 +386,26 @@ func (r *Room) announceClockIfActive(send func()) {
 // ao mestre, awaitingMaster aos jogadores — só o announce_dying conta à mesa quem está morrendo),
 // um retrato e um seq só; depois o dying_warning, só ao mestre. Na pista direta, nesta ordem para
 // o mestre. O chamador NÃO segura r.mu.
-func (r *Room) announceDyingPause(sess *matchsession.MatchSession, p *clock.Pause, warning *DyingWarningPayload) {
+func (r *Room) announceDyingPause(sess *matchsession.MatchSession, p *clock.Pause, warning *dyingWarning) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	// Cada pausa cria seu próprio aviso, mesmo para a mesma ficha no mesmo segundo.
+	// Confira a identidade e enfileire sob a mesma trava que o play usa para retirá-lo.
+	if warning == nil || r.dyingWarning != warning {
+		return
+	}
 	r.clockSeq++
 	state := r.clockPayloadLocked(sess)
-	r.mu.Unlock()
 	change := pauseChange(p)
-	r.dispatchPerPlayer(func(_ uuid.UUID, isMaster bool) *Message {
-		c := change
-		if !isMaster {
-			c.Reason = string(clock.PauseAwaitingMaster)
+	for id, c := range r.clients {
+		projected := change
+		if id != r.masterUUID {
+			projected.Reason = string(clock.PauseAwaitingMaster)
 		}
-		msg := NewServerMessage(MsgTypeClockChanged, ClockChangedPayload{Clock: state, Change: c})
-		return &msg
-	})
-	if warning != nil {
-		r.sendToMaster(NewServerMessage(MsgTypeDyingWarning, *warning))
+		c.SendMessage(NewServerMessage(MsgTypeClockChanged, ClockChangedPayload{Clock: state, Change: projected}))
+	}
+	if master := r.clients[r.masterUUID]; master != nil {
+		master.SendMessage(NewServerMessage(MsgTypeDyingWarning, *r.dyingWarningPayloadLocked()))
 	}
 }
 
