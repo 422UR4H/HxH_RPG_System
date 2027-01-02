@@ -43,6 +43,9 @@ type turnWrites struct {
 	// cancelledActions are the actions cancelled while the turn was open, in the order they were
 	// cancelled (holdCancelledActionLocked; spec 2026-10-10 §8.1 P7).
 	cancelledActions []cancelledaction.Record
+	// Só para a ação do turno. A corrente pode sair ou ser substituída depois
+	// da abertura. O histórico conserva a declaração e dispensa esta marca.
+	moveSkippedAtOpen bool
 	// moveViews is what each session player saw of the turn's opened move, recorded at the
 	// opening (recordOpenedMoveViews) and written with the action (action_move_viewers): the
 	// history shows each reader the move as they saw it then. nil when the action has no move.

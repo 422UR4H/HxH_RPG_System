@@ -739,6 +739,9 @@ func (r *Room) transitionChainsLocked(
 	}
 	if opened != nil {
 		a := opened.ActionRef()
+		if moveSkippedAtOpen(r.session.Chain(a.GetID())) {
+			r.turnWritesLocked(opened.GetID()).moveSkippedAtOpen = true
+		}
 		if _, hidden := r.hiddenEffectOfLocked(a.GetActorID()); hidden || a.Stealth {
 			r.pendingSight = a.GetID()
 		}
