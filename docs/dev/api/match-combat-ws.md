@@ -1250,6 +1250,10 @@ turno, e o [`turn_closed`](#turn_closed) sai igual ao do `close_turn` — pela m
 Uma ação de `Race` que fica na fila em `Free` conserva os dados de velocidade.
 Use o resultado enviado em `action_queued` e `turn_opened`. A saída de um bônus
 de duelo pode mudar o total. Editar só o acerto mantém a velocidade.
+Na direção inversa, a velocidade passiva se conserva enquanto for a mesma ação.
+Se a ação virar um `repel` em `Race`, o servidor completa os dados da velocidade
+nessa conversão. A presença de `attempts` por um viés anterior não basta para
+identificar uma velocidade rolada.
 
 O mestre pode trocar de regime no meio do round, **só entre turnos**. Com turno aberto, até
 repetir o regime atual é recusado. Só o mestre recebe o erro. O turno e a prévia continuam como

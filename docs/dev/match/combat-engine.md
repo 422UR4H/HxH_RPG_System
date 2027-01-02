@@ -951,8 +951,11 @@ a média enxerga.
 velocidade em cada barra que ela cobra. Para repelir, a sessão seleciona a pendente
 da barra de ação antes de descartar edições e corrente. Conserva os dados e a condição de
 velocidade, recalcula o viés de troca e os modificadores para o oponente e arma atuais.
-Só completa dados faltantes. Sem pendente, usa Ligeireza. Um movimento puro fica na fila. Reação grátis não deriva nada
-e não registra nada.
+Ao passar de `Free` para `Race`, a pendente conserva a velocidade passiva na abertura,
+inclusive se a falha da Carga abrir a Guarda. Se ela virar um repelir em `Race`,
+`inheritStrikeSpeed` copia dados e condição. A reação segue o regime da conversão e só
+completa dados faltantes. Sem pendente, usa Ligeireza. Um movimento puro fica na fila.
+Reação grátis não deriva nada e não registra nada.
 
 #### (b) O porteiro NÃO se aplica à reação
 

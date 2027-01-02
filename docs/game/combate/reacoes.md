@@ -234,9 +234,11 @@ velocidade 24, o Killua com 21. O Gon age primeiro, e o Killua perde por 3.
   perdia).
 
 **A sua velocidade** é a da ação que o repelir tomou da fila: no exemplo, o ataque de 21 do Killua
-virou o repelir, e o repelir não rola outra velocidade. Se você não tinha nada na fila, o repelir
-rola a velocidade com a Ligeireza, como qualquer ação. Se você era o mais rápido dos dois, a
-diferença soma em vez de descontar.
+virou o repelir e aproveitou os dados que já tinham saído. Se você declarou a ação
+no round livre e vai repelir no disputado, a velocidade passa a ser rolada no momento
+em que você reage. Conserve os ajustes de velocidade do mestre e role só os dados que faltam.
+Sem ação na fila, use a Ligeireza. Se você era o mais rápido dos dois, a diferença
+soma em vez de descontar.
 
 Compare as velocidades de ação atuais, inclusive as edições do mestre até o fechamento.
 A média já paga fica como estava. A posição na fila, o atraso da Carga, a velocidade do

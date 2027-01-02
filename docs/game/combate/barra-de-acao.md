@@ -67,10 +67,15 @@ Por exemplo, você tirou 2 e 2 e tem Ligeireza 0. Com o bônus de +7 por repelir
 sua velocidade é 11. Ao terminar a batalha, o bônus sai e a velocidade cai para 4.
 Se o mestre somar +1 ao acerto, a ação ainda abre com velocidade 4.
 
-**Um movimento puro de verdade não rola velocidade de ação**: ele vale pela sua própria velocidade de
-movimento. Uma ação que ataca, usa uma habilidade, defende ou esquiva rola a velocidade de ação
-normalmente, e uma ação que move e ataca ao mesmo tempo vale pela **menor** das duas. O round
-livre segue a mesma regra: abre primeiro quem tem a maior velocidade.
+No round livre, a velocidade de ação é passiva. Com Ligeireza 0 e dois dados de
+dez faces, ela vale 11. Se o round passar a disputado, a mesma ação continua
+com 11 na fila, na abertura e na barra. Se você usar a ação para
+[repelir](reacoes.md#repelir) no disputado, a reação pede a rolagem de velocidade.
+Os dados que já saíram por vantagem ou desvantagem são aproveitados.
+
+Um movimento sozinho usa só a velocidade de movimento. Nos dois regimes,
+o Shift usa o valor passivo e o Dash pede rolagem. Se você move e ataca
+na mesma ação, a **menor** das duas velocidades decide a ordem.
 
 **Seu personagem só tem uma velocidade por round.** Se ele agir mais de uma vez, a velocidade
 do round é a **média** de todas as ações que ele fez.

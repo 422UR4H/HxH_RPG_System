@@ -225,6 +225,9 @@ func TestRepelSpeed(t *testing.T) {
 			t.Fatal(err)
 		}
 		setMode(t, d.s, enum.Race)
+		if queued.Speed.Result != 14 || !queued.Speed.Attempts.IsEmpty() {
+			t.Errorf("before conversion: speed %+v, want passive 11 + 3 without dice", queued.Speed)
+		}
 		atk := d.enqueue(t, d.py, presetAttack(d.y, [2]int{4, 5}, d.x))
 		if _, err := d.s.PullAction(atk.GetID()); err != nil {
 			t.Fatal(err)

@@ -86,8 +86,9 @@ O mestre pode ajustar uma ação **antes de ela agir**, enquanto ainda espera na
 vantagem ou somar um ajuste. Se ele mexe na **velocidade**, a
 ação pode mudar de lugar na fila. Se ele ajustar só o acerto depois da batalha,
 [a velocidade conserva os dados da declaração](barra-de-acao.md#velocidade-da-ação).
-O jogador que declarou a ação não vê o ajuste. Se a ação for
-cancelada, ou trocada por uma reação, o ajuste vai embora com ela.
+O jogador que declarou a ação não vê o ajuste. Cancelar a ação descarta o ajuste.
+Ao [repelir](reacoes.md#repelir), o personagem conserva o ajuste de velocidade
+da ação que usou para reagir.
 
 ## Mostrar quem foi percebido
 

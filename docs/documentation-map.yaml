@@ -2502,6 +2502,8 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
+      - path: docs/game/combate/reacoes.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: >-

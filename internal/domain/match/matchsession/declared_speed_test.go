@@ -82,6 +82,7 @@ func TestChargedSpeedAfterModeChange(t *testing.T) {
 		paid     []int
 	}{
 		{"rolled", enum.Race, enum.Free, 10, nil},
+		{"passive", enum.Free, enum.Race, 11, []int{11}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChainFixture(t)
