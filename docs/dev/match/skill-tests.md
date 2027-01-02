@@ -185,15 +185,22 @@ rolagem ou copiar o estado final.
 - Se o fim já tirou o retrato, `runSkillTestChange` encontra `r.ending` antes
   de rolar, inclusive com `swapTo`. Solta `r.mu`, espera `persistMu` e retoma
   `r.mu` antes de liberar `persistMu`. Com `endedMsg` definido, o comando termina
-  sem sortear dados, gravar ou avisar. Se a gravação do fim falhou, o comando
-  prossegue sob `r.mu` e uma nova tentativa de encerrar já verá a rolagem.
+  sem sortear dados, gravar ou avisar. Se o fim falhou, o clique pode prosseguir.
+  Uma nova tentativa de encerrar só verá a rolagem se o jogador retomar `r.mu`
+  antes da nova cópia. Se outro encerramento passar à frente, o clique também
+  espera o resultado dele.
 
 ## Gravação
 
 A **regra da casa** (a mesma dos status e das master actions):
 
-- **Fora de turno**, grava **na hora**, antes de avisar, **numa transação só** com os status e as barras
-  de HP que o comando mudou (`flushSkillTests`, `SkillTestRepo.Write`): um comando, uma transação.
+- **Fora de turno**, `flushSkillTests` grava **na hora**, antes de avisar, **numa
+  transação só** com os status e as barras de HP que o comando mudou.
+  `SkillTestRepo.Write` recebe um prazo de 15 segundos porque segura `persistMu`
+  enquanto o encerramento pode precisar dessa trava. Se o prazo vencer, a sala
+  mantém lote, efeitos e barras pendentes para a próxima gravação, inclusive
+  o `end_match`. A repetição usa a mesma versão do lote, os mesmos identificadores
+  de efeitos e eventos e os valores absolutos das barras.
 - **Com turno aberto**, o lote vale **ao vivo** e vai em `turnWrites.skillTests`, gravado no fechamento
   (`TurnCloseData.SkillTests`, na transação do turno). Reiniciar no meio do turno o perde, de propósito.
   Na [troca de turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos),

@@ -1,6 +1,7 @@
 package game_test
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -23,11 +25,19 @@ type endRollFixture struct {
 
 func newEndRollFixture(t *testing.T) *endRollFixture {
 	t.Helper()
+	return newEndRollFixtureWithDeps(t, nil)
+}
+
+func newEndRollFixtureWithDeps(t *testing.T, configure func(*game.RoomDeps)) *endRollFixture {
+	t.Helper()
 	f := &endRollFixture{store: &fakeSkillTestStore{}, dice: &scriptedFaces{faces: []int{3, 3, 3, 3}}}
 	f.clockFixture = newClockFixture(t, false, time.Hour, withStatusEffectStore(&fakeStatusEffectStore{}),
 		withRoomDeps(func(d *game.RoomDeps) {
 			d.SkillTestsUC = appmatch.NewSkillTestsUC()
 			d.SkillTestRepo = f.store
+			if configure != nil {
+				configure(d)
+			}
 		}))
 	f.setRollSource(f.dice)
 	f.hp = f.victimHP(t)
@@ -215,4 +225,52 @@ func TestSkillTestRollBeforeMatchEndCarriesFailedWrite(t *testing.T) {
 	f.end(t)
 	end := f.awaitEnd(t)
 	f.checkFailure(t, skillTestWrite{batches: end.SkillTests, ops: end.StatusEffects, bars: end.StatusBars})
+}
+
+// O pedido grava normalmente. O banco só devolve o erro de prazo da
+// rolagem quando o teste confirma que o mestre já pediu o fim.
+type stalledRollWriter struct {
+	game.ISkillTestRepo
+	entered chan context.Context
+	expire  chan struct{}
+}
+
+func (w *stalledRollWriter) Write(ctx context.Context, batches []skilltest.Batch, ops []statuseffect.Write,
+	bars []appmatch.SheetStatusBars, auto appmatch.AutomaticWrites,
+) error {
+	if len(bars) == 0 {
+		return w.ISkillTestRepo.Write(ctx, batches, ops, bars, auto)
+	}
+	w.entered <- ctx
+	<-w.expire
+	return context.DeadlineExceeded
+}
+
+func TestSkillTestRollWriteDeadlineReleasesMatchEnd(t *testing.T) {
+	var endStarted <-chan struct{}
+	writer := &stalledRollWriter{entered: make(chan context.Context, 1), expire: make(chan struct{})}
+	expire := sync.OnceFunc(func() { close(writer.expire) })
+	defer expire()
+	f := newEndRollFixtureWithDeps(t, func(d *game.RoomDeps) {
+		endStarted = d.ObserveExclusiveCommandForTest()
+		writer.ISkillTestRepo, d.SkillTestRepo = d.SkillTestRepo, writer
+	})
+	sendRollSkillTest(t, f.playerConn, f.testID)
+	var ctx context.Context
+	select {
+	case ctx = <-writer.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("roll never reached persistence")
+	}
+	f.end(t)
+	waitRollSignal(t, endStarted, "end_match during the roll write")
+	if deadline, ok := ctx.Deadline(); !ok || deadline.After(time.Now().Add(15*time.Second)) || ctx.Err() != nil {
+		t.Errorf("roll write needs an active deadline of at most 15s, got %v (%v)", deadline, ctx.Err())
+	}
+	expire()
+	end := f.awaitEnd(t)
+	f.checkFailure(t, skillTestWrite{batches: end.SkillTests, ops: end.StatusEffects, bars: end.StatusBars})
+	if len(f.store.snapshot()) != 1 || len(end.StatusBars) != 1 {
+		t.Error("expected one request write and one final write carrying all roll changes")
+	}
 }

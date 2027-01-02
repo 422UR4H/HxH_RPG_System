@@ -872,7 +872,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
-    notes: Rolagem com e sem troca durante o encerramento e recuperação do lote, dos efeitos e da Vida no fim.
+    notes: Rolagem com e sem troca durante o encerramento, prazo de gravação e recuperação do lote, dos efeitos e da Vida no fim.
   - code_path: internal/app/wire/skilltestwire/
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

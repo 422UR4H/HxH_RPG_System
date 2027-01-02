@@ -381,8 +381,8 @@ func (r *Room) runSkillTestChange(
 	if r.ending {
 		r.mu.Unlock()
 		r.persistMu.Lock()
-		// Retome a sessão antes de liberar a gravação. Se o fim falhou,
-		// outra tentativa só poderá copiar o estado depois desta rolagem.
+		// Uma nova tentativa de fim pode ter passado à frente. Retome
+		// r.mu antes de soltar persistMu para decidir pela situação atual.
 		r.mu.Lock()
 		r.persistMu.Unlock()
 		if r.endedMsg != nil {
@@ -681,7 +681,11 @@ func (r *Room) flushSkillTests() {
 	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 && auto.Empty() {
 		return
 	}
-	if err := r.deps.SkillTestRepo.Write(context.Background(), batches, pending, bars, auto); err != nil {
+	// O fim da partida espera por persistMu. Limite a escrita do teste
+	// e conserve as pendências se o prazo vencer.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := r.deps.SkillTestRepo.Write(ctx, batches, pending, bars, auto); err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
 			r.matchUUID, len(batches), len(pending), len(bars), err)

@@ -1,6 +1,10 @@
 package game
 
-import mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+import (
+	"sync"
+
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+)
 
 // WithSessionLockForTest roda fn sob a trava de escrita da sala (r.mu), como um comando: um
 // teste que mexe direto na sessão (MatchSession não tem trava própria) não corre junto com o
@@ -23,6 +27,19 @@ func (r *Room) ObserveNextSkillTestForTest() (arrived, done <-chan struct{}) {
 		return func() { close(finish) }
 	}
 	return start, finish
+}
+
+// ObserveExclusiveCommandForTest sinaliza a chegada do primeiro comando
+// exclusivo do mestre, enquanto a gravação do jogador ainda está retida.
+func (d *RoomDeps) ObserveExclusiveCommandForTest() <-chan struct{} {
+	arrived := make(chan struct{})
+	notify := sync.OnceFunc(func() { close(arrived) })
+	d.beforeMasterLock = func(_ *sync.RWMutex, exclusive bool) {
+		if exclusive {
+			notify()
+		}
+	}
+	return arrived
 }
 
 // SetAfterTickChargeForTest instala o gancho que o tick do tempo real chama logo depois da
