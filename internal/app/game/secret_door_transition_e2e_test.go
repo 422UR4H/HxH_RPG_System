@@ -17,6 +17,12 @@ import (
 func newDoorTransition(t *testing.T, secretOpen, dividerOpen, walking bool) *combatFixture {
 	t.Helper()
 	f := newCombatFixture(t, withBystander, withNPCTarget)
+	seedDoorTransition(t, f, secretOpen, dividerOpen, walking)
+	return f
+}
+
+func seedDoorTransition(t *testing.T, f *combatFixture, secretOpen, dividerOpen, walking bool) {
+	t.Helper()
 	a := secretPassage()
 	a.P1, a.P2, a.Sense, a.Open = moveBoardWall.P1, moveBoardWall.P2, mapentity.SenseSight, secretOpen
 	b, far := moveBoardWall, moveBoardWall
@@ -33,7 +39,6 @@ func newDoorTransition(t *testing.T, secretOpen, dividerOpen, walking bool) *com
 		squarePiece(statusNPCPieceID, f.npcID, 9, 5),
 		squarePiece(bystanderPieceID, f.bystanderID, 14, 4),
 	}, []mapentity.WallSegment{a, b, far})
-	return f
 }
 
 func secretNotices(t *testing.T, c *collector) []bool {

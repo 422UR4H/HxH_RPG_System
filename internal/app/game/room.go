@@ -304,6 +304,13 @@ type Room struct {
 	// avança na MESMA seção crítica (sob mu, write lock) que mudou a sessão, então a idade
 	// segue a ordem real das mudanças (stampResolutionLocked). Protegido por mu.
 	resolutionAge uint64
+	// A interação com uma porta secreta pode ganhar permissão na chegada.
+	// Até a sala aplicar o lote e fixar os leitores, a idade da primeira
+	// prévia válida daquele turno fica em zero. Protegido por mu.
+	doorPreview struct {
+		turnID uuid.UUID
+		age    uint64
+	}
 	// resolutionSendMu serializa os envios de resolution_updated, e sentResolutionAge é a
 	// idade do mais novo já entregue ao mestre. Cálculos nascem em read pumps diferentes (a
 	// abertura no do mestre, cada reação no de quem reagiu) e saem fora de mu: sem isto, um
@@ -1389,6 +1396,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore,
 				append(result.ChangedLedgers(), chargedCharacters(roundCharge)...))
 			if result != nil {
+				r.awaitDoorPreviewLocked(result.OpenedTurn, result.Resolution)
 				r.mirrorClosedWallDamageLocked(result.ClosedResolution)
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, result.ClosedRound, turnCloseStatus{
@@ -1659,6 +1667,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			r.clearClockMergeLocked()
 			requeued = r.requeuedByLedgerLocked(session, queuedBefore, result.ChangedLedgers())
 			if result != nil {
+				r.awaitDoorPreviewLocked(result.OpenedTurn, result.Resolution)
 				r.mirrorClosedWallDamageLocked(result.ClosedResolution)
 				// O Morto do fechamento entra no turno que fechou, antes do persistClosedTurn.
 				deaths = r.recordTurnCloseLocked(result.ClosedTurn, nil, turnCloseStatus{
@@ -3170,7 +3179,19 @@ func (r *Room) announceOpenedTurn(
 	if res != nil {
 		// A porta abre com o passo de quem a alcança na abertura do turno.
 		// Os golpes caem no fechamento, dentro de MatchSession.applyResolution.
-		r.applyOpeningInteractions(session, &act, res)
+		if act.Interact != nil {
+			r.applyOpeningInteractions(session, &act, res)
+			// Refazer só a leitura, já com a porta aplicada e com as reações
+			// e mudanças de Vida que chegaram durante a abertura. A idade
+			// pertence a esse retrato inteiro, nunca ao cálculo anterior.
+			r.mu.Lock()
+			if r.waitingForDoorLocked(turnID) {
+				res = session.PeekTurnResolution(opened)
+				resAge = r.stampResolutionLocked()
+				r.doorPreview.age = resAge
+			}
+			r.mu.Unlock()
+		}
 		// The projection for the turn just opened. publishResolution keeps this master-only on
 		// its own: the mechanics are public when a turn opens, but the calculation stays with
 		// the master until it closes (IsSettled is false here).
@@ -3825,6 +3846,24 @@ func (r *Room) stampResolutionLocked() uint64 {
 	return r.resolutionAge
 }
 
+// Ainda na seção crítica que abriu o turno. Nem a releitura de uma
+// corrente nem a de uma reação pode anunciar uma tentativa provisória.
+func (r *Room) awaitDoorPreviewLocked(opened *turnentity.Turn, res *domainservice.TurnResolution) {
+	if opened == nil || res == nil {
+		return
+	}
+	for _, wr := range res.WallResults {
+		if wr.Kind == domainservice.WallResultKindInteract && domainservice.PrivateDoor(wr.UpdatedWall) {
+			r.doorPreview.turnID, r.doorPreview.age = opened.GetID(), 0
+			return
+		}
+	}
+}
+
+func (r *Room) waitingForDoorLocked(turnID uuid.UUID) bool {
+	return r.doorPreview.turnID == turnID && r.doorPreview.age == 0
+}
+
 // publishResolution sends one turn's resolution to everyone entitled to a version of it.
 //
 // TWO axes, not one:
@@ -3865,6 +3904,14 @@ func (r *Room) publishResolutionWithChain(turnID uuid.UUID, res *domainservice.T
 	defer r.resolutionSendMu.Unlock()
 	if !res.IsSettled {
 		if age < r.sentResolutionAge {
+			return
+		}
+		// Uma prévia provisória pode tentar sair até depois de a sala
+		// aplicar a porta, antes de a primeira leitura válida chegar aqui.
+		r.mu.RLock()
+		door := r.doorPreview
+		r.mu.RUnlock()
+		if door.turnID == turnID && (door.age == 0 || age < door.age) {
 			return
 		}
 		r.sentResolutionAge = age
@@ -4546,7 +4593,7 @@ func (r *Room) buildMatchFullStateLocked(playerID uuid.UUID, isMaster bool) *Mat
 					Chain:             r.ownDeclaredChainLocked(re.GetID()),
 				})
 			}
-			if isMaster {
+			if isMaster && !r.waitingForDoorLocked(t.GetID()) {
 				// PeekTurnResolution nunca tira dado nem anda as correntes de
 				// testes. Os dados que um viés pede e o andar das correntes já aconteceram no
 				// comando que mudou algo (ResolveTurn sob a trava de escrita).

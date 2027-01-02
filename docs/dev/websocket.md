@@ -136,7 +136,16 @@ de publicação até enfileirar os [polígonos e mapas filtrados](api/maps.md#vi
 Um aviso de movimento aguarda o mapa que ainda mostra a posição anterior.
 A sala libera a trava antes de gravar o tabuleiro.
 
-`broadcastBars`, `syncFeintReaderBars` e `syncStatusViews` tomam essa trava
+Em uma interação com porta secreta sem revelação pública, a sala marca
+o turno em `doorPreview` sob `r.mu` assim que ele abre. Enquanto a idade
+da primeira prévia válida for zero, o mestre aguarda o cálculo até na
+[reconexão](api/match-combat-ws.md#match_full_state). Depois de aplicar as
+interações e registrar os leitores, a sala relê o turno e registra a idade
+na mesma seção crítica. Sob `resolutionSendMu`, descarta as prévias
+anteriores a essa leitura, mesmo se o envio atrasar. A resolução liquidada
+do turno anterior e as reações posteriores seguem a ordem habitual.
+
+`broadcastBars`, `syncFeintReaderBars` e `syncStatusViews` tomam `mapPublishMu`
 para leitura antes de consultar a visão sob `r.mu`. Mantêm a leitura até
 enfileirar as mensagens. Assim, mesmo que um PJ enfileire uma ação durante
 o recálculo, o mapa que repõe o NPC chega antes das barras e dos efeitos dele.

@@ -1319,6 +1319,8 @@ type MatchFullStatePayload struct {
 	OpenTurn *OpenTurnPayload `json:"openTurn,omitempty"`
 	// Resolution is the open turn's, MASTER-ONLY. nil for everyone else, and nil for the
 	// master too when no turn is open.
+	// Também ausente enquanto a sala aplica a interação com uma porta secreta
+	// sem revelação pública. O mestre recebe a prévia em resolution_updated.
 	Resolution *ResolutionUpdatedPayload `json:"resolution,omitempty"`
 	// Queue is everything still waiting for the master, in the queue's own insertion order —
 	// one entry per pending action, in the SAME shape action_queued sends.

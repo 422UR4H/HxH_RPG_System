@@ -1881,6 +1881,26 @@ mappings:
         confidence: directly_affected
     notes: Visão a cada parede do lote, abertura do turno pelo atalho e descoberta ao chegar.
 
+  - code_path: internal/app/game/secret_door_preview_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    game_docs: []
+    notes: Prévia da porta depois de tratar Sangrando e de reagir durante a gravação do turno anterior.
+
+  - code_path: internal/app/game/resolution_order_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    game_docs: []
+    notes: Ordem das prévias e da resolução liquidada, inclusive na chegada a uma porta secreta.
+
   - code_path: internal/domain/match/entity/action/interact.go
     dev_docs:
       - path: docs/dev/match/actions.md
@@ -2611,6 +2631,7 @@ mappings:
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       As interações usam a descoberta de cada jogador para os avisos de porta e o movimento.
+      A prévia de uma interação com porta secreta aguarda a visão da chegada e inclui as reações já aceitas.
       pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
       masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
       empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu

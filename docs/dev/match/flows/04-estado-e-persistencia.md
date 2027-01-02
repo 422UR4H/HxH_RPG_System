@@ -48,6 +48,12 @@ Antes de aplicar cada interação, `ApplyOpeningInteraction` revê a permissão
 de uma tentativa sem efeito em porta secreta. A sessão e a prévia do mestre
 recebem o mesmo resultado. Um `toggle` já aceito mantém seu sentido.
 
+Se a ação interage com uma porta secreta sem revelação pública, a sala
+aguarda o fim das interações para enviar a prévia. Nesse intervalo uma
+corrente pode descontar Vida e um jogador pode reagir. A sala lê o turno
+atual com `PeekTurnResolution`, sem rolar dados nem executar a corrente outra
+vez. A leitura já inclui o resultado da porta e as mudanças aceitas.
+
 A sessão guarda o resultado de cada interação até o fechamento, inclusive se falhou.
 A prévia, a reconexão do mestre e a resolução liquidada mostram o que a abertura fez.
 Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interação traz
