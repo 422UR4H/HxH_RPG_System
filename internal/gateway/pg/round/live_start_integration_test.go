@@ -209,7 +209,7 @@ func (f *openingTable) serve(t *testing.T) {
 		MemoryLoader: memories, MapDestination: f.reads, MapWriter: rounds,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
 		AttachReactionUC: appmatch.NewAttachReactionUC(), OpenReactionUC: appmatch.NewOpenReactionUC(),
-		EditActionUC:     appmatch.NewEditActionUC(),
+		EditActionUC: appmatch.NewEditActionUC(), ChangeRoundModeUC: appmatch.NewChangeRoundModeUC(),
 		OpenNextActionUC: appmatch.NewOpenNextActionUC(appmatch.NewCloseRoundUC()),
 		PullActionUC:     appmatch.NewPullActionUC(appmatch.NewCloseRoundUC()), ChainTestsUC: appmatch.NewChainTestsUC(),
 		EnqueueActionUC: appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),

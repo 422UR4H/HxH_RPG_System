@@ -18,6 +18,7 @@ type ActiveSessionData struct {
 	RoundID        uuid.UUID
 	Mode           string
 	RoundCreatedAt time.Time
+	RoundTurns     int // Turnos já fechados e gravados neste round.
 	// RoundCounted/RoundDrained são o que o round carrega do relógio da história.
 	RoundCounted bool
 	RoundDrained bool

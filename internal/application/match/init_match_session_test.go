@@ -213,6 +213,7 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 					RoundID:        roundID,
 					Mode:           string(enum.Race),
 					RoundCreatedAt: now,
+					RoundTurns:     2,
 					TiedHolds:      []turn.HoldTie{tie},
 				}, nil
 			},
@@ -222,6 +223,9 @@ func TestInitMatchSessionUC_Recovery(t *testing.T) {
 		session, err := uc.Init(context.Background(), uuid.New())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
+		}
+		if got := session.RoundTurnCount(); got != 2 {
+			t.Errorf("restored %d turns, want 2", got)
 		}
 		if !session.HoldTied(tie.EffectID, tie.HolderID) || session.HoldTied(tie.EffectID, uuid.New()) {
 			t.Fatal("restored wrong hold restriction")

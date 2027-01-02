@@ -196,6 +196,7 @@ func (uc *InitMatchSessionUC) Init(ctx context.Context, matchUUID uuid.UUID) (*m
 	if data != nil {
 		sc := sceneentity.ReconstructScene(data.SceneID, enum.SceneCategory(data.Category), data.BriefInitDesc, data.SceneCreatedAt)
 		r := roundentity.ReconstructRound(data.RoundID, enum.RoundMode(data.Mode), data.RoundCreatedAt, data.RoundCounted, data.RoundDrained)
+		r.RestoreTurnCount(data.RoundTurns)
 		if data.SceneStoryStartedAt != nil {
 			sc.SetStoryStartedAt(*data.SceneStoryStartedAt)
 		}

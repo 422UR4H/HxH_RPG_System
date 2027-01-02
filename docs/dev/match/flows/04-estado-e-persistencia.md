@@ -94,9 +94,17 @@ só aparece a partir do retrato da nova posição.
 > não o retorno da operação.
 | Peças no tabuleiro | ✅ (lobby) | `match_maps`; em partida o `Room` é a fonte viva |
 
-**Consequência prática:** um restart no meio de um round perde todas as intenções
-declaradas. A partida rehidrata na cena/round corretos (`FindActiveSession`), mas com a fila
-vazia e sem turno aberto. É aceitável hoje; vira problema quando a fila tiver peso de jogo.
+**Retomada do round.** Quando todos saem ou o processo reinicia, a sala volta
+à cena e ao round ativos, com a fila vazia e sem turno aberto. Na mesma consulta,
+`FindActiveSession` conta as linhas de `turns` pelo `round_uuid` do round ativo.
+A contagem é independente dos empates de Agarrar. Um turno pode ter vários
+empates ou nenhum.
+
+`InitMatchSessionUC` passa `ActiveSessionData.RoundTurns` a
+`Round.RestoreTurnCount`. O [total do round](../turns-rounds.md) soma essa
+quantidade aos turnos abertos na nova sessão. Os anteriores ficam no histórico.
+`TestRoundTurnsAfterRoomEmpties` confere pelo WebSocket e no PostgreSQL a
+retomada, a abertura de outro turno e a cobrança única no fim do round disputado.
 
 ## Vida entre dois turnos
 
