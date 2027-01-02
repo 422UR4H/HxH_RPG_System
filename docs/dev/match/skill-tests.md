@@ -230,9 +230,11 @@ A **regra da casa** (a mesma dos status e das master actions):
 - **Se a gravação falhar**, a sala mantém o lote, os efeitos e as barras
   pendentes até conseguir gravar o conjunto. A próxima edição de status
   ou de barra usa `flushSkillTestsLocked` se houver lote ou cobrança na
-  fila. Sem o gravador de lotes, a sala aguarda outra transação capaz de
-  levar tudo. Um novo lote, o fechamento do turno ou do round e o
-  `end_match` também recuperam essas mudanças.
+  fila. Se há uma devolução de Vida pendente após um recuo, `ClockRepo.Save`
+  pode gravar o lote, os efeitos e as barras junto com o relógio e a marca
+  de cobrança, mesmo sem `SkillTestRepo`. Se nenhum gravador disponível puder
+  levar tudo, a sala mantém o conjunto pendente. Um novo lote, o fechamento
+  do turno ou do round e o `end_match` também recuperam essas mudanças.
   Se falhar o fechamento do turno da rolagem, a recuperação usa as
   [barras copiadas para esse fechamento](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
   Em `TestFailedTurnRollRecovery`, a Stamina 109 já estava pendente quando
