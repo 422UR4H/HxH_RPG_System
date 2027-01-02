@@ -124,9 +124,11 @@ func (r *Room) noteLobbyEditLocked(origin *Client) {
 // takes the same snapshot (boardSnapshotLocked) and hands it to PersistTurnClose, so the board
 // is written in the turn's own transaction (owner decision, 2026-10-01).
 //
-// persistMu wraps the snapshot AND the write, so two saves racing from two read pumps land in
-// the order their snapshots were taken; r.mu is only held for the snapshot, never across the
-// round trip. A failure is logged and swallowed — the table goes on, same policy as
+// persistMu protege a captura e a gravação para que gravações concorrentes
+// de diferentes ReadPumps sigam a ordem das capturas. A sala toma r.mu para capturar
+// o tabuleiro, solta a trava durante a gravação e, em caso de sucesso, volta a
+// tomá-la para confirmar as edições pendentes do lobby incluídas no retrato.
+// A failure is logged and swallowed — the table goes on, same policy as
 // persistClosedTurn.
 //
 // r.deps.SaveBoardUC == nil means the room has no persistence capability, the same "field left

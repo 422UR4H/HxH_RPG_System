@@ -114,14 +114,6 @@ uma peça após a captura, a sala pode calcular a nova visão enquanto
 filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
 fila depois dos retratos. O envio de `match_ended` independe dessa trava.
 
-No lobby, a sala conta as edições de todas as conexões em `lobbyEdits`.
-Antes da consulta, `loadBoard` lê `lobbySaved`, a última edição que o
-banco já pode devolver. Ao instalar o resultado sob `r.mu`, confere se
-o mapa e o instante do anexo continuam os mesmos. Nesse caso, se houver
-uma edição mais recente, a sala conserva o tabuleiro em memória para
-o primeiro mapa do mestre e para os reenvios. A recarga em `Run` não
-espera `persistMu`. A parada do Hub continua podendo cancelar a consulta.
-
 No lobby, os avisos de movimento e remoção pulam a conta de origem.
 Quando o comando muda o tabuleiro e a conexão que o enviou já fechou,
 `sendReplacementLobbyMap` toma `mapPublishMu` para escrita e confere
@@ -140,6 +132,14 @@ antes da captura e o confere de novo sob a mesma trava de leitura que
 protege o enfileiramento. Se o próprio destinatário editou o tabuleiro,
 a sala descarta a captura e refaz o mapa uma vez. A `ReadPump` dele só lê
 o comando seguinte depois de publicar a edição, que aguarda `mapPublishMu`.
+
+No lobby, a sala conta as edições de todas as conexões em `lobbyEdits`.
+Antes da consulta, `loadBoard` lê `lobbySaved`, a última edição que o
+banco já pode devolver. Ao instalar o resultado sob `r.mu`, confere se
+o mapa e o instante do anexo continuam os mesmos. Nesse caso, se houver
+uma edição mais recente, a sala conserva o tabuleiro em memória para
+o primeiro mapa do mestre e para os reenvios. A recarga em `Run` não
+espera `persistMu`. A parada do Hub continua podendo cancelar a consulta.
 
 Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).
