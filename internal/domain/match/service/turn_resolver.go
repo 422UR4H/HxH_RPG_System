@@ -114,9 +114,9 @@ type ResolveInput struct {
 	// entry, reads as an empty ledger: Resolve stays pure either way.
 	Statuses map[uuid.UUID]*match.CharacterStatus
 	// ActLedgers é o que cada reação enviada gastou das mecânicas do fluxo disputado, pelo id
-	// da reação (a sessão os guarda no gasto). Uma reação com entrada aqui lê este ledger no
-	// lugar do vivo do alvo: a reserva da esquiva fechada que uma fuga gastou continua pesando
-	// na esquiva dela. Lido, nunca escrito; nil = nenhuma gastou.
+	// da reação. A esquiva relê aqui a reserva que a própria fuga gastou. Quando só o movimento
+	// gastou a sobra de recuperação, a reserva continua no ledger vivo do alvo.
+	// A consulta é somente leitura. nil indica que nenhuma reação gastou modificadores.
 	ActLedgers map[uuid.UUID]*match.ModifierLedger
 	Targets    TargetReader // nil disables target routing
 	// Com nil, calcula a interação na abertura. Uma lista vazia registra que não houve
@@ -682,7 +682,7 @@ func (tr TurnResolver) resolveCharacterStep(
 		ledger = &st.Ledger
 	}
 	if step.reaction != nil {
-		if l, ok := in.ActLedgers[step.reaction.GetID()]; ok {
+		if l := in.ActLedgers[step.reaction.GetID()]; l != nil && l.HasDimension(match.DimDodge) {
 			ledger = l
 		}
 	}
