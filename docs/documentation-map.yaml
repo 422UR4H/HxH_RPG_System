@@ -2220,7 +2220,7 @@ mappings:
       (decisão do controlador sobre o Fix C, 2026-10-02): unwrittenSheets (barras pendentes
       de cada ficha alterada, com uma marca nova a cada ajuste para preservar mudanças
       concorrentes durante a gravação e a cópia anterior ao turno para uma recuperação
-      pelo relógio) e unwrittenRoundEnds (fins de round
+      pelo relógio, inclusive após falha do fechamento) e unwrittenRoundEnds (fins de round
       não gravados — vão em TurnCloseData.UnwrittenRoundEnds ou no PersistRoundClose da
       próxima gravação do round seguinte, para nunca haver duas rodadas abertas na cena;
       o change_scene também alimenta a lista quando o par antigo nunca virou linha ou o
@@ -2437,6 +2437,8 @@ mappings:
     notes: Barreira para a cobrança entre a abertura do próximo turno e a gravação do anterior.
   - code_path: internal/gateway/pg/round/live_recovery_integration_test.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -2445,7 +2447,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Falha real da rolagem, recuperação no primeiro commit e retorno do jogador à partida ativa ou encerrada.
+    notes: Falha real da rolagem ou do fechamento do turno, recuperação no primeiro commit e retorno do jogador à partida ativa ou encerrada.
   - code_path: internal/gateway/pg/round/live_turn_integration_test.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -2460,6 +2462,7 @@ mappings:
       WebSocket e PostgreSQL conferem o desconto do tratamento na abertura
       seguinte, a remoção no fechamento e a retomada com o relógio parado.
       Uma cobrança em outra ficha recupera a Stamina anterior durante a troca.
+      Após falha do fechamento, confere a Vida ao cobrar a mesma ficha ou outra.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:

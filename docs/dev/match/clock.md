@@ -275,7 +275,8 @@ fica só com o `round`.
   pendente é de dentro do turno (`turnSheets`, marcadas por `markTurnSheetsUnwrittenLocked`: a remoção
   do Morto no turno, o dano de uma corrente no fechamento) ficam para o fechamento, e os efeitos e
   eventos do turno moram no `turnWrites`, assim como os lotes do turno.
-  Um fechamento de turno que falha transforma as fichas dele em sobras. Os eventos da
+  Se o fechamento de A falhar, a próxima cobrança em outra ficha leva
+  as barras copiadas para A, mesmo que B já tenha mudado a Vida. Os eventos da
   cobrança e da devolução **não levam `TurnID`** (`statusInstant.noTurn`: só round e `TickID`): a
   cobrança não é do turno, e o turno pode nunca virar linha. `unwrittenStatusEffects` vai inteiro (a
   ordem de prefixo pede).

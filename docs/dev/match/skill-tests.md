@@ -216,6 +216,11 @@ A **regra da casa** (a mesma dos status e das master actions):
   fila. Sem o gravador de lotes, a sala aguarda outra transação capaz de
   levar tudo. Um novo lote, o fechamento do turno ou do round e o
   `end_match` também recuperam essas mudanças.
+  Se falhar o fechamento do turno da rolagem, a recuperação usa as
+  [barras copiadas para esse fechamento](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
+  Em `TestFailedTurnRollRecovery`, a Stamina 109 já estava pendente quando
+  a rolagem tirou 2 de Vida. A edição de status ou a cobrança de outra
+  ficha grava o lote resolvido, Caído, Vida 28 e Stamina 109 juntos.
 - Uma [cobrança do relógio](clock.md#gravação), inclusive na troca de cena
   ou de mapa, leva `RoundCloseWrites.SkillTests` com os efeitos e as barras.
   A sala copia de `unwrittenSkillTests` a maior `Version` pendente por lote.

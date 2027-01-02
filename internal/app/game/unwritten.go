@@ -141,6 +141,34 @@ func (r *Room) holdSheetForTurnLocked(id uuid.UUID) {
 	r.turnSheets[id] = true
 }
 
+// keepFailedTurnSheetsLocked deixa as barras copiadas no fechamento de A
+// para a próxima gravação. Inclui o dano de testes, que não aparece nos
+// danos da resolução. A ficha viva já pode ter recebido o tratamento de B.
+func (r *Room) keepFailedTurnSheetsLocked(sheets map[uuid.UUID]*pendingSheet, bars []appmatch.SheetStatusBars) {
+	for i := range bars {
+		id := bars[i].CharacterID
+		mark := sheets[id]
+		failed := &pendingSheet{sheet: mark.sheet, snapshot: &bars[i]}
+		current := r.unwrittenSheets[id]
+		if current == nil || current == mark {
+			if r.unwrittenSheets == nil {
+				r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
+			}
+			r.unwrittenSheets[id] = failed
+		} else {
+			// B pode ter mudado a ficha antes ou durante a gravação. Se
+			// uma cobrança substituiu a marca de A, mantenha a mais nova.
+			change, opened := r.openingSheets[id]
+			if !opened || (change.before != nil && change.before != mark) {
+				continue
+			}
+			current.prior = failed
+		}
+		delete(r.turnSheets, id)
+	}
+	r.openingSheets = nil
+}
+
 // Se o fechamento levou uma sobra de falha na mesma ficha, só o novo turno
 // continua pendente. Uma cobrança posterior tem marca própria e vai com o relógio.
 func (r *Room) forgetClosedSheetsLocked(written map[uuid.UUID]*pendingSheet) {

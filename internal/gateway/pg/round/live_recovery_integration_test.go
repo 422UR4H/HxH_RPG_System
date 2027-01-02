@@ -127,6 +127,11 @@ func (f *openingTable) checkRoll(t *testing.T, id uuid.UUID, rolled bool) []skil
 
 func (f *openingTable) advance(t *testing.T, master *websocket.Conn, verb string) {
 	t.Helper()
+	f.advanceAndCharge(t, master, verb, f.npc, 19)
+}
+
+func (f *openingTable) advanceAndCharge(t *testing.T, master *websocket.Conn, verb string, target uuid.UUID, wantHP int) {
+	t.Helper()
 	var story time.Time
 	if err := f.pool.QueryRow(t.Context(), `SELECT story_at FROM match_clocks WHERE match_uuid=$1`, f.match).Scan(&story); err != nil {
 		t.Fatal(err)
@@ -142,16 +147,16 @@ func (f *openingTable) advance(t *testing.T, master *websocket.Conn, verb string
 	command(t, master, verb, payload)
 	var preview game.ClockJumpPreviewPayload
 	readWS(t, master, game.MsgTypeClockJumpPreview, &preview)
-	if len(preview.Characters) != 1 || preview.Characters[0].CharacterID != f.npc || preview.Characters[0].HPLost != 1 {
+	if len(preview.Characters) != 1 || preview.Characters[0].CharacterID != target || preview.Characters[0].HPLost != 1 {
 		t.Fatalf("prévia = %+v", preview)
 	}
 	payload["confirmPreview"] = preview.PreviewID
 	command(t, master, verb, payload)
 	readWS(t, master, game.MsgTypeClockChanged, nil)
 	var hp, ticks int
-	err := f.pool.QueryRow(t.Context(), `SELECT health_curr_pts, (SELECT count(*) FROM status_ticks) FROM character_sheets WHERE uuid=$1`, f.npc).Scan(&hp, &ticks)
-	if err != nil || hp != 19 || ticks != 1 {
-		t.Fatalf("Vida do NPC = %d, cobranças = %d, erro = %v", hp, ticks, err)
+	err := f.pool.QueryRow(t.Context(), `SELECT health_curr_pts, (SELECT count(*) FROM status_ticks) FROM character_sheets WHERE uuid=$1`, target).Scan(&hp, &ticks)
+	if err != nil || hp != wantHP || ticks != 1 {
+		t.Fatalf("Vida da ficha cobrada = %d, cobranças = %d, erro = %v", hp, ticks, err)
 	}
 }
 
@@ -266,6 +271,59 @@ func TestFailedSkillRollRecovery(t *testing.T) {
 				}
 			}
 			f.checkRestart(t, id, path == "end_match")
+		})
+	}
+}
+
+// O dano do teste é do turno, mas não faz parte do golpe da resolução.
+// A próxima gravação deve recuperar as barras de A, inclusive a Stamina
+// que já estava pendente quando o jogador rolou.
+func TestFailedTurnRollRecovery(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	for _, path := range []string{"edit_status_effect", "adjust_clock"} {
+		t.Run(path, func(t *testing.T) {
+			f := newOpeningTable(t, pool, false)
+			f.prepareBars(t)
+			if _, err := pool.Exec(t.Context(), `UPDATE character_sheets SET stamina_curr_pts=110 WHERE uuid=$1`, f.pc); err != nil {
+				t.Fatal(err)
+			}
+			master, player := f.lobby(t, f.master), f.lobby(t, f.player)
+			command(t, master, "start_match", struct{}{})
+			readWS(t, master, game.MsgTypeMatchStarted, nil)
+			id := f.requestRoll(t, master)
+			viewers := f.checkRoll(t, id, false)
+			f.failStaminaAdjustment(t, master)
+			f.openFirstTurn(t, master, false)
+			effect := f.roll(t, master, player, id)
+			f.checkRoll(t, id, false)
+			unblock := f.rejectWrite(t, `ALTER TABLE skill_test_batches ADD CONSTRAINT hold_turn_roll CHECK (version=1)`,
+				`ALTER TABLE skill_test_batches DROP CONSTRAINT hold_turn_roll`)
+			command(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+			readWS(t, master, game.MsgTypeTurnClosed, nil)
+			unblock()
+			f.checkRoll(t, id, false)
+			check := func(wantSP int) {
+				t.Helper()
+				var turns, sp int
+				err := pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM turns), stamina_curr_pts FROM character_sheets WHERE uuid=$1`, f.pc).Scan(&turns, &sp)
+				if err != nil || turns != 0 || sp != wantSP {
+					t.Fatalf("turnos %d, Stamina %d, esperava 0 e %d, erro %v", turns, sp, wantSP, err)
+				}
+			}
+			check(110)
+			if path == "adjust_clock" {
+				f.advance(t, master, path)
+			} else {
+				alias := "Queda"
+				command(t, master, path, game.EditStatusEffectPayload{StatusEffectID: effect, Alias: &alias})
+				readWS(t, master, game.MsgTypeStatusEffectsUpdated, nil)
+			}
+			if got := f.checkRoll(t, id, true); !slices.Equal(got, viewers) {
+				t.Fatalf("leitores após recuperar = %+v, esperava %+v", got, viewers)
+			}
+			check(109)
+			f.checkRestart(t, id, false)
 		})
 	}
 }

@@ -134,6 +134,19 @@ ativo. Se a sala reiniciar antes do fechamento de B, repetir o tratamento
 leva a Vida a 29 uma única vez. `TestClockRecoversStaminaBeforeTurnClose`
 confere os dois verbos de abertura com e sem reinício.
 
+Se o banco recusar A, `keepFailedTurnSheetsLocked` guarda as três barras
+copiadas por `closedSheetsLocked`. O retrato inclui tanto o dano da resolução
+quanto o de uma rolagem de lote em A. Se B já mudou a ficha, a marca de B
+guarda esse retrato em `prior`. Uma cobrança da própria ficha durante a
+gravação de A tem precedência sobre o retrato. `TestFailedTurnKeepsNewerChanges`
+confere essa ordem mesmo quando o jogador rola em B depois da cobrança.
+
+Em `TestFailedAttackRecoveryWithTreatment`, o golpe de A tira 4 de Vida
+e o tratamento de B tira mais 1. Após a falha de A, cobrar o NPC recupera
+a Vida 26 do jogador e mantém Sangrando ativo. Fechar B grava 25 e remove
+o efeito. Se a cobrança tirar 1 da própria ficha em B, a barra já vai
+com 24 e permanece em 24 quando B fechar.
+
 ## As flags de persistência
 
 `scenePersisted` e `roundPersisted` indicam se a cena e o round criados em
