@@ -267,6 +267,20 @@ fica só com o `round`.
   as barras, os [lotes pendentes](skill-tests.md#gravação) e o livro com as
   devoluções, os testes automáticos e as canceladas. Depois, a sala anuncia a
   cobrança (`announceCharge`) e o `clock_changed`.
+- **Recuo com devolução pendente.** Se o `Save` falhar e o próximo comando
+  mudar um status, uma barra ou um lote fora de turno, `flushSkillTestsLocked` confere
+  `unwrittenAutomatic.Refunded` ao copiar as pendências. Com devolução, usa
+  `ClockRepo.Save` com o retrato do mesmo instante e sem recriar o evento perdido.
+  Sem devolução, a escrita de lote continua usando `GREATEST` para só subir a marca.
+  Se faltar o gravador do relógio ou se a marca já incluir a cobrança de um
+  round que ainda está em `turnWrites.chargeAuto`, a unidade inteira aguarda
+  o próximo gravador capaz de levá-la, inclusive o próprio fechamento.
+- **Exemplo de recarga.** Em `TestLiveRewindRecovery`, Sangrando 10 reduz a
+  Vida de 53 para 43 em dez segundos. Ao voltar ao segundo 5 com devolução,
+  a primeira recuperação grava o relógio e a marca em 5, Vida 48 e uma única
+  cobrança ativa dos segundos 1 a 5. Avançar até 10 depois de reabrir a sala
+  cobra os segundos 6 a 10 e deixa a Vida em 43. Sem devolução, a marca
+  permanece em 10 e a Vida em 43 durante todo o retorno.
 - **Com turno aberto (decisão deliberada).** O comando de relógio grava a cobrança **na hora**, não no
   fechamento do turno — uma exceção à regra "nada antes do fechamento". Por quê: a marca mora no
   retrato do relógio, que o comando grava; separar marca e livro seria pior. O comando leva **tudo o
@@ -317,8 +331,9 @@ fica só com o `round`.
 
 ### Cadeia de trava e latência
 
-`persistClock` segura `clockPersistMu` → `persistMu` → `r.mu`, a mesma cadeia do `end_match` e do
-`change_map`. A troca de mapa, o [início da partida e sua retomada](../websocket.md#máquina-de-estados)
+`persistClock`, `flushSkillTests` e `flushStatusEffects` seguem a ordem
+`clockPersistMu` → `persistMu` → `r.mu`, a mesma do `end_match` e do `change_map`.
+A sala solta `r.mu` antes de gravar. A troca de mapa, o [início da partida e sua retomada](../websocket.md#máquina-de-estados)
 tomam antes `transitionMu` para escrita. Os outros comandos de jogo e o tick do tempo real tomam
 `transitionMu` para leitura. `closeSceneWithCharge` segura `persistMu` →
 `r.mu`. A prévia do `change_map` sai depois de soltar `clockPersistMu`/`persistMu`
