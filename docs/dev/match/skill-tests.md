@@ -384,10 +384,13 @@ levam o bônus a `ChainResult.FinalBonus` (e `FinalSkipped`). O resultado vai a 
   também preserva `Check.Public`, inclusive na troca para Visão ou Audição.
 - **Um teste acrescentado no turno aberto não muda a barra** já cobrada (`Chain.Tests` fica como na abertura).
 - **Negada nunca devolve a barra**; fica em `cancelled_actions` com `denied = true`.
-- **O movimento pulado na abertura sai da ação aberta do jogador** (`turn_opened` e `openTurn`,
-  `turnActionWireLocked`): o valor é o da abertura (`Chain.MoveSkippedAtHappen`), não o de agora — uma marca
-  ou ordem do mestre depois não devolve o `move`, porque a peça não andou (§17.3d). O mestre fica com `move`
-  e `effect.moveSkipped`; nenhum `piece_moved` sai.
+- **O movimento pulado na abertura sai da ação aberta do jogador**. Sob `r.mu`,
+  `transitionChainsLocked` copia a decisão de `Chain.MoveSkippedAtHappen` para
+  `turnWrites.moveSkippedAtOpen`. Assim, mesmo que o mestre remova ou substitua a corrente,
+  `announceOpenedTurn` mantém a peça parada e `turnActionWireLocked` omite `move` em
+  `turn_opened` e `openTurn` até o fechamento. O mestre conserva a declaração. A marca vale
+  apenas para a ação, sem afetar a fuga de uma reação. O fechamento descarta a marca,
+  grava a declaração e deixa `MoveViews` vazio, pois ninguém viu deslocamento (§17.3d).
 - **Os passos do jogador só levam os testes que ele lê** (`ProjectChainFor` devolve os `Steps` filtrados; a
   mesma função serve o WS, o `match_full_state` e o histórico): o passo de um teste secreto ou de outro não
   vai (spec §4.3).

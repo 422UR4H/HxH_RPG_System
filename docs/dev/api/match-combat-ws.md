@@ -2093,6 +2093,10 @@ esta mensagem, e nenhum deles é "alguém que só viu a própria declaração se
 | `speed.rollCheck` (actionSpeed) e `move.speed`/`move.finalSpeed` (moveSpeed) — as duas linhas de "velocidade" do spec | ✔ números | Dono recebe a rolagem. Para terceiros, nome e total, sem `skillValue` nem `attempts`. Em movimento puro imitado, só a velocidade de movimento informa o total. |
 | Dados, `skillValue` e `result` de `attack.hit`, `attack.damage`, `attack.charge`, `move.charge`, `skills[]`, `defense`, `dodge`, `repel` | ✔ | corta — só `skillName` sobrevive |
 
+Se a [corrente pulou o movimento na abertura](match-skill-tests.md#162-action_chain_updated),
+somente o mestre recebe `action.move`. A omissão para os jogadores inclui a categoria e vale
+também na reconexão, ainda que o mestre tenha removido a corrente.
+
 **`feint` não está na tabela acima porque não segue só o corte de NÍVEL — segue primeiro o
 eixo do TEMPO de `service.ProjectAction`** (a mesma função e a mesma regra que
 [`match-history.md`](match-history.md) descreve para o REST, rodando aqui pela primeira vez
@@ -3177,7 +3181,7 @@ com `move`/`remove`, caminho 0): o mesmo `relayPieceMove` (e, para tirar, o mesm
 
 | Momento | Quando |
 |---|---|
-| Abertura do turno (`open_next_action`, `pull_action`) | a ação que abre tem movimento real. A finta nunca move a peça. **Qualquer categoria** — uma ação não tem CD vindo contra ela, e a posição não pode esperar, porque as reações seguintes dependem de onde a peça está. |
+| Abertura do turno (`open_next_action`, `pull_action`) | a ação que abre tem movimento real que a corrente não pulou. A finta nunca move a peça. **Qualquer categoria** — uma ação não tem CD vindo contra ela, e a posição não pode esperar, porque as reações seguintes dependem de onde a peça está. |
 | Fechamento do turno (`close_turn`, e também `open_next_action`/`pull_action`) | uma fuga (qualquer das três, `Dash` ou `Shift`) **escapou** → vai ao destino; **falhou com `escapeLanding`** → vai para onde o mestre escolheu. Falhou sem escolha → nada sai, a peça fica. **A abertura da reação nunca desloca.** |
 
 As regras completas do lado da reação — de onde vem a CD, o que é escapar, e para onde vai a

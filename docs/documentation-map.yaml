@@ -1064,6 +1064,19 @@ mappings:
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
     notes: 'action_chain_updated por destinatário, leitores, forma sumida (gone), feint_perceived pela visão da abertura, barras pela leitura da finta, projeção, gravação no fechamento, match_full_state.chains'
+  - code_path: internal/app/game/chain_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: possibly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: possibly_affected
+    notes: >-
+      TestSkippedMoveSurvivesChainChanges verifica abertura, reconexão, fuga,
+      fechamento e declaração gravada após remover ou substituir a corrente.
   - code_path: internal/app/game/chain_ledger.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -2245,6 +2258,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
@@ -2261,8 +2276,10 @@ mappings:
       2026-10-01; spec 2026-09-27-combat-closure-back §4.3/§4.8). Hoje as master
       actions, as ações canceladas com o turno aberto (spec 2026-10-10 §8.1 P7) e moveViews (o que cada jogador da sessão viu do movimento aberto, pelo
       mesmo gate do turn_opened — openedMoveViewLocked em room.go; o GET /history
-      projeta o move por ele); um dado novo do turno entra como campo aqui e em
-      TurnCloseData. O fechamento avisa as rolagens que dependem das escritas
+      projeta o move por ele). Dados persistentes também entram em TurnCloseData.
+      moveSkippedAtOpen vale só até fechar e preserva a omissão do movimento
+      na reconexão mesmo quando a corrente sai da sessão.
+      O fechamento avisa as rolagens que dependem das escritas
       desse turno quando já tem persistMu. Se a sala fechar com turno aberto,
       o turno se perde inteiro, como num reinício (logDroppedTurn).
 
@@ -2542,6 +2559,8 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected

@@ -577,6 +577,12 @@ ele:
 | viu só a peça sair (o `move` do `turn_opened` trouxe só `from`) | `from`, sem `position` | — |
 | não viu nada (fog, peça `visible: false`, ator sem peça) | só `category` | ausente |
 
+**Movimento pulado pela corrente na abertura.** O histórico conserva a declaração, mesmo
+se o mestre removeu ou substituiu a corrente. O mestre e o dono veem a origem e o destino
+declarado. Os demais leitores da ação recebem a categoria sem coordenadas, pois a peça
+ficou parada. [Durante o turno](match-skill-tests.md#162-action_chain_updated), o jogador
+recebe a ação sem o campo `move` inteiro.
+
 **Reações.** A reação vai à mesa ao vivo na abertura (`reaction_opened`), e o que cada jogador
 viu do destino nela é gravado com o turno (em `action_move_viewers`, na **linha da reação**). Então, em
 `reactions[]`, o `move.position` (uma reação nunca tem `move.from`) vem para quem não é mestre

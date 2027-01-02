@@ -2687,14 +2687,15 @@ func (r *Room) turnActionWireLocked(act action.Action, pid uuid.UUID, v domainse
 	// O movimento que a corrente pulou na abertura não aconteceu: o jogador não o recebe (o dono
 	// também não). Vale o valor da abertura, não o de agora: a peça não anda depois (§17.3d). O
 	// mestre fica com move e o effect da corrente.
-	if r.session != nil && moveSkippedAtOpen(r.session.Chain(act.GetID())) {
+	w := r.pendingTurns[r.openTurnIDLocked()]
+	if act.ReactToID == uuid.Nil && w != nil && w.moveSkippedAtOpen {
 		out.Move = nil
 	}
 	if out.Move == nil || v.SeesAllOf(out.ActorID) {
 		return out
 	}
 	view, ok := r.openedMoveViewLocked(pid, out.ActorID, out.Move.From, out.Move.Position, origin)
-	if w := r.pendingTurns[r.openTurnIDLocked()]; w != nil {
+	if w != nil {
 		if act.ReactToID == uuid.Nil {
 			view, ok = w.moveViews[pid]
 		} else if views, exists := w.reactionMoveViews[act.GetID()]; exists {
@@ -3050,7 +3051,8 @@ func (r *Room) announceOpenedTurn(
 	r.mu.RLock()
 	act := opened.GetAction()
 	// O valor da abertura, o mesmo do turn_opened: quem quebra a corrente depois não segura a peça.
-	moveSkipped := moveSkippedAtOpen(session.Chain(act.GetID()))
+	w := r.pendingTurns[opened.GetID()]
+	moveSkipped := w != nil && w.moveSkippedAtOpen
 	if moveSkipped {
 		origin, _ = r.pieceSlotOf(act.GetActorID().String())
 	}

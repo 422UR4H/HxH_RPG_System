@@ -1111,3 +1111,153 @@ func TestChainGuardEditAfterMoveKeepsPiece(t *testing.T) {
 	}
 	t.Fatal("attacker missing from the saved board")
 }
+
+// A peça fica na origem. Na retomada e na liquidação, nenhum jogador recebe
+// sequer a categoria do movimento pulado, mesmo que a corrente já seja outra.
+func TestSkippedMoveSurvivesChainChanges(t *testing.T) {
+	for _, edit := range []string{"disable break", "remove last test", "replace chain"} {
+		t.Run(edit, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			rolls := new(chargedStrikeRolls)
+			f.setRollSource(rolls)
+			f.seedStatusBoard(t, statusNPCBehindWall)
+			master, owner, other, mc, pc, bc := f.connectTable(t)
+			defer master.Close() //nolint:errcheck
+			defer owner.Close()  //nolint:errcheck
+			defer other.Close()  //nolint:errcheck
+			from, to := [3]int{14, 4, 0}, [3]int{15, 4, 0}
+			m := openChainSetup(t, f, owner, mc, map[string]any{
+				"tests": chainTests("Acrobatics"),
+				"chain": []map[string]any{{"kind": "test", "test": 0}, {"kind": "move"}, {"kind": "attack"}},
+				"move":  map[string]any{"category": string(enum.Dash), "position": to},
+			})
+			if len(m.Chain.Tests) != 1 || m.Chain.Tests[0].Outcome == nil {
+				t.Fatalf("missing Acrobatics preview: %+v", m.Chain.Tests)
+			}
+			acro := m.Chain.Tests[0]
+			sendWS(t, master, "edit_chain_test", map[string]any{
+				"testId": acro.ID, "difficulty": map[string]any{"value": acro.Outcome.Total + 10},
+			})
+			awaitChainCount(t, "master", mc, 2)
+			openNext(t, master, mc)
+			awaitChainCount(t, "master", mc, 3)
+			chatBarrier(t, master, mc, pc, bc)
+			if e := lastChainUpdate(t, "master", mc).Chain.Effect; e == nil || !e.MoveSkipped {
+				t.Fatalf("expected skipped move, got %+v", e)
+			}
+			opened := lastTurnOpened(t, mc)
+			checkDash := func(who string, raw json.RawMessage) {
+				t.Helper()
+				move := rawMoveAt(t, raw, "action", "move")
+				assertMoveShape(t, who, move, moveShape{true, true}, from, to)
+				if string(move["category"]) != `"Dash"` {
+					t.Errorf("%s: expected Dash, got %s", who, move["category"])
+				}
+			}
+			checkDash("master", findMessage(t, mc.snapshotMessages(), game.MsgTypeTurnOpened).Payload)
+			for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+				checkSkippedAction(t, who, findMessage(t, c.snapshotMessages(), game.MsgTypeTurnOpened).Payload, m.ActionID)
+			}
+
+			before := rolls.count.Load()
+			if edit == "disable break" {
+				sendWS(t, master, "edit_chain_test", map[string]any{"testId": acro.ID, "breaks": "no"})
+			} else {
+				sendWS(t, master, "remove_chain_test", map[string]any{"testId": acro.ID})
+			}
+			awaitChainCount(t, "master", mc, 4)
+			if edit == "replace chain" {
+				sendWS(t, master, "add_chain_test", map[string]any{
+					"actionId": m.ActionID, "subject": map[string]any{"skill": "Vision"}, "position": 0,
+				})
+				awaitChainCount(t, "master", mc, 5)
+				before = rolls.count.Load() // Visão é um teste novo.
+			}
+			chatBarrier(t, master, mc, pc, bc)
+			for who, c := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+				if c.count(game.MsgTypePieceMoved) != 0 {
+					t.Fatalf("%s: skipped move relayed before reconnect", who)
+				}
+			}
+			owner, pc, _, _ = f.reconnectSight(t, owner, f.playerUUID)
+			_, bc, _, _ = f.reconnectSight(t, other, f.bystanderUUID)
+			master, mc, _, _ = f.reconnectSight(t, master, f.masterUUID)
+			if rolls.count.Load() != before {
+				t.Fatal("editing or reconnecting rolled dice again")
+			}
+			checkDash("master", rawLast(t, "master", mc, game.MsgTypeMatchFullState)["openTurn"])
+			for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+				checkSkippedAction(t, who, rawLast(t, who, c, game.MsgTypeMatchFullState)["openTurn"], m.ActionID)
+			}
+			if edit == "remove last test" {
+				checkEscapeAfterSkippedMove(t, f, owner, master, mc, pc, bc, m.ActionID)
+			}
+			checkSkippedMoveClose(t, f, master, mc, pc, bc, opened.TurnID, from, to)
+
+			// A mesma declaração de movimento no turno seguinte anda e chega a todos.
+			f.enqueueDash(t, owner, from, to)
+			if !pc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+				t.Fatalf("next dash not queued: %v", errorCodes(t, pc))
+			}
+			openNext(t, master, mc)
+			chatBarrier(t, master, mc, pc, bc)
+			for who, c := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+				if c.count(game.MsgTypePieceMoved) != 1 {
+					t.Fatalf("%s: next turn did not move exactly once", who)
+				}
+				checkDash(who, findMessage(t, c.snapshotMessages(), game.MsgTypeTurnOpened).Payload)
+			}
+			sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+			if !awaitCount(mc, game.MsgTypeTurnClosed, 2, 2*time.Second) {
+				t.Fatal("next turn did not close")
+			}
+		})
+	}
+}
+
+func checkSkippedAction(t *testing.T, who string, raw json.RawMessage, id uuid.UUID) {
+	t.Helper()
+	if string(rawMoveAt(t, raw)["actionId"]) != mustJSON(id) {
+		t.Fatalf("%s: expected open action %s, got %s", who, id, raw)
+	}
+	if move, ok := rawMoveAt(t, raw, "action")["move"]; ok {
+		t.Errorf("%s: skipped move on the wire: %s", who, move)
+	}
+}
+
+// O movimento da fuga pertence à reação, mesmo quando a ação pulou o seu.
+// A fuga falha sem pouso, portanto a peça também não anda no fechamento.
+func checkEscapeAfterSkippedMove(t *testing.T, f *combatFixture, owner, master *websocket.Conn, mc, pc, bc *collector, id uuid.UUID) {
+	t.Helper()
+	to := [3]int{17, 4, 0}
+	reaction := f.attachDashEscape(t, owner, mc, id, [3]int{18, 4, 0}, to)
+	f.setEscapeReading(t, master, mc, reaction, false, false)
+	sendWS(t, master, "open_reaction", game.OpenReactionPayload{ReactionID: reaction})
+	chatBarrier(t, master, mc, pc, bc)
+	for who, c := range map[string]*collector{"owner": pc, "bystander": bc} {
+		_, _, _, raw := reactionOpenedTo(t, who, c)
+		assertMoveShape(t, who, rawMoveAt(t, raw, "move"), moveShape{position: true}, [3]int{}, to)
+	}
+}
+
+func checkSkippedMoveClose(t *testing.T, f *combatFixture, master *websocket.Conn, mc, pc, bc *collector, turnID uuid.UUID, from, to [3]int) {
+	t.Helper()
+	closeTurnAndWait(t, master, mc)
+	chatBarrier(t, master, mc, pc, bc)
+	for who, c := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+		raw := string(lastSettledRaw(t, who, c))
+		if !strings.Contains(raw, `"turnId":"`+turnID.String()+`"`) || strings.Contains(raw, `"move":`) || c.count(game.MsgTypePieceMoved) != 0 {
+			t.Errorf("%s: unexpected movement or settlement: %s", who, raw)
+		}
+	}
+	saved := lastClose(t, f)
+	move := saved.Turn.GetAction().Move
+	if move == nil || move.From == nil || *move.From != from || move.Position != to || move.Category != enum.Dash || len(saved.MoveViews) != 0 {
+		t.Fatalf("history lost declaration or recorded viewers: %+v, %v", move, saved.MoveViews)
+	}
+	if saved.Board == nil || !slices.ContainsFunc(saved.Board.Pieces, func(p mapentity.Piece) bool {
+		return p.ID == attackerPieceID && p.Coord.Slot == (mapentity.SquareCoord{Kind: "square", Col: from[0], Row: from[1]})
+	}) {
+		t.Fatal("piece did not stay at the origin")
+	}
+}

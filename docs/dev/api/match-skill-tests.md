@@ -1092,13 +1092,15 @@ Ela **passa por cima** de uma tentativa de sair que ficou sem disputa (`hold.una
 O modo `hidden` de um [pedido do mestre](#visão-do-jogador) não muda: ali não há corrente, nada
 permite deduzir a CD, e ela segue escondida mesmo para quem passou.
 
-**`effect` e o movimento pulado.** Só o mestre recebe `effect`. Quando a corrente pulou o movimento **na
-abertura**, o `turn_opened` e o `openTurn` do `match_full_state` **do jogador** (o dono incluído) **vêm sem
-`move`**; o do **mestre** mantém `move`, e ele lê `effect.moveSkipped` (e `interactSkipped`, `skipped` para o
-ataque/reação). **O servidor não manda `piece_moved`** nesse caso e a peça fica onde está. Vale o que a
-corrente decidiu **na abertura**: se depois o mestre desliga a queda ou reordena e o movimento deixa de ser
-pulado, o jogador continua sem `move` — a peça não andou e nada a move sozinho (spec §17.3d): o mestre a
-arrasta.
+**`effect` e o movimento pulado.** Se a corrente pulou o movimento **na abertura**, o jogador,
+inclusive o dono, recebe a ação **sem `move`** em `turn_opened` e em `match_full_state.openTurn`.
+Até o fechamento, nem a categoria nem o destino reaparecem, mesmo que o mestre desligue a queda,
+reordene os passos, tire o último teste ou crie outra corrente na mesma ação. A peça fica onde está
+e o servidor não envia `piece_moved` por esse movimento. O mestre pode arrastá-la (§17.3d).
+
+O mestre conserva `move` e é o único que recebe o `effect` da corrente atual (`moveSkipped`,
+`interactSkipped` e `skipped` para o ataque ou a reação). A declaração do movimento continua
+no [histórico](match-history.md#o-movimento-como-foi-visto-ao-vivo--movefrom-moveposition-escapelanding).
 
 **A forma "sumida" (gone).** Quando o mestre mexe e o jogador **deixa de ter o que ler** (tirou o último
 teste que ele lia, escondeu-o, ou a corrente saiu da sessão), quem **lia algum teste da corrente antes
