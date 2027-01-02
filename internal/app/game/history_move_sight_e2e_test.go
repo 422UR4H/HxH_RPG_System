@@ -14,6 +14,7 @@ import (
 	csEntity "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
 
@@ -28,6 +29,16 @@ type historyNoParticipationCheck struct{}
 
 func (historyNoParticipationCheck) ExistsSheetInCampaign(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	return true, nil
+}
+
+// Repassa ao histórico os testes e os leitores fixados na sala, inclusive
+// a Tenacidade de quem recebeu o retorno de um contra-ataque.
+func (m *mockRoundRepoHandler) ListAutomaticForMatch(context.Context, uuid.UUID) ([]skilltest.Check, error) {
+	var out []skilltest.Check
+	for _, d := range m.closeData() {
+		out = append(out, d.Automatic.Tests...)
+	}
+	return out, nil
 }
 
 // historyTurnJSON is turns[0] of GET /history as reader reads it, raw.
@@ -57,7 +68,7 @@ func (f *combatFixture) historyTurnsJSON(t *testing.T, reader uuid.UUID, reveals
 			},
 		},
 		f.roundRepo, historyNoParticipationCheck{}, nil, nil, nil,
-	).WithStatusEffectReveals(reveals)
+	).WithStatusEffectReveals(reveals).WithAutomaticTests(f.roundRepo)
 	ctx := context.WithValue(context.Background(), apiAuth.UserIDKey, reader)
 	resp, err := apiMatch.GetMatchHistoryHandler(uc)(ctx, &apiMatch.GetMatchHistoryRequest{UUID: f.matchUUID})
 	if err != nil {

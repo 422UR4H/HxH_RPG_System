@@ -4050,6 +4050,12 @@ houve dano no turno.
 | `result.hitTotal` | Acerto do contra-ataque. Omita o número na tela se o servidor o cortou por CD oculta. |
 | `return` | Dano que voltou ao autor do soco, quando houver. |
 
+Um NPC pode estar Escondido quando vira alvo e aparecer ao abrir seu
+contra-ataque (`remove`). Quem pode ver o contra-ataque e a defesa recebe
+esse item na liquidação, mesmo que `action.targetId` tenha omitido o NPC na
+abertura do turno. Ocultar o golpe ou a defesa retira o item inteiro daquele
+leitor. O retorno segue o golpe. A Tenacidade só aparece para quem lê o teste.
+
 Não some as prévias. O fechamento aplica a perda consolidada de cada ficha.
 Para atualizar Vida use `character_hp_changed`. Veja também o
 [histórico](match-history.md#contra-ataques-e-respostas-do-mesmo-turno).

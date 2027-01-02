@@ -68,3 +68,60 @@ func TestProjectCounterattackSecrets(t *testing.T) {
 		t.Error("um terceiro soube que o golpe ficou suspenso")
 	}
 }
+
+// O NPC só apareceu ao contra-atacar. A Defesa 50 contra o soco de 20
+// devolve 30, dos quais a Defesa 22 do NPC deixa passar 8.
+func TestProjectCounterattackAfterHiddenTarget(t *testing.T) {
+	actor, npc, strike, defense := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	res := &service.TurnResolution{IsSettled: true, AttackerID: actor, Counterattacks: []service.CounterattackResult{{
+		ActionID: strike, ActorID: npc,
+		Result: service.CharacterResult{
+			TargetID: actor, ReactionID: defense, ReactionKind: "default",
+			Hit: service.RollOutcome{Total: 24}, RawDamage: 20, Defended: true, Defense: service.RollOutcome{Total: 50},
+			Returned: &service.ReturnedDamage{Raw: 30, Defense: service.RollOutcome{Total: 22, Dice: []int{5, 6}}, Final: 8},
+		},
+		Return: &service.ReturnResult{ActorID: npc, Final: 8, Stun: &service.StunOutcome{FinalDamage: 8}},
+	}}}
+	hidden := map[uuid.UUID]bool{npc: true}
+	for _, tc := range []struct {
+		name            string
+		hiddenReactions map[uuid.UUID]bool
+		visible         bool
+	}{
+		{"no separate perception", nil, false},
+		{"strike hidden", map[uuid.UUID]bool{strike: true}, false},
+		{"defense hidden", map[uuid.UUID]bool{defense: true}, false},
+		{"both visible", map[uuid.UUID]bool{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			view := service.Viewer{Hidden: hidden, HiddenReactions: tc.hiddenReactions, HideReactionTotals: map[uuid.UUID]bool{strike: true}}
+			got := service.ProjectResolution(res, view)
+			if !hidden[npc] || got.Return != nil {
+				t.Fatal("counterattack changed the original attack")
+			}
+			if !tc.visible {
+				if len(got.Counterattacks) != 0 {
+					t.Fatal("hidden strike or defense leaked")
+				}
+				return
+			}
+			if len(got.Counterattacks) != 1 {
+				t.Fatalf("visible counterattack missing: %+v", got.Counterattacks)
+			}
+			c := got.Counterattacks[0]
+			if c.ActionID != strike || c.Result.ReactionID != defense || !c.HitTotalHidden || c.Result.Hit.Total != 0 {
+				t.Fatalf("wrong link or hidden hit total exposed: %+v", c)
+			}
+			if r := c.Return; r == nil || r.ActorID != npc || r.Final != 8 || r.Stun != nil {
+				t.Fatalf("projected return: %+v", r)
+			}
+			if r := c.Result.Returned; r == nil || r.Final != 8 || r.Raw != 30 || r.Defense.Total != 22 || r.Defense.Dice != nil {
+				t.Fatalf("projected defense: %+v", r)
+			}
+		})
+	}
+	master := service.ProjectResolution(res, service.Viewer{IsMaster: true}).Counterattacks[0]
+	if master.HitTotalHidden || master.Result.Hit.Total != 24 || master.Return.Stun == nil || len(master.Result.Returned.Defense.Dice) != 2 {
+		t.Fatal("the master lost private rolls")
+	}
+}

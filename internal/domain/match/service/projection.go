@@ -53,13 +53,16 @@ func (v Viewer) Perceives(charID uuid.UUID) bool {
 // A mira e o Repelir podem ter leitores diferentes. Reconhecer quem
 // repeliu permite ver o golpe parar, sem revelar o alvo antes oculto.
 func (v Viewer) perceivesStop(attackerID, repellerID, reactionID uuid.UUID) bool {
-	if v.SawAttackerAtOpen || v.Perceives(attackerID) {
-		return true
-	}
+	return v.SawAttackerAtOpen || v.Perceives(attackerID) || v.perceivesReactor(repellerID, reactionID)
+}
+
+// A reação e o retorno do seu golpe seguem a abertura dela. Só a ação
+// inicial e os leitores sem registro por reação usam a visão por ficha.
+func (v Viewer) perceivesReactor(actorID, reactionID uuid.UUID) bool {
 	if v.HiddenReactions == nil || reactionID == uuid.Nil {
-		return v.Perceives(repellerID)
+		return v.Perceives(actorID)
 	}
-	return v.SeesAllOf(repellerID) || !v.HiddenReactions[reactionID]
+	return v.SeesAllOf(actorID) || !v.HiddenReactions[reactionID]
 }
 
 // withoutConcealedTargets tira dos alvos de a quem este leitor não percebe. Cópia: a fatia é
@@ -127,11 +130,11 @@ func (v Viewer) hideTotals(cr *CharacterResult) bool {
 	return true
 }
 
-func (v Viewer) projectReturn(ret *ReturnResult) *ReturnResult {
+func (v Viewer) projectReturn(ret *ReturnResult, reactionID uuid.UUID) *ReturnResult {
 	if ret == nil || v.IsMaster {
 		return ret
 	}
-	if !v.Perceives(ret.ActorID) {
+	if !v.perceivesReactor(ret.ActorID, reactionID) {
 		return nil
 	}
 	return &ReturnResult{ActorID: ret.ActorID, Final: ret.Final}
@@ -232,16 +235,17 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 		out.ActionResult.Total, out.ActionResult.Margin = 0, nil
 		out.HitTotalHidden = true
 	}
-	out.Return = v.projectReturn(res.Return)
+	out.Return = v.projectReturn(res.Return, uuid.Nil)
 	out.Counterattacks = nil
 	for _, strike := range res.Counterattacks {
-		if !v.Perceives(strike.ActorID) || !v.Perceives(strike.Result.TargetID) || v.HiddenReactions[strike.ActionID] || v.HiddenReactions[strike.Result.ReactionID] {
+		if !v.perceivesReactor(strike.ActorID, strike.ActionID) ||
+			!v.Perceives(strike.Result.TargetID) || v.HiddenReactions[strike.Result.ReactionID] {
 			continue
 		}
 		blowViewer := v
 		blowViewer.HideHitTotal = v.HideReactionTotals[strike.ActionID]
 		strike.HitTotalHidden = blowViewer.HideHitTotal && !v.IsMaster
-		strike.Return = v.projectReturn(strike.Return)
+		strike.Return = v.projectReturn(strike.Return, strike.ActionID)
 		strike.Result, _ = blowViewer.projectResult(strike.Result, strike.Return)
 		out.Counterattacks = append(out.Counterattacks, strike)
 	}

@@ -283,6 +283,61 @@ func TestGetMatchHistoryHiddenActor(t *testing.T) {
 		}
 	})
 
+	t.Run("target and counterattack have separate opening records", func(t *testing.T) {
+		answer := action.NewAction(ownersPC, nil, reactionID, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+		answer.ReactionKind = action.ReactDefault
+		for _, tc := range []struct {
+			name          string
+			strike        match.HiddenFrom
+			before, after bool
+		}{
+			{"legacy without restriction", nil, true, true},
+			{"restriction without viewers", match.HiddenFrom{pc: {Effect: hid}}, false, true},
+			{"unreadable restriction", match.HiddenFrom{pc: {}}, false, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tu := turn(ownersPC, pc, pc, match.HiddenFrom{pc: {Effect: hid}}, nil)
+				tu.FinishedAt = at(104)
+				tu.ReactionOpenedAt = map[uuid.UUID]time.Time{reactionID: at(102)}
+				if tc.strike != nil {
+					tu.ReactionHiddenFrom = map[uuid.UUID]match.HiddenFrom{reactionID: tc.strike}
+				}
+				strike := action.NewAction(pc, []uuid.UUID{ownersPC}, actionID, nil, action.ActionSpeed{},
+					nil, nil, &action.Attack{}, nil, nil, nil, nil, action.WithReconstructedID(reactionID))
+				strike.ReactionKind = action.ReactCounterattack
+				tu.Reactions = []action.Action{*answer, *strike}
+				tu.Resolution.CharacterResults = nil
+				tu.Resolution.Counterattacks = []service.CounterattackResult{{
+					ActionID: reactionID, ActorID: pc,
+					Result: service.CharacterResult{TargetID: ownersPC, ReactionID: answer.GetID(), ReactionKind: "default"},
+				}}
+				check := func(who uuid.UUID, reveal int, target, counter bool) {
+					t.Helper()
+					d := deps{turn: tu}
+					if reveal != 0 {
+						d.reveals = map[uuid.UUID]time.Time{hid: at(reveal)}
+					}
+					_, got := get(t, d, who)
+					if got == nil || slices.Contains(got.Action.TargetID, pc) != target {
+						t.Fatalf("reveal at %d, expected target visible=%t, turn %+v", reveal, target, got)
+					}
+					if counter {
+						if len(got.Reactions) != 2 || len(got.Resolution.Counterattacks) != 1 || got.Resolution.Counterattacks[0].Result.ReactionID != answer.GetID() {
+							t.Errorf("reveal at %d, expected both reactions and their result, got %d reactions and %d results", reveal, len(got.Reactions), len(got.Resolution.Counterattacks))
+						}
+					} else if len(got.Reactions) != 0 || len(got.Resolution.Counterattacks) != 0 {
+						t.Errorf("reveal at %d exposed a hidden strike or defense", reveal)
+					}
+				}
+				check(reader, 0, false, tc.before)
+				check(reader, 101, true, tc.before)
+				check(reader, 102, true, tc.after)
+				check(other, 0, true, true)
+				check(masterUUID, 0, true, true)
+			})
+		}
+	})
+
 	// Sem esconder para trás: um alvo que só ficou Escondido depois da abertura continua em
 	// targetId (o leitor o viu ser alvo); a reação dele e o resultado dele somem.
 	t.Run("a target hidden after the opening keeps its id but loses its reaction and result", func(t *testing.T) {

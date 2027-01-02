@@ -2281,6 +2281,15 @@ acerto, Defesa e dano desse golpe. Um soco pode ter seu próprio retorno.
 O mestre determina a ordem dos golpes que abre. Os demais vêm depois, por
 ordem de chegada. Abrir uma resposta antes de outra não troca essa ordem.
 
+Na liquidação e no histórico, `Viewer.Hidden` ainda pode esconder o autor
+do contra-ataque como alvo inicial. `ProjectResolution` consulta
+`HiddenReactions` pelo ID do contra-ataque e pelo da resposta. O retorno do
+soco usa o mesmo ID do contra-ataque. Assim, uma Defesa 50 contra dano 20
+devolve 30 e, com Defesa 22 de quem bateu, o leitor do golpe vê 8 em
+`result.returned.final` e `return.final`. A lista da Tenacidade é independente.
+Uma reação que nunca abriu usa os leitores do fechamento. A substituta de
+uma padrão aberta herda os leitores da primeira abertura.
+
 A Tenacidade é por golpe que causou dano. O fechamento considera a soma da
 perda de Vida por ficha antes de aplicar a morte. A sala percorre
 `AllCharacterResults` para aplicar o pouso do escape e registrar quem viu o

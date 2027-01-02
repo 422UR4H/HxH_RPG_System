@@ -1178,6 +1178,12 @@ Um golpe pago que perdeu a causa pode aparecer com `reactionKind` `default` ou
 `nothing`, com a velocidade e os ids consumidos cortados como nos golpes.
 Leia os números gravados mesmo se a ficha tiver mudado desde o fechamento.
 
+Cada reação usa os leitores da sua abertura. Se um NPC Escondido na mira
+apareceu ao contra-atacar e o jogador pôde ver a defesa, o histórico traz o
+contra-ataque e o eventual retorno sem repor o NPC em `action.targetId`.
+Uma revelação que cubra só a mira devolve esse alvo sem expor um contra-ataque
+posterior que continuou oculto. A revelação não muda os leitores da Tenacidade.
+
 Os cortes de visibilidade valem para cada vínculo, inclusive para um
 contra-ataque oculto e a defesa de quem o recebeu. O histórico não reconstrói
 as opções do painel. Registros anteriores sem a lista continuam válidos.
