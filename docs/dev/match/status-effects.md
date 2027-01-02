@@ -715,7 +715,11 @@ ainda não existe nessa etapa e o próprio movimento a anuncia.
 Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
 `masterTurnMu` até o comando inteiro terminar. A inscrição por `add_npc` e
 a colocação da peça por `enqueue_master_action` tomam a trava para leitura.
-A colocação também toma `masterMoveMu` para ordenar os movimentos entre abas.
+Arrastar e colocar também tomam `masterMoveMu` para escrita. Os comandos
+de status tomam essa segunda trava para leitura. Se o mestre aplicar
+Escondido em outra aba durante um arrasto, o aviso `piece_removed` espera
+o mapa do dono. Se o efeito entrar primeiro, esse mapa já omite a peça
+para quem deixou de vê-la. O `add_npc` dispensa a segunda trava.
 Editar uma parede e encerrar a partida exigem `masterTurnMu` para escrita.
 Se o NPC entrar, o `end_match` seguinte já encontra a remoção em `DeadMarks`
 e limpa `dead_at` se a ficha continuar viva. Se o fim for gravado primeiro,

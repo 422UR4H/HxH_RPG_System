@@ -60,12 +60,18 @@ retiradas de peça, empurrões e notas de turno também exigem escrita.
 Um empurrão pode gravar a percepção antes de anunciar a nova posição.
 A nota acrescenta uma ação ao turno sem tomar `r.mu`.
 
-Os demais comandos do mestre tomam `masterTurnMu` para leitura. Enquanto
-[`add_npc`](api/match-combat-ws.md#add_npc) aguarda o banco, outra aba pode
-arrastar um PJ. Arrastar ou pôr uma peça também toma `masterMoveMu` depois
-da leitura, para que o mapa de um arrasto nunca chegue depois do seguinte.
-O encerramento espera a inscrição inteira, inclusive quando ela faz parte
-da colocação da peça.
+Os demais comandos do mestre tomam `masterTurnMu` para leitura. Só
+[`add_npc`](api/match-combat-ws.md#add_npc) dispensa a segunda trava,
+`masterMoveMu`. Arrastar e colocar uma peça exigem escrita nessa trava.
+Os outros comandos compartilham a leitura. Enquanto a inscrição por
+`add_npc` aguarda o banco, outra aba pode arrastar um PJ. O encerramento
+espera a inscrição inteira, inclusive quando ela faz parte da colocação da peça.
+
+As travas valem até o fim do comando, nas duas ordens de chegada. Se o arrasto
+começa primeiro, o dono recebe o mapa antes do próximo arrasto ou do aviso
+`piece_removed` de um NPC que o mestre escondeu na outra aba. A
+[troca de cena](api/match-combat-ws.md#change_scene) também espera o registro
+do arrasto no histórico, para preservar a cena e o round em que ele ocorreu.
 
 A sala confere `client.done` depois de obter as travas do comando do mestre e
 descarta pedidos de uma conexão já fechada. Essas travas vêm antes de

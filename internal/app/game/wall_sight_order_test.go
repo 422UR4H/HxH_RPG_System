@@ -2,6 +2,7 @@ package game
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"runtime"
 	"slices"
@@ -9,7 +10,12 @@ import (
 	"testing"
 	"time"
 
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/google/uuid"
 )
 
@@ -259,5 +265,129 @@ func TestWallSightOrdersMasterDrags(t *testing.T) {
 	}
 	if !slices.Equal(cols, []int{2, 3}) {
 		t.Fatalf("owner maps show columns %v, want [2 3]", cols)
+	}
+}
+
+// A aba anterior já moveu o PJ. Segure a entrega do mapa ou a gravação
+// do tabuleiro até a nova aba concluir o pedido ou disputar a trava.
+func runWallSightDragFirst(t *testing.T, r *Room, actor uuid.UUID, paused, resume chan struct{}, next []byte) {
+	t.Helper()
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	run := func(raw []byte) <-chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			r.handleClientMessage(NewClient(r.masterUUID, nil, "master"), raw)
+		}()
+		return done
+	}
+	first := run(pieceViewRaw(t, MsgTypeEnqueueMasterAction, MasterActionPayload{
+		TargetIDs: []uuid.UUID{actor}, Move: &MovePayload{Position: [3]int{2, 1}},
+	}))
+	withinTimeout(t, 2*time.Second, "drag barrier", func() { <-paused })
+	contended := make(chan struct{})
+	r.deps.beforeMasterLock = func(*sync.RWMutex, bool) {
+		if r.masterMoveMu.TryRLock() {
+			r.masterMoveMu.RUnlock()
+		} else {
+			close(contended)
+		}
+	}
+	second := run(next)
+	select {
+	case <-contended:
+	case <-second:
+	case <-time.After(2 * time.Second):
+		t.Fatal("replacement master did not reach drag")
+	}
+	release()
+	withinTimeout(t, 2*time.Second, "master commands", func() {
+		<-first
+		<-second
+	})
+}
+
+type wallSightHistory struct {
+	appmatch.IRoundRepository
+	record masteraction.Record
+}
+
+func (h *wallSightHistory) Insert(_ context.Context, rec masteraction.Record) error {
+	h.record = rec
+	return nil
+}
+
+func (*wallSightHistory) EnsureSceneAndRound(context.Context, uuid.UUID, *scene.Scene, *round.Round) error {
+	return nil
+}
+
+func (*wallSightHistory) CloseSceneAndRound(context.Context, uuid.UUID, appmatch.RoundEnd, *clock.Snapshot, appmatch.RoundCloseWrites) error {
+	return nil
+}
+
+func (*wallSightHistory) PersistRoundClose(context.Context, uuid.UUID, []appmatch.RoundEnd, *scene.Scene, *round.Round, *clock.Snapshot, appmatch.RoundCloseWrites) error {
+	return nil
+}
+
+func TestWallSightMasterDragBeforeSceneChange(t *testing.T) {
+	r, _, _, actor := liveMatchRoom(t)
+	r.mapUUID = uuid.New()
+	save := &heldFogBoardSave{started: make(chan struct{}), release: make(chan struct{})}
+	history := &wallSightHistory{}
+	r.deps.SaveBoardUC, r.deps.RoundRepo, r.deps.MasterActionRepo = save, history, history
+	r.deps.ChangeSceneUC = appmatch.NewChangeSceneUC()
+	sceneID, roundID := r.session.GetActiveScene().GetID(), r.session.GetActiveRound().GetID()
+	next := pieceViewRaw(t, MsgTypeChangeScene, ChangeScenePayload{Category: "battle"})
+	runWallSightDragFirst(t, r, actor, save.started, save.release, next)
+
+	if r.session.GetActiveScene().GetID() == sceneID || r.session.GetActiveRound().GetID() == roundID {
+		t.Fatal("replacement master did not change scene and round")
+	}
+	if save.saved == nil || history.record.Kind != masteraction.KindMovePiece {
+		t.Fatal("drag missing from board or history")
+	}
+	if rec := history.record; rec.SceneUUID != sceneID || rec.RoundUUID != roundID {
+		t.Fatalf("drag recorded in scene %s / round %s, want original %s / %s", rec.SceneUUID, rec.RoundUUID, sceneID, roundID)
+	}
+}
+
+func TestWallSightMasterDragBeforeHidden(t *testing.T) {
+	r, _, pid, actor := liveMatchRoom(t)
+	r.deps.StatusEffectsUC = appmatch.NewStatusEffectsUC()
+	player := NewClient(pid, nil, "player")
+	r.clients[pid] = player
+	npc := registerFogNPC(t, r)
+	r.pieces["guard"] = PieceMovedPayload{PieceID: "guard", CharacterID: npc.String(), Slot: squareSlot(2, 2)}
+	captured, resume := make(chan struct{}), make(chan struct{})
+	r.afterMapSnapshot = func() {
+		r.SetAfterMapSnapshotForTest(nil)
+		close(captured)
+		<-resume
+	}
+	next := pieceViewRaw(t, MsgTypeApplyStatusEffect, ApplyStatusEffectPayload{
+		CharacterIDs: []uuid.UUID{npc}, Kind: "hidden",
+	})
+	runWallSightDragFirst(t, r, actor, captured, resume, next)
+
+	var got []MessageType
+	for _, msg := range drainAll(t, player) {
+		switch msg.Type {
+		case MsgTypeMapFullState:
+			if !hasPieceForCharacter(decodeMapFull(t, &msg).Pieces, npc.String()) {
+				t.Fatal("drag snapshot did not show the NPC")
+			}
+		case MsgTypePieceRemoved:
+			var p PieceRemovedPayload
+			if err := json.Unmarshal(msg.Payload, &p); err != nil || p.PieceID != "guard" {
+				t.Fatalf("unexpected removal %s", msg.Payload)
+			}
+		default:
+			continue
+		}
+		got = append(got, msg.Type)
+	}
+	if !slices.Equal(got, []MessageType{MsgTypeMapFullState, MsgTypePieceRemoved}) {
+		t.Fatalf("owner received %v, want drag map before NPC removal", got)
 	}
 }

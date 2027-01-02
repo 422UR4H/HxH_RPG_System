@@ -526,6 +526,7 @@ mappings:
     dev_docs:
       - path: docs/dev/websocket.md
         confidence: directly_affected
+        reason: Outra aba do mestre arrasta um PJ durante add_npc.
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/maps.md
@@ -537,16 +538,16 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: >-
-      Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores
-      do teste público na reconexão. Outra aba do mestre arrasta um PJ durante add_npc.
+    notes: Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
   - code_path: internal/app/game/wall_sight_order_test.go
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Ordem de arrastos, remoção, mudança da porta, barras e status com comandos concorrentes.
+    notes: >-
+      Ordem de arrastos, remoção, mudança da porta, barras e status com comandos concorrentes.
+      O mapa do dono precede a remoção por Escondido e o arrasto fica no histórico da cena original.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2558,8 +2559,9 @@ mappings:
       pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
       masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
       empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu
-      ordena arrastos e colocações entre abas sem bloquear add_npc. O fim espera a inscrição
-      do NPC por add_npc ou pela peça.
+      ordena arrastos e colocações entre abas sem bloquear add_npc. Os demais leitores de
+      masterTurnMu tomam masterMoveMu para leitura, inclusive na troca de cena e nos comandos
+      de status. O fim espera a inscrição do NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.

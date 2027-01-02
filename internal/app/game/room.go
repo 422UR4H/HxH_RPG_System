@@ -122,9 +122,11 @@ type Room struct {
 	// O fim espera a inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
-	// Sob a leitura de masterTurnMu, ordena arrastos e colocações entre
-	// abas até o último envio. Uma posição antiga não pode sair por último.
-	masterMoveMu sync.Mutex
+	// Sob a leitura de masterTurnMu, arrastar ou pôr uma peça toma
+	// masterMoveMu para escrita até gravar o histórico e concluir os envios.
+	// Outra aba não pode trocar a cena antes do registro nem esconder um NPC
+	// entre a captura e a entrega do mapa do dono. Só add_npc passa direto.
+	masterMoveMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu sync.RWMutex
@@ -1274,6 +1276,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			if masterAction != nil {
 				r.masterMoveMu.Lock()
 				defer r.masterMoveMu.Unlock()
+			} else if incoming.Type != MsgTypeAddNPC {
+				r.masterMoveMu.RLock()
+				defer r.masterMoveMu.RUnlock()
 			}
 		}
 		select {
