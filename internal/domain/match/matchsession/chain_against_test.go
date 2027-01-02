@@ -350,6 +350,55 @@ func TestChainAgainstUnopenedReactionHappensAtCloseOnce(t *testing.T) {
 	}
 }
 
+// O último desconto da reação ainda fechada esvazia a fila antes da escolha da próxima ação.
+func TestChainAgainstUnopenedReactionDropsLastActionBeforeNextTurn(t *testing.T) {
+	f := newChainFixture(t)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	_, react := f.reactionRig(t)
+	ally := f.chars[2]
+	bleed := effectOf(ally, statuseffect.KindBleeding, statuseffect.Params{Intensity: 10, Reserve: 5})
+	setEffects(f.s, ally, bleed)
+	bar := f.sheets[ally].GetAllStatusBar()[enum.Health]
+	if err := bar.SetCurrent(bar.GetMin()); err != nil {
+		t.Fatal(err)
+	}
+	queued := bareAction(ally)
+	if err := f.s.EnqueueActionWithChain(f.players[2], queued, &matchsession.ChainSpec{Tests: f.subjects(enum.Force)}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := react(&matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics), Against: []uuid.UUID{bleed.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	totalTo(t, f, f.s.Chain(r.GetID()).Tests[0], 17)
+	if f.s.IsDead(ally) || len(f.s.PendingActions()) != 1 {
+		t.Fatal("o tratamento aconteceu antes do fechamento")
+	}
+
+	tr, err := f.s.OpenNextAction()
+	if err != nil || !tr.NoActionCanPay || tr.Opened != nil || tr.Closed == nil || tr.Closed.IsOpened(r.GetID()) {
+		t.Fatalf("transição = %+v, erro = %v", tr, err)
+	}
+	h := tr.ClosedChains
+	if len(h.AgainstHP) != 1 || h.AgainstHP[0].CharacterID != ally || h.AgainstHP[0].Delta != -1 {
+		t.Fatalf("desconto final = %+v", h.AgainstHP)
+	}
+	if !f.s.IsDead(ally) || len(f.s.PendingActions()) != 0 || len(h.DeathDrops) != 1 || h.DeathDrops[0].Action.GetID() != queued.GetID() {
+		t.Fatalf("morte do aliado e cancelamento da última ação = %+v", h)
+	}
+	if len(h.AgainstWrites) != 2 || !h.AgainstWrites[0].Delete || h.AgainstWrites[0].Effect.ID != bleed.ID ||
+		h.AgainstWrites[1].Effect.Kind != statuseffect.KindDead {
+		t.Fatalf("efeitos do tratamento = %+v", h.AgainstWrites)
+	}
+	for _, w := range h.AgainstWrites {
+		if w.Event == nil || w.Event.ActionID == nil || *w.Event.ActionID != r.GetID() {
+			t.Errorf("evento sem vínculo com a reação %v = %+v", r.GetID(), w.Event)
+		}
+	}
+}
+
 // A morte pelo último desconto tira a fila do morto, como toda morte (death.go).
 func TestChainTreatDeathByLastDiscountDropsTheQueue(t *testing.T) {
 	f := newChainFixture(t)

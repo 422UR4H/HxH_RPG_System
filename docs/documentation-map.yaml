@@ -1028,7 +1028,8 @@ mappings:
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
-        confidence: possibly_affected
+        confidence: directly_affected
+        reason: A sala conserva o round do turno nos efeitos e nas canceladas das reações que acontecem no fechamento.
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
@@ -2208,7 +2209,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
-    notes: Cobrança e rolagens na mesma ficha ou em outra antes da cópia do turno e durante a gravação.
+    notes: >-
+      Cobrança e rolagens na mesma ficha ou em outra antes da cópia do turno
+      e durante a gravação. A Guarda aberta da corrente fica no round do turno.
 
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
@@ -2394,6 +2397,20 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
+
+  - code_path: internal/gateway/pg/round/live_cancel_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      WebSocket, PostgreSQL e GET de histórico por leitor verificam o round da
+      remoção, de Morto e da cancelada antes e depois da retomada da sala.
 
   - code_path: internal/gateway/pg/round/live_turn_integration_test.go
     dev_docs:

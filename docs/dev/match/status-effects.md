@@ -357,8 +357,14 @@ se a reação estiver suspensa, na retomada. O efeito pode ser de qualquer perso
 então as gravações vão em `ChainHappening.AgainstWrites` (com
 `Change` e `ActionID`), a Vida do último desconto em `AgainstHP`, e a morte por ele tira a fila do morto
 (`DeathDrops`, `DeathSwaps`). Se o efeito saiu, mudou de coisa para personagem ou trocou quem segura,
-a tentativa anterior não remove o vínculo atual. A sala (`applyAgainstLocked`) carimba e grava pela regra da casa (fora de turno na hora; no
-fechamento, com o turno que fechou).
+a tentativa anterior não remove o vínculo atual. A sala (`applyAgainstLocked`)
+grava na hora fora de turno. Com turno aberto, grava no fechamento dele.
+
+Quando uma reação acontece só no [fim do round](flows/04-estado-e-persistencia.md#correntes-no-fim-do-round),
+`chainClose` mantém a remoção, o Morto e as canceladas no round do turno.
+Os eventos do tratamento conservam o ID da reação. A Guarda aberta que a
+corrente aplicou nesse fechamento segue a ação principal do turno.
+
 Se o tratamento acontece na abertura seguinte, a sala separa
 [a Vida de cada turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos)
 mesmo quando os dois alteram a mesma ficha. Um teste de lote que tira

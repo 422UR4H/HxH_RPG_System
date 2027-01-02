@@ -98,6 +98,21 @@ só aparece a partir do retrato da nova posição.
 declaradas. A partida rehidrata na cena/round corretos (`FindActiveSession`), mas com a fila
 vazia e sem turno aberto. É aceitável hoje; vira problema quando a fila tiver peso de jogo.
 
+## Correntes no fim do round
+
+Em `open_next_action`, a sessão resolve as reações ainda fechadas antes de
+escolher a próxima ação. Se nenhuma puder abrir no round disputado, o caso
+de uso devolve `ClosedRound` e a sessão já aponta para o sucessor.
+A sala passa `ClosedRound` junto com o turno fechado a `transitionChainsLocked`.
+Sem virada, vale o round ativo.
+
+As mudanças de status e as ações canceladas pela corrente vão na transação
+do turno. Em `cancelled_actions`, `turn_uuid` identifica o turno que gravou a
+cancelada e `round_uuid` define em que lista de eventos ela aparece no
+[histórico](../../api/match-history.md). `TestUnopenedReactionCancellationKeepsTurnRound`
+confere as duas referências no PostgreSQL e lê o histórico de cada participante
+antes e depois de recriar a sala.
+
 ## Vida entre dois turnos
 
 `open_next_action` e `pull_action` podem fechar A e abrir B no mesmo comando.

@@ -1354,7 +1354,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					r.pendAmbushLocked(result.OpenedTurn.ActionRef())
 				}
 				closedChains, openedChains = r.transitionChainsLocked(
-					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
+					result.ClosedTurn, result.ClosedRound, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
 		}
 		r.mu.Unlock()
@@ -1621,7 +1621,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					r.pendAmbushLocked(result.OpenedTurn.ActionRef())
 				}
 				closedChains, openedChains = r.transitionChainsLocked(
-					result.ClosedTurn, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
+					result.ClosedTurn, nil, result.ClosedChains, result.OpenedTurn, result.OpenedChain)
 			}
 		}
 		r.mu.Unlock()
@@ -2033,7 +2033,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					stuns: result.Stuns, stunDrops: result.StunDrops, stunTests: result.StunTests,
 					restraints: result.Restraints, restraintDrops: result.RestraintDrops,
 				})
-				closedChains, _ = r.transitionChainsLocked(result.ClosedTurn, result.ClosedChains, nil, matchsession.ChainHappening{})
+				closedChains, _ = r.transitionChainsLocked(
+					result.ClosedTurn, nil, result.ClosedChains, nil, matchsession.ChainHappening{})
 			}
 		}
 		r.mu.Unlock()
