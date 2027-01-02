@@ -2445,7 +2445,9 @@ mappings:
       aplica a surpresa na primeira inclusão de cada alvo e anuncia
       releituras da corrente quando um status muda o resultado.
       bar_accounts.go calcula por leitor a fila, o preço, os ajustes e a validade
-      dos elos. bar_projection.go limita o crédito e a dívida de aparar.
+      dos elos. O saldo próprio usa o preço visível. A espera considera
+      o ataque imitado antes da sucessora e exclui a margem vencida.
+      bar_projection.go limita o crédito e a dívida de aparar.
       feint_bars.go avança as contas e conserva os passos compartilhados durante
       a sobreposição de imitações. bars_view.go consulta a conta em PlayerBarsView
       e aplica os mesmos ajustes à declaração em ProjectOpenAction.
@@ -2861,6 +2863,8 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
     notes: >-
+      WaitingActions respeita WaitBehindStrike só na barra de ação da
+      imitação, sem alterar os preços e a seleção de quem abre.
       Na falta de pagantes, a primeira abertura por dívida exige velocidade
       positiva em cada barra usada. A chave preserva as velocidades reais.
       ProvisionalPrices usa o piso por barra para filtrar as declarações e seleciona

@@ -63,13 +63,18 @@ func newBarAccount() *barAccount {
 	}
 }
 
+type pendingLink struct {
+	origin uuid.UUID
+	strike bool
+}
+
 // Fatos comuns da fila na abertura (preço e vez da finta) ou no
 // fechamento (espera, validade dos ajustes e saldo do próximo round).
 type barStep struct {
 	initial       map[action.Bar]int
 	states        map[barKey]waitingBar
 	queue         action.PriorityQueue
-	pending       map[uuid.UUID]uuid.UUID
+	pending       map[uuid.UUID]pendingLink
 	ledgers       map[uuid.UUID]match.ModifierLedger
 	changes       []waitChange
 	readings      waitReadings
@@ -84,20 +89,18 @@ func (s *MatchSession) newBarStep(q action.PriorityQueue, opening uuid.UUID, clo
 	if s.barAccounts.current[uuid.Nil].prices == nil {
 		step.initial = s.RoundPrices()
 	}
-	for origin, binding := range s.feintNext {
-		if binding.next != uuid.Nil {
-			if step.pending == nil {
-				step.pending = make(map[uuid.UUID]uuid.UUID)
-			}
-			step.pending[binding.next] = origin
-		}
-	}
 	// A segunda leitura, sem a parcela de aparar, ainda precisa do
 	// teste original da imitação. Durante a sobreposição todos os
 	// testes podem ser relidos depois de uma edição ou de um status.
 	for _, a := range q {
 		if a.Feint == nil && len(s.barAccounts.pending) < 2 {
 			continue
+		}
+		if link := s.feintNext[a.GetID()]; link != nil && link.next != uuid.Nil {
+			if step.pending == nil {
+				step.pending = make(map[uuid.UUID]pendingLink)
+			}
+			step.pending[link.next] = pendingLink{origin: a.GetID(), strike: a.Attack != nil}
 		}
 		if step.readings == nil {
 			step.readings = make(waitReadings)
@@ -306,21 +309,30 @@ func (state *barAccount) successor(a *action.Action) (barLink, bool) {
 	return barLink{}, false
 }
 
-// Só a declaração que o leitor reconhece pode prender uma sucessora.
-// IsBlockedIn consulta a ordem da própria fila, inclusive nos dois lados
-// de um movimento imitado. Preço e espera leem a mesma fila projetada.
+// Só o elo reconhecido pelo leitor interfere no portão. IsBlockedIn
+// consulta a ordem da própria fila, inclusive nos dois lados de um
+// movimento imitado. Na espera, o ataque imitado precede sua sucessora
+// na barra de ação, sem emprestar a prioridade real.
 func (s *MatchSession) readerSchedule(pid uuid.UUID, state *barAccount, step barStep, pending map[uuid.UUID]bool) service.ScheduleInput {
 	projection := queueProjection{session: s, ledgers: state.ledgers, readings: step.readings}
 	queue := slices.Clone(step.queue)
 	links := make(map[uuid.UUID]service.FeintLink)
+	var waitBehindStrike map[uuid.UUID]bool
 	for i, a := range queue {
 		actor, id := a.GetActorID(), a.GetID()
 		seq, ok := state.successor(a)
 		if ok {
 			links[id] = seq.link
 		}
-		if origin := step.pending[id]; origin != uuid.Nil && (!pending[origin] || s.ownsBar(pid, actor)) {
-			links[id] = service.FeintLink{PendingOrigin: origin}
+		if link, bound := step.pending[id]; bound {
+			if !pending[link.origin] || s.ownsBar(pid, actor) {
+				links[id] = service.FeintLink{PendingOrigin: link.origin}
+			} else if step.closeRound && link.strike {
+				if waitBehindStrike == nil {
+					waitBehindStrike = make(map[uuid.UUID]bool)
+				}
+				waitBehindStrike[id] = true
+			}
 		}
 		queue[i] = projection.barAction(a, seq.margin, pending[id] && !s.ownsBar(pid, actor))
 	}
@@ -330,12 +342,36 @@ func (s *MatchSession) readerSchedule(pid uuid.UUID, state *barAccount, step bar
 		prices = step.initial
 	}
 	s.scheduler.FreezeAt(r, prices)
-	return service.ScheduleInput{Queue: &queue, Round: r, Bars: priorBars{step.states, state.carry}, Feints: links}
+	return service.ScheduleInput{
+		Queue: &queue, Round: r, Bars: priorBars{step.states, state.carry},
+		Feints: links, WaitBehindStrike: waitBehindStrike,
+	}
 }
 
 func (s *MatchSession) closeReaderBars(pid uuid.UUID, state *barAccount, step barStep, in service.ScheduleInput) {
 	closing := s.closing(in)
 	closing.readings = step.readings
+	// Como na conta real, escolha a pendente antes de vencer o elo e
+	// credite sua velocidade depois, ainda com os ajustes da espera.
+	projection := queueProjection{session: s, ledgers: state.ledgers, readings: step.readings}
+	for actor, seq := range state.links {
+		if !seq.expire(s.couldActAtRoundClose(closing.in, actor), step.turns) {
+			state.links[actor] = seq
+			continue
+		}
+		delete(state.links, actor)
+		var withoutMargin *action.Action
+		for _, bar := range viewBars {
+			a := closing.waiting[bar][actor]
+			if a == nil || a.GetID() != seq.next || a.Chain.Feint.Target == uuid.Nil {
+				continue
+			}
+			if withoutMargin == nil {
+				withoutMargin = projection.projectSpeed(a, action.FeintMargin{})
+			}
+			closing.waiting[bar][actor] = withoutMargin
+		}
+	}
 	_, priced := in.Round.Price(action.BarAction)
 	for id, ledger := range state.ledgers {
 		could := s.couldActAtRoundClose(closing.in, id)
@@ -343,13 +379,6 @@ func (s *MatchSession) closeReaderBars(pid uuid.UUID, state *barAccount, step ba
 			s.spendWaiting(&closing, id, ledger)
 		}
 		ledger.CloseRaceRound(could, step.turns)
-	}
-	for actor, seq := range state.links {
-		if seq.expire(s.couldActAtRoundClose(closing.in, actor), step.turns) {
-			delete(state.links, actor)
-		} else {
-			state.links[actor] = seq
-		}
 	}
 	for k, b := range step.states {
 		price, priced := in.Round.Price(k.bar)

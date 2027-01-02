@@ -348,7 +348,8 @@ func TestImitatedCombinationReceivesMarginOnBothBars(t *testing.T) {
 }
 
 // Antes de abrir a finta, o vínculo com a pendente seguinte é segredo.
-// O ataque de 8 concorre como sempre nas três formas de imitação.
+// O ataque de 8 concorre normalmente depois de um movimento imitado.
+// Se a finta imita um ataque, ela limita o crédito de ação antes dele.
 func TestImitatedQueueKeepsTheNextAttackIndependent(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -391,19 +392,19 @@ func TestImitatedQueueKeepsTheNextAttackIndependent(t *testing.T) {
 							real.m = tc.shown.m
 						}
 					}
-					b.checkCarry(t, "wait", real, tc.shown)
+					shown := tc.shown
+					if fake && tc.a != 0 {
+						shown.a = float64(tc.a)
+					}
+					b.checkCarry(t, "wait", real, shown)
 					if tc.m == 0 {
 						b.pull(t, origin)
-						v := b.checkCarry(t, "open", real, tc.shown)
+						v := b.checkCarry(t, "open", real, shown)
 						row := barsByChar(v)[x]
-						if row.ActionBalance != 14 || !slices.Equal(row.ActionSpeeds, []int{12}) || v.Prices["action"] != 12 {
+						if row.ActionBalance != shown.a || !slices.Equal(row.ActionSpeeds, []int{12}) || v.Prices["action"] != 12 {
 							t.Errorf("attack revealed early: %+v prices %v", row, v.Prices)
 						}
 						closeTurnAndWait(t, b.master, b.mc)
-						shown := tc.shown
-						if fake {
-							shown.a = 12
-						}
 						b.checkCarry(t, "settled", real, shown)
 					}
 				})

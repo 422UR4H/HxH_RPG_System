@@ -312,6 +312,13 @@ parado**, que vem da ficha. Para o mestre e para o dono do personagem, ela mostr
 os outros, a barra de quem está parado sobe até o preço do round, como a de qualquer um que fica
 parado sem pressa (PO, 2026-12-30).
 
+**O seu saldo segue o preço que você vê** (PO, 2027-01-02). Às vezes um segredo de outro
+personagem muda o preço do round: uma finta que você não percebeu, a velocidade de quem está parado.
+Aí o preço que você vê é diferente do real, e o saldo que você vê do seu próprio personagem é
+contado com esse mesmo preço. Por alguns rounds, ele pode ficar alguns pontos diferente do real.
+Mostrar o saldo real entregaria o segredo, porque o preço sai dessa conta. O mestre usa sempre a
+conta real.
+
 No round **livre** não há preço nem média, então não há barra para acompanhar.
 Se a mesa passar de disputado para livre no meio do round, use a velocidade simples
 menos a carga declarada para ordenar os ataques e escolher qual ação o repelir consome.

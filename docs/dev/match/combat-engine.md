@@ -213,7 +213,9 @@ saldo_final = min(saldo, preço)
   Só a declaração que determinou o crédito pode consumir o ajuste na espera. Se outro golpe
   abrir antes, vale a regra de perda de `ModifierLedger.Act`. Cancelá-lo não gasta o bônus.
 - **Visão do saldo.** A fila continua privada, mas o crédito da pendente depois do fechamento
-  pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono veem o saldo real.
+  pode mostrar sua lentidão. Sem declaração na barra, só o mestre e o dono usam a
+  passiva da ficha. O saldo do dono segue o preço que ele vê, inclusive quando um
+  segredo de outro personagem faz esse preço divergir do real.
   Para os outros, `PublicBalance` acumula um preço a partir do saldo público anterior, com teto
   e dívida. A sessão também escolhe a pendente que limita a espera com os dois saldos
   públicos. Uma simples de 6 e uma combinada de 7/7 podem trocar de lugar quando a
@@ -2452,8 +2454,12 @@ golpe compatível.
 A sessão avança as contas de `barAccounts` ao fixar preços, abrir ações e
 fechar rounds. Em cada conta, `readerSchedule` fornece ao agendador os saldos,
 os ajustes, os vínculos e a fila que aquele leitor conhece. Uma finta ainda
-secreta se comporta como a ação imitada. Mesmo se imitar só ataque, ela
-deixa a declaração seguinte concorrer sem o bloqueio do vínculo secreto.
+secreta se comporta como a ação imitada. Há uma exceção no crédito da
+espera. Se ela imita um ataque simples ou combinado, `WaitBehindStrike`
+tira a sucessora vinculada da disputa pelo crédito de ação. O leitor
+vê a velocidade do golpe que abrirá, inclusive os ajustes aparentes.
+Uma imitação só de movimento deixa o ataque seguinte disputar o crédito
+de ação. O preço e o portão continuam usando a fila projetada.
 
 A forma aparente determina quais ajustes incidem. O ataque contra quem o
 personagem repeliu, com a mesma arma, recebe o bônus uma única vez. Uma
@@ -2477,7 +2483,11 @@ já abertos entram nessa conta. A interrupção não concede crédito de espera.
 Depois da revelação, a vantagem que o alvo concedeu é conhecida. Cada
 conta calcula a prioridade da abertura e o atraso trazido dos elos anteriores
 com seus próprios saldos. O portão dessa conta determina quando a margem e
-os ajustes vencem. Uma passiva que o leitor desconhece não pode escolher
+os ajustes vencem. A conta escolhe a pendente antes de vencer o elo.
+Se ele vencer, `closeReaderBars` recalcula a velocidade dessa mesma
+pendente sem a margem, antes de gastar o ajuste da espera. Assim uma
+combinada de 8/8 que perde +6 com preço 14 e saldo de ação 1 dá saldo
+de ação 9, como na liquidação real. Uma passiva que o leitor desconhece não pode escolher
 a próxima pendente, prolongar a margem nem mudar o preço seguinte.
 
 Com uma imitação, a sessão avança as duas leituras, com e sem ela. Quando

@@ -80,6 +80,9 @@ type ScheduleInput struct {
 	Unstarted     bool
 	Feints        map[uuid.UUID]FeintLink
 	NewProjection func() QueueProjection
+	// Só na espera de quem vê um ataque imitado, a sucessora não
+	// disputa o crédito de ação antes dele. Preço e portão não mudam.
+	WaitBehindStrike map[uuid.UUID]bool
 }
 
 // QueueProjection acompanha os modificadores durante uma única simulação.
@@ -483,6 +486,9 @@ func (rs RoundScheduler) WaitingActions(in ScheduleInput) WaitingActions {
 		key, _ := rs.Priority(in, a)
 		blocked := a.IsBlockedIn(pending) || in.Feints[a.GetID()].PendingOrigin != uuid.Nil
 		for _, bar := range a.Bars() {
+			if bar == action.BarAction && in.WaitBehindStrike[a.GetID()] {
+				continue
+			}
 			k := simKey{char: a.GetActorID(), bar: bar}
 			prev := best[k]
 			if prev.act == nil || (prev.blocked && !blocked) || (prev.blocked == blocked && in.precedes(a, key, prev.act, prev.key)) {

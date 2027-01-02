@@ -68,6 +68,9 @@ Uma continuação pode abrir sem saldo na barra de ação. O preço, a média e 
 restrições da barra de movimento continuam valendo. A ordem considera a diferença
 de velocidade e parte da prioridade na qual a finta abriu. Assim, a sequência
 pode ter uma ação de outro personagem no meio ou passar para o round seguinte.
+Na espera, quem vê um ataque imitado recebe o crédito da velocidade
+aparente dele antes do golpe vinculado. Se a margem de uma finta já
+revelada vencer no fechamento, a pendente escolhida dá crédito sem ela.
 Veja [a conta na barra](../../game/combate/barra-de-acao.md#a-vez-depois-de-uma-finta).
 
 No fim da batalha, a sessão encerra as sequências e tira da fila as fintas ainda

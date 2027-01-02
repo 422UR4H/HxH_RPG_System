@@ -1801,8 +1801,12 @@ a ordem vazia e o saldo visível para ele.
 
 A imitação vale **desde a fila** para quem ainda não reconheceu a finta.
 O preço congelado conta a ação imitada mesmo quando outro personagem abre
-primeiro. O vínculo secreto com a finta não bloqueia o ataque seguinte nessa
-leitura. Um movimento imitado espera o anterior do mesmo personagem e faz
+primeiro. Se o golpe seguinte estiver ligado a uma finta de ataque, simples
+ou combinada, a espera na barra de ação usa a velocidade que a finta mostra.
+Depois de outro personagem abrir a 40, uma finta de 12 seguida de um golpe
+de 14 dá `actionCarry` 12 e abre a 12. Com dois ataques reais, o saldo
+e a abertura são 14. O vínculo não muda o preço visto pelo jogador.
+Um movimento imitado espera o anterior do mesmo personagem e faz
 o seguinte esperar. Com preço 12 nas duas barras e saldo inicial zero, a
 finta de movimento 8 deixa `actionCarry` em 12 e `moveCarry` em 8.
 
@@ -1990,10 +1994,16 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
   expiração do ajuste de velocidade, inclusive quando uma finta muda o preço
   visto pelo leitor. Depois de reconhecer a finta, a conta conserva a prioridade
   e o atraso calculados com os saldos daquele leitor. A expiração da margem
-  também depende desses saldos. Com preço 12 e saldo anterior 0, uma pendente de
+  também depende desses saldos. Se ela vencer, a pendente escolhida dá crédito
+  com a velocidade sem a margem. Com preço 12 e saldo anterior 0, uma pendente de
   velocidade 6 deixa `actionCarry` e `actionBalance` em 6. O dono pode deduzir a velocidade
   e cancelar a ação. As velocidades da fila continuam ausentes para jogadores.
-- **Quem ficou sem declarar.** O mestre e o dono veem o crédito real. Para os demais, a barra
+- **Saldo do próprio personagem.** Se um segredo alheio muda o preço que o jogador vê,
+  até o saldo da ficha dele usa esse preço, ao vivo e em `match_full_state.bars`.
+  Por exemplo, com preço visível 16 e real 17, quem alcança o teto vê 16 de crédito
+  e o mestre usa 17. Mostrar 17 ao jogador revelaria o preço oculto.
+- **Quem ficou sem declarar.** A conta do dono usa a passiva da ficha com o preço que ele vê.
+  O mestre usa a passiva e o preço reais. Para os demais, a barra
   soma um preço ao saldo que eles viam, com o mesmo teto. Com preço 12, saldo 0 e passiva 11,
   eles veem 12 e o dono vê 11. Vale por barra, para PJs e NPCs, ao vivo e na reconexão.
   Cada leitor acompanha os créditos e débitos seguintes a partir do saldo que via. Assim,
