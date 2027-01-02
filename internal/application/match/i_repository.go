@@ -218,6 +218,12 @@ type IRoundRepository interface {
 	// instead (TurnCloseData.NextRound, UnwrittenRoundEnds).
 	// w é a cobrança do round disputado que fechou (RoundCloseWrites), na mesma transação.
 	PersistRoundClose(ctx context.Context, matchUUID uuid.UUID, ends []RoundEnd, sc *sceneentity.Scene, next *roundentity.Round, clk *clock.Snapshot, w RoundCloseWrites) error
+	IHistoryTreeReader
+}
+
+// IHistoryTreeReader permite ler a árvore no mesmo instantâneo dos demais
+// registros, sem exigir do leitor os métodos de escrita de IRoundRepository.
+type IHistoryTreeReader interface {
 	// FindMatchHistory returns the match's scenes, rounds and closed turns as the TREE the
 	// domain already is — Scene -> Round -> Turn -> Action — not a flat list. See
 	// HistoryScene's own doc for why flattening here would be the wrong call. A scene or round

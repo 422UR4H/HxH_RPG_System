@@ -18,6 +18,18 @@ Dentro da resposta, porém, **cada campo tem sua própria visibilidade** — ver
 na autorização só dá acesso ao histórico *como este usuário pode vê-lo*, nunca ao histórico
 bruto.
 
+### Fechamento durante a leitura
+
+Cada resposta reflete o estado da partida no início da leitura. A verificação
+de acesso, as revelações e as observações usam esse mesmo estado. Se o mestre
+fechar um turno depois de a leitura começar, o turno e os registros gravados
+com ele só poderão aparecer na próxima consulta.
+
+Quando o turno já está visível, o arrasto que o mestre fez nele aparece em
+`turns[].masterActions` para quem o viu. Quem não viu o arrasto pode ver
+o turno sem ele. O fechamento simultâneo não desloca o arrasto, um evento
+de status sem `actionId` ou um lote de testes para `rounds[].events`.
+
 ### Response 200
 
 Estrutura aninhada Scene → Round → Turn → Action, o mesmo formato que o domínio já

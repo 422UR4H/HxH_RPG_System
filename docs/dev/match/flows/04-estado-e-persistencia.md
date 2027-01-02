@@ -98,6 +98,23 @@ só aparece a partir do retrato da nova posição.
 declaradas. A partida rehidrata na cena/round corretos (`FindActiveSession`), mas com a fila
 vazia e sem turno aberto. É aceitável hoje; vira problema quando a fila tiver peso de jogo.
 
+## Leitura do histórico
+
+`cmd/api` usa `round.NewMatchHistory`. A cada [pedido de histórico](../../api/match-history.md#fechamento-durante-a-leitura),
+o método `Get` abre uma transação PostgreSQL `REPEATABLE READ` somente de leitura.
+A consulta inicial à partida fixa o instantâneo. Todos os repositórios
+do `GetMatchHistoryUC` usam essa transação. Isso inclui a participação na
+campanha, as fichas, a árvore de turnos, eventos, ações do mestre, canceladas,
+status, listas e revelações, correntes, cobranças, lotes, testes automáticos
+e observações. O gateway encerra a transação antes de o handler montar o JSON.
+Se uma consulta falhar, o handler recebe o erro sem resultado parcial.
+
+`PersistTurnClose` pode concluir enquanto a API lê a árvore e os eventos
+em consultas separadas. O pedido em andamento conserva o instantâneo inicial.
+Assim, o agrupamento por turno ainda pode encaminhar a `rounds[].events`
+uma ação antiga cujo turno nunca foi gravado, sem confundi-la com uma ação
+do fechamento em curso.
+
 ## Vida entre dois turnos
 
 `open_next_action` e `pull_action` podem fechar A e abrir B no mesmo comando.

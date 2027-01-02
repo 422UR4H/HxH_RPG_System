@@ -5,12 +5,15 @@ package round_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,6 +51,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -4505,4 +4509,220 @@ func TestHistoryKeepsSearchPublicAndStealthPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	history(reader, false, true)
+}
+
+// A primeira consulta dos eventos de status vem logo depois da árvore de turnos.
+// A barreira segura só o leitor, antes de enviar a consulta ao PostgreSQL.
+type historyBarrier struct {
+	once              sync.Once
+	afterTree, resume chan struct{}
+}
+
+func (b *historyBarrier) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, "FROM status_effect_events") {
+		b.once.Do(func() {
+			close(b.afterTree)
+			select {
+			case <-b.resume:
+			case <-ctx.Done():
+			}
+		})
+	}
+	return ctx
+}
+
+func (*historyBarrier) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func snapshotTurnClose(fx resolutionFixture, at time.Time, viewer uuid.UUID, seesMove bool) appmatch.TurnCloseData {
+	act := action.NewAction(fx.attackerSheet, nil, uuid.Nil, nil, action.ActionSpeed{},
+		nil, nil, nil, nil, nil, nil, nil)
+	act.Search = enum.Hearing.String()
+	turn := turnentity.NewTurn(*act)
+	turn.SetOpenedAt(at)
+	turn.Close(at.Add(time.Second))
+	turnID := turn.GetID()
+	move := masteraction.Record{
+		UUID: uuid.New(), MatchUUID: fx.matchUUID, SceneUUID: fx.scene.GetID(), RoundUUID: fx.round.GetID(),
+		TurnUUID: &turnID, MasterUUID: fx.masterUUID, Kind: masteraction.KindMovePiece, HappenedAt: at,
+		Content: []byte(`{"characterId":"c","pieceId":"p","from":[0,0,0],"to":[1,1,0]}`),
+	}
+	// O status sem âncora e o lote são visíveis até para quem não viu o arrasto.
+	all := statuseffect.Audience{Everyone: true}
+	effect := statuseffect.Effect{
+		ID: uuid.New(), CharacterID: fx.victimSheet, Kind: statuseffect.KindStunned,
+		Params: statuseffect.Params{Points: 2}, Audience: &all, AppliedAt: at, UpdatedAt: at,
+	}
+	ev := &statuseffect.Event{
+		ID: uuid.New(), Change: statuseffect.ChangeApplied, MatchID: fx.matchUUID,
+		SceneID: fx.scene.GetID(), RoundID: fx.round.GetID(), TurnID: &turnID, HappenedAt: at,
+		Listing: all, Views: map[uuid.UUID]masteraction.View{},
+	}
+	batch := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, at)
+	batch.SceneID, batch.RoundID, batch.TurnID = fx.scene.GetID(), fx.round.GetID(), &turnID
+	if viewer != fx.masterUUID {
+		ev.Views[viewer] = masteraction.ViewFull
+		batch.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: viewer, GrantedAt: at}}
+		if seesMove {
+			move.Views = map[uuid.UUID]masteraction.View{viewer: masteraction.ViewFull}
+		}
+	}
+	obs := skilltest.Observation{
+		ID: uuid.New(), MatchID: fx.matchUUID, ActorID: fx.attackerSheet, TurnID: turnID,
+		ActionID: act.GetID(), Kind: "search", At: at,
+	}
+
+	return appmatch.TurnCloseData{
+		MatchUUID: fx.matchUUID, Scene: fx.scene, Round: fx.round, Turn: turn, Action: act,
+		MasterActions: []masteraction.Record{move}, StatusEffects: []statuseffect.Write{{Effect: effect, Event: ev}},
+		SkillTests: []skilltest.Batch{batch}, Observations: []skilltest.Observation{obs},
+	}
+}
+
+func TestMatchHistorySnapshot(t *testing.T) {
+	writer := pgtest.SetupTestDB(t)
+	defer writer.Close()
+	repo := roundrepo.NewRepository(writer)
+
+	for _, tc := range []struct {
+		name             string
+		master, seesMove bool
+	}{
+		{"master", true, true},
+		{"player who saw the move", false, true},
+		{"player who missed the move", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pgtest.TruncateAll(t, writer)
+			fx := seedMatchAndSheets(t, writer)
+			gate := &historyBarrier{afterTree: make(chan struct{}), resume: make(chan struct{})}
+			cfg := writer.Config()
+			cfg.MaxConns = 1
+			cfg.ConnConfig.Tracer = gate
+			reader, err := pgxpool.NewWithConfig(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			if err := repo.EnsureSceneAndRound(ctx, fx.matchUUID, fx.scene, fx.round); err != nil {
+				t.Fatal(err)
+			}
+			viewer := fx.masterUUID
+			at := time.Now().UTC().Truncate(time.Microsecond)
+			if !tc.master {
+				var campaign string
+				if err := writer.QueryRow(ctx, "SELECT campaign_uuid::text FROM matches WHERE uuid=$1", fx.matchUUID).Scan(&campaign); err != nil {
+					t.Fatal(err)
+				}
+				player := pgtest.InsertTestUser(t, writer, "reader", "reader@test.com", "pass")
+				sheet := pgtest.InsertTestCharacterSheet(t, writer, &player, nil, &campaign, "reader")
+				pgtest.InsertTestMatchParticipant(t, writer, fx.matchUUID.String(), sheet, at)
+				viewer = uuid.MustParse(player)
+			}
+
+			data := snapshotTurnClose(fx, at, viewer, tc.seesMove)
+			uc := roundrepo.NewMatchHistory(reader)
+			_, api := humatest.New(t)
+			huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+			get := func() *httptest.ResponseRecorder {
+				return api.GetCtx(context.WithValue(ctx, auth.UserIDKey, viewer), "/matches/"+fx.matchUUID.String()+"/history")
+			}
+			decode := func(resp *httptest.ResponseRecorder) (apiMatch.HistoryRoundResponse, []apiMatch.HistoryObservationResponse) {
+				t.Helper()
+				var body apiMatch.GetMatchHistoryResponseBody
+				if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &body) != nil ||
+					len(body.Scenes) != 1 || len(body.Scenes[0].Rounds) != 1 || body.Scenes[0].Rounds[0].UUID != fx.round.GetID() {
+					t.Fatalf("histórico sem o round já gravado: %d %s", resp.Code, resp.Body.String())
+				}
+				return body.Scenes[0].Rounds[0], body.Observations
+			}
+
+			first := make(chan *httptest.ResponseRecorder, 1)
+			go func() { first <- get() }()
+			select {
+			case <-gate.afterTree:
+			case resp := <-first:
+				t.Fatalf("resposta antes da barreira: %s", resp.Body.String())
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			err = repo.PersistTurnClose(ctx, data)
+			close(gate.resume)
+			resp := <-first
+			if err != nil {
+				t.Fatalf("o fechamento precisa terminar com a leitura parada: %v", err)
+			}
+			before, observations := decode(resp)
+			if len(before.Turns) != 0 || len(before.Events) != 0 || len(observations) != 0 {
+				t.Errorf("fechamento misturado à leitura anterior: turnos=%d, eventos=%d, observações=%d",
+					len(before.Turns), len(before.Events), len(observations))
+			}
+
+			after, observations := decode(get())
+			if len(after.Events) != 0 || len(after.Turns) != 1 || after.Turns[0].UUID != data.Turn.GetID() {
+				t.Fatalf("round após o fechamento: %+v", after)
+			}
+			got := after.Turns[0]
+			if tc.seesMove {
+				if len(got.MasterActions) != 1 || got.MasterActions[0].UUID != data.MasterActions[0].UUID {
+					t.Errorf("arrasto no turno: %+v", got.MasterActions)
+				}
+			} else if len(got.MasterActions) != 0 {
+				t.Errorf("arrasto oculto vazou: %+v", got.MasterActions)
+			}
+			if len(got.StatusEffects) != 1 || got.StatusEffects[0].UUID != data.StatusEffects[0].Event.ID || got.StatusEffects[0].ActionID != nil {
+				t.Errorf("status sem âncora no turno: %+v", got.StatusEffects)
+			}
+			if len(got.SkillTestBatches) != 1 {
+				t.Fatalf("lotes no turno: %+v", got.SkillTestBatches)
+			}
+			if batch, ok := got.SkillTestBatches[0].(map[string]any); !ok || batch["id"] != data.SkillTests[0].ID.String() {
+				t.Errorf("lote inesperado no turno: %+v", got.SkillTestBatches)
+			}
+			if tc.master && (len(observations) != 1 || observations[0].ID != data.Observations[0].ID) || !tc.master && len(observations) != 0 {
+				t.Errorf("observações após o fechamento: %+v", observations)
+			}
+		})
+	}
+}
+
+func TestMatchHistorySnapshotReleasesConnectionAfterReadError(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	fx := seedMatchAndSheets(t, pool)
+	if err := roundrepo.NewRepository(pool).EnsureSceneAndRound(ctx, fx.matchUUID, fx.scene, fx.round); err != nil {
+		t.Fatal(err)
+	}
+	batch := skillTestBatch(fx.matchUUID, fx.masterUUID, fx.victimSheet, time.Now().UTC().Truncate(time.Microsecond))
+	batch.SceneID, batch.RoundID = fx.scene.GetID(), fx.round.GetID()
+	skills := pgskilltest.NewRepository(pool)
+	if err := skills.Write(ctx, []skilltest.Batch{batch}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
+		t.Fatal(err)
+	}
+	// Uma falha ao decodificar o lote ocorre quando já existem cena e round em memória.
+	if _, err := pool.Exec(ctx, "UPDATE skill_test_batches SET body='[]' WHERE uuid=$1", batch.ID); err != nil {
+		t.Fatal(err)
+	}
+	uc := roundrepo.NewMatchHistory(pool)
+	result, err := uc.Get(ctx, fx.matchUUID, fx.masterUUID)
+	var decodeErr *json.UnmarshalTypeError
+	if !errors.As(err, &decodeErr) || result != nil {
+		t.Fatalf("resultado parcial após erro no lote: %+v, erro %v", result, err)
+	}
+	if n := pool.Stat().AcquiredConns(); n != 0 {
+		t.Fatalf("conexões ainda ocupadas depois do erro: %d", n)
+	}
+	defer pool.Close()
+	batch.Version++
+	if err := skills.Write(ctx, []skilltest.Batch{batch}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err = uc.Get(ctx, fx.matchUUID, fx.masterUUID)
+	if err != nil || result == nil || len(result.Scenes) != 1 || len(result.Scenes[0].Rounds) != 1 ||
+		len(result.Scenes[0].Rounds[0].Events) != 1 || result.Scenes[0].Rounds[0].Events[0].Kind != appmatch.HistoryEventSkillTestBatch {
+		t.Fatalf("nova leitura após corrigir o lote: %+v, erro %v", result, err)
+	}
 }

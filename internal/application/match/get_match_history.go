@@ -108,10 +108,10 @@ type IChainLister interface {
 // join would multiply its rows — and are hung on the tree here by round and turn UUID.
 type GetMatchHistoryUC struct {
 	matchRepo            IRepository
-	roundRepo            IRoundRepository
+	roundRepo            IHistoryTreeReader
 	participationChecker CampaignParticipationChecker
-	// events, masterActions and cancelledActions may be nil: nothing of that kind is stitched
-	// in. Production wires all three (cmd/api/main.go).
+	// Com nil, os registros daquele tipo ficam fora. Na API, os três leitores
+	// usam a mesma transação das demais consultas (round.NewMatchHistory).
 	events           IEventLister
 	masterActions    IMasterActionLister
 	cancelledActions ICancelledActionLister
@@ -132,7 +132,7 @@ type GetMatchHistoryUC struct {
 
 func NewGetMatchHistoryUC(
 	matchRepo IRepository,
-	roundRepo IRoundRepository,
+	roundRepo IHistoryTreeReader,
 	participationChecker CampaignParticipationChecker,
 	events IEventLister,
 	masterActions IMasterActionLister,
@@ -756,8 +756,8 @@ func (uc *GetMatchHistoryUC) stitch(
 		// Uma âncora que não nomeia action/reação gravada do turno (uma reação sentada que foi
 		// substituída depois) não é âncora: o evento é do turno.
 		anchor := storedAnchor(se.Event, cut)
-		// Um fechamento pode confirmar a ação entre a leitura da árvore e a
-		// dos eventos. Sem os leitores desse golpe, aguarde a próxima consulta.
+		// Um turno pode faltar na árvore até por erro de decodificação.
+		// Sem os leitores da ação gravada, proteja o evento.
 		if anchor == nil && se.AnchorStored {
 			continue
 		}
