@@ -4511,27 +4511,34 @@ func TestHistoryKeepsSearchPublicAndStealthPrivate(t *testing.T) {
 	history(reader, false, true)
 }
 
-// A primeira consulta dos eventos de status vem logo depois da árvore de turnos.
-// A barreira segura só o leitor, antes de enviar a consulta ao PostgreSQL.
+// A barreira segura só o leitor, depois de consumir a árvore de turnos.
+// A ordem das demais consultas pode mudar sem antecipar o fechamento.
 type historyBarrier struct {
 	once              sync.Once
 	afterTree, resume chan struct{}
 }
 
+type historyTreeQueryKey struct{}
+
 func (b *historyBarrier) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "FROM status_effect_events") {
-		b.once.Do(func() {
-			close(b.afterTree)
-			select {
-			case <-b.resume:
-			case <-ctx.Done():
-			}
-		})
+	if strings.Contains(q.SQL, "FROM scenes") && strings.Contains(q.SQL, "JOIN turns") && strings.Contains(q.SQL, "JOIN actions") {
+		return context.WithValue(ctx, historyTreeQueryKey{}, b)
 	}
 	return ctx
 }
 
-func (*historyBarrier) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (b *historyBarrier) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryEndData) {
+	if q.Err != nil || ctx.Value(historyTreeQueryKey{}) != b {
+		return
+	}
+	b.once.Do(func() {
+		close(b.afterTree)
+		select {
+		case <-b.resume:
+		case <-ctx.Done():
+		}
+	})
+}
 
 func snapshotTurnClose(fx resolutionFixture, at time.Time, viewer uuid.UUID, seesMove bool) appmatch.TurnCloseData {
 	act := action.NewAction(fx.attackerSheet, nil, uuid.Nil, nil, action.ActionSpeed{},
@@ -4644,7 +4651,7 @@ func TestMatchHistorySnapshot(t *testing.T) {
 			select {
 			case <-gate.afterTree:
 			case resp := <-first:
-				t.Fatalf("resposta antes da barreira: %s", resp.Body.String())
+				t.Fatalf("resposta sem confirmar a leitura da árvore: %s", resp.Body.String())
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
