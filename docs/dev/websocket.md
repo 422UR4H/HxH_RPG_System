@@ -114,6 +114,14 @@ uma peça após a captura, a sala pode calcular a nova visão enquanto
 filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
 fila depois dos retratos. O envio de `match_ended` independe dessa trava.
 
+No lobby, a sala conta as edições de todas as conexões em `lobbyEdits`.
+Antes da consulta, `loadBoard` lê `lobbySaved`, a última edição que o
+banco já pode devolver. Ao instalar o resultado sob `r.mu`, confere se
+o mapa e o instante do anexo continuam os mesmos. Nesse caso, se houver
+uma edição mais recente, a sala conserva o tabuleiro em memória para
+o primeiro mapa do mestre e para os reenvios. A recarga em `Run` não
+espera `persistMu`. A parada do Hub continua podendo cancelar a consulta.
+
 No lobby, os avisos de movimento e remoção pulam a conta de origem.
 Quando o comando muda o tabuleiro e a conexão que o enviou já fechou,
 `sendReplacementLobbyMap` toma `mapPublishMu` para escrita e confere

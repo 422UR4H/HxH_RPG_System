@@ -126,6 +126,8 @@ type Room struct {
 	// transitionMu, mapPublishMu, r.mu. Nenhum I/O sob mapPublishMu.
 	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
+	lobbyEdits      uint64 // Última edição aplicada na sala, sob r.mu.
+	lobbySaved      uint64 // Até onde o anexo atual já pode ser relido do banco.
 	mapRevision     int64
 	visitedMaps     []uuid.UUID
 	matchUUID       uuid.UUID
@@ -205,11 +207,11 @@ type Room struct {
 	// bg is the board's own background, part of its portrait: loaded from Board.Bg in
 	// loadBoard and preserved on every persistBoard save. nil means the board has no background.
 	bg *mapentity.BgImage
-	// persistMu serializes every board snapshot-and-write pair across goroutines — persistBoard's
-	// and persistClosedTurn's (whose PersistTurnClose writes the board in the turn's own
-	// transaction) — so two saves racing from two read pumps land in the order their SNAPSHOTS
-	// were taken, not the order their DB round trips happened to finish. Lock order: persistMu,
-	// then r.mu. r.mu is only ever held for the snapshot half, never across the write.
+	// persistMu ordena a captura e a gravação do tabuleiro entre ReadPumps,
+	// tanto em persistBoard quanto em persistClosedTurn (na transação do
+	// turno via PersistTurnClose). Assim os retratos chegam ao banco na
+	// ordem da captura. A sala toma persistMu antes de r.mu e solta r.mu
+	// entre capturar o retrato e confirmar a gravação.
 	persistMu sync.Mutex
 	// A ação que depende do resultado da Furtividade antes de anunciar seus leitores.
 	// A conexão pode entrar enquanto a sala ainda grava o turno anterior.
@@ -803,20 +805,18 @@ func (r *Room) Run() {
 	}
 }
 
-// loadBoard reads the match's board from the database and replaces the room's in-memory
-// board with it — this is what the master's map_state_sync used to seed by hand (spec §4.3,
-// "Quem carrega", B14). Called from Run's register branch: once when the Room is born, and
-// again on every master reconnect while the room is still a lobby (see boardLoaded's own doc
-// comment on the Room struct). StartMatch also calls it, from the master's read pump, right
-// before the start's own save: the map can change over REST while the lobby socket is open.
+// loadBoard carrega o tabuleiro sem desfazer uma edição do mesmo anexo no lobby.
+// Antes, o mestre o enviava por map_state_sync (spec §4.3, "Quem carrega",
+// B14). Run carrega ao criar a sala e a cada reconexão do mestre no lobby
+// (ver boardLoaded). StartMatch também carrega na ReadPump do mestre antes
+// de gravar o tabuleiro, pois o anexo pode mudar por HTTP com o lobby aberto.
 //
 // r.deps.LoadBoardUC == nil means the room has no board capability — every test built before
 // B14 leaves it unset, and this is a no-op for them, same as every other optional dependency.
 //
-// Runs OUTSIDE r.mu for the DB read (a network round trip must never
-// hold the room's lock), then takes it once to replace the board — the same
-// read-outside/write-inside shape StartMatch and RehydrateSession already use for the
-// session's own board sync.
+// A leitura no banco fica fora de r.mu. Só uma edição já gravada ANTES
+// da consulta está garantida no resultado. A gravação pode terminar até
+// entre a leitura e a instalação, por isso a referência é a do início.
 //
 // Returns (cleared, failed). failed is true when the read errored (boardLoadFailed was set).
 // cleared is true when it CLEARED a lobby's board: the match has no map attached any more (it
@@ -827,6 +827,9 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	if r.deps.LoadBoardUC == nil {
 		return false, false
 	}
+	r.mu.RLock()
+	saved := r.lobbySaved
+	r.mu.RUnlock()
 	board, err := r.deps.LoadBoardUC.Load(ctx, r.matchUUID)
 	var revision int64
 	var visited []uuid.UUID
@@ -855,6 +858,14 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.boardLoadFailed = false
+	if r.state == RoomStateLobby && board != nil && board.MapUUID == r.mapUUID &&
+		board.LobbyAttachedAt.Equal(r.lobbyAttachedAt) && saved != r.lobbyEdits {
+		// O registro reenvia o mapa vivo, sem esperar a gravação em persistMu.
+		return false, false
+	}
+	// Ao trocar ou remover o anexo por HTTP, as edições do vínculo
+	// anterior deixam de contar, inclusive ao reanexar o mesmo mapa.
+	r.lobbySaved = r.lobbyEdits
 	r.mapRevision, r.visitedMaps = revision, visited
 	if board == nil {
 		// No map attached at all — nothing to load. A lobby that attaches a map later is
@@ -4687,7 +4698,7 @@ func (r *Room) applyAndRelayPieceMove(payload PieceMovedPayload, origin *Client)
 	r.mu.Lock()
 	old, hadOld := r.pieces[payload.PieceID]
 	r.pieces[payload.PieceID] = payload
-	origin.lobbyChanges++
+	r.noteLobbyEditLocked(origin)
 	r.mu.Unlock()
 
 	r.relayPieceMove(payload, old, hadOld, origin.userUUID)
@@ -4719,7 +4730,7 @@ func (r *Room) applyAndRelayPieceMoveIfOwned(
 		return false
 	}
 	r.pieces[payload.PieceID] = payload
-	origin.lobbyChanges++
+	r.noteLobbyEditLocked(origin)
 	r.mu.Unlock()
 
 	r.relayPieceMove(payload, old, hadOld, origin.userUUID)
@@ -5379,7 +5390,7 @@ func (r *Room) handlePieceRemoved(client *Client, payload PieceRemovedPayload) {
 	old, hadOld := r.pieces[payload.PieceID]
 	if hadOld {
 		delete(r.pieces, payload.PieceID)
-		client.lobbyChanges++
+		r.noteLobbyEditLocked(client)
 	}
 	r.mu.Unlock()
 	if !hadOld {

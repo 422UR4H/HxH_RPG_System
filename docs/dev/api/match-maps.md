@@ -192,6 +192,15 @@ Durante a partida, a [troca de mapa](match-maps-live.md) grava origem, destino, 
 
 Uma gravação do lobby confere o mapa e o instante do anexo sob a mesma trava da partida. Depois de uma substituição, o lobby antigo não sobrescreve a herança. A tela recebe o novo tabuleiro na reconexão do mestre ou na abertura da partida.
 
+Na [reconexão do mestre](game-lobby.md), o lobby preserva as edições
+do mesmo anexo que ainda aguardavam gravação no começo da leitura ou
+ocorreram durante a consulta. A sala continua enviando o mapa atualizado
+mesmo se a escrita falhou. Uma gravação posterior do tabuleiro no lobby
+leva as edições que ainda estão em memória. Se a sala fechar ou a partida
+começar antes disso, vale o último retrato disponível no banco. Reanexar
+o mesmo mapa também muda o instante do vínculo e permite carregar outro
+retrato, inclusive o herdado.
+
 **Quando persiste** (B3, spec §4.3 "Quando persiste"): a cada mudança definitiva do
 tabuleiro — o movimento e a remoção de peça no lobby, `start_match` (antes de a sessão de
 combate começar), os três verbos que fecham um turno (`close_turn`, `open_next_action`,

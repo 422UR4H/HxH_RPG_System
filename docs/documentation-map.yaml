@@ -2109,6 +2109,8 @@ mappings:
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
     notes: >-
+      No lobby, noteLobbyEditLocked conta as edições da sala e da conexão.
+      persistBoardLocked confirma apenas as edições do retrato gravado.
       No início, persistBoardLocked usa o contexto da transição para que a
       parada do Hub possa cancelar a gravação.
       boardSnapshotLocked copia a exploração e a marca de memória parcial
@@ -2415,6 +2417,21 @@ mappings:
       Permite pausar o registro e a remoção no lobby, conferir a peça sob a
       trava da sala e acompanhar a captura do mapa nos testes do WebSocket.
 
+  - code_path: internal/app/game/lobby_reload_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Recarga do mestre com gravação de arrasto ou remoção pendente,
+      concluída durante a leitura ou malsucedida. Cobre segunda edição,
+      filtros, mudança do vínculo e parada da sala.
+
   - code_path: internal/app/game/lobby_board_e2e_test.go
     dev_docs:
       - path: docs/dev/api/game-lobby.md
@@ -2548,6 +2565,8 @@ mappings:
       trava para escrita antes de incluir a conexão e a solta depois dos
       retratos iniciais. Os avisos de dispatchMapChange, inclusive os de
       porta secreta só para o mestre, e o mapa do dono usam a leitura.
+      No lobby, loadBoard compara lobbySaved antes da consulta com lobbyEdits
+      ao instalar o resultado para preservar a última edição do mesmo anexo.
       No lobby, sendReplacementLobbyMap usa a escrita para atualizar o
       mapa da conexão substituta após uma mudança pela conexão anterior.
       Tanto nessa atualização quanto no reenvio de Run após a recarga,
