@@ -116,14 +116,19 @@ quadros (`cap(send)`) e 1 MiB no total (`maxMessageSize`). Quando o próximo
 quadro ultrapassa um dos limites, `Run` conclui só esse registro com a
 exploração parcial disponível. A consulta segue em andamento. Assim que a
 sala enfileira os retratos, a conexão executa os comandos na ordem, incluindo
-o quadro que disparou a entrada. Uma aba que saiu ou foi substituída antes
-dos retratos perde seus comandos pendentes.
+o quadro que disparou a entrada. Uma aba substituída antes dos retratos
+perde seus comandos pendentes.
 
-A `ReadPump` sinaliza a saída remota por `fogWait.left` mesmo com a fila
-cheia. A trava `closeMu` ordena essa decisão e a liberação por `SetRoom`.
-Só uma saída anterior à liberação fecha `left`. Se os dois sinais já
-chegaram, `holdCommands` descarta a fila. Se a liberação veio primeiro,
-a saída remota aguarda o processamento dos comandos autorizados.
+Com a fila cheia, a `ReadPump` ainda pode ler o fechamento. Se o próximo
+quadro trouxer outro comando, ela aguarda a execução dos comandos pendentes
+e processa esse quadro antes de voltar a ler o WebSocket.
+
+A trava `closeMu` ordena a saída observada pelo servidor e a liberação por
+`SetRoom`. Se a `ReadPump` sinalizar a saída antes de `SetRoom`, ela fecha
+`fogWait.left` e `holdCommands` descarta a fila.
+Se `SetRoom` vier primeiro, a conexão executa os comandos autorizados antes
+de enviar `unregister`. É ao processar esse sinal que a sala pausa o relógio
+pela saída do mestre, sem retroagir ao fechamento da aba no navegador.
 
 Ao retomar os registros, `Run` verifica se a conexão continua aberta e
 retoma `transitionMu` para leitura. Para incorporar as descobertas, toma

@@ -365,16 +365,17 @@ atualize o estado".
 qualquer `clock_changed`. Não dependa da ordem de chegada entre eles: o `seq` ordena os
 **retratos do relógio** — descarte `clock_changed` com `seq` menor que o maior aplicado.
 
-**A mensagem de `masterLeft`:** quando a última (única — uma conta tem uma conexão só) conexão do
-mestre sai, o relógio **pausa na hora**, sem carência, e os clientes que restam recebem
-`clock_changed` `pause` `reason: "masterLeft"`. **Não** dispara quando a conexão do mestre é
-*substituída* por outra aba da mesma conta (ver `connection_replaced`): o relógio segue como estava.
-Reconectar não religa nada: o mestre clica em ▶.
+**A mensagem de `masterLeft`.** Quando a sala processa a saída da conexão atual do
+mestre, o relógio em tempo real **pausa sem carência**. Os clientes que restam
+recebem `clock_changed` com `kind: "pause"` e `reason: "masterLeft"`. A troca de
+aba por si só (`connection_replaced`) mantém o relógio como estava. Depois
+de uma pausa, cabe ao mestre clicar em ▶ para retomar.
 
-A pausa vale mesmo se a sala ainda estiver [recuperando a exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
-para quem está entrando. Nesse caso, o jogador que aguardava o mapa já recebe
-o relógio parado em `match_full_state`. Se o mestre trocar de aba e fechar a
-última antes de receber os retratos, a pausa vale desde esse fechamento.
+A sala pode processar a saída mesmo enquanto [recupera a exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state).
+Nesse caso, o jogador que aguardava o mapa já recebe o relógio parado em
+`match_full_state`. Se o mestre fechar a nova aba com a fila de comandos
+cheia, o servidor pode demorar a ler o fechamento. A pausa não retroage
+ao instante em que o mestre fechou a aba no navegador.
 
 #### Fusão de ajustes seguidos no histórico
 
