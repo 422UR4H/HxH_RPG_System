@@ -100,6 +100,11 @@ func (c *Check) clone() *Check {
 	out.ResolvedAt = clonePtr(c.ResolvedAt)
 	out.BreaksOverride = clonePtr(c.BreaksOverride)
 	out.Against = clonePtr(c.Against)
+	if c.ThingRestraint != nil {
+		e := c.ThingRestraint.Clone()
+		out.ThingRestraint = &e
+	}
+	out.ThingViewers = slices.Clone(c.ThingViewers)
 	return &out
 }
 

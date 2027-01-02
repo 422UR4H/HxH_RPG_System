@@ -79,8 +79,14 @@ func (s *MatchSession) resumeChain(a *action.Action, c *skilltest.Chain) {
 		s.addChainHappening(s.happenChain(a))
 		return
 	}
-	s.syncEscapeDifficulties(c)
-	s.addChainHappening(s.walkChainOn(c.ActionID, a))
+	// A corrente já aconteceu e a sala já fixou os leitores do teste na inclusão.
+	// Mesmo sem mudança na Guarda, a CD pode mudar ou ter leitores a fixar agora.
+	announce := s.syncEscapeDifficulties(c)
+	h := s.walkChainOn(c.ActionID, a)
+	if announce {
+		h.Chains = append(h.Chains, c.ActionID)
+	}
+	s.addChainHappening(h)
 	s.addChainHappening(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
 }
 

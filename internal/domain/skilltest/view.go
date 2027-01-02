@@ -63,16 +63,21 @@ func viewForReader(c *Check, mode DisplayMode, isOwner, seesHolder bool) (CheckV
 // viewInChain é viewForReader na corrente, onde a margem segue adiante: superada, a CD escondida
 // se deduz dos totais seguintes, e isso é legítimo (dono, 2026-12-23). O teste que passou é lido
 // como o de CD depois da rolagem. O secreto continua fora: o leitor nem sabe dele.
-func viewInChain(c *Check, isOwner, seesHolder bool) (CheckView, bool) {
+func viewInChain(c *Check, isOwner, seesOpposition bool) (CheckView, bool) {
 	mode := c.Display
+	// Na corrente, um against com CD sem Agarrar é a saída do Preso por coisa.
+	// Sem prova de leitura do efeito, inclusive no legado, vale a CD oculta.
+	if c.Against != nil && c.Hold == nil && !c.NoDifficulty && !seesOpposition && mode != DisplaySecret {
+		mode = DisplayHidden
+	}
 	if mode == DisplaySecret || c.State != StateRolled || !c.Passed() {
-		return viewForReader(c, mode, isOwner, seesHolder)
+		return viewForReader(c, mode, isOwner, seesOpposition)
 	}
 	if mode == DisplayHidden {
 		mode = DisplayAfterRoll
 	}
 	v, ok := viewForReader(c, mode, isOwner, true)
-	v.SeesHolder = c.Hold != nil && seesHolder
+	v.SeesHolder = c.Hold != nil && seesOpposition
 	return v, ok
 }
 

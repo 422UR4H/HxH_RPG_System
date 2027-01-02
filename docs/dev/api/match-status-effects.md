@@ -199,10 +199,12 @@ conjunto inteiro (como em todo efeito): reenvie `{ "value": <a CD de agora> }` p
 
 **Na saída**, o **mestre** recebe `difficulty: { value, dice?, rolled? }` (`dice` = os lados e
 `rolled` = as faces que caíram, só numa CD rolada — segredo do mestre) e `difficultyDisplayMode`.
-O **jogador** recebe só `difficulty: { value }`, e **só** no modo `"explicit"`; nos modos
-`"afterRoll"` e `"hidden"` ele não recebe a CD (no `"afterRoll"`, a CD aparece no teste da tentativa de
-sair, depois da rolagem — o teste da corrente contra o Preso, `against`, desde a
-[fase 3, PR 2](match-skill-tests.md#a-corrente-contra-um-status-against)), e nunca recebe `dice`, `rolled` nem `difficultyDisplayMode`.
+O **jogador** só recebe `difficulty: { value }` no status no modo `"explicit"`.
+Os campos `dice`, `rolled` e `difficultyDisplayMode` desse status são exclusivos do mestre.
+No `"afterRoll"`, quem via o efeito na tentativa e lê
+[o teste da corrente](match-skill-tests.md#a-corrente-contra-um-status-against)
+vê a CD depois da rolagem. A [dedução no sucesso](match-skill-tests.md#a-cd-oculta-na-corrente)
+vale para todos os leitores do teste.
 O histórico (`GET /history`) faz o mesmo corte.
 
 **Quem segura escondido não sai**, como o controlador: para um jogador que não percebe quem segura

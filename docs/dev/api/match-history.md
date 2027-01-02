@@ -391,6 +391,12 @@ Já a **CD do Preso**
 segue no histórico o mesmo corte da sala: o jogador só recebe `difficulty: { value }` no modo
 `explicit`, nunca os dados nem o modo ([`match-status-effects.md`](match-status-effects.md#preso-restrained)).
 
+Na corrente contra um **Preso por coisa**, a leitura da CD fica fixada na tentativa.
+Mudar a lista do efeito, removê-lo ou revelar seus eventos não muda quem pode
+ler a oposição no teste. Sem registro dessa permissão, inclusive nos testes antigos,
+aplica-se a [regra da CD oculta](match-skill-tests.md#a-cd-oculta-na-corrente).
+O mestre mantém o cálculo completo.
+
 ### O que não é turno — `rounds[].events` e `turns[].masterActions`
 
 Três tipos de coisa acontecem dentro de um round sem serem o turno de alguém (e há mais dois que

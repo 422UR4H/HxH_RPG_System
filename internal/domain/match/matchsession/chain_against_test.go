@@ -472,3 +472,93 @@ func TestChainTreatCounterattackChoiceSuspendedEdit(t *testing.T) {
 		})
 	}
 }
+
+// A tentativa pode remover o Preso. O mestre pode editar a margem em seguida.
+// A sala ainda precisa da lista da disputa para ler essa nova falha.
+func TestRestraintAudienceAtSettlement(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[1], intp(20), statuseffect.DisplayExplicit)
+	setEffects(f.s, f.chars[1], held)
+	a, ck := f.enqueueAgainst(t, held.ID)
+	totalTo(t, f, ck, 20)
+	held.Audience = &statuseffect.Audience{Players: []uuid.UUID{f.players[1]}}
+	setEffects(f.s, f.chars[1], held)
+	mustOpenNext(t, f.s)
+	totalTo(t, f, ck, 16)
+	if _, ok := effectByID(f.s, f.chars[1], held.ID); ok {
+		t.Fatal("the restraint returned after an edit")
+	}
+	if e := ck.ThingRestraint; e == nil || e.CharacterID != f.chars[1] || e.Audience == nil || len(e.Audience.Players) != 1 || e.Audience.Players[0] != f.players[1] {
+		t.Fatalf("the audience at settlement was lost: %+v", e)
+	}
+	ck.ThingViewers = []uuid.UUID{f.players[1]}
+	frozen := f.s.Chain(a.GetID()).Clone()
+	ck.ThingViewers[0] = uuid.Nil
+	ck.ThingRestraint.Audience.Players[0] = uuid.Nil
+	if c := frozen.Tests[0]; c.ThingViewers[0] != f.players[1] || c.ThingRestraint.Audience.Players[0] != f.players[1] {
+		t.Fatal("the frozen chain shares the live audience")
+	}
+}
+
+// Toda a corrente lê a CD antes de aplicar qualquer remoção.
+func TestRestraintChecksShareTheOpeningAudience(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[1], intp(20), statuseffect.DisplayExplicit)
+	setEffects(f.s, f.chars[1], held)
+	a := bareAction(f.chars[0])
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Force, enum.Acrobatics), Against: []uuid.UUID{held.ID, held.ID}}
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+		t.Fatal(err)
+	}
+	checks := f.s.Chain(a.GetID()).Tests
+	totalTo(t, f, checks[0], 20)
+	totalTo(t, f, checks[1], 16)
+	mustOpenNext(t, f.s)
+	if !checks[0].Passed() || checks[1].Passed() || checks[1].ThingRestraint == nil || checks[1].ThingRestraint.ID != held.ID {
+		t.Fatal("the first removal erased the second check's difficulty audience")
+	}
+}
+
+// Forçar entrou com o contra-ataque suspenso. A falha sem queda não
+// muda a Guarda nem remove o Preso, mas a sala precisa fixar quem lê a CD.
+func TestRestraintOnResumedCounterattack(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, reach := incomingBlow(t, f, true)
+	held := restrainedByThing(f.chars[2], intp(20), statuseffect.DisplayAfterRoll)
+	setEffects(f.s, f.chars[2], held)
+	r := counterChoice(f.chars[0], parent.GetID())
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+	if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	*reach = false
+	f.s.ResolveOpenTurn()
+	f.s.TakeChainHappening()
+	c, ck, _, err := f.s.AddChainTest(r.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: held.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	totalTo(t, f, ck, 16)
+	if c.HappenedAt == nil || ck.AgainstSettled {
+		t.Fatal("expected an open chain with a pending contest")
+	}
+	*reach = true
+	f.s.ResolveOpenTurn()
+	h := f.s.TakeChainHappening()
+	if !ck.AgainstSettled || ck.ThingRestraint == nil || ck.Passed() || len(h.Writes) != 0 || len(h.AgainstWrites) != 0 {
+		t.Fatalf("expected a failed contest without status changes: %+v", h)
+	}
+	if len(h.Chains) != 1 || h.Chains[0] != r.GetID() {
+		t.Errorf("missing counterattack on settlement: %v", h.Chains)
+	}
+	*reach = false
+	f.s.ResolveOpenTurn()
+	*reach = true
+	f.s.ResolveOpenTurn()
+	if h := f.s.TakeChainHappening(); !h.Empty() {
+		t.Errorf("unchanged counterattack announced again: %+v", h)
+	}
+}

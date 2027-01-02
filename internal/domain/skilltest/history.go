@@ -88,8 +88,8 @@ func (r ChainReader) view(t *Check) (CheckView, bool) {
 	if !reads {
 		return CheckView{}, false
 	}
-	seesHolder := t.Hold != nil && slices.Contains(t.Hold.Viewers, r.Player)
-	return viewInChain(t, r.Owns != nil && r.Owns(t.CharacterID), seesHolder)
+	seesOpposition := slices.Contains(t.OppositionViewers(), r.Player)
+	return viewInChain(t, r.Owns != nil && r.Owns(t.CharacterID), seesOpposition)
 }
 
 // HidesFinalTotal diz se o total do golpe ou da reação no fim da corrente levou uma penalidade

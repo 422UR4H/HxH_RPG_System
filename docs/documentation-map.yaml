@@ -908,7 +908,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
-    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (corte da margem de Agarrar e dos resultados derivados na sala e no histórico)'
+    notes: 'SeesInHistory (granted_at <= resolvedAt, regra única de lotes e correntes) e ProjectChainFor (corte da CD e da margem do Preso por coisa ou por personagem e dos resultados derivados na sala e no histórico)'
   - code_path: internal/domain/match/entity/action/chain_effect.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -1001,7 +1001,11 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
-    notes: 'A corrente acontece na abertura: Guarda aberta (WasBroken, GuardEffectID), movimento pulado, testes contra a finta; TakeChainHappening'
+    notes: >-
+      Abertura da corrente, Guarda aberta (WasBroken, GuardEffectID), movimento pulado,
+      testes contra a finta e TakeChainHappening. Ao retomar uma reação, a sala recebe
+      a corrente para fixar os leitores da CD do Preso por coisa em disputa pendente
+      ou atualizar o resultado quando a releitura da CD muda o teste.
   - code_path: internal/application/match/chain_tests.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -1079,7 +1083,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: possibly_affected
-    notes: 'WriteChains (na transação do fechamento do turno) e ListChainsForMatch'
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: 'WriteChains e ListChainsForMatch guardam e leem as permissões do teste em skill_test_viewers e as da oposição do Preso em skill_hold_viewers'
   - code_path: migrations/20261212000000_skill_test_chains.sql
     dev_docs:
       - path: docs/dev/match/skill-tests.md

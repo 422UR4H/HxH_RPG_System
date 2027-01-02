@@ -414,28 +414,43 @@ func (r *Room) grantChainViewersLocked(ch *skilltest.Chain, now time.Time) {
 	}
 	players := r.sortedPlayersLocked()
 	for _, t := range ch.Tests {
-		if t.ViewersFixed {
-			// Quem lê um teste é fixado quando ele passa a ser visto; mudar "Público" ou o modo
+		if !t.ViewersFixed {
+			// Quem lê um teste é fixado quando ele passa a ser visto. Mudar "Público" ou o modo
 			// depois (edit_chain_test) não tira nem dá linhas.
-			continue
-		}
-		t.ViewersFixed = true
-		for _, v := range r.testViewersLocked(t.CharacterID, t.Display, t.Public, players, chainTestGrantAt(ch, t, now)) {
-			if !slices.ContainsFunc(t.Viewers, func(o skilltest.Viewer) bool { return o.PlayerID == v.PlayerID }) {
-				t.Viewers = append(t.Viewers, v)
-			}
-		}
-		// Quem pode saber quem segura também fica fixado para a recarga e o histórico: a mesma
-		// regra do status (dono, 2026-12-23). A névoa não esconde quem segura, só o Escondido. E só
-		// para quem o mestre deixa ver o Preso (o efeito como estava na disputa: a saída já o
-		// tirou): a disputa diz quem segura e que ele existe.
-		if h := t.Hold; h != nil && !h.Unavailable && h.Restraint != nil {
-			subject, pcPublic := r.statusSubjectLocked(h.Restraint.CharacterID)
-			for _, v := range t.Viewers {
-				listed := statuseffect.Listed(*h.Restraint, statuseffect.Viewer{UserID: v.PlayerID}, subject, pcPublic)
-				if listed && !r.hiddenFromLocked(v.PlayerID, h.HolderID) {
-					h.Viewers = append(h.Viewers, v.PlayerID)
+			t.ViewersFixed = true
+			for _, v := range r.testViewersLocked(t.CharacterID, t.Display, t.Public, players, chainTestGrantAt(ch, t, now)) {
+				if !slices.ContainsFunc(t.Viewers, func(o skilltest.Viewer) bool { return o.PlayerID == v.PlayerID }) {
+					t.Viewers = append(t.Viewers, v)
 				}
+			}
+			r.grantHolderViewersLocked(t)
+		}
+		// A disputa de um teste suspenso pode acontecer depois da fixação dos leitores.
+		// Para ler a CD é preciso ver o Preso, mesmo quando um aliado faz o teste.
+		if e := t.ThingRestraint; e != nil && t.AgainstSettled {
+			subject, pcPublic := r.statusSubjectLocked(e.CharacterID)
+			for _, v := range t.Viewers {
+				listed := statuseffect.Listed(*e, statuseffect.Viewer{UserID: v.PlayerID}, subject, pcPublic)
+				if listed && r.seesCharacterLocked(v.PlayerID, e.CharacterID) {
+					t.ThingViewers = append(t.ThingViewers, v.PlayerID)
+				}
+			}
+			t.ThingRestraint = nil
+		}
+	}
+}
+
+func (r *Room) grantHolderViewersLocked(t *skilltest.Check) {
+	// Quem pode saber quem segura também fica fixado para a recarga e o histórico: a mesma
+	// regra do status (dono, 2026-12-23). A névoa não esconde quem segura, só o Escondido. E só
+	// para quem o mestre deixa ver o Preso (o efeito como estava na disputa: a saída já o
+	// tirou): a disputa diz quem segura e que ele existe.
+	if h := t.Hold; h != nil && !h.Unavailable && h.Restraint != nil {
+		subject, pcPublic := r.statusSubjectLocked(h.Restraint.CharacterID)
+		for _, v := range t.Viewers {
+			listed := statuseffect.Listed(*h.Restraint, statuseffect.Viewer{UserID: v.PlayerID}, subject, pcPublic)
+			if listed && !r.hiddenFromLocked(v.PlayerID, h.HolderID) {
+				h.Viewers = append(h.Viewers, v.PlayerID)
 			}
 		}
 	}
