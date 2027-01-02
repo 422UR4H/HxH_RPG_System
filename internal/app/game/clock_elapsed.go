@@ -15,7 +15,7 @@ type elapsedCharge struct {
 	news    []chargeNews
 	chains  chainNews
 	pause   *clock.Pause
-	warning *DyingWarningPayload
+	warning *dyingWarning
 	// A corrente ainda vai anunciar a lista final destas fichas.
 	laterStatus []uuid.UUID
 }
@@ -57,7 +57,7 @@ func (r *Room) chargeElapsedLocked(sess *matchsession.MatchSession, real time.Ti
 			}
 			r.clearClockMergeLocked()
 			r.dyingWarning = &dyingWarning{ids: plan.Dying(), at: plan.StoppedBeforeDeath.Add(time.Second)}
-			paid.warning = r.dyingWarningPayloadLocked()
+			paid.warning = r.dyingWarning
 			break
 		}
 	}

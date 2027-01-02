@@ -131,9 +131,9 @@ travas de gravação.
 
 ## Duas pistas e o `seq`
 
-As mensagens de relógio saem por `broadcastInOrder` (uma goroutine, ordem dada), mas a pista de
-`broadcast` e a direta não têm ordem entre si. Por isso o `seq`: `clockChangedData` incrementa
-`clockSeq` e tira o retrato na **mesma** seção crítica, então o número ordena retratos. O contador
+A difusão por `broadcastInOrder` e a entrega direta, usada na pausa antes da morte, não têm
+ordem entre si. Tanto `clockChangedData` quanto `announceDyingPause` incrementam `clockSeq` e
+tiram o retrato na **mesma** seção crítica. Assim o `seq` ordena os retratos. O contador
 parte de `time.Now().UnixMicro()` ao nascer a sala, para nunca recuar entre salas da mesma partida
 (abaixo de 2^53, exato em JS).
 
@@ -281,10 +281,9 @@ O tick roda numa goroutine com guarda atômica e volta na hora enquanto
 `match_already_ended` no mesmo caso. Se o `end_match` toma a vez entre a cobrança de um tick e o
 anúncio dela, o tick decide **depois do desfecho do fim**: ele segura `clockPersistMu` (que o
 `end_match` segura do "encerrando" até o `match_ended` ou a falha) para conferir `endingOrEnded` e
-mandar os avisos. Fim gravado: a cobrança foi com ele e o tick não anuncia nada. Fim que falhou: o
-tick anuncia a Vida e a pausa como sempre (antes, eles se perdiam e a mesa ficava com Vida e relógio
-velhos). Um `persistClock` que esperou o `end_match` nas travas não grava o relógio de uma partida
-encerrada.
+mandar os avisos. Se o fim foi gravado, a cobrança foi com ele e o tick não anuncia nada.
+Se falhou, o tick anuncia a Vida e, se ainda vigente, a pausa. Um `persistClock` que esperou o
+`end_match` nas travas não grava o relógio de uma partida encerrada.
 
 Com `StoppedBeforeDeath`: `Clock.PauseAt(dying, segundo anterior)` (pausa no segundo pedido mesmo se o
 tick chegou atrasado; nunca adianta, nunca desce do limite), `dyingWarning{ids: plan.Dying(), at}`,
@@ -296,7 +295,16 @@ Se já houver outros segundos vencidos, a proteção volta a valer para eles.
 Por exemplo, se duas fichas morreriam em 30 e 31, o primeiro aviso para o
 relógio em 29. Depois do ▶, mesmo que o próximo tick já alcance 31, só a
 primeira ficha morre. A sala pausa em 30 e avisa o mestre sobre a segunda.
-Ajuste, set e troca de cena limpam os dois. O evento `clockRealTime` grava
+Ajuste, set e trocas de cena ou mapa limpam os dois.
+
+Cada pausa cria um novo `dyingWarning`. O tick e os comandos guardam em `elapsedCharge`
+a referência ao aviso daquela pausa. Em `announceDyingPause`, a sala compara essa referência
+com a vigente sob `r.mu` e mantém a trava até enfileirar as mensagens diretas, sem esperar
+pela escrita no socket. Se o mestre já retomou o relógio, o aviso antigo perde a vez antes
+de consumir um `seq`. Isso vale mesmo se a mesa já parou de novo pela mesma ficha no mesmo
+segundo. As consequências da cobrança saem antes dessa conferência.
+
+O evento `clockRealTime` grava
 `reason: dying`. O histórico o corta para `awaitingMaster` ao jogador.
 `announce_dying` (`handleAnnounceDying`) manda `character_dying` a cada jogador que vê o personagem
 (`seesCharacterLocked`), não grava nada.
