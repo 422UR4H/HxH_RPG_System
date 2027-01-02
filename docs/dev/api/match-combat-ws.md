@@ -1372,8 +1372,11 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    **`destroy`** derruba **qualquer** parede ainda em pé — a indestrutível também (um terremoto,
    não um ataque): `hp` 0, `destroyed`, sem resistência nem rebote. A destruição sai como
    `wall_hp_changed` (com o gate de linha de visão dele), não `wall_state_changed`. Parede já
-   destruída não aceita nada. Sem alcance: o mestre não está no tabuleiro. `wall_state_changed` (por jogador, com gate de linha de visão; uma porta secreta
-   não revelada vai **só para o mestre**) + recálculo de `visibility_updated`. Também
+   destruída não aceita nada. O mestre pode agir de qualquer distância.
+   `wall_state_changed` chega à mesa, exceto para uma porta secreta ainda
+   não revelada, quando só o mestre recebe o aviso. Depois dos avisos das
+   paredes, cada jogador recebe [`visibility_updated`](maps.md#visibility_updated)
+   e, se ganhou ou perdeu a visão de uma peça ou parede, `map_full_state`. Também
    **retorna sem ack**. Um `targetId` que EXISTE no tabuleiro mas cujo `interact.kind` não se
    aplica a ele (`lockpick`/`examine` — exigem rolagem, ainda não implementado) é ignorado em
    silêncio; um `targetId` que o servidor não conhece de jeito nenhum responde `unknown_wall`

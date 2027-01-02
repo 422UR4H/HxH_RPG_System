@@ -98,12 +98,19 @@ de consultar o banco. Depois, retoma `transitionMu` para leitura e toma
 `mapPublishMu` para escrita até incorporar as descobertas e enfileirar os
 mapas dos jogadores afetados que **já estavam conectados**.
 
-A sala toma `mapPublishMu` para leitura ao enviar avisos de peça, parede
-ou visão e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
+A sala toma `mapPublishMu` para leitura ao enviar avisos de peça ou parede
+e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
 conectado se mover durante a recuperação, o último mapa dele inclui a
 posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
+
+Depois dos avisos de parede, `publishWallSight` toma `mapPublishMu` para
+escrita. Sob `r.mu`, recalcula a visão dos participantes e identifica quem
+ganhou ou perdeu a visão de peças ou paredes. Solta `r.mu` e mantém a trava
+de publicação até enfileirar os [polígonos e mapas filtrados](api/maps.md#visibility_updated).
+Assim, um aviso de movimento não ultrapassa o mapa que ainda mostra a
+posição anterior. A sala libera a trava antes de gravar o tabuleiro.
 
 Na entrada ou troca de conexão, `Run` consulta o tabuleiro e a preferência
 do mestre, quando necessário, antes de tomar `mapPublishMu` para escrita.

@@ -461,6 +461,13 @@ e depois [`piece_moved`](match-combat-ws.md#piece_moved-servidor) com a coluna 3
 O jogador dono da peça também recebe o mapa da nova posição quando a sala
 recalcula a visão dele.
 
+Abrir ou fechar uma porta e derrubar uma parede podem mudar o que o jogador
+enxerga. Quem ganha ou perde a visão de uma peça ou parede recebe outro mapa depois de
+[`visibility_updated`](#visibility_updated). Substitua as listas de peças e paredes.
+Ao fechar a porta, por exemplo, o NPC do outro lado desaparece. No modo
+`explored`, a parede que o jogador já viu atrás dele continua na lista.
+O mapa preserva o filtro de [Escondido](match-status-effects.md#hidden-escondido).
+
 ##### Máscara de porta secreta não revelada
 
 Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`
@@ -483,11 +490,18 @@ server (`cmd/game`) — nunca pelo processo REST (`cmd/api`), que não tem acess
 
 #### `visibility_updated`
 
-Quando uma parede muda, a sala recalcula a visão de cada jogador e envia
-os polígonos a ele. O envio também ocorre ao revelar uma porta secreta,
-mesmo quando os polígonos permanecem iguais. O mestre não recebe esse
-evento. Quando uma peça de jogador se move, o dono recebe os polígonos
-no `map_full_state`.
+Quando uma parede muda, a sala recalcula a visão de todos os participantes,
+inclusive de quem está desconectado. Um [teste público](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
+pedido em seguida já usa essa visão para definir seus leitores.
+
+Cada jogador conectado recebe os polígonos depois do aviso da parede que lhe
+couber (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`). Se mudou
+quais peças ou paredes ele enxerga, recebe em seguida o [mapa filtrado](#map_full_state)
+antes das atualizações de barras e status. Trancar ou revelar uma porta
+sem mudar a visão mantém o envio dos polígonos e dispensa o reenvio do mapa.
+
+O mestre não recebe `visibility_updated`. Quando uma peça de jogador se move,
+o dono recebe os polígonos no `map_full_state`.
 
 ```json
 {
@@ -600,14 +614,10 @@ nem erro depois disso).
 | `wallIds` | `string[]` | IDs das paredes à vista da peça agora, pelo mesmo teste do `map_full_state` do jogador (`IsWallInSight` — qualquer trecho da parede). Só IDs: o front já tem as paredes. Uma porta secreta **não revelada** à vista entra pelo ID; quem a mascara é o front, pela mesma tabela de [máscara de porta secreta](#máscara-de-porta-secreta-não-revelada). Nunca `null` (`[]` quando vazio). Ordenado. |
 | `pieceIds` | `string[]` | IDs das peças à vista. Peças com `visible: false` ficam de fora, **exceto a própria peça observada**, que sempre entra. Nunca `null`. Ordenado. |
 
-**Quando o servidor reenvia** (sempre pela fila direta do mestre). A ordem em relação à
-notícia que mudou a visão depende da fila dessa notícia:
-
-- depois de `piece_moved`, `piece_removed` e `map_full_state`, o `piece_view` chega
-  **garantidamente depois** — mesma fila direta, mesma goroutine;
-- já `wall_revealed` e o `wall_state_changed` do fechamento de turno saem pela fila de
-  broadcast, sem ordem garantida em relação à fila direta: o `piece_view` pode chegar antes
-  ou depois deles. O front recalcula a visão nos dois casos.
+**Quando o servidor reenvia** (sempre pela fila direta do mestre).
+O `piece_view` chega depois do aviso que motivou o recálculo. Os avisos de
+peça, mapa e parede (`wall_state_changed`, `wall_hp_changed` e
+`wall_revealed`) usam essa mesma fila.
 
 Momentos do reenvio:
 

@@ -590,6 +590,14 @@ saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogado
 (`pieceSightLocked`), e `relayHiddenChange` manda `piece_removed`/`piece_moved` a quem perdeu ou
 ganhou, antes de barras e status.
 
+Na mudança de uma parede, `publishWallSight` atualiza a visão e a memória
+explorada até de quem está fora da sala. Assim, [os leitores de um teste
+público](../api/match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
+refletem a visão no pedido. A sala mantém a tentativa de Furtividade e os
+leitores do Escondido sem rolar de novo. Os jogadores conectados recebem os
+[polígonos e, se necessário, o mapa](../api/maps.md#visibility_updated)
+antes de `syncSight`.
+
 Barras também são por jogador (`BarsViewFor(isMaster, sees)`; cache de dedupe por jogador) e
 `npc_added` vai só ao mestre (decisão 3).
 

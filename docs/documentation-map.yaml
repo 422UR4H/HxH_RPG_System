@@ -500,11 +500,15 @@ mappings:
         reason: B11 mantém a peça da ficha fora do elenco só para o mestre.
       - path: docs/dev/api/maps.md
         confidence: directly_affected
+        reason: Após uma mudança de visão, o mapa filtrado repõe peças e paredes antes das barras e dos status.
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+        reason: A visão na hora do pedido também define os leitores ausentes do teste público.
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-        reason: Os avisos de peça por Escondido compartilham a trava de publicação do mapa.
+        reason: Os avisos de peça por Escondido e o reenvio do mapa após uma mudança de visão compartilham a trava de publicação.
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -512,6 +516,18 @@ mappings:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa e npc_added só do mestre.
+  - code_path: internal/app/game/wall_sight_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: Visão ao abrir, fechar e destruir, exploração e leitores do teste público na reconexão.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2514,6 +2530,7 @@ mappings:
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
+      pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.

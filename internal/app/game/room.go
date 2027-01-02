@@ -4083,30 +4083,11 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 	return revealed, r.sessionViews(seenByAll)
 }
 
-// pushVisibilityUpdates recomputes each player's LOS and sends them a visibility_updated.
+// O aviso da parede já saiu. O mapa atualizado precisa chegar antes das barras e dos status.
 func (r *Room) pushVisibilityUpdates() {
-	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
-		if isMaster {
-			return nil
-		}
-		polys, err := func() ([]domainservice.VisibilityPolygon, error) {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			if r.session == nil {
-				return nil, nil
-			}
-			return r.session.RecomputeVisibility(pid)
-		}()
-		if err != nil || polys == nil {
-			return nil
-		}
-		payload := VisibilityUpdatedPayload{VisiblePolygons: polysToPayload(polys)}
-		msg := NewServerMessage(MsgTypeVisibilityUpdated, payload)
-		return &msg
-	})
+	r.publishWallSight()
 	// O que mudou a visão dos jogadores (uma parede, uma revelação) muda a da peça observada também.
 	r.pushMasterPieceView()
-	// E muda quem cada um vê: barras e status reacertados, depois do visibility_updated.
 	r.syncSight()
 }
 
