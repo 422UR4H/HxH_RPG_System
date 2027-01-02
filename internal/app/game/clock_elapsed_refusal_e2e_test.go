@@ -31,6 +31,8 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 		{"open main action as reaction", "game_error"},
 		{"wrong treatment target", "skill_test_invalid"},
 		{"too many reaction tests", "skill_test_invalid"},
+		{"counterattack against self", "game_error"},
+		{"counterattack against self with recovery", "game_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newElapsedTable(t)
@@ -57,6 +59,19 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 					sendWS(t, sender, "add_chain_test", map[string]any{"actionId": id, "subject": map[string]any{"skill": "Force"}, "position": 0})
 					awaitChainCount(t, "master", f.master, 1)
 					verb, payload = "open_reaction", map[string]any{"reactionId": id}
+				}
+			case "counterattack against self", "counterattack against self with recovery":
+				_, action := f.openDefaultForBleeding(t)
+				attack := map[string]any{}
+				if tc.name == "counterattack against self with recovery" {
+					attack["weapon"] = "Sword"
+					f.stunnedOn(t, f.bystanderID, 1)
+				}
+				sender, recipient = f.playerConn, f.owner
+				verb, payload = "attach_reaction", map[string]any{
+					"actorId": f.attackerID, "reactToId": action, "reactionKind": "counterattack",
+					"attack": attack, "targetId": []uuid.UUID{f.attackerID},
+					"tests": []map[string]any{{"skill": "Force", "against": bleeding}},
 				}
 			case "wrong treatment target", "too many reaction tests":
 				prone, action := f.openDefaultForBleeding(t)
@@ -127,17 +142,24 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 				t.Error("refused command wrote the elapsed second")
 			}
 			for _, c := range []*collector{f.master, f.owner, f.bystander} {
+				if c.count(game.MsgTypeAutomaticTests) != 0 {
+					t.Error("refused command announced a recovery")
+				}
 				if len(hpChangesFor(t, c, f.attackerID)) != 0 {
 					t.Error("refused command announced HP")
 				}
 			}
 
+			f.inRoomLock(t, func() { f.setRollSource(faceSource(3)) })
 			f.now.advance(500 * time.Millisecond)
 			f.room.ChargeRealTimeForTest()
 			chatBarrier(t, f.masterConn, f.master, f.owner, f.bystander)
 			f.checkElapsed(t, 1, 1)
 			if len(f.repo.chargeWrites()) != 1 || len(hpChangesFor(t, f.bystander, f.attackerID)) != 0 {
 				t.Fatal("expected one write and no private HP for the bystander")
+			}
+			if tc.name == "counterattack against self with recovery" && f.master.count(game.MsgTypeAutomaticTests) != 1 {
+				t.Error("next tick lost the recovery")
 			}
 			for _, c := range []*collector{f.master, f.owner} {
 				if got := hpChangesFor(t, c, f.attackerID); len(got) != 1 || got[0].HPChange != -1 {

@@ -164,14 +164,28 @@ func (s *MatchSession) canRepel(parent *action.Action, actor uuid.UUID) bool {
 }
 
 func (s *MatchSession) validateStrike(parent, r *action.Action) error {
-	switch r.ReactionKind {
-	case action.ReactRepel:
+	if r.ReactionKind == action.ReactRepel {
 		if parent.Chain.Skipped {
 			return errtext.Sentence("O golpe caiu e não pode ser repelido.")
 		}
 		if !s.canRepel(parent, r.GetActorID()) {
 			return errtext.Sentence("Não é possível repelir agora.")
 		}
+	}
+	if err := validateStrikeShape(r); err != nil {
+		return err
+	}
+	if r.ReactionKind == action.ReactCounterattack && (!s.offersCounterattack(parent) || !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon)) {
+		return errtext.Sentence("Não é possível contra-atacar agora.")
+	}
+	return validateStrikeTarget(parent, r)
+}
+
+// Só a forma e o alvo são fixos antes de acertar o relógio. Na execução,
+// a brecha e o alcance continuam tendo precedência sobre o erro de alvo.
+func validateStrikeShape(r *action.Action) error {
+	switch r.ReactionKind {
+	case action.ReactRepel:
 		if r.Attack != nil {
 			return errtext.Sentence("Só o contra-ataque leva um ataque.")
 		}
@@ -181,12 +195,14 @@ func (s *MatchSession) validateStrike(parent, r *action.Action) error {
 			r.Defense != nil || r.Dodge != nil || r.Trigger != nil {
 			return errtext.Sentence("O contra-ataque exige só um ataque comum.")
 		}
-		if !s.offersCounterattack(parent) || !s.canStrike(parent, r.GetActorID(), r.Attack.Weapon) {
-			return errtext.Sentence("Não é possível contra-atacar agora.")
-		}
-		if len(r.TargetID) > 0 && (len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
-			return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
-		}
+	}
+	return nil
+}
+
+func validateStrikeTarget(parent, r *action.Action) error {
+	if r.ReactionKind == action.ReactCounterattack && len(r.TargetID) > 0 &&
+		(len(r.TargetID) != 1 || r.TargetID[0] != parent.GetActorID()) {
+		return errtext.Sentence("Só é possível contra-atacar o autor da ação.")
 	}
 	return nil
 }

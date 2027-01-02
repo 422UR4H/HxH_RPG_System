@@ -1295,7 +1295,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Recusas antes do acerto, cobrança no tick seguinte, consumo de dados e substituição de reação já aberta.
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    notes: Recusas antes do acerto, cobrança no tick seguinte, consumo de dados e substituição de reação já aberta, inclusive o alvo do contra-ataque.
   - code_path: internal/app/game/clock_charge.go
     dev_docs:
       - path: docs/dev/match/clock.md

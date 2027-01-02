@@ -2144,8 +2144,11 @@ func (s *MatchSession) ReplacesOpenReactionAgainstStatus(playerUUID uuid.UUID, r
 	if spec == nil || !slices.ContainsFunc(spec.Against, func(id uuid.UUID) bool { return id != uuid.Nil }) {
 		return false
 	}
-	_, seated, err := s.checkReactionDeclaration(playerUUID, r, spec)
+	parent, seated, err := s.checkReactionDeclaration(playerUUID, r, spec)
 	if err != nil || seated == nil || !s.activeRound.CurrentTurn().IsOpened(seated.GetID()) {
+		return false
+	}
+	if validateStrikeShape(r) != nil || validateStrikeTarget(parent, r) != nil {
 		return false
 	}
 	_, err = s.planChain(r, spec, s.seatedTests(seated.GetID()))

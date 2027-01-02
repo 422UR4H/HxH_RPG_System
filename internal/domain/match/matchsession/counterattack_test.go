@@ -1295,3 +1295,55 @@ func TestDefaultFallbackKeepsOnlyItsOwnEdits(t *testing.T) {
 		t.Errorf("a edição da Defesa se perdeu: %d, esperada %d", got, want)
 	}
 }
+
+// A cobrança pode mudar a disponibilidade do golpe, mas não sua forma ou o alvo.
+func TestStrikeReplacementBeforeElapsedCharge(t *testing.T) {
+	f := newChainFixture(t)
+	actor, player := f.chars[0], f.players[0]
+	fire := burning(actor, 50, 0)
+	setEffects(f.s, actor, fire)
+	parent, _, reach := incomingBlow(t, f, true)
+	id := parent.GetID()
+	seat := f.s.GetActiveRound().CurrentTurn().SeatedForParent(actor, id)
+	if _, _, err := f.s.OpenReaction(seat.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics), Against: []uuid.UUID{fire.ID}}
+	*reach = false
+	explicit := counterChoice(actor, id)
+	explicit.TargetID = []uuid.UUID{parent.GetActorID()}
+	both := counterChoice(actor, id)
+	both.TargetID = []uuid.UUID{parent.GetActorID(), actor}
+	mixed := counterChoice(actor, id)
+	mixed.Dodge = &action.Dodge{}
+	missing := counterChoice(actor, id)
+	missing.Attack = nil
+	repel := repelTo(actor, id, [2]int{3, 3})
+	repel.Attack = explicit.Attack
+	before := f.src.rolls
+	for _, tc := range []struct {
+		name     string
+		reaction *action.Action
+		want     bool
+	}{
+		{"implicit target out of reach", counterChoice(actor, id), true},
+		{"explicit target out of reach", explicit, true},
+		{"two targets", both, false},
+		{"extra component", mixed, false},
+		{"missing attack", missing, false},
+		{"repel with attack", repel, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := f.s.ReplacesOpenReactionAgainstStatus(player, tc.reaction, spec); got != tc.want {
+				t.Errorf("should settle elapsed time = %t, want %t", got, tc.want)
+			}
+		})
+	}
+	if f.src.rolls != before {
+		t.Error("preflight rolled dice")
+	}
+	*reach = true
+	if _, _, err := f.s.AttachReactionWithChain(player, explicit, spec); err != nil {
+		t.Fatalf("valid counterattack after reach changed: %v", err)
+	}
+}

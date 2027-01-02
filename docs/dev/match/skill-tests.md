@@ -544,8 +544,15 @@ que restaram após a cobrança.
 A substituição de uma reação padrão já aberta pode resolver o tratamento
 na chegada. Antes de cobrar, `ReplacesOpenReactionAgainstStatus` confere
 a declaração e usa `planChain` para validar o alvo visível, o tipo de efeito
-e o limite de dez testes, incluindo os herdados. A execução volta a validar
-a corrente e verifica os impedimentos e a fila com os efeitos já atualizados.
+e o limite de dez testes, incluindo os herdados. `validateStrikeShape`
+confere a forma do repelir e do contra-ataque. `validateStrikeTarget`
+confere o alvo fixo do contra-ataque. Se o reator mirar a própria ficha,
+o segundo vencido fica para o próximo tick.
+
+A execução mantém a ordem das recusas de `validateStrike`, inclusive a
+verificação da brecha e do alcance antes do erro de alvo. A sessão volta
+a validar a corrente e verifica os impedimentos e a fila com os efeitos
+já atualizados.
 
 ### No histórico
 
