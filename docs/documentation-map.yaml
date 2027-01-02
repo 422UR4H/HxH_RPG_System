@@ -2353,11 +2353,10 @@ mappings:
       a SERVER message too: applyOpenedMove/applyAndRelayPieceMove apply a turn's
       Move to the board on open_next_action/pull_action, before turn_opened, reusing
       the lobby's fog-gated piece_moved/piece_removed pair (senderId zero for the
-      server-authored case). O Move de uma REAÇÃO de fuga também é aplicado, pelo
-      mesmo applyMove, mas em dois momentos distintos: Shift (closedEscape) na
-      abertura, no braço open_reaction; Dash (escape/escapeGuard) só no fechamento,
-      via applyClosedEscapes, e só se passar contra o acerto do atacante — falhar é
-      a peça não sair do lugar. Os três verbos que fecham um turno (close_turn,
+      server-authored case). Nas três fugas, a sala confere a parede e a sessão
+      valida a casa no pedido. Só no fechamento applyClosedEscapes move a peça
+      para o destino se a fuga passou ou, se falhou, para a queda que o mestre
+      escolheu, se houver. Os três verbos que fecham um turno (close_turn,
       open_next_action, pull_action) aplicam esse desfecho. Z is preserved, never
       overwritten from Move.Position[2] (units unresolved).
       Task 3 (B3, spec §4.3 "Quando persiste"): Room.persistBoard(reason), in
@@ -2476,6 +2475,8 @@ mappings:
   # ─── Match: Fluxos (diagramas Mermaid do bounded context) ───
   - code_path: internal/domain/match/matchsession/
     dev_docs:
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -2489,9 +2490,13 @@ mappings:
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/acoes.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: >-
+      AttachReactionWithChain confere a casa da fuga com a mesma regra do pouso
+      do mestre antes das rolagens e do consumo da fila e das barras.
       match_session.go resolve testes na reação que herdou a abertura,
       aplica a surpresa na primeira inclusão de cada alvo e anuncia
       releituras da corrente quando um status muda o resultado.
@@ -2500,10 +2505,9 @@ mappings:
       MatchSession é o único estado vivo da partida e a fachada sobre os domain
       services. Mudar seus métodos, campos ou as interfaces invertidas
       (TargetReader, PiecePositionSource) invalida os diagramas de módulos e de
-      propriedade de estado. match_session.go.OpenReaction mudou de assinatura
-      (passou a devolver a reação aberta, para a delivery layer aplicar o Move
-      dela ao tabuleiro) — o contrato WS é quem documenta o piece_moved que
-      isso disparou. Task 3 (spec 2026-09-27-combat-closure-back §4.3) adds
+      propriedade de estado. OpenReaction devolve a reação aberta para a sala
+      projetar a intenção. O contrato WS documenta o piece_moved no fechamento.
+      Task 3 (spec 2026-09-27-combat-closure-back §4.3) adds
       SetMapUUID: Room threads the board's real mapUUID into the session, so a
       PlayerMemory created for the first time (memoryFor) stamps it instead of
       uuid.Nil — resolving the persistence-blocking TODO that used to sit there.
@@ -3030,10 +3034,8 @@ mappings:
       cliente real até TurnResolution.PendingReactions existir: nenhuma mensagem
       publicava o ID de uma reação anexada e ainda não aberta antes disso — um ID que
       o cliente não tinha como aprender, para uma operação que não conseguia invocar.
-      OpenReactionResult ganhou o campo Opened (a reação em si, não só a resolução):
-      é o que deixa room.go aplicar o Move de uma fuga (escape/escapeGuard/
-      closedEscape) ao tabuleiro na abertura da reação, emitindo piece_moved antes de
-      reaction_opened. O contrato WS documenta esse disparo na seção open_reaction.
+      A sala usa OpenReactionResult.Opened para projetar reaction_opened e registrar
+      quem viu a intenção da fuga. A peça só se move no fechamento do turno.
 
   - code_path: internal/app/game/reaction_chain_e2e_test.go
     dev_docs:

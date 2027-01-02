@@ -61,8 +61,7 @@ var (
 	// turn's own action, or a reaction whose kind is not one of the three escapes. Only an
 	// escape has a piece whose landing the master can decide.
 	ErrNotAnEscape = errtext.Sentence("O pouso só vale para uma fuga no turno aberto.")
-	// ErrLandingOutOfGrid means the master put a failed escape's piece on a cell the board
-	// does not have.
+	// ErrLandingOutOfGrid indica que o destino da fuga ou a queda escolhida pelo mestre fica fora do mapa.
 	ErrLandingOutOfGrid = errtext.Sentence("Esse pouso fica fora do mapa.")
 	// ErrQueuedEditUnsupported means an edit_action on a QUEUED action tried to change its
 	// targets or its skill list. See ApplyMasterAction for what lifting it takes.

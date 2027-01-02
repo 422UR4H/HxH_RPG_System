@@ -1744,6 +1744,15 @@ dois contando como "a esquiva" e a diferença virando reserva.
 
 ### O escape: esquiva **e** movimento, e a peça só no fechamento (B13)
 
+Na declaração, `attach_reaction` e `enqueue_action` com `reactToId` passam por
+`Room.handleReaction`. A sala confere o caminho desde a peça do personagem, se houver.
+`MatchSession.AttachReactionWithChain` valida a casa de destino com `cellInGrid`, a mesma
+regra do pouso do mestre. A conferência independe da presença da peça e só exige limites
+quando as duas dimensões são positivas. Fora da grade, `ErrLandingOutOfGrid` volta como
+[`game_error`](../api/match-combat-ws.md#attach_reaction) antes da rolagem da corrente,
+da troca da reação padrão e do consumo da fila e das barras. A fuga tem destino absoluto.
+Os movimentos da fila continuam sujeitos à reprojeção na abertura.
+
 Um escape é uma esquiva que se move, e o movimento é um **teste próprio contra a mesma CD** — o
 acerto do atacante. Para todo `ReactionKind` com `Displaces()` (`escape`, `escapeGuard`,
 `closedEscape`), `ResolveReaction` lê:
