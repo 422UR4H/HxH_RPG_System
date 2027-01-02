@@ -289,6 +289,12 @@ func startSaveAndReplaceMaster(t *testing.T, h *hiddenTable, store *blockedObser
 	}
 	store.masterArrival(t)
 	call := store.next(t)
+	replaceMasterDuringSave(t, h, id)
+	return call
+}
+
+func replaceMasterDuringSave(t *testing.T, h *hiddenTable, id uuid.UUID) {
+	t.Helper()
 	next := connectWS(t, h.f.server.URL, h.f.masterUUID, h.f.matchUUID)
 	t.Cleanup(func() { _ = next.Close() })
 	h.master, h.mc = next, collectFrom(next)
@@ -296,22 +302,97 @@ func startSaveAndReplaceMaster(t *testing.T, h *hiddenTable, store *blockedObser
 	if len(full.Observations) != 1 || full.Observations[0].ID != id || full.Observations[0].Visibility == nil || full.Observations[0].Visibility.Mode != "players" || len(full.Observations[0].Visibility.PlayerIDs) != 0 {
 		t.Fatalf("new tab received an uncommitted grant: %+v", full.Observations)
 	}
-	return call
 }
 
-func TestObservationSaveBeforeMapChangeOnAnotherTab(t *testing.T) {
+func observationMapTable(t *testing.T) (*hiddenTable, *blockedObservationStore, skilltest.Observation) {
+	t.Helper()
 	maps := &liveMapStore{snapshots: map[uuid.UUID]*matchboard.Board{}}
 	h, store, old := observationTable(t, false, withRoomDeps(func(d *game.RoomDeps) { d.MapDestination, d.MapWriter = maps, maps }))
 	maps.boards = h.f.boards
+	return h, store, old
+}
+
+// Espere a outra aba chegar à trava do mestre ou o jogador receber a recusa.
+// Se houver regressão, só prossiga com a escrita já na fila de transitionMu.
+func waitForObservationMapRequest(t *testing.T, h *hiddenTable, store *blockedObservationStore, master bool) {
+	t.Helper()
+	if master && store.masterArrival(t) {
+		return
+	}
+	room, _ := h.f.hub.GetRoom(h.f.matchUUID)
+	if !waitUntil(2*time.Second, func() bool {
+		return room.MapChangeQueuedForTest() || (!master && h.pc.count(game.MsgTypeError) > 0)
+	}) {
+		t.Fatal("map change was neither queued nor refused")
+	}
+}
+
+func TestObservationSearchKeepsRoomAvailableDuringMapRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		master bool
+	}{
+		{"another master tab", true},
+		{"player", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, old := observationMapTable(t)
+			origin := lastMapFullState(t, h.bc).MapUUID
+			sendWS(t, h.master, "request_search", map[string]any{"characterId": h.f.bystanderID, "sense": "Hearing"})
+			store.masterArrival(t)
+			call := store.next(t)
+			sender := h.player
+			if tc.master {
+				replaceMasterDuringSave(t, h, old.ID)
+				sender = h.master
+			}
+			dest := uuid.NewString()
+			sendWS(t, sender, "change_map", map[string]any{"mapUuid": dest, "expectedRevision": 0})
+			waitForObservationMapRequest(t, h, store, tc.master)
+
+			// Run precisa concluir o registro para voltar a distribuir o chat.
+			checkObservationSight(t, h, false)
+			chatBarrier(t, h.player, h.pc, h.mc, h.bc)
+			board := lastMapFullState(t, h.bc)
+			if board.MapUUID != origin || board.MapRevision != 0 || h.mc.count(game.MsgTypePerceptionUpdated) != 0 {
+				t.Fatal("published the map or search before saving")
+			}
+			if !tc.master {
+				if got := lastError(t, h.pc); got.Code != "forbidden" || got.SentType != game.MsgTypeChangeMap || got.Message != "Só o mestre pode fazer isso." {
+					t.Fatalf("wrong player refusal: %+v", got)
+				}
+			}
+
+			from := len(h.mc.snapshotMessages())
+			call.reply <- nil
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			got := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+			if got.Kind != "search" || got.ActorID != h.f.bystanderID || len(got.Readings) != 1 || got.Readings[0].TargetID != old.ActorID ||
+				h.bc.count(game.MsgTypePerceptionUpdated) != 0 || h.pc.count(game.MsgTypePerceptionUpdated) != 0 {
+				t.Fatalf("wrong private search report: %+v", got)
+			}
+			board = lastMapFullState(t, h.bc)
+			if tc.master {
+				report := firstIndexAfter(h.mc, game.MsgTypePerceptionUpdated, from)
+				changed := firstIndexAfter(h.mc, game.MsgTypeMapFullState, from)
+				if report < 0 || changed <= report || board.MapUUID != dest || board.MapRevision != 1 {
+					t.Fatalf("expected search before map change: %v, map %+v", messageTypes(h.mc.snapshotMessages()), board)
+				}
+			} else if board.MapUUID != origin || board.MapRevision != 0 {
+				t.Fatal("player changed the map")
+			}
+		})
+	}
+}
+
+func TestObservationSaveBeforeMapChangeOnAnotherTab(t *testing.T) {
+	h, store, old := observationMapTable(t)
 	origin := lastMapFullState(t, h.bc).MapUUID
 	call := startSaveAndReplaceMaster(t, h, store, old.ID, false)
 	dest := uuid.NewString()
 	from := len(h.bc.snapshotMessages())
 	sendWS(t, h.master, "change_map", map[string]any{"mapUuid": dest, "expectedRevision": 0})
-	if !store.masterArrival(t) {
-		room, _ := h.f.hub.GetRoom(h.f.matchUUID)
-		room.WaitForMapChangeForTest(t)
-	}
+	waitForObservationMapRequest(t, h, store, true)
 	chatBarrier(t, h.player, h.pc, h.mc, h.bc)
 	call.reply <- nil
 	chatBarrier(t, h.master, h.mc, h.bc)

@@ -661,10 +661,10 @@ checkpoint). Nunca se segura
 
 Ao [gravar a percepção entre turnos](skill-tests.md#tentativas-busca-e-leitores-na-sala),
 a sala mantém `persistMu` enquanto libera `r.mu` para o chat dos jogadores e o
-registro de conexões. A edição de Furtividade e a troca de leitores tomam
+registro de conexões. A busca, a edição de Furtividade e a troca de leitores tomam
 `masterTurnMu` para escrita antes da leitura de `transitionMu`. Até entregar
 os avisos, excluem o empurrão e a remoção de Escondido em outra aba. A troca
-de mapa também espera essa entrega. O registro usa `mapPublishMu` para ordenar
+de mapa do mestre também espera essa entrega. O registro usa `mapPublishMu` para ordenar
 o retrato inicial com a entrada ou saída da peça.
 
 ## Modo dono, pontos não definidos, `blockedBy` e cards de NPC

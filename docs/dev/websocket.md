@@ -62,8 +62,8 @@ O desligamento cancela as leituras pendentes.
 
 Com a sessão pronta, a nova conexão do mestre pode receber o estado enquanto a anterior
 conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
-`close_turn`, [`end_match`](api/match-clock.md#end_match), `set_perception_viewers` e
-`edit_stealth`. Os outros comandos do mestre tomam a mesma trava para leitura.
+`close_turn`, [`end_match`](api/match-clock.md#end_match), `request_search`,
+`set_perception_viewers` e `edit_stealth`. Os outros comandos do mestre tomam a mesma trava para leitura.
 Assim a [alteração de Furtividade ou dos leitores](match/skill-tests.md#tentativas-busca-e-leitores-na-sala)
 termina antes que outra aba possa invalidar a tentativa em gravação.
 O fim da partida espera inclusive a
@@ -71,6 +71,12 @@ O fim da partida espera inclusive a
 da ação do mestre. A trava vem antes de `transitionMu` e das
 [travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
 confere `client.done` e descarta comandos de uma conexão que já fechou.
+
+Durante a gravação de uma busca, edição ou troca de leitores, o
+[`change_map`](api/match-maps-live.md) de outra aba do mestre espera em
+`masterTurnMu`. Se o pedido vier de um jogador, a sala responde `forbidden`
+sem tomar `transitionMu`. Uma escrita na fila de `transitionMu` impediria
+`Room.Run` de registrar a próxima conexão e voltar a entregar o chat.
 
 Ao esvaziar, `Room.Run` só fecha a sala se `masterTurnMu.TryLock` conseguir a
 trava. Enquanto um comando da conexão substituída ainda a segura, a sala

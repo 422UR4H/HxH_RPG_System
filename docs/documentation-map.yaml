@@ -2533,8 +2533,10 @@ mappings:
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno,
-      em end_match, set_perception_viewers e edit_stealth. O fim espera a
-      inscrição do NPC por add_npc ou pela peça.
+      em end_match, request_search, set_perception_viewers e edit_stealth.
+      Na gravação de percepção, change_map do mestre espera antes de tomar
+      transitionMu. A sala recusa o pedido de um jogador sem tomar essa trava.
+      O fim espera a inscrição do NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.

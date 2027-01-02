@@ -695,14 +695,16 @@ de 15 segundos. Enquanto o banco responde, o chat dos jogadores continua e a
 reconexão mostra a tentativa vigente, sem antecipar o pedido. Em erro ou prazo
 vencido, a sala preserva as pendências e recusa o pedido com `game_error`.
 
-Para editar a Furtividade ou trocar seus leitores, a sala toma
-[`masterTurnMu` para escrita](../websocket.md#arquitetura) antes de consultar
-a tentativa e só solta a trava depois dos avisos. Se um empurrão ou a remoção
+Nos três comandos, a sala toma [`masterTurnMu` para escrita](../websocket.md#arquitetura)
+antes da leitura de `transitionMu` e só a solta depois dos avisos. Assim a troca
+de mapa pedida por outra aba espera sem bloquear quem se reconecta, inclusive
+durante uma busca.
+
+Na edição ou troca de leitores, se um empurrão ou a remoção
 de Escondido em outra aba já invalidou o id, a sala recusa o pedido com
 `skill_test_invalid` antes de gravar. Se o pedido veio primeiro, a outra aba
 espera. Assim, se a gravação do empurrão falhar, a recarga só recupera a
-lista anterior com as alterações que a sala aceitou. Uma busca não altera
-a tentativa e continua a usar a trava do mestre para leitura.
+lista anterior com as alterações que a sala aceitou.
 
 Ao voltar a `r.mu` após o sucesso, a sala descarta só o prefixo que copiou.
 Antes de instalar a edição ou os leitores, confere a sessão, o turno e o

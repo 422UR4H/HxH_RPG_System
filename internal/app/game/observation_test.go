@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -244,18 +243,12 @@ func (d *RoomDeps) ObservePerceptionLockForTest() <-chan bool {
 
 // O comando de percepção já detém a leitura. A próxima leitura só falha
 // quando a escrita da troca de mapa chega à fila.
-func (r *Room) WaitForMapChangeForTest(t *testing.T) {
-	t.Helper()
-	limit := time.After(2 * time.Second)
-	for r.transitionMu.TryRLock() {
-		r.transitionMu.RUnlock()
-		select {
-		case <-limit:
-			t.Fatal("map change did not reach the transition lock")
-		default:
-			runtime.Gosched()
-		}
+func (r *Room) MapChangeQueuedForTest() bool {
+	if !r.transitionMu.TryRLock() {
+		return true
 	}
+	r.transitionMu.RUnlock()
+	return false
 }
 
 func TestObservationSaveRejectsChangedSession(t *testing.T) {
