@@ -2498,9 +2498,15 @@ mappings:
     game_docs:
       - path: docs/game/combate/acoes.md
         confidence: directly_affected
+      - path: docs/game/combate/barra-de-acao.md
+        confidence: directly_affected
+      - path: docs/game/combate/o-mestre.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
     notes: >-
+      O regime da declaração determina a leitura da velocidade de ação nas edições,
+      nas mudanças de status e na abertura do turno.
       AttachReactionWithChain confere a casa da fuga com a mesma regra do pouso
       do mestre antes das rolagens e do consumo da fila e das barras.
       match_session.go resolve testes na reação que herdou a abertura,

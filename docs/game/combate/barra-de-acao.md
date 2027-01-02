@@ -58,8 +58,14 @@ castigo — às vezes é a jogada certa. Mas é uma escolha.
 
 ## Velocidade da ação
 
-Cada ação que você envia rola a sua própria **velocidade de ação**. É ela que define sua
-posição na fila.
+No round disputado, você rola a **velocidade de ação** ao declarar. Se a batalha
+terminar enquanto a ação espera na fila, **os dados que você rolou continuam valendo**
+no round livre. Os ajustes de duelo acabam com a batalha. Os status e os ajustes
+do mestre que afetam a velocidade continuam contando.
+
+Por exemplo, você tirou 2 e 2 e tem Ligeireza 0. Com o bônus de +7 por repelir,
+sua velocidade é 11. Ao terminar a batalha, o bônus sai e a velocidade cai para 4.
+Se o mestre somar +1 ao acerto, a ação ainda abre com velocidade 4.
 
 **Um movimento puro de verdade não rola velocidade de ação**: ele vale pela sua própria velocidade de
 movimento. Uma ação que ataca, usa uma habilidade, defende ou esquiva rola a velocidade de ação

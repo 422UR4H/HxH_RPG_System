@@ -70,7 +70,7 @@ A ação cancelada fica no histórico da partida, e só o mestre e quem a declar
 
 1. Os jogadores declaram suas ações — **a qualquer momento**, inclusive durante o turno dos
    outros. Só o **round 0** tem um momento reservado para isso.
-2. O sistema rola a velocidade de cada ação assim que ela chega e a enfileira.
+2. O sistema calcula a [velocidade da ação](barra-de-acao.md#velocidade-da-ação) na declaração e a põe na fila.
 3. O mestre **abre** a ação do topo da fila — o que fecha o turno anterior.
 4. Todos veem a mecânica da ação (alvos, arma, perícia); só o mestre vê o resultado. É a vez
    do dono narrar.

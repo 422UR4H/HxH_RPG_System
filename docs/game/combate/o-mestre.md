@@ -84,7 +84,9 @@ vantagem, soma um ajuste e anota o motivo (dono, 2026-10-09).
 
 O mestre pode ajustar uma ação **antes de ela agir**, enquanto ainda espera na fila: dar ou tirar
 vantagem ou somar um ajuste. Se ele mexe na **velocidade**, a
-ação muda de lugar na fila. O jogador que declarou a ação não vê o ajuste. Se a ação for
+ação pode mudar de lugar na fila. Se ele ajustar só o acerto depois da batalha,
+[a velocidade conserva os dados da declaração](barra-de-acao.md#velocidade-da-ação).
+O jogador que declarou a ação não vê o ajuste. Se a ação for
 cancelada, ou trocada por uma reação, o ajuste vai embora com ela.
 
 ## Mostrar quem foi percebido

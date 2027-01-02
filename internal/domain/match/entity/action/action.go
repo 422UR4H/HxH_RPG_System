@@ -19,6 +19,9 @@ type Action struct {
 	// ReleaseEffectID identifica o Preso que o próprio autor do agarrão vai soltar.
 	ReleaseEffectID *uuid.UUID
 
+	// PassiveSpeed indica como ler a velocidade de ação desde a declaração.
+	// Um viés pode pedir dados até numa passiva. Só a sessão usa esta marca.
+	PassiveSpeed bool
 	// SpeedTotalOnly marca só a cópia projetada para outro jogador.
 	// Os dados da velocidade identificariam a perícia verdadeira.
 	SpeedTotalOnly bool
