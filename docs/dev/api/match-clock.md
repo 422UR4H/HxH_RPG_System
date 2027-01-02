@@ -373,7 +373,8 @@ Reconectar não religa nada: o mestre clica em ▶.
 
 A pausa vale mesmo se a sala ainda estiver [recuperando a exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
 para quem está entrando. Nesse caso, o jogador que aguardava o mapa já recebe
-o relógio parado em `match_full_state`.
+o relógio parado em `match_full_state`. Se o mestre trocar de aba e fechar a
+última antes de receber os retratos, a pausa vale desde esse fechamento.
 
 #### Fusão de ajustes seguidos no histórico
 

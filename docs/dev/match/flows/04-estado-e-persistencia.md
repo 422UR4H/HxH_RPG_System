@@ -145,7 +145,7 @@ Ao recriar a sala de uma partida em andamento, `loadBoard` usa o UUID do
 mapa ativo para ler a exploração. Uma falha só nessa consulta mantém o mapa
 instalado e marca a memória como parcial. O próximo registro consulta apenas
 a exploração em outra goroutine, sem reter `transitionMu` ou `r.mu`.
-Os registros simultâneos aguardam a mesma consulta. Enquanto isso, a sala
+Os registros simultâneos compartilham a mesma consulta. Enquanto isso, a sala
 atende as saídas e [pausa o relógio se o mestre sair](../clock.md#mestre-sai).
 Ao retomar os registros, `Run` toma `transitionMu` para leitura e
 `mapPublishMu` para escrita. Sob `r.mu`,
@@ -154,6 +154,9 @@ as paredes recuperadas às descobertas de cada jogador. As peças e os
 polígonos de visão do turno permanecem como estão. A sala solta `r.mu` e
 mantém [a trava de publicação](../../websocket.md#máquina-de-estados) até
 enfileirar os mapas dos jogadores afetados que já estavam conectados.
+Isso inclui quem recebeu a exploração parcial porque a fila de comandos
+encheu. Mesmo que ninguém mais aguarde o registro, a sala incorpora a
+leitura concluída enquanto houver participantes.
 
 `boardSnapshotLocked` marca cada cópia parcial com `PlayerMemory.Partial`.
 A marca acompanha a gravação avulsa, o fechamento do turno e a troca de

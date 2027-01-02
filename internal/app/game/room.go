@@ -565,14 +565,34 @@ func (r *Room) Run() {
 			}
 			joining = []*Client{client}
 
+		case client := <-retry.full:
+			// A conexão não pode deixar de ler o fechamento por falta
+			// de espaço. A consulta continua para toda a mesa.
+			select {
+			case <-r.stop:
+				// A parada resolve a fila quando a consulta responder.
+				continue
+			default:
+			}
+			if retry.take(client) {
+				joining = []*Client{client}
+				resumed = &fogRead{failed: true}
+			}
+
 		case result := <-retry.ready:
 			resumed = &result
 			joining = retry.waiting
 			retry = fogRetry{}
+			if len(joining) == 0 && !result.failed {
+				// Até quem já entrou com a memória parcial recebe a união.
+				r.transitionMu.RLock()
+				r.mergePlayerMemories(result.session, result.mapID, result.revision, uuid.Nil, result.memories)
+				r.transitionMu.RUnlock()
+			}
 
 		case client := <-r.unregister:
 			// Só a saída da conexão atual remove o usuário e pausa o relógio.
-			if r.removeClient(client) {
+			if retry.disconnected(client) || r.removeClient(client) {
 				r.dropConfiguringOf(client.userUUID)
 				r.broadcastPlayerLeft(client)
 				if r.IsMaster(client.userUUID) {
@@ -585,12 +605,18 @@ func (r *Room) Run() {
 			// sem esperar a trava. Toda ReadPump que começou um comando já
 			// instalou o defer de unregister. Ao soltar a trava e sair, ela
 			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
-			if retry.ready == nil && r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
+			if len(retry.waiting) == 0 && r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
 				r.mu.Lock()
 				r.state = RoomStateClosed
 				dropped := r.describeDroppedTurnLocked()
 				r.mu.Unlock()
 				r.masterTurnMu.Unlock()
+				if retry.ready != nil {
+					// Não há ninguém para receber a leitura. A parada
+					// cancela a consulta que ainda tem o resultado em voo.
+					r.Stop()
+					<-retry.ready
+				}
 				logDroppedTurn(r.matchUUID, dropped)
 				return
 			}

@@ -102,6 +102,18 @@ Cada conta aguarda a consulta em um único lugar na fila, fora de `clients`.
 Uma aba nova substitui a anterior, mesmo na fila. Assim, a saída da aba
 substituída não remove a nova nem pausa o relógio. Um registro pendente
 mantém a sala aberta mesmo quando sai o último cliente de `clients`.
+A `ReadPump` já lê o WebSocket enquanto a conta espera, inclusive para
+responder a pings e enviar `unregister` no fechamento remoto. Quando não
+resta nenhuma conexão ativa ou pendente, a sala cancela a consulta.
+
+Se chegarem comandos antes dos retratos, `holdCommands` guarda os quadros
+dessa conexão até `roomReady`. A fila usa os limites de transporte de 256
+quadros (`cap(send)`) e 1 MiB no total (`maxMessageSize`). Quando o próximo
+quadro ultrapassa um dos limites, `Run` conclui só esse registro com a
+exploração parcial disponível. A consulta segue em andamento. Assim que a
+sala enfileira os retratos, a conexão executa os comandos na ordem, incluindo
+o quadro que disparou a entrada. Uma aba que saiu ou foi substituída antes
+dos retratos perde seus comandos pendentes.
 
 Ao retomar os registros, `Run` verifica se a conexão continua aberta e
 retoma `transitionMu` para leitura. Para incorporar as descobertas, toma

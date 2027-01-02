@@ -1,6 +1,8 @@
 package game
 
 import (
+	"slices"
+
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/google/uuid"
@@ -11,7 +13,14 @@ import (
 // A conexão só entra em clients quando pode receber o primeiro retrato.
 type fogRetry struct {
 	ready   <-chan fogRead
+	full    chan *Client
 	waiting []*Client
+	online  map[uuid.UUID]bool
+}
+
+type fogWait struct {
+	room *Room
+	full chan<- *Client
 }
 
 type fogRead struct {
@@ -34,7 +43,15 @@ func (f *fogRetry) previous(id uuid.UUID) *Client {
 // Run segura r.mu ao capturar a sessão e o mapa. Só a consulta sai
 // da goroutine da sala. O resultado sempre tem lugar no canal.
 func (f *fogRetry) waitLocked(r *Room, client *Client) {
-	delete(r.clients, client.userUUID)
+	if f.full == nil {
+		f.full = make(chan *Client)
+		f.online = make(map[uuid.UUID]bool)
+	}
+	if _, ok := r.clients[client.userUUID]; ok {
+		f.online[client.userUUID] = true
+		delete(r.clients, client.userUUID)
+	}
+	client.waitingForFog <- fogWait{room: r, full: f.full}
 	for i, c := range f.waiting {
 		if c.userUUID == client.userUUID {
 			f.waiting[i] = client
@@ -58,4 +75,72 @@ func (f *fogRetry) waitLocked(r *Room, client *Client) {
 		result.canceled = err != nil && ctx.Err() != nil
 		ready <- result
 	}()
+}
+
+// A saída de uma aba substituída não pode cancelar a espera da nova.
+func (f *fogRetry) take(client *Client) bool {
+	i := slices.Index(f.waiting, client)
+	if i < 0 {
+		return false
+	}
+	f.waiting = slices.Delete(f.waiting, i, i+1)
+	delete(f.online, client.userUUID)
+	return true
+}
+
+// Só anuncie a saída de uma conta que a sala já tinha visto entrar.
+func (f *fogRetry) disconnected(client *Client) bool {
+	online := f.online[client.userUUID]
+	if !f.take(client) {
+		return false
+	}
+	client.Close()
+	return online
+}
+
+// A ReadPump continua ouvindo o fechamento enquanto esta goroutine
+// guarda os comandos que chegaram antes dos retratos. A fila tem os
+// limites de quadros do envio e de bytes de uma mensagem. Quando o
+// próximo quadro não cabe, só este registro usa a exploração parcial.
+func (c *Client) holdCommands(wait fogWait, commands <-chan []byte, drained chan<- struct{}) {
+	defer close(drained)
+	var queue [][]byte
+	var size int
+waiting:
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-c.roomReady:
+			break waiting
+		case raw, ok := <-commands:
+			if !ok {
+				return
+			}
+			size += len(raw)
+			queue = append(queue, raw)
+			if len(queue) > cap(c.send) || size > maxMessageSize {
+				select {
+				case wait.full <- c:
+				case <-c.roomReady:
+				case <-c.done:
+					return
+				}
+				select {
+				case <-c.roomReady:
+					break waiting
+				case <-c.done:
+					return
+				}
+			}
+		}
+	}
+	for _, raw := range queue {
+		select {
+		case <-c.done:
+			return
+		default:
+			wait.room.handleClientMessage(c, raw)
+		}
+	}
 }

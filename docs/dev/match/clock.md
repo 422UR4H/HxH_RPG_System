@@ -119,6 +119,10 @@ Quando um jogador entra e a sala precisa [reler a exploração](../websocket.md#
 `Run` continua atendendo `unregister`. A saída do mestre pausa o relógio
 mesmo se esse jogador for o único a ficar e ainda estiver esperando o mapa.
 A sala grava a pausa sem aguardar a conclusão da leitura de `player_memories`.
+Se o mestre mudar de aba durante a consulta e fechar a nova antes dos
+retratos, a saída da nova pausa o relógio. A `ReadPump` observa o fechamento
+desde a entrada na fila. `fogRetry` confere o ponteiro da conexão atual
+e se a conta já estava na sala antes de anunciar a saída.
 
 Se a conexão nova também sair durante a gravação do fim, a sessão pausa o tempo real
 na saída. Quem volta já vê o relógio parado. `Run` guarda a pausa em `pauseOnEndFailure`

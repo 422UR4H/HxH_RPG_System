@@ -2325,6 +2325,18 @@ mappings:
       Os registros compartilham uma releitura da exploração por sala.
       A nova aba substitui a conexão anterior inclusive durante a leitura.
       Run continua atendendo a saída do mestre e a pausa do relógio.
+      holdCommands preserva a ordem até roomReady e solicita entrada
+      com exploração parcial ao ultrapassar o limite da fila de uma conexão.
+
+  - code_path: internal/app/game/fog_retry_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Resultado de outra sessão, mapa ou revisão, parada durante a consulta,
+      chat e movimento simultâneos e limite de comandos antes dos retratos.
 
   - code_path: internal/app/game/room_fog_retry_test.go
     dev_docs:
@@ -2398,8 +2410,9 @@ mappings:
         confidence: directly_affected
     notes: >-
       Verifica a pausa masterLeft no PostgreSQL antes de liberar a leitura,
-      o relógio no retrato do jogador, a troca de abas e a partida encerrada
-      com o registro pendente.
+      o relógio no retrato do jogador, a saída da aba substituta e o fim da
+      partida durante o registro. Verifica a sala vazia, os comandos precoces,
+      a fila cheia e o mapa recuperado depois do movimento aceito.
 
   - code_path: internal/gateway/pg/round/live_fog_movement_integration_test.go
     dev_docs:
@@ -2558,6 +2571,11 @@ mappings:
 
   - code_path: internal/app/game/client.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+        reason: A ReadPump detecta a saída do mestre durante a releitura da exploração.
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
