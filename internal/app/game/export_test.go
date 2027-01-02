@@ -68,3 +68,12 @@ func (r *Room) LobbyPieceForTest(id string) (PieceMovedPayload, bool) {
 	p, ok := r.pieces[id]
 	return p, ok
 }
+
+// Enquanto a publicação está suspensa, a conexão anterior já pode fechar,
+// mas a nova ainda não pode entrar em clients.
+func (r *Room) PauseReplacementForTest(old *Client) (<-chan struct{}, func()) {
+	r.mapPublishMu.Lock()
+	return old.done, r.mapPublishMu.Unlock
+}
+
+func (r *Room) StoppedForTest() <-chan struct{} { return r.done }

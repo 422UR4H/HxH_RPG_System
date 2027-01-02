@@ -3264,8 +3264,9 @@ O servidor fecha essa conexão imediatamente depois de mandar isto — nenhuma o
 chega por ela. **O que o cliente faz ao ver este código: nada além de aceitar o fim da
 conexão.** Em particular, **não reconectar por conta própria** — existe uma conexão mais nova
 da mesma conta em algum lugar (a outra aba, o F5 que já terminou), e essa é a que vale; a
-antiga reabrir a sua própria só recriaria o mesmo conflito. A sala continua de pé e a conexão
-nova recebe normalmente tudo que se passar dali em diante.
+antiga reabrir a sua própria só recriaria o mesmo conflito. A troca preserva a sala.
+Se o mestre [cancelar o lobby durante a troca](game-lobby.md#lobby_closed),
+a aba nova recebe o aviso de cancelamento e fecha.
 
 ### `board_unavailable`
 

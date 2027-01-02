@@ -20,6 +20,10 @@ os filtros de visão e as permissões para publicar o tabuleiro. O estado
 **Iniciando** é interno. O [contrato do lobby](../../api/game-lobby.md#start_match)
 descreve o que cada conexão recebe.
 
+Se o mestre [cancelar o lobby](../../api/game-lobby.md#lobby_closed), a sala
+fecha inclusive para quem já teve a entrada aceita e aguarda o primeiro estado.
+O cancelamento vale para essa sala. O mestre pode abrir outro lobby da partida.
+
 ## `start_match`: a fábrica da sessão
 
 ```mermaid
