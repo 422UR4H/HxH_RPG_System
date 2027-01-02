@@ -219,8 +219,14 @@ recusa a confirmação antes de chamar `rewindLocked`, inclusive com `refundHp`.
 **Tempo real.** A prévia ou pergunta pausa o relógio com `awaitingMaster`. Se o mestre der play,
 `planStale` compara a hora da história com a origem guardada antes de aplicar a cobrança. Essa
 conferência vale entre ticks, quando ainda podem coincidir a marca e a versão dos status.
-O tempo real passado com o relógio parado não altera a origem. Na troca de cena,
-`SimulateSceneChange` lê o `now` da sessão e a pausa usa o instante do acerto da sala.
+O tempo real passado com o relógio parado não altera a origem.
+
+A [pausa antes da morte](#tempo-real-e-a-pausa-antes-da-morte) pode devolver o relógio à hora
+da prévia se o próximo segundo for fatal. A marca e a versão dos status podem continuar iguais.
+Por isso, `chargeElapsedLocked` chama `Invalidate` na pausa, mesmo sem tentativa de confirmação
+entre o play e o tick. O id continua conhecido e o mestre precisa pedir outra prévia.
+
+Na troca de cena, `SimulateSceneChange` lê o `now` da sessão e a pausa usa o instante do acerto da sala.
 Se o segundo virar entre as leituras ou durante a confirmação, o mestre pode receber
 `clock_preview_stale` e pedir de novo.
 

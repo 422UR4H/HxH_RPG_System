@@ -524,7 +524,7 @@ func (s *MatchSession) applyPlanCharge(p *MapChangePlan, plan *ChargePlan, real 
 	}
 	res, err := s.ApplyCharge(plan, real.Truncate(time.Microsecond))
 	if err != nil {
-		// Conferido em checkPlanCharge, sob a mesma trava: velho aqui é um defeito.
+		// Mesmo sob a trava, o segundo pode virar entre checkPlanCharge e ApplyCharge.
 		return nil, err
 	}
 	if p.Clock.ChargedThrough != nil {

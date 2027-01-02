@@ -1304,7 +1304,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
-    notes: Origem da prévia em ajustes, trocas de cena e mapa, recuo sem devolução e tempo real entre ticks.
+    notes: Origem da prévia em ajustes, trocas de cena e mapa, recuo sem devolução, tempo real entre ticks e pausa antes da morte.
   - code_path: internal/app/game/clock_charge.go
     dev_docs:
       - path: docs/dev/match/clock.md

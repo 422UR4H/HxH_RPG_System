@@ -622,7 +622,8 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
   `invalid_payload` para um ajuste de zero segundos.
 - **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
   → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
-- **Comando diferente** da prévia (outro destino) com o `previewId` dela → `clock_preview_stale`.
+- **Comando ou destino diferente** com o mesmo `previewId` gera `clock_preview_stale`.
+  Se a situação continua a mesma, o mestre ainda pode confirmar o comando original.
 - **`confirmPreview` num comando que não pede prévia** (ninguém perde Vida nem morre de frio): ignorado, como o
   `refundHp` sem pergunta — o avanço é aplicado direto. Mas um id que não é a prévia de agora (inclusive
   quando não há prévia nenhuma) continua `invalid_payload`, antes de tudo.
@@ -630,6 +631,8 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 - **Com o tempo real ligado**, a prévia **pausa o relógio** (`clock_changed` `kind: "pause"`,
   `reason: "awaitingMaster"`): o tempo real cobraria segundos e tornaria a prévia velha. O mestre dá ▶ de
   novo depois. Retomar sem avançar um segundo da história mantém a prévia válida.
+  Se a pausa por `dying` levar o relógio de volta à origem, a prévia anterior continua vencida.
+  Peça outra sem `confirmPreview`.
 - O **round disputado** que fecha **não** pede prévia; o `end_match` **não cobra** o salto final.
 
 ### Recuar: a pergunta (`clock_rewind_question`)
