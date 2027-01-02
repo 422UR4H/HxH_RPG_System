@@ -133,6 +133,11 @@ Exceção ao sabor A: `InitMatchSessionUC` (é a fábrica: lê DB e constrói a 
 `CloseRoundUC` deixou de ser exceção em 2026-10-02: o fim do round é gravado pelo `Room`, junto
 com a rodada seguinte, na transação do turno que o mesmo comando fechou (ou numa só deles).
 
+Para ler a árvore do [histórico](04-estado-e-persistencia.md#leitura-do-histórico),
+`GetMatchHistoryUC` pede apenas `IHistoryTreeReader`. O gateway fornece
+`FindMatchHistory` na mesma transação dos demais leitores do pedido.
+`IRoundRepository` também inclui essa interface.
+
 ## Onde cada arquivo vive
 
 ```
@@ -162,7 +167,7 @@ internal/domain/match/
     └── mask_secret_door.go     máscara de porta secreta
 
 internal/application/match/
-├── i_repository.go        IRepository + IRoundRepository
+├── i_repository.go        IRepository + IRoundRepository + IHistoryTreeReader
 ├── i_session_loader.go    ICharSheetLoader
 ├── init_match_session.go  ← a fábrica da sessão
 ├── enqueue_action.go, open_next_action.go, pull_action.go,

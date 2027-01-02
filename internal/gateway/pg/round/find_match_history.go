@@ -11,6 +11,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/masteraction"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/actioncodec"
+	pgfs "github.com/422UR4H/HxH_RPG_System/pkg"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +47,15 @@ import (
 func (r *Repository) FindMatchHistory(
 	ctx context.Context, matchUUID uuid.UUID,
 ) ([]appmatch.HistoryScene, error) {
-	rows, err := r.pool.Query(ctx,
+	return historyTree{q: r.pool}.FindMatchHistory(ctx, matchUUID)
+}
+
+type historyTree struct{ q pgfs.IQuerier }
+
+func (r historyTree) FindMatchHistory(
+	ctx context.Context, matchUUID uuid.UUID,
+) ([]appmatch.HistoryScene, error) {
+	rows, err := r.q.Query(ctx,
 		`SELECT s.uuid, s.category, s.brief_initial_description, s.created_at, s.finished_at,
 		        s.brief_final_description, s.story_started_at, s.story_finished_at,
 		        ro.uuid, ro.mode, ro.created_at, ro.finished_at, ro.counted, ro.drained,

@@ -651,7 +651,19 @@ mappings:
     dev_docs:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
     notes: Eventos de status, ações de quem estava Escondido, concealedBy/revealed, horários reais; lotes de testes de perícia por leitor (skillTestBatches, kind skillTestBatch)
+  - code_path: internal/application/match/i_repository.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: IHistoryTreeReader expõe FindMatchHistory ao caso de uso sem exigir os métodos de escrita de IRoundRepository.
+  - code_path: internal/application/match/get_match_history_stitch_test.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: Agrupamento das ações do mestre por turno e preservação de registros antigos por leitor.
   # ─── Percepção por ficha ───
   - code_path: internal/domain/match/matchsession/stealth.go
     dev_docs:
@@ -1536,8 +1548,10 @@ mappings:
     dev_docs:
       - path: docs/dev/overview.md
         confidence: possibly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: possibly_affected
     game_docs: []
-    notes: API entrypoint — usually no doc impact unless adding new routes
+    notes: A API liga o histórico a round.NewMatchHistory. Conferir também as rotas novas.
 
   # ─── Dev seed (mesa de teste com logins conhecidos) ───
   - code_path: cmd/devseed/
@@ -3331,7 +3345,9 @@ mappings:
       com o turno aberto, as ações canceladas com ele aberto e o tabuleiro + fog — pelos
       gateways pgsheet, pgmasteraction, pgcancelledaction, pgmatchboard e fog rodando no tx —,
       numa transação) e FindMatchHistory (a árvore Cena→Rodada→Turno→Ação,
-      uma query só). Os vereditos de quem viu o movimento ao vivo vão em
+      uma query só). NewMatchHistory usa REPEATABLE READ somente de leitura por pedido,
+      desde a autorização até as observações. TestMatchHistorySnapshot cobre o fechamento
+      concorrente pelo handler HTTP. Os vereditos de quem viu o movimento ao vivo vão em
       action_move_viewers (ação e reações) e em turn_landing_viewers (onde a peça da fuga parou: pouso ou destino de quem escapou); FindMatchHistory os devolve em HistoryTurn (MoveViews,
       LandingViews) e o use case os consome — nunca vão ao wire. resolution_record.go é um record EXPLÍCITO, não json.Marshal em
       service.TurnResolution: battle.Blow e match.Scope têm campos privados e

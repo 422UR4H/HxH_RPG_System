@@ -177,6 +177,9 @@ func TestGetMatchHistoryStitchesEventsAndMasterActions(t *testing.T) {
 				if got[i].UUID != want {
 					t.Fatalf("turn masterActions[%d] = %s, want %s (time order)", i, got[i].UUID, want)
 				}
+				if got[i].TurnUUID == nil || *got[i].TurnUUID != turnUUID {
+					t.Fatalf("arrasto ou nota perdeu o vínculo com o turno %s", turnUUID)
+				}
 				if tt.reader != masterUUID && got[i].Views != nil {
 					t.Fatalf("a player's projection carries Views: %v", got[i].Views)
 				}
@@ -204,6 +207,9 @@ func TestGetMatchHistoryStitchesEventsAndMasterActions(t *testing.T) {
 				case match.HistoryEventMasterAction:
 					if ev.MasterAction == nil || ev.MasterAction.UUID != want.uuid || ev.RoundModeChange != nil {
 						t.Fatalf("events[%d] = %+v, want the master action %s alone", i, ev, want.uuid)
+					}
+					if want.uuid == lost.UUID && (ev.MasterAction.TurnUUID == nil || *ev.MasterAction.TurnUUID != lostTurn) {
+						t.Fatalf("a ação antiga perdeu a referência ao turno ausente %s", lostTurn)
 					}
 					if !ev.At.Equal(ev.MasterAction.HappenedAt) {
 						t.Fatalf("events[%d].At = %v, want its HappenedAt %v", i, ev.At, ev.MasterAction.HappenedAt)
