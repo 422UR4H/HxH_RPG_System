@@ -65,6 +65,9 @@ type turnWrites struct {
 	// (holdSkillTestWriteLocked), por lote; fica o de maior Version (D4). Gravados pelo
 	// PersistTurnClose (TurnCloseData.SkillTests) depois dos efeitos de status.
 	skillTests map[uuid.UUID]skilltest.Batch
+	// Só existe se uma rolagem dependente chegou entre o fechamento em
+	// memória e a cópia para o banco.
+	skillTestsTaken chan struct{}
 	// actionHiddenFrom é, para o ator e cada alvo da action Escondido na abertura do turno
 	// (recordOpenedMoveViews), o efeito e quem o percebia (hiddenRecordLocked) — gravado com a
 	// action (action_concealments). nil = nenhum.
@@ -217,6 +220,11 @@ func (r *Room) takeTurnWritesLocked(turnID uuid.UUID) turnWrites {
 		return turnWrites{}
 	}
 	delete(r.pendingTurns, turnID)
+	if w.skillTestsTaken != nil {
+		// persistMu já garante que o próximo gravador verá o resultado
+		// do fechamento, inclusive as pendências em caso de erro.
+		close(w.skillTestsTaken)
+	}
 	return *w
 }
 

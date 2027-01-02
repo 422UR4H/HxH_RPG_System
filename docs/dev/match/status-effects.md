@@ -374,9 +374,11 @@ no novo turno.
   livro, `Refunded`/`RefundedAt`, testes, `CancelledActions`), e **todo gravador** leva a unidade inteira
   na sua transação: `PersistRoundClose`, `PersistTurnClose`, `flushSkillTests` (`SkillTestRepo.Write(...,
   auto)`, após `chargeRoundRowsReadyContext` garantir as linhas do round das canceladas
-  [dentro do mesmo prazo](skill-tests.md#gravação)), `end_match` (`MatchEndData.Automatic`), `persistClock` e `CloseSceneAndRound`. O gateway é um só,
-  `pgclock.WriteChargeTx` (efeitos e barras, depois livro, testes, canceladas). O `flushStatusEffects`
-  **nunca grava** com uma cobrança pendente: delega ao `flushSkillTests` ou deixa para o próximo gravador.
+  [dentro do mesmo prazo](skill-tests.md#gravação)), `end_match` (`MatchEndData.Automatic`), `persistClock`, `CloseSceneAndRound`
+  e `PersistMapChange`. Na transação do comando, `pgclock.WriteChargeTx` leva
+  também os [lotes de perícia pendentes](skill-tests.md#gravação).
+  Quando há um lote ou uma cobrança na fila, `flushStatusEffects` delega
+  a gravação a `flushSkillTestsLocked` ou aguarda o próximo gravador.
 - **Com o fechamento do turno no mesmo comando**, a cobrança do round vai no `turnWrites` do turno que
   fechou (`chargeStatus`, `chargeDamaged`, `chargeAuto`), depois das escritas do turno e dos
   `automaticTests` dele, na transação do turno; uma falha devolve tudo, inteiro, ao pendente
@@ -437,9 +439,12 @@ A Aura só fica disponível com o Nen da Consciência a partir do nível 1. Ante
 a sala omite a barra e recusa o ajuste mesmo que a ficha tenha pontos de Aura gravados.
 
 O ajuste marca a ficha em `unwrittenSheets`. Fora de turno, `flushStatusEffects` grava
-as três barras mesmo sem efeitos pendentes. Com turno aberto, a ficha ganha também a marca de
-turno (`markTurnSheetsUnwrittenLocked`, `turnSheets`) e o fechamento leva as barras atuais: a
-gravação de um comando de relógio no meio do turno não a leva antes dele. Um ajuste de Vida sobe o
+as três barras mesmo sem efeitos pendentes. Com turno aberto,
+`markTurnSheetsUnwrittenLocked` reserva a mudança para o fechamento.
+Ao cobrar outra ficha, o relógio só recupera as barras já pendentes antes
+do turno, inclusive as de um [fechamento que falhou](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
+Uma [cobrança da própria ficha](clock.md#gravação) leva as barras atuais.
+Um ajuste de Vida sobe o
 `statusVersion`, então uma prévia de salto do relógio pedida antes fica velha
 (`clock_preview_stale`). O ajuste nunca mata: ele recusa valores abaixo do mínimo da barra, e o
 Morto continua vindo só pelo caminho único da morte. Em caso de falha a ficha continua pendente, inclusive para o fim da partida.
@@ -630,7 +635,8 @@ Regra da casa (spec §10): **dentro de um turno aberto nada é gravado antes do 
 - Fora de turno, com repositório: entram no fim de `unwrittenStatusEffects` e o chamador, já sem
   trava, chama `flushStatusEffects` (**grava antes de avisar**, como as master actions: o aviso
   serve de barreira nos testes).
-- Sem repositório: não grava nem acumula.
+- Sem repositório de status, a sala ainda guarda os efeitos de uma rolagem
+  com o lote. As mudanças avulsas ficam apenas na sessão.
 
 **Cura:** uma gravação que falha continua pendente (`unwrittenStatusEffects`, em `unwritten.go`)
 e vai **na frente** da próxima gravação que dá certo: a próxima mudança de status fora de turno,

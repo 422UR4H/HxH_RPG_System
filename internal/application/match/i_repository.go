@@ -158,8 +158,10 @@ func (w AutomaticWrites) Empty() bool {
 
 // RoundCloseWrites é o que o PersistRoundClose grava além dos rounds: a cobrança do round disputado
 // que fechou sem turno no mesmo comando (as fichas, os efeitos e seus eventos, o livro e os
-// testes), mais o que uma gravação anterior deixou pendente. Zero = só os rounds e o relógio.
+// testes), mais o que uma gravação anterior deixou pendente. Os lotes viajam com
+// os efeitos e as barras que mudaram. Zero = só os rounds e o relógio.
 type RoundCloseWrites struct {
+	SkillTests    []skilltest.Batch
 	StatusEffects []statuseffect.Write
 	StatusBars    []SheetStatusBars
 	Automatic     AutomaticWrites

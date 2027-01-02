@@ -663,10 +663,18 @@ A **regra da casa**, a mesma dos status: **fora de turno**, grava **na hora** (a
 transação só com os status e as barras de HP que o comando mudou); com **turno aberto**, o lote vale
 **ao vivo** mas só fica durável **com o fechamento do turno**, na transação dele — um reinício no
 meio do turno o perde, junto com o turno. Uma gravação que falha **não derruba a mesa**: continua
-pendente e vai na próxima (outra mudança de teste ou status, próximo fechamento de turno ou o
-`end_match`).
+pendente até que a sala consiga gravar o lote com os efeitos e a Vida.
+Isso pode acontecer em outra mudança de teste, status ou barra, no fechamento
+de turno ou de round, numa cobrança do relógio ou no `end_match`. A cobrança
+pode vir de uma troca de cena ou de mapa. Em partida ativa, uma rolagem
+recuperada de um lote ainda aberto continua em `rolled`. Nova tentativa
+de rolar o mesmo teste devolve `skill_test_state`.
 
 - Cada mudança grava o **retrato inteiro do lote**; um retrato velho nunca sobrescreve um novo.
+- Se o turno acabou de fechar e nenhum outro abriu, a sala dá prioridade
+  à gravação do turno antes de aceitar outra rolagem do mesmo lote. O mesmo
+  vale para outro lote se um teste daquele turno afetou a mesma ficha.
+  Assim, na recarga, o resultado de cada rolagem acompanha seus efeitos e dano.
 - **Reinício do servidor:** o lote gravado fora de turno e **ainda aberto** volta quando a sessão
   nasce, **com os dados já caídos** (o clique não re-rola nada). Um lote criado com turno aberto que não
   fechou some com o turno.

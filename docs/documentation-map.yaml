@@ -380,6 +380,8 @@ mappings:
     notes: Limites, motivos de pausa, salto longo, formato ingênuo do tempo da história
   - code_path: internal/gateway/pg/clock/
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
@@ -484,6 +486,8 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -851,6 +855,8 @@ mappings:
     dev_docs:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -865,7 +871,14 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, rolagem durante o encerramento (D11), match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre, códigos e frases de erro'
+    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, espera do lote ou da ficha pelo fechamento pendente, rolagem durante o encerramento (D11), match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre, códigos e frases de erro'
+  - code_path: internal/app/game/skill_tests_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    notes: Comandos, leitores, recarga de lotes e recuperação das consequências sem um dos gravadores.
   - code_path: internal/app/game/skill_tests_end_e2e_test.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -1208,6 +1221,8 @@ mappings:
     notes: 'Corrente contra um status: tratar (sai da intensidade), sair do Preso por coisa (CD relida ao acontecer) ou por personagem (disputa), AgainstSettled'
   - code_path: internal/app/game/charge.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -2204,7 +2219,8 @@ mappings:
       O que uma gravação que falhou deixou para a próxima carregar, na mesma transação
       (decisão do controlador sobre o Fix C, 2026-10-02): unwrittenSheets (barras pendentes
       de cada ficha alterada, com uma marca nova a cada ajuste para preservar mudanças
-      concorrentes durante a gravação) e unwrittenRoundEnds (fins de round
+      concorrentes durante a gravação e a cópia anterior ao turno para uma recuperação
+      pelo relógio, inclusive após falha do fechamento) e unwrittenRoundEnds (fins de round
       não gravados — vão em TurnCloseData.UnwrittenRoundEnds ou no PersistRoundClose da
       próxima gravação do round seguinte, para nunca haver duas rodadas abertas na cena;
       o change_scene também alimenta a lista quando o par antigo nunca virou linha ou o
@@ -2227,6 +2243,8 @@ mappings:
 
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
@@ -2244,8 +2262,9 @@ mappings:
       actions, as ações canceladas com o turno aberto (spec 2026-10-10 §8.1 P7) e moveViews (o que cada jogador da sessão viu do movimento aberto, pelo
       mesmo gate do turn_opened — openedMoveViewLocked em room.go; o GET /history
       projeta o move por ele); um dado novo do turno entra como campo aqui e em
-      TurnCloseData. A sala
-      fechar com turno aberto o perde inteiro, como um reinício (logDroppedTurn).
+      TurnCloseData. O fechamento avisa as rolagens que dependem das escritas
+      desse turno quando já tem persistMu. Se a sala fechar com turno aberto,
+      o turno se perde inteiro, como num reinício (logDroppedTurn).
 
   - code_path: internal/app/game/history_record.go
     dev_docs:
@@ -2350,6 +2369,8 @@ mappings:
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
   - code_path: internal/app/game/room_deps.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
     notes: Dependências da sala e barreiras dos testes de rolagem, comandos e retomada do mestre.
@@ -2410,8 +2431,32 @@ mappings:
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
 
+  - code_path: internal/app/game/turn_integration.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Barreiras para a cobrança e para a rolagem entre o fim do turno e a cópia do fechamento.
+  - code_path: internal/gateway/pg/round/live_recovery_integration_test.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Rolagens no mesmo lote ou na mesma ficha durante o fechamento, falha real de uma ou das duas gravações, recuperação no primeiro commit e retorno à partida ativa ou encerrada.
   - code_path: internal/gateway/pg/round/live_turn_integration_test.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -2421,6 +2466,8 @@ mappings:
     notes: >-
       WebSocket e PostgreSQL conferem o desconto do tratamento na abertura
       seguinte, a remoção no fechamento e a retomada com o relógio parado.
+      Uma cobrança em outra ficha recupera a Stamina anterior durante a troca.
+      Após falha do fechamento, confere a Vida ao cobrar a mesma ficha ou outra.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:
@@ -2705,6 +2752,15 @@ mappings:
       PlayerMemory created for the first time (memoryFor) stamps it instead of
       uuid.Nil — resolving the persistence-blocking TODO that used to sit there.
 
+  - code_path: internal/application/match/i_repository.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: RoundCloseWrites reúne os lotes de testes, efeitos, barras e cobranças na mesma transação.
   - code_path: internal/application/match/
     dev_docs:
       - path: docs/dev/match/flows/01-mapa-de-modulos.md

@@ -210,8 +210,35 @@ A **regra da casa** (a mesma dos status e das master actions):
   o jogador pode rolar enquanto a sala grava o turno anterior. `SkillTestsUC`
   preserva a Vida lida antes do dano para a sala gravar a rolagem e a perda
   de Vida juntas no fechamento do turno em que o jogador rolou.
-- Uma gravação que falha **se cura na próxima** que dá certo (`unwrittenSkillTests`, o retrato de maior
-  `Version`); o `end_match` também leva os pendentes.
+- **Entre o fechamento em memória e a gravação**, se não há outro turno aberto,
+  `closingSkillTestLocked` confere se o turno que fechou alterou o lote ou
+  se os testes dele têm consequências na mesma ficha. Nesses dois casos,
+  o novo `roll_skill_test` solta `r.mu` e espera antes de gastar dados.
+  `takeTurnWritesLocked` sinaliza pelo canal `skillTestsTaken` quando o
+  fechamento já tem `persistMu`. A sala retoma `r.mu` e confere a situação
+  de novo. O jogador pode rolar durante a escrita no banco, pois o próximo
+  gravador só fará sua cópia depois da confirmação ou da devolução das
+  pendências. O prazo de 15 segundos do próprio lote continua contando
+  a partir do momento em que seu gravador obtém `persistMu`.
+  Uma rolagem em outro lote de uma ficha independente pode seguir desde
+  o início, assim como a cobrança do relógio.
+- **Se a gravação falhar**, a sala mantém o lote, os efeitos e as barras
+  pendentes até conseguir gravar o conjunto. A próxima edição de status
+  ou de barra usa `flushSkillTestsLocked` se houver lote ou cobrança na
+  fila. Sem o gravador de lotes, a sala aguarda outra transação capaz de
+  levar tudo. Um novo lote, o fechamento do turno ou do round e o
+  `end_match` também recuperam essas mudanças.
+  Se falhar o fechamento do turno da rolagem, a recuperação usa as
+  [barras copiadas para esse fechamento](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
+  Em `TestFailedTurnRollRecovery`, a Stamina 109 já estava pendente quando
+  a rolagem tirou 2 de Vida. A edição de status ou a cobrança de outra
+  ficha grava o lote resolvido, Caído, Vida 28 e Stamina 109 juntos.
+- Uma [cobrança do relógio](clock.md#gravação), inclusive na troca de cena
+  ou de mapa, leva `RoundCloseWrites.SkillTests` com os efeitos e as barras.
+  A sala copia de `unwrittenSkillTests` a maior `Version` pendente por lote.
+  A transação inclui os leitores originais. Depois do commit a sala descarta
+  as versões já cobertas, o prefixo de efeitos e as marcas das fichas
+  confirmadas. As mudanças posteriores à cópia continuam na fila.
 - **Reinício:** a sessão, ao nascer, recarrega os lotes **abertos** gravados (`LoadOpen`), com os dados
   já caídos (o clique não re-rola). Um lote criado com turno aberto que não fechou some com o turno.
 - **Conhecido e mantido** (dono, 2026-12-10): um lote gravado fora de turno e rolado com turno aberto

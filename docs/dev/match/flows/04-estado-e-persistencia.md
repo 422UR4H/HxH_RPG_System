@@ -125,6 +125,39 @@ o fechamento de B. `TestTurnCloseKeepsNextTurnRolls` confere as rolagens
 antes da cópia e durante a gravação. `TestTreatmentOnTurnChange` confere os
 valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
 
+Se A fecha **sem abrir B**, a próxima [rolagem de lote](../skill-tests.md#gravação)
+pode repetir no retrato do lote o resultado de A ou somar dano à mesma ficha
+em outro lote. A sala ordena essas gravações antes de aplicar a nova rolagem.
+Em `TestRollBetweenTurnCloseAndWrite`, a cobrança de um NPC ainda passa antes
+da cópia de A. Os dois jogadores continuam com Vida 30 e 20 no banco e o lote
+em v1. Se A gravar sozinho, ficam com 28 e 20 na v3. A v5 inclui os dois
+resultados, os dois efeitos Caído e as Vidas 28 e 18, mesmo se o banco
+recusou A e a gravação seguinte recuperou a primeira rolagem.
+`TestSeparateBatchesDuringTurnClose` cobre a soma de dois danos na mesma
+ficha e a gravação independente quando mudam tanto o lote quanto a ficha.
+
+Uma cobrança em outra ficha pode recuperar uma pendência anterior a A.
+Por exemplo, o mestre baixou a Stamina de 110 para 109 e a gravação falhou.
+A fecha sem dano. O tratamento de Sangrando em B leva a Vida de 30 para 29.
+Antes de gravar A, o relógio cobra o NPC de 20 para 19. Essa transação
+grava o NPC e recupera a Stamina 109 do jogador com a Vida 30 e Sangrando
+ativo. Se a sala reiniciar antes do fechamento de B, repetir o tratamento
+leva a Vida a 29 uma única vez. `TestClockRecoversStaminaBeforeTurnClose`
+confere os dois verbos de abertura com e sem reinício.
+
+Se o banco recusar A, `keepFailedTurnSheetsLocked` guarda as três barras
+copiadas por `closedSheetsLocked`. O retrato inclui tanto o dano da resolução
+quanto o de uma rolagem de lote em A. Se B já mudou a ficha, a marca de B
+guarda esse retrato em `prior`. Uma cobrança da própria ficha durante a
+gravação de A tem precedência sobre o retrato. `TestFailedTurnKeepsNewerChanges`
+confere essa ordem mesmo quando o jogador rola em B depois da cobrança.
+
+Em `TestFailedAttackRecoveryWithTreatment`, o golpe de A tira 4 de Vida
+e o tratamento de B tira mais 1. Após a falha de A, cobrar o NPC recupera
+a Vida 26 do jogador e mantém Sangrando ativo. Fechar B grava 25 e remove
+o efeito. Se a cobrança tirar 1 da própria ficha em B, a barra já vai
+com 24 e permanece em 24 quando B fechar.
+
 ## As flags de persistência
 
 `scenePersisted` e `roundPersisted` indicam se a cena e o round criados em

@@ -506,11 +506,15 @@ func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, ma
 		if skipTurn && r.turnSheets[id] {
 			continue
 		}
+		if skipTurn && sh.prior != nil {
+			sh = sh.prior
+		}
 		sheets[id] = sh
 	}
 	return appmatch.RoundCloseWrites{
+		SkillTests:    orderedSkillTests(r.unwrittenSkillTests),
 		StatusEffects: append([]statuseffect.Write(nil), r.unwrittenStatusEffects...),
-		StatusBars:    statusBarsLocked(sheets),
+		StatusBars:    collectStatusBarsLocked(sheets, skipTurn),
 		Automatic:     r.automaticToWriteLocked(),
 	}, sheets
 }
@@ -518,6 +522,7 @@ func (r *Room) pendingWritesLocked(skipTurn bool) (appmatch.RoundCloseWrites, ma
 // forgetRoundCloseWritesLocked descarta o que um PersistRoundClose bem-sucedido levou. O chamador
 // segura persistMu e r.mu (escrita).
 func (r *Room) forgetRoundCloseWritesLocked(w appmatch.RoundCloseWrites, sheets map[uuid.UUID]*pendingSheet) {
+	r.forgetSkillTestsWrittenLocked(w.SkillTests)
 	r.dropWrittenStatusEffectsLocked(len(w.StatusEffects))
 	r.forgetSheetsWrittenLocked(sheets)
 	r.forgetAutomaticWrittenLocked(w.Automatic)

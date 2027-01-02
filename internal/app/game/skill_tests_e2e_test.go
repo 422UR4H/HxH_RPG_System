@@ -1135,3 +1135,57 @@ func TestE2E_EndMatchWritesPendingSkillTests(t *testing.T) {
 		t.Fatal("the end concluded the open batch")
 	}
 }
+
+// Sem o gravador de lotes a sala não pode confirmar só as consequências.
+// O fechamento posterior tem como gravar a unidade inteira.
+func TestSkillTestRecoveryWithMissingWriter(t *testing.T) {
+	for _, missing := range []string{"batch", "status"} {
+		t.Run(missing, func(t *testing.T) {
+			store, statuses := &fakeSkillTestStore{}, &fakeStatusEffectStore{}
+			if missing == "batch" {
+				store = nil
+			} else {
+				statuses = nil
+			}
+			f := newSkillTestFixture(t, store, statuses)
+			master, player, blind, mc, pc, _ := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+			req := skillRequest(999, f.victimID)
+			req["failure"] = map[string]any{
+				"statuses": []map[string]any{{"kind": "prone"}},
+				"damage":   map[string]any{"value": 2, "defendable": false},
+			}
+			sendRequestSkillTest(t, master, req)
+			awaitSkillTestCount(t, "owner", pc, 1)
+			id := lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID
+			sendRollSkillTest(t, player, id)
+			awaitStatusCount(t, "owner", pc, 1)
+			var w skillTestWrite
+			if missing == "batch" {
+				if _, attempts := statuses.snapshot(); attempts != 0 {
+					t.Error("o gravador de status recebeu uma rolagem sem lote")
+				}
+				turn := f.openAttackTurn(t, master, player, mc)
+				closeTurnAndWait(t, master, mc)
+				f.awaitPersistedTurn(t, turn)
+				data := f.roundRepo.closeData()[0]
+				w = skillTestWrite{batches: data.SkillTests, ops: data.StatusEffects, bars: data.StatusBars}
+			} else {
+				ws := store.snapshot()
+				if len(ws) != 2 {
+					t.Fatalf("gravações de lote = %d, esperava pedido e rolagem", len(ws))
+				}
+				w = ws[1]
+			}
+			if len(w.batches) != 1 || w.batches[0].Version != 3 || len(w.batches[0].Checks) != 1 || w.batches[0].Checks[0].ID != id {
+				t.Fatalf("lote recuperado = %+v", w.batches)
+			}
+			assertOps(t, "falha", w.ops, op(f.victimID, "prone"))
+			if _, ok := barsOf(w.bars, f.victimID); !ok {
+				t.Error("o dano ficou de fora da recuperação")
+			}
+		})
+	}
+}

@@ -3177,6 +3177,9 @@ func (r *Room) persistClosedTurn(
 	// contrário).
 	var anchored []uuid.UUID
 	defer func() { r.syncStatusViews(anchored) }()
+	if before := r.deps.beforeTurnWrite; before != nil {
+		before()
+	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	// Write lock, not read: TakeOverridesFor DRAINS two maps on the session, it does not just
@@ -3300,8 +3303,7 @@ func (r *Room) persistClosedTurn(
 		// Os efeitos de status do turno também não se perdem: ficam pendentes logo atrás dos que
 		// já estavam (a ordem em que aconteceram), e a próxima gravação os leva.
 		r.mu.Lock()
-		r.openingSheets = nil
-		r.markSheetsUnwrittenLocked(damaged)
+		r.keepFailedTurnSheetsLocked(sheets, statusBars)
 		// Uma tentativa vigente continua ligada à ficha. O turno que falhou não virou linha.
 		for _, o := range observations {
 			if o.TurnID == t.GetID() {
@@ -3314,15 +3316,11 @@ func (r *Room) persistClosedTurn(
 				session.RememberObservation(o)
 			}
 		}
-		// O que era do turno virou sobra de uma gravação que falhou: vai com a próxima, inteiro.
-		for id := range sheets {
-			delete(r.turnSheets, id)
-		}
 		r.keepFailedTurnStatusEffectsLocked(len(pendingStatus), turnStatus)
 		// Os lotes do turno também ficam pendentes (o retrato mais novo de cada um).
 		r.keepSkillTestsUnwrittenLocked(inTurn.skillTests)
 		// A cobrança do round que fechou junto fica pendente inteira (os efeitos dela já vieram
-		// com turnStatus, as fichas com damaged): livro e testes atrás dos que já estavam.
+		// com turnStatus e as fichas com statusBars). Livro e testes vão atrás dos que já estavam.
 		r.keepAutomaticUnwrittenLocked(inTurn.chargeAuto)
 		r.mu.Unlock()
 		// The round's end is salvaged at once. The round DID end at the table, and leaving

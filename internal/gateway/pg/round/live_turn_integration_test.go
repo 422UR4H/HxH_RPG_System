@@ -3,6 +3,7 @@
 package round_test
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,6 +172,12 @@ func (f *openingTable) openFirstTurn(t *testing.T, master *websocket.Conn, attac
 
 func (f *openingTable) openTreatment(t *testing.T, master, player *websocket.Conn, verb string, effects []uuid.UUID, want int) game.TurnOpenedPayload {
 	t.Helper()
+	id := f.startTreatment(t, master, player, verb, effects)
+	return f.readTreatment(t, master, id, want)
+}
+
+func (f *openingTable) startTreatment(t *testing.T, master, player *websocket.Conn, verb string, effects []uuid.UUID) uuid.UUID {
+	t.Helper()
 	a := game.ActionPayload{ActorID: f.pc}
 	for _, id := range effects {
 		a.Tests = append(a.Tests, game.ChainTestPayload{Subject: game.SkillTestSubjectPayload{Skill: "Force"}, Against: &id})
@@ -203,12 +210,161 @@ func (f *openingTable) openTreatment(t *testing.T, master, player *websocket.Con
 	} else {
 		command(t, master, verb, struct{}{})
 	}
+	return queued.ActionID
+}
+
+func (f *openingTable) readTreatment(t *testing.T, master *websocket.Conn, id uuid.UUID, want int) game.TurnOpenedPayload {
+	t.Helper()
 	var opened game.TurnOpenedPayload
 	readWS(t, master, game.MsgTypeTurnOpened, &opened)
 	var hp game.CharacterHpChangedPayload
 	readWS(t, master, game.MsgTypeCharacterHpChanged, &hp)
-	if opened.ActionID != queued.ActionID || hp.CharacterID != f.pc || hp.HP != want || hp.HPChange != -1 {
+	if opened.ActionID != id || hp.CharacterID != f.pc || hp.HP != want || hp.HPChange != -1 {
 		t.Fatalf("B aberto = %v, Vida = %+v, esperava %d", opened.ActionID, hp, want)
 	}
 	return opened
+}
+
+// O relógio cobra o NPC quando a corrente de B já tratou o jogador.
+// O primeiro commit deve recuperar a Stamina sem antecipar o desconto de B.
+func TestClockRecoversStaminaBeforeTurnClose(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	for _, verb := range []string{"open_next_action", "pull_action"} {
+		for _, path := range []string{"close", "restart"} {
+			t.Run(verb+"/"+path, func(t *testing.T) {
+				now := time.Now().UTC().Truncate(time.Microsecond)
+				var elapsed atomic.Int64
+				var ready <-chan struct{}
+				var resume func()
+				f := newOpeningTable(t, pool, false, func(d *game.RoomDeps) {
+					d.Now = func() time.Time { return now.Add(time.Duration(elapsed.Load())) }
+					ready, resume = d.PauseFirstTurnWrite()
+				})
+				defer resume()
+				f.prepareBars(t)
+				effects := f.seedTreatments(t, 1)
+				if _, err := pool.Exec(t.Context(), `UPDATE character_sheets SET stamina_curr_pts=110 WHERE uuid=$1`, f.pc); err != nil {
+					t.Fatal(err)
+				}
+				master, player := f.lobby(t, f.master), f.lobby(t, f.player)
+				command(t, master, "start_match", struct{}{})
+				readWS(t, master, game.MsgTypeMatchStarted, nil)
+				command(t, master, "play_clock", struct{}{})
+				readWS(t, master, game.MsgTypeClockChanged, nil)
+				f.failStaminaAdjustment(t, master)
+				f.openFirstTurn(t, master, false)
+				id := f.startTreatment(t, master, player, verb, effects)
+				select {
+				case <-ready:
+				case <-time.After(5 * time.Second):
+					t.Fatal("A não chegou à gravação")
+				}
+				room, ok := f.hub.GetRoom(f.match)
+				if !ok {
+					t.Fatal("sala ausente")
+				}
+				elapsed.Store(int64(time.Second))
+				room.ChargeRealTimeForTest()
+				f.checkStaminaRecovery(t, effects[0], 0)
+				resume()
+				b := f.readTreatment(t, master, id, 29)
+				f.checkStaminaRecovery(t, effects[0], 1)
+				command(t, master, "pause_clock", struct{}{})
+				readWS(t, master, game.MsgTypeClockChanged, nil)
+				if path == "restart" {
+					master = f.restart(t)
+					player = f.connect(t, f.player)
+					readWS(t, player, game.MsgTypeMatchFullState, nil)
+					b = f.openTreatment(t, master, player, verb, effects, 29)
+				}
+				command(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+				readWS(t, master, game.MsgTypeTurnClosed, nil)
+				f.checkTreatment(t, effects, b, 29, 109, true)
+			})
+		}
+	}
+}
+
+func (f *openingTable) checkStaminaRecovery(t *testing.T, effect uuid.UUID, closed int) {
+	t.Helper()
+	var hp, sp, npc, turns, ticks int
+	var active bool
+	err := f.pool.QueryRow(t.Context(), `SELECT health_curr_pts,stamina_curr_pts,
+      (SELECT health_curr_pts FROM character_sheets WHERE uuid=$2),
+      (SELECT count(*) FROM turns),(SELECT count(*) FROM status_ticks),
+      EXISTS (SELECT FROM character_status_effects WHERE uuid=$3)
+      FROM character_sheets WHERE uuid=$1`, f.pc, f.npc, effect).Scan(&hp, &sp, &npc, &turns, &ticks, &active)
+	if err != nil || hp != 30 || sp != 109 || npc != 19 || turns != closed || ticks != 1 || !active {
+		t.Fatalf("Vida/Stamina %d/%d, NPC %d, turnos %d, cobranças %d, Sangrando %t, erro %v", hp, sp, npc, turns, ticks, active, err)
+	}
+}
+
+func (f *openingTable) failStaminaAdjustment(t *testing.T, master *websocket.Conn) {
+	t.Helper()
+	unblock := f.rejectWrite(t, `ALTER TABLE character_sheets ADD CONSTRAINT hold_stamina CHECK (stamina_curr_pts<>109)`,
+		`ALTER TABLE character_sheets DROP CONSTRAINT hold_stamina`)
+	command(t, master, "adjust_status_bar", map[string]any{
+		"characterId": f.pc, "resource": "sp", "operation": "subtract", "value": 1, "expectedCurrent": 110,
+	})
+	readWS(t, master, game.MsgTypeCharacterVitalsUpdated, nil)
+	unblock()
+	var sp int
+	if err := f.pool.QueryRow(t.Context(), `SELECT stamina_curr_pts FROM character_sheets WHERE uuid=$1`, f.pc).Scan(&sp); err != nil || sp != 110 {
+		t.Fatalf("Stamina antes da recuperação = %d, erro %v", sp, err)
+	}
+}
+
+// A já feriu o jogador e B já tratou Sangrando quando o banco recusa A.
+// Ao cobrar o NPC, o relógio recupera os 4 pontos de dano de A. Se cobrar
+// a própria ficha, grava a Vida atual dela, como em qualquer cobrança.
+func TestFailedAttackRecoveryWithTreatment(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	t.Cleanup(pool.Close)
+	for _, verb := range []string{"open_next_action", "pull_action"} {
+		for _, path := range []string{"other sheet", "same sheet"} {
+			t.Run(verb+"/"+path, func(t *testing.T) {
+				f := newOpeningTable(t, pool, false)
+				target, chargedHP, afterCharge, afterB := f.npc, 19, 26, 25
+				var effects []uuid.UUID
+				if path == "same sheet" {
+					if _, err := pool.Exec(t.Context(), `UPDATE character_sheets SET health_curr_pts=30 WHERE uuid=$1`, f.pc); err != nil {
+						t.Fatal(err)
+					}
+					// A corrente remove Sangrando. Queimando cobra a mesma ficha.
+					effects = f.seedTreatments(t, 2)[:1]
+					target, chargedHP, afterCharge, afterB = f.pc, 24, 24, 24
+				} else {
+					f.prepareBars(t)
+					effects = f.seedTreatments(t, 1)
+				}
+				master, player := f.lobby(t, f.master), f.lobby(t, f.player)
+				command(t, master, "start_match", struct{}{})
+				readWS(t, master, game.MsgTypeMatchStarted, nil)
+				f.openFirstTurn(t, master, true)
+				unblock := f.rejectWrite(t, `ALTER TABLE turns ADD CONSTRAINT hold_attack CHECK (false)`,
+					`ALTER TABLE turns DROP CONSTRAINT hold_attack`)
+				b := f.openTreatment(t, master, player, verb, effects, 25)
+				unblock()
+				check := func(wantHP, wantTurns int) {
+					t.Helper()
+					var hp, turns, removed int
+					var active bool
+					err := pool.QueryRow(t.Context(), `SELECT health_curr_pts,(SELECT count(*) FROM turns),
+						EXISTS (SELECT FROM character_status_effects WHERE uuid=$2),
+						(SELECT count(*) FROM status_effect_events WHERE effect_uuid=$2 AND change='removed' AND turn_uuid=$3)
+						FROM character_sheets WHERE uuid=$1`, f.pc, effects[0], b.TurnID).Scan(&hp, &turns, &active, &removed)
+					if err != nil || hp != wantHP || turns != wantTurns || active != (wantTurns == 0) || removed != wantTurns {
+						t.Fatalf("Vida %d, turnos %d, Sangrando %t, remoções em B %d, esperava Vida %d e %d turno(s), erro %v", hp, turns, active, removed, wantHP, wantTurns, err)
+					}
+				}
+				check(30, 0)
+				f.advanceAndCharge(t, master, "adjust_clock", target, chargedHP)
+				check(afterCharge, 0)
+				command(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+				readWS(t, master, game.MsgTypeTurnClosed, nil)
+				check(afterB, 1)
+			})
+		}
+	}
 }

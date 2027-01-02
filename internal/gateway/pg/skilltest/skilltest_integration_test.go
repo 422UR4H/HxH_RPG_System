@@ -16,6 +16,7 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
@@ -23,6 +24,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
+	pgclock "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
@@ -326,6 +328,33 @@ func TestSkillTestRepository(t *testing.T) {
 		got, _ := repo.LoadOpen(ctx, fx.match)
 		if len(got) != 1 || got[0].Version != 5 || got[0].Checks[0].State != skilltest.StateRolled {
 			t.Fatalf("older snapshot overwrote the newer: %+v", got)
+		}
+	})
+
+	t.Run("recovered batch belongs to the clock transaction", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seed(t, pool)
+		at := now()
+		batch := newBatch(fx, 3, at, fx.sheetA)
+		batch.Checks[0].State = skilltest.StateRolled
+		batch.Checks[0].Viewers = []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}}
+		writes := appmatch.RoundCloseWrites{SkillTests: []skilltest.Batch{batch}}
+		clocks := pgclock.NewRepository(pool)
+		snap := clock.NewAt(at).Snapshot(at)
+		// A fusão em um evento inexistente falha depois da gravação do lote.
+		missing := &appmatch.ClockEvent{MergeInto: uuid.New()}
+		if err := clocks.Save(ctx, fx.match, snap, missing, writes); err == nil {
+			t.Fatal("a fusão em um evento inexistente passou")
+		}
+		if n := count(t, `SELECT count(*) FROM skill_test_batches`); n != 0 {
+			t.Fatal("o lote sobreviveu à reversão da transação do relógio")
+		}
+		if err := clocks.Save(ctx, fx.match, snap, nil, writes); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.LoadOpen(ctx, fx.match)
+		if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], batch) {
+			t.Fatalf("lote após recuperar = %+v, erro %v", got, err)
 		}
 	})
 

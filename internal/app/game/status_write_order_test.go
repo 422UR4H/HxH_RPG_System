@@ -5,6 +5,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
@@ -184,6 +185,103 @@ func TestTurnCloseKeepsNextTurnRolls(t *testing.T) {
 				if b.Health.GetCurrent() != live.GetAllStatusBar()[enum.Health].GetCurrent() {
 					t.Error("B perdeu a Vida após a rolagem")
 				}
+			}
+		})
+	}
+}
+
+func TestRecoveredBatchKeepsOnlyNewerChanges(t *testing.T) {
+	r := new(Room)
+	id, other := uuid.New(), uuid.New()
+	pending := func(id uuid.UUID, v int) map[uuid.UUID]skilltest.Batch {
+		return map[uuid.UUID]skilltest.Batch{id: {ID: id, Version: v}}
+	}
+	r.keepSkillTestsUnwrittenLocked(pending(id, 1))
+	turn := r.skillTestsToWriteLocked(pending(id, 3))
+	if len(turn) != 1 || turn[0].Version != 3 {
+		t.Fatalf("versão no fechamento = %+v", turn)
+	}
+	r.forgetSkillTestsWrittenLocked(turn)
+	if left := r.skillTestsToWriteLocked(nil); len(left) != 0 {
+		t.Errorf("o pedido antigo voltou após gravar a rolagem: %+v", left)
+	}
+
+	r.keepSkillTestsUnwrittenLocked(pending(id, 3))
+	first, second := statuseffect.Write{Effect: statuseffect.Effect{ID: uuid.New()}}, statuseffect.Write{Effect: statuseffect.Effect{ID: uuid.New()}}
+	r.unwrittenStatusEffects = []statuseffect.Write{first}
+	inFlight, sheets := r.pendingClockChargeWritesLocked()
+	if len(inFlight.SkillTests) != 1 || inFlight.SkillTests[0].Version != 3 {
+		t.Fatalf("cobrança sem a rolagem: %+v", inFlight.SkillTests)
+	}
+	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, second)
+	r.keepSkillTestsUnwrittenLocked(pending(id, 4))
+	r.keepSkillTestsUnwrittenLocked(pending(other, 1))
+	r.forgetRoundCloseWritesLocked(inFlight, sheets)
+	if len(r.unwrittenStatusEffects) != 1 || r.unwrittenStatusEffects[0].Effect.ID != second.Effect.ID {
+		t.Fatalf("a confirmação apagou a alteração posterior: %+v", r.unwrittenStatusEffects)
+	}
+	if len(r.unwrittenSkillTests) != 2 || r.unwrittenSkillTests[id].Version != 4 || r.unwrittenSkillTests[other].Version != 1 {
+		t.Fatalf("a confirmação apagou lotes posteriores: %+v", r.unwrittenSkillTests)
+	}
+}
+
+// As marcas podem mudar depois da cópia das barras de A e antes do erro do banco.
+func TestFailedTurnKeepsNewerChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		charge, roll bool
+		want         int
+	}{
+		{name: "roll in B", roll: true, want: -1},
+		{name: "charge", charge: true, want: -2},
+		{name: "charge then roll in B", charge: true, roll: true, want: -2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := new(Room)
+			sheet := newCombatSheet(t)
+			id := uuid.New()
+			change := []matchsession.DamagedCharacter{{CharacterID: id, Sheet: sheet}}
+			hp := sheet.GetAllStatusBar()[enum.Health]
+			if err := hp.SetCurrent(0); err != nil {
+				t.Fatal(err)
+			}
+			r.markSheetsUnwrittenLocked(change)
+			hp.DecreaseAt(1)
+			r.openingSheets = make(map[uuid.UUID]openingSheet)
+			written, bars := r.closedSheetsLocked(change)
+			var charged *pendingSheet
+			if tc.charge {
+				hp.DecreaseAt(1)
+				r.markSheetsUnwrittenLocked(change)
+				charged = r.unwrittenSheets[id]
+			}
+			if tc.roll {
+				change[0].PreviousHP = hp.GetCurrent()
+				hp.DecreaseAt(1)
+				r.markTurnSheetsUnwrittenLocked(change)
+			}
+			r.keepFailedTurnSheetsLocked(written, bars)
+			clock, marks := r.pendingClockChargeWritesLocked()
+			if len(clock.StatusBars) != 1 {
+				t.Fatalf("a recuperação levou %d fichas, esperava 1", len(clock.StatusBars))
+			}
+			if got := clock.StatusBars[0].Health.GetCurrent(); got != tc.want {
+				t.Fatalf("Vida pendente após a falha de A = %d, esperava %d", got, tc.want)
+			}
+			if tc.charge && marks[id] != charged {
+				t.Fatal("a falha de A substituiu a marca de uma cobrança posterior")
+			}
+			r.forgetRoundCloseWritesLocked(clock, marks)
+			if later, _ := r.pendingClockChargeWritesLocked(); len(later.StatusBars) != 0 {
+				t.Fatal("a cobrança seguinte levou a Vida do turno B")
+			}
+			_, turn := r.closedSheetsLocked(nil)
+			if tc.roll {
+				if len(turn) != 1 || turn[0].Health.GetCurrent() != hp.GetCurrent() {
+					t.Fatal("a falha de A perdeu a rolagem posterior de B")
+				}
+			} else if len(turn) != 0 {
+				t.Fatal("a cobrança quitada voltou ao fechar B")
 			}
 		})
 	}
