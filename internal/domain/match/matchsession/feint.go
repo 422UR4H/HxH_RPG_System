@@ -234,9 +234,12 @@ func (s *MatchSession) scheduleFeints() map[uuid.UUID]service.FeintLink {
 // Se o status exigir dados, só na abertura teremos a diferença.
 func (p *queueProjection) ProjectFeint(origin, next *action.Action) *action.Action {
 	var margin action.FeintMargin
-	if origin != nil && origin.Feint == nil {
+	if origin == nil {
+		// A ação que interrompeu a sequência também encerrou a Guarda.
+		delete(p.guards, next.GetActorID())
+	} else if origin.Feint == nil {
 		margin = origin.Chain.Feint
-	} else if origin != nil {
+	} else {
 		s := p.session
 		actor, id := origin.GetActorID(), origin.TargetID[0]
 		effects := s.statusEffects[id]

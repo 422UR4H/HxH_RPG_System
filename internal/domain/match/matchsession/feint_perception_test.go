@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -122,6 +123,48 @@ func TestFeintGuardProjection(t *testing.T) {
 			if tc.speed > 0 && tc.speed < 30 {
 				mustOpenNext(t, r.s)
 			}
+			openSequence(t, r, reply)
+			if follow.Speed.Result != tc.actual {
+				t.Fatalf("actual speed %d, want %d", follow.Speed.Result, tc.actual)
+			}
+		})
+	}
+}
+
+func TestFeintGuardProjectionAcrossMove(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		linked            bool
+		predicted, actual int
+	}{
+		{"earlier move interrupts the sequence", false, 30, 30},
+		{"linked move keeps the guard", true, 21, 34},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sequenceRig(t)
+			move := dashBy(r.x)
+			move.Move.Speed = &action.RollCheck{Context: action.RollContext{Condition: &action.RollCondition{Modifier: 13}}}
+			if !tc.linked {
+				r.enqueue(t, r.px, move)
+			}
+			first := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, true))
+			reply := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 20, true))
+			follow := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 21, true))
+			openSequence(t, r, first)
+			setFeintReading(t, r, first, 42)
+			if tc.linked {
+				r.enqueue(t, r.px, move)
+			} else {
+				r.enqueue(t, r.px, sequenceAction(r.x, r.y, 65, true))
+				r.enqueue(t, r.px, sequenceAction(r.x, r.y, 75, false))
+			}
+			dice := &scriptedFaces{faces: []int{3, 4, 9, 6, 6, 6, 6}}
+			r.s.SetRollSource(dice)
+			pending := charView(t, r.s.BarsView(true), r.y).Action.Pending
+			if !slices.Equal(pending, []int{20, tc.predicted}) || dice.i != 0 {
+				t.Errorf("preview %v, %d dice, want [20 %d] and no dice", pending, dice.i, tc.predicted)
+			}
+			openSequence(t, r, move)
 			openSequence(t, r, reply)
 			if follow.Speed.Result != tc.actual {
 				t.Fatalf("actual speed %d, want %d", follow.Speed.Result, tc.actual)

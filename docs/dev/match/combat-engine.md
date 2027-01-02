@@ -2440,7 +2440,10 @@ golpe compatível.
 - Uma nova Finta recebe a diferença no seu próprio teste e substitui o valor que
   passará ao elo seguinte. Um ataque simples contra o alvo usa a diferença no
   acerto. Na composta, some a diferença a cada velocidade, sem repetir no
-  acerto. O movimento puro aproveita a ordem acelerada e guarda só a diferença.
+  acerto. O movimento puro ligado à finta aproveita a ordem acelerada e conserva
+  a diferença e a brecha. Se o movimento já estava na fila antes da finta,
+  abri-lo interrompe a sequência. Na prévia, o agendador indica a interrupção
+  com `ProjectFeint(nil, next)` e a simulação retira a diferença e a Guarda.
 - A sequência termina no consumo, na perda da sucessora ou da oportunidade,
   na interrupção por status ou por outro gasto de ação, e nas pausas do duelo.
   Uma reação paga pode encerrar a sequência sem retirar a Guarda particular

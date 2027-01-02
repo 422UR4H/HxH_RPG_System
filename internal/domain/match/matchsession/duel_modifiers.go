@@ -102,7 +102,7 @@ func (s *MatchSession) newQueueProjection() service.QueueProjection {
 
 func (p *queueProjection) SpendOwnAct(opened *action.Action, remaining []*action.Action) {
 	actor := opened.GetActorID()
-	// O movimento puro conserva a brecha. Com outra finta ligada,
+	// O movimento puro ligado à finta conserva a brecha. Com outra finta ligada,
 	// ProjectFeint decide se ela continua após a nova leitura.
 	if p.guards[actor] != uuid.Nil && opened.ChargesActionBar() {
 		link := p.session.feintNext[opened.GetID()]

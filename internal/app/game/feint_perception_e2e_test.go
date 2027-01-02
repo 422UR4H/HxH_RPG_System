@@ -9,6 +9,7 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/app/wire/skilltestwire"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 )
 
 func lastFeintReading(t *testing.T, mc *collector) skilltestwire.MasterCheck {
@@ -29,7 +30,13 @@ func newExposedTable(t *testing.T) *hiddenTable {
 	}
 	f.setRollSource(faceSource(6))
 	master, player, reader, mc, pc, bc := f.connectNoBoard(t)
-	t.Cleanup(func() { _ = master.Close(); _ = player.Close(); _ = reader.Close() })
+	t.Cleanup(func() {
+		frame := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
+		for _, conn := range []*websocket.Conn{reader, player, master} {
+			_ = conn.WriteControl(websocket.CloseMessage, frame, time.Now().Add(time.Second))
+			_ = conn.Close()
+		}
+	})
 	f.enqueueFeintAtBystander(t, player, mc)
 	sendWS(t, master, "edit_action", game.EditActionPayload{ActionID: lastActionQueuedID(t, mc), Conditions: []game.ConditionEditPayload{{Field: "feint", Modifier: 18}}})
 	openNext(t, master, mc)
