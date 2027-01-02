@@ -742,7 +742,22 @@ func (r *Room) transitionChainsLocked(
 		if _, hidden := r.hiddenEffectOfLocked(a.GetActorID()); hidden || a.Stealth {
 			r.pendingSight = a.GetID()
 		}
+		var changes map[uuid.UUID]*openingSheet
+		if closed != nil && len(openedH.AgainstHP) > 0 {
+			changes = make(map[uuid.UUID]*openingSheet)
+			// A sessão já aplicou os descontos. O primeiro de cada ficha guarda a Vida
+			// que o turno anterior deixou. As marcas dele ainda estão na sala.
+			for _, d := range openedH.AgainstHP {
+				if changes[d.CharacterID] == nil {
+					changes[d.CharacterID] = &openingSheet{before: r.unwrittenSheets[d.CharacterID], hp: d.PreviousHP}
+				}
+			}
+			r.turnWritesLocked(closed.GetID()).openingSheets = changes
+		}
 		openedNews = r.applyChainHappeningLocked(openedH, nil)
+		for id, change := range changes {
+			change.after = r.unwrittenSheets[id]
+		}
 		openedNews = openedNews.merge(r.drainChainHappeningLocked())
 		return
 	}

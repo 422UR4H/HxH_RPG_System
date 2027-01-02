@@ -173,6 +173,20 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable
 	return f
 }
 
+type openingDice struct{}
+
+func (openingDice) RollDie(d enum.DieSides) int { return d.GetSides() / 2 }
+
+type openingSession struct{ appmatch.IInitMatchSession }
+
+func (s openingSession) Init(ctx context.Context, match uuid.UUID) (*matchsession.MatchSession, error) {
+	session, err := s.IInitMatchSession.Init(ctx, match)
+	if err == nil {
+		session.SetRollSource(openingDice{})
+	}
+	return session, err
+}
+
 // Um novo processo abre a mesma partida sem reaproveitar a sala anterior.
 func (f *openingTable) serve(t *testing.T) {
 	t.Helper()
@@ -190,14 +204,15 @@ func (f *openingTable) serve(t *testing.T) {
 		WithStatusEffects(f.reads).WithVitalViewers(matches).WithPerceptionRules(matches)
 	deps := game.RoomDeps{
 		KickPlayerUC: enrollment.NewKickPlayerUC(matches, enrollments),
-		StartMatchUC: appmatch.NewStartMatchUC(matches), InitSessionUC: init,
+		StartMatchUC: appmatch.NewStartMatchUC(matches), InitSessionUC: openingSession{init},
 		LoadBoardUC: f.reads, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories),
 		MemoryLoader: memories, MapDestination: f.reads, MapWriter: rounds,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
 		AttachReactionUC: appmatch.NewAttachReactionUC(), OpenReactionUC: appmatch.NewOpenReactionUC(),
 		EditActionUC:     appmatch.NewEditActionUC(),
 		OpenNextActionUC: appmatch.NewOpenNextActionUC(appmatch.NewCloseRoundUC()),
-		EnqueueActionUC:  appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),
+		PullActionUC:     appmatch.NewPullActionUC(appmatch.NewCloseRoundUC()), ChainTestsUC: appmatch.NewChainTestsUC(),
+		EnqueueActionUC: appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),
 		AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets), SheetOwnership: sheets, StatusEffectRepo: effects,
 		RoundRepo: rounds, MatchEndRepo: rounds, ClockRepo: clocks, EventRepo: pgmatchevent.NewRepository(pool),
 		RealTimeChargeEvery: time.Hour, ClockCheckpointEvery: time.Hour,

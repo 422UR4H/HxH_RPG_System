@@ -1357,6 +1357,10 @@ rolar no chão com Acrobacia…).
 - **Mensagens:** as de sempre — `status_effects_updated` (a intensidade nova, ou a lista sem o efeito),
   `character_hp_changed` se o último desconto tirou Vida. O evento do histórico (`edited` ou `removed`)
   leva o `actionId` da ação ou da reação dona do teste.
+- **Gravação do tratamento.** A remoção e o último desconto pertencem ao turno
+  em que a corrente acontece. Se o mestre abre a ação ao
+  [fechar o turno anterior](match-combat-ws.md#reinício-recarga-queda),
+  o tratamento aparece na hora e fica para o fechamento do novo turno.
 - **Na volta:** o teste projetado leva **`against`** (o id do efeito) a **todo leitor dele** — no
   `MasterCheck`, no `PlayerCheck`, na declaração ao dono (`DeclaredTest`), no `match_full_state.chains` e no
   histórico. Ausente = o teste não é contra efeito nenhum. O front mostra o efeito se o tem na lista do

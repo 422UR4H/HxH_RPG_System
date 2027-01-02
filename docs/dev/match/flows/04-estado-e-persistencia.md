@@ -98,6 +98,27 @@ só aparece a partir do retrato da nova posição.
 declaradas. A partida rehidrata na cena/round corretos (`FindActiveSession`), mas com a fila
 vazia e sem turno aberto. É aceitável hoje; vira problema quando a fila tiver peso de jogo.
 
+## Vida entre dois turnos
+
+`open_next_action` e `pull_action` podem fechar A e abrir B no mesmo comando.
+Quando o caso de uso retorna, o tratamento na abertura de B já pode ter tirado
+Vida da ficha atingida em A. A sessão guarda em `DamagedCharacter.PreviousHP`
+o valor lido antes de cada desconto. Se vários testes de B tiraram Vida da
+mesma ficha, vale o valor anterior ao primeiro deles para gravar A.
+
+Em `transitionChainsLocked`, a sala guarda em `turnWrites.openingSheets` de A
+esse valor e as marcas de gravação da ficha antes e depois da abertura de B.
+Sob `persistMu` e `r.mu`, `closedSheetsLocked` confere se a marca de B ainda
+é a atual. Nesse caso considera só as pendências anteriores e o dano de A.
+O ajuste de Stamina ou Aura em A vai junto, mesmo quando B mudou a Vida.
+Se uma [cobrança do relógio](../clock.md#gravação) já substituiu a marca ou
+a gravou, o fechamento respeita a barra atual.
+
+Depois de gravar A, a sala descarta só as marcas que gravou. Se a mesma
+ficha tinha uma pendência anterior que A quitou, o desconto de B passa a
+aguardar apenas o fechamento de B. O teste `TestTreatmentOnTurnChange`
+confere os valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
+
 ## As flags de persistência
 
 `scenePersisted` e `roundPersisted` indicam se a cena e o round criados em

@@ -24,7 +24,9 @@ import (
 // instant — and only its WRITE waits. persistClosedTurn drains it (takeTurnWritesLocked) into
 // TurnCloseData; a new kind of in-turn data adds a field here and its drain there.
 type turnWrites struct {
-	observations []skilltest.Observation
+	// O mesmo comando pode abrir outra corrente antes da gravação deste turno.
+	openingSheets map[uuid.UUID]*openingSheet
+	observations  []skilltest.Observation
 	// Um contra-ataque pode herdar uma abertura, ser reaberto ou voltar de uma suspensão.
 	// Só a primeira abertura efetiva do golpe decide a surpresa e a perda de Escondido.
 	perceivedStrikes map[uuid.UUID]bool

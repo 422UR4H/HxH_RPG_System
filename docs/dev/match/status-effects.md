@@ -356,6 +356,9 @@ efeito pode ser de qualquer personagem, então as gravações vão em `ChainHapp
 (`DeathDrops`, `DeathSwaps`). Se o efeito saiu, mudou de coisa para personagem ou trocou quem segura,
 a tentativa anterior não remove o vínculo atual. A sala (`applyAgainstLocked`) carimba e grava pela regra da casa (fora de turno na hora; no
 fechamento, com o turno que fechou).
+Se o tratamento acontece na abertura seguinte, a sala separa
+[a Vida de cada turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos)
+mesmo quando os dois alteram a mesma ficha.
 
 ### Sala: anúncio e gravação
 

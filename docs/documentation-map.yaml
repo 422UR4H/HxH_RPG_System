@@ -1005,6 +1005,10 @@ mappings:
     notes: 'ChainTestsUC (sem I/O): guarda do mestre e chamada à sessão; ChainChange (corrente, o que aconteceu, ação negada)'
   - code_path: internal/app/game/chain.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -2159,6 +2163,12 @@ mappings:
 
   - code_path: internal/app/game/unwritten.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
@@ -2174,8 +2184,22 @@ mappings:
       CloseSceneAndRound dele falha).
       Mudar quando algo é carregado muda o §9 do contrato WS.
 
+  - code_path: internal/app/game/status_write_order_test.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Mudanças na mesma ficha enquanto o fechamento espera ou grava.
+
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -2354,6 +2378,18 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
+
+  - code_path: internal/gateway/pg/round/live_turn_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      WebSocket e PostgreSQL conferem o desconto do tratamento na abertura
+      seguinte, a remoção no fechamento e a retomada com o relógio parado.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:

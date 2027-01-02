@@ -41,19 +41,49 @@ type pendingSheet struct {
 	sheet *csSheet.CharacterSheet
 }
 
-// sheetsToWriteLocked combines damage from this turn with pending sheet changes.
-// The caller must hold r.mu.
-func (r *Room) sheetsToWriteLocked(damaged []matchsession.DamagedCharacter) map[uuid.UUID]*pendingSheet {
-	out := make(map[uuid.UUID]*pendingSheet, len(damaged)+len(r.unwrittenSheets))
+// openingSheet delimita as mudanças na mesma ficha entre fechar um turno e abrir o próximo.
+type openingSheet struct {
+	before, after *pendingSheet
+	hp            int
+}
+
+func (s *openingSheet) isPending(mark *pendingSheet) bool {
+	return s != nil && mark != nil && mark == s.after
+}
+
+// sheetsToWriteLocked copia as marcas pendentes sob r.mu. No fechamento, deixa de fora
+// as da abertura seguinte. Uma cobrança que já substituiu a marca leva a barra atual.
+func (r *Room) sheetsToWriteLocked(opening map[uuid.UUID]*openingSheet) map[uuid.UUID]*pendingSheet {
+	out := make(map[uuid.UUID]*pendingSheet, len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
-		out[id] = sh
-	}
-	for _, d := range damaged {
-		if d.Sheet != nil && out[d.CharacterID] == nil {
-			out[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
+		if change := opening[id]; change.isPending(sh) {
+			sh = change.before
+		}
+		if sh != nil {
+			out[id] = sh
 		}
 	}
 	return out
+}
+
+// closedSheetsLocked junta o dano do fechamento às pendências e copia as três barras.
+// A abertura só altera a Vida. Se outra gravação já levou a marca, vale a ficha atual.
+func (r *Room) closedSheetsLocked(
+	damaged []matchsession.DamagedCharacter, opening map[uuid.UUID]*openingSheet,
+) (map[uuid.UUID]*pendingSheet, []appmatch.SheetStatusBars) {
+	sheets := r.sheetsToWriteLocked(opening)
+	for _, d := range damaged {
+		if d.Sheet != nil && sheets[d.CharacterID] == nil {
+			sheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
+		}
+	}
+	bars := statusBarsLocked(sheets)
+	for i, b := range bars {
+		if change := opening[b.CharacterID]; change.isPending(r.unwrittenSheets[b.CharacterID]) {
+			bars[i].Health = status.ReconstructBar(b.Health.GetMin(), change.hp, b.Health.GetMax())
+		}
+	}
+	return sheets, bars
 }
 
 // markSheetsUnwrittenLocked remembers changed sheets for the next write. The
@@ -89,13 +119,27 @@ func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedChara
 			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
 		}
 		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
-		if otherUnit {
-			continue
+		if !otherUnit {
+			r.holdSheetForTurnLocked(d.CharacterID)
 		}
-		if r.turnSheets == nil {
-			r.turnSheets = make(map[uuid.UUID]bool)
+	}
+}
+
+func (r *Room) holdSheetForTurnLocked(id uuid.UUID) {
+	if r.turnSheets == nil {
+		r.turnSheets = make(map[uuid.UUID]bool)
+	}
+	r.turnSheets[id] = true
+}
+
+// Se o fechamento levou uma sobra de falha na mesma ficha, só a abertura
+// continua pendente. Uma cobrança posterior tem marca própria e vai com o relógio.
+func (r *Room) forgetClosedSheetsLocked(written map[uuid.UUID]*pendingSheet, opening map[uuid.UUID]*openingSheet) {
+	r.forgetSheetsWrittenLocked(written)
+	for id, change := range opening {
+		if change.before != nil && change.isPending(r.unwrittenSheets[id]) {
+			r.holdSheetForTurnLocked(id)
 		}
-		r.turnSheets[d.CharacterID] = true
 	}
 }
 

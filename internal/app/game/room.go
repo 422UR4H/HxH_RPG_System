@@ -3226,13 +3226,10 @@ func (r *Room) persistClosedTurn(
 	// anyone's sight in between: every message that can (master drags, wall changes, the next
 	// open) comes from the master, on the same read pump that is running this close.
 	landingViews := r.escapeLandingViewsLocked(t, res)
-	// The bars of every sheet this close damaged — and of any an earlier failed close left
-	// unwritten — as the session holds them now: copies, read in this same critical section,
-	// since the next message may move the live ones.
-	// A Vida da cobrança do round que fechou junto (C-1) vai com a do turno.
+	// A cobrança do round que fechou junto (C-1) vai com o turno. A Vida descontada
+	// pela abertura seguinte espera o fechamento dela.
 	damaged = append(slices.Clone(damaged), inTurn.chargeDamaged...)
-	sheets := r.sheetsToWriteLocked(damaged)
-	statusBars := statusBarsLocked(sheets)
+	sheets, statusBars := r.closedSheetsLocked(damaged, inTurn.openingSheets)
 	// Round ends an earlier command could not write: closed in this same transaction, before the
 	// round this turn belongs to (or its successor) can be born next to them still open.
 	roundEnds := r.unwrittenRoundEndsLocked()
@@ -3343,7 +3340,7 @@ func (r *Room) persistClosedTurn(
 		written = nextRound
 	}
 	r.mu.Lock()
-	r.forgetSheetsWrittenLocked(sheets)
+	r.forgetClosedSheetsLocked(sheets, inTurn.openingSheets)
 	r.forgetRoundEndsWrittenLocked(roundEnds)
 	r.dropWrittenStatusEffectsLocked(len(pendingStatus))
 	r.forgetSkillTestsWrittenLocked(skillTests)

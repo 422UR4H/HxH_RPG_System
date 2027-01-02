@@ -3622,6 +3622,14 @@ nunca mostra uma master action de um turno que não foi gravado. Nenhum outro ve
 turno sem fechá-lo. O servidor recusa `change_scene` e `change_round_mode` com turno aberto.
 `kick_player` tira um jogador da mesa e mantém o turno.
 
+**Quando um comando fecha A e abre B.** Com o relógio parado, o mestre usa
+`open_next_action` ou `pull_action`. Um golpe em A reduz a Vida de 30 para 26.
+O [tratamento de Sangrando](match-skill-tests.md#a-corrente-contra-um-status-against)
+na abertura de B tira mais 1. A mesa já mostra 25. Se o servidor reiniciar
+depois de gravar A e antes de fechar B, a ficha volta com 26 e o Sangrando.
+Fechar B grava os 25 e a remoção do efeito juntos. Se só B alterou a ficha,
+o fechamento de A deixa a linha dela intacta.
+
 **O que fica de fora do "tudo junto"** — gravado na hora mesmo com turno aberto, ou fora da
 transação do turno:
 
