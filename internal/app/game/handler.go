@@ -46,6 +46,7 @@ func NewHandler(
 	enrollmentRepo EnrollmentChecker,
 	deps RoomDeps,
 ) *Handler {
+	deps.matchRepo = matchRepo
 	return &Handler{
 		hub:            hub,
 		matchRepo:      matchRepo,
@@ -195,15 +196,17 @@ func (h *Handler) masterRoom(ctx context.Context, matchID, masterID uuid.UUID) (
 	} else if room.GetSession() == nil {
 		// O outro socket pode estar em start_match. Só confira se é preciso
 		// reconstruir a sessão depois de ele terminar, inclusive se falhar.
-		if observe := room.deps.beforeMasterLock; observe != nil {
-			observe(&room.transitionMu, true)
-		}
-		room.transitionMu.Lock()
-		defer room.transitionMu.Unlock()
+		lock := room.resumeLock()
+		lock.Lock()
+		defer lock.Unlock()
 		switch room.GetState() {
 		case RoomStateClosed:
 			return nil, nil, ErrRoomClosed
 		case roomStateStarting:
+			started, err := room.confirmStart(ctx)
+			if err != nil || !started {
+				return room, nil, err
+			}
 			return room, nil, room.resumeStart(ctx)
 		}
 	}

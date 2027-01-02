@@ -6,7 +6,8 @@
 stateDiagram-v2
     [*] --> Criada: POST /matches (CreateMatchUC)
     Criada --> Lobby: mestre abre o lobby (WS connect)
-    Lobby --> Iniciando: StartMatchUC confirma início e elenco
+    Lobby --> Iniciando: início confirmado ou resposta perdida
+    Iniciando --> Lobby: gravação desfeita
     Iniciando --> Iniciando: nova tentativa do mestre
     Iniciando --> EmAndamento: mapa e sessão prontos
     Lobby --> Cancelada: MsgTypeCancelLobby
@@ -14,9 +15,10 @@ stateDiagram-v2
     EmAndamento --> [*]: end_match confirmado
 ```
 
-No lobby, a sala aceita `piece_moved` e `piece_removed`. Depois de confirmar
-o início, a sessão ainda pode estar ausente. Nesse intervalo a sala aguarda
-os filtros de visão e as permissões para publicar o tabuleiro. O estado
+No lobby, a sala aceita `piece_moved` e `piece_removed`. Ao perder a resposta
+do banco, a sala [confere se o início foi gravado](04-estado-e-persistencia.md).
+Até obter o resultado e, se a partida começou, recuperar a sessão com os
+filtros de visão e as permissões, a sala suspende o envio do tabuleiro. O estado
 **Iniciando** é interno. O [contrato do lobby](../../api/game-lobby.md#start_match)
 descreve o que cada conexão recebe.
 
@@ -37,8 +39,12 @@ sequenceDiagram
     opt ainda no lobby
         R->>SUC: Start(ctx, matchUUID, userUUID)
         SUC->>Repo: StartMatch
-        Repo->>DB: confirma início, inscrições e participantes
+        Repo->>DB: grava início, inscrições e participantes
     end
+    opt resultado da gravação pendente
+        R->>DB: espera a transação e confere game_start_at
+    end
+    Note over R: Só prossegue com início confirmado
     R->>DB: recarrega o mapa ativo e salva o tabuleiro, se houver
     R->>IUC: Init(ctx, matchUUID)
     IUC->>Repo: ListParticipantsByMatchUUID

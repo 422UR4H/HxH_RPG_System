@@ -73,8 +73,13 @@ não se aplica ao desligamento pelo Hub.
 Lobby → Starting (interno) → Playing → Closed
 ```
 
-- **Lobby** → **Starting** quando `StartMatchUC.Start` confirma a transação do
-  início e do elenco. Uma falha antes da confirmação mantém o lobby aberto.
+- **Lobby** → **Starting** quando a gravação do início e do elenco é confirmada
+  ou a resposta do `COMMIT` se perde. Uma falha anterior ao `COMMIT` mantém
+  o lobby aberto.
+- **Starting** → **Lobby** se a [conferência do início](match/flows/04-estado-e-persistencia.md)
+  mostrar que a transação foi desfeita. Se a leitura falhar, `startUnconfirmed`
+  permanece ativo sob `transitionMu`. A repetição e a reconexão do mestre
+  tentam a leitura de novo antes de liberar o mapa.
 - **Starting** → **Playing** quando `resumeStart` instala a sessão, o mapa ativo
   e os filtros. O estado interno `roomStateStarting` nunca sai em `room_state`.
   Se a recarga do mapa ou `Init` falhar, o mestre pode repetir

@@ -83,17 +83,21 @@ A conexão continua aberta. Reconectar tenta a leitura de novo. Ver
 
 #### `start_match`
 
-O mestre inicia a partida. Se falhar a gravação do início e dos participantes,
-o lobby continua aberto. Se a gravação já confirmou, a sala aguarda a recarga do
-mapa ativo, a sessão e as permissões de cada jogador antes de anunciar a partida.
-Uma partida sem mapa pode começar normalmente.
+O mestre inicia a partida. Se o início e os participantes não foram gravados,
+o lobby continua aberto. Se o servidor perder a resposta da gravação, ele
+confere o resultado antes de liberar o lobby. Com o início confirmado, a sala
+aguarda a recarga do mapa ativo, a sessão e as permissões de cada jogador antes
+de anunciar a partida. Uma partida sem mapa pode começar normalmente.
 
-Se falhar uma dessas etapas obrigatórias, o mestre recebe `error` com código
-`forbidden` **no mesmo socket, que continua aberto**. Ele pode repetir
-`start_match` ou [entrar de novo](#falha-ao-retomar-a-partida). A operação
-aproveita o início e o elenco já gravados. Enquanto falta a sessão, ninguém
-recebe o mapa do lobby, e os comandos de lobby não podem alterar o tabuleiro,
-cancelar a partida ou mudar o elenco.
+Se a gravação falhar, o resultado continuar incerto ou uma etapa obrigatória
+falhar, o mestre recebe `error` com código `forbidden` **no mesmo socket, que
+continua aberto**. Ele pode repetir `start_match` ou
+[entrar de novo](#falha-ao-retomar-a-partida). As duas opções conferem qualquer
+resultado pendente e aproveitam o início e o elenco já gravados. Se o banco
+desfez a gravação, repetir o comando tenta iniciar de novo e reconectar abre o
+lobby. Enquanto a sala aguarda a confirmação ou a sessão, ninguém recebe o mapa
+do lobby e os comandos de lobby não podem alterar o tabuleiro, cancelar a
+partida ou mudar o elenco.
 
 No sucesso, quem estava no lobby recebe `match_started`, `map_full_state` e
 `bars_updated` nessa ordem, com a visão de cada destinatário. Quem entra na

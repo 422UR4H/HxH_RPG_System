@@ -617,21 +617,21 @@ func TestMatchStartAndMasterReconnectCreateOnePair(t *testing.T) {
 		t.Fatal("o início não consultou o par ativo")
 	}
 	replacement := f.connect(t, f.master)
-	// Se a retomada também vir um par vazio, deixe que ela grave e
-	// publique o seu antes de liberar a leitura original.
+	// O aviso vem da própria tentativa de travar. Sem ela a retomada
+	// também lê um par vazio. Espere o anúncio na conexão original
+	// porque o registro da substituta ainda depende da primeira trava.
 	select {
 	case blocked := <-f.wait:
 		if !blocked {
 			t.Error("a retomada não aguardou o início")
 		}
-		release()
-		readWS(t, replacement, game.MsgTypeMatchFullState, nil)
 	case <-f.reads.secondRead:
-		readWS(t, replacement, game.MsgTypeMatchFullState, nil)
-		release()
+		readWS(t, master, game.MsgTypeMatchStarted, nil)
 	case <-time.After(5 * time.Second):
 		t.Fatal("a retomada não chegou à inicialização")
 	}
+	release()
+	readWS(t, replacement, game.MsgTypeMatchFullState, nil)
 	readWS(t, player, game.MsgTypeMatchStarted, nil)
 	if got := f.reads.emptyReads.Load(); got != 1 {
 		t.Errorf("leituras vazias = %d, esperava uma", got)

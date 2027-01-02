@@ -135,6 +135,14 @@ abrir um único par de cena e round. Os fechamentos de turno, de round, de
 cena e de partida e a troca de mapa usam o mesmo gravador dentro das suas
 próprias transações.
 
+Se o `COMMIT` do início retornar erro, o gateway sinaliza
+`ErrMatchStartUncertain`. Sob `transitionMu`, `confirmStart` chama `IsStarted`.
+A consulta por UUID toma `FOR SHARE` na linha de `matches`, espera o `UPDATE`
+anterior terminar e só então decide pelo valor de `game_start_at`. Uma leitura
+comum poderia ver o valor nulo anterior. Uma sala nova usa a mesma consulta
+antes de abrir o lobby. Se a leitura falhar, a sala existente mantém o início
+pendente até o mestre repetir o comando ou reconectar.
+
 Se a recarga do tabuleiro ou a criação da sessão falhar depois de confirmar
 o início, a [retomada](02-ciclo-de-vida-da-partida.md) preserva o horário e
 o elenco. A sala relê o mapa ativo e associa seu UUID à sessão antes de

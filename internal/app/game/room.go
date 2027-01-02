@@ -38,7 +38,8 @@ type RoomState string
 
 const (
 	RoomStateLobby RoomState = "lobby"
-	// O banco confirmou o início. Só existe na sala, nunca no room_state.
+	// O início foi gravado ou falta confirmar o resultado. Estado interno,
+	// nunca enviado em room_state.
 	roomStateStarting RoomState = "starting"
 	RoomStatePlaying  RoomState = "playing"
 	RoomStateClosed   RoomState = "closed"
@@ -120,7 +121,11 @@ type Room struct {
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
-	transitionMu    sync.RWMutex
+	transitionMu sync.RWMutex
+	// Protegido por transitionMu. Enquanto a confirmação não chega, a sala
+	// usa as mesmas recusas de um início gravado que aguarda a sessão.
+	startUnconfirmed bool
+
 	lobbyAttachedAt time.Time
 	mapRevision     int64
 	visitedMaps     []uuid.UUID
@@ -566,8 +571,8 @@ func (r *Room) Run() {
 				client.Close()
 				continue
 			}
-			// Se o início já foi confirmado, o tabuleiro de lobby não
-			// pode aparecer nem substituir uma conexão que espera a sessão.
+			// Nem durante a confirmação do início nem antes de recuperar a
+			// sessão o lobby pode aparecer ou substituir uma conexão à espera.
 			if r.state == roomStateStarting {
 				r.mu.Unlock()
 				r.transitionMu.RUnlock()
@@ -947,22 +952,21 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 		}
 	}()
 
-	switch r.GetState() {
-	case RoomStateLobby:
-		if err := r.deps.StartMatchUC.Start(ctx, r.matchUUID, userUUID); err != nil {
+	if r.GetState() == roomStateStarting {
+		started, err := r.confirmStart(ctx)
+		if err != nil {
 			return err
 		}
-		r.mu.Lock()
-		if r.state == RoomStateClosed {
-			r.mu.Unlock()
-			return ErrRoomClosed
+		if started {
+			return r.resumeStart(ctx)
 		}
-		r.state = roomStateStarting
-		r.mu.Unlock()
-	case roomStateStarting:
-		// O início e o elenco já foram gravados pela tentativa anterior.
-	default:
+		// A tentativa anterior foi desfeita. Este novo pedido pode iniciar.
+	}
+	if r.GetState() != RoomStateLobby {
 		return ErrAlreadyPlaying
+	}
+	if err := r.beginStart(ctx, userUUID); err != nil {
+		return err
 	}
 	return r.resumeStart(ctx)
 }
