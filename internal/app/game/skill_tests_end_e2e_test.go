@@ -9,6 +9,10 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -231,6 +235,8 @@ func TestSkillTestRollBeforeMatchEndCarriesFailedWrite(t *testing.T) {
 // rolagem quando o teste confirma que o mestre já pediu o fim.
 type stalledRollWriter struct {
 	game.ISkillTestRepo
+	appmatch.IRoundRepository
+	rolling chan struct{}
 	entered chan context.Context
 	expire  chan struct{}
 }
@@ -241,6 +247,21 @@ func (w *stalledRollWriter) Write(ctx context.Context, batches []skilltest.Batch
 	if len(bars) == 0 {
 		return w.ISkillTestRepo.Write(ctx, batches, ops, bars, auto)
 	}
+	return w.stall(ctx)
+}
+
+func (w *stalledRollWriter) PersistRoundClose(ctx context.Context, _ uuid.UUID, _ []appmatch.RoundEnd,
+	_ *scene.Scene, _ *round.Round, _ *clock.Snapshot, _ appmatch.RoundCloseWrites,
+) error {
+	select {
+	case <-w.rolling:
+		return w.stall(ctx)
+	default:
+		return errors.New("new scene write failed")
+	}
+}
+
+func (w *stalledRollWriter) stall(ctx context.Context) error {
 	w.entered <- ctx
 	<-w.expire
 	return context.DeadlineExceeded
@@ -249,12 +270,51 @@ func (w *stalledRollWriter) Write(ctx context.Context, batches []skilltest.Batch
 func TestSkillTestRollWriteDeadlineReleasesMatchEnd(t *testing.T) {
 	var endStarted <-chan struct{}
 	writer := &stalledRollWriter{entered: make(chan context.Context, 1), expire: make(chan struct{})}
-	expire := sync.OnceFunc(func() { close(writer.expire) })
-	defer expire()
 	f := newEndRollFixtureWithDeps(t, func(d *game.RoomDeps) {
 		endStarted = d.ObserveExclusiveCommandForTest()
 		writer.ISkillTestRepo, d.SkillTestRepo = d.SkillTestRepo, writer
 	})
+	writer.rollAndEnd(t, f, endStarted)
+}
+
+func TestSkillTestRollPreparationDeadlineReleasesMatchEnd(t *testing.T) {
+	var endStarted <-chan struct{}
+	writer := &stalledRollWriter{rolling: make(chan struct{}), entered: make(chan context.Context, 1), expire: make(chan struct{})}
+	f := newEndRollFixtureWithDeps(t, func(d *game.RoomDeps) {
+		endStarted = d.ObserveExclusiveCommandForTest()
+		writer.IRoundRepository, d.RoundRepo = d.RoundRepo, writer
+	})
+	f.inRoomLock(t, func() { f.setRollSource(faceSource(3)) })
+	sendWS(t, f.masterConn, "change_scene", map[string]any{"category": "battle"})
+	battle := awaitSceneChanged(t, f.master, 1)
+	switchMode(t, f.masterConn, f.master, enum.Race)
+	f.enqueueFeintingAttackFrom(t, f.playerConn, f.attackerID, f.victimID)
+	if !f.master.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatalf("feint not queued: %v", errorCodes(t, f.player))
+	}
+	feint := lastActionQueuedID(t, f.master)
+
+	// As duas gravações da troca falham. A rolagem precisa garantir o
+	// round da finta cancelada antes de gravar o lote e seus efeitos.
+	f.roundRepo.setFailCloseScene(errors.New("battle close failed"))
+	sendWS(t, f.masterConn, "change_scene", map[string]any{"category": "roleplay"})
+	awaitSceneChanged(t, f.master, 2)
+	awaitCancelled(t, "master", f.master, feint)
+	close(writer.rolling)
+	end := writer.rollAndEnd(t, f, endStarted)
+	if len(end.UnwrittenRoundEnds) != 1 || end.UnwrittenRoundEnds[0].Scene.GetID() != battle.SceneID {
+		t.Fatalf("missing battle in final write: %+v", end.UnwrittenRoundEnds)
+	}
+	cancelled := end.Automatic.CancelledActions
+	if len(cancelled) != 1 || cancelled[0].UUID != feint || cancelled[0].RoundUUID != end.UnwrittenRoundEnds[0].Round.GetID() {
+		t.Errorf("expected cancelled feint %s with its round, got %+v", feint, cancelled)
+	}
+}
+
+func (writer *stalledRollWriter) rollAndEnd(t *testing.T, f *endRollFixture, endStarted <-chan struct{}) appmatch.MatchEndData {
+	t.Helper()
+	expire := sync.OnceFunc(func() { close(writer.expire) })
+	defer expire()
 	sendRollSkillTest(t, f.playerConn, f.testID)
 	var ctx context.Context
 	select {
@@ -273,4 +333,5 @@ func TestSkillTestRollWriteDeadlineReleasesMatchEnd(t *testing.T) {
 	if len(f.store.snapshot()) != 1 || len(end.StatusBars) != 1 {
 		t.Error("expected one request write and one final write carrying all roll changes")
 	}
+	return end
 }

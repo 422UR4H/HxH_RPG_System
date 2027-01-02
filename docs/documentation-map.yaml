@@ -849,6 +849,8 @@ mappings:
     notes: 'SkillTestsUC aplica os status da falha antes de calcular a Defesa e o dano (D6–D7). Um status posterior preserva esse resultado. Morte em D8.'
   - code_path: internal/app/game/skill_tests.go
     dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -872,7 +874,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
-    notes: Rolagem com e sem troca durante o encerramento, prazo de gravação e recuperação do lote, dos efeitos e da Vida no fim.
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Rolagem com e sem troca durante o encerramento, prazo comum ao preparo das linhas de cena e round e à escrita do lote, recuperação da finta cancelada, do lote, dos efeitos e da Vida no fim.
   - code_path: internal/app/wire/skilltestwire/
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

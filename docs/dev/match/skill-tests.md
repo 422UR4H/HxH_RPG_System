@@ -196,11 +196,14 @@ A **regra da casa** (a mesma dos status e das master actions):
 
 - **Fora de turno**, `flushSkillTests` grava **na hora**, antes de avisar, **numa
   transação só** com os status e as barras de HP que o comando mudou.
-  `SkillTestRepo.Write` recebe um prazo de 15 segundos porque segura `persistMu`
-  enquanto o encerramento pode precisar dessa trava. Se o prazo vencer, a sala
-  mantém lote, efeitos e barras pendentes para a próxima gravação, inclusive
-  o `end_match`. A repetição usa a mesma versão do lote, os mesmos identificadores
-  de efeitos e eventos e os valores absolutos das barras.
+  O prazo de **15 segundos** começa quando a sala obtém `persistMu`, a trava
+  que o encerramento também precisa tomar. Se uma ação cancelada ainda precisa
+  das linhas de cena e round, a sala prepara essas linhas e passa o tempo
+  restante a `SkillTestRepo.Write`. As duas etapas usam o mesmo contexto.
+  Se o preparo falhar, o lote, os efeitos, as barras, a ação cancelada e o fim
+  de round continuam pendentes para a próxima gravação, inclusive o `end_match`.
+  Se a escrita do lote falhar, a nova tentativa usa a mesma versão do lote, os
+  mesmos identificadores de efeitos e eventos e os valores absolutos das barras.
 - **Com turno aberto**, o lote vale **ao vivo** e vai em `turnWrites.skillTests`, gravado no fechamento
   (`TurnCloseData.SkillTests`, na transação do turno). Reiniciar no meio do turno o perde, de propósito.
   Na [troca de turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos),

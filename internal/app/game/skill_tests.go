@@ -667,7 +667,11 @@ func (r *Room) flushSkillTests() {
 	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
-	if !r.chargeRoundRowsReady() {
+	// O fim da partida espera por persistMu. O preparo das linhas de cena
+	// e round e a gravação do teste compartilham um único prazo.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if !r.chargeRoundRowsReadyContext(ctx) {
 		return
 	}
 	r.mu.Lock()
@@ -681,10 +685,6 @@ func (r *Room) flushSkillTests() {
 	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 && auto.Empty() {
 		return
 	}
-	// O fim da partida espera por persistMu. Limite a escrita do teste
-	// e conserve as pendências se o prazo vencer.
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	if err := r.deps.SkillTestRepo.Write(ctx, batches, pending, bars, auto); err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
@@ -740,6 +740,10 @@ func (r *Room) forgetSkillTestsWrittenLocked(written []skilltest.Batch) {
 //
 // O chamador segura persistMu e NÃO segura r.mu.
 func (r *Room) chargeRoundRowsReady() bool {
+	return r.chargeRoundRowsReadyContext(context.Background())
+}
+
+func (r *Room) chargeRoundRowsReadyContext(ctx context.Context) bool {
 	r.mu.RLock()
 	sess := r.session
 	need := len(r.unwrittenAutomatic.CancelledActions) > 0 && sess != nil &&
@@ -753,7 +757,7 @@ func (r *Room) chargeRoundRowsReady() bool {
 	if !need {
 		return true
 	}
-	if !r.ensureSceneAndRoundRows(sess, sc, rd, "charge flush") {
+	if !r.ensureSceneAndRoundRowsContext(ctx, sess, sc, rd, "charge flush") {
 		log.Printf("gravação da cobrança ADIADA na partida %s: cena/round das canceladas não gravados; tudo continua pendente",
 			r.matchUUID)
 		return false
