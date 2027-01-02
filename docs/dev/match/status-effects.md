@@ -687,6 +687,10 @@ Antes da entrada, `readLiveNPCStatusEffects` consulta os efeitos da ficha (`List
 as remoções de Morto dessa ficha na partida (`ListDeathRemovals`). Ambas as leituras ocorrem
 sem `r.mu`. Se uma falhar, a sala registra o erro e recusa a entrada.
 
+Se o [primeiro mapa](../websocket.md#máquina-de-estados) já foi capturado
+sem a peça do NPC, a sala enfileira os retratos iniciais antes do anúncio
+da peça para quem passa a enxergá-la.
+
 Depois que `AddNPC` aceita a ficha, a sala chama `ReplaceStatusEffects`, `LoadDeathRemovals` e
 `refreshNPCCardsLocked` na mesma seção de escrita. Assim o card do NPC fica protegido de quem
 não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a remoção de Morto
@@ -696,10 +700,8 @@ mesmo se o NPC estava fora da lista quando a mesa reabriu. A mesma goroutine env
 
 Se a peça já estava no tabuleiro, `showEnrolledPiecesLocked` a envia após
 atualizar o catálogo, na mesma seção de escrita. A sala toma `mapPublishMu`
-para leitura antes de `r.mu`. Assim o aviso respeita a ordem do [primeiro mapa
-e da recuperação da névoa](../websocket.md#máquina-de-estados).
-Quem passa a enxergar a peça recebe o card se necessário, depois
-`piece_moved` e as barras atualizadas. Na colocação normal a peça
+para leitura antes de `r.mu`, para ordenar o aviso com a recuperação da névoa.
+Só recebe `piece_moved` quem agora enxerga a peça. Na colocação normal a peça
 ainda não existe nessa etapa e o próprio movimento a anuncia.
 
 Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém

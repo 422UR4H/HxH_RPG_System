@@ -675,18 +675,18 @@ func (r *Room) Run() {
 				// the map repush is gated; the match_full_state one below does not depend on the
 				// load succeeding.
 				if !loadFailed {
-					// r.pieces/r.walls just changed under whoever else was already at the table —
-					// unlike the registering client, handled below, nobody re-reads the board for
-					// them on its own. Re-push a fresh, fog-filtered map_full_state to every OTHER
-					// connected client, the same repush map_state_sync's old arm used to do after
-					// a seed (spec §4.3). dispatchPerPlayer releases r.mu before calling back into
-					// buildMapFullState, so this is safe to call with no lock held here.
-					r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
-						if pid == client.userUUID {
-							return nil // this client's own map_full_state is the hasBoard branch below
+					// Após a recarga, reenvie o mapa filtrado a quem já
+					// estava na mesa (B14). Quem entra recebe o seu abaixo.
+					// Copie as conexões para conferir as edições de cada uma
+					// sem reter r.mu enquanto o mapa é filtrado.
+					r.mu.RLock()
+					clients := maps.Clone(r.clients)
+					r.mu.RUnlock()
+					for pid, c := range clients {
+						if pid != client.userUUID {
+							r.sendUpdatedMap(c)
 						}
-						return r.buildMapFullState(pid, isMaster)
-					})
+					}
 					// O tabuleiro sob a peça que o mestre observa também pode ter acabado de mudar.
 					r.pushMasterPieceView()
 				}
@@ -3636,17 +3636,28 @@ func (r *Room) sendReplacementLobbyMap(origin *Client) {
 
 	r.mu.RLock()
 	current := r.clients[origin.userUUID]
-	if current == nil || current == origin {
-		r.mu.RUnlock()
-		return
+	r.mu.RUnlock()
+	if current != nil && current != origin {
+		r.sendUpdatedMap(current)
 	}
+}
+
+// Reenvio após recarregar o tabuleiro ou substituir a conexão de origem.
+// O chamador segura mapPublishMu para escrita.
+func (r *Room) sendUpdatedMap(current *Client) {
+	r.mu.RLock()
+	lobby := r.session == nil
 	before := current.lobbyChanges
 	r.mu.RUnlock()
 
 	isMaster := r.IsMaster(current.userUUID)
 	msg := r.buildMapFullState(current.userUUID, isMaster)
-	// O substituto já pode editar a mesa. Confira e enfileire na mesma
-	// leitura, pois o aviso dessa edição também pula a conta de origem.
+	if !lobby {
+		current.SendMessage(*msg)
+		return
+	}
+	// Quem já está no lobby pode editar a mesa durante o reenvio. Confira
+	// e enfileire na mesma leitura, pois o aviso pula a conta de origem.
 	r.mu.RLock()
 	if current.lobbyChanges == before {
 		current.SendMessage(*msg)

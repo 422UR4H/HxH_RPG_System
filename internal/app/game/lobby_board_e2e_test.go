@@ -743,3 +743,77 @@ func TestLobbyReplacementMapKeepsBothMasterEdits(t *testing.T) {
 		})
 	}
 }
+
+// Os dois jogadores continuam conectados. A ordem de captura varia, por
+// isso ambos arrastam a própria peça enquanto o primeiro reenvio espera.
+func TestLobbyMasterReconnectKeepsPlayerMoves(t *testing.T) {
+	f := newCombatFixture(t, inLobby, withBystander)
+	hidden := squarePiece("hidden", uuid.New(), 5, 3)
+	hidden.Visible = false
+	seedGeomBoard(t, f, moveBoardGrid, []mapentity.Piece{
+		squarePiece(attackerPieceID, f.attackerID, 2, 3),
+		squarePiece(bystanderPieceID, f.bystanderID, 2, 4),
+		hidden,
+	}, nil)
+	master, player, other, _, pc, oc := f.connectTable(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	defer other.Close()  //nolint:errcheck
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	loads, saves := f.boards.loadCount(), f.boards.saveCount()
+	captured, resume := pauseMapSnapshot(room)
+	defer resume()
+	next := connectWS(t, f.server.URL, f.masterUUID, f.matchUUID)
+	defer next.Close() //nolint:errcheck
+	nc := collectFrom(next)
+	awaitMapCapture(t, captured)
+	if f.boards.loadCount() != loads+1 {
+		t.Fatal("faltou recarregar o tabuleiro do lobby")
+	}
+	sendPieceMoved(t, player, attackerPieceID, f.attackerID.String(), 3, 3)
+	sendPieceMoved(t, other, bystanderPieceID, f.bystanderID.String(), 4, 4)
+	if !waitUntil(2*time.Second, func() bool {
+		a, ok := room.LobbyPieceForTest(attackerPieceID)
+		b, otherOK := room.LobbyPieceForTest(bystanderPieceID)
+		return ok && otherOK && a.Slot.Col != nil && b.Slot.Col != nil && *a.Slot.Col == 3 && *b.Slot.Col == 4
+	}) {
+		t.Fatal("a sala não aplicou os dois arrastos durante a captura")
+	}
+	resume()
+	chatBarrier(t, player, pc, oc, nc)
+	chatBarrier(t, other, pc, oc, nc)
+	if f.boards.saveCount() != saves+2 || nc.count(game.MsgTypePieceMoved) != 2 || !hasPiece(lastMapFullState(t, nc).Pieces, "hidden") {
+		t.Fatal("faltaram gravações ou o mestre não recebeu os dois movimentos e o mapa completo")
+	}
+	for _, tc := range []struct {
+		owner, viewer *collector
+		piece         string
+		id            uuid.UUID
+		col           int
+	}{
+		{pc, oc, attackerPieceID, f.playerUUID, 3},
+		{oc, pc, bystanderPieceID, f.bystanderUUID, 4},
+	} {
+		if col, row := storedSquare(t, f, tc.piece); col != tc.col || row != tc.col {
+			t.Errorf("posição gravada de %s = (%d, %d)", tc.piece, col, row)
+		}
+		for name, c := range map[string]*collector{"mestre": nc, "dono": tc.owner} {
+			p := findPayloadPiece(t, lastMapFullState(t, c).Pieces, tc.piece)
+			if p.Slot.Col == nil {
+				t.Fatalf("faltou a coluna de %s para o %s", tc.piece, name)
+			}
+			if *p.Slot.Col != tc.col {
+				t.Errorf("mapa do %s com %s na coluna %d, esperava %d", name, tc.piece, *p.Slot.Col, tc.col)
+			}
+		}
+		if tc.owner.count(game.MsgTypeMapFullState) != 2 || hasPiece(lastMapFullState(t, tc.owner).Pieces, "hidden") {
+			t.Errorf("o dono de %s deveria receber um único reenvio sem a peça invisível", tc.piece)
+		}
+		moves := piecesMovedOf(t, tc.viewer, tc.piece)
+		if tc.viewer.count(game.MsgTypePieceMoved) != 1 || len(moves) != 1 ||
+			moves[0].Slot.Col == nil || *moves[0].Slot.Col != tc.col ||
+			findMessage(t, tc.viewer.snapshotMessages(), game.MsgTypePieceMoved).SenderID != tc.id {
+			t.Errorf("esperava só o aviso do movimento de %s ao outro jogador, recebi %v", tc.piece, messageTypes(tc.viewer.snapshotMessages()))
+		}
+	}
+}

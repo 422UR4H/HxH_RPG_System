@@ -121,11 +121,15 @@ em `clients` se há outra conexão da mesma conta. Nesse caso, enfileira
 para ela um novo mapa com os filtros do destinatário. A sala solta a
 trava antes de gravar o tabuleiro.
 
-A conexão nova já pode enviar comandos durante essa atualização. Cada
-arrasto aplicado ou peça removida incrementa `Client.lobbyChanges` na
-mesma escrita de `r.mu` que altera o tabuleiro. A sala lê esse contador
-antes de capturar o mapa e o confere de novo sob a mesma trava de leitura
-que protege o enfileiramento. Se o próprio destinatário editou o tabuleiro,
+A conexão substituta já pode editar o lobby durante a atualização.
+O mesmo vale para cada jogador que continua conectado enquanto `Run`
+reenvia o mapa após a recarga do tabuleiro na reconexão do mestre.
+
+Nos dois casos, `sendUpdatedMap` confere as edições do destinatário.
+Cada arrasto aplicado ou peça removida incrementa `Client.lobbyChanges`
+na mesma escrita de `r.mu` que altera o tabuleiro. A sala lê esse contador
+antes da captura e o confere de novo sob a mesma trava de leitura que
+protege o enfileiramento. Se o próprio destinatário editou o tabuleiro,
 a sala descarta a captura e refaz o mapa uma vez. A `ReadPump` dele só lê
 o comando seguinte depois de publicar a edição, que aguarda `mapPublishMu`.
 

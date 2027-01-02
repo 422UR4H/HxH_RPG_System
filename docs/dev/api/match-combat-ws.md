@@ -3140,7 +3140,9 @@ ver a linha da peça oculta.
 A primeira linha trata do aviso da peça. Na [troca de conexão no lobby](game-lobby.md),
 se o comando anterior mudar o tabuleiro depois da captura do primeiro mapa,
 a sala atualiza a conexão nova com outro `map_full_state`. A conta continua
-sem receber o aviso do próprio arrasto ou remoção.
+sem receber o aviso do próprio arrasto ou remoção. Quando o mestre reconecta
+e a sala reenvia o mapa aos jogadores que ficaram no lobby, esse reenvio
+também preserva o arrasto que o próprio destinatário fez durante a captura.
 
 O **dono** da peça movida é julgado pela linha de visão **nova**, não pela antiga: o servidor
 recomputa a visão dele antes do despacho. Sem isso, uma peça que anda para fora do próprio

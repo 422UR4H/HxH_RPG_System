@@ -279,6 +279,11 @@ coluna 4 antes do envio, esse segundo mapa mostra a coluna 4. O mesmo
 vale para o mestre ao mover ou remover uma peça durante a troca de
 conexão. Cada mapa preserva os filtros de quem o recebe.
 
+Quando o mestre reconecta e a recarga do tabuleiro dá certo, a sala
+reenvia o mapa aos jogadores que já estavam no lobby. Se a sala capturou
+a peça na coluna 2 e o próprio jogador a moveu para a 3 antes do envio,
+o mapa dele mostra a coluna 3. O jogador continua sem eco de `piece_moved`.
+
 Se o mestre pedir a remoção de uma peça ausente, os demais participantes
 ainda recebem o aviso. A sala dispensa a atualização do mapa do mestre,
 pois o tabuleiro ficou igual.

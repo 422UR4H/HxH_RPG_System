@@ -2430,6 +2430,8 @@ mappings:
       ou depois do arrasto do jogador e da remoção pelo mestre.
       Confere a ausência de eco, os filtros do mapa atualizado, as edições
       da nova conexão e a falha de carga ao remover uma peça ausente.
+      Na reconexão do mestre, dois jogadores arrastam as próprias peças
+      durante o reenvio dos mapas.
 
   - code_path: internal/app/game/fog_e2e_test.go
     dev_docs:
@@ -2544,12 +2546,14 @@ mappings:
       mergePlayerMemories toma mapPublishMu para escrita até enfileirar
       os mapas dos jogadores afetados já conectados. Run também toma essa
       trava para escrita antes de incluir a conexão e a solta depois dos
-      retratos iniciais. Os avisos de mapa, inclusive os de porta secreta
-      só para o mestre, e o mapa do dono da peça usam a leitura.
+      retratos iniciais. Os avisos de dispatchMapChange, inclusive os de
+      porta secreta só para o mestre, e o mapa do dono usam a leitura.
       No lobby, sendReplacementLobbyMap usa a escrita para atualizar o
       mapa da conexão substituta após uma mudança pela conexão anterior.
-      Se o destinatário editar o tabuleiro antes do envio, a sala refaz a
-      captura uma vez. A remoção de peça ausente dispensa a atualização.
+      Tanto nessa atualização quanto no reenvio de Run após a recarga,
+      sendUpdatedMap confere lobbyChanges e refaz a captura uma vez
+      se o próprio destinatário editou o tabuleiro. A remoção de peça
+      ausente dispensa a atualização.
       Os avisos de movimento e remoção continuam pulando a conta de origem.
       Consultas e gravações ficam fora da trava de publicação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used

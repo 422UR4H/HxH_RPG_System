@@ -158,6 +158,11 @@ da captura do primeiro mapa, a nova conexão recebe outro `map_full_state`.
 Esse mapa inclui também a edição que a própria conexão nova fizer antes
 do envio. A conta de origem continua sem eco dos comandos.
 
+Quando o mestre reconecta e a sala já recarregou o tabuleiro, cada jogador
+que permaneceu no lobby recebe um novo mapa. Se ele arrastar a própria
+peça durante a captura desse mapa, o reenvio já mostra a posição nova.
+Os demais participantes recebem o aviso do arrasto.
+
 #### `map_state_sync` (obsoleto desde B14)
 
 **Não escreve mais nada no tabuleiro.** O servidor aceita a mensagem e **ignora o
