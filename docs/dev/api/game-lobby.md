@@ -163,6 +163,12 @@ que permaneceu no lobby recebe um novo mapa. Se ele arrastar a própria
 peça durante a captura desse mapa, o reenvio já mostra a posição nova.
 Os demais participantes recebem o aviso do arrasto.
 
+Se o jogador já recebeu o arrasto para a coluna 3, o primeiro mapa do
+mestre e o reenvio ao jogador mantêm a coluna 3, mesmo que o banco ainda
+mostre a 2. Uma peça removida também continua fora. Vale a edição mais
+recente da sala para o [mesmo anexo](match-maps.md#o-tabuleiro-da-partida).
+Trocar ou remover o anexo por HTTP continua valendo na recarga.
+
 #### `map_state_sync` (obsoleto desde B14)
 
 **Não escreve mais nada no tabuleiro.** O servidor aceita a mensagem e **ignora o

@@ -65,6 +65,15 @@ só aparece a partir do retrato da nova posição. A [trava de publicação](../
 mantém o primeiro mapa à frente do aviso do movimento e do novo mapa do dono,
 mesmo na troca de conexão.
 
+No lobby, a sala conta cada arrasto aplicado e cada remoção efetiva sob
+a mesma trava que altera as peças. `persistBoardLocked` captura o número
+da edição com o tabuleiro, solta `r.mu` e grava sob `persistMu`. Só no
+sucesso volta a tomar `r.mu` para confirmar as edições daquele retrato.
+Por exemplo, se outro jogador arrastar a peça para a coluna 4 durante
+a gravação da coluna 3, a [recarga do mestre](../../websocket.md#máquina-de-estados)
+preserva a coluna 4. A troca ou remoção do [anexo](../../api/match-maps.md#o-tabuleiro-da-partida)
+encerra a pendência do vínculo anterior.
+
 ## O que sobrevive a um restart
 
 | Estado | Persistido? | Onde |
@@ -86,6 +95,7 @@ mesmo na troca de conexão.
 | Dados de perícia removida pelo mestre | ⚠️ | vivem na memória enquanto o turno está aberto; no fechamento vão para `overridden_action_values`, **nunca** para o histórico da action |
 | `Action.Interact` e `Action.SystemBias` | ❌ | **sem coluna** — ver `05-lacunas.md` |
 | `visCache` (polígonos de LOS) | ❌ | recalculado |
+| Peças no tabuleiro | ✅ | `match_boards` guarda o último retrato gravado. `match_maps` identifica o anexo do lobby. |
 | `PlayerMemory` (névoa `explored`) | ✅ | `player_memories`, por partida, mapa e jogador. A sala carrega a memória com o tabuleiro e grava as descobertas do turno no fechamento. |
 
 > **A resolução persistida é a do fechamento.** Ela é recalculada a cada reaction e a cada
@@ -94,7 +104,6 @@ mesmo na troca de conexão.
 > **Falha de persistência é logada e engolida, por desenho.** O turno já fechou em memória e a
 > mesa não pode parar. Um teste que queira provar que algo foi gravado tem que olhar o banco,
 > não o retorno da operação.
-| Peças no tabuleiro | ✅ (lobby) | `match_maps`; em partida o `Room` é a fonte viva |
 
 **Consequência prática:** um restart no meio de um round perde todas as intenções
 declaradas. A partida rehidrata na cena/round corretos (`FindActiveSession`), mas com a fila

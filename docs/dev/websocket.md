@@ -133,6 +133,14 @@ protege o enfileiramento. Se o próprio destinatário editou o tabuleiro,
 a sala descarta a captura e refaz o mapa uma vez. A `ReadPump` dele só lê
 o comando seguinte depois de publicar a edição, que aguarda `mapPublishMu`.
 
+No lobby, a sala conta as edições de todas as conexões em `lobbyEdits`.
+Antes da consulta, `loadBoard` lê `lobbySaved`, a última edição que o
+banco já pode devolver. Ao instalar o resultado sob `r.mu`, confere se
+o mapa e o instante do anexo continuam os mesmos. Nesse caso, se houver
+uma edição mais recente, a sala conserva o tabuleiro em memória para
+o primeiro mapa do mestre e para os reenvios. A recarga em `Run` não
+espera `persistMu`. A parada do Hub continua podendo cancelar a consulta.
+
 Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).
 

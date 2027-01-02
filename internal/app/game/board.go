@@ -107,6 +107,14 @@ func payloadToPiece(p PieceMovedPayload) mapentity.Piece {
 	}
 }
 
+// O contador da conexão protege o reenvio ao autor. O da sala protege
+// a recarga contra edições de qualquer conexão, inclusive a substituída.
+// O chamador segura r.mu para escrita desde a alteração da peça.
+func (r *Room) noteLobbyEditLocked(origin *Client) {
+	origin.lobbyChanges++
+	r.lobbyEdits++
+}
+
 // persistBoard writes the match's board — pieces, walls, and every player's fog memory — as it
 // stands NOW, for every definitive change to the board that is NOT a turn closing: the lobby's
 // moves, start_match, and — between turns — the master's piece actions (applyMasterPieceAction,
@@ -116,9 +124,11 @@ func payloadToPiece(p PieceMovedPayload) mapentity.Piece {
 // takes the same snapshot (boardSnapshotLocked) and hands it to PersistTurnClose, so the board
 // is written in the turn's own transaction (owner decision, 2026-10-01).
 //
-// persistMu wraps the snapshot AND the write, so two saves racing from two read pumps land in
-// the order their snapshots were taken; r.mu is only held for the snapshot, never across the
-// round trip. A failure is logged and swallowed — the table goes on, same policy as
+// persistMu protege a captura e a gravação para que gravações concorrentes
+// de diferentes ReadPumps sigam a ordem das capturas. A sala toma r.mu para capturar
+// o tabuleiro, solta a trava durante a gravação e, em caso de sucesso, volta a
+// tomá-la para confirmar as edições pendentes do lobby incluídas no retrato.
+// A failure is logged and swallowed — the table goes on, same policy as
 // persistClosedTurn.
 //
 // r.deps.SaveBoardUC == nil means the room has no persistence capability, the same "field left
@@ -199,12 +209,22 @@ func (r *Room) persistBoardLocked(ctx context.Context, reason string, outsideTur
 		return
 	}
 	b, mems := r.boardSnapshotLocked()
+	edits := r.lobbyEdits
+	pending := edits != r.lobbySaved
 	r.mu.RUnlock()
 	if b == nil {
 		return
 	}
 	if err := r.deps.SaveBoardUC.Save(ctx, b, mems); err != nil {
 		log.Printf("persistBoard(%s) FAILED — board of match %s was NOT saved: %v", reason, r.matchUUID, err)
+		return
+	}
+	if pending {
+		// Confirme só as edições do retrato. Uma troca de anexo
+		// durante a escrita já pode ter avançado essa marca.
+		r.mu.Lock()
+		r.lobbySaved = max(r.lobbySaved, edits)
+		r.mu.Unlock()
 	}
 }
 
