@@ -71,10 +71,28 @@ func (s *MatchSession) checkDoorConfirmation(owner uuid.UUID, a *action.Action) 
 	return nil
 }
 
-// A sala já aplicou o passo e a interação da abertura e atualizou a visão.
-// Descobrir a passagem depois não permite saber quem a abriu.
-func (s *MatchSession) RecordInteractionReaders() {
-	s.recordDoorReaders(s.interactionsAtOpen, service.WallResultKindInteract)
+// ApplyOpeningInteraction aplica uma ocorrência da lista que resolveOpening
+// guardou, sem reexecutar os testes nem o golpe. Entre a previsão e a vez
+// desta porta, o fechamento anterior, o passo de chegada ou outra parede
+// do lote podem ter permitido ao PJ descobrir a passagem.
+func (s *MatchSession) ApplyOpeningInteraction(a *action.Action, index int) service.WallResult {
+	wr := &s.interactionsAtOpen[index]
+	// Somente uma tentativa sem efeito pode ganhar permissão. Assim um
+	// toggle já aceito mantém o sentido, inclusive se o alvo se repetir.
+	if wr.Failure != "" && service.PrivateDoor(wr.UpdatedWall) {
+		w := wr.UpdatedWall
+		*wr = service.ResolveWallInteraction(w, a.Interact, s.canUseSecretDoor(a, w))
+	}
+	if wr.Failure == "" {
+		s.UpdateWall(wr.UpdatedWall)
+	}
+	return *wr
+}
+
+// A sala já aplicou a interação e atualizou a visão. Descobrir a porta
+// na mudança seguinte do mesmo lote não permite saber quem a abriu.
+func (s *MatchSession) RecordInteractionReaders(index int) {
+	s.recordDoorReaders(s.interactionsAtOpen[index:index+1], service.WallResultKindInteract)
 }
 
 func (s *MatchSession) recordDoorReaders(results []service.WallResult, kind service.WallResultKind) {

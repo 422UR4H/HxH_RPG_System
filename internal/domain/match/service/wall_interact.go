@@ -57,15 +57,14 @@ func ApplyWallInteract(w mapentity.WallSegment, interact *action.Interact, byMas
 	return w, true
 }
 
-func (in ResolveInput) resolveInteraction(a *action.Action, w mapentity.WallSegment) WallResult {
-	visible := w
-	if PrivateDoor(w) {
-		visible = WallForPlayer(w, in.CanUseSecretDoor != nil && in.CanUseSecretDoor(a, w))
-	}
+// ResolveWallInteraction usa a parede que o personagem conhece para
+// calcular o efeito e a falha, sem mudar a revelação pública.
+func ResolveWallInteraction(w mapentity.WallSegment, interact *action.Interact, knowsDoor bool) WallResult {
+	visible := WallForPlayer(w, knowsDoor)
 	result := WallResult{Kind: WallResultKindInteract, UpdatedWall: w}
-	updated, ok := ApplyWallInteract(visible, a.Interact, false)
+	updated, ok := ApplyWallInteract(visible, interact, false)
 	if !ok {
-		result.Failure = interactFailure(visible, a.Interact)
+		result.Failure = interactFailure(visible, interact)
 		return result
 	}
 	// A interação do personagem não revela a porta para a mesa.

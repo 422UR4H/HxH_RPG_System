@@ -2013,8 +2013,11 @@ duplicado no caminho REST.
 
 `Viewer.PlayerID` identifica o jogador em ambas as leituras. O dono do
 personagem pode desconhecer a porta que mirou. Na abertura, o resolvedor
-consulta `CanUseSecretDoor` e entrega a `ApplyWallInteract` a parede como
-o personagem a conhece. A abertura por NPC exige a confirmação do mestre
+consulta `CanUseSecretDoor`. A sala aplica as interações em ordem, depois
+do fechamento anterior e do passo da peça. Se o PJ ganhou visão da porta
+aberta nesse intervalo ou na interação anterior, a sessão usa
+`ResolveWallInteraction` para rever a tentativa que antes ficaria sem efeito.
+O golpe e as rolagens ficam intactos. A abertura por NPC exige a confirmação do mestre
 quando nenhum jogador conhece a passagem. A mão direta do mestre usa o
 tabuleiro real e continua ignorando a tranca.
 

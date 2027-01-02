@@ -43,6 +43,11 @@ porta, a interação já considera a Vida restante. Se a porta caiu, não há in
 nem aviso de mudança de estado. Se resistiu, a sala grava primeiro o tabuleiro com o
 dano e só então aplica a interação na abertura do próximo turno.
 
+O fechamento e o passo de chegada podem dar visão de uma porta aberta.
+Antes de aplicar cada interação, `ApplyOpeningInteraction` revê a permissão
+de uma tentativa sem efeito em porta secreta. A sessão e a prévia do mestre
+recebem o mesmo resultado. Um `toggle` já aceito mantém seu sentido.
+
 A sessão guarda o resultado de cada interação até o fechamento, inclusive se falhou.
 A prévia, a reconexão do mestre e a resolução liquidada mostram o que a abertura fez.
 Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interação traz
@@ -50,8 +55,9 @@ Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interaç�
 recalculado sobre o tabuleiro atual.
 
 Para uma porta secreta sem revelação pública, a sala fixa os leitores
-da interação depois de atualizar a visão na abertura. A sessão fixa os
-do golpe no fechamento. O JSONB de `turns.resolution` guarda
+de cada interação depois de atualizar a visão e antes da próxima parede
+do lote. A sessão fixa os leitores do golpe no fechamento.
+O JSONB de `turns.resolution` guarda
 `hiddenSecretDoor` e, quando há leitores, `doorReaders` por resultado.
 Esses campos internos permitem ao [histórico](../../api/match-history.md)
 preservar o que cada jogador sabia, sem consultar o mapa atual. A ausência

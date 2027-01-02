@@ -665,6 +665,12 @@ Numa `secret_door` sem revelação pública, recebem o aviso o mestre, os
 jogadores que já a descobriram e quem a vê abrir. No lobby, só o mestre.
 Uma passagem comum ou revelada pelo mestre continua a avisar todos.
 
+Entre interações do mesmo lote, a sala atualiza a visão. Por exemplo, o
+mestre abre uma porta secreta e fecha a porta comum que permitia vê-la.
+O jogador que a viu abrir conserva a descoberta. Na ordem inversa, ele só
+vê a porta comum fechar. Se a mão do mestre abre e fecha a própria porta
+secreta no mesmo lote, quem a viu recebe os dois avisos.
+
 **Vazamento conhecido (adiado):** um jogador que já conhece uma porta fica
 sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
 parede, não o *estado* visto; guardar o estado é evolução futura (o valor de `Seen` em

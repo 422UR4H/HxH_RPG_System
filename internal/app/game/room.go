@@ -1441,7 +1441,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// table sees the turn that ended finish moving before the next one starts.
 				r.applyClosedEscapes(closedTurn, result.ClosedResolution)
 				// O aviso do golpe acompanha o fechamento, depois das fugas.
-				r.broadcastWallResults(session, result.ClosedResolution, domainservice.WallResultKindAttack)
+				r.broadcastWallDamage(result.ClosedResolution)
 				// The board — the escape's piece included — is written by persistClosedTurn, in the
 				// turn's own transaction (spec §4.3, "Quando persiste"; owner decision 2026-10-01):
 				// the board on disk and the turns on disk never disagree. Before announceOpenedTurn
@@ -1692,7 +1692,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// table sees the turn that ended finish moving before the next one starts.
 				r.applyClosedEscapes(closedTurn, result.ClosedResolution)
 				// O aviso do golpe acompanha o fechamento, depois das fugas.
-				r.broadcastWallResults(session, result.ClosedResolution, domainservice.WallResultKindAttack)
+				r.broadcastWallDamage(result.ClosedResolution)
 				// The board — the escape's piece included — is written by persistClosedTurn, in the
 				// turn's own transaction (spec §4.3, "Quando persiste"; owner decision 2026-10-01):
 				// the board on disk and the turns on disk never disagree. Before announceOpenedTurn
@@ -2127,7 +2127,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// with the piece still in its old slot.
 		r.applyClosedEscapes(closedTurn, result.Resolution)
 		// O aviso do golpe acompanha o fechamento, depois das fugas.
-		r.broadcastWallResults(session, result.Resolution, domainservice.WallResultKindAttack)
+		r.broadcastWallDamage(result.Resolution)
 		// Same as the two implicit closes: the board — the escape's piece included — is written
 		// by persistClosedTurn, in the turn's own transaction (spec §4.3).
 		r.persistClosedTurn(session, closedTurn, result.Resolution, nil, result.Damaged)
@@ -2499,7 +2499,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				views  map[uuid.UUID]masteraction.View
 			}
 			var changed []wallRecord
-			for _, targetID := range ma.TargetID {
+			for i, targetID := range ma.TargetID {
 				wallID := targetID.String()
 				r.mu.RLock()
 				_, exists := r.walls[wallID]
@@ -2528,6 +2528,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 					views = r.broadcastWallStateChangedGated(wallID, updated.Open, updated.Locked)
 				}
 				changed = append(changed, wallRecord{wallID: wallID, views: views})
+				// A próxima parede do lote já usa a visão e as descobertas desta mudança.
+				if i+1 < len(ma.TargetID) {
+					r.pushVisibilityUpdates()
+				}
 			}
 			r.refreshStrikeReach()
 			if r.afterWallNotice != nil {
@@ -3166,7 +3170,7 @@ func (r *Room) announceOpenedTurn(
 	if res != nil {
 		// A porta abre com o passo de quem a alcança na abertura do turno.
 		// Os golpes caem no fechamento, dentro de MatchSession.applyResolution.
-		r.broadcastWallResults(session, res, domainservice.WallResultKindInteract)
+		r.applyOpeningInteractions(session, &act, res)
 		// The projection for the turn just opened. publishResolution keeps this master-only on
 		// its own: the mechanics are public when a turn opens, but the calculation stays with
 		// the master until it closes (IsSettled is false here).
@@ -5621,41 +5625,47 @@ func (r *Room) mirrorWallLocked(w mapentity.WallSegment) {
 	r.walls[w.ID] = w
 }
 
-// O golpe chega aplicado. A interação só entra no tabuleiro na abertura,
-// depois de gravar o turno anterior. Uma tentativa sem efeito não gera aviso.
-func (r *Room) broadcastWallResults(session *matchsession.MatchSession, res *domainservice.TurnResolution, kind domainservice.WallResultKind) {
+// O golpe chega aplicado. O aviso de dano depende da visão da parede e
+// não carrega o tipo dela, inclusive para uma porta ainda desconhecida.
+func (r *Room) broadcastWallDamage(res *domainservice.TurnResolution) {
 	if res == nil {
 		return
 	}
 	changed := false
 	for _, wr := range res.WallResults {
-		if wr.Kind != kind || wr.Failure != "" {
-			continue
-		}
-		switch wr.Kind {
-		case domainservice.WallResultKindAttack:
-			// HP changes are gated per-player by line of sight to the wall midpoint.
-			// The payload carries no wall type, so this is safe even for secret doors.
+		if wr.Kind == domainservice.WallResultKindAttack && wr.Failure == "" {
 			r.broadcastWallHpChanged(wr.UpdatedWall)
 			changed = true
-		case domainservice.WallResultKindInteract:
-			r.mu.Lock()
-			session.UpdateWall(wr.UpdatedWall)
-			r.mirrorWallLocked(wr.UpdatedWall)
-			r.mu.Unlock()
-			w := wr.UpdatedWall
-			r.broadcastWallStateChangedGated(w.ID, w.Open, w.Locked)
-			changed = true
-		default:
-			continue
 		}
 	}
 	if changed {
 		r.pushVisibilityUpdates()
 	}
-	if kind == domainservice.WallResultKindInteract && len(res.WallResults) != 0 {
+}
+
+// Depois de gravar o turno anterior e mover a peça, cada interação lê o
+// tabuleiro deixado pela anterior. Uma tentativa sem efeito não gera aviso.
+func (r *Room) applyOpeningInteractions(session *matchsession.MatchSession, a *action.Action, res *domainservice.TurnResolution) {
+	index := 0
+	for i, wr := range res.WallResults {
+		if wr.Kind != domainservice.WallResultKindInteract {
+			continue
+		}
 		r.mu.Lock()
-		session.RecordInteractionReaders()
+		wr = session.ApplyOpeningInteraction(a, index)
+		res.WallResults[i] = wr
+		w := wr.UpdatedWall
+		if wr.Failure == "" {
+			r.mirrorWallLocked(w)
+		}
 		r.mu.Unlock()
+		if wr.Failure == "" {
+			r.broadcastWallStateChangedGated(w.ID, w.Open, w.Locked)
+			r.pushVisibilityUpdates()
+		}
+		r.mu.Lock()
+		session.RecordInteractionReaders(index)
+		r.mu.Unlock()
+		index++
 	}
 }

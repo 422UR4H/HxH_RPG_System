@@ -127,7 +127,7 @@ posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
 
-Depois dos avisos de parede, `publishWallSight` toma `mapPublishMu` para
+Depois do aviso de cada interação com parede, `publishWallSight` toma `mapPublishMu` para
 escrita. Sob `r.mu`, recalcula a visão dos participantes e identifica quem
 ganhou ou perdeu a visão de peças ou paredes. A descoberta de uma
 [porta secreta](api/maps.md#máscara-de-porta-secreta-não-revelada) também

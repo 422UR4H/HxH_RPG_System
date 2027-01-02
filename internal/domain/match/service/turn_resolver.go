@@ -471,7 +471,8 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					})
 				}
 				if in.InteractionsAtOpen == nil && a.Interact != nil && !a.Chain.InteractSkipped {
-					res.WallResults = append(res.WallResults, in.resolveInteraction(&a, wall))
+					knows := !PrivateDoor(wall) || in.CanUseSecretDoor != nil && in.CanUseSecretDoor(&a, wall)
+					res.WallResults = append(res.WallResults, ResolveWallInteraction(wall, a.Interact, knows))
 				}
 
 			case TargetKindUnknown:

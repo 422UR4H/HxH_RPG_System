@@ -1862,7 +1862,24 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: Descoberta por leitor, confirmação do NPC e leitores do resultado na abertura e no fechamento.
+    notes: >-
+      Descoberta por leitor, confirmação do NPC e leitores do resultado na abertura e no fechamento.
+      A permissão considera a visão da chegada e os leitores são fixados por ocorrência no lote.
+
+  - code_path: internal/app/game/secret_door_transition_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: Visão a cada parede do lote, abertura do turno pelo atalho e descoberta ao chegar.
 
   - code_path: internal/domain/match/entity/action/interact.go
     dev_docs:

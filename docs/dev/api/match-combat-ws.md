@@ -316,8 +316,8 @@ parede sobre a aresta da grade, são as casas dos dois lados dela, sem as que s�
   exige encostar. Alcançar uma parede de longe por uma habilidade é coisa do mestre, pela mão
   dele (`enqueue_master_action`).
 - **Alvo personagem** não passa por esta checagem — ela só olha os `targetId` que são paredes.
-- A checagem é no enfileiramento, como o `move_blocked`. Se a peça for movida depois (fuga, arrasto
-  do mestre) antes de o turno abrir, a ação não é checada de novo.
+- O servidor mede o alcance no enfileiramento. Mover a peça depois por
+  uma fuga ou um arrasto do mestre não exige nova medição do alcance.
 
 A sala só confere o trajeto e o alcance de uma ação para o dono da ficha ou
 para o mestre pelo NPC. Tentar enviar por outra ficha produz a recusa de autoria
@@ -325,7 +325,10 @@ independentemente das paredes e da posição da peça.
 
 **Porta secreta.** Para o PJ que ainda não a descobriu, a porta funciona como uma
 parede comum. A tentativa ao alcance entra na fila e fica sem efeito se o
-jogador ainda desconhece a passagem quando o turno abre.
+jogador ainda desconhece a passagem quando a interação acontece.
+Se o golpe anterior derrubou uma divisória ou o passo do PJ permitiu ver
+a porta aberta, ele já pode fechá-la. Vale também quando `open_next_action`
+ou `pull_action` fecha o turno anterior e abre o próximo de uma vez.
 O trajeto de movimento ou escape, inclusive a casa de queda, encontra essa
 parede mesmo se a passagem estiver aberta fora da visão do jogador.
 Depois da [descoberta](maps.md#máscara-de-porta-secreta-não-revelada),
@@ -1399,8 +1402,9 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    destruída não aceita nada. O mestre pode agir de qualquer distância.
    A mão direta dispensa confirmação. Para uma porta secreta sem revelação
    pública, [`wall_state_changed`](maps.md#wall_state_changed) chega ao mestre,
-   a quem já a descobriu e a quem a vê abrir. Depois dos avisos das
-   paredes, cada jogador recebe [`visibility_updated`](maps.md#visibility_updated).
+   a quem já a descobriu e a quem a vê abrir. A sala processa `targetIds` em
+   ordem. Depois de cada mudança, cada jogador recebe
+   [`visibility_updated`](maps.md#visibility_updated) antes da próxima parede.
    Quem descobriu uma porta ou passou a ver um conjunto diferente de peças
    e paredes recebe também `map_full_state`. Essa interação
    **retorna sem ack**. Um `targetId` que EXISTE no tabuleiro mas cujo `interact.kind` não se
@@ -2536,6 +2540,9 @@ junto é de turno aberto.
   O mestre e quem conhecia a porta leem o resultado real. Quem viu a porta
   abrir já vê o resultado da interação. Quem chegou depois pode ver a
   passagem aberta quando o golpe cair sem saber quem a abriu.
+  Com várias paredes em `targetId`, cada interação tem seus próprios
+  leitores. Se a segunda porta dá visão da primeira, a descoberta vale
+  dali em diante.
   O [histórico](match-history.md) conserva os dois instantes.
 
 **Um `payout` é um modificador acumulado no personagem**, escrito na ficha dele no fechamento
