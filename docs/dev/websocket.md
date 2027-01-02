@@ -116,7 +116,7 @@ gravação termina.
 
 Na entrada ou troca de conexão, `Run` consulta o tabuleiro e a preferência
 do mestre, quando necessário, antes de tomar `mapPublishMu` para escrita.
-Sob `r.mu`, confere o fim da partida e inclui a conexão em `clients`.
+Sob `r.mu`, confere se a partida ou o lobby terminou e inclui a conexão em `clients`.
 Mantém a trava de publicação até enfileirar os [retratos iniciais](api/maps.md#map_full_state),
 inclusive os reenvios a quem já estava na mesa. Se o mestre arrastar
 uma peça após a captura, a sala pode calcular a nova visão enquanto
@@ -129,6 +129,14 @@ ativas. Antes de soltar a trava, esvazia `clients` e publica `endedMsg`.
 Os avisos de entrada e saída consultam essa lista sob a mesma trava.
 Se `Run` ainda não incluiu a conexão na lista, ele próprio entrega
 `endedMsg` e 4002 ao retomar o registro.
+
+No [cancelamento do lobby](api/game-lobby.md#lobby_closed), `CloseLobby`
+marca a sala como fechada, guarda `lobbyClosedMsg`, chama `closeAfter` nas
+conexões presentes e esvazia `clients` sob `r.mu`. O registro aceito confere
+o fechamento antes de substituir a conexão anterior e de novo ao entrar na
+lista. A aba que já recebeu `connection_replaced` mantém esse último aviso.
+A parada pelo Hub sozinha preserva a entrega dos retratos de um registro
+já aceito e fecha sem enviar `lobby_closed`.
 
 No lobby, os avisos de movimento e remoção pulam a conta de origem.
 Quando o comando muda o tabuleiro e a conexão que o enviou já fechou,
@@ -266,7 +274,11 @@ type IKickPlayer interface {
 
 - **StartMatch** verifica se o remetente é o mestre. Só chama `StartMatchUC.Start`
   no lobby. Um início já confirmado segue direto para `resumeStart`.
-- **KickPlayer**: Valida permissão de mestre, chama `KickPlayerUC.Kick` que rejeita o enrollment no banco, depois desconecta o client e envia `player_kicked` para todos.
+- **KickPlayer** valida a permissão do mestre e chama `KickPlayerUC.Kick` para
+  rejeitar a inscrição no banco. Sob `r.mu`, remove o jogador, enfileira
+  `player_kicked` com o fechamento do expulso e avisa os demais por `sendData`.
+  Uma aba já substituída não recebe o aviso. Quem entrar depois recebe a
+  lista atualizada em `room_state`.
 
 Depois do registro, as goroutines da sala não dependem do contexto HTTP.
 O contexto de `StartMatch` é cancelado por `Room.Stop`, inclusive com um registro

@@ -2277,6 +2277,16 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/lobby_registration_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Cancelamento do lobby e expulsão de terceiro durante a troca de aba.
+      Ordem de entrega na recuperação do mapa e na parada comum da sala.
+
   - code_path: internal/app/game/end_match_registration_test.go
     dev_docs:
       - path: docs/dev/websocket.md
@@ -2433,6 +2443,8 @@ mappings:
     notes: >-
       Permite pausar o registro e a remoção no lobby, conferir a peça sob a
       trava da sala e acompanhar a captura do mapa nos testes do WebSocket.
+      Na troca de aba, separa o fechamento da anterior da inclusão da nova
+      e permite observar a saída da sala.
 
   - code_path: internal/app/game/lobby_board_e2e_test.go
     dev_docs:
@@ -2509,7 +2521,9 @@ mappings:
     notes: >-
       transitionMu coordena a troca de mapa, o início e a retomada.
       O chat espera uma vaga na fila sem tomar a trava da transição.
-      No registro, a conexão anterior fecha com connection_replaced ou com o fim da partida.
+      No registro, o primeiro aviso final vale para a conexão anterior.
+      CloseLobby guarda lobby_closed para o registro já aceito.
+      KickPlayer remove o expulso e avisa as conexões que continuam abertas.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia

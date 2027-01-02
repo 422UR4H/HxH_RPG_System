@@ -10,11 +10,21 @@
 
 #### `lobby_closed`
 
-Broadcast to all clients when the master cancels the lobby (via `cancel_lobby`).
+Quando o mestre [cancela o lobby](#cancel_lobby), cada conexão ativa recebe
+`lobby_closed` e o quadro de fechamento sem código.
 
 ```json
-{ "type": "lobby_closed", "payload": "{}" }
+{ "type": "lobby_closed", "payload": {} }
 ```
+
+A sala também avisa quem já teve a entrada aceita. Se a aba nova ainda
+aguardava o primeiro estado, recebe só `lobby_closed` antes do fechamento.
+Se a sala já enfileirou `room_state`, ele chega antes do aviso. O mapa
+só chega se também entrou na fila antes do cancelamento.
+
+Na [troca de aba](#connection_replaced), se o cancelamento ocorrer antes
+da substituição, as duas abas recebem `lobby_closed`. Se a anterior já
+recebeu `connection_replaced`, só a nova recebe o cancelamento.
 
 #### `lobby_not_open`
 
@@ -71,18 +81,20 @@ de substituir uma conexão anterior da mesma conta. Se a partida acabou, vale
 
 #### `connection_replaced`
 
-The same account (master or player) opening a second connection — a second tab, a reload
-whose old tab did not close in time — makes the **last** connection win (B4, spec §4.6). The
-OLD connection gets:
+Ao abrir outra aba ou recarregar a página com a conexão anterior ainda ativa,
+o mestre ou jogador conserva seu lugar na **última conexão** (B4, spec §4.6).
+O servidor avisa a aba antiga com o código `connection_replaced`.
 
 ```json
 { "type": "error", "payload": { "code": "connection_replaced", "message": "Sua conta entrou de novo em outro lugar." } }
 ```
 
-and the server closes it right after. The lobby itself is untouched — the new connection
-keeps whatever seat the account had. Full contract (who receives it, what the client should
-do about it) in [`match-combat-ws.md`](match-combat-ws.md#connection_replaced), since the
-same `register` path is shared by the lobby and a live match.
+O servidor fecha a conexão antiga logo após esse aviso. A aba antiga
+não recebe mais mensagens, nem mesmo `lobby_closed` ou `player_kicked`.
+Se o mestre expulsar um terceiro durante a troca, antes do primeiro
+`room_state` da aba nova, a lista `players` desse estado já vem sem o
+expulso. A mesma [orientação para a aba antiga](match-combat-ws.md#connection_replaced)
+vale no lobby e na partida.
 
 #### `board_unavailable`
 
@@ -116,16 +128,18 @@ com a partida em andamento continua retornando `forbidden`.
 
 #### `cancel_lobby`
 
-Sent by the master to cancel the open lobby. Broadcasts `lobby_closed` to all connected clients and stops the room.
+O mestre cancela o lobby aberto. O servidor envia [`lobby_closed`](#lobby_closed)
+e encerra a sala.
 
 ```json
-{ "type": "cancel_lobby", "payload": "{}" }
+{ "type": "cancel_lobby", "payload": {} }
 ```
 
-Error if sender is not the master or room is not in lobby state:
+O servidor recusa o pedido se vier de um jogador ou se a sala já tiver
+saído do estado de lobby.
 
 ```json
-{ "type": "error", "payload": "{\"code\":\"forbidden\",\"message\":\"...\"}" }
+{ "type": "error", "payload": { "code": "forbidden", "message": "..." } }
 ```
 
 #### O tabuleiro é do servidor (B14, spec §4.3 "Quem carrega")

@@ -275,6 +275,9 @@ type Room struct {
 	// partida encerrada: nenhum comando roda mais e quem ainda entrar recebe ele e o 4002.
 	// Protegido por mu.
 	endedMsg []byte
+	// O cancelamento só vale para este lobby. Sob mu, inclusive enquanto
+	// uma conexão já aceita ainda espera para entrar em clients.
+	lobbyClosedMsg []byte
 
 	// lastAdjust é a janela de fusão dos ajustes do relógio (clock.go); nil = fechada.
 	// Protegido por mu.
@@ -533,6 +536,21 @@ func (r *Room) signalStop(signal func()) {
 	r.stopOnce.Do(signal)
 }
 
+// Um registro aceito pode encontrar a sala fechada antes da substituição
+// ou ao entrar em clients. Só o fim da partida leva o código 4002.
+// Um início interrompido fecha sem aviso. O chamador segura r.mu.
+func (r *Room) closeRegistrationIfFinishedLocked(client *Client) bool {
+	if r.endedMsg != nil {
+		sendMatchEnded(client, r.endedMsg)
+		return true
+	}
+	if r.state != RoomStateClosed {
+		return false
+	}
+	client.closeAfter(r.lobbyClosedMsg, nil)
+	return true
+}
+
 func (r *Room) Run() {
 	// B7 (spec §4.6): done is closed exactly once Run has genuinely stopped servicing this
 	// room's channels — every select alongside it (Register, ReadPump's unregister send) can
@@ -559,12 +577,9 @@ func (r *Room) Run() {
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
 			r.mu.Lock()
-			// Só um início interrompido fecha a sala enquanto Run espera
-			// nesta trava. Nos demais casos, conclua o registro já aceito.
-			if r.state == RoomStateClosed && r.endedMsg == nil {
+			if r.closeRegistrationIfFinishedLocked(client) {
 				r.mu.Unlock()
 				r.transitionMu.RUnlock()
-				client.Close()
 				continue
 			}
 			// Se o início já foi confirmado, o tabuleiro de lobby não
@@ -583,7 +598,7 @@ func (r *Room) Run() {
 			// Fechar done deixa a WritePump esvaziar send antes de sair.
 			// Quando Run atender o unregister da ReadPump antiga, removeClient
 			// confere o ponteiro e preserva a substituta (review focus 5).
-			if r.endedMsg == nil && hadOld && old != client {
+			if hadOld && old != client {
 				r.mu.Unlock()
 				replaced, _ := json.Marshal(NewErrorMessage(
 					"connection_replaced", "Sua conta entrou de novo em outro lugar.",
@@ -626,7 +641,7 @@ func (r *Room) Run() {
 			retryBoard := r.boardLoadFailed && noBoard
 			shouldLoadBoard := (isMaster && (r.session == nil || !r.boardLoaded)) ||
 				retryBoard || (r.session != nil && !r.boardLoaded && r.deps.MapDestination != nil)
-			ended := r.endedMsg != nil
+			ended := r.endedMsg != nil || r.lobbyClosedMsg != nil
 			r.mu.Unlock()
 
 			var boardCleared, loadFailed bool
@@ -644,12 +659,11 @@ func (r *Room) Run() {
 			// As leituras acima ficam fora da trava de publicação.
 			r.mapPublishMu.Lock()
 			r.mu.Lock()
-			// O fim pode ter sido gravado até durante a troca de conexão.
+			// A partida ou o lobby pode ter terminado durante a troca.
 			// Confira na mesma seção que inclui o cliente na lista do fim.
-			if endedMsg := r.endedMsg; endedMsg != nil {
+			if r.closeRegistrationIfFinishedLocked(client) {
 				r.mu.Unlock()
 				r.mapPublishMu.Unlock()
-				sendMatchEnded(client, endedMsg)
 				r.transitionMu.RUnlock()
 				continue
 			}
@@ -1157,37 +1171,26 @@ func (r *Room) KickPlayer(masterUUID uuid.UUID, playerUUID uuid.UUID) error {
 		return err
 	}
 
+	// A remoção e o aviso usam a mesma lista. Quem entrar depois já
+	// recebe o primeiro room_state sem o expulso.
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	client, ok := r.clients[playerUUID]
-	if ok {
-		delete(r.clients, playerUUID)
+	if !ok {
+		return nil
 	}
-	r.mu.Unlock()
+	delete(r.clients, playerUUID)
+	data, _ := json.Marshal(NewServerMessage(MsgTypePlayerKicked, PlayerKickedPayload{
+		UUID:     playerUUID,
+		Nickname: client.nickname,
+		Reason:   "kicked by master",
+	}))
 
-	if ok {
-		kickedMsg := NewServerMessage(MsgTypePlayerKicked, PlayerKickedPayload{
-			UUID:     playerUUID,
-			Nickname: client.nickname,
-			Reason:   "kicked by master",
-		})
-
-		// A mensagem entra na fila ANTES do sinal de fechamento: a WritePump esvazia a fila e só
-		// então escreve o quadro de fechamento, então o expulso lê player_kicked. Fecha-se pelo
-		// done, nunca fechando send: outra goroutine pode ter pegado este cliente antes do delete
-		// acima e estar enviando agora — enviar num canal fechado entra em pânico e derruba o
-		// servidor do jogo com todas as mesas.
-		client.SendMessage(kickedMsg)
-		client.Close()
-
-		data, _ := json.Marshal(kickedMsg)
-		r.mu.RLock()
-		for _, c := range r.clients {
-			select {
-			case c.send <- data:
-			default:
-			}
-		}
-		r.mu.RUnlock()
+	// A WritePump esvazia a fila antes do fechamento. Sinalize pelo done,
+	// nunca fechando send: outro remetente ainda pode ter este cliente.
+	client.closeAfter(data, nil)
+	for _, c := range r.clients {
+		c.sendData(data)
 	}
 	return nil
 }
@@ -1197,24 +1200,22 @@ func (r *Room) CloseLobby(masterUUID uuid.UUID) error {
 		return ErrNotMaster
 	}
 
-	r.mu.RLock()
-	state := r.state
-	r.mu.RUnlock()
-	if state != RoomStateLobby {
+	data, _ := json.Marshal(NewServerMessage(MsgTypeLobbyClosed, struct{}{}))
+	r.mu.Lock()
+	if r.state != RoomStateLobby {
+		r.mu.Unlock()
 		return ErrAlreadyPlaying // room is not in lobby state
 	}
 
-	msg := NewServerMessage(MsgTypeLobbyClosed, struct{}{})
-	data, _ := json.Marshal(msg)
-
-	r.mu.RLock()
+	// Reserve o último aviso das conexões presentes e guarde o mesmo
+	// aviso para o registro aceito que Run ainda não instalou.
+	r.state = RoomStateClosed
+	r.lobbyClosedMsg = data
 	for _, c := range r.clients {
-		select {
-		case c.send <- data:
-		default:
-		}
+		c.closeAfter(data, nil)
 	}
-	r.mu.RUnlock()
+	clear(r.clients)
+	r.mu.Unlock()
 
 	r.Stop()
 	return nil
