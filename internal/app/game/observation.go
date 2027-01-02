@@ -301,8 +301,10 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 		return change, matchsession.ErrSkillTestInvalid
 	}
 	if kind == MsgTypeEditStealth || kind == MsgTypeSetPerceptionViewers {
-		// Outra aba pode ter removido Escondido ou renovado a Furtividade
-		// com o mesmo efeito. A visão anterior também precisa ser a de agora.
+		// masterTurnMu impede outra aba de substituir a tentativa durante a
+		// gravação. Confira também a identidade ao retomar a sessão, pois
+		// uma nova Furtividade pode ter o mesmo efeito. A visão inclui
+		// quem entrou enquanto a sala esperava pelo banco.
 		if _, err := s.StealthAttempt(o.ID); err != nil {
 			return change, err
 		}

@@ -62,8 +62,11 @@ O desligamento cancela as leituras pendentes.
 
 Com a sessão pronta, a nova conexão do mestre pode receber o estado enquanto a anterior
 conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
-`close_turn` e [`end_match`](api/match-clock.md#end_match). Os outros comandos do
-mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
+`close_turn`, [`end_match`](api/match-clock.md#end_match), `set_perception_viewers` e
+`edit_stealth`. Os outros comandos do mestre tomam a mesma trava para leitura.
+Assim a [alteração de Furtividade ou dos leitores](match/skill-tests.md#tentativas-busca-e-leitores-na-sala)
+termina antes que outra aba possa invalidar a tentativa em gravação.
+O fim da partida espera inclusive a
 [inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
 da ação do mestre. A trava vem antes de `transitionMu` e das
 [travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala

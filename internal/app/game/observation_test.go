@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -222,6 +223,23 @@ func TestObservationSaveDropsOnlyCapturedPrefix(t *testing.T) {
 			}
 		})
 	}
+}
+
+// O primeiro aviso vem do comando da aba original. O segundo marca a
+// chegada da outra aba e indica se a escrita do mestre já exclui leitores.
+func (d *RoomDeps) ObservePerceptionLockForTest() <-chan bool {
+	arrivals := make(chan bool, 2)
+	d.beforeMasterLock = func(lock *sync.RWMutex, _ bool) {
+		held := !lock.TryRLock()
+		if !held {
+			lock.RUnlock()
+		}
+		select {
+		case arrivals <- held:
+		default:
+		}
+	}
+	return arrivals
 }
 
 // O comando de percepção já detém a leitura. A próxima leitura só falha

@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
-	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/matchboard"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
 )
 
@@ -22,8 +23,11 @@ type pendingObservationSave struct {
 
 type blockedObservationStore struct {
 	fakeSkillTestStore
-	saves chan pendingObservationSave
-	stop  chan struct{}
+	saves    chan pendingObservationSave
+	stop     chan struct{}
+	arrivals <-chan bool
+	status   fakeStatusEffectStore
+	current  skilltest.Observation
 }
 
 func (s *blockedObservationStore) SaveObservations(ctx context.Context, rows []skilltest.Observation) error {
@@ -35,11 +39,46 @@ func (s *blockedObservationStore) SaveObservations(ctx context.Context, rows []s
 	}
 	select {
 	case err := <-call.reply:
+		if err == nil {
+			s.mu.Lock()
+			for _, o := range rows {
+				if o.Kind == "stealth" {
+					s.current = o.Clone()
+				}
+			}
+			s.mu.Unlock()
+		}
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.stop:
 		return context.Canceled
+	}
+}
+
+// A mesa tem um efeito só. A recarga recupera a última tentativa que
+// chegou ao banco, inclusive se a gravação seguinte ainda estiver pendente.
+func (s *blockedObservationStore) CurrentObservations(_ context.Context, matchID uuid.UUID) ([]skilltest.Observation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current.MatchID != matchID {
+		return nil, errors.New("partida errada na recarga")
+	}
+	return []skilltest.Observation{s.current.Clone()}, nil
+}
+
+func (*blockedObservationStore) LoadOpen(context.Context, uuid.UUID) ([]skilltest.Batch, error) {
+	return nil, nil
+}
+
+func (s *blockedObservationStore) masterArrival(t *testing.T) bool {
+	t.Helper()
+	select {
+	case held := <-s.arrivals:
+		return held
+	case <-time.After(2 * time.Second):
+		t.Fatal("master command did not reach the lock")
+		return false
 	}
 }
 
@@ -58,7 +97,10 @@ func (s *blockedObservationStore) next(t *testing.T) pendingObservationSave {
 func observationTable(t *testing.T, visible bool, opts ...combatOpt) (*hiddenTable, *blockedObservationStore, skilltest.Observation) {
 	t.Helper()
 	store := &blockedObservationStore{saves: make(chan pendingObservationSave), stop: make(chan struct{})}
-	f := newStatusFixture(t, append(opts, withStatusEffectStore(&fakeStatusEffectStore{}), withRoomDeps(func(d *game.RoomDeps) { d.SkillTestRepo = store }))...)
+	f := newStatusFixture(t, append(opts, withStatusEffectStore(&store.status), withRoomDeps(func(d *game.RoomDeps) {
+		d.SkillTestRepo = store
+		store.arrivals = d.ObservePerceptionLockForTest()
+	}))...)
 	t.Cleanup(func() { close(store.stop) })
 	f.seedStatusBoard(t, statusNPCInSight)
 	f.setRollSource(faceSource(3))
@@ -72,6 +114,8 @@ func observationTable(t *testing.T, visible bool, opts ...combatOpt) (*hiddenTab
 		o.Grants = map[uuid.UUID]time.Time{f.bystanderUUID: o.At}
 		f.session.RememberObservation(o)
 	}
+	store.current = o.Clone()
+	store.status.effects = map[uuid.UUID][]statuseffect.Effect{o.ActorID: f.session.StatusEffectsOf(o.ActorID)}
 	m, p, b, mc, pc, bc := f.connectTable(t)
 	t.Cleanup(func() { _ = m.Close(); _ = p.Close(); _ = b.Close() })
 	return &hiddenTable{f, m, p, b, mc, pc, bc}, store, o
@@ -236,9 +280,14 @@ func TestObservationSaveKeepsRoomAvailable(t *testing.T) {
 	}
 }
 
-func startGrantAndReplaceMaster(t *testing.T, h *hiddenTable, store *blockedObservationStore, id uuid.UUID) pendingObservationSave {
+func startSaveAndReplaceMaster(t *testing.T, h *hiddenTable, store *blockedObservationStore, id uuid.UUID, edit bool) pendingObservationSave {
 	t.Helper()
-	sendWS(t, h.master, "set_perception_viewers", map[string]any{"attemptId": id, "visibility": map[string]any{"mode": "public"}})
+	if edit {
+		sendWS(t, h.master, "edit_stealth", map[string]any{"attemptId": id, "modifier": 3})
+	} else {
+		sendWS(t, h.master, "set_perception_viewers", map[string]any{"attemptId": id, "visibility": map[string]any{"mode": "public"}})
+	}
+	store.masterArrival(t)
 	call := store.next(t)
 	next := connectWS(t, h.f.server.URL, h.f.masterUUID, h.f.matchUUID)
 	t.Cleanup(func() { _ = next.Close() })
@@ -255,12 +304,14 @@ func TestObservationSaveBeforeMapChangeOnAnotherTab(t *testing.T) {
 	h, store, old := observationTable(t, false, withRoomDeps(func(d *game.RoomDeps) { d.MapDestination, d.MapWriter = maps, maps }))
 	maps.boards = h.f.boards
 	origin := lastMapFullState(t, h.bc).MapUUID
-	call := startGrantAndReplaceMaster(t, h, store, old.ID)
+	call := startSaveAndReplaceMaster(t, h, store, old.ID, false)
 	dest := uuid.NewString()
 	from := len(h.bc.snapshotMessages())
 	sendWS(t, h.master, "change_map", map[string]any{"mapUuid": dest, "expectedRevision": 0})
-	room, _ := h.f.hub.GetRoom(h.f.matchUUID)
-	room.WaitForMapChangeForTest(t)
+	if !store.masterArrival(t) {
+		room, _ := h.f.hub.GetRoom(h.f.matchUUID)
+		room.WaitForMapChangeForTest(t)
+	}
 	chatBarrier(t, h.player, h.pc, h.mc, h.bc)
 	call.reply <- nil
 	chatBarrier(t, h.master, h.mc, h.bc)
@@ -280,44 +331,170 @@ func TestObservationSaveBeforeMapChangeOnAnotherTab(t *testing.T) {
 	}
 }
 
-type pushStarted chan struct{}
-
-func (p pushStarted) RollDie(enum.DieSides) int {
-	select {
-	case p <- struct{}{}:
-	default:
+func checkObservationRestart(t *testing.T, h *hiddenTable, store *blockedObservationStore, id uuid.UUID, visible bool, total int) {
+	t.Helper()
+	_ = h.master.Close()
+	_ = h.player.Close()
+	_ = h.blind.Close()
+	f := h.f
+	_, participants := f.newSheetsAndParticipants(t)
+	roster := &matchNPCFixtureRepo{masterUUID: f.masterUUID, participants: participants}
+	f.depsHook = func(d *game.RoomDeps) {
+		d.InitSessionUC = appmatch.NewInitMatchSessionUC(roster, &fakeInitSheetLoader{t}, d.RoundRepo, nil, nil, nil).
+			WithStatusEffects(&store.status).WithSkillTests(store)
 	}
-	return 3
+	f.restart(t)
+	m, p, b, mc, pc, bc := f.connectTable(t)
+	defer m.Close() //nolint:errcheck
+	defer p.Close() //nolint:errcheck
+	defer b.Close() //nolint:errcheck
+	full, _ := fullStateFrom(t, "master after restart", mc)
+	owner, _ := fullStateFrom(t, "owner after restart", pc)
+	observer, _ := fullStateFrom(t, "observer after restart", bc)
+	board := lastMapFullState(t, bc)
+	if hasPiece(board.Pieces, attackerPieceID) != visible || (len(observer.StatusEffects[f.attackerID]) != 0) != visible || len(observer.Observations) != 0 {
+		t.Fatalf("restart restored visibility inconsistent with confirmed commands: visible=%t, want %t", hasPiece(board.Pieces, attackerPieceID), visible)
+	}
+	if len(full.Observations) != 1 || full.Observations[0].ID != id || full.Observations[0].Visibility == nil || (full.Observations[0].Visibility.Mode == "public") != visible {
+		t.Fatalf("wrong attempt on restart: %+v", full.Observations)
+	}
+	checkOwnerAttempt(t, owner, id, total)
 }
 
-func TestObservationSaveCannotOverwritePushOnAnotherTab(t *testing.T) {
+// Só solte a gravação de A depois de a outra aba chegar à trava.
+// Se entrou, espere que substitua ou remova A. Assim uma regressão
+// reproduz a recarga errada sem depender do escalonamento.
+func waitForAttemptConflict(t *testing.T, h *hiddenTable, store *blockedObservationStore, old uuid.UUID) {
+	t.Helper()
+	if store.masterArrival(t) {
+		return
+	}
+	if !waitUntil(2*time.Second, func() bool {
+		var changed bool
+		h.f.inRoomLock(t, func() {
+			_, err := h.f.session.StealthAttempt(old)
+			changed = err != nil
+		})
+		return changed
+	}) {
+		t.Fatal("second command neither waited nor replaced the attempt")
+	}
+}
+
+func TestObservationSaveBeforeRemovalOnAnotherTab(t *testing.T) {
 	h, store, old := observationTable(t, false)
-	call := startGrantAndReplaceMaster(t, h, store, old.ID)
-	rolled := make(pushStarted, 1)
-	h.f.inRoomLock(t, func() { h.f.setRollSource(rolled) })
-	sendWS(t, h.master, "enqueue_master_action", map[string]any{
-		"targetIds": []uuid.UUID{old.ActorID}, "move": map[string]any{"forced": true, "position": [3]int{15, 4}},
-	})
-	select {
-	case <-rolled:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the push could not renew the attempt")
-	}
-	// A rolagem já tomou r.mu. A próxima leitura vê o empurrão inteiro.
-	checkObservationSight(t, h, false)
+	call := startSaveAndReplaceMaster(t, h, store, old.ID, false)
+	store.status.setFail(errors.New("falha ao gravar a remoção"))
+	sendWS(t, h.master, "remove_status_effect", map[string]any{"statusEffectId": old.EffectID})
+	waitForAttemptConflict(t, h, store, old.ID)
+	chatBarrier(t, h.player, h.pc, h.mc, h.bc)
 	call.reply <- nil
-	pushed := store.next(t)
-	if len(pushed.rows) != 1 || pushed.rows[0].ID == old.ID || pushed.rows[0].EffectID != old.EffectID || pushed.rows[0].Everyone || len(pushed.rows[0].Grants) != 0 {
-		t.Fatalf("lost or rewrote the push: %+v", pushed.rows)
-	}
-	pushed.reply <- nil
 	chatBarrier(t, h.master, h.mc, h.pc, h.bc)
-	if len(piecesMovedOf(t, h.bc, attackerPieceID)) != 0 || h.mc.count(game.MsgTypePerceptionUpdated) != 1 || lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated).ID != pushed.rows[0].ID {
-		t.Fatal("stale grant after push")
+	writes, attempts := store.status.snapshot()
+	if attempts == 0 || len(writes) != 0 {
+		t.Fatal("expected a failed removal")
 	}
-	checkObservationSight(t, h, false)
-	full := reconnectMatchFullState(t, h.f, h.player, h.f.playerUUID)
-	checkOwnerAttempt(t, full, pushed.rows[0].ID, 6)
+	confirmed := h.mc.count(game.MsgTypePerceptionUpdated) == 1
+	checkObservationRestart(t, h, store, old.ID, confirmed, 6)
+	if !confirmed || lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated).ID != old.ID {
+		t.Fatal("missing grant before removal")
+	}
+}
+
+func TestObservationSaveBeforePushOnAnotherTab(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		edit, accept, failPush bool
+	}{
+		{"grant and push", false, true, false},
+		{"grant and failed push save", false, true, true},
+		{"rejected grant and failed push save", false, false, true},
+		{"edit and failed push save", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, store, old := observationTable(t, false)
+			call := startSaveAndReplaceMaster(t, h, store, old.ID, tc.edit)
+			sendWS(t, h.master, "enqueue_master_action", map[string]any{
+				"targetIds": []uuid.UUID{old.ActorID}, "move": map[string]any{"forced": true, "position": [3]int{15, 4}},
+			})
+			waitForAttemptConflict(t, h, store, old.ID)
+			checkObservationSight(t, h, false)
+			chatBarrier(t, h.player, h.pc, h.mc, h.bc)
+			if h.mc.count(game.MsgTypePerceptionUpdated) != 0 {
+				t.Fatal("premature confirmation")
+			}
+			if tc.accept {
+				call.reply <- nil
+			} else {
+				call.reply <- errors.New("falha da concessão")
+			}
+			pushed := store.next(t)
+			if len(pushed.rows) != 1 || pushed.rows[0].ID == old.ID || pushed.rows[0].EffectID != old.EffectID || pushed.rows[0].Everyone || len(pushed.rows[0].Grants) != 0 {
+				t.Fatalf("lost or rewrote the push: %+v", pushed.rows)
+			}
+			// Antes de devolver a gravação de B, o chat delimita tudo o que
+			// a outra aba já recebeu ao concluir o comando de A.
+			chatBarrier(t, h.player, h.pc, h.mc, h.bc)
+			confirmed := h.mc.count(game.MsgTypePerceptionUpdated) == 1
+			if confirmed {
+				a := lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated)
+				mode := "public"
+				if tc.edit {
+					mode = "players"
+				}
+				if a.ID != old.ID || a.Visibility == nil || a.Visibility.Mode != mode {
+					t.Fatalf("wrong confirmation before push save: %+v", a)
+				}
+			}
+			if tc.failPush {
+				pushed.reply <- errors.New("falha do empurrão")
+				retry := store.next(t)
+				if len(retry.rows) != 1 || retry.rows[0].ID != pushed.rows[0].ID {
+					t.Fatalf("wrong push retry: %+v", retry.rows)
+				}
+				retry.reply <- errors.New("falha na repetição")
+			} else {
+				pushed.reply <- nil
+			}
+			chatBarrier(t, h.master, h.mc, h.pc, h.bc)
+			// Agora B já substituiu A. Repetir a concessão de A não pode
+			// gravar nada nem mostrar a posição de B.
+			sendWS(t, h.master, "set_perception_viewers", map[string]any{
+				"attemptId": old.ID, "visibility": map[string]any{"mode": "public"},
+			})
+			awaitSkillTestError(t, "master", h.mc, "skill_test_invalid")
+			moved := piecesMovedOf(t, h.bc, attackerPieceID)
+			removed := countOf(pieceRemovedIDs(t, h.bc), attackerPieceID)
+			if confirmed && !tc.edit {
+				if len(moved) != 1 || moved[0].Slot.Col == nil || *moved[0].Slot.Col != 14 || removed != 1 {
+					t.Fatalf("expected only the original slot, then removal: moved %+v, removed %d", moved, removed)
+				}
+			} else if len(moved)+removed != 0 {
+				t.Fatal("showed an unconfirmed or private attempt")
+			}
+			reports := 1
+			if confirmed {
+				reports++
+			}
+			if h.mc.count(game.MsgTypePerceptionUpdated) != reports || h.bc.count(game.MsgTypePerceptionUpdated) != 0 {
+				t.Fatal("wrong number of private reports")
+			}
+			checkObservationSight(t, h, false)
+			full := reconnectMatchFullState(t, h.f, h.player, h.f.playerUUID)
+			checkOwnerAttempt(t, full, pushed.rows[0].ID, 6)
+			id, visible, total := pushed.rows[0].ID, false, 6
+			if tc.failPush {
+				id, visible = old.ID, confirmed && !tc.edit
+				if confirmed && tc.edit {
+					total = 9
+				}
+			}
+			checkObservationRestart(t, h, store, id, visible, total)
+			if confirmed != tc.accept || lastOf[ambushReport](t, h.mc, game.MsgTypePerceptionUpdated).ID != pushed.rows[0].ID {
+				t.Fatal("wrong confirmations across master tabs")
+			}
+		})
+	}
 }
 
 func TestObservationCommandsWaitForTurnClose(t *testing.T) {
