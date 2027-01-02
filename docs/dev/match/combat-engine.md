@@ -2390,9 +2390,14 @@ fechamento, `dropIdleDefenses` tira a defesa sentada que ficou suspensa.
 O repelir contra um golpe que está de pé não participa desse vaivém
 (`standingRepel`). Um status que o recuse segue a regra de qualquer reação: a
 fechada dá lugar à padrão, com a Defesa do corpo, e a aberta fica como está. A
-aberta continua valendo mesmo se o golpe cai e volta. Vale o que os status
-permitiam no instante da abertura (`freeAtOpening`): abrir um golpe que um status
-já tinha suspendido não o libera.
+aberta continua valendo mesmo se o golpe cai e volta.
+
+`noteStrikeOpening` registra uma única vez se os status permitiam repelir
+(`freeAtOpening`). Se Repelir substitui a padrão já aberta, a sessão faz o
+registro na troca, antes de retomar a corrente. Nos demais casos, registra
+na primeira abertura do golpe. Repetir `open_reaction` preserva essa leitura.
+Abrir um golpe já suspenso por um status não o libera enquanto o impedimento
+persistir.
 
 `HasCounterattackOpeningFor` distingue a Guarda pública da finta em que o alvo
 venceu por pelo menos 10. Só uma imitação de ataque abre nova oportunidade.

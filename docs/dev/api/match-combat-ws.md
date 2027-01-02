@@ -883,6 +883,12 @@ não aberta era ignorada e o alvo levava as passivas, embora ela já tivesse cob
 A ordem dos contra-ataques é a de abertura dos golpes, seguida pela de chegada
 dos que o mestre não abriu. A ordem das defesas não troca a dos golpes.
 
+Se Repelir (`repel`) já estava aberto quando o reator ficou Paralisado no
+ataque, repetir `open_reaction` conserva a primeira abertura. Vale também
+quando Repelir substituiu a padrão já aberta. Se o mestre elevar a CD de
+Acrobacia até o golpe cair e depois restaurar a CD, Repelir volta com os
+mesmos dados. Abrir um golpe que já estava impedido não remove o bloqueio.
+
 **`nothing` nunca precisa ser aberto.** "Não fiz nada" não tem narração — a mesa já vê na
 resolução —, então ele entra na cadeia sem ser aberto e não segura o
 [`close_turn`](#close_turn). Mas **pode** ser aberto, como qualquer reação: abrir é também onde
