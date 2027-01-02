@@ -114,8 +114,12 @@ type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
 	// A reconexão troca o socket sem interromper o comando em curso.
-	// Mudar de turno e encerrar a partida excluem os demais comandos do
-	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
+	// Mudar de turno, encerrar a partida, buscar e editar a Furtividade
+	// ou seus leitores excluem os demais comandos do mestre. Outra aba
+	// só pode substituir ou remover a tentativa depois da confirmação.
+	// A troca de mapa espera aqui antes de disputar transitionMu com
+	// o registro de jogadores durante a gravação da percepção.
+	// O fim espera a inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
@@ -1229,7 +1233,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 	}
 	if r.IsMaster(client.userUUID) {
 		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
-			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
+			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch ||
+			incoming.Type == MsgTypeSetPerceptionViewers || incoming.Type == MsgTypeEditStealth ||
+			incoming.Type == MsgTypeRequestSearch
 		if observe := r.deps.beforeMasterLock; observe != nil {
 			observe(&r.masterTurnMu, exclusive)
 		}
@@ -1257,8 +1263,12 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	if incoming.Type == MsgTypeChangeMap {
-		r.transitionMu.Lock()
-		defer r.transitionMu.Unlock()
+		// changeMap recusa o jogador sem consultar o mapa. Enfileirar uma
+		// escrita para essa recusa bloquearia o próximo registro em Run.
+		if r.IsMaster(client.userUUID) {
+			r.transitionMu.Lock()
+			defer r.transitionMu.Unlock()
+		}
 		r.handleChangeMap(client, incoming.Payload)
 		return
 	}

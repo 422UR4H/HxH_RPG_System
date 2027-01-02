@@ -687,12 +687,37 @@ A tentativa encerrada que perdeu os vínculos de turno e ação recebe
 após reidratar e distingue o caso de um empurrão realizado entre turnos.
 Ocorrências antigas sem esses vínculos nem a marca seguem o tratamento legado.
 
-Entre turnos, o empurrão acrescenta uma tentativa às pendências.
-`flushPendingObservations` conserva a ordem com `persistMu` e solta a trava da sala
-durante a escrita. A gravação do tabuleiro e a troca de mapa tentam recuperar
-as pendências. Se ainda faltar gravar a tentativa ou o efeito Escondido, a
-posição nova não substitui a antiga no banco. Isso evita reabrir uma posição
-nova para leitores antigos após reiniciar.
+Entre turnos, `request_search`, `edit_stealth` e `set_perception_viewers` levam
+as pendências junto com o pedido. Sob `persistMu` e `r.mu`, a sala copia as
+observações com `Observation.Clone` e substitui na cópia a tentativa de mesmo
+id. Mantém `persistMu` e solta `r.mu` para chamar `SaveObservations` com prazo
+de 15 segundos. Enquanto o banco responde, o chat dos jogadores continua e a
+reconexão mostra a tentativa vigente, sem antecipar o pedido. Em erro ou prazo
+vencido, a sala preserva as pendências e recusa o pedido com `game_error`.
+
+Nos três comandos, a sala toma [`masterTurnMu` para escrita](../websocket.md#arquitetura)
+antes da leitura de `transitionMu` e só a solta depois dos avisos. Assim a troca
+de mapa pedida por outra aba espera sem bloquear quem se reconecta, inclusive
+durante uma busca.
+
+Na edição ou troca de leitores, se um empurrão ou a remoção
+de Escondido em outra aba já invalidou o id, a sala recusa o pedido com
+`skill_test_invalid` antes de gravar. Se o pedido veio primeiro, a outra aba
+espera. Assim, se a gravação do empurrão falhar, a recarga só recupera a
+lista anterior com as alterações que a sala aceitou.
+
+Ao voltar a `r.mu` após o sucesso, a sala descarta só o prefixo que copiou.
+Antes de instalar a edição ou os leitores, confere a sessão, o turno e o
+**id da tentativa vigente**. Um empurrão pode reutilizar o mesmo efeito.
+Para entregar ou retirar peças, a sala compara a visão de quem está conectado
+imediatamente antes e depois da troca de leitores. Assim a revogação alcança
+quem entrou durante a gravação.
+
+O empurrão usa `flushPendingObservations` sob `persistMu` e com o mesmo prazo.
+A gravação do tabuleiro e a troca de mapa tentam recuperar as pendências.
+Se ainda faltar gravar a tentativa ou o efeito Escondido, a posição nova
+não substitui a antiga no banco. Isso evita reabrir uma posição nova para
+leitores antigos após reiniciar.
 
 O contrato de [Furtividade e busca](../api/match-skill-tests.md#furtividade-e-busca)
 descreve a lista atual. No [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)

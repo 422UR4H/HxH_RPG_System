@@ -711,7 +711,10 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
+    notes: >-
+      Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
+      Entre turnos, a sala grava sem reter r.mu e confere a tentativa antes de mudar a visão.
+      A edição e a troca de leitores terminam antes do empurrão ou da remoção em outra aba.
   - code_path: internal/app/wire/skilltestwire/stealth.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -799,7 +802,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
-    notes: Tentativa de Furtividade, busca e emboscada
+    notes: Tentativa de Furtividade, busca e emboscada. Observation.Clone separa os testes e as permissões para a gravação.
   - code_path: internal/gateway/pg/skilltest/observation.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -2529,8 +2532,11 @@ mappings:
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
-      masterTurnMu exclui os demais comandos do mestre nas transições de turno
-      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      masterTurnMu exclui os demais comandos do mestre nas transições de turno,
+      em end_match, request_search, set_perception_viewers e edit_stealth.
+      Na gravação de percepção, change_map do mestre espera antes de tomar
+      transitionMu. A sala recusa o pedido de um jogador sem tomar essa trava.
+      O fim espera a inscrição do NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.
