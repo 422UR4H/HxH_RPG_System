@@ -187,9 +187,25 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 		return nil, nil
 	}
 	now := r.now()
+	var paid elapsedCharge
+	if p.ConfirmPreview == nil {
+		paid = r.chargeBeforeTransitionLocked(s, change, now)
+		if paid.pause != nil {
+			// transitionMu exclui comandos e o tick até terminar a troca.
+			// Grave o aviso antes de calcular a troca a partir da pausa.
+			r.mu.Unlock()
+			if r.deps.ClockRepo != nil {
+				r.persistClockLocked(s, pauseEvent(paid.pause), "real time dying")
+			}
+			r.announceElapsed(s, paid)
+			paid = elapsedCharge{}
+			r.mu.Lock()
+		}
+	}
 	kind := mapPreviewKind(p.MapUUID)
 	charge, hold, err := r.mapChargeLocked(s, change, kind, p.ConfirmPreview, now)
 	if err == nil && hold != nil {
+		hold.elapsed = paid
 		r.mu.Unlock()
 		return s, hold
 	}
@@ -244,6 +260,7 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 		r.mu.Lock()
 		requeued := r.requeuedByLedgerLocked(s, before, chargedCharacters(res))
 		r.mu.Unlock()
+		r.announceElapsed(s, paid)
 		r.announceCharge(news)
 		r.announceRequeued(requeued)
 		fail("game_error", "Não foi possível salvar a troca de mapa.")
@@ -275,6 +292,7 @@ func (r *Room) changeMap(c *Client, raw json.RawMessage) (*matchsession.MatchSes
 		r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
 	}
 	// A cobrança já foi gravada com a troca: antes do relógio, como no change_scene.
+	r.announceElapsed(s, paid)
 	r.announceCharge(news)
 	var pause, advance []byte
 	if plan.Pause != nil {

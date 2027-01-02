@@ -123,6 +123,52 @@ func checkController(s *matchsession.MatchSession, controller *uuid.UUID) error 
 	return nil
 }
 
+// ValidateStatusApplication verifica os alvos e o rascunho sem rolar a CD
+// nem decidir se o efeito vai somar. Essa decisão usa o estado após o acerto.
+func ValidateStatusApplication(s *matchsession.MatchSession, masterUUID uuid.UUID, in ApplyStatusEffectInput, now time.Time) error {
+	if err := checkStatusTargets(s, masterUUID, in); err != nil {
+		return err
+	}
+	params, err := in.Draft.Params.ForValidation()
+	if err != nil {
+		return err
+	}
+	in.Draft.Params = params
+	for _, id := range in.CharacterIDs {
+		if _, _, _, err := statuseffect.Apply(nil, id, in.Draft, func() uuid.UUID { return uuid.Nil }, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkStatusTargets(s *matchsession.MatchSession, masterUUID uuid.UUID, in ApplyStatusEffectInput) error {
+	// O Morto entra só pela regra, no fechamento do turno (decisão 9 do plano).
+	if in.Draft.Kind == statuseffect.KindDead {
+		return invalidParams("O Morto entra só pela regra.")
+	}
+	if len(in.CharacterIDs) == 0 {
+		return invalidParams("Escolha ao menos um personagem.")
+	}
+	seen := make(map[uuid.UUID]struct{}, len(in.CharacterIDs))
+	for _, id := range in.CharacterIDs {
+		if _, dup := seen[id]; dup {
+			return invalidParams("Um personagem foi escolhido duas vezes.")
+		}
+		seen[id] = struct{}{}
+		if _, err := s.GetCharSheet(id); err != nil {
+			return err
+		}
+	}
+	if err := checkAudience(s, masterUUID, in.Draft.Audience); err != nil {
+		return err
+	}
+	if err := checkHolder(s, in.Draft.Params.HolderID); err != nil {
+		return err
+	}
+	return checkController(s, in.Draft.Params.ControllerID)
+}
+
 func (uc *StatusEffectsUC) Apply(
 	s *matchsession.MatchSession, masterUUID, callerUUID uuid.UUID, in ApplyStatusEffectInput, now time.Time,
 ) (StatusEffectChange, error) {
@@ -132,27 +178,7 @@ func (uc *StatusEffectsUC) Apply(
 	// O Postgres guarda microssegundos: truncar aqui faz memória e disco concordarem e
 	// mantém estável, depois de um reinício, a ordem por applied_at (ex.: Inconsciente/Caído).
 	now = now.Truncate(time.Microsecond)
-	// O Morto entra só pela regra, no fechamento do turno (decisão 9 do plano).
-	if in.Draft.Kind == statuseffect.KindDead {
-		return StatusEffectChange{}, invalidParams("O Morto entra só pela regra.")
-	}
-	if len(in.CharacterIDs) == 0 {
-		return StatusEffectChange{}, invalidParams("Escolha ao menos um personagem.")
-	}
-	seen := make(map[uuid.UUID]struct{}, len(in.CharacterIDs))
-	for _, id := range in.CharacterIDs {
-		if _, dup := seen[id]; dup {
-			return StatusEffectChange{}, invalidParams("Um personagem foi escolhido duas vezes.")
-		}
-		seen[id] = struct{}{}
-		if _, err := s.GetCharSheet(id); err != nil {
-			return StatusEffectChange{}, err
-		}
-	}
-	if err := checkAudience(s, masterUUID, in.Draft.Audience); err != nil {
-		return StatusEffectChange{}, err
-	}
-	if err := checkHolder(s, in.Draft.Params.HolderID); err != nil {
+	if err := checkStatusTargets(s, masterUUID, in); err != nil {
 		return StatusEffectChange{}, err
 	}
 	// A CD do Preso rola uma vez por comando: o mesmo efeito (e a mesma CD) para todo o lote.
@@ -173,9 +199,6 @@ func (uc *StatusEffectsUC) Apply(
 	var existing []uuid.UUID
 	var existsCause error
 	for i, id := range in.CharacterIDs {
-		if err := checkController(s, in.Draft.Params.ControllerID); err != nil {
-			return StatusEffectChange{}, err
-		}
 		next, added, merged, err := statuseffect.ApplyWithSumFields(s.StatusEffectsOf(id), id, draft, fields, uc.newID, now)
 		if errors.Is(err, statuseffect.ErrAlreadyApplied) {
 			// Segue o lote para nomear todos; qualquer outra recusa ainda para na primeira.
@@ -226,6 +249,46 @@ func applicationWrites(next, added []statuseffect.Effect, merged *statuseffect.E
 	return next, append(writes, children...)
 }
 
+// ValidateStatusEdit só confere o pedido. A execução decide se o efeito
+// pode mudar com o progresso que já inclui o tempo vencido.
+func ValidateStatusEdit(s *matchsession.MatchSession, masterUUID, id uuid.UUID, p statuseffect.Patch, now time.Time) error {
+	cur, err := checkEditTarget(s, masterUUID, id, p, now)
+	if err != nil {
+		return err
+	}
+	if p.Params != nil {
+		params, err := p.Params.ForValidation()
+		if err != nil {
+			return err
+		}
+		p.Params = &params
+	}
+	return statuseffect.ValidateEdit(cur, p)
+}
+
+func checkEditTarget(s *matchsession.MatchSession, masterUUID, id uuid.UUID, p statuseffect.Patch, now time.Time) (statuseffect.Effect, error) {
+	cur, ok := s.FindStatusEffect(id)
+	if !ok {
+		// Pede ao domínio o erro de não encontrado, para ter uma só redação.
+		_, _, _, _, err := statuseffect.Edit(nil, id, p, now)
+		return cur, err
+	}
+	if p.SetAudience {
+		if err := checkAudience(s, masterUUID, p.Audience); err != nil {
+			return cur, err
+		}
+	}
+	if p.Params != nil {
+		if err := checkController(s, p.Params.ControllerID); err != nil {
+			return cur, err
+		}
+		if err := checkHolder(s, p.Params.HolderID); err != nil {
+			return cur, err
+		}
+	}
+	return cur, nil
+}
+
 func (uc *StatusEffectsUC) Edit(
 	s *matchsession.MatchSession, masterUUID, callerUUID, id uuid.UUID, p statuseffect.Patch, now time.Time,
 ) (StatusEffectChange, error) {
@@ -233,24 +296,11 @@ func (uc *StatusEffectsUC) Edit(
 		return StatusEffectChange{}, err
 	}
 	now = now.Truncate(time.Microsecond) // mesmo motivo do Apply
-	cur, ok := s.FindStatusEffect(id)
-	if !ok {
-		// Pede ao domínio o erro de não encontrado, para ter uma só redação.
-		_, _, _, _, err := statuseffect.Edit(nil, id, p, now)
+	cur, err := checkEditTarget(s, masterUUID, id, p, now)
+	if err != nil {
 		return StatusEffectChange{}, err
 	}
-	if p.SetAudience {
-		if err := checkAudience(s, masterUUID, p.Audience); err != nil {
-			return StatusEffectChange{}, err
-		}
-	}
 	if p.Params != nil {
-		if err := checkController(s, p.Params.ControllerID); err != nil {
-			return StatusEffectChange{}, err
-		}
-		if err := checkHolder(s, p.Params.HolderID); err != nil {
-			return StatusEffectChange{}, err
-		}
 		// Editar com { dice } rola de novo; a cópia não muda o patch de quem chamou.
 		in := *p.Params
 		if err := s.RollStatusDifficulty(&in); err != nil {
@@ -287,28 +337,42 @@ func (uc *StatusEffectsUC) Edit(
 	}, nil
 }
 
-func (uc *StatusEffectsUC) Remove(
-	s *matchsession.MatchSession, masterUUID, callerUUID, id uuid.UUID, hp *int,
-) (StatusEffectChange, error) {
-	if err := uc.guard(s, masterUUID, callerUUID); err != nil {
-		return StatusEffectChange{}, err
-	}
+// ValidateStatusRemoval confere o alvo e a Vida do retorno sem mudar a ficha.
+func ValidateStatusRemoval(s *matchsession.MatchSession, id uuid.UUID, hp *int) error {
+	_, _, err := checkRemovalTarget(s, id, hp)
+	return err
+}
+
+func checkRemovalTarget(s *matchsession.MatchSession, id uuid.UUID, hp *int) (statuseffect.Effect, *hpTarget, error) {
 	cur, ok := s.FindStatusEffect(id)
 	if !ok {
 		_, _, err := statuseffect.Remove(nil, id)
-		return StatusEffectChange{}, err
+		return cur, nil, err
 	}
 	if hp != nil && cur.Kind != statuseffect.KindDead {
-		return StatusEffectChange{}, invalidParams("Só a remoção do Morto aceita HP.")
+		return cur, nil, invalidParams("Só a remoção do Morto aceita HP.")
 	}
 	// Tudo validado antes de mexer na sessão: o HP com que o Morto volta.
 	var revive *hpTarget
 	if cur.Kind == statuseffect.KindDead {
 		t, err := reviveHP(s, cur.CharacterID, hp)
 		if err != nil {
-			return StatusEffectChange{}, err
+			return cur, nil, err
 		}
 		revive = t
+	}
+	return cur, revive, nil
+}
+
+func (uc *StatusEffectsUC) Remove(
+	s *matchsession.MatchSession, masterUUID, callerUUID, id uuid.UUID, hp *int,
+) (StatusEffectChange, error) {
+	if err := uc.guard(s, masterUUID, callerUUID); err != nil {
+		return StatusEffectChange{}, err
+	}
+	cur, revive, err := checkRemovalTarget(s, id, hp)
+	if err != nil {
+		return StatusEffectChange{}, err
 	}
 	next, removed, err := statuseffect.Remove(s.StatusEffectsOf(cur.CharacterID), id)
 	if err != nil {

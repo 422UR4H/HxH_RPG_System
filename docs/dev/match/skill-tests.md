@@ -45,10 +45,25 @@ decide_skill_test_swap      → Session.DecideSkillTestSwap → resolve com os M
 conclude_skill_test_batch   → Session.ConcludeSkillTestBatch → rola por quem falta, ou notRolled
 ```
 
-Os quatro passam por `runSkillTestChange` (`skill_tests.go` da sala): tudo sob `r.mu`, a gravação e o
-envio fora dela. **A sessão não tem trava própria**; cadeia: `persistMu` → `r.mu` (os testes não tomam
-`clockPersistMu`; quem segura a cadeia maior é o `end_match` e o `persistClock`, ver
-[`clock.md`](clock.md#cadeia-de-trava-e-latência)).
+Os quatro passam por `runSkillTestChange` (`skill_tests.go` da sala). Antes da
+consequência, a sala [acerta o tempo real](clock.md#tempo-real-e-a-pausa-antes-da-morte)
+com os efeitos anteriores. Quando há tempo a cobrar, a sala confere o
+pedido antes desse acerto, pelas mesmas verificações da aplicação e da sessão.
+`ValidateSkillTestRequest` confere os efeitos da falha, a CD e os alvos do lote.
+`PendingSkillTest` confere a rolagem e o dono, `PendingSkillTestSwap` exige uma
+troca pendente e `OpenSkillTestBatch` localiza o lote a concluir. Nenhuma
+dessas verificações consome dados da sessão.
+
+A sala grava o acerto antes dos envios e separa a gravação do anúncio.
+Após `skill_test_batch_updated`, a primeira cobrança anuncia também as
+consequências da falha. A projeção já lê a ficha com todos os efeitos.
+Assim, o dano da falha precede a lista atualizada e os testes automáticos
+de recuperação vêm depois dela, mesmo quando a reserva de Sangrando mudou
+na mesma ficha. Ver a [ordem das mensagens](../api/match-skill-tests.md#11-ordem-das-mensagens).
+
+A sessão usa `r.mu` da sala. A gravação e o envio ocorrem fora dela.
+`flushSkillTests` e `persistClock` seguem a
+[ordem de travas do relógio](clock.md#cadeia-de-trava-e-latência).
 
 ## Decisões (D1–D11)
 
@@ -520,6 +535,24 @@ dependa do tipo. Duas frases da edição, escolhidas na implementação e postas
 tem CD: ele trata o efeito." e "A CD de sair do Preso vem do efeito." (sem elas, uma CD dada ao tratar o
 faria derrubar e passar margem, e uma CD editada no sair seria sobrescrita em silêncio quando a corrente
 acontece). `edit_chain_test` não muda o `against`.
+
+Ao acrescentar um teste com `against`, a sala usa `ValidateChainTestAddition`
+antes de acertar o tempo real. Um passo em posição inválida deixa a marca
+intacta. `AddChainTest` usa o mesmo plano para conferir a corrente e o alvo
+que restaram após a cobrança.
+
+A substituição de uma reação padrão já aberta pode resolver o tratamento
+na chegada. Antes de cobrar, `ReplacesOpenReactionAgainstStatus` confere
+a declaração e usa `planChain` para validar o alvo visível, o tipo de efeito
+e o limite de dez testes, incluindo os herdados. `validateStrikeShape`
+confere a forma do repelir e do contra-ataque. `validateStrikeTarget`
+confere o alvo fixo do contra-ataque. Se o reator mirar a própria ficha,
+o segundo vencido fica para o próximo tick.
+
+A execução mantém a ordem das recusas de `validateStrike`, inclusive a
+verificação da brecha e do alcance antes do erro de alvo. A sessão volta
+a validar a corrente e verifica os impedimentos e a fila com os efeitos
+já atualizados.
 
 ### No histórico
 

@@ -79,11 +79,13 @@ type chainNews struct {
 	// anunciar, como o fechamento anuncia os seus.
 	closedHP        []matchsession.DamagedCharacter
 	closedCancelled []cancelledNotice
+	// Testes da cobrança cuja lista de efeitos vem com esta corrente.
+	elapsedTests [][]*skilltest.Check
 }
 
 func (n chainNews) empty() bool {
 	return len(n.perceptions) == 0 && len(n.deliveries) == 0 && len(n.feintReaders) == 0 &&
-		len(n.statuses) == 0 && len(n.closedChars) == 0 && len(n.closedHP) == 0 && len(n.closedCancelled) == 0
+		len(n.statuses) == 0 && len(n.closedChars) == 0 && len(n.closedHP) == 0 && len(n.closedCancelled) == 0 && len(n.elapsedTests) == 0
 }
 
 // merge junta duas notícias na ordem: as correntes de n antes das de o.
@@ -95,7 +97,29 @@ func (n chainNews) merge(o chainNews) chainNews {
 	n.statuses = append(n.statuses, o.statuses...)
 	n.closedHP = append(n.closedHP, o.closedHP...)
 	n.closedCancelled = append(n.closedCancelled, o.closedCancelled...)
+	n.elapsedTests = append(n.elapsedTests, o.elapsedTests...)
 	return n
+}
+
+// beforeChains deixa a projeção final das fichas para depois das correntes.
+// A leva de testes espera a última lista da cobrança, mesmo que uma ficha
+// tenha rolado e outra tenha mudado só a reserva. A gravação não espera.
+func (p *elapsedCharge) beforeChains(groups ...*chainNews) {
+	for _, group := range slices.Backward(groups) {
+		start := len(p.laterStatus)
+		p.laterStatus = append(p.laterStatus, group.closedChars...)
+		for _, status := range group.statuses {
+			p.laterStatus = append(p.laterStatus, status.change.Characters...)
+			p.laterStatus = append(p.laterStatus, status.followed...)
+		}
+		chars := p.laterStatus[start:]
+		for i, news := range p.news {
+			if len(news.tests) > 0 && slices.ContainsFunc(chars, func(id uuid.UUID) bool { return slices.Contains(news.related, id) }) {
+				group.elapsedTests = append(group.elapsedTests, news.tests)
+				p.news[i].tests = nil
+			}
+		}
+	}
 }
 
 // announceChainNews manda as correntes (o mestre primeiro) e só então o que a Guarda mudou
@@ -125,6 +149,13 @@ func (r *Room) announceChainNews(n chainNews) {
 	}
 	if len(n.closedChars) > 0 {
 		r.syncStatusViews(uniqueIDs(n.closedChars))
+	}
+	if len(n.elapsedTests) > 0 {
+		r.announceClockIfActive(func() {
+			for _, tests := range n.elapsedTests {
+				r.sendAutomaticTests(tests, uuid.Nil)
+			}
+		})
 	}
 }
 

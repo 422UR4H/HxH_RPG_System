@@ -219,6 +219,12 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 
+	return r.persistClockLocked(sess, ev, why)
+}
+
+// persistClockLocked também serve à pausa antes da morte na troca de mapa.
+// O chamador segura clockPersistMu e persistMu, sem r.mu.
+func (r *Room) persistClockLocked(sess *matchsession.MatchSession, ev *pendingClockEvent, why string) bool {
 	r.mu.RLock()
 	// N-2: uma gravação que esperou o end_match nas travas não grava o relógio de uma partida
 	// encerrada (a cobrança dela já foi com o fim).
@@ -451,9 +457,10 @@ func (r *Room) noteClockMoveLocked(from, to, real time.Time) clockMove {
 // anuncia a cobrança e então o clock_changed. O chamador NÃO segura r.mu.
 func (r *Room) finishClockMove(
 	sess *matchsession.MatchSession, kind string, from, to time.Time,
-	mv clockMove, news chargeNews,
+	mv clockMove, paid elapsedCharge, news chargeNews,
 ) {
 	recorded := r.persistClock(sess, mv.ev, "clock "+kind)
+	r.announceElapsed(sess, paid)
 	r.announceCharge(news)
 	r.mu.Lock()
 	switch {
@@ -498,7 +505,9 @@ func (r *Room) handlePauseClock(client *Client) {
 		return
 	}
 	r.mu.Lock()
-	p, err := r.deps.ClockUC.Pause(sess, r.masterUUID, client.userUUID, r.now())
+	real := r.now()
+	paid := r.chargeElapsedLocked(sess, real)
+	p, err := r.deps.ClockUC.Pause(sess, r.masterUUID, client.userUUID, real)
 	if err == nil && p != nil {
 		r.clearClockMergeLocked()
 	}
@@ -508,9 +517,11 @@ func (r *Room) handlePauseClock(client *Client) {
 		return
 	}
 	if p == nil {
-		return // já estava parado: nada mudou
+		r.finishElapsed(sess, paid)
+		return // já estava parado ou acabou de parar antes de uma morte
 	}
 	r.persistClock(sess, pauseEvent(p), "pause_clock")
+	r.announceElapsed(sess, paid)
 	r.broadcastInOrder(r.clockChangedData(sess, pauseChange(p)))
 }
 
@@ -537,24 +548,30 @@ func (r *Room) pauseClockMasterLeft() {
 	r.mu.Lock()
 	sess := r.session
 	var p *clock.Pause
+	var paid elapsedCharge
 	if sess != nil {
-		p = sess.Clock().Pause(clock.PauseMasterLeft, r.now())
+		real := r.now()
+		paid = r.chargeElapsedLocked(sess, real)
+		p = sess.Clock().Pause(clock.PauseMasterLeft, real)
 		if p != nil {
 			r.clearClockMergeLocked()
 			if r.ending {
-				r.pauseOnEndFailure, p = p, nil
+				r.pauseOnEndFailure, p = &real, nil
 			}
 		}
 	}
 	r.mu.Unlock()
-	if p != nil {
-		r.recordMasterLeftPause(sess, p)
-	}
+	r.recordMasterLeftPause(sess, p, paid)
 }
 
 // Envio direto porque o próprio Run drena broadcast.
-func (r *Room) recordMasterLeftPause(sess *matchsession.MatchSession, p *clock.Pause) {
+func (r *Room) recordMasterLeftPause(sess *matchsession.MatchSession, p *clock.Pause, paid elapsedCharge) {
+	if p == nil {
+		r.finishElapsed(sess, paid)
+		return
+	}
 	r.persistClock(sess, pauseEvent(p), "master_left")
+	r.announceElapsed(sess, paid)
 	data := r.clockChangedData(sess, pauseChange(p))
 	r.mu.RLock()
 	defer r.mu.RUnlock()

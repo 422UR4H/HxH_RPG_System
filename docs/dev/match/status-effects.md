@@ -256,6 +256,24 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
 
 ### O motor de cobrança (`matchsession/charge.go`)
 
+A sala [acerta o tempo real](clock.md#tempo-real-e-a-pausa-antes-da-morte)
+com o conjunto de efeitos anterior à mudança. Vale para comandos de status,
+consequências de testes, tratamento em ação ou reação e entrada de NPC com
+efeitos. O acerto e a mudança ocorrem sob a mesma trava da sessão.
+
+Antes de cobrar, a sala valida os alvos, a audiência e os parâmetros da
+mudança. Editar os leitores de um Escondido com Furtividade vigente continua
+exigindo a própria tentativa. Uma recusa nessa etapa deixa o relógio e a
+Vida para o próximo tick. Para conferir uma CD em dados, `ForValidation`
+usa uma cópia com faces provisórias. Só a aplicação efetiva gasta a rolagem.
+
+Na edição, `statuseffect.ValidateEdit` confere os parâmetros, o apelido e a
+audiência. Só `Edit` lê o progresso atual do Congelando. Com intervalo de 1 s
+e barra vazia, um pedido de aquecimento em +1,1 s já encontra o primeiro ponto.
+Com intervalo de 2 s, o acerto guarda um segundo parcial e a edição recusa o
+aquecimento porque a barra segue vazia. Um apelido inválido impede o acerto
+nos dois casos.
+
 - `SimulateCharge(to, cause, stopBeforeDeath) *ChargePlan` simula em **cópias** (efeitos e Vida),
   segundo a segundo, com dados de verdade (`rollSource`); `ApplyCharge(plan, now)` escreve o estado final
   **da própria simulação**: os mesmos testes (mesmos ponteiros), nada re-rola. nil = sem relógio ou
@@ -587,6 +605,17 @@ com o que cada um recebeu da última vez (`statusViews`, por jogador e personage
 `status_effects_updated` só quando difere; quem não vê o personagem agora não recebe nem tem o
 cache tocado (fica com o último estado visto). Lista vazia e sem entrada no cache valem o mesmo
 (não há o que apagar).
+
+Se a cobrança e uma corrente mudam a mesma ficha, a projeção já enxerga o
+resultado da corrente. `beforeChains` identifica as fichas que a sala vai
+anunciar depois de `action_chain_updated`. A cobrança e a retirada de âncoras
+no fechamento usam `syncStatusViewsExcept` para aguardar esse anúncio sem
+atualizar o cache dessas fichas. Para saber até quando os testes automáticos
+esperam, a sala considera todas as fichas da cobrança em `chargeNews.related`.
+Essa lista inclui quem perdeu Vida, mudou de status ou rolou, as fichas cujas
+âncoras mudaram e quem está Preso a uma delas. A última corrente que atualiza uma
+dessas listas envia a leva inteira, depois de conferir o fim da partida.
+A gravação e a seleção dos leitores continuam no momento da cobrança.
 
 **`syncSight`** é o ponto de reacerto depois de tudo que pode mudar a visão (peça que andou ou
 saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogador, a vista dele) +

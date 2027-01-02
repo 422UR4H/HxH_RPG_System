@@ -67,6 +67,16 @@ func (uc *SkillTestsUC) Request(
 	return uc.settle(s, b, resolved, now)
 }
 
+// ValidateSkillTestRequest repete, sem dados nem escrita, as verificações
+// do pedido que precisam anteceder o acerto do tempo real.
+func ValidateSkillTestRequest(s *matchsession.MatchSession, masterUUID uuid.UUID, req matchsession.SkillTestRequest, now time.Time) error {
+	if err := checkFailureDrafts(s, masterUUID, req); err != nil {
+		return err
+	}
+	_, err := s.ValidateSkillTestRequest(req, now.Truncate(time.Microsecond))
+	return err
+}
+
 // checkFailureDrafts confere cada status da falha do pedido (a do lote e a de cada personagem)
 // com o checkAudience e o checkController que o apply_status_effect usa, e devolve o mesmo erro.
 // Quem segura um Preso da falha não pode estar entre os que testam: a falha o prenderia a ele

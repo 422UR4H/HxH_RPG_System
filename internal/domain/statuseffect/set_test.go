@@ -376,3 +376,21 @@ func TestInvalidAudienceRefused(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateEditDefersColdProgress(t *testing.T) {
+	e := statuseffect.Effect{ID: uuid.New(), Kind: statuseffect.KindFreezing, Params: statuseffect.Params{
+		Cold: statuseffect.ColdState{Mode: "cold", IntervalSeconds: 1},
+	}}
+	p := statuseffect.Patch{Params: &statuseffect.ParamsInput{Cold: &statuseffect.ColdState{Mode: "warmed"}}}
+	if err := statuseffect.ValidateEdit(e, p); err != nil {
+		t.Fatalf("progress was checked before charging: %v", err)
+	}
+	if _, _, _, _, err := statuseffect.Edit([]statuseffect.Effect{e}, e.ID, p, fixedNow); !errors.Is(err, statuseffect.ErrInvalidParams) {
+		t.Fatalf("cannot warm an empty bar: %v", err)
+	}
+	alias := strings.Repeat("x", 200)
+	p.Alias = &alias
+	if err := statuseffect.ValidateEdit(e, p); !errors.Is(err, statuseffect.ErrInvalidParams) {
+		t.Fatalf("long alias passed static checks: %v", err)
+	}
+}

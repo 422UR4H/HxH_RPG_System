@@ -108,3 +108,16 @@ func (in DifficultyInput) Roll(roll func(sides int) int) (Difficulty, error) {
 	}
 	return d, nil
 }
+
+// ForValidation devolve uma cópia para Apply e Edit conferirem os parâmetros
+// antes da rolagem real. A CD provisória não consome dados da sessão.
+func (in ParamsInput) ForValidation() (ParamsInput, error) {
+	if in.Difficulty != nil && in.RolledDifficulty == nil {
+		probe, err := in.Difficulty.Roll(func(int) int { return 1 })
+		if err != nil {
+			return ParamsInput{}, err
+		}
+		in.RolledDifficulty = &probe
+	}
+	return in, nil
+}

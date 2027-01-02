@@ -181,6 +181,44 @@ func has(es []Effect, id Identity) bool {
 	return false
 }
 
+// ValidateEdit confere o pedido sem ler o progresso do efeito. O relógio
+// ainda pode acrescentar o primeiro ponto de frio antes de Edit.
+func ValidateEdit(e Effect, p Patch) error {
+	if p.Params != nil {
+		if _, err := editParams(e, *p.Params); err != nil {
+			return err
+		}
+	}
+	return editAliasAndAudience(&e, p)
+}
+
+func editParams(e Effect, in ParamsInput) (Params, error) {
+	params, err := NormalizeEdit(e.Kind, e.Sense, e.Aptitude, in)
+	if err != nil {
+		return Params{}, err
+	}
+	return params, notSelfHolder(params, e.CharacterID)
+}
+
+func editAliasAndAudience(e *Effect, p Patch) error {
+	if p.Alias != nil {
+		alias, err := normAlias(*p.Alias)
+		if err != nil {
+			return err
+		}
+		e.Alias = alias
+	}
+	if p.SetAudience {
+		if p.Audience != nil {
+			if err := p.Audience.Validate(); err != nil {
+				return err
+			}
+		}
+		e.Audience = cloneAudience(p.Audience)
+	}
+	return nil
+}
+
 // Edit troca os parâmetros (inteiros), o apelido e/ou a audiência de um efeito. A reserva da
 // perda de Vida é só leitura: fica a que o efeito tem.
 // Intensidade 0 num tipo que perde Vida (NormalizeEdit) tira o efeito: removed é true, edited
@@ -193,11 +231,8 @@ func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect
 	}
 	e := current[idx].Clone()
 	if p.Params != nil {
-		params, err := NormalizeEdit(e.Kind, e.Sense, e.Aptitude, *p.Params)
+		params, err := editParams(e, *p.Params)
 		if err != nil {
-			return nil, Effect{}, false, 0, err
-		}
-		if err := notSelfHolder(params, e.CharacterID); err != nil {
 			return nil, Effect{}, false, 0, err
 		}
 		if e.Kind == KindFreezing {
@@ -217,20 +252,8 @@ func Edit(current []Effect, id uuid.UUID, p Patch, now time.Time) (next []Effect
 		params.Reserve = e.Params.Reserve
 		e.Params = params
 	}
-	if p.Alias != nil {
-		alias, err := normAlias(*p.Alias)
-		if err != nil {
-			return nil, Effect{}, false, 0, err
-		}
-		e.Alias = alias
-	}
-	if p.SetAudience {
-		if p.Audience != nil {
-			if err := p.Audience.Validate(); err != nil {
-				return nil, Effect{}, false, 0, err
-			}
-		}
-		e.Audience = cloneAudience(p.Audience)
+	if err := editAliasAndAudience(&e, p); err != nil {
+		return nil, Effect{}, false, 0, err
 	}
 	e.UpdatedAt = now
 	next = cloneAll(current)

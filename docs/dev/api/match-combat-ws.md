@@ -475,6 +475,10 @@ hora, aberta ou não, mas só ganha a palavra quando o mestre manda [`open_react
 > O registro de quem viu a reação abrir acompanha a troca de id, inclusive
 > na defesa de um contra-ataque.
 
+No contra-ataque, omita `targetId` ou inclua apenas o autor da ação na
+lista. Se a substituta de uma reação já aberta traz um teste contra um
+status, a recusa por alvo inválido deixa a cobrança para o próximo tick.
+
 Quando a substituta já aberta é um contra-ataque corpo a corpo de alguém
 Escondido com CD, o mestre recebe um único `perception_updated` de tipo `ambush`
 com o ID do contra-ataque. Repetir `open_reaction` preserva a surpresa e os

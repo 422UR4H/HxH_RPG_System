@@ -307,9 +307,13 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 	r.mu.Lock()
 	session := r.session
 	var addErr error
+	var paid elapsedCharge
 	if session != nil {
 		addErr = session.AddNPC(sheetUUID, sheet, r.masterUUID)
 		if addErr == nil && status != nil {
+			if len(status.effects) != 0 {
+				paid = r.chargeElapsedLocked(session, r.now())
+			}
 			session.ReplaceStatusEffects(sheetUUID, status.effects)
 			session.LoadDeathRemovals(status.deathRemovals)
 		}
@@ -320,6 +324,7 @@ func (r *Room) enrollLiveNPC(client *Client, sheetUUID uuid.UUID) bool {
 		}
 	}
 	r.mu.Unlock()
+	r.finishElapsed(session, paid)
 	if errors.Is(addErr, matchsession.ErrCharacterAlreadyInSession) {
 		client.SendMessage(NewErrorMessage("npc_already_in_match", gameErrorText(addErr)))
 		return false

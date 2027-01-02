@@ -265,7 +265,10 @@ func (r *Room) handleApplyStatusEffect(client *Client, raw json.RawMessage) {
 		CharacterIDs: p.CharacterIDs, Draft: draft,
 		SetAlias: p.Alias != nil, SetAudience: p.Visibility != nil,
 	}
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	check := func(s *matchsession.MatchSession, now time.Time) error {
+		return appmatch.ValidateStatusApplication(s, r.masterUUID, in, now)
+	}
+	r.runStatusEffectChange(client, p.ActionID, check, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Apply(s, r.masterUUID, client.userUUID, in, now)
 	})
 }
@@ -285,15 +288,27 @@ func (r *Room) handleEditStatusEffect(client *Client, raw json.RawMessage) {
 		r.refuseStatusEffect(client, err)
 		return
 	}
-	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
-	// aplicação do mesmo turno: o mestre editou, não tirou.
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	checkAudience := func(s *matchsession.MatchSession) error {
 		if patch.SetAudience {
 			if e, ok := s.FindStatusEffect(p.StatusEffectID); ok && e.Kind == statuseffect.KindHidden {
 				if _, active := s.CurrentStealth(e.CharacterID); active {
-					return appmatch.StatusEffectChange{}, statusPayloadErr("Escolha os leitores na tentativa de Furtividade vigente.")
+					return statusPayloadErr("Escolha os leitores na tentativa de Furtividade vigente.")
 				}
 			}
+		}
+		return nil
+	}
+	check := func(s *matchsession.MatchSession, now time.Time) error {
+		if err := checkAudience(s); err != nil {
+			return err
+		}
+		return appmatch.ValidateStatusEdit(s, r.masterUUID, p.StatusEffectID, patch, now)
+	}
+	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
+	// aplicação do mesmo turno: o mestre editou, não tirou.
+	r.runStatusEffectChange(client, p.ActionID, check, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+		if err := checkAudience(s); err != nil {
+			return appmatch.StatusEffectChange{}, err
 		}
 		return r.deps.StatusEffectsUC.Edit(s, r.masterUUID, client.userUUID, p.StatusEffectID, patch, now)
 	})
@@ -324,7 +339,10 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para remover o efeito."))
 		return
 	}
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true, restore: p.RestoreCancelledActions}, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
+	check := func(s *matchsession.MatchSession, _ time.Time) error {
+		return appmatch.ValidateStatusRemoval(s, p.StatusEffectID, p.HP)
+	}
+	r.runStatusEffectChange(client, p.ActionID, check, statusUndo{allowed: true, restore: p.RestoreCancelledActions}, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Remove(s, r.masterUUID, client.userUUID, p.StatusEffectID, p.HP)
 	})
 }
@@ -338,7 +356,7 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 // O que vem depois do caso de uso (settleStatusChangeLocked + announceStatusChange) é o mesmo
 // de uma mudança do sistema sem cliente (o fim da batalha, endBattleStatusEffectsLocked).
 func (r *Room) runStatusEffectChange(
-	client *Client, actionID *uuid.UUID, undo statusUndo,
+	client *Client, actionID *uuid.UUID, check elapsedCheck, undo statusUndo,
 	op func(*matchsession.MatchSession, time.Time) (appmatch.StatusEffectChange, error),
 ) {
 	if r.deps.StatusEffectsUC == nil {
@@ -357,12 +375,19 @@ func (r *Room) runStatusEffectChange(
 		r.refuseStatusEffect(client, errStatusActionID)
 		return
 	}
+	paid, err := r.chargeBeforeChangeLocked(session, check)
+	if err != nil {
+		r.mu.Unlock()
+		r.refuseStatusEffect(client, err)
+		return
+	}
 	before := r.statusBeforeLocked(session, actionID)
 	change, err := op(session, before.instant.at)
 	if err != nil {
 		// Uma falha pode já ter relido uma corrente: o que ela fez sai mesmo assim.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.refuseStatusEffect(client, err)
 		r.announceChainNews(chains)
 		return
@@ -371,6 +396,7 @@ func (r *Room) runStatusEffectChange(
 		// Nada mudou (um lote de aplicar em que todo efeito já existia): a sala fica calada.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.announceChainNews(chains)
 		return
 	}
@@ -380,6 +406,7 @@ func (r *Room) runStatusEffectChange(
 	// crítica, anunciados depois da própria mudança.
 	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
+	r.finishElapsed(session, paid)
 	r.announceStatusChange(settled)
 	r.announceChainNews(chains)
 }
@@ -972,10 +999,20 @@ var emptyStatusList = []byte("[]")
 // muda de status. O movimento de peça chega pelo syncSight, que já reprojeta todo personagem com
 // efeitos (o preso incluído).
 func (r *Room) syncStatusViews(chars []uuid.UUID) {
+	r.syncStatusViewsExcept(chars, nil)
+}
+
+// A projeção lê o estado atual. Se o mesmo comando ainda vai anunciar a causa
+// de uma mudança, deixe a ficha para esse anúncio, sem adiantar o cache.
+// O filtro vem depois de incluir os Presos de quem mudou.
+func (r *Room) syncStatusViewsExcept(chars, later []uuid.UUID) {
 	r.mu.RLock()
 	chars = r.withHeldLocked(chars)
 	r.mu.RUnlock()
 	for _, charID := range chars {
+		if slices.Contains(later, charID) {
+			continue
+		}
 		r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
 			r.mu.Lock()
 			defer r.mu.Unlock()

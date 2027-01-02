@@ -117,13 +117,11 @@ func validSkillTestFailure(f *skilltest.Failure, now time.Time) error {
 		}
 		// A CD em dados só rola quando a falha vale; aqui basta uma resolução qualquer para o
 		// Normalize conferir o resto (d é cópia: o pedido segue sem CD resolvida).
-		if d.Params.Difficulty != nil && d.Params.RolledDifficulty == nil {
-			probe, err := d.Params.Difficulty.Roll(func(int) int { return 1 })
-			if err != nil {
-				return err
-			}
-			d.Params.RolledDifficulty = &probe
+		params, err := d.Params.ForValidation()
+		if err != nil {
+			return err
 		}
+		d.Params = params
 		if _, _, _, err := statuseffect.Apply(nil, uuid.Nil, d, uuid.New, now); err != nil {
 			return err
 		}
@@ -186,6 +184,46 @@ type skillTestPlan struct {
 	failure    skilltest.Failure
 }
 
+// ValidateSkillTestRequest confere o pedido antes da cobrança do tempo
+// real. O modo já normalizado serve à criação do lote. Não consome dados.
+func (s *MatchSession) ValidateSkillTestRequest(req SkillTestRequest, now time.Time) (skilltest.DisplayMode, error) {
+	if s.ended {
+		return "", ErrMatchEnded
+	}
+	display, err := skilltest.ParseDisplayMode(string(req.Display))
+	if err != nil {
+		return "", err
+	}
+	if err := validSkillTestSubject(req.Subject); err != nil {
+		return "", err
+	}
+	if len(req.Characters) == 0 {
+		return "", skillTestInvalid("Escolha ao menos um personagem.")
+	}
+	seen := make(map[uuid.UUID]bool, len(req.Characters))
+	for _, c := range req.Characters {
+		if seen[c.CharacterID] {
+			return "", skillTestInvalid("Um personagem foi escolhido duas vezes.")
+		}
+		seen[c.CharacterID] = true
+		if sheet, ok := s.charSheets[c.CharacterID]; !ok || sheet == nil {
+			return "", ErrCharSheetNotFound
+		}
+	}
+	if err := validSkillTestSpec(req.Shared, now); err != nil {
+		return "", err
+	}
+	for _, c := range req.Characters {
+		if err := validSkillTestSpec(c.Override, now); err != nil {
+			return "", err
+		}
+		if c.Override.Difficulty == nil && req.Shared.Difficulty == nil {
+			return "", skillTestInvalid("Escolha a CD do teste.")
+		}
+	}
+	return display, nil
+}
+
 // RequestSkillTests cria o lote e resolve na hora o que não espera clique: o NPC (rola pelo
 // sistema), o teste passivo (lê a base, sem dados) e a falha automática (total 0, sem dados).
 // Os demais ficam aguardando. Devolve o lote e os testes resolvidos neste comando.
@@ -197,39 +235,9 @@ type skillTestPlan struct {
 func (s *MatchSession) RequestSkillTests(
 	masterUUID uuid.UUID, req SkillTestRequest, now time.Time,
 ) (*skilltest.Batch, []*skilltest.Check, error) {
-	if s.ended {
-		return nil, nil, ErrMatchEnded
-	}
-	display, err := skilltest.ParseDisplayMode(string(req.Display))
+	display, err := s.ValidateSkillTestRequest(req, now)
 	if err != nil {
 		return nil, nil, err
-	}
-	if err := validSkillTestSubject(req.Subject); err != nil {
-		return nil, nil, err
-	}
-	if len(req.Characters) == 0 {
-		return nil, nil, skillTestInvalid("Escolha ao menos um personagem.")
-	}
-	seen := make(map[uuid.UUID]bool, len(req.Characters))
-	for _, c := range req.Characters {
-		if seen[c.CharacterID] {
-			return nil, nil, skillTestInvalid("Um personagem foi escolhido duas vezes.")
-		}
-		seen[c.CharacterID] = true
-		if sheet, ok := s.charSheets[c.CharacterID]; !ok || sheet == nil {
-			return nil, nil, ErrCharSheetNotFound
-		}
-	}
-	if err := validSkillTestSpec(req.Shared, now); err != nil {
-		return nil, nil, err
-	}
-	for _, c := range req.Characters {
-		if err := validSkillTestSpec(c.Override, now); err != nil {
-			return nil, nil, err
-		}
-		if c.Override.Difficulty == nil && req.Shared.Difficulty == nil {
-			return nil, nil, skillTestInvalid("Escolha a CD do teste.")
-		}
 	}
 
 	// Primeira leva de dados: o que o pedido pede. O do lote cai uma vez e vale para todos que
@@ -327,13 +335,9 @@ func (s *MatchSession) RequestSkillTests(
 	return b, resolved, nil
 }
 
-// RollSkillTest é o dono do personagem rolando o teste que aguarda. Com swapTo, em vez de
-// resolver os dados caem e o teste fica pedindo a troca de perícia ou de atributo (o mestre
-// decide em DecideSkillTestSwap): nem o jogador vê o total antes disso. Rolou uma vez, nunca de
-// novo: um segundo clique é recusado sem mexer nos dados.
-func (s *MatchSession) RollSkillTest(
-	playerUUID, testID uuid.UUID, swapTo *skilltest.Subject, now time.Time,
-) (*skilltest.Batch, *skilltest.Check, error) {
+// PendingSkillTest confere a autorização e o estado antes de a sala
+// acertar o tempo real. Não gasta dados nem altera o lote.
+func (s *MatchSession) PendingSkillTest(playerUUID, testID uuid.UUID, swapTo *skilltest.Subject) (*skilltest.Batch, *skilltest.Check, error) {
 	if s.ended {
 		return nil, nil, ErrMatchEnded
 	}
@@ -356,6 +360,20 @@ func (s *MatchSession) RollSkillTest(
 	if sheet, ok := s.charSheets[c.CharacterID]; !ok || sheet == nil {
 		return nil, nil, ErrCharSheetNotFound
 	}
+	return b, c, nil
+}
+
+// RollSkillTest é o dono do personagem rolando o teste que aguarda. Com swapTo, em vez de
+// resolver os dados caem e o teste fica pedindo a troca de perícia ou de atributo (o mestre
+// decide em DecideSkillTestSwap): nem o jogador vê o total antes disso. Rolou uma vez, nunca de
+// novo: um segundo clique é recusado sem mexer nos dados.
+func (s *MatchSession) RollSkillTest(
+	playerUUID, testID uuid.UUID, swapTo *skilltest.Subject, now time.Time,
+) (*skilltest.Batch, *skilltest.Check, error) {
+	b, c, err := s.PendingSkillTest(playerUUID, testID, swapTo)
+	if err != nil {
+		return nil, nil, err
+	}
 	if swapTo == nil {
 		s.resolveSkillTest(b, c, skilltest.ProducerPlayer, now)
 	} else {
@@ -371,13 +389,9 @@ func (s *MatchSession) RollSkillTest(
 	return b, c, nil
 }
 
-// DecideSkillTestSwap é a decisão do mestre sobre a troca pedida: aceitar lê a perícia pedida,
-// negar lê a original, trocar lê uma terceira. Em qualquer caso os dados são os que já caíram.
-// Aceitar e trocar podem trazer uma CD nova (digitada, ou dados que rolam uma vez) e um viés,
-// que substituem os do teste. O teste resolve aqui e volta como resolvido.
-func (s *MatchSession) DecideSkillTestSwap(
-	testID uuid.UUID, d SwapDecision, now time.Time,
-) (*skilltest.Batch, *skilltest.Check, error) {
+// PendingSkillTestSwap confere a troca pendente e a decisão do mestre
+// sem alterar a leitura do teste nem rolar uma eventual CD.
+func (s *MatchSession) PendingSkillTestSwap(testID uuid.UUID, d SwapDecision) (*skilltest.Batch, *skilltest.Check, error) {
 	if s.ended {
 		return nil, nil, ErrMatchEnded
 	}
@@ -402,14 +416,27 @@ func (s *MatchSession) DecideSkillTestSwap(
 	default:
 		return nil, nil, skillTestInvalid("Essa decisão não existe.")
 	}
-	adjusts := d.Kind != SwapDeny
-	if adjusts && d.Difficulty != nil {
+	if d.Kind != SwapDeny && d.Difficulty != nil {
 		if err := validSkillTestDifficulty(d.Difficulty); err != nil {
 			return nil, nil, err
 		}
 	}
 	if sheet, ok := s.charSheets[c.CharacterID]; !ok || sheet == nil {
 		return nil, nil, ErrCharSheetNotFound
+	}
+	return b, c, nil
+}
+
+// DecideSkillTestSwap é a decisão do mestre sobre a troca pedida: aceitar lê a perícia pedida,
+// negar lê a original, trocar lê uma terceira. Em qualquer caso os dados são os que já caíram.
+// Aceitar e trocar podem trazer uma CD nova (digitada, ou dados que rolam uma vez) e um viés,
+// que substituem os do teste. O teste resolve aqui e volta como resolvido.
+func (s *MatchSession) DecideSkillTestSwap(
+	testID uuid.UUID, d SwapDecision, now time.Time,
+) (*skilltest.Batch, *skilltest.Check, error) {
+	b, c, err := s.PendingSkillTestSwap(testID, d)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	switch d.Kind {
@@ -420,7 +447,7 @@ func (s *MatchSession) DecideSkillTestSwap(
 	case SwapReplace:
 		c.Subject = *d.Subject
 	}
-	if adjusts {
+	if d.Kind != SwapDeny {
 		if d.Difficulty != nil {
 			c.Difficulty = s.rollSkillTestDifficulty(*d.Difficulty)
 		}
@@ -433,6 +460,21 @@ func (s *MatchSession) DecideSkillTestSwap(
 	return b, c, nil
 }
 
+// OpenSkillTestBatch localiza o lote que o mestre pode concluir.
+func (s *MatchSession) OpenSkillTestBatch(batchID uuid.UUID) (*skilltest.Batch, error) {
+	if s.ended {
+		return nil, ErrMatchEnded
+	}
+	b := s.skillTests[batchID]
+	switch {
+	case b == nil:
+		return nil, ErrSkillTestNotFound
+	case b.Concluded():
+		return nil, ErrSkillTestConcluded
+	}
+	return b, nil
+}
+
 // ConcludeSkillTestBatch fecha o lote. Quem aguarda rola pelo sistema (rollMissing) ou fica "não
 // rolou"; uma troca pendente conta como negada nos dois casos; um personagem cuja ficha saiu da
 // sessão fica "não rolou", sem rolar e sem erro. Devolve os testes que resolveram neste comando,
@@ -440,15 +482,9 @@ func (s *MatchSession) DecideSkillTestSwap(
 func (s *MatchSession) ConcludeSkillTestBatch(
 	batchID uuid.UUID, rollMissing bool, now time.Time,
 ) (*skilltest.Batch, []*skilltest.Check, error) {
-	if s.ended {
-		return nil, nil, ErrMatchEnded
-	}
-	b := s.skillTests[batchID]
-	switch {
-	case b == nil:
-		return nil, nil, ErrSkillTestNotFound
-	case b.Concluded():
-		return nil, nil, ErrSkillTestConcluded
+	b, err := s.OpenSkillTestBatch(batchID)
+	if err != nil {
+		return nil, nil, err
 	}
 	var resolved []*skilltest.Check
 	for _, c := range b.Checks {

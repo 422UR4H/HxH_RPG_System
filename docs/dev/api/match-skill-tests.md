@@ -1532,6 +1532,12 @@ Cada item é o teste como o leitor o lê — o **`MasterTest`** ([§5](#visão-d
 (`character_hp_changed` → `action_cancelled` → `status_effects_updated` → `automatic_tests`). No fechamento
 do turno, antes do `turn_closed`. Na falha de um teste, depois do `skill_test_batch_updated` do lote.
 
+Por exemplo, no mesmo segundo, a reserva do Sangrando de A muda e B
+se recupera do Atordoado. Se uma corrente trata A nesse instante, quem
+lê os dois efeitos recebe a lista de B, `action_chain_updated`, a lista
+de A com a reserva e o tratamento, e só então `automatic_tests`. Quem
+não pode ler a recuperação continua sem recebê-la.
+
 **Reconexão:** `automatic_tests` não volta no `match_full_state` (o front relê o histórico).
 
 **Histórico:** os testes de uma cobrança ficam no evento `statusTick`; o atordoamento do golpe, em
