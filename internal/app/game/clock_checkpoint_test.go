@@ -14,18 +14,22 @@ import (
 )
 
 type countingClockRepo struct {
-	mu    sync.Mutex
-	saves []clock.Snapshot
+	mu        sync.Mutex
+	saves     []clock.Snapshot
+	cancelled []uuid.UUID
 }
 
 func (r *countingClockRepo) Load(context.Context, uuid.UUID) (*clock.Snapshot, error) {
 	return nil, nil
 }
 
-func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent, _ appmatch.RoundCloseWrites) error {
+func (r *countingClockRepo) Save(_ context.Context, _ uuid.UUID, snap clock.Snapshot, _ *appmatch.ClockEvent, w appmatch.RoundCloseWrites) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.saves = append(r.saves, snap)
+	for _, rec := range w.Automatic.CancelledActions {
+		r.cancelled = append(r.cancelled, rec.UUID)
+	}
 	return nil
 }
 

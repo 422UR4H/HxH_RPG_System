@@ -788,11 +788,17 @@ func (r *Room) chargeRoundRowsReady() bool {
 	return r.chargeRoundRowsReadyContext(context.Background())
 }
 
+// O chamador segura r.mu. A mesma condição vale antes de preparar as
+// linhas e na cópia da cobrança para o relógio.
+func (r *Room) chargeNeedsRoundRowsLocked() bool {
+	return len(r.unwrittenAutomatic.CancelledActions) > 0 && r.session != nil &&
+		(len(r.unwrittenRoundEnds) > 0 || !r.session.IsRoundPersisted())
+}
+
 func (r *Room) chargeRoundRowsReadyContext(ctx context.Context) bool {
 	r.mu.RLock()
 	sess := r.session
-	need := len(r.unwrittenAutomatic.CancelledActions) > 0 && sess != nil &&
-		(len(r.unwrittenRoundEndsLocked()) > 0 || !sess.IsRoundPersisted())
+	need := r.chargeNeedsRoundRowsLocked()
 	var sc *sceneentity.Scene
 	var rd *roundentity.Round
 	if need {

@@ -298,15 +298,21 @@ fica só com o `round`.
   `clockRealTime` dela junto. A marca **sozinha** (segundos sem nada) vai com o checkpoint de 60 s: um
   reinício perde no máximo segundos em que nada foi cobrado, e nenhuma linha do livro. Um checkpoint
   com cobrança pendente (uma gravação que falhou) passa pelo `persistClock` e a leva junto.
-- **A marca nunca vai à frente do livro.** Em todo caminho de falha, a marca só é gravada junto do seu
-  livro: `persistClock` com cobrança pendente que não pode ir (`charged && !carry`) não grava nada e
-  deixa tudo pendente (o **evento de relógio daquele comando se perde**, como numa falha do `Save`;
-  aceito); `closeSceneWithCharge` com um fim de round anterior pendente grava sem relógio (`clk=nil`) e
-  deixa a cobrança para o próximo gravador; `ensureSceneAndRoundRows` (o `PersistRoundClose` que cura
-  fins pendentes) com cobrança pendente também vai sem relógio.
-- `persistClock` só leva a cobrança quando há cobrança pendente (`!unwrittenAutomatic.Empty()`), com
-  `chargeRoundRowsReady` antes (as canceladas referenciam o round). Efeitos soltos sem cobrança seguem
-  com o `flushStatusEffects`.
+- **A marca nunca vai à frente do livro.** Em `persistClock`, a sala decide se há cobrança
+  pendente (`!unwrittenAutomatic.Empty()`) e copia o relógio e a cobrança sob a mesma
+  leitura de `r.mu`. Se um segundo de Sangrando 10 já foi cobrado quando o
+  `play_clock` tira a cópia, o primeiro `Save` leva a marca nova, o desconto de 1 de
+  Vida e o lançamento juntos. Se o tick cobra depois da cópia, o comando grava a
+  marca anterior e o tick grava o desconto com a nova. A pausa pela saída do
+  mestre segue a mesma regra. Efeitos soltos sem cobrança seguem com o `flushStatusEffects`.
+- **Espera pelas linhas do round.** As ações canceladas pela cobrança referenciam o
+  round. A sala prepara as linhas com `chargeRoundRowsReady` fora de `r.mu` e confere
+  de novo na hora da cópia (`chargeNeedsRoundRowsLocked`). Se a escrita falhou ou
+  o round virou e ainda faltam linhas, o relógio e a cobrança ficam juntos para
+  a próxima gravação. O evento daquele comando se perde, como numa falha do `Save`.
+  Ao recuperar fins de round pendentes, `ensureSceneAndRoundRows` grava sem relógio
+  se houver cobrança pendente. Com um fim anterior pendente, `closeSceneWithCharge`
+  também grava sem relógio (`clk=nil`) e deixa a cobrança para o próximo gravador.
 - A prévia **não** é gravada: um reinício a perde.
 
 ### Cadeia de trava e latência

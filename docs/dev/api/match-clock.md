@@ -521,7 +521,7 @@ chegam também em `open_next_action`, `pull_action`, `change_round_mode` e `chan
 | Comando | Transação |
 |---|---|
 | `set_clock_start`, `adjust_clock`, `set_clock`, `pause_clock`, pausa de regime, pausa de saída do mestre | estado do relógio (upsert em `match_clocks`) + evento (`clockStarted` / `clockAdjusted` / `clockRealTime`), juntos. Falha = log; o próximo salvamento cura o estado, o evento perdido fica só no log. |
-| `play_clock`, checkpoint | só o estado do relógio |
+| `play_clock`, checkpoint | estado do relógio e eventual cobrança pendente, sem evento de relógio |
 | fechamento de turno / fim de round | a do turno: `turns.story_at` (instante da **abertura**), `rounds.counted`/`drained` e o relógio, juntos (regra "um comando do mestre, uma transação"). **Abrir** um turno sobe o limite só em memória; um reinício com turno aberto o perde junto e o limite volta ao último gravado. |
 | `change_scene` | fechamento do par antigo (cena com `briefFinalDescription` e `storyFinishedAt`, round com `counted`/`drained`) + relógio, numa transação; depois o par novo (com `storyStartedAt`) e o `clockRealTime` da pausa |
 | `end_match` | **Uma transação** grava `matches.game_end_at` (real), `story_end_at` (data) e `brief_final_description`. Fecha cena e round, para o relógio no instante final e registra `clockRealTime` da pausa `end`. Inclui as barras, efeitos e lotes de testes pendentes (`MatchEndData.StatusBars`, `StatusEffects` e `SkillTests`). Atualiza `campaigns.story_current_at` com `GREATEST(atual, instante final)` e `character_sheets.story_current_at` (data) de **todas** as fichas de `match_participants` (jogadores e NPCs) com a mesma regra de nunca regredir. Recusa partida já encerrada. |
@@ -751,6 +751,10 @@ direta. O relógio nunca recua na troca de mapa (`refundHp` é ignorado). Detalh
 
 A cobrança de um salto grava na transação do próprio comando (relógio, marca, livro de cobranças, Vida das
 fichas, efeitos e eventos, testes automáticos), **antes** das mensagens. O tempo real grava cada segundo em
-que algo aconteceu. A devolução grava a Vida, a saída do Morto e a marca na transação do recuo. Uma gravação
+que algo aconteceu. No `play_clock` e na pausa pela saída do mestre, se a marca já inclui um segundo
+cobrado, a mesma transação leva o lançamento pendente e suas consequências. A marca sozinha pode
+avançar nos segundos sem cobrança.
+
+A devolução grava a Vida, a saída do Morto e a marca na transação do recuo. Uma gravação
 que falha se cura na próxima, como sempre. A prévia **não** é gravada: um reinício a perde (o mestre pede de
 novo).
