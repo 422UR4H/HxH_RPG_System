@@ -43,7 +43,13 @@ quatro domínios + Atônito + falha de sentidos + Recuperação; Inconsciente he
 carrega a desvantagem de `hurt` com um mínimo de 3 níveis. Isso fecha a decisão 5 do plano: herda-se o que um status faz,
 não como acaba.
 
-**Só as peças que bloqueiam** têm consumidor hoje, e todas passam por **`Summary`**
+Enquanto há recuperação pendente, a cobrança consulta `RecoveryOf` a cada segundo da história.
+Para evitar realocações nessas consultas, `stunnedPieces` reserva o espaço da composição antes
+de acrescentar as peças de Paralisado, as de Atônito e as falhas dos cinco sentidos, nessa ordem.
+A última peça de Atordoado é a recuperação por Tenacidade, mesmo sem pontos. Nesse caso,
+`RecoveryOf` identifica o teste e indica que ele não roda. Inconsciente e Morto omitem essa peça.
+
+**As peças que bloqueiam** passam por **`Summary`**
 (`summary.go`, `Summarize`): `CannotAct`, `CannotReact`, `NoDisplacement`, `LockedDomains`,
 `ForbiddenReactions` e as `Notes` (aviso de domínio e conduta), cada um com a lista de **quem
 causa** (`...By`, usada na mensagem de `blocked_by_status`). A sessão chama `StatusRefusal`

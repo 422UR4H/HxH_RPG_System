@@ -95,7 +95,7 @@ func (e Effect) Pieces() []Piece {
 	p := e.Params
 	switch e.Kind {
 	case KindParalyzed:
-		return paralyzedPieces(p.Domains, p.Points, true)
+		return appendParalyzedPieces(nil, p.Domains, p.Points, true)
 	case KindStupefied:
 		return stupefiedPieces(p.Points, true)
 	case KindStunned:
@@ -162,8 +162,7 @@ func tenacityRecovery(points int) Piece {
 	return Piece{Kind: PieceRecovery, Test: TestRef{Skill: enum.Tenacity}, Points: points}
 }
 
-func paralyzedPieces(domains []Domain, points int, recovery bool) []Piece {
-	var out []Piece
+func appendParalyzedPieces(out []Piece, domains []Domain, points int, recovery bool) []Piece {
 	moves := false
 	for _, d := range domains {
 		out = append(out, Piece{Kind: PieceDomainLocked, Domain: d})
@@ -189,9 +188,18 @@ func stupefiedPieces(points int, recovery bool) []Piece {
 
 func stunnedPieces(points int, recovery bool) []Piece {
 	// TODO Nen: "não usa habilidades" (spec §13).
-	out := paralyzedPieces(AllDomains(), 0, false)
-	out = append(out, stupefiedPieces(0, false)...)
-	for _, s := range []Sense{SenseVision, SenseHearing, SenseSmell, SenseTact, SenseTaste} {
+	domains := AllDomains()
+	stupefied := stupefiedPieces(0, false)
+	senses := [...]Sense{SenseVision, SenseHearing, SenseSmell, SenseTact, SenseTaste}
+	// Paralisar todos os domínios inclui uma peça extra de bloqueio de deslocamento.
+	size := len(domains) + 1 + len(stupefied) + len(senses)
+	if recovery {
+		size++
+	}
+	out := make([]Piece, 0, size)
+	out = appendParalyzedPieces(out, domains, 0, false)
+	out = append(out, stupefied...)
+	for _, s := range senses {
 		out = append(out, Piece{Kind: PieceAutoFail, Scope: Scope{Sense: s}})
 	}
 	if recovery {

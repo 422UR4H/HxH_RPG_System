@@ -1,6 +1,7 @@
 package statuseffect_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -240,4 +241,46 @@ func TestPieces_Containment(t *testing.T) {
 			t.Error("restrained lost noDisplacement")
 		}
 	})
+}
+
+func TestPieces_OrderedComposition(t *testing.T) {
+	tenacity := se.TestRef{Skill: enum.Tenacity}
+	tests := []struct {
+		name string
+		e    se.Effect
+		want []se.Piece
+	}{
+		{"stunned", se.Effect{Kind: se.KindStunned, Params: se.Params{Points: 15}},
+			append(stunnedBase(), se.Piece{Kind: se.PieceRecovery, Test: tenacity, Points: 15})},
+		{"stunned without points", se.Effect{Kind: se.KindStunned},
+			append(stunnedBase(), se.Piece{Kind: se.PieceRecovery, Test: tenacity})},
+		{"unconscious", se.Effect{Kind: se.KindUnconscious}, stunnedBase()},
+		{"dead", se.Effect{Kind: se.KindDead}, stunnedBase()},
+		{"paralyzed in supplied order", se.Effect{Kind: se.KindParalyzed, Params: se.Params{
+			Domains: []se.Domain{se.DomainMovement, se.DomainAttack}, Points: 7,
+		}}, []se.Piece{
+			{Kind: se.PieceDomainLocked, Domain: se.DomainMovement},
+			{Kind: se.PieceDomainLocked, Domain: se.DomainAttack},
+			{Kind: se.PieceNoDisplacement},
+			{Kind: se.PieceRecovery, Test: tenacity, Points: 7},
+		}},
+		{"paralyzed without domains", se.Effect{Kind: se.KindParalyzed},
+			[]se.Piece{{Kind: se.PieceRecovery, Test: tenacity}}},
+		{"hidden has nil pieces", se.Effect{Kind: se.KindHidden}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.e.Pieces(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %#v\nwant %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func BenchmarkStunnedPieces(b *testing.B) {
+	e := se.Effect{Kind: se.KindStunned, Params: se.Params{Points: 15}}
+	b.ReportAllocs()
+	for b.Loop() {
+		e.Pieces()
+	}
 }

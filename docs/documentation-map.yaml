@@ -440,7 +440,7 @@ mappings:
       - path: docs/game/combate/efeitos-de-status.md
         confidence: directly_affected
         reason: Catálogo dos status, o que pesa nos testes, crítico e morte, como o jogador lê
-    notes: Tipos, parâmetros por tipo (tabela do contrato §4), peças, Summary, quem vê (Listed)
+    notes: Tipos, parâmetros por tipo (tabela do contrato §4), composição das peças (piece.go), recuperação (RecoveryOf), Summary, quem vê (Listed)
   - code_path: internal/app/game/vitals.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md
