@@ -364,3 +364,71 @@ func TestResolve_ClosedDodgeReserveIsRead(t *testing.T) {
 		}
 	})
 }
+
+func TestResolve_EscapeReserveWithRecovery(t *testing.T) {
+	y, z := uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		name        string
+		attacker    uuid.UUID
+		kind        action.ReactionKind
+		credit      int
+		wantDodge   int
+		wantAvoided bool
+		wantLeft    int
+	}{
+		{"third party without credit", z, action.ReactClosedEscape, 0, 17, true, 5},
+		{"third party with credit", z, action.ReactClosedEscape, 6, 17, true, 5},
+		{"original attacker without credit", y, action.ReactClosedEscape, 0, 12, false, 5},
+		{"original attacker with credit", y, action.ReactClosedEscape, 6, 12, false, 5},
+		{"standard escape spends both", z, action.ReactEscape, 6, 17, true, 0},
+		{"defensive escape spends both", z, action.ReactEscapeGuard, 6, 17, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var evasion []int
+			if tc.kind == action.ReactClosedEscape {
+				evasion = []int{6, 6}
+			}
+			re := reactionWith(tc.kind, []int{6, 6}, evasion, nil)
+			x := re.GetActorID()
+			tn := attackTurn(tc.attacker, x, []int{8, 8}, []int{1, 1}, nil)
+			re.ReactToID = tn.ActionRef().GetID()
+			category, _ := tc.kind.RequiredMoveCategory()
+			re.Move = &action.Move{Category: category, FinalSpeed: 16}
+			tn.AddReaction(re)
+			in := resolveInput(t, tc.attacker, x, tn)
+
+			// Duas reservas contra terceiros. O movimento já alcança o acerto em todos os casos.
+			status := &match.CharacterStatus{}
+			if tc.credit > 0 {
+				status.Ledger.Add(match.Modifier{
+					Applies: match.DimBarSpeed, Amount: tc.credit, Against: match.ScopeAnyone(),
+					ExpiresAt: match.LifetimeNextOwnAct, Source: match.SourceSystem,
+				})
+			}
+			for _, amount := range []int{2, 3} {
+				status.Ledger.Add(match.Modifier{
+					Applies: match.DimDodge, Amount: amount, Against: match.ScopeAllBut(y),
+					ExpiresAt: match.LifetimeNextOwnAct, Source: match.SourceSystem,
+				})
+			}
+			in.Statuses = map[uuid.UUID]*match.CharacterStatus{x: status}
+			spent, changed := status.Ledger.Act(match.OwnActOf(re, []uuid.UUID{tc.attacker}))
+			if changed {
+				in.ActLedgers = map[uuid.UUID]*match.ModifierLedger{re.GetID(): &spent}
+			}
+			res := service.TurnResolver{}.Resolve(in)
+			if len(res.CharacterResults) != 1 {
+				t.Fatalf("got %d results, want one", len(res.CharacterResults))
+			}
+			result := res.CharacterResults[0]
+			if result.Hit.Total != 16 || result.Escape == nil || !result.Escape.MovePassed ||
+				result.Dodge.Total != tc.wantDodge || result.Avoided != tc.wantAvoided || result.Escape.Escaped != tc.wantAvoided {
+				t.Errorf("hit %d, dodge %d, avoided %t, escape %+v, want hit 16, dodge %d, avoided %t",
+					result.Hit.Total, result.Dodge.Total, result.Avoided, result.Escape, tc.wantDodge, tc.wantAvoided)
+			}
+			if status.Ledger.TotalAmount(match.DimDodge, []uuid.UUID{z}) != tc.wantLeft || status.Ledger.TotalAmount(match.DimBarSpeed, nil) != 0 {
+				t.Errorf("ledger %+v, want reserve %d and no credit", status.Ledger.All(), tc.wantLeft)
+			}
+		})
+	}
+}

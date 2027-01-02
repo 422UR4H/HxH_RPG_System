@@ -2576,7 +2576,9 @@ mappings:
       alterado de cada resolução e entra na próxima, e a ordem em que o mestre abre
       muda o resultado. Escada de margem com degrau padrão de 10. Fase 8: a condição do
       mestre é lida em todas as derivações; TurnResolution.Conditions (só aberto) e
-      DamageSkill.
+      DamageSkill. O resolvedor relê a reserva de esquiva gasta pela reação em
+      ActLedgers. Se o escape fechado gastou só a sobra de recuperação no
+      movimento, a reserva continua valendo pelo ledger da ficha.
 
 
   - code_path: internal/app/game/combat_e2e_test.go

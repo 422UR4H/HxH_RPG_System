@@ -220,6 +220,12 @@ func (l *ModifierLedger) All() []Modifier {
 	return out
 }
 
+// HasDimension informa se o ledger contém uma entrada dessa dimensão,
+// independentemente do alvo contra o qual ela vale.
+func (l *ModifierLedger) HasDimension(dim Dimension) bool {
+	return slices.ContainsFunc(l.entries, func(e ledgerEntry) bool { return e.mod.Applies == dim })
+}
+
 // TotalAmount sums the flat adjustments on one dimension that apply against the targets
 // (nil/empty = nobody in particular).
 func (l *ModifierLedger) TotalAmount(dim Dimension, against []uuid.UUID) int {

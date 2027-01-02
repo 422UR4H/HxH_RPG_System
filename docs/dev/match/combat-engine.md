@@ -771,11 +771,18 @@ A ação age quando o mestre a abre (`OpenNextAction`/`PullAction`, logo depois 
 reação, quando é anexada (`AttachReactionWithChain`, logo depois de
 `deriveSpeeds`/`chargeReactionBars` — a velocidade dela já os leu). Ação cancelada, adiada ou que
 nunca abre não faz nada; a ação da fila que uma reação consome sai junto com a reação, que é o ato
-(um `closedEscape` que consome "andar + atacar o repelido" perde o bônus). O ato **continua lendo
-o que usou**:
-a sessão guarda o livro gasto por id do ato (`MatchSession.spent`, limpo no fechamento do turno), e
-`deriveSpeeds` e o resolvedor (`ResolveInput.ActLedgers`, por id de reação) o leem no lugar do
-livro vivo — uma fuga padrão contra um terceiro gasta a reserva e ainda esquiva com ela.
+(um `closedEscape` que consome "andar + atacar o repelido" perde o bônus).
+
+**O ato continua lendo o que usou.** A sessão guarda os modificadores gastos por id do ato
+(`MatchSession.spent`) até o fechamento do turno. A velocidade usa esse registro em
+`deriveSpeeds`. Para a esquiva, o resolvedor consulta `ResolveInput.ActLedgers` pelo id da
+reação e verifica se ela gastou uma reserva (`HasDimension(match.DimDodge)`).
+
+- O escape padrão e o defensivo gastam a reserva e a releem nesse registro até o fechamento.
+- O escape fechado cobra só movimento. Mesmo quando gasta a sobra da recuperação
+  (`DimBarSpeed`), Reflexo e Evasão leem a reserva na ficha. Com 12 em cada teste e reserva
+  de 5 contra terceiros, a esquiva vale 17 contra um terceiro e 12 contra o atacante original.
+  A reserva continua na ficha.
 
 **Contra quem.** A velocidade de uma ação é lida contra **o conjunto** dos alvos
 (`RollInput.AgainstIDs`; `Scope.AppliesToAny`); numa reação, mais o autor da ação a que ela
