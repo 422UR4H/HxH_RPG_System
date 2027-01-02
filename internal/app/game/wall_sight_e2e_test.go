@@ -2,6 +2,7 @@ package game_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -38,15 +39,65 @@ func changeSightDoor(t *testing.T, master *websocket.Conn, kind string) {
 	})
 }
 
+// O PJ pode enfileirar enquanto a sala já vê o NPC, mas ainda segura o
+// mapa que o repõe. As barras dessa ação também precisam esperar o mapa.
+func TestWallSightMapBeforeConcurrentEnqueueBars(t *testing.T) {
+	f := newStatusFixture(t)
+	door := moveBoardWall
+	door.ID, door.WallType = doorID.String(), mapentity.WallTypeDoor
+	f.seedStatusBoard(t, statusNPCBehindWall, door)
+	master, player := f.connect(t)
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	mc, pc := collectFrom(master), collectFrom(player)
+	applyProneAndWait(t, master, mc, f.npcID)
+	chatBarrier(t, master, mc, pc)
+	if hasPiece(lastMapFullState(t, pc).Pieces, statusNPCPieceID) {
+		t.Fatal("NPC visible before opening the door")
+	}
+	start := len(pc.snapshotMessages())
+	room, _ := f.hub.GetRoom(f.matchUUID)
+	captured, release := pauseMapSnapshot(room)
+	defer release()
+	changeSightDoor(t, master, "open")
+	awaitMapCapture(t, captured)
+	f.enqueueAttack(t, player)
+	if !pc.await(game.MsgTypeActionEnqueued, 2*time.Second) {
+		t.Fatalf("action was not accepted during the snapshot: %v", messageTypes(pc.snapshotMessages()[start:]))
+	}
+	release()
+	chatBarrier(t, master, mc, pc)
+	ack := firstIndexAfter(pc, game.MsgTypeActionEnqueued, start)
+	board := firstIndexAfter(pc, game.MsgTypeMapFullState, start)
+	bars := -1
+	for i, msg := range pc.snapshotMessages()[start:] {
+		if msg.Type == game.MsgTypeBarsUpdated {
+			var view game.BarsUpdatedPayload
+			if err := json.Unmarshal(msg.Payload, &view); err != nil {
+				t.Fatal(err)
+			}
+			if barsCarry(view, f.npcID) {
+				bars = start + i
+				break
+			}
+		}
+	}
+	status := firstIndexAfter(pc, game.MsgTypeStatusEffectsUpdated, start)
+	if board <= ack || bars <= board || status <= board || !hasPiece(lastMapFullState(t, pc).Pieces, statusNPCPieceID) {
+		t.Fatalf("expected action ack, map restoring NPC, then bars and status: %v", messageTypes(pc.snapshotMessages()[start:]))
+	}
+	assertKinds(t, "player", lastStatusUpdateFor(t, pc, f.npcID).StatusEffects, "prone")
+}
+
 func TestWallSightRestoresBoardBeforeStatus(t *testing.T) {
 	f := newStatusFixture(t, withStatusEffectStore(&fakeStatusEffectStore{}))
 	rolls := new(chargedStrikeRolls)
 	f.setRollSource(rolls)
 	seedSightDoor(t, f, false)
 	master, player, observer, mc, pc, bc := f.connectTable(t)
-	defer master.Close()   //nolint:errcheck
-	defer player.Close()   //nolint:errcheck
-	defer observer.Close() //nolint:errcheck
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer closeLobbySocket(observer)
 
 	// Uma tentativa de Furtividade já decidiu o Escondido do segundo PJ.
 	attempt := attemptPayload(f.victimID)
@@ -143,13 +194,13 @@ func TestWallSightOfflinePublicTestReaders(t *testing.T) {
 			visible := kind == "open"
 			seedSightDoor(t, f, !visible)
 			master, player, observer, mc, pc, bc := f.connectTable(t)
-			defer master.Close() //nolint:errcheck
-			defer player.Close() //nolint:errcheck
+			defer closeLobbySocket(master)
+			defer closeLobbySocket(player)
 			oldRoom, _ := f.hub.GetRoom(f.matchUUID)
 			if hasPiece(lastMapFullState(t, bc).Pieces, statusVictimPieceID) == visible {
 				t.Fatal("wrong sight before leaving")
 			}
-			_ = observer.Close()
+			closeLobbySocket(observer)
 			if !mc.await(game.MsgTypePlayerLeft, 2*time.Second) {
 				t.Fatal("observer did not leave before wall change")
 			}
@@ -173,7 +224,8 @@ func TestWallSightOfflinePublicTestReaders(t *testing.T) {
 				t.Errorf("saved readers %v, expected owner and observer only if visible=%t", readers, visible)
 			}
 
-			_, back, board, state := f.reconnectSight(t, observer, f.bystanderUUID)
+			backConn, back, board, state := f.reconnectSight(t, observer, f.bystanderUUID)
+			defer closeLobbySocket(backConn)
 			if current, ok := f.hub.GetRoom(f.matchUUID); !ok || oldRoom != current {
 				t.Fatal("observer returned to a different room")
 			}
@@ -203,9 +255,9 @@ func TestWallSightBlowRestoresMapAtClose(t *testing.T) {
 	f := newStatusFixture(t)
 	seedSightDoor(t, f, false)
 	master, player, observer, mc, pc, bc := f.connectTable(t)
-	defer master.Close()   //nolint:errcheck
-	defer player.Close()   //nolint:errcheck
-	defer observer.Close() //nolint:errcheck
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer closeLobbySocket(observer)
 	sendWS(t, player, "enqueue_action", map[string]any{
 		"actorId": f.attackerID, "targetId": []uuid.UUID{doorID}, "attack": map[string]any{},
 	})
@@ -247,9 +299,9 @@ func TestWallSightNewWallOnlyForAffectedPlayer(t *testing.T) {
 		squarePiece(bystanderPieceID, f.bystanderID, 1, 4),
 	}, []mapentity.WallSegment{door, back})
 	master, player, observer, mc, pc, bc := f.connectTable(t)
-	defer master.Close()   //nolint:errcheck
-	defer player.Close()   //nolint:errcheck
-	defer observer.Close() //nolint:errcheck
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer closeLobbySocket(observer)
 	if hasWall(lastMapFullState(t, pc).Walls, back.ID) || hasWall(lastMapFullState(t, bc).Walls, door.ID) {
 		t.Fatal("each player should see only the nearest wall")
 	}

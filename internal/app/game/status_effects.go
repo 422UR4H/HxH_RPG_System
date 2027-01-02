@@ -979,6 +979,9 @@ var emptyStatusList = []byte("[]")
 // muda de status. O movimento de peça chega pelo syncSight, que já reprojeta todo personagem com
 // efeitos (o preso incluído).
 func (r *Room) syncStatusViews(chars []uuid.UUID) {
+	// Como as barras, o primeiro status visível só pode seguir o mapa.
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
 	r.mu.RLock()
 	chars = r.withHeldLocked(chars)
 	r.mu.RUnlock()

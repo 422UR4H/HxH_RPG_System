@@ -114,15 +114,17 @@ type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
 	// A reconexão troca o socket sem interromper o comando em curso.
-	// Mudar de turno e encerrar a partida excluem os demais comandos do
-	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
+	// Mudar de turno, encerrar a partida e executar uma ação do mestre
+	// excluem os demais comandos dele. Outra aba não pode mudar a visão
+	// entre a retirada da peça e o aviso a quem a via. O fim espera a
+	// inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu sync.RWMutex
-	// O registro e a recuperação da névoa excluem os avisos que
-	// o mapa capturado poderia desfazer. Ordem de aquisição:
+	// O registro, a recuperação da névoa e a mudança de visão por uma
+	// parede excluem os avisos que dependem do mapa. Ordem de aquisição:
 	// transitionMu, mapPublishMu, r.mu. Nenhum I/O sob mapPublishMu.
 	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
@@ -340,6 +342,9 @@ type Room struct {
 	afterTickPersist func()
 	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
 	afterSessionWallUpdate func()
+	// Barreiras de teste antes do recálculo da visão e do aviso de remoção.
+	afterWallNotice    func()
+	afterMasterRemoval func()
 	// afterMapSnapshot pausa o teste entre a captura sob r.mu e o filtro da névoa.
 	afterMapSnapshot func()
 	// beforeRegister pausa o teste depois que Run aceitou o registro e antes de tomar transitionMu.
@@ -1240,7 +1245,8 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		return
 	}
 	if r.IsMaster(client.userUUID) {
-		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
+		exclusive := incoming.Type == MsgTypeEnqueueMasterAction ||
+			incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
 			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
 		if observe := r.deps.beforeMasterLock; observe != nil {
 			observe(&r.masterTurnMu, exclusive)
@@ -2507,6 +2513,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				changed = append(changed, wallRecord{wallID: wallID, views: views})
 			}
 			r.refreshStrikeReach()
+			if r.afterWallNotice != nil {
+				r.afterWallNotice()
+			}
 			// Wall geometry may have changed (open/close) → recompute and push LOS.
 			r.pushVisibilityUpdates()
 			r.persistBoardOutsideTurn("wall_interact")
@@ -3900,6 +3909,10 @@ func (r *Room) broadcastBars(session *matchsession.MatchSession) {
 	if session == nil {
 		return
 	}
+	// Até uma ação de PJ pode ser a primeira a projetar as barras com a
+	// nova visão. Espere o mapa antes de comparar e gravar a vista enviada.
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
 	// Write-locked, not read-locked: the sequence counter is bumped in the same critical
 	// section that reads the state, so the number and the snapshot it stamps cannot disagree —
 	// and every view is built in it, so the master's copy and each player's copy of one seq

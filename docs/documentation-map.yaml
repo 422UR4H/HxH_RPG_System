@@ -31,6 +31,9 @@ mappings:
         confidence: directly_affected
   - code_path: internal/app/game/feint.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A atualização de barras ao perceber a finta aguarda a publicação do mapa.
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -480,6 +483,9 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A projeção de status aguarda o mapa que repõe a peça na visão.
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -527,7 +533,14 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: Visão ao abrir, fechar e destruir, exploração e leitores do teste público na reconexão.
+    notes: Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
+  - code_path: internal/app/game/wall_sight_order_test.go
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Ordem dos avisos de remoção, mudança da porta, barras e status com comandos concorrentes.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2141,6 +2154,9 @@ mappings:
 
   - code_path: internal/app/game/master_board.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A remoção de peça e o aviso a quem a via ocorrem na mesma ação exclusiva do mestre.
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
@@ -2531,8 +2547,8 @@ mappings:
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
-      masterTurnMu exclui os demais comandos do mestre nas transições de turno
-      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      masterTurnMu exclui os demais comandos do mestre em enqueue_master_action,
+      nas transições de turno e no end_match. O fim espera a inscrição de NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.

@@ -614,10 +614,14 @@ nem erro depois disso).
 | `wallIds` | `string[]` | IDs das paredes à vista da peça agora, pelo mesmo teste do `map_full_state` do jogador (`IsWallInSight` — qualquer trecho da parede). Só IDs: o front já tem as paredes. Uma porta secreta **não revelada** à vista entra pelo ID; quem a mascara é o front, pela mesma tabela de [máscara de porta secreta](#máscara-de-porta-secreta-não-revelada). Nunca `null` (`[]` quando vazio). Ordenado. |
 | `pieceIds` | `string[]` | IDs das peças à vista. Peças com `visible: false` ficam de fora, **exceto a própria peça observada**, que sempre entra. Nunca `null`. Ordenado. |
 
-**Quando o servidor reenvia** (sempre pela fila direta do mestre).
-O `piece_view` chega depois do aviso que motivou o recálculo. Os avisos de
-peça, mapa e parede (`wall_state_changed`, `wall_hp_changed` e
-`wall_revealed`) usam essa mesma fila.
+**Quando o servidor reenvia** (sempre pela fila direta do mestre). A ordem em relação à
+notícia que mudou a visão depende da fila dessa notícia:
+
+- depois de `piece_moved`, `piece_removed` e `map_full_state`, o `piece_view` chega
+  **garantidamente depois** — mesma fila direta, mesma goroutine;
+- já `wall_revealed` e o `wall_state_changed` do fechamento de turno saem pela fila de
+  broadcast, sem ordem garantida em relação à fila direta: o `piece_view` pode chegar antes
+  ou depois deles. O front recalcula a visão nos dois casos.
 
 Momentos do reenvio:
 

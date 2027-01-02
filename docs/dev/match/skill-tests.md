@@ -384,7 +384,9 @@ A Guarda continua seguindo a visão atual do autor.
 
 A sala registra o leitor em `chainNews.feintReaders` antes de filtrar o aviso.
 Depois de soltar a trava, `announceChainNews` chama `syncFeintReaderBars` para
-entregar ao alvo a mesma visão de barras que ele teria ao reconectar. Se a
+entregar ao alvo a mesma visão de barras que ele teria ao reconectar.
+Como `broadcastBars`, esse envio aguarda a [publicação do mapa](../websocket.md#máquina-de-estados)
+antes de atualizar a vista do jogador no cache. Se a
 imitação de movimento saiu das barras, o alvo recebe um novo `seq` mesmo sem
 ação seguinte na fila. Se a visão continua igual, o cache evita repetir o envio.
 
