@@ -185,6 +185,10 @@ A **regra da casa** (a mesma dos status e das master actions):
   de HP que o comando mudou (`flushSkillTests`, `SkillTestRepo.Write`): um comando, uma transação.
 - **Com turno aberto**, o lote vale **ao vivo** e vai em `turnWrites.skillTests`, gravado no fechamento
   (`TurnCloseData.SkillTests`, na transação do turno). Reiniciar no meio do turno o perde, de propósito.
+  Na [troca de turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos),
+  o jogador pode rolar enquanto a sala grava o turno anterior. `SkillTestsUC`
+  preserva a Vida lida antes do dano para a sala gravar a rolagem e a perda
+  de Vida juntas no fechamento do turno em que o jogador rolou.
 - Uma gravação que falha **se cura na próxima** que dá certo (`unwrittenSkillTests`, o retrato de maior
   `Version`); o `end_match` também leva os pendentes.
 - **Reinício:** a sessão, ao nascer, recarrega os lotes **abertos** gravados (`LoadOpen`), com os dados

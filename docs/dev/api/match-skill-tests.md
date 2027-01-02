@@ -670,6 +670,10 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
 - **Reinício do servidor:** o lote gravado fora de turno e **ainda aberto** volta quando a sessão
   nasce, **com os dados já caídos** (o clique não re-rola nada). Um lote criado com turno aberto que não
   fechou some com o turno.
+  Por exemplo, com o relógio parado e um lote gravado fora de turno, o
+  mestre fecha A e abre B no mesmo comando. O jogador rola em B enquanto
+  a sala ainda grava A. Se o servidor reiniciar depois de gravar A e antes
+  de fechar B, o teste volta a `awaiting` e a ficha recupera a Vida que A deixou.
 - **Fim da partida com lote aberto:** o lote fica como está (**não** é concluído); o `end_match` grava
   os pendentes.
 - Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.
@@ -1357,6 +1361,10 @@ rolar no chão com Acrobacia…).
 - **Mensagens:** as de sempre — `status_effects_updated` (a intensidade nova, ou a lista sem o efeito),
   `character_hp_changed` se o último desconto tirou Vida. O evento do histórico (`edited` ou `removed`)
   leva o `actionId` da ação ou da reação dona do teste.
+- **Gravação do tratamento.** A remoção e o último desconto pertencem ao turno
+  em que a corrente acontece. Se o mestre abre a ação ao
+  [fechar o turno anterior](match-combat-ws.md#reinício-recarga-queda),
+  o tratamento aparece na hora e fica para o fechamento do novo turno.
 - **Na volta:** o teste projetado leva **`against`** (o id do efeito) a **todo leitor dele** — no
   `MasterCheck`, no `PlayerCheck`, na declaração ao dono (`DeclaredTest`), no `match_full_state.chains` e no
   histórico. Ausente = o teste não é contra efeito nenhum. O front mostra o efeito se o tem na lista do

@@ -480,6 +480,8 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -528,6 +530,8 @@ mappings:
     notes: Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus
   - code_path: internal/application/match/status_effects.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -828,6 +832,8 @@ mappings:
     notes: 'Os lotes na sessão: pedir, rolar, decidir a troca, concluir; dano da falha com defesa passiva (D7); frases de erro em error.go'
   - code_path: internal/application/match/skill_tests.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -1005,6 +1011,10 @@ mappings:
     notes: 'ChainTestsUC (sem I/O): guarda do mestre e chamada à sessão; ChainChange (corrente, o que aconteceu, ação negada)'
   - code_path: internal/app/game/chain.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -2159,6 +2169,12 @@ mappings:
 
   - code_path: internal/app/game/unwritten.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
@@ -2174,8 +2190,26 @@ mappings:
       CloseSceneAndRound dele falha).
       Mudar quando algo é carregado muda o §9 do contrato WS.
 
+  - code_path: internal/app/game/status_write_order_test.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Cobrança e rolagens na mesma ficha ou em outra antes da cópia do turno e durante a gravação.
+
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -2354,6 +2388,18 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
+
+  - code_path: internal/gateway/pg/round/live_turn_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      WebSocket e PostgreSQL conferem o desconto do tratamento na abertura
+      seguinte, a remoção no fechamento e a retomada com o relógio parado.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:

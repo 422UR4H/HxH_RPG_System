@@ -282,6 +282,11 @@ fica só com o `round`.
 - **Mesma ficha, cobrança e Vida do turno (aceito).** Se uma ficha leva uma cobrança do relógio e uma
   mudança de Vida dentro do turno aberto, o `Save` do relógio grava a barra **atual** dela, com a Vida
   do turno junto: a barra é um retrato da ficha e não se separa. Raro; a Vida do turno é gravada antes.
+  Se o fechamento anterior ainda espera para gravar, ele
+  [respeita a cobrança mais recente](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
+  Depois que esse fechamento quita uma pendência antiga da ficha, a Vida
+  perdida no novo turno espera o fechamento dele, salvo nova cobrança na
+  mesma ficha. Isso vale para o tratamento e para a rolagem do jogador.
 - **Tempo real, a cadência.** Um segundo em que algo aconteceu (Vida, efeito, teste, morte) grava **na
   hora**, pelo `persistClock`, relógio e cobrança numa transação; a pausa `dying` grava o
   `clockRealTime` dela junto. A marca **sozinha** (segundos sem nada) vai com o checkpoint de 60 s: um

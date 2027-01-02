@@ -236,9 +236,7 @@ func (uc *SkillTestsUC) consequenceOf(
 		}
 		cons.Damage = &res
 		if dc != nil {
-			status.HP = append(status.HP, HPChange{
-				CharacterID: dc.CharacterID, Sheet: dc.Sheet, NewHP: dc.NewHP, Delta: dc.Delta,
-			})
+			status.HP = append(status.HP, *dc)
 			// D8: o HP abaixo do mínimo da barra aplica o Morto na hora.
 			if w, died := s.DeathBySystem(c.CharacterID, now); died {
 				status.Writes = append(status.Writes, w)

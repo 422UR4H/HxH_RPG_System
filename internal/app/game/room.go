@@ -229,6 +229,9 @@ type Room struct {
 	// a cobrança) vai inteiro (Task 8, N-1). Uma ficha que também tem pendência de fora do turno
 	// perde a marca: as barras vão com o livro dela. Protegido por mu.
 	turnSheets map[uuid.UUID]bool
+	// masterTurnMu admite uma troca de turno por vez. Sob mu, a primeira
+	// mudança de cada ficha no novo turno guarda o que ficou para o anterior.
+	openingSheets map[uuid.UUID]openingSheet
 	// unwrittenStatusEffects são as mudanças de efeitos de status ainda não gravadas, em ordem:
 	// as de fora de turno à espera do flushStatusEffects e as que uma gravação falha deixou
 	// (unwritten.go). A próxima gravação — fora de turno ou o fechamento de um turno — leva
@@ -3226,13 +3229,10 @@ func (r *Room) persistClosedTurn(
 	// anyone's sight in between: every message that can (master drags, wall changes, the next
 	// open) comes from the master, on the same read pump that is running this close.
 	landingViews := r.escapeLandingViewsLocked(t, res)
-	// The bars of every sheet this close damaged — and of any an earlier failed close left
-	// unwritten — as the session holds them now: copies, read in this same critical section,
-	// since the next message may move the live ones.
-	// A Vida da cobrança do round que fechou junto (C-1) vai com a do turno.
+	// A cobrança do round que fechou junto (C-1) vai com o turno. A Vida descontada
+	// no turno seguinte espera o fechamento dele.
 	damaged = append(slices.Clone(damaged), inTurn.chargeDamaged...)
-	sheets := r.sheetsToWriteLocked(damaged)
-	statusBars := statusBarsLocked(sheets)
+	sheets, statusBars := r.closedSheetsLocked(damaged)
 	// Round ends an earlier command could not write: closed in this same transaction, before the
 	// round this turn belongs to (or its successor) can be born next to them still open.
 	roundEnds := r.unwrittenRoundEndsLocked()
@@ -3300,6 +3300,7 @@ func (r *Room) persistClosedTurn(
 		// Os efeitos de status do turno também não se perdem: ficam pendentes logo atrás dos que
 		// já estavam (a ordem em que aconteceram), e a próxima gravação os leva.
 		r.mu.Lock()
+		r.openingSheets = nil
 		r.markSheetsUnwrittenLocked(damaged)
 		// Uma tentativa vigente continua ligada à ficha. O turno que falhou não virou linha.
 		for _, o := range observations {
@@ -3343,7 +3344,7 @@ func (r *Room) persistClosedTurn(
 		written = nextRound
 	}
 	r.mu.Lock()
-	r.forgetSheetsWrittenLocked(sheets)
+	r.forgetClosedSheetsLocked(sheets)
 	r.forgetRoundEndsWrittenLocked(roundEnds)
 	r.dropWrittenStatusEffectsLocked(len(pendingStatus))
 	r.forgetSkillTestsWrittenLocked(skillTests)

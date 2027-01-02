@@ -1477,6 +1477,8 @@ type DamagedCharacter struct {
 	Sheet       *csSheet.CharacterSheet
 	Delta       int
 	NewHP       int
+	// applyDamage registra a Vida antes de descontar, inclusive no mínimo da barra.
+	PreviousHP int
 }
 
 // BarState implements service.BarStateSource: the carry that crossed into this round, and the
@@ -2017,12 +2019,14 @@ func (s *MatchSession) applyDamage(cr service.CharacterResult) (DamagedCharacter
 	if !ok {
 		return DamagedCharacter{}, false
 	}
+	previousHP := bar.GetCurrent()
 	newHP := bar.DecreaseAt(cr.EffectiveDamage)
 	s.statusVersion++
 	return DamagedCharacter{
 		CharacterID: cr.TargetID,
 		Sheet:       sheet,
 		Delta:       -cr.EffectiveDamage,
+		PreviousHP:  previousHP,
 		NewHP:       newHP,
 	}, true
 }
