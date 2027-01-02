@@ -444,6 +444,11 @@ Vale para mestre e jogador, na mesa e no lobby: os dois desenham a grade e o fun
 | `visiblePolygons` | `[{x,y}][]` | Polígonos de visibilidade atuais do jogador em coordenadas LOCAIS da grade (pré-transform, o mesmo espaço de `p1`/`p2` das paredes); o cliente aplica o transform da grade (rotação, achatamento, origem) a cada vértice para desenhar. Omitido para o master e no lobby (sem partida ativa). O cliente usa este polígono como máscara de stencil: nítido dentro dele, esmaecido fora — não há dado de memória separado no payload. |
 | `fogMode` | `string` | `"live"` ou `"explored"`. Sempre presente. No lobby (sem sessão ativa), o valor enviado é `"live"` como placeholder. |
 
+Ao reabrir uma partida, se faltar a [memória da exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state),
+`walls` inclui por enquanto as descobertas desde a reabertura. Quando a
+leitura se recuperar, outro `map_full_state` inclui também as paredes lembradas.
+As peças e os polígonos continuam refletindo a posição atual.
+
 ##### Máscara de porta secreta não revelada
 
 Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`
@@ -466,7 +471,11 @@ server (`cmd/game`) — nunca pelo processo REST (`cmd/api`), que não tem acess
 
 #### `visibility_updated`
 
-Enviado a cada jogador individual quando seu LOS muda (ex.: após movimento de peça ou revelação de porta secreta). Nunca enviado ao master.
+Quando uma parede muda, a sala recalcula a visão de cada jogador e envia
+os polígonos a ele. O envio também ocorre ao revelar uma porta secreta,
+mesmo quando os polígonos permanecem iguais. O mestre não recebe esse
+evento. Quando uma peça de jogador se move, o dono recebe os polígonos
+no `map_full_state`.
 
 ```json
 {
@@ -625,6 +634,9 @@ parede, não o *estado* visto; guardar o estado é evolução futura (o valor de
 ### Fluxo de reveal de porta secreta
 
 1. Master envia `enqueue_master_action` com `interact.kind = "reveal"` e `targetIds: ["<wall-uuid>"]`.
-2. O servidor marca a parede como `revealed = true` no `MatchSession` e em memória.
+2. O servidor marca a parede como `revealed = true` na sessão e na sala.
+   Revelar a porta retira sua máscara e preserva a geometria. Se a recuperação
+   da exploração enviar um `map_full_state` nesse intervalo, o jogador mantém
+   os polígonos de visão e as peças que já enxergava.
 3. Servidor emite `wall_revealed` (broadcast a todos) com o `WallSegment` completo e real.
 4. Servidor recalcula o LOS de cada jogador e emite `visibility_updated` por jogador.

@@ -24,6 +24,10 @@ const (
 )
 
 type Client struct {
+	// Durante a releitura, a ReadPump já pode observar o fechamento
+	// remoto. Só roomReady autoriza entregar comandos à sala.
+	waitingForFog chan fogWait
+
 	userUUID  uuid.UUID
 	nickname  string
 	conn      *websocket.Conn
@@ -50,6 +54,8 @@ type Client struct {
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {
 	return &Client{
+		waitingForFog: make(chan fogWait, 1),
+
 		userUUID:  userUUID,
 		nickname:  nickname,
 		conn:      conn,
@@ -73,6 +79,8 @@ func (c *Client) GetSendChan() <-chan []byte {
 
 // SetRoom publishes the room once, after Run has queued the initial state.
 func (c *Client) SetRoom(room *Room) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
 	c.room = room
 	close(c.roomReady)
 }
@@ -156,29 +164,51 @@ func (c *Client) closeMessage() []byte {
 	return c.closeFrame
 }
 
-func (c *Client) ReadPump() {
-	// Register hands us to Run before the board is loaded. Leave any early
-	// commands on the socket until the initial projections are ready.
+// A saída remota antes dos retratos invalida a fila. A mesma trava de
+// SetRoom ordena os sinais sem fechar done, reservado à WritePump.
+func (c *Client) cancelEarlyCommands(wait fogWait) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
 	select {
 	case <-c.roomReady:
+	default:
+		close(wait.left)
+	}
+}
+
+func (c *Client) ReadPump() {
+	// O registro começa antes da carga do tabuleiro. Na releitura da
+	// exploração já precisamos ouvir a saída, mesmo antes dos retratos.
+	var wait fogWait
+	select {
+	case wait = <-c.waitingForFog:
+	case <-c.roomReady:
+		wait.room = c.room
 	case <-c.done:
 		// Rejected during registration. WritePump flushes the final frame.
 		return
 	}
 
+	room := wait.room
 	defer func() {
-		if c.room != nil {
+		if room != nil {
 			// B7 (spec §4.6): c.room.done is closed once Run has returned, which means
 			// nobody is draining c.room.unregister anymore — sending there unconditionally
 			// would hang this goroutine forever. Racing the send against done lets it exit
 			// either way: delivered if Run is still up, dropped (safely — Run already tore
 			// every client down on its way out) if it already isn't.
 			select {
-			case c.room.unregister <- c:
-			case <-c.room.done:
+			case room.unregister <- c:
+			case <-room.done:
 			}
 		}
-		_ = c.conn.Close()
+		// Na troca de aba e no fim da partida, a WritePump ainda
+		// pode estar escrevendo o último aviso e o quadro de fechamento.
+		select {
+		case <-c.done:
+		default:
+			_ = c.conn.Close()
+		}
 	}()
 
 	c.conn.SetReadLimit(maxMessageSize)
@@ -188,16 +218,46 @@ func (c *Client) ReadPump() {
 		return nil
 	})
 
+	var early chan []byte
+	var drained chan struct{}
 	for {
 		_, rawMsg, err := c.conn.ReadMessage()
 		if err != nil {
+			if early != nil {
+				c.cancelEarlyCommands(wait)
+				<-drained
+			}
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				log.Printf("websocket error for user %s: %v", c.userUUID, err)
 			}
 			break
 		}
-		if c.room != nil {
-			c.room.handleClientMessage(c, rawMsg)
+		if wait.full != nil && early == nil {
+			select {
+			case <-c.roomReady:
+				wait.full = nil
+			default:
+				early, drained = make(chan []byte), make(chan struct{})
+				wait.left = make(chan struct{})
+				go c.holdCommands(wait, early, drained)
+			}
+		}
+		if early != nil {
+			select {
+			case early <- rawMsg:
+				continue
+			case <-drained:
+				// Os retratos e todos os comandos anteriores já saíram.
+				wait.full, early = nil, nil
+			}
+		}
+		select {
+		case <-c.done:
+			return
+		default:
+			if room != nil {
+				room.handleClientMessage(c, rawMsg)
+			}
 		}
 	}
 }

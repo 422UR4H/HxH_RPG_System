@@ -115,6 +115,17 @@ carimba o `story_started_at` da cena ativa quando o relógio fica definido — n
 `broadcast` que o próprio `Run` drena). `removeClient` devolve `false` para uma conexão
 **substituída** pela mesma conta, que portanto não pausa nada.
 
+Quando um jogador entra e a sala precisa [reler a exploração](../websocket.md#máquina-de-estados),
+`Run` continua atendendo `unregister`. A saída do mestre pausa o relógio
+mesmo se esse jogador for o único a ficar e ainda estiver esperando o mapa.
+A sala grava a pausa sem aguardar a conclusão da leitura de `player_memories`.
+
+Se o mestre trocar de aba durante a consulta, `fogRetry` confere se a aba
+que saiu era a atual e se a conta já estava na sala. Com a fila cheia, a
+`ReadPump` pode ter de aguardar a execução dos comandos pendentes antes
+de processar o próximo quadro e ler o fechamento. A pausa usa
+`r.now()` quando `Run` processa `unregister`, sem retroagir ao fechamento da aba no navegador.
+
 Se a conexão nova também sair durante a gravação do fim, a sessão pausa o tempo real
 na saída. Quem volta já vê o relógio parado. `Run` guarda a pausa em `pauseOnEndFailure`
 para continuar atendendo conexões enquanto `end_match` detém as travas de gravação.

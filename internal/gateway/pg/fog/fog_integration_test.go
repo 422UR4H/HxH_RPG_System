@@ -142,6 +142,44 @@ func TestPlayerMemory(t *testing.T) {
 		}
 	})
 
+	t.Run("partial memories only add discoveries", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		matchID, mapID := setupMatchAndMap(t)
+		m := fogentity.NewPlayerMemory(uuid.New(), matchID, mapID)
+		save := func(want int, refs ...fogentity.FeatureRef) {
+			t.Helper()
+			clear(m.Seen)
+			m.Remember(refs)
+			if err := repo.Upsert(ctx, *m); err != nil {
+				t.Fatal(err)
+			}
+			// A leitura para map deduplica. Confira a própria lista gravada.
+			var count int
+			if err := pool.QueryRow(ctx, `SELECT jsonb_array_length(seen_features)
+				FROM player_memories WHERE match_id=$1 AND map_id=$2 AND player_id=$3`,
+				matchID, mapID, m.PlayerID).Scan(&count); err != nil || count != want {
+				t.Fatalf("lista persistida com %d itens, esperava %d, erro = %v", count, want, err)
+			}
+		}
+		old := fogentity.FeatureRef{Kind: fogentity.FeatureWall, ID: "antiga"}
+		wall := fogentity.FeatureRef{Kind: fogentity.FeatureWall, ID: "muro"}
+		other := fogentity.FeatureRef{Kind: "decoration", ID: "muro"}
+		save(1, old)
+		m.Partial = true
+		save(3, wall, other)
+		save(3, wall)
+		save(3)
+		got, err := repo.FindByMatchMap(ctx, matchID, mapID)
+		if err != nil || len(got) != 1 || got[0].Partial || !got[0].Has(old.Kind, old.ID) ||
+			!got[0].Has(wall.Kind, wall.ID) || !got[0].Has(other.Kind, other.ID) {
+			t.Fatalf("memória recuperada = %+v, erro = %v", got, err)
+		}
+		m.Partial = false
+		save(0)
+		m.Partial = true
+		save(0)
+	})
+
 	t.Run("DeleteByMatch clears every memory of the match", func(t *testing.T) {
 		pgtest.TruncateAll(t, pool)
 		matchID, mapID := setupMatchAndMap(t)

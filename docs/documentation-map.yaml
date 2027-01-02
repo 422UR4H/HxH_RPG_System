@@ -495,6 +495,9 @@ mappings:
     notes: Comandos do mestre, status_effects_updated, onlyYou, projeção, momento da gravação, blocked_by_status, statusNotes
   - code_path: internal/app/game/sight.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: Os avisos de peça por Escondido compartilham a trava de publicação do mapa.
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -1803,6 +1806,8 @@ mappings:
   # ─── Fog of War / Visibility (Phase 10-D, revised Phase 10-E) ───
   - code_path: internal/domain/match/entity/fog/
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -1810,7 +1815,10 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: possibly_affected
-    notes: FogMode enum, PlayerMemory (FeatureKind, FeatureRef) — fog domain entities; memory is now per observed wall id, not per grid cell; any change affects WS payload semantics documented in maps.md
+    notes: >-
+      FogMode e PlayerMemory registram a exploração por parede observada.
+      A marca Partial acompanha apenas a cópia para gravação quando a
+      memória anterior ainda não foi recuperada.
 
   - code_path: internal/domain/match/service/visibility.go
     dev_docs:
@@ -1846,6 +1854,8 @@ mappings:
 
   - code_path: internal/gateway/pg/fog/
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md
@@ -1856,9 +1866,10 @@ mappings:
       PlayerMemoryRepository (spec 2026-09-27-combat-closure-back §4.3) —
       Upsert/FindByMatchMap/DeleteByMatch against player_memories, Seen
       serialized as [{"kind":"wall","id":"<id>"}]. Task 3 wires it as BOTH
-      SaveMatchBoardUC's memory writer and RoomDeps.MemoryLoader — Upsert is
-      called from Room.persistBoard, FindByMatchMap from StartMatch and from
-      loadBoard's session-branch (a rehydrated session's memory seed point).
+      SaveMatchBoardUC's memory writer and RoomDeps.MemoryLoader.
+      Upsert substitui a memória completa. Uma cópia parcial acrescenta
+      pares de tipo e ID à memória do mesmo jogador, partida e mapa.
+      A carga, o início e a recuperação usam FindByMatchMap.
       CopyMatch (Task 18, B16) deletes dst's rows then INSERT…SELECTs src's into dst
       with a fresh id each, filtered to the source board's own map_id (fix round 1 —
       src is a past match that may hold orphan memories of some OTHER map it was once
@@ -2080,6 +2091,8 @@ mappings:
 
   - code_path: internal/app/game/board.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
@@ -2091,6 +2104,8 @@ mappings:
     notes: >-
       No início, persistBoardLocked usa o contexto da transição para que a
       parada do Hub possa cancelar a gravação.
+      boardSnapshotLocked copia a exploração e a marca de memória parcial
+      para salvar entre turnos, fechar um turno ou trocar de mapa.
       pieceToPayload/payloadToPiece — the board's own entity<->wire conversion
       (spec 2026-09-27-combat-closure-back §4.3, B14). pieceToPayload reads
       Piece.Coord.Slot (any: SquareCoord/HexCoord or a map[string]any from a JSON
@@ -2326,6 +2341,50 @@ mappings:
         confidence: directly_affected
     notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
 
+  - code_path: internal/app/game/fog_retry.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: >-
+      Os registros compartilham uma releitura da exploração por sala.
+      A nova aba substitui a conexão anterior inclusive durante a leitura.
+      Run continua atendendo a saída do mestre e a pausa do relógio.
+      holdCommands preserva a ordem até roomReady e solicita entrada
+      com exploração parcial ao ultrapassar o limite da fila de uma conexão.
+      A saída remota antes de roomReady cancela também a fila cheia.
+
+  - code_path: internal/app/game/fog_retry_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Resultado de outra sessão, mapa ou revisão, parada durante a consulta,
+      chat e movimento simultâneos e limite de comandos antes dos retratos.
+      O fechamento remoto e a troca de abas exercitam o cancelamento de
+      comandos e a limpeza dos dados da última conexão da conta.
+
+  - code_path: internal/app/game/room_fog_retry_test.go
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+        reason: O mapa reenviado durante a revelação da porta secreta preserva os polígonos e as peças à vista.
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Ordem dos mapas recebidos quando a recuperação da exploração e
+      o movimento da peça do jogador concorrem. Parada da sala com
+      o registro aceito e a gravação do movimento ainda em curso.
+
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
       - path: docs/dev/websocket.md
@@ -2350,6 +2409,8 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-maps.md
         confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2359,7 +2420,50 @@ mappings:
     notes: >-
       O handler real e o PostgreSQL verificam a espera por filtros e mapa, as
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
-      reabertura após a parada entre as escritas de cena e round.
+      reabertura após a parada entre as escritas de cena e round. Os testes
+      podem cancelar só a leitura da revisão e dos mapas visitados.
+
+  - code_path: internal/gateway/pg/round/live_fog_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Verifica a exploração herdada no início, a recuperação em outra conexão,
+      a persistência das paredes e a revisão após voltar ao primeiro mapa.
+
+  - code_path: internal/gateway/pg/round/live_fog_clock_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Verifica a pausa masterLeft no PostgreSQL antes de liberar a leitura,
+      o relógio no retrato do jogador, a saída da aba substituta e o fim da
+      partida durante o registro. Verifica a sala vazia, os comandos precoces,
+      a fila cheia e o mapa recuperado depois do movimento aceito.
+
+  - code_path: internal/gateway/pg/round/live_fog_movement_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      Movimento durante a releitura, gravação no fechamento do turno e
+      bloqueio de fuga e queda pelas paredes com exploração parcial.
 
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
@@ -2427,6 +2531,8 @@ mappings:
       O chat espera uma vaga na fila sem tomar a trava da transição.
       Depois de gravar o início, resumeStart relê o mapa ativo e instala a
       sessão com os filtros antes de admitir novos registros ou enviar o mapa.
+      Só o registro do mestre com tentativa de carga do tabuleiro reenvia
+      match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
@@ -2468,12 +2574,17 @@ mappings:
       applyClosedEscapes, before persistClosedTurn — since 2026-10-01 the close's board
       goes inside PersistTurnClose's transaction instead) and the master's wall
       interact/reveal all call it. RoomDeps.SaveBoardUC/MemoryLoader (nil = no
-      persistence capability, same rule as LoadBoardUC). StartMatch and
-      RehydrateSession seed a session's fog memory from MemoryLoader instead of
-      SyncPlayerMemories(nil, ...) — RehydrateSession itself still seeds none (its
-      own doc comment explains why: the real mapUUID is not known until
-      loadBoard runs moments later, on the same register path, which is where a
-      rehydrated session's persisted memory now actually arrives).
+      persistence capability, same rule as LoadBoardUC).
+      Se MemoryLoader falhar, resumeStart aguarda a nova tentativa do mestre.
+      Durante a releitura da exploração, Run atende o chat, as trocas de
+      conexão e as saídas. A última saída do mestre pausa o relógio na hora.
+      Com a sessão restaurada, loadBoard mantém o tabuleiro instalado e
+      marca a exploração como parcial. Qualquer conexão pode completar a
+      memória dos jogadores sem alterar as posições nem a visão atual.
+      Depois da consulta, o registro retoma a leitura de transitionMu.
+      mergePlayerMemories toma mapPublishMu para escrita até enfileirar
+      os mapas dos jogadores afetados já conectados. Os avisos de mapa
+      e o mapa do dono da peça usam a leitura, sem incluir a gravação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are
@@ -2501,6 +2612,11 @@ mappings:
 
   - code_path: internal/app/game/client.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+        reason: A ReadPump detecta a saída do mestre durante a releitura da exploração.
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
@@ -2578,6 +2694,9 @@ mappings:
   # ─── Match: Fluxos (diagramas Mermaid do bounded context) ───
   - code_path: internal/domain/match/matchsession/
     dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+        reason: RevealSecretDoor altera a máscara da porta e preserva os polígonos de visão até o recálculo.
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md

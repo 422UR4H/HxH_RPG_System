@@ -125,7 +125,11 @@ type Room struct {
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
-	transitionMu    sync.RWMutex
+	transitionMu sync.RWMutex
+	// A recuperação da névoa exclui só os envios que podem alterar o
+	// mapa de quem já está na mesa. Tome mapPublishMu depois de
+	// transitionMu e antes de r.mu. Solte-a antes de gravar no banco.
+	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
 	mapRevision     int64
 	visitedMaps     []uuid.UUID
@@ -196,6 +200,9 @@ type Room struct {
 	// retries the load, a player's included, and tells the registering client with
 	// board_unavailable. Guarded by mu, like boardLoaded.
 	boardLoadFailed bool
+	// Com o mapa instalado, uma falha ao ler a exploração deixa só as
+	// descobertas da sessão em memória até o próximo registro.
+	partialMemory bool
 	// mapUUID is the map the room's board belongs to — set from Board.MapUUID in loadBoard.
 	// uuid.Nil means "no board loaded yet" (or no map attached at all), and persistBoard is a
 	// no-op in that state: there is nothing to write a match_boards row FOR (spec §4.3).
@@ -404,17 +411,9 @@ func (r *Room) GetSession() *matchsession.MatchSession {
 	return r.session
 }
 
-// RehydrateSession restores session after a backend restart. Only called when
-// the match was already started in DB but the in-memory Room has no session.
-//
-// It seeds NO persisted fog memory itself: this runs BEFORE Register, on purpose (see the
-// comment at its one call site in handler.go), which is BEFORE loadBoard has ever run for
-// this fresh Room — so the real mapUUID a memory needs (spec §4.3) is not known here yet.
-// loadBoard's own session-branch, moments later on the SAME goroutine's path through Run's
-// register case, is what loads the persisted rows and calls SyncPlayerMemories again with
-// them, once the map is known. SyncPlayerMemories(nil, ...) below is a safe placeholder in
-// the meantime — nothing observable can happen between the two calls, since no message is
-// processed until Register completes.
+// RehydrateSession restaura uma partida já iniciada antes do primeiro registro.
+// O primeiro registro carrega o mapa e consulta a exploração com o UUID
+// dele. Uma falha só nessa consulta preserva a geometria da partida.
 func (r *Room) RehydrateSession(ctx context.Context, session *matchsession.MatchSession) {
 	r.mu.Lock()
 	if r.session != nil {
@@ -471,21 +470,27 @@ func (r *Room) removeClient(client *Client) bool {
 		return false
 	}
 	delete(r.clients, client.userUUID)
-	if r.IsMaster(client.userUUID) {
-		r.masterViewPieceID = ""
-	}
-	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
-	// match_full_state.
-	delete(r.statusViews, client.userUUID)
-	delete(r.guardViews, client.userUUID)
-	// As barras também: a próxima conexão recomeça do match_full_state dela.
-	r.barsCacheMu.Lock()
-	delete(r.playerBars, client.userUUID)
-	r.barsCacheMu.Unlock()
+	r.clearClientViewsLocked(client.userUUID)
 	// Signal shutdown via done, never by closing send: a concurrent
 	// SendMessage on a closed channel panics and kills the process.
 	client.Close()
 	return true
+}
+
+// A última aba de uma conta também pode sair enquanto aguarda a exploração.
+func (r *Room) clearClientViewsLocked(id uuid.UUID) {
+	if r.IsMaster(id) {
+		r.masterViewPieceID = ""
+	}
+	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
+	// match_full_state.
+	delete(r.statusViews, id)
+	delete(r.guardViews, id)
+	delete(r.optionViews, id)
+	// As barras também: a próxima conexão recomeça do match_full_state dela.
+	r.barsCacheMu.Lock()
+	delete(r.playerBars, id)
+	r.barsCacheMu.Unlock()
 }
 
 func (r *Room) ClientCount() int {
@@ -546,7 +551,16 @@ func (r *Room) Run() {
 	defer checkpoint.Stop()
 	realTime := time.NewTicker(r.realTimeChargeEvery)
 	defer realTime.Stop()
+	var retry fogRetry
 	for {
+		stop := r.stop
+		if retry.ready != nil {
+			// A parada cancela a consulta por contextUntilStop. Resolva os
+			// registros aceitos antes de fechar done, inclusive no end_match.
+			stop = nil
+		}
+		var joining []*Client
+		var resumed *fogRead
 		select {
 		case <-checkpoint.C:
 			r.checkpointClock()
@@ -559,6 +573,91 @@ func (r *Room) Run() {
 		case client := <-r.register:
 			if r.beforeRegister != nil {
 				r.beforeRegister()
+			}
+			joining = []*Client{client}
+
+		case client := <-retry.full:
+			// A conexão não pode deixar de ler o fechamento por falta
+			// de espaço. A consulta continua para toda a mesa.
+			select {
+			case <-r.stop:
+				// A parada resolve a fila quando a consulta responder.
+				continue
+			default:
+			}
+			if retry.take(client) {
+				joining = []*Client{client}
+				resumed = &fogRead{failed: true}
+			}
+
+		case result := <-retry.ready:
+			resumed = &result
+			joining = retry.waiting
+			retry = fogRetry{}
+			if len(joining) == 0 && !result.failed {
+				// Até quem já entrou com a memória parcial recebe a união.
+				r.transitionMu.RLock()
+				r.mergePlayerMemories(result.session, result.mapID, result.revision, uuid.Nil, result.memories)
+				r.transitionMu.RUnlock()
+			}
+
+		case client := <-r.unregister:
+			// Só a saída da conexão atual remove o usuário e pausa o relógio.
+			if retry.disconnected(r, client) || r.removeClient(client) {
+				r.dropConfiguringOf(client.userUUID)
+				r.broadcastPlayerLeft(client)
+				if r.IsMaster(client.userUUID) {
+					r.pauseClockMasterLeft()
+				}
+			}
+
+			// Uma conexão substituída ainda pode estar executando um comando
+			// do mestre. Run precisa continuar atendendo registros e envios,
+			// sem esperar a trava. Toda ReadPump que começou um comando já
+			// instalou o defer de unregister. Ao soltar a trava e sair, ela
+			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
+			if len(retry.waiting) == 0 && r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
+				r.mu.Lock()
+				r.state = RoomStateClosed
+				dropped := r.describeDroppedTurnLocked()
+				r.mu.Unlock()
+				r.masterTurnMu.Unlock()
+				if retry.ready != nil {
+					// Não há ninguém para receber a leitura. A parada
+					// cancela a consulta que ainda tem o resultado em voo.
+					r.Stop()
+					<-retry.ready
+				}
+				logDroppedTurn(r.matchUUID, dropped)
+				return
+			}
+
+		case message := <-r.broadcast:
+			r.mu.RLock()
+			for _, client := range r.clients {
+				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
+				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
+				client.sendData(message)
+			}
+			r.mu.RUnlock()
+
+		case <-stop:
+			r.mu.Lock()
+			r.state = RoomStateClosed
+			for _, client := range r.clients {
+				client.Close()
+			}
+			r.clients = make(map[uuid.UUID]*Client)
+			dropped := r.describeDroppedTurnLocked()
+			r.mu.Unlock()
+			logDroppedTurn(r.matchUUID, dropped)
+			return
+		}
+		for _, client := range joining {
+			select {
+			case <-client.done:
+				continue
+			default:
 			}
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
@@ -580,21 +679,45 @@ func (r *Room) Run() {
 				continue
 			}
 			old, hadOld := r.clients[client.userUUID]
-			// B4 (spec §4.6): the same account connecting again — a second tab, a reload that
-			// raced its own close — means the LAST connection wins. The old one is told and
-			// closed BEFORE the new one is written into r.clients. Neither the send nor the
-			// close runs with r.mu held: SendMessage/Close never touch the room's state.
-			// Close() signals `done`, never closes `send` — the old client's own WritePump
-			// flushes this error out before it tears the connection down, and the unregister
-			// its ReadPump sends afterwards cannot remove the user: r.clients[userUUID]
-			// points at the NEW client, so the pointer guard below skips the removal instead
-			// of evicting the connection that replaced it (review focus 5).
+			if pending := retry.previous(client.userUUID); pending != nil {
+				old, hadOld = pending, true
+			}
+			// B4 (spec §4.6). Em outra aba ou na recarga, a última conexão
+			// vence. Avise e feche a anterior fora de r.mu antes de publicar a
+			// nova. Fechar done deixa a WritePump esvaziar send antes de sair.
+			// Quando a ReadPump antiga enviar unregister, clients já aponta
+			// para a nova ou a conta aguarda a exploração fora de clients.
+			// removeClient confere o ponteiro e preserva a substituta (review focus 5).
 			if r.endedMsg == nil && hadOld && old != client {
 				r.mu.Unlock()
 				old.SendMessage(NewErrorMessage(
 					"connection_replaced", "Sua conta entrou de novo em outro lugar.",
 				))
 				old.Close()
+				r.mu.Lock()
+			}
+			// Enquanto a exploração é lida, a mesa pode mover peças ou
+			// trocar de mapa. Confira a revisão depois de voltar à leitura.
+			if resumed == nil && (retry.ready != nil || r.partialMemory) && r.endedMsg == nil {
+				retry.waitLocked(r, client)
+				r.mu.Unlock()
+				r.transitionMu.RUnlock()
+				continue
+			}
+			// Se a leitura terminou antes da parada, conclua o registro aceito.
+			// Se foi cancelada, só o aviso final da partida ainda pode sair.
+			if resumed != nil && resumed.canceled && r.endedMsg == nil {
+				r.mu.Unlock()
+				r.transitionMu.RUnlock()
+				client.Close()
+				continue
+			}
+			// A primeira união válida resolve a pendência de toda a fila.
+			if resumed != nil && r.partialMemory {
+				r.mu.Unlock()
+				if !resumed.failed {
+					r.mergePlayerMemories(resumed.session, resumed.mapID, resumed.revision, client.userUUID, resumed.memories)
+				}
 				r.mu.Lock()
 			}
 			// O fim pode ter sido gravado até durante a troca de conexão.
@@ -642,7 +765,9 @@ func (r *Room) Run() {
 			var boardCleared bool
 			if shouldLoadBoard {
 				var loadFailed bool
-				boardCleared, loadFailed = r.loadBoard(context.Background())
+				ctx, cancel := r.contextUntilStop()
+				boardCleared, loadFailed = r.loadBoard(ctx)
+				cancel()
 				// A load that just failed changed nothing on the board: repushing the map would
 				// hand the others an empty map_full_state (clearing their board_unavailable
 				// state with no board) or an identical copy of the board they already have. Only
@@ -730,52 +855,6 @@ func (r *Room) Run() {
 			r.transitionMu.RUnlock()
 			r.broadcastPlayerJoined(client)
 			client.SetRoom(r)
-
-		case client := <-r.unregister:
-			// Só a saída da conexão atual remove o usuário e pausa o relógio.
-			if r.removeClient(client) {
-				r.dropConfiguringOf(client.userUUID)
-				r.broadcastPlayerLeft(client)
-				if r.IsMaster(client.userUUID) {
-					r.pauseClockMasterLeft()
-				}
-			}
-
-			// Uma conexão substituída ainda pode estar executando um comando
-			// do mestre. Run precisa continuar atendendo registros e envios,
-			// sem esperar a trava. Toda ReadPump que começou um comando já
-			// instalou o defer de unregister. Ao soltar a trava e sair, ela
-			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
-			if r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
-				r.mu.Lock()
-				r.state = RoomStateClosed
-				dropped := r.describeDroppedTurnLocked()
-				r.mu.Unlock()
-				r.masterTurnMu.Unlock()
-				logDroppedTurn(r.matchUUID, dropped)
-				return
-			}
-
-		case message := <-r.broadcast:
-			r.mu.RLock()
-			for _, client := range r.clients {
-				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
-				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
-				client.sendData(message)
-			}
-			r.mu.RUnlock()
-
-		case <-r.stop:
-			r.mu.Lock()
-			r.state = RoomStateClosed
-			for _, client := range r.clients {
-				client.Close()
-			}
-			r.clients = make(map[uuid.UUID]*Client)
-			dropped := r.describeDroppedTurnLocked()
-			r.mu.Unlock()
-			logDroppedTurn(r.matchUUID, dropped)
-			return
 		}
 	}
 }
@@ -818,27 +897,15 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 		return false, true
 	}
 
-	// Whether there is already a live session to seed memories for is read under its OWN
-	// lock, before the (possible) memory read below — a DB round trip must never run inside
-	// the critical section that applies the board, the same reason LoadBoardUC.Load itself
-	// ran above, outside any lock. This is the ONLY place loadBoard's session-branch ever
-	// really fires for a session that did not just come from THIS call (see boardLoaded's own
-	// doc comment): a session set by RehydrateSession, moments earlier and with no mapUUID to
-	// seed memories from yet (spec §4.3; RehydrateSession itself seeds none — this is where a
-	// rehydrated session's persisted fog memory actually arrives).
+	// Na retomada, a posição das peças e as paredes precisam valer mesmo
+	// sem a exploração anterior. No início, resumeStart exige a leitura.
 	r.mu.RLock()
 	hasSession := r.session != nil
 	r.mu.RUnlock()
-
 	var mems []fogentity.PlayerMemory
-	if board != nil && hasSession && r.deps.MemoryLoader != nil {
-		m, merr := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, board.MapUUID)
-		if merr != nil {
-			log.Printf("load match board: load player memories for match %s map %s: %v",
-				r.matchUUID, board.MapUUID, merr)
-		} else {
-			mems = m
-		}
+	var memoryErr error
+	if board != nil && hasSession {
+		mems, memoryErr = r.readPlayerMemories(ctx, board.MapUUID)
 	}
 
 	r.mu.Lock()
@@ -866,12 +933,63 @@ func (r *Room) loadBoard(ctx context.Context) (cleared, failed bool) {
 		return false, false
 	}
 	r.installBoardLocked(board, mems)
+	r.partialMemory = memoryErr != nil
 	return false, false
+}
+
+func (r *Room) readPlayerMemories(ctx context.Context, mapID uuid.UUID) ([]fogentity.PlayerMemory, error) {
+	if mapID == uuid.Nil || r.deps.MemoryLoader == nil {
+		return nil, nil
+	}
+	mems, err := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapID)
+	if err != nil {
+		log.Printf("Falha ao ler a exploração da partida %s no mapa %s: %v", r.matchUUID, mapID, err)
+		return nil, err
+	}
+	return mems, nil
+}
+
+// O registro já retomou a leitura de transitionMu. Ordene a união e o
+// reenvio com os avisos e mapas das peças e paredes, sem esperar pela
+// gravação de um comando que já enviou a nova posição.
+func (r *Room) mergePlayerMemories(
+	session *matchsession.MatchSession, mapID uuid.UUID, revision int64, joining uuid.UUID, mems []fogentity.PlayerMemory,
+) {
+	r.mapPublishMu.Lock()
+	defer r.mapPublishMu.Unlock()
+	r.mu.Lock()
+	if r.state == RoomStateClosed || r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
+		r.mu.Unlock()
+		return
+	}
+	changed := make(map[uuid.UUID]bool)
+	for _, m := range mems {
+		live, ok := session.GetPlayerMemory(m.PlayerID)
+		if !ok || m.MatchID != r.matchUUID || m.MapID != mapID {
+			continue
+		}
+		before := len(live.Seen)
+		maps.Copy(live.Seen, m.Seen)
+		if len(live.Seen) > before {
+			changed[m.PlayerID] = true
+		}
+	}
+	r.partialMemory = false
+	r.mu.Unlock()
+
+	// Quem entra já receberá o mapa atualizado. A visão do mestre é completa.
+	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
+		if master || pid == joining || !changed[pid] {
+			return nil
+		}
+		return r.buildMapFullState(pid, false)
+	})
 }
 
 func (r *Room) installBoardLocked(board *matchboard.Board, mems []fogentity.PlayerMemory) {
 	r.boardLoaded = true
 	r.boardLoadFailed = false
+	r.partialMemory = false
 	if !slices.Contains(r.visitedMaps, board.MapUUID) {
 		r.visitedMaps = append(r.visitedMaps, board.MapUUID)
 	}
@@ -923,6 +1041,20 @@ func (r *Room) hasBoardLocked() bool {
 	return r.mapUUID != uuid.Nil || len(r.pieces) > 0 || len(r.walls) > 0
 }
 
+// Durante o registro e o início, Run pode estar esperando a própria
+// consulta terminar. A parada do Hub precisa cancelá-la por fora.
+func (r *Room) contextUntilStop() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-r.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
 func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	if !r.IsMaster(userUUID) {
 		return ErrNotMaster
@@ -933,7 +1065,7 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 	// Com um registro à espera de transitionMu, Run não consegue atender
 	// stop até terminar o início. A parada cancela a operação no banco.
 	// A simples saída do socket do mestre não cancela a partida.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := r.contextUntilStop()
 	defer func() {
 		if ctx.Err() != nil {
 			// A parada cancelou este início. Feche antes de soltar
@@ -943,13 +1075,6 @@ func (r *Room) StartMatch(userUUID uuid.UUID) error {
 			r.mu.Unlock()
 		}
 		cancel()
-	}()
-	go func() {
-		select {
-		case <-r.stop:
-			cancel()
-		case <-ctx.Done():
-		}
 	}()
 
 	if r.GetState() == roomStateStarting {
@@ -997,14 +1122,9 @@ func (r *Room) resumeStart(ctx context.Context) error {
 	r.mu.RLock()
 	mapUUID := r.mapUUID
 	r.mu.RUnlock()
-	var mems []fogentity.PlayerMemory
-	if mapUUID != uuid.Nil && r.deps.MemoryLoader != nil {
-		m, merr := r.deps.MemoryLoader.FindByMatchMap(ctx, r.matchUUID, mapUUID)
-		if merr != nil {
-			log.Printf("start_match: load player memories for match %s map %s: %v", r.matchUUID, mapUUID, merr)
-		} else {
-			mems = m
-		}
+	mems, err := r.readPlayerMemories(ctx, mapUUID)
+	if err != nil {
+		return errtext.Sentence(boardUnavailableMessage)
 	}
 
 	r.mu.Lock()
@@ -3535,6 +3655,27 @@ func (r *Room) dispatchPerPlayer(build func(playerID uuid.UUID, isMaster bool) *
 	}
 }
 
+// Um aviso de peça, parede ou visão não pode ser desfeito por um
+// map_full_state que a recuperação capturou antes da mudança.
+func (r *Room) dispatchMapChange(build func(uuid.UUID, bool) *Message) {
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
+	r.dispatchPerPlayer(build)
+}
+
+// O mapa do dono também precisa sair antes da recuperação se a captura
+// ainda não inclui as paredes que ela vai acrescentar.
+func (r *Room) sendOwnerMap(owner uuid.UUID) {
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
+	r.mu.RLock()
+	c := r.clients[owner]
+	r.mu.RUnlock()
+	if c != nil {
+		c.SendMessage(*r.buildMapFullState(owner, false))
+	}
+}
+
 func (r *Room) sendToMaster(msg Message) {
 	r.mu.RLock()
 	c, ok := r.clients[r.masterUUID]
@@ -3838,7 +3979,7 @@ func (r *Room) broadcastWallStateChanged(wallID string, open, locked bool) {
 		Open:   open,
 		Locked: locked,
 	})
-	r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
+	r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 }
 
 // broadcastWallStateChangedGated sends wall_state_changed to everyone, except that an
@@ -3869,7 +4010,7 @@ func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) 
 // The master always receives it. The payload carries no wall type, so this never leaks
 // secret-door identity.
 func (r *Room) broadcastWallHpChanged(w mapentity.WallSegment) {
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if !isMaster && !domainservice.IsWallInSight(w, r.visibilityFor(pid)) {
 			return nil
 		}
@@ -3928,10 +4069,10 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 			continue
 		}
 		msg := NewServerMessage(MsgTypeWallRevealed, WallRevealedPayload{Wall: toWallSegmentPayload(w)})
-		r.dispatchPerPlayer(func(uuid.UUID, bool) *Message { return &msg })
+		r.dispatchMapChange(func(uuid.UUID, bool) *Message { return &msg })
 		revealed = append(revealed, wallID)
 	}
-	// Revealing changes nothing about geometry but the cache must reflect Revealed; push LOS.
+	// Depois de wall_revealed, envie visibility_updated mesmo se a visão continuar igual.
 	r.pushVisibilityUpdates()
 	if len(revealed) == 0 {
 		return nil, nil
@@ -3941,7 +4082,7 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 
 // pushVisibilityUpdates recomputes each player's LOS and sends them a visibility_updated.
 func (r *Room) pushVisibilityUpdates() {
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if isMaster {
 			return nil
 		}
@@ -4685,7 +4826,7 @@ func (r *Room) relayPieceMove(payload, old PieceMovedPayload, hadOld bool, origi
 	}
 	views := r.sessionViewsPer(gate)
 
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if origin != uuid.Nil && pid == origin {
 			return nil // mover already applied the move locally
 		}
@@ -4731,13 +4872,7 @@ func (r *Room) relayPieceMove(payload, old PieceMovedPayload, hadOld bool, origi
 	}
 	// The cache was refreshed even for an owner who is not connected — they would otherwise
 	// reconnect onto a stale polygon. Only the push needs somebody on the other end.
-	r.mu.RLock()
-	ownerClient, online := r.clients[owner]
-	r.mu.RUnlock()
-	if online {
-		msg := r.buildMapFullState(owner, r.IsMaster(owner))
-		ownerClient.SendMessage(*msg)
-	}
+	r.sendOwnerMap(owner)
 	return views
 }
 
@@ -5308,7 +5443,7 @@ func (r *Room) relayPieceRemoved(old PieceMovedPayload, hadOld bool, origin uuid
 	}
 	views := r.sessionViewsPer(gate)
 
-	r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
+	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
 		if origin != uuid.Nil && pid == origin {
 			return nil
 		}
@@ -5345,12 +5480,7 @@ func (r *Room) relayPieceRemoved(old PieceMovedPayload, hadOld bool, origin uuid
 		log.Printf("piece removal recompute visibility for %s: %v", owner, err)
 		return views
 	}
-	r.mu.RLock()
-	ownerClient, online := r.clients[owner]
-	r.mu.RUnlock()
-	if online {
-		ownerClient.SendMessage(*r.buildMapFullState(owner, false))
-	}
+	r.sendOwnerMap(owner)
 	return views
 }
 

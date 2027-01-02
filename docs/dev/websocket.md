@@ -82,7 +82,7 @@ Lobby → Starting (interno) → Playing → Closed
   tentam a leitura de novo antes de liberar o mapa.
 - **Starting** → **Playing** quando `resumeStart` instala a sessão, o mapa ativo
   e os filtros. O estado interno `roomStateStarting` nunca sai em `room_state`.
-  Se a recarga do mapa ou `Init` falhar, o mestre pode repetir
+  Se falhar a recarga do mapa, `Init` ou a leitura da exploração, o mestre pode repetir
   [`start_match`](api/game-lobby.md#start_match) ou reconectar. Ambos retomam
   a preparação da sessão a partir do início gravado.
 - **Playing** → **Closed** quando a sala fica sem clientes e sem comandos do mestre em curso, quando o `end_match` é gravado (`match_ended` e fechamento 4002) ou via `Hub.Stop()`.
@@ -95,6 +95,67 @@ cobre também a gravação do par e os envios iniciais. O I/O fica fora de `r.mu
 Ao registrar, a sala confere se o início continua pendente antes de substituir um
 socket da mesma conta ou enviar o mapa. Ver o
 [ciclo da partida](match/flows/02-ciclo-de-vida-da-partida.md).
+
+Com a sessão já restaurada, uma falha só na leitura da exploração mantém
+o mapa disponível. A próxima conexão tenta [completar a memória](api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
+sem recarregar o tabuleiro. `fogRetry` captura a sessão, o mapa e a revisão.
+Uma goroutine lê a exploração no banco e devolve o resultado a `Run`.
+Enquanto aguarda, `Run` distribui o chat e atende entradas e saídas,
+inclusive a [pausa imediata se o mestre sair](match/clock.md#mestre-sai).
+
+Cada conta aguarda a consulta em um único lugar na fila, fora de `clients`.
+Uma aba nova substitui a anterior, mesmo na fila. Assim, a saída da aba
+substituída não remove a nova nem pausa o relógio. Um registro pendente
+mantém a sala aberta mesmo quando sai o último cliente de `clients`.
+A `ReadPump` já lê o WebSocket enquanto a conta espera, inclusive para
+responder a pings e enviar `unregister` no fechamento remoto. Quando não
+resta nenhuma conexão ativa ou pendente, a sala cancela a consulta.
+A saída da última aba da conta limpa as últimas barras, efeitos, guardas
+e opções de reação enviados a ela. Se a conta for do mestre, a sala também
+apaga a peça que ele observava. A saída de uma aba substituída preserva
+os dados da conexão atual.
+
+Se chegarem comandos antes dos retratos, `holdCommands` guarda os quadros
+dessa conexão até `roomReady`. A fila usa os limites de transporte de 256
+quadros (`cap(send)`) e 1 MiB no total (`maxMessageSize`). Quando o próximo
+quadro ultrapassa um dos limites, `Run` conclui só esse registro com a
+exploração parcial disponível. A consulta segue em andamento. Assim que a
+sala enfileira os retratos, a conexão executa os comandos na ordem, incluindo
+o quadro que disparou a entrada. Uma aba substituída antes dos retratos
+perde seus comandos pendentes.
+
+Com a fila cheia, a `ReadPump` ainda pode ler o fechamento. Se o próximo
+quadro trouxer outro comando, ela aguarda a execução dos comandos pendentes
+e processa esse quadro antes de voltar a ler o WebSocket.
+
+A trava `closeMu` ordena a saída observada pelo servidor e a liberação por
+`SetRoom`. Se a `ReadPump` sinalizar a saída antes de `SetRoom`, ela fecha
+`fogWait.left` e `holdCommands` descarta a fila.
+Se `SetRoom` vier primeiro, a conexão executa os comandos autorizados antes
+de enviar `unregister`. É ao processar esse sinal que a sala pausa o relógio
+pela saída do mestre, sem retroagir ao fechamento da aba no navegador.
+
+Ao retomar os registros, `Run` verifica se a conexão continua aberta e
+retoma `transitionMu` para leitura. Para incorporar as descobertas, toma
+`mapPublishMu` para escrita, confere a sessão, o mapa e a revisão e enfileira
+os mapas dos jogadores afetados que **já estavam conectados**. Quem aguardava
+recebe os retratos atuais. Se a partida terminou durante a consulta, recebe
+`match_ended` e o fechamento 4002. A parada do hub cancela a leitura pendente.
+Se a leitura já teve sucesso, a sala conclui os registros aceitos antes de parar.
+
+A sala toma `mapPublishMu` para leitura ao enviar avisos de peça, parede
+ou visão e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
+conectado se mover durante a recuperação, o último mapa dele inclui a
+posição nova e as paredes recuperadas. A gravação do movimento fica fora
+dessa trava, por isso a sala pode atender à parada do Hub enquanto a
+gravação termina.
+
+A entrega inicial de quem entra segue a ordem normal do registro.
+Um aviso de movimento pode chegar antes do primeiro mapa, que ainda
+mostra a posição no instante da captura.
+
+Se a carga do próprio mapa falhar, vale
+[`board_unavailable`](api/match-combat-ws.md#board_unavailable).
 
 O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
 em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.

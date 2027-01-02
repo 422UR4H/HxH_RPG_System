@@ -461,9 +461,12 @@ consulta. `InitMatchSessionUC.WithVitalViewers` restaura a configuração no in�
 na reidratação. Um erro de leitura impede a instalação de uma sessão incompleta.
 
 Com `board_unavailable`, `seesCharacterLocked` protege também as barras e os
-status de terceiros. A conexão que recuperar o mapa passa por `syncSight`
-para atualizar os demais sem refazer o estado de combate. Uma sala sem mapa
-por escolha continua usando visão livre.
+status de terceiros. Se um jogador recuperar o mapa, `syncSight` atualiza
+os demais sem refazer o estado de combate. Com sessão ativa, a tentativa de
+carga no registro do mestre reenvia `match_full_state` aos demais, com barras
+e status filtrados pela visão disponível. Se a leitura falhar, os demais
+recebem o retrato de combate sem um novo `map_full_state`. Uma sala sem
+mapa por escolha continua usando visão livre.
 
 `Room.vitalAccessLocked` é o corte único no estado inicial, nos ajustes, na volta à
 visão e em `broadcastHpChanges`. Mestre e dono têm acesso integral. Para terceiros,

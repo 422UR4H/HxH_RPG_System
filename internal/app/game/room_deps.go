@@ -99,9 +99,9 @@ type RoomDeps struct {
 	// persiste", B3). persistBoard is the one caller. nil means the room has no persistence
 	// capability — every test built before T3 leaves it unset.
 	SaveBoardUC matchboarduc.ISaveMatchBoard
-	// MemoryLoader seeds per-player fog memory when a session is born (StartMatch and
-	// RehydrateSession call it before the session goes live). nil means no persisted memory
-	// is loaded — the session simply starts with none, same as before T3.
+	// MemoryLoader recupera a exploração de cada jogador no início, no registro
+	// após reinício e na troca de mapa. Sem leitor (nil), a exploração começa
+	// vazia. Na retomada, o próximo registro repete a leitura se ela falhar.
 	MemoryLoader matchboarduc.IMemoryLoader
 	// SheetOwnership answers who owns a sheet, for the lobby's server-side piece ownership
 	// check (spec §4.3, "Quem move o quê", B14): the lobby has no charToPlayer, so

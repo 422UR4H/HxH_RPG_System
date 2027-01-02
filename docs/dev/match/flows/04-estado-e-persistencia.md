@@ -143,11 +143,35 @@ abrir um único par de cena e round. Os fechamentos de turno, de round, de
 cena e de partida e a troca de mapa usam o mesmo gravador dentro das suas
 próprias transações.
 
-Se a recarga do tabuleiro ou a criação da sessão falhar depois de confirmar
-o início, a [retomada](02-ciclo-de-vida-da-partida.md) preserva o horário e
+Se falhar a recarga do tabuleiro, a criação da sessão ou a leitura da
+exploração depois de confirmar o início, a [retomada](02-ciclo-de-vida-da-partida.md) preserva o horário e
 o elenco. A sala relê o mapa ativo e associa seu UUID à sessão antes de
 calcular a visão. Assim o fechamento do turno grava a memória da névoa
 no mesmo mapa que recebeu os movimentos.
+
+Ao recriar a sala de uma partida em andamento, `loadBoard` usa o UUID do
+mapa ativo para ler a exploração. Uma falha só nessa consulta mantém o mapa
+instalado e marca a memória como parcial. O próximo registro consulta apenas
+a exploração em outra goroutine, sem reter `transitionMu` ou `r.mu`.
+Os registros simultâneos compartilham a mesma consulta. Enquanto isso, a sala
+atende as saídas e [pausa o relógio se o mestre sair](../clock.md#mestre-sai).
+Ao retomar os registros, `Run` toma `transitionMu` para leitura e
+`mapPublishMu` para escrita. Sob `r.mu`,
+confere o fim da partida, a sessão, o mapa e a revisão antes de acrescentar
+as paredes recuperadas às descobertas de cada jogador. As peças e os
+polígonos de visão do turno permanecem como estão. A sala solta `r.mu` e
+mantém [a trava de publicação](../../websocket.md#máquina-de-estados) até
+enfileirar os mapas dos jogadores afetados que já estavam conectados.
+Isso inclui quem recebeu a exploração parcial porque a fila de comandos
+encheu. Mesmo que ninguém mais aguarde o registro, a sala incorpora a
+leitura concluída enquanto houver participantes.
+
+`boardSnapshotLocked` marca cada cópia parcial com `PlayerMemory.Partial`.
+A marca acompanha a gravação avulsa, o fechamento do turno e a troca de
+mapa, mesmo se a recuperação terminar depois da cópia. Em `player_memories`,
+o `ON CONFLICT` acrescenta os pares distintos de tipo e ID à linha da
+mesma partida, mapa e jogador. Uma memória completa substitui a lista.
+Uma troca instala a memória do destino e encerra a pendência da origem.
 
 Erros de persistência durante o jogo são **logados e ignorados** — a partida em memória é a
 autoridade em runtime. É uma escolha consciente (não travar a mesa por causa do banco), mas

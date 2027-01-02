@@ -38,6 +38,9 @@ type PlayerMemory struct {
 	MapID     uuid.UUID
 	Seen      map[FeatureRef]struct{}
 	UpdatedAt time.Time
+	// Partial marca uma cópia para gravação feita antes de recuperar a
+	// exploração anterior. Nesse caso, Seen contém só as novas descobertas.
+	Partial bool
 }
 
 func NewPlayerMemory(playerID, matchID, mapID uuid.UUID) *PlayerMemory {

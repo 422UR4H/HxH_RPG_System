@@ -84,9 +84,11 @@ A conexão continua aberta. Reconectar tenta a leitura de novo. Ver
 #### `start_match`
 
 O mestre inicia a partida. Se falhar a gravação do início e dos participantes,
-o lobby continua aberto. Se a gravação já confirmou, a sala aguarda a recarga do
-mapa ativo, a sessão e as permissões de cada jogador antes de anunciar a partida.
-Uma partida sem mapa pode começar normalmente.
+o lobby continua aberto. Depois da confirmação, a sala aguarda o mapa ativo,
+a sessão e as permissões de cada jogador antes de anunciar a partida. Com mapa,
+também precisa ler a exploração de cada jogador, inclusive a que veio por
+[herança](match-maps.md). Uma leitura sem descobertas é válida. Uma partida
+sem mapa pode começar normalmente.
 
 Se falhar uma dessas etapas obrigatórias, o mestre recebe `error` com código
 `forbidden` **no mesmo socket, que continua aberto**. Ele pode repetir
@@ -139,9 +141,10 @@ cliente:
 - **se a última carga falhou e a sala está sem tabuleiro**, qualquer conexão
   pode repetir a leitura no lobby aberto ou com a sessão pronta. Uma conexão
   que ainda não consegue carregar o tabuleiro recebe
-  `board_unavailable`. A retentativa de um jogador reenvia o `map_full_state` aos demais só
-  quando dá certo, e nunca reenvia `match_full_state` (só o registro do mestre, que segue a
-  reidratação da sessão, faz isso). Um tabuleiro instalado nunca é recarregado por jogador.
+  `board_unavailable`. Só uma leitura bem-sucedida reenvia `map_full_state`
+  aos demais. Com sessão ativa, a tentativa do mestre também reenvia
+  `match_full_state` mesmo se a leitura falhar. A do jogador não reenvia
+  esse retrato. Um tabuleiro instalado nunca é recarregado por jogador.
 
 O `map_full_state` que cada cliente recebe ao se conectar (ver `piece_moved`/`piece_removed`
 em [`match-combat-ws.md`](match-combat-ws.md)) já reflete esse tabuleiro, filtrado por LOS do
@@ -194,6 +197,22 @@ registra a parede observada (por id), não a região do mapa: um modelo por cél
 falso negativo (parede vista cujo centro de célula nunca entrou no polígono era
 esquecida) e falso positivo (trecho ocluído numa célula iluminada era lembrado). Em modo
 `live` não há memória — a parede some ao sair da visão.
+
+Ao reabrir uma partida em andamento, se só a leitura da exploração falhar,
+a sala mantém o mapa e a visão atual. O jogador segue vendo as paredes
+descobertas desde a reabertura. A próxima conexão de mestre ou jogador tenta
+recuperar as anteriores. Quem já está na mesa e recupera paredes recebe outro
+`map_full_state`, sem reiniciar o combate. O mestre já vê o mapa completo.
+
+Quem entra durante essa consulta compartilha a mesma leitura. Se duas abas
+da mesma conta aguardarem o mapa, só a mais recente recebe os retratos.
+A substituída recebe [`connection_replaced`](#connection_replaced).
+Se o mestre sair durante a consulta, o [relógio pausa na saída](match-clock.md#clock_changed).
+
+O servidor aguarda os retratos antes de executar os comandos que chegaram
+durante a consulta. Se a [fila desses comandos](../websocket.md#máquina-de-estados)
+encher, a conexão recebe o mapa com as descobertas disponíveis e pode jogar.
+A consulta continua. Se recuperar paredes, a sala envia o mapa atualizado.
 
 **O teste que revela é o teste que grava** (desenho aprovado em 2026-08-05; por que foi decidido: `docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md`): `FilterMapState` e `SeenWalls` usam a
 mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há

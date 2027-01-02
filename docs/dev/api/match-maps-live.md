@@ -20,6 +20,12 @@ e mudanças de Escondido que ficaram pendentes. Se a falha persistir, responde
 
 O sucesso e a reconexão usam `map_full_state`. O payload contém `mapUuid` (ausente sem mapa), `mapRevision` numérica (começa em zero, cresce a cada troca), e, apenas para o mestre, `visitedMapUuids` (UUIDs dos retratos, incluindo o atual quando existe). Uma sala sem mapa começa na revisão zero. Substitua todo o tabuleiro, inclusive listas vazias, névoa e fundo nulo. Descarte revisões anteriores. Os comandos espaciais da mesa levam `mapRevision` no envelope, obrigatório depois da primeira troca. O vínculo REST de abertura não acompanha a mudança.
 
+Uma falha na leitura da exploração ao reabrir a sala preserva o mapa, a
+revisão e os IDs visitados. Mesmo após voltar ao mapa inicial, um comando
+espacial sem revisão ou com revisão antiga recebe `stale_map`. Se o mestre
+trocar de mapa antes de recuperar a exploração, a troca acrescenta as
+descobertas ao retrato de saída e consulta a memória própria do destino.
+
 A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. A revisita restaura o retrato e a exploração individual. O relógio para na confirmação. A troca simples conserva cena, round e recursos. O histórico recebe `mapEntered` na chegada.
 
 ## Persistência
@@ -28,6 +34,11 @@ A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. 
 
 Na sala, `transitionMu` deixa comandos comuns compartilharem a leitura. A troca de mapa,
 o [início e sua retomada](game-lobby.md#start_match) tomam a trava para escrita.
+Depois de consultar a exploração, o registro retoma a leitura de `transitionMu`.
+Se houve uma troca, a sala descarta o resultado da revisão anterior.
+A [publicação das paredes recuperadas](../websocket.md#máquina-de-estados)
+usa `mapPublishMu` sem aguardar a gravação de um movimento.
+
 Na troca, a ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
 
 ## Mudanças da fase 3, PR 2

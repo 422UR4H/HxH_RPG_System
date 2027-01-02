@@ -318,6 +318,8 @@ func (r *Room) relayHiddenChange(before, after map[uuid.UUID]map[string]bool) {
 	// Entre a mudança e o aviso, uma fuga pode ter trocado o campo de
 	// visão. Não desfaça o mapa novo com uma posição ou remoção antiga.
 	// SendMessage só enfileira, sob a mesma leitura que confere a peça.
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for pid, now := range after {
