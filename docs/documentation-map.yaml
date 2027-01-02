@@ -521,7 +521,14 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa e npc_added só do mestre.
+    notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa, última lista de efeitos e npc_added só do mestre.
+  - code_path: internal/app/game/sight_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Entrada e saída da visão, Escondido, reconexão e lista vazia depois de piece_moved.
   - code_path: internal/app/game/wall_sight_e2e_test.go
     dev_docs:
       - path: docs/dev/api/maps.md
@@ -533,7 +540,7 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
+    notes: Visão ao abrir, fechar e destruir, lista vazia após o mapa, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
   - code_path: internal/app/game/wall_sight_order_test.go
     dev_docs:
       - path: docs/dev/api/maps.md

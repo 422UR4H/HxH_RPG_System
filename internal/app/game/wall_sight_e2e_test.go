@@ -188,6 +188,44 @@ func TestWallSightRestoresBoardBeforeStatus(t *testing.T) {
 	}
 }
 
+func TestWallSightClearsLastStatusAfterMap(t *testing.T) {
+	f := newStatusFixture(t)
+	seedSightDoor(t, f, true)
+	master, player, observer, mc, pc, bc := f.connectTable(t)
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer closeLobbySocket(observer)
+
+	id := applyProneAndWait(t, master, mc, f.npcID).StatusEffects[0].ID
+	chatBarrier(t, master, mc, pc, bc)
+	assertKinds(t, "observer", lastStatusUpdateFor(t, bc, f.npcID).StatusEffects, "prone")
+	assertKinds(t, "player", lastStatusUpdateFor(t, pc, f.npcID).StatusEffects, "prone")
+	changeSightDoor(t, master, "close")
+	chatBarrier(t, master, mc, pc, bc)
+	if hasPiece(lastMapFullState(t, bc).Pieces, statusNPCPieceID) {
+		t.Fatal("observer still sees the NPC behind the closed door")
+	}
+
+	// Quem ficou ao lado do NPC recebe a remoção na hora. O observador precisa esperar.
+	sendWS(t, master, "remove_status_effect", map[string]any{"statusEffectId": id})
+	chatBarrier(t, master, mc, pc, bc)
+	assertEmptyStatusList(t, pc, f.npcID)
+	assertStatusCount(t, "observer", bc, 1)
+
+	start := len(bc.snapshotMessages())
+	changeSightDoor(t, master, "destroy")
+	chatBarrier(t, master, mc, pc, bc)
+	board := firstIndexAfter(bc, game.MsgTypeMapFullState, start)
+	cleared := firstIndexAfter(bc, game.MsgTypeStatusEffectsUpdated, start)
+	if board < 0 || cleared <= board || !hasPiece(lastMapFullState(t, bc).Pieces, statusNPCPieceID) {
+		t.Fatalf("expected map restoring NPC then status clear, got %v", messageTypes(bc.snapshotMessages()[start:]))
+	}
+	assertEmptyStatusList(t, bc, f.npcID)
+	assertStatusCount(t, "observer", bc, 2)
+	assertStatusCount(t, "player", pc, 2)
+	assertStatusCount(t, "master", mc, 2)
+}
+
 func TestWallSightOfflinePublicTestReaders(t *testing.T) {
 	for _, kind := range []string{"close", "open"} {
 		t.Run(kind, func(t *testing.T) {

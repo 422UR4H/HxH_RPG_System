@@ -1108,9 +1108,14 @@ func (r *Room) movedAwayLocked(holder, held uuid.UUID) bool {
 	return mapservice.SlotDistance(a1, b1, a2, b2, r.session.GetGrid()) > 1
 }
 
-// noteStatusViewLocked registra a lista que pid acabou de receber de charID. O chamador segura
-// r.mu (escrita).
+// noteStatusViewLocked registra a lista que pid acabou de receber de charID.
+// Depois de enviar [], a ficha sem efeitos não precisa mais entrar na comparação
+// a cada mudança de visão. O chamador segura r.mu (escrita).
 func (r *Room) noteStatusViewLocked(pid, charID uuid.UUID, data []byte) {
+	if bytes.Equal(data, emptyStatusList) {
+		delete(r.statusViews[pid], charID)
+		return
+	}
 	if r.statusViews == nil {
 		r.statusViews = make(map[uuid.UUID]map[uuid.UUID][]byte)
 	}

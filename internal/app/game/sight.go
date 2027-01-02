@@ -1,12 +1,15 @@
 package game
 
 import (
+	"bytes"
+	"maps"
+	"slices"
+
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
-	"slices"
 )
 
 // seesCharacterLocked é a resposta ÚNICA a "este jogador vê este personagem agora" (decisão do
@@ -327,18 +330,27 @@ func (r *Room) syncSight() {
 	r.syncVitalSight()
 }
 
-// syncStatusSight é a metade de status do syncSight: todo personagem com efeitos, cada um
-// comparado com o cache de quem o vê (quem não o vê agora não recebe nada — decisão do dono 4).
+// syncStatusSight compara os efeitos atuais com a última lista de quem vê a ficha.
+// Se o último efeito saiu na névoa, só o cache ainda aponta a ficha. Quem não a vê
+// continua sem receber nada (decisão do dono 4).
 //
 // O chamador NÃO segura nenhuma trava.
 func (r *Room) syncStatusSight() {
+	ids := make(map[uuid.UUID]bool)
 	r.mu.RLock()
-	var chars []uuid.UUID
 	if r.session != nil {
-		chars = r.session.CharactersWithStatusEffects()
+		for _, id := range r.session.CharactersWithStatusEffects() {
+			ids[id] = true
+		}
+		for _, views := range r.statusViews {
+			for id := range views {
+				ids[id] = true
+			}
+		}
 	}
 	r.mu.RUnlock()
-	if len(chars) > 0 {
+	if len(ids) > 0 {
+		chars := slices.SortedFunc(maps.Keys(ids), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 		r.syncStatusViews(chars)
 	}
 }
