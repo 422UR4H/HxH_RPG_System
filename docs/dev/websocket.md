@@ -159,12 +159,17 @@ Se a carga do próprio mapa falhar, vale
 O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
 em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.
 Assim `Run` pode concluir um registro, entregar os retratos e voltar a
-distribuir a fila às conexões que estiverem na sala. Se `Run` sair, o
-fechamento de `done` libera o chat que ainda aguardava uma vaga.
+distribuir a fila às conexões que estiverem na sala.
 
 Fechar o lobby ou encerrar a partida pode coincidir com a parada do hub. Todas essas
 chamadas a `Room.Stop` fecham o canal `stop` uma única vez (`sync.Once`). O pedido
 de parada retorna sem esperar a saída da sala. Só `Room.Run` fecha `done`, ao sair.
+
+O chat e cada mensagem de [`broadcastInOrder`](match/clock.md#duas-pistas-e-o-seq)
+passam por `Room.Broadcast`. Com a fila cheia, o envio espera uma vaga ou o
+fechamento de `done`. Assim, mesmo quando a última conexão sai e a sala fecha
+sem receber `Stop`, nenhum envio fica esperando um leitor. Os avisos finais
+`lobby_closed` e `match_ended` vão direto para a conexão.
 
 As tabelas abaixo são o núcleo original do protocolo. As mensagens do lobby, do mapa e da mesa
 estão nos contratos: [`api/game-lobby.md`](api/game-lobby.md), [`api/maps.md`](api/maps.md)

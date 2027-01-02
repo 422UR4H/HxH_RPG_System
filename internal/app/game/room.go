@@ -506,8 +506,13 @@ func (r *Room) Register(client *Client) error {
 	}
 }
 
+// Broadcast espera uma vaga enquanto Run atende a sala. Só done
+// confirma que a fila ficou sem leitor, mesmo na saída do último cliente.
 func (r *Room) Broadcast(data []byte) {
-	r.broadcast <- data
+	select {
+	case r.broadcast <- data:
+	case <-r.done:
+	}
 }
 
 // O chat é igual para todos e independe do mapa. A ReadPump preserva
@@ -520,10 +525,7 @@ func (r *Room) handleChat(client *Client, raw json.RawMessage) {
 		return
 	}
 	data, _ := json.Marshal(NewClientMessage(MsgTypeChatMessage, client.userUUID, payload))
-	select {
-	case r.broadcast <- data:
-	case <-r.done:
-	}
+	r.Broadcast(data)
 }
 
 // O fim da partida ou o fechamento do lobby pode coincidir com a parada do hub.

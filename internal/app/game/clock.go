@@ -135,7 +135,7 @@ func (r *Room) broadcastInOrder(msgs ...[]byte) {
 	go func() {
 		for _, m := range msgs {
 			if m != nil {
-				r.broadcast <- m
+				r.Broadcast(m)
 			}
 		}
 	}()
