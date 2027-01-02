@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/experience"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -168,6 +169,61 @@ func TestFeintGuardProjectionAcrossMove(t *testing.T) {
 			openSequence(t, r, reply)
 			if follow.Speed.Result != tc.actual {
 				t.Fatalf("actual speed %d, want %d", follow.Speed.Result, tc.actual)
+			}
+		})
+	}
+}
+
+func TestFeintGuardProjectionAcrossIndependentSequences(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		reverse bool
+	}{
+		{"22 declared first", false},
+		{"30 declared first", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sequenceRig(t)
+			sheet, err := r.s.GetCharSheet(r.y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Visão passiva 32. A progressão também soma 4 à Finta de B.
+			if err := sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(2704), enum.Vision); err != nil {
+				t.Fatal(err)
+			}
+			f22 := sequenceAction(r.x, r.y, 22, true)
+			f30 := sequenceAction(r.x, r.y, 30, true)
+			order := []*action.Action{f22, f30}
+			if tc.reverse {
+				slices.Reverse(order)
+			}
+			for _, feint := range order {
+				r.enqueue(t, r.px, feint)
+				r.enqueue(t, r.px, sequenceAction(r.x, r.y, 75, false))
+			}
+			reply := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 10-4, true))
+			follow := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 11-4, true))
+			dice := &scriptedFaces{faces: []int{3, 4, 9, 6, 6, 6, 6}}
+			r.s.SetRollSource(dice)
+
+			// Com preço 10, a Finta 30 abre primeiro e a 22 fica com chave 16.
+			openSequence(t, r, f30)
+			assertFeintEdge(t, r, -2, false)
+			view := r.s.BarsView(true)
+			if len(view.Order) == 0 || view.Order[0].Key != 16 {
+				t.Fatalf("order %v, want priority 16 for the second feint", view.Order)
+			}
+			pending := charView(t, view, r.y).Action.Pending
+			if !slices.Equal(pending, []int{10, 11}) || dice.i != 0 {
+				t.Errorf("preview %v, %d dice, want [10 11] and no dice", pending, dice.i)
+			}
+			openSequence(t, r, f22)
+			assertFeintEdge(t, r, -10, true)
+			openSequence(t, r, reply)
+			vision := r.s.Chain(reply.GetID()).FeintChecks[0].Outcome.Total
+			if vision != 7 || follow.Speed.Result != 14 {
+				t.Fatalf("vision %d, speed %d, want 7 and 14", vision, follow.Speed.Result)
 			}
 		})
 	}

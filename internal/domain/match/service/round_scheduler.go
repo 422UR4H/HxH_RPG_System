@@ -304,23 +304,30 @@ func (in ScheduleInput) advanceFeints(a *action.Action, key float64, remaining [
 	}
 	_, linked := in.Feints[a.GetID()]
 	delete(in.Feints, a.GetID())
+	// A mesma abertura pode interromper uma sequência e iniciar outra.
+	// Encerre a anterior antes de projetar a única sucessora da nova finta,
+	// mesmo se ela chegou primeiro à fila.
+	successor := -1
 	for i, next := range remaining {
 		link, ok := in.Feints[next.GetID()]
 		if !ok || next.GetActorID() != a.GetActorID() {
 			continue
 		}
-		var origin *action.Action
 		switch link.PendingOrigin {
 		case a.GetID():
-			origin = a
-			in.Feints[next.GetID()] = FeintLink{Priority: key, Speed: a.Speed.Result}
+			successor = i
 		case uuid.Nil:
 			delete(in.Feints, next.GetID())
-		default:
-			continue
+			if effects != nil {
+				remaining[i] = effects.ProjectFeint(nil, next)
+			}
 		}
+	}
+	if successor >= 0 {
+		next := remaining[successor]
+		in.Feints[next.GetID()] = FeintLink{Priority: key, Speed: a.Speed.Result}
 		if effects != nil {
-			remaining[i] = effects.ProjectFeint(origin, next)
+			remaining[successor] = effects.ProjectFeint(a, next)
 		}
 	}
 	// Após retirar o movimento, o índice dele inicia a parte da fila que

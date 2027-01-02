@@ -2416,7 +2416,10 @@ a Visão passiva permite prever a próxima diferença. Se a leitura precisar de
 uma rolagem, o valor só fica conhecido na abertura. Simular não sorteia dados.
 A prévia do mestre acompanha os pares de Guarda em `queueProjection.guards`.
 O golpe que gasta a diferença encerra a brecha na simulação. Uma nova Finta
-com leitura conhecida pode mantê-la, abri-la ou fechá-la. A simulação deixa
+com leitura conhecida pode mantê-la, abri-la ou fechá-la. Quando a mesma ação
+interrompe uma sequência e inicia outra, `advanceFeints` encerra o vínculo
+antigo antes de projetar a nova sucessora. Assim, a brecha da nova Finta
+independe da ordem em que os dois golpes entraram na fila. A simulação deixa
 intactos os pares da sessão e as barras dos jogadores.
 
 A simulação também precisa acompanhar os modificadores já gastos. Por exemplo,
