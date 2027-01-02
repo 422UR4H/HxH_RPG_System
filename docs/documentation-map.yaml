@@ -1004,7 +1004,8 @@ mappings:
     notes: >-
       Abertura da corrente, Guarda aberta (WasBroken, GuardEffectID), movimento pulado,
       testes contra a finta e TakeChainHappening. Ao retomar uma reação, a sala recebe
-      a corrente para fixar os leitores da CD do Preso por coisa em disputa pendente.
+      a corrente para fixar os leitores da CD do Preso por coisa em disputa pendente
+      ou atualizar o resultado quando a releitura da CD muda o teste.
   - code_path: internal/application/match/chain_tests.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

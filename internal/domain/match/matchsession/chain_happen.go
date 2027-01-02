@@ -79,13 +79,11 @@ func (s *MatchSession) resumeChain(a *action.Action, c *skilltest.Chain) {
 		s.addChainHappening(s.happenChain(a))
 		return
 	}
-	s.syncEscapeDifficulties(c)
+	// A corrente já aconteceu e a sala já fixou os leitores do teste na inclusão.
+	// Mesmo sem mudança na Guarda, a CD pode mudar ou ter leitores a fixar agora.
+	announce := s.syncEscapeDifficulties(c)
 	h := s.walkChainOn(c.ActionID, a)
-	// Se o mestre acrescentou o teste durante a suspensão, a sala já fixou
-	// os leitores do teste. Falta fixar os da CD, mesmo sem mudança na Guarda.
-	if slices.ContainsFunc(c.Tests, func(ck *skilltest.Check) bool {
-		return !ck.AgainstSettled && ck.ThingRestraint != nil
-	}) {
+	if announce {
 		h.Chains = append(h.Chains, c.ActionID)
 	}
 	s.addChainHappening(h)

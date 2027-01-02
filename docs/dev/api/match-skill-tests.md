@@ -1363,12 +1363,19 @@ Para esses leitores, `explicit` e `afterRoll` mostram a CD no teste resolvido.
 Para os outros leitores do teste, e no modo `hidden`, vale a [regra da CD oculta](#a-cd-oculta-na-corrente).
 Uma remoção ou mudança de visibilidade posterior preserva essa leitura.
 
-Se o mestre acrescentar o teste enquanto uma reação já aberta estiver suspensa,
-a sala define quem lê o teste na inclusão. Na **retomada**, verifica a lista
-do efeito e a visão da ficha presa para fixar os leitores da CD. Se a CD estiver
-em `explicit` ou `afterRoll`, a sala envia `action_chain_updated` nesse instante,
-mesmo que o Preso permaneça e a Guarda não mude. A reconexão e o histórico
-preservam essa leitura.
+Quando o mestre acrescenta o teste a uma reação já aberta e suspensa, a
+tentativa de sair do Preso espera a **retomada**. Nesse momento, a sala relê
+a CD no efeito.
+
+- Se a corrente já aconteceu, a sala define os leitores do teste na inclusão
+  e os da CD na retomada. Envia `action_chain_updated` na retomada se há uma
+  CD em `explicit` ou `afterRoll` para mostrar ou se a releitura mudou o valor,
+  o modo de exibição ou a presença da CD. Assim, mesmo sem mudança na Guarda,
+  o jogador recebe o resultado atualizado se o mestre retirou a CD ou a tornou oculta.
+- Se a corrente nasceu durante a suspensão, a sala define as duas listas na
+  retomada e envia o `action_chain_updated` de abertura da corrente.
+
+A reconexão e o histórico preservam essa leitura.
 
 Por exemplo, se Forçar público dá 16 contra CD 20 visível só ao dono do Preso,
 um terceiro que lê o teste recebe `against`, `dice`, `total: 16` e `passed: false`.

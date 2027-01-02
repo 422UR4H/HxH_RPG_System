@@ -538,19 +538,33 @@ a cópia depois de fixar a lista. A lista do teste e o modo da CD continuam vale
 Uma corrente antiga sem registro da oposição recebe o corte de CD oculta para
 todo jogador, inclusive o dono. O sucesso permite a dedução habitual.
 
-Se o mestre acrescentar o teste a uma reação já aberta e suspensa, os leitores
-do teste ficam definidos na inclusão. Os da CD só ficam definidos na retomada.
-Quando há uma CD de Preso por coisa a mostrar e a disputa ainda está pendente,
-`resumeChain` inclui a reação em `ChainHappening.Chains`. Assim a sala fixa a
-lista mesmo se a falha mantiver o Preso e a Guarda ficar igual. Retomadas
-posteriores sem nova disputa preservam a lista sem repetir o aviso.
+Quando o mestre acrescenta o teste a uma reação já aberta e suspensa, o que
+define o momento da leitura é `Chain.HappenedAt`. Se a corrente já aconteceu,
+a sala fixa os leitores do teste na inclusão e os da CD na retomada.
+Se a corrente nasceu durante a suspensão, `happenChain` marca a abertura na
+retomada e a sala fixa as duas listas nesse momento.
+
+Na corrente que já aconteceu, `resumeChain` inclui a reação em
+`ChainHappening.Chains` quando há leitores da CD a definir ou quando
+`syncEscapeDifficulties` muda o valor, o modo de exibição ou a presença da CD.
+Isso atualiza o resultado mesmo se o mestre retirou a CD ou a tornou oculta
+e a Guarda continuou igual. `AgainstSettled` impede que outra retomada repita
+a disputa ou o aviso.
 
 Para o **Preso por personagem**, a sala fixa em `Hold.Viewers` apenas os leitores do teste
 que estão na lista do Preso e para quem quem segura não está Escondido
 (`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O corpo guarda a oposição.
+
 `skill_hold_viewers` guarda os leitores de ambos os tipos de oposição
-(`Check.OppositionViewers`) com o instante da resolução. No legado sem
-`resolvedAt` vale a abertura registrada ou, se não houve abertura, o fechamento.
+(`Check.OppositionViewers`). O banco usa o `ResolvedAt` do teste como `granted_at`,
+mesmo quando a sala escolhe esses leitores mais tarde. Por exemplo, se o mestre
+acrescentar um teste durante a suspensão e a corrente já tiver acontecido,
+`Walk` registra o instante do teste na inclusão. A sala só escolhe os
+leitores da CD na retomada.
+O histórico aceita concessões até o `resolvedAt` do teste. No legado sem
+`resolvedAt`, a gravação usa a abertura registrada ou, se não houve abertura,
+o fechamento.
+
 As listas de `failure.statuses[].audience` são instruções para efeitos futuros e
 continuam no rascunho. A consequência contém os ids dos efeitos e o resultado do
 dano. Revelar um status não concede acesso à disputa nem ao teste.
