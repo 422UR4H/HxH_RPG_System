@@ -21,6 +21,7 @@ type fogRetry struct {
 type fogWait struct {
 	room *Room
 	full chan<- *Client
+	left chan struct{}
 }
 
 type fogRead struct {
@@ -89,10 +90,15 @@ func (f *fogRetry) take(client *Client) bool {
 }
 
 // Só anuncie a saída de uma conta que a sala já tinha visto entrar.
-func (f *fogRetry) disconnected(client *Client) bool {
+func (f *fogRetry) disconnected(r *Room, client *Client) bool {
 	online := f.online[client.userUUID]
 	if !f.take(client) {
 		return false
+	}
+	if online {
+		r.mu.Lock()
+		r.clearClientViewsLocked(client.userUUID)
+		r.mu.Unlock()
 	}
 	client.Close()
 	return online
@@ -106,34 +112,33 @@ func (c *Client) holdCommands(wait fogWait, commands <-chan []byte, drained chan
 	defer close(drained)
 	var queue [][]byte
 	var size int
+	var notify chan<- *Client
 waiting:
 	for {
 		select {
 		case <-c.done:
 			return
+		case <-wait.left:
+			return
 		case <-c.roomReady:
 			break waiting
-		case raw, ok := <-commands:
-			if !ok {
-				return
-			}
+		case notify <- c:
+			notify = nil
+		case raw := <-commands:
 			size += len(raw)
 			queue = append(queue, raw)
 			if len(queue) > cap(c.send) || size > maxMessageSize {
-				select {
-				case wait.full <- c:
-				case <-c.roomReady:
-				case <-c.done:
-					return
-				}
-				select {
-				case <-c.roomReady:
-					break waiting
-				case <-c.done:
-					return
-				}
+				// Mesmo sem espaço para ler outro quadro, ainda ouvimos a saída.
+				commands, notify = nil, wait.full
 			}
 		}
+	}
+	// Se os dois sinais já chegaram, a saída foi necessariamente anterior
+	// aos retratos. A ReadPump só pode fechar left até SetRoom.
+	select {
+	case <-wait.left:
+		return
+	default:
 	}
 	for _, raw := range queue {
 		select {

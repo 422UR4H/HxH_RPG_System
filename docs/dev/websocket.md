@@ -105,6 +105,10 @@ mantém a sala aberta mesmo quando sai o último cliente de `clients`.
 A `ReadPump` já lê o WebSocket enquanto a conta espera, inclusive para
 responder a pings e enviar `unregister` no fechamento remoto. Quando não
 resta nenhuma conexão ativa ou pendente, a sala cancela a consulta.
+A saída da última aba da conta limpa as últimas barras, efeitos, guardas
+e opções de reação enviados a ela. Se a conta for do mestre, a sala também
+apaga a peça que ele observava. A saída de uma aba substituída preserva
+os dados da conexão atual.
 
 Se chegarem comandos antes dos retratos, `holdCommands` guarda os quadros
 dessa conexão até `roomReady`. A fila usa os limites de transporte de 256
@@ -114,6 +118,12 @@ exploração parcial disponível. A consulta segue em andamento. Assim que a
 sala enfileira os retratos, a conexão executa os comandos na ordem, incluindo
 o quadro que disparou a entrada. Uma aba que saiu ou foi substituída antes
 dos retratos perde seus comandos pendentes.
+
+A `ReadPump` sinaliza a saída remota por `fogWait.left` mesmo com a fila
+cheia. A trava `closeMu` ordena essa decisão e a liberação por `SetRoom`.
+Só uma saída anterior à liberação fecha `left`. Se os dois sinais já
+chegaram, `holdCommands` descarta a fila. Se a liberação veio primeiro,
+a saída remota aguarda o processamento dos comandos autorizados.
 
 Ao retomar os registros, `Run` verifica se a conexão continua aberta e
 retoma `transitionMu` para leitura. Para incorporar as descobertas, toma

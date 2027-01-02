@@ -79,6 +79,8 @@ func (c *Client) GetSendChan() <-chan []byte {
 
 // SetRoom publishes the room once, after Run has queued the initial state.
 func (c *Client) SetRoom(room *Room) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
 	c.room = room
 	close(c.roomReady)
 }
@@ -162,6 +164,18 @@ func (c *Client) closeMessage() []byte {
 	return c.closeFrame
 }
 
+// A saída remota antes dos retratos invalida a fila. A mesma trava de
+// SetRoom ordena os sinais sem fechar done, reservado à WritePump.
+func (c *Client) cancelEarlyCommands(wait fogWait) {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	select {
+	case <-c.roomReady:
+	default:
+		close(wait.left)
+	}
+}
+
 func (c *Client) ReadPump() {
 	// O registro começa antes da carga do tabuleiro. Na releitura da
 	// exploração já precisamos ouvir a saída, mesmo antes dos retratos.
@@ -206,15 +220,13 @@ func (c *Client) ReadPump() {
 
 	var early chan []byte
 	var drained chan struct{}
-	defer func() {
-		if early != nil {
-			close(early)
-			<-drained
-		}
-	}()
 	for {
 		_, rawMsg, err := c.conn.ReadMessage()
 		if err != nil {
+			if early != nil {
+				c.cancelEarlyCommands(wait)
+				<-drained
+			}
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				log.Printf("websocket error for user %s: %v", c.userUUID, err)
 			}
@@ -226,6 +238,7 @@ func (c *Client) ReadPump() {
 				wait.full = nil
 			default:
 				early, drained = make(chan []byte), make(chan struct{})
+				wait.left = make(chan struct{})
 				go c.holdCommands(wait, early, drained)
 			}
 		}

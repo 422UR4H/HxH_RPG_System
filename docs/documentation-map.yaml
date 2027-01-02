@@ -2327,6 +2327,7 @@ mappings:
       Run continua atendendo a saída do mestre e a pausa do relógio.
       holdCommands preserva a ordem até roomReady e solicita entrada
       com exploração parcial ao ultrapassar o limite da fila de uma conexão.
+      A saída remota antes de roomReady cancela também a fila cheia.
 
   - code_path: internal/app/game/fog_retry_test.go
     dev_docs:
@@ -2337,6 +2338,8 @@ mappings:
     notes: >-
       Resultado de outra sessão, mapa ou revisão, parada durante a consulta,
       chat e movimento simultâneos e limite de comandos antes dos retratos.
+      O fechamento remoto e a troca de abas exercitam o cancelamento de
+      comandos e a limpeza dos dados da última conexão da conta.
 
   - code_path: internal/app/game/room_fog_retry_test.go
     dev_docs:

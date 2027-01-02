@@ -3,12 +3,16 @@ package game
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 )
 
 type heldFogRead struct {
@@ -144,14 +148,19 @@ func TestFogRetryKeepsChatAndMovementLive(t *testing.T) {
 
 // Uma fila pequena exercita o limite de quadros sem lotar o envio do WS.
 func TestFogRetryEarlyFrameLimit(t *testing.T) {
-	for _, tc := range []string{"ready", "stop"} {
+	for _, tc := range []string{"ready", "stop", "remote_exit", "remote_exit_after_ready", "waiting_exit", "waiting_exit_after_ready"} {
 		t.Run(tc, func(t *testing.T) {
 			r := NewRoom(uuid.New(), uuid.New(), RoomDeps{})
 			c := NewClient(uuid.New(), nil, "vigia")
-			c.send = make(chan []byte, 2)
+			if strings.HasPrefix(tc, "waiting_") {
+				c.send = make(chan []byte, 3)
+			} else {
+				c.send = make(chan []byte, 2)
+			}
 			full := make(chan *Client)
 			raw, drained := make(chan []byte), make(chan struct{})
-			go c.holdCommands(fogWait{room: r, full: full}, raw, drained)
+			wait := fogWait{room: r, full: full, left: make(chan struct{})}
+			go c.holdCommands(wait, raw, drained)
 			defer c.Close()
 			for _, text := range []string{"um", "dois", "três"} {
 				select {
@@ -162,26 +171,35 @@ func TestFogRetryEarlyFrameLimit(t *testing.T) {
 					t.Fatal("a leitura do cliente parou")
 				}
 			}
-			select {
-			case client := <-full:
-				if client != c {
-					t.Fatal("a sala recebeu outra conexão")
+			if cap(c.send) == 2 {
+				select {
+				case client := <-full:
+					if client != c {
+						t.Fatal("a sala recebeu outra conexão")
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("os comandos ocuparam a fila sem liberar a entrada")
 				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("os comandos ocuparam a fila sem liberar a entrada")
 			}
 			if len(r.broadcast) != 0 {
 				t.Fatal("um comando chegou à mesa antes dos retratos")
 			}
-			if tc == "stop" {
+			switch tc {
+			case "remote_exit", "waiting_exit":
+				c.cancelEarlyCommands(wait)
+				c.SetRoom(r)
+			case "remote_exit_after_ready", "waiting_exit_after_ready":
+				c.SetRoom(r)
+				c.cancelEarlyCommands(wait)
+			case "stop":
 				c.Close()
-			} else {
+			default:
 				c.SetRoom(r)
 			}
 			withinTimeout(t, 2*time.Second, "fim da fila de comandos", func() { <-drained })
-			if tc == "stop" {
+			if tc == "stop" || tc == "remote_exit" || tc == "waiting_exit" {
 				if len(r.broadcast) != 0 {
-					t.Fatal("a sala executou comandos depois da parada")
+					t.Fatalf("a sala executou %d comandos depois da saída", len(r.broadcast))
 				}
 				return
 			}
@@ -199,6 +217,112 @@ func TestFogRetryEarlyFrameLimit(t *testing.T) {
 			}
 			if !slices.Equal(seen, []string{"um", "dois", "três"}) {
 				t.Fatalf("chat depois dos retratos = %v", seen)
+			}
+		})
+	}
+}
+
+func TestFogRetryClearsViewsOnLastDeparture(t *testing.T) {
+	r, first, _, _ := newFogRetryRoom(t, nil)
+	id := first.userUUID
+	second := NewClient(id, nil, "segunda")
+	startFogRetry(t, r, second)
+	last := NewClient(id, nil, "última")
+	if err := r.Register(last); err != nil {
+		t.Fatal(err)
+	}
+	withinTimeout(t, 2*time.Second, "troca da aba pendente", func() { <-last.waitingForFog })
+
+	r.mu.Lock()
+	r.masterViewPieceID = "own"
+	r.statusViews[id] = map[uuid.UUID][]byte{}
+	r.guardViews = map[uuid.UUID][]FeintGuardPayload{id: {}}
+	r.optionViews = map[uuid.UUID]ReactionOptionsUpdatedPayload{id: {}}
+	r.barsCacheMu.Lock()
+	r.playerBars = map[uuid.UUID][]byte{id: {}}
+	r.barsCacheMu.Unlock()
+	r.mu.Unlock()
+
+	check := func(want bool, piece string) {
+		t.Helper()
+		// Ao aceitar o registro seguinte, Run já concluiu a saída anterior.
+		if err := r.Register(NewClient(uuid.New(), nil, "outro")); err != nil {
+			t.Fatal(err)
+		}
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		_, status := r.statusViews[id]
+		_, guards := r.guardViews[id]
+		_, options := r.optionViews[id]
+		r.barsCacheMu.Lock()
+		_, bars := r.playerBars[id]
+		r.barsCacheMu.Unlock()
+		if r.masterViewPieceID != piece || status != want || guards != want || options != want || bars != want {
+			t.Fatalf("esperava presença=%t, recebi peça=%q, status=%t, guardas=%t, opções=%t, barras=%t", want, r.masterViewPieceID, status, guards, options, bars)
+		}
+	}
+	withinTimeout(t, 2*time.Second, "saída das abas substituídas", func() {
+		r.unregister <- first
+		r.unregister <- second
+	})
+	check(true, "own")
+	withinTimeout(t, 2*time.Second, "saída da última aba", func() { r.unregister <- last })
+	check(false, "")
+}
+
+// A ReadPump precisa confirmar a saída sem depender de SetRoom, inclusive
+// depois que Run recebeu o pedido para entrar com a exploração parcial.
+func TestFogRetryRemoteCloseBeforeReady(t *testing.T) {
+	for _, tc := range []string{"waiting", "full"} {
+		t.Run(tc, func(t *testing.T) {
+			r := NewRoom(uuid.New(), uuid.New(), RoomDeps{})
+			full := make(chan *Client)
+			connected := make(chan *Client, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				upgrader := websocket.Upgrader{}
+				conn, err := upgrader.Upgrade(w, req, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				c := NewClient(r.masterUUID, conn, "mestre")
+				c.send = make(chan []byte, 1)
+				c.waitingForFog <- fogWait{room: r, full: full}
+				connected <- c
+				defer func() { _ = conn.Close() }()
+				c.ReadPump()
+			}))
+			defer server.Close()
+			defer close(r.done)
+			ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ws.Close() }()
+			master := <-connected
+			defer master.Close()
+			send := func() {
+				t.Helper()
+				if err := ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"chat","payload":{"message":"cedo"}}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			send()
+			if tc == "full" {
+				send()
+				withinTimeout(t, 2*time.Second, "pedido de entrada parcial", func() { <-full })
+			}
+			if err := ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case c := <-r.unregister:
+				c.SetRoom(r)
+			case <-time.After(2 * time.Second):
+				t.Fatal("a saída remota ainda espera a autorização para executar comandos")
+			}
+			if len(r.broadcast) != 0 {
+				t.Fatal("a conexão executou comandos ao sair antes dos retratos")
 			}
 		})
 	}

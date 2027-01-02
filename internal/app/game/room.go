@@ -465,21 +465,27 @@ func (r *Room) removeClient(client *Client) bool {
 		return false
 	}
 	delete(r.clients, client.userUUID)
-	if r.IsMaster(client.userUUID) {
-		r.masterViewPieceID = ""
-	}
-	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
-	// match_full_state.
-	delete(r.statusViews, client.userUUID)
-	delete(r.guardViews, client.userUUID)
-	// As barras também: a próxima conexão recomeça do match_full_state dela.
-	r.barsCacheMu.Lock()
-	delete(r.playerBars, client.userUUID)
-	r.barsCacheMu.Unlock()
+	r.clearClientViewsLocked(client.userUUID)
 	// Signal shutdown via done, never by closing send: a concurrent
 	// SendMessage on a closed channel panics and kills the process.
 	client.Close()
 	return true
+}
+
+// A última aba de uma conta também pode sair enquanto aguarda a exploração.
+func (r *Room) clearClientViewsLocked(id uuid.UUID) {
+	if r.IsMaster(id) {
+		r.masterViewPieceID = ""
+	}
+	// O que esta conexão recebeu de efeitos de status morre com ela; a próxima recomeça do
+	// match_full_state.
+	delete(r.statusViews, id)
+	delete(r.guardViews, id)
+	delete(r.optionViews, id)
+	// As barras também: a próxima conexão recomeça do match_full_state dela.
+	r.barsCacheMu.Lock()
+	delete(r.playerBars, id)
+	r.barsCacheMu.Unlock()
 }
 
 func (r *Room) ClientCount() int {
@@ -592,7 +598,7 @@ func (r *Room) Run() {
 
 		case client := <-r.unregister:
 			// Só a saída da conexão atual remove o usuário e pausa o relógio.
-			if retry.disconnected(client) || r.removeClient(client) {
+			if retry.disconnected(r, client) || r.removeClient(client) {
 				r.dropConfiguringOf(client.userUUID)
 				r.broadcastPlayerLeft(client)
 				if r.IsMaster(client.userUUID) {
