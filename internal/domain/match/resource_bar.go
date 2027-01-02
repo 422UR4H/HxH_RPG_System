@@ -22,8 +22,8 @@ type ResourceBar struct {
 	// from an average that rarely divides evenly, and it crosses rounds, so truncating it
 	// would compound an error the rules never asked for.
 	Balance float64
-	// Só difere do saldo real depois de esperar sem declarar. O saldo
-	// público não deve permitir inferir a velocidade passiva da ficha.
+	// SetCarry guarda aqui o saldo do observador genérico quando ele difere
+	// do saldo real por causa da passiva da ficha ou de uma imitação.
 	observerBalance *float64
 	// A prioridade usa a soma real, inclusive nas ações seguintes. Só a
 	// conta do saldo desconsidera a parte negativa de status ou ajuste do mestre.

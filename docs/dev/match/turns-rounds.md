@@ -119,11 +119,14 @@ congelamento. Sem pendente, usa a passiva da ficha com os status atuais. A passi
 não entra no cálculo do preço. Uma passiva ou uma velocidade reduzida por status
 ou pelo mestre a zero ou menos não acrescenta dívida.
 
-Mestre e dono veem o saldo real. Para proteger a passiva da ficha, a sessão
-escolhe a pendente dos demais leitores pelos saldos públicos das duas barras.
-Para quem ainda não reconheceu uma finta, a ação imitada determina o preço,
-o crédito e o gasto dos ajustes. O vínculo secreto da finta não prende a declaração
-seguinte nessa conta. Depois da revelação, o leitor acompanha a continuação
+O mestre vê o saldo real. O saldo do próprio personagem segue o preço que o
+jogador vê, mesmo quando um segredo alheio muda esse preço. Para proteger a
+passiva da ficha, a sessão escolhe a pendente dos demais leitores pelos saldos
+públicos das duas barras. Para quem ainda não reconheceu uma finta, a ação
+imitada determina o preço, o crédito e o gasto dos ajustes. Para esse leitor, o
+ataque imitado precede o golpe ligado à finta no cálculo do crédito de ação,
+mesmo que esse golpe seja mais rápido.
+Depois da revelação, o leitor acompanha a continuação
 pela prioridade, pelo atraso e pelo portão que os saldos dele permitem calcular. Veja
 [a projeção das barras](../api/match-combat-ws.md#bars_updated).
 
