@@ -614,6 +614,12 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 - **Prévia velha:** qualquer mudança de efeito de status, Vida ou relógio, ou uma troca de mapa, entre a
   prévia e a confirmação a invalida → `clock_preview_stale` (`A situação mudou desde a prévia. Peça o salto de novo.`). Pedir de
   novo (sem `confirmPreview`) simula de novo, **com dados novos**.
+- **Hora de origem.** A prévia vence se a hora da história mudar, mesmo que depois volte ao
+  mesmo horário ou que a marca `from` continue igual. Por exemplo, ao confirmar um `set_clock`
+  para 00:00:02 com a história já em 00:00:03, o mestre recebe `clock_preview_stale` sem
+  pergunta nem devolução, mesmo com `refundHp`. Para recuar, envie o comando sem `confirmPreview`.
+  Continuam valendo as [recusas anteriores](#campos-novos-nos-comandos), inclusive
+  `invalid_payload` para um ajuste de zero segundos.
 - **Uma prévia por vez:** uma prévia nova troca a anterior. Um `confirmPreview` que não é a prévia de agora
   → `invalid_payload` (`Essa prévia não existe mais. Peça o salto de novo.`).
 - **Comando diferente** da prévia (outro destino) com o `previewId` dela → `clock_preview_stale`.
@@ -623,7 +629,7 @@ mensagens da cobrança). **Desistir:** não mandar nada; a prévia fica até ser
 - **Sem perda de Vida nem morte por frio** (inclusive quando a barra de frio muda ou alguém fica Inconsciente): o avanço é aplicado **direto**, sem prévia.
 - **Com o tempo real ligado**, a prévia **pausa o relógio** (`clock_changed` `kind: "pause"`,
   `reason: "awaitingMaster"`): o tempo real cobraria segundos e tornaria a prévia velha. O mestre dá ▶ de
-  novo depois.
+  novo depois. Retomar sem avançar um segundo da história mantém a prévia válida.
 - O **round disputado** que fecha **não** pede prévia; o `end_match` **não cobra** o salto final.
 
 ### Recuar: a pergunta (`clock_rewind_question`)
