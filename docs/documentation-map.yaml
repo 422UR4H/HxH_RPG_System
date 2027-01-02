@@ -2240,6 +2240,14 @@ mappings:
       OR equals openTurn.actionId; never resend on your own) is documented in
       match-combat-ws.md, not just this note.
 
+  - code_path: internal/app/game/wall_reach_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    notes: >-
+      TestE2E_WallInteract_Reach confere as mensagens de out_of_reach e verifica
+      que a recusa preserva a fila, as barras e o tabuleiro.
+
   - code_path: internal/app/game/end_match_e2e_test.go
     dev_docs:
       - path: docs/dev/api/game-lobby.md

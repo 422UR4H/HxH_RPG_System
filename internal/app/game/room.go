@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
 	"log"
 	"slices"
@@ -5100,10 +5099,10 @@ func (r *Room) interactOutOfReachLocked(a *action.Action) string {
 			continue
 		}
 		if at == nil {
-			return "the actor has no piece on the board to reach the wall from"
+			return "O personagem precisa de uma peça no mapa."
 		}
 		if !mapservice.IsWallInReach(at[0], at[1], w, grid) {
-			return fmt.Sprintf("wall %s is out of reach: the actor must stand next to it", w.ID)
+			return "A parede está fora de alcance."
 		}
 	}
 	return ""

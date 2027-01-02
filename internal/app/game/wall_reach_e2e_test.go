@@ -6,6 +6,7 @@ package game_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -29,19 +30,23 @@ func reachDoor(locked bool) mapentity.WallSegment {
 }
 
 func TestE2E_WallInteract_Reach(t *testing.T) {
+	const tooFar = "A parede está fora de alcance."
 	cases := []struct {
-		name     string
-		at       [2]int
-		move     *[3]int
-		kind     string
-		wantCode string // "" = accepted
+		name        string
+		at          [2]int
+		noPiece     bool
+		move        *[3]int
+		kind        string
+		wantCode    string // "" = accepted
+		wantMessage string
 	}{
-		{name: "open from afar is out of reach", at: [2]int{3, 0}, kind: "open", wantCode: "out_of_reach"},
+		{name: "open from afar is out of reach", at: [2]int{3, 0}, kind: "open", wantCode: "out_of_reach", wantMessage: tooFar},
+		{name: "open without a piece", noPiece: true, kind: "open", wantCode: "out_of_reach", wantMessage: "O personagem precisa de uma peça no mapa."},
 		{name: "open while touching the door is accepted", at: [2]int{3, 4}, kind: "open"},
 		{name: "open from the far side, touching it, is accepted", at: [2]int{3, 5}, kind: "open"},
 		{name: "open after walking up to the door is accepted", at: [2]int{3, 0}, move: &[3]int{3, 4, 0}, kind: "open"},
-		{name: "walking somewhere that does not touch the door is out of reach", at: [2]int{3, 0}, move: &[3]int{3, 2, 0}, kind: "open", wantCode: "out_of_reach"},
-		{name: "lockpick from afar is out of reach", at: [2]int{3, 0}, kind: "lockpick", wantCode: "out_of_reach"},
+		{name: "walking somewhere that does not touch the door is out of reach", at: [2]int{3, 0}, move: &[3]int{3, 2, 0}, kind: "open", wantCode: "out_of_reach", wantMessage: tooFar},
+		{name: "lockpick from afar is out of reach", at: [2]int{3, 0}, kind: "lockpick", wantCode: "out_of_reach", wantMessage: tooFar},
 		{name: "a character never locks", at: [2]int{3, 4}, kind: "lock", wantCode: "invalid_action"},
 		{name: "a character never unlocks", at: [2]int{3, 4}, kind: "unlock", wantCode: "invalid_action"},
 		{name: "an unknown kind is refused", at: [2]int{3, 4}, kind: "smash", wantCode: "invalid_action"},
@@ -49,17 +54,21 @@ func TestE2E_WallInteract_Reach(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCombatFixture(t)
-			seedGeomBoard(t, f, squareGeomGrid,
-				[]mapentity.Piece{squarePiece("p-attacker", f.attackerID, tc.at[0], tc.at[1])},
-				[]mapentity.WallSegment{reachDoor(false)})
+			var pieces []mapentity.Piece
+			if !tc.noPiece {
+				pieces = []mapentity.Piece{squarePiece("p-attacker", f.attackerID, tc.at[0], tc.at[1])}
+			}
+			seedGeomBoard(t, f, squareGeomGrid, pieces, []mapentity.WallSegment{reachDoor(false)})
 			master, player := f.connect(t)
 			defer master.Close() //nolint:errcheck
 			defer player.Close() //nolint:errcheck
-			playerMsgs := collectFrom(player)
-			if !collectFrom(master).await(game.MsgTypeMapFullState, 2*time.Second) {
+			masterMsgs, playerMsgs := collectFrom(master), collectFrom(player)
+			if !masterMsgs.await(game.MsgTypeMapFullState, 2*time.Second) {
 				t.Fatal("the master never got the board — the fixture never started")
 			}
 
+			board := lastMapFullState(t, masterMsgs)
+			state, _ := fullStateFrom(t, "master", masterMsgs)
 			payload := map[string]any{
 				"actorId":  f.attackerID.String(),
 				"targetId": []string{reachDoorID},
@@ -69,11 +78,28 @@ func TestE2E_WallInteract_Reach(t *testing.T) {
 				payload["move"] = map[string]any{"category": string(enum.Dash), "position": *tc.move}
 			}
 			sendWS(t, player, "enqueue_action", payload)
-			if tc.wantCode != "" {
-				awaitErrorWithCode(t, playerMsgs, tc.wantCode, 2*time.Second)
+			if tc.wantCode == "" {
+				refutesErrorAfter(t, playerMsgs, "out_of_reach", game.MsgTypeActionEnqueued, 2*time.Second)
 				return
 			}
-			refutesErrorAfter(t, playerMsgs, "out_of_reach", game.MsgTypeActionEnqueued, 2*time.Second)
+			refusal := awaitErrorWithCode(t, playerMsgs, tc.wantCode, 2*time.Second)
+			if tc.wantMessage == "" {
+				return
+			}
+			if refusal.Message != tc.wantMessage {
+				t.Errorf("got %q, want %q", refusal.Message, tc.wantMessage)
+			}
+			chatBarrier(t, player, playerMsgs, masterMsgs)
+			if playerMsgs.count(game.MsgTypeActionEnqueued) != 0 || masterMsgs.count(game.MsgTypeActionQueued) != 0 {
+				t.Error("refused interaction announced as queued")
+			}
+			_, _, afterBoard, after := f.reconnectSight(t, master, f.masterUUID)
+			if len(after.Queue) != 0 || !reflect.DeepEqual(after.Bars, state.Bars) {
+				t.Errorf("refusal changed queue or bars: %+v, %+v", after.Queue, after.Bars)
+			}
+			if !reflect.DeepEqual(afterBoard.Walls, board.Walls) || !reflect.DeepEqual(afterBoard.Pieces, board.Pieces) {
+				t.Errorf("refusal changed board: %+v", afterBoard)
+			}
 		})
 	}
 }
