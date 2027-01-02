@@ -524,6 +524,10 @@ mappings:
     notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa e npc_added só do mestre.
   - code_path: internal/app/game/wall_sight_e2e_test.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -533,14 +537,16 @@ mappings:
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
+    notes: >-
+      Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores
+      do teste público na reconexão. Outra aba do mestre arrasta um PJ durante add_npc.
   - code_path: internal/app/game/wall_sight_order_test.go
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Ordem dos avisos de remoção, mudança da porta, barras e status com comandos concorrentes.
+    notes: Ordem de arrastos, remoção, mudança da porta, barras e status com comandos concorrentes.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2254,6 +2260,9 @@ mappings:
 
   - code_path: internal/app/game/message.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: masterActionRequest distingue o movimento simples e detecta a chave attack na mesma leitura.
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -2547,8 +2556,10 @@ mappings:
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
-      masterTurnMu exclui os demais comandos do mestre em enqueue_master_action,
-      nas transições de turno e no end_match. O fim espera a inscrição de NPC por add_npc ou pela peça.
+      masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
+      empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu
+      ordena arrastos e colocações entre abas sem bloquear add_npc. O fim espera a inscrição
+      do NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.

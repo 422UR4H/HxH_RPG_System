@@ -713,13 +713,13 @@ Só recebe `piece_moved` quem agora enxerga a peça. Na colocação normal a pe�
 ainda não existe nessa etapa e o próprio movimento a anuncia.
 
 Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
-`masterTurnMu` até o comando inteiro terminar. A inscrição por `add_npc` toma
-a trava para leitura. A colocação da peça por `enqueue_master_action` toma
-a trava para escrita, pois outra aba do mestre pode editar uma parede e
-mudar quem enxerga a peça. Se o NPC entrar, o
-`end_match` seguinte já encontra a remoção em `DeadMarks` e limpa `dead_at` se a
-ficha continuar viva. Se o fim for gravado primeiro, a inscrição pendente nem chega
-a escrever em `match_participants`.
+`masterTurnMu` até o comando inteiro terminar. A inscrição por `add_npc` e
+a colocação da peça por `enqueue_master_action` tomam a trava para leitura.
+A colocação também toma `masterMoveMu` para ordenar os movimentos entre abas.
+Editar uma parede e encerrar a partida exigem `masterTurnMu` para escrita.
+Se o NPC entrar, o `end_match` seguinte já encontra a remoção em `DeadMarks`
+e limpa `dead_at` se a ficha continuar viva. Se o fim for gravado primeiro,
+a inscrição pendente nem chega a escrever em `match_participants`.
 
 ## Histórico: eventos, listas, revelações e âncoras
 

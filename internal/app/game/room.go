@@ -114,12 +114,17 @@ type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
 	// A reconexão troca o socket sem interromper o comando em curso.
-	// Mudar de turno, encerrar a partida e executar uma ação do mestre
-	// excluem os demais comandos dele. Outra aba não pode mudar a visão
-	// entre a retirada da peça e o aviso a quem a via. O fim espera a
-	// inscrição inteira, inclusive ao pôr uma peça.
+	// Mudar de turno, encerrar a partida, interagir com uma parede e
+	// retirar uma peça excluem os demais comandos do mestre. Outra aba
+	// não pode mudar a visão entre a retirada e o aviso a quem via a peça.
+	// O empurrão pode gravar a percepção antes de anunciar o movimento.
+	// A nota de turno acrescenta uma ação ao turno sem r.mu.
+	// O fim espera a inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
+	// Sob a leitura de masterTurnMu, ordena arrastos e colocações entre
+	// abas até o último envio. Uma posição antiga não pode sair por último.
+	masterMoveMu sync.Mutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu sync.RWMutex
@@ -1244,10 +1249,19 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		client.SendMessage(NewErrorMessage("invalid_message", "Não entendi a mensagem. Recarregue a página."))
 		return
 	}
+	var masterAction *masterActionRequest
+	var masterActionErr error
 	if r.IsMaster(client.userUUID) {
-		exclusive := incoming.Type == MsgTypeEnqueueMasterAction ||
-			incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
+		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
 			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
+		if incoming.Type == MsgTypeEnqueueMasterAction {
+			// Arrastar e pôr peças podem avançar durante add_npc. Decodifique
+			// uma vez, mas só recuse depois das verificações comuns da sala.
+			masterAction = new(masterActionRequest)
+			masterActionErr = json.Unmarshal(incoming.Payload, masterAction)
+			exclusive = masterAction.Move == nil || masterAction.Move.Forced ||
+				masterAction.Remove != nil || masterAction.Interact != nil
+		}
 		if observe := r.deps.beforeMasterLock; observe != nil {
 			observe(&r.masterTurnMu, exclusive)
 		}
@@ -1257,6 +1271,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		} else {
 			r.masterTurnMu.RLock()
 			defer r.masterTurnMu.RUnlock()
+			if masterAction != nil {
+				r.masterMoveMu.Lock()
+				defer r.masterMoveMu.Unlock()
+			}
 		}
 		select {
 		case <-client.done:
@@ -2423,22 +2441,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("forbidden", ErrNotMaster.Error()))
 			return
 		}
-		var payload MasterActionPayload
-		if err := json.Unmarshal(incoming.Payload, &payload); err != nil {
+		if masterActionErr != nil {
 			client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para executar a ação do mestre."))
 			return
 		}
-		// MasterActionPayload carries no Attack field (B9, spec §2): a plain Unmarshal above
-		// would just drop an "attack" key silently, which is exactly what must not happen — the
-		// master has a way to attack, through an NPC with enqueue_action, and a client still
-		// sending "attack" here needs to be told so, not ignored. Decoded separately, straight
-		// off the raw JSON, so the refusal does not depend on MasterActionPayload ever having
-		// had the field.
-		var attackProbe struct {
-			Attack json.RawMessage `json:"attack"`
-		}
-		_ = json.Unmarshal(incoming.Payload, &attackProbe)
-		if attackProbe.Attack != nil {
+		if masterAction.Attack != nil {
 			client.SendMessage(NewErrorMessage("invalid_action",
 				"O mestre ataca por meio de um NPC."))
 			return
@@ -2446,6 +2453,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.mu.RLock()
 		session := r.session
 		r.mu.RUnlock()
+		payload := masterAction.MasterActionPayload
 		ma := buildMasterAction(client.userUUID, payload)
 		// Every branch below that ACCEPTS the master action records it, the instant it is
 		// applied, with what each player saw of it (spec §4.8, recordMasterAction). A refused one

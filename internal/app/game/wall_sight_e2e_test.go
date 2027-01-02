@@ -2,12 +2,15 @@ package game_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/fog"
 	"github.com/google/uuid"
@@ -328,4 +331,51 @@ func TestWallSightNewWallOnlyForAffectedPlayer(t *testing.T) {
 		t.Error("a lock must preserve visibility_updated without another map")
 	}
 	closeTurnAndWait(t, master, mc)
+}
+
+type wallSightEnrollment struct {
+	pause func()
+	sheet *csSheet.CharacterSheet
+}
+
+func (e wallSightEnrollment) Execute(context.Context, *appmatch.AddMatchNPCInput) (*csSheet.CharacterSheet, error) {
+	e.pause()
+	return e.sheet, nil
+}
+
+// A inscrição ainda espera o banco na aba anterior. Arrastar um PJ já
+// inscrito não precisa esperar por ela, mesmo depois de trocar de aba.
+func TestWallSightMasterDragDuringNPCEnrollment(t *testing.T) {
+	enrollment := pauseLobby(t)
+	f := newCombatFixture(t, withAddLiveNPC(wallSightEnrollment{enrollment.pause, newCombatSheet(t)}))
+	f.seedBoard(t)
+	master, player := f.connect(t)
+	defer closeLobbySocket(master)
+	defer closeLobbySocket(player)
+	defer enrollment.resume()
+	pc := collectFrom(player)
+	npc := uuid.New()
+	sendAddNPC(t, master, npc)
+	enrollment.await(t)
+
+	next := connectWS(t, f.server.URL, f.masterUUID, f.matchUUID)
+	defer closeLobbySocket(next)
+	mc := collectFrom(next)
+	if !mc.await(game.MsgTypeMapFullState, 2*time.Second) {
+		t.Fatal("replacement master did not receive the board")
+	}
+	sendMasterMove(t, next, f.attackerID, [3]int{6, 4, 0})
+	if !mc.await(game.MsgTypeMasterActionEnqueued, 2*time.Second) {
+		t.Fatalf("drag did not finish during add_npc: %v", messageTypes(mc.snapshotMessages()))
+	}
+	chatBarrier(t, next, mc, pc)
+	moved := lastPieceMoved(t, pc)
+	if moved.PieceID != attackerPieceID || moved.Slot.Col == nil || *moved.Slot.Col != 6 {
+		t.Fatalf("owner got %+v, want %s at column 6", moved, attackerPieceID)
+	}
+
+	enrollment.resume()
+	if !mc.await(game.MsgTypeNPCAdded, 2*time.Second) || !slices.Equal(npcAddedIDs(t, mc), []uuid.UUID{npc}) {
+		t.Fatalf("replacement master did not receive npc_added for %s", npc)
+	}
 }

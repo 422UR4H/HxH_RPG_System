@@ -195,3 +195,69 @@ func runWallAndRemoval(t *testing.T, r *Room, door, kind string, npc uuid.UUID, 
 		t.Fatal("second master command did not reach the first")
 	}
 }
+
+// A primeira aba já capturou o mapa do dono. Se a segunda puder
+// concluir o arrasto agora, esse mapa vai desfazer a posição mais nova.
+func TestWallSightOrdersMasterDrags(t *testing.T) {
+	r, master, pid, actor := liveMatchRoom(t)
+	player := NewClient(pid, nil, "player")
+	r.clients[pid] = player
+	captured, resume := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	r.afterMapSnapshot = func() {
+		r.SetAfterMapSnapshotForTest(nil)
+		close(captured)
+		<-resume
+	}
+	drag := func(col int) <-chan struct{} {
+		raw := pieceViewRaw(t, MsgTypeEnqueueMasterAction, MasterActionPayload{
+			TargetIDs: []uuid.UUID{actor}, Move: &MovePayload{Position: [3]int{col, 1}},
+		})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			r.handleClientMessage(NewClient(master, nil, "master"), raw)
+		}()
+		return done
+	}
+	wait := func(done <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("master drag did not reach barrier")
+		}
+	}
+	first := drag(2)
+	wait(captured)
+	contended := make(chan struct{})
+	r.deps.beforeMasterLock = func(*sync.RWMutex, bool) {
+		if r.masterMoveMu.TryLock() {
+			r.masterMoveMu.Unlock()
+		} else {
+			close(contended)
+		}
+	}
+	second := drag(3)
+	select {
+	case <-contended:
+	case <-second:
+	case <-time.After(2 * time.Second):
+		t.Fatal("second drag did not reach the first")
+	}
+	release()
+	wait(first)
+	wait(second)
+	var cols []int
+	for _, msg := range drainAll(t, player) {
+		if msg.Type == MsgTypeMapFullState {
+			for _, piece := range decodeMapFull(t, &msg).Pieces {
+				cols = append(cols, slotPosition(piece.Slot)[0])
+			}
+		}
+	}
+	if !slices.Equal(cols, []int{2, 3}) {
+		t.Fatalf("owner maps show columns %v, want [2 3]", cols)
+	}
+}

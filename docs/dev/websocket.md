@@ -52,13 +52,24 @@ suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-a
 O desligamento cancela as leituras pendentes.
 
 Com a sessão pronta, a nova conexão do mestre pode receber o estado enquanto a anterior
-conclui um comando. A sala toma `masterTurnMu` para escrita em `enqueue_master_action`,
-`open_next_action`, `pull_action`, `close_turn` e [`end_match`](api/match-clock.md#end_match).
-Os outros comandos do mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
-[inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
-da ação do mestre. A trava vem antes de `transitionMu` e das
-[travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
-confere `client.done` e descarta comandos de uma conexão que já fechou.
+conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`,
+`pull_action`, `close_turn` e [`end_match`](api/match-clock.md#end_match).
+Em [`enqueue_master_action`](api/match-combat-ws.md#enqueue_master_action),
+a sala decodifica o pedido uma vez para escolher a trava. Interações com paredes,
+retiradas de peça, empurrões e notas de turno também exigem escrita.
+Um empurrão pode gravar a percepção antes de anunciar a nova posição.
+A nota acrescenta uma ação ao turno sem tomar `r.mu`.
+
+Os demais comandos do mestre tomam `masterTurnMu` para leitura. Enquanto
+[`add_npc`](api/match-combat-ws.md#add_npc) aguarda o banco, outra aba pode
+arrastar um PJ. Arrastar ou pôr uma peça também toma `masterMoveMu` depois
+da leitura, para que o mapa de um arrasto nunca chegue depois do seguinte.
+O encerramento espera a inscrição inteira, inclusive quando ela faz parte
+da colocação da peça.
+
+A sala confere `client.done` depois de obter as travas do comando do mestre e
+descarta pedidos de uma conexão já fechada. Essas travas vêm antes de
+`transitionMu` e das [travas de gravação](match/clock.md#cadeia-de-trava-e-latência).
 
 Se uma aba do mestre fecha a porta e outra retira o NPC atrás dela, a
 segunda ação espera os envios da primeira e, fora de turno, sua tentativa de gravação.
