@@ -85,6 +85,24 @@ func (r *Room) finishElapsed(sess *matchsession.MatchSession, paid elapsedCharge
 	r.announceElapsedIfActive(sess, paid)
 }
 
+// elapsedCheck valida o pedido sem dados nem mutação. Uma recusa estática
+// não antecipa o tick. O caso de uso ainda confere o estado após o acerto.
+type elapsedCheck func(*matchsession.MatchSession, time.Time) error
+
+func (r *Room) chargeBeforeChangeLocked(sess *matchsession.MatchSession, check elapsedCheck) (elapsedCharge, error) {
+	if check == nil || r.ending || sess.IsEnded() || !sess.Clock().Running() {
+		return elapsedCharge{}, nil
+	}
+	real := r.now()
+	if !sess.Clock().Now(real).After(sess.Clock().ChargedThrough()) {
+		return elapsedCharge{}, nil
+	}
+	if err := check(sess, real); err != nil {
+		return elapsedCharge{}, err
+	}
+	return r.chargeElapsedLocked(sess, real), nil
+}
+
 // chargeBeforeTransitionLocked só acerta o tempo que já correu. A hora e os
 // parâmetros da troca passam antes pela validação sem dados. No Livre, começar
 // uma cena com ou sem troca de mapa usa o mesmo plano de fechamento.

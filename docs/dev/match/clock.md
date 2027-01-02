@@ -246,6 +246,11 @@ em 01 e nada em 02. Ao editar a intensidade, o valor anterior vale até 01.
 - Aplicação, edição, remoção, entrada de NPC com efeitos, consequência de
   lote e tratamento em corrente também passam pelo acerto. Com o relógio
   parado, vale a cobrança já prevista para o comando ou para o fim do round.
+- Para status, lotes e acréscimo de teste contra um efeito, se houver segundos
+  vencidos, `chargeBeforeChangeLocked` confere o pedido antes do acerto.
+  Um lote inexistente, por exemplo, devolve o erro ao remetente e deixa o
+  segundo para o próximo tick. O caso de uso ainda lê o estado após a
+  cobrança, que pode encerrar um efeito ou alterar a corrente.
 - Se o acerto chegar à pausa antes da morte, o ajuste usa a hora parada como
   origem. O mestre ainda recebe a prévia para avançar ou a pergunta para
   devolver Vida, se couber. O salto final de `end_match` continua sem cobrança.
@@ -268,6 +273,9 @@ e um `seq` só, na pista direta), `dying_warning` só ao mestre e `match_full_st
 enquanto o aviso dura. O `play_clock` seguinte transforma o aviso em `deathAllowedAt`.
 O tick ou comando que alcançar aquele segundo cobra sem parar e a morte entra.
 Se já houver outros segundos vencidos, a proteção volta a valer para eles.
+Por exemplo, se duas fichas morreriam em 30 e 31, o primeiro aviso para o
+relógio em 29. Depois do ▶, mesmo que o próximo tick já alcance 31, só a
+primeira ficha morre. A sala pausa em 30 e avisa o mestre sobre a segunda.
 Ajuste, set e troca de cena limpam os dois. O evento `clockRealTime` grava
 `reason: dying`. O histórico o corta para `awaitingMaster` ao jogador.
 `announce_dying` (`handleAnnounceDying`) manda `character_dying` a cada jogador que vê o personagem

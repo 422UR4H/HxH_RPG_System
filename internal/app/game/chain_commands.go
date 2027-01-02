@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -66,7 +67,7 @@ func (r *Room) handleEditChainTest(client *Client, raw json.RawMessage) {
 		b := matchsession.BreaksMark(*p.Breaks)
 		e.Breaks = &b
 	}
-	r.runChainCommand(client, uuid.Nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
+	r.runChainCommand(client, nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
 		return r.deps.ChainTestsUC.Edit(s, r.masterUUID, client.userUUID, p.TestID, e)
 	})
 }
@@ -81,7 +82,7 @@ func (r *Room) handleRemoveChainTest(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para tirar o teste da corrente."))
 		return
 	}
-	r.runChainCommand(client, uuid.Nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
+	r.runChainCommand(client, nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
 		return r.deps.ChainTestsUC.Remove(s, r.masterUUID, client.userUUID, p.TestID)
 	})
 }
@@ -111,7 +112,13 @@ func (r *Room) handleAddChainTest(client *Client, raw json.RawMessage) {
 		e.Against = *p.Against
 	}
 	position := *p.Position
-	r.runChainCommand(client, e.Against, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
+	var check elapsedCheck
+	if e.Against != uuid.Nil {
+		check = func(s *matchsession.MatchSession, _ time.Time) error {
+			return s.ValidateChainTestAddition(p.ActionID, subject, position, e)
+		}
+	}
+	r.runChainCommand(client, check, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
 		return r.deps.ChainTestsUC.Add(s, r.masterUUID, client.userUUID, p.ActionID, subject, position, e)
 	})
 }
@@ -143,7 +150,7 @@ func (r *Room) handleReorderChain(client *Client, raw json.RawMessage) {
 		}
 		order = append(order, step)
 	}
-	r.runChainCommand(client, uuid.Nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
+	r.runChainCommand(client, nil, func(s *matchsession.MatchSession) (appmatch.ChainChange, error) {
 		return r.deps.ChainTestsUC.Reorder(s, r.masterUUID, client.userUUID, p.ActionID, order)
 	})
 }
@@ -155,7 +162,7 @@ func (r *Room) handleReorderChain(client *Client, raw json.RawMessage) {
 // mestre. Com turno aberto o mestre recebe a resolução refeita (o resolvedor lê o ChainEffect).
 // Sem a trava: grava o cancelamento, avisa o cancelamento, depois a corrente e os status.
 func (r *Room) runChainCommand(
-	client *Client, against uuid.UUID, op func(*matchsession.MatchSession) (appmatch.ChainChange, error),
+	client *Client, check elapsedCheck, op func(*matchsession.MatchSession) (appmatch.ChainChange, error),
 ) {
 	if r.deps.ChainTestsUC == nil {
 		client.SendMessage(NewErrorMessage("game_error", "Os testes não estão disponíveis nesta partida."))
@@ -168,11 +175,11 @@ func (r *Room) runChainCommand(
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return
 	}
-	var paid elapsedCharge
-	if against != uuid.Nil && session.CurrentTurnID() != uuid.Nil {
-		if _, ok := session.FindStatusEffect(against); ok {
-			paid = r.chargeElapsedLocked(session, r.now())
-		}
+	paid, err := r.chargeBeforeChangeLocked(session, check)
+	if err != nil {
+		r.mu.Unlock()
+		r.refuseChain(client, err)
+		return
 	}
 	// Quem lia cada corrente antes da mudança também é avisado (o teste tirado some da tela dele).
 	prev := r.chainReadersLocked()

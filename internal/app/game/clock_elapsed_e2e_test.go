@@ -7,6 +7,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
 	"github.com/google/uuid"
@@ -472,4 +473,49 @@ func TestE2E_ElapsedMoveAtDeathBoundary(t *testing.T) {
 			f.checkElapsed(t, lastAlive+tc.delta, lastAlive+tc.delta)
 		})
 	}
+}
+
+// O primeiro aviso autoriza uma morte, e o segundo já venceu quando o tick chega.
+func TestE2E_ElapsedConsecutiveDeaths(t *testing.T) {
+	f := newElapsedTable(t)
+	_, minHP := f.hpOf(t, f.attackerID)
+	f.inRoomLock(t, func() {
+		sheet, err := f.session.GetCharSheet(f.victimID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bar := sheet.GetAllStatusBar()[enum.Health]
+		if err := bar.SetCurrent(bar.GetMin() + f.hp - minHP - 1); err != nil {
+			t.Fatal(err)
+		}
+	})
+	sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID, f.victimID}, "kind": "bleeding", "params": map[string]any{"intensity": 10}})
+	awaitStatusCount(t, "master", f.master, 2)
+	f.betweenTicks(t)
+	first := f.hp - minHP
+	f.now.advance(time.Duration(first-1) * time.Second)
+	f.room.ChargeRealTimeForTest()
+	f.checkElapsed(t, first-1, first-1)
+	w := lastOf[game.DyingWarningPayload](t, f.master, game.MsgTypeDyingWarning)
+	if len(w.CharacterIDs) != 1 || w.CharacterIDs[0] != f.victimID {
+		t.Fatalf("first warning = %+v", w)
+	}
+	awaitClockChanged(t, f.owner, 2)
+	f.betweenTicks(t)
+	f.now.advance(time.Second)
+	f.room.ChargeRealTimeForTest()
+	chatBarrier(t, f.masterConn, f.master, f.owner, f.bystander)
+	f.checkElapsed(t, first, first)
+	if f.master.count(game.MsgTypeDyingWarning) != 2 || f.owner.count(game.MsgTypeDyingWarning)+f.bystander.count(game.MsgTypeDyingWarning) != 0 {
+		t.Fatal("expected a second warning for the master only")
+	}
+	w = lastOf[game.DyingWarningPayload](t, f.master, game.MsgTypeDyingWarning)
+	if len(w.CharacterIDs) != 1 || w.CharacterIDs[0] != f.attackerID || lastClockChanged(t, f.master).Clock.Running {
+		t.Fatalf("second warning = %+v", w)
+	}
+	f.inRoomLock(t, func() {
+		if !f.session.IsDead(f.victimID) || f.session.IsDead(f.attackerID) {
+			t.Error("only the previously announced death should have occurred")
+		}
+	})
 }

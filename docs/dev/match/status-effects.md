@@ -261,6 +261,12 @@ com o conjunto de efeitos anterior à mudança. Vale para comandos de status,
 consequências de testes, tratamento em ação ou reação e entrada de NPC com
 efeitos. O acerto e a mudança ocorrem sob a mesma trava da sessão.
 
+Antes de cobrar, a sala valida os alvos, a audiência e os parâmetros da
+mudança. Editar os leitores de um Escondido com Furtividade vigente continua
+exigindo a própria tentativa. Uma recusa nessa etapa deixa o relógio e a
+Vida para o próximo tick. Para conferir uma CD em dados, `ForValidation`
+usa uma cópia com faces provisórias. Só a aplicação efetiva gasta a rolagem.
+
 - `SimulateCharge(to, cause, stopBeforeDeath) *ChargePlan` simula em **cópias** (efeitos e Vida),
   segundo a segundo, com dados de verdade (`rollSource`); `ApplyCharge(plan, now)` escreve o estado final
   **da própria simulação**: os mesmos testes (mesmos ponteiros), nada re-rola. nil = sem relógio ou

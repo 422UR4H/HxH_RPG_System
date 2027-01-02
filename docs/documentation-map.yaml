@@ -1270,6 +1270,15 @@ mappings:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
     notes: Pausas e mudanças entre ticks, proteção antes da morte e recuperação de gravação.
+  - code_path: internal/app/game/clock_elapsed_refusal_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Recusas antes do acerto, cobrança no tick seguinte e consumo de dados.
   - code_path: internal/app/game/clock_charge.go
     dev_docs:
       - path: docs/dev/match/clock.md

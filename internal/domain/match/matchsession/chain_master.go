@@ -264,43 +264,46 @@ func defaultChainSteps(a *action.Action) []skilltest.Step {
 	return steps
 }
 
-// AddChainTest acrescenta um teste à corrente da ação ou reação, só no turno aberto. position é o
-// índice em Steps onde ele entra (reação: entre os testes, antes do passo reaction). Sem corrente,
-// ela nasce com a ordem padrão. O sistema rola agora (Producer system); ChainTestEdit.Subject é
-// ignorado (o assunto vem em subject).
-func (s *MatchSession) AddChainTest(
-	actionID uuid.UUID, subject skilltest.Subject, position int, e ChainTestEdit,
-) (*skilltest.Chain, *skilltest.Check, ChainHappening, error) {
+// ValidateChainTestAddition faz as mesmas conferências de AddChainTest
+// antes do acerto do relógio. O passo provisório não precisa de um ID.
+func (s *MatchSession) ValidateChainTestAddition(actionID uuid.UUID, subject skilltest.Subject, position int, e ChainTestEdit) error {
+	_, _, _, err := s.planChainTestAddition(actionID, subject, position, e, uuid.Nil)
+	return err
+}
+
+func (s *MatchSession) planChainTestAddition(
+	actionID uuid.UUID, subject skilltest.Subject, position int, e ChainTestEdit, id uuid.UUID,
+) (*action.Action, []skilltest.Step, int, error) {
 	a, err := s.openChainAction(actionID)
 	if err != nil {
-		return nil, nil, ChainHappening{}, err
+		return nil, nil, 0, err
 	}
 	if a.Feint != nil {
-		return nil, nil, ChainHappening{}, chainInvalid(feintOnly)
+		return nil, nil, 0, chainInvalid(feintOnly)
 	}
 	if a.Stealth || a.Search != "" {
-		return nil, nil, ChainHappening{}, chainInvalid("Essa tentativa não aceita outros testes.")
+		return nil, nil, 0, chainInvalid("Essa tentativa não aceita outros testes.")
 	}
 	if a.ReleaseEffectID != nil {
-		return nil, nil, ChainHappening{}, chainInvalid(releaseOnly)
+		return nil, nil, 0, chainInvalid(releaseOnly)
 	}
 	e.Subject = &subject
 	if err := validChainTestEdit(e, false); err != nil {
-		return nil, nil, ChainHappening{}, err
+		return nil, nil, 0, err
 	}
 	if e.Against != uuid.Nil {
 		// O mestre vê todos os efeitos. A disputa ainda exige uma ação válida.
 		effect, err := s.againstEffect(e.Against, a.GetActorID(), a.ReactToID != uuid.Nil, nil)
 		if err != nil {
-			return nil, nil, ChainHappening{}, err
+			return nil, nil, 0, err
 		}
 		if held(effect) && !s.openTurn().CanAttemptEscape() {
-			return nil, nil, ChainHappening{}, chainInvalid(escapeCost)
+			return nil, nil, 0, chainInvalid(escapeCost)
 		}
 		probe := &skilltest.Check{}
 		s.aimCheckAt(probe, e.Against)
 		if err := s.validAgainstEdit(probe, e); err != nil {
-			return nil, nil, ChainHappening{}, err
+			return nil, nil, 0, err
 		}
 	}
 	c := s.chains[actionID]
@@ -313,27 +316,26 @@ func (s *MatchSession) AddChainTest(
 		tests++ // Carga reservada para a volta do contra-ataque.
 	}
 	if tests >= maxChainTests {
-		return nil, nil, ChainHappening{}, chainInvalid("Uma corrente aceita até 10 testes.")
+		return nil, nil, 0, chainInvalid("Uma corrente aceita até 10 testes.")
 	}
 	last := len(steps) // reação: o passo final fica depois do teste
 	if a.ReactToID != uuid.Nil {
 		last--
 	}
 	if position < 0 || position > last {
-		return nil, nil, ChainHappening{}, chainInvalid("A ordem da corrente não bate com a ação.")
+		return nil, nil, 0, chainInvalid("A ordem da corrente não bate com a ação.")
 	}
 
 	points := 0
 	if e.ChargePoints != nil {
 		if err := s.validateCharge(a, subject, e.Against, *e.ChargePoints); err != nil {
-			return nil, nil, ChainHappening{}, err
+			return nil, nil, 0, err
 		}
 		if e.Difficulty != nil || e.Breaks != nil {
-			return nil, nil, ChainHappening{}, skillTestInvalid(chargeFixed)
+			return nil, nil, 0, skillTestInvalid(chargeFixed)
 		}
 		points = *e.ChargePoints
 	}
-	id := uuid.New()
 	next := slices.Insert(slices.Clone(steps), position, skilltest.Step{Kind: skilltest.StepTest, TestID: id})
 	if err := validateChargeOrder(next, func(testID uuid.UUID) bool {
 		if testID == id {
@@ -341,14 +343,30 @@ func (s *MatchSession) AddChainTest(
 		}
 		return c != nil && c.Test(testID).ChargePoints > 0
 	}); err != nil {
+		return nil, nil, 0, err
+	}
+	return a, next, points, nil
+}
+
+// AddChainTest acrescenta um teste à corrente da ação ou reação, só no turno aberto. position é o
+// índice em Steps onde ele entra (reação: entre os testes, antes do passo reaction). Sem corrente,
+// ela nasce com a ordem padrão. O sistema rola agora (Producer system); ChainTestEdit.Subject é
+// ignorado (o assunto vem em subject).
+func (s *MatchSession) AddChainTest(
+	actionID uuid.UUID, subject skilltest.Subject, position int, e ChainTestEdit,
+) (*skilltest.Chain, *skilltest.Check, ChainHappening, error) {
+	id := uuid.New()
+	a, next, points, err := s.planChainTestAddition(actionID, subject, position, e, id)
+	if err != nil {
 		return nil, nil, ChainHappening{}, err
 	}
+	c := s.chains[actionID]
 	origin := skilltest.OriginAction
 	if a.ReactToID != uuid.Nil {
 		origin = skilltest.OriginReaction
 	}
 	if c == nil {
-		c = &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin, Steps: steps}
+		c = &skilltest.Chain{ActionID: a.GetID(), ActorID: a.GetActorID(), Origin: origin}
 		// A corrente da reação fechada ou suspensa espera a abertura ou a retomada.
 		if t := s.openTurn(); a == t.ActionRef() || (t.IsOpened(a.GetID()) && !a.StrikeSuspended) {
 			now := s.now().Truncate(time.Microsecond)

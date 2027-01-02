@@ -205,7 +205,9 @@ func (r *Room) handleRequestSkillTest(client *Client, raw json.RawMessage) {
 		// depois da consequência do próprio pedido (a dos testes que o sistema já resolveu).
 		r.grantSkillTestViewersLocked(s, &change, now)
 		return change, nil
-	}, skillTestRun{})
+	}, skillTestRun{check: func(s *matchsession.MatchSession, now time.Time) error {
+		return appmatch.ValidateSkillTestRequest(s, r.masterUUID, req, now)
+	}})
 }
 
 func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
@@ -225,7 +227,10 @@ func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
 	}
 	r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
 		return r.deps.SkillTestsUC.Roll(s, client.userUUID, p.TestID, swapTo, now)
-	}, skillTestRun{rollID: p.TestID})
+	}, skillTestRun{rollID: p.TestID, check: func(s *matchsession.MatchSession, _ time.Time) error {
+		_, _, err := s.PendingSkillTest(client.userUUID, p.TestID, swapTo)
+		return err
+	}})
 }
 
 // handleDecideSkillTestSwap é a decisão do mestre sobre a troca pedida. O teste resolve aqui: o
@@ -258,7 +263,10 @@ func (r *Room) handleDecideSkillTestSwap(client *Client, raw json.RawMessage) {
 	d.Difficulty = diff
 	r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
 		return r.deps.SkillTestsUC.DecideSwap(s, r.masterUUID, client.userUUID, p.TestID, d, now)
-	}, skillTestRun{onlyCheck: p.TestID})
+	}, skillTestRun{onlyCheck: p.TestID, check: func(s *matchsession.MatchSession, _ time.Time) error {
+		_, _, err := s.PendingSkillTestSwap(p.TestID, d)
+		return err
+	}})
 }
 
 // handleConcludeSkillTestBatch conclui o lote (rolando ou não por quem falta) e guarda a escolha
@@ -277,7 +285,10 @@ func (r *Room) handleConcludeSkillTestBatch(client *Client, raw json.RawMessage)
 	rollMissing := *p.RollMissing
 	ok := r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
 		return r.deps.SkillTestsUC.Conclude(s, r.masterUUID, client.userUUID, p.BatchID, rollMissing, now)
-	}, skillTestRun{afterLocked: func(s *matchsession.MatchSession) {
+	}, skillTestRun{check: func(s *matchsession.MatchSession, _ time.Time) error {
+		_, err := s.OpenSkillTestBatch(p.BatchID)
+		return err
+	}, afterLocked: func(s *matchsession.MatchSession) {
 		s.ForgetConcludedSkillTests()
 		r.skillTestRollMissing = &rollMissing
 	}})
@@ -408,14 +419,12 @@ func (r *Room) runSkillTestChange(
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return false
 	}
-	if opts.rollID != uuid.Nil {
-		if _, _, err := session.PendingSkillTest(client.userUUID, opts.rollID); err != nil {
-			r.mu.Unlock()
-			r.refuseSkillTest(client, err)
-			return false
-		}
+	paid, err := r.chargeBeforeChangeLocked(session, opts.check)
+	if err != nil {
+		r.mu.Unlock()
+		r.refuseSkillTest(client, err)
+		return false
 	}
-	paid := r.chargeElapsedLocked(session, r.now())
 	// O retrato de antes, ANTES do caso de uso: a falha pode aplicar um Escondido.
 	before := r.statusBeforeLocked(session, nil)
 	change, err := op(session, before.instant.at)
@@ -504,6 +513,7 @@ func (r *Room) fixSkillTestStunViewersLocked(
 
 // skillTestRun ajusta o runSkillTestChange de um comando.
 type skillTestRun struct {
+	check elapsedCheck
 	// Só a rolagem pode concorrer com o fechamento. Os comandos do mestre
 	// já passam por masterTurnMu.
 	rollID uuid.UUID
