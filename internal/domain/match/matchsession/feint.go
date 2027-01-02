@@ -254,7 +254,10 @@ func (p *queueProjection) ProjectFeint(origin, next *action.Action) *action.Acti
 		if !out.AutoFailed && out.Short == 0 {
 			margin = action.FeintMargin{Target: id, Amount: origin.Speed.Result - out.Total}
 		}
-		if exposesFeintGuard(origin, margin.Amount, p.guards[actor] == id) {
+		// Depois de um movimento, a Guarda pode estar aberta sem sucessora.
+		// Só a finta que herdou a margem do par pode conservar essa brecha.
+		continues := origin.Chain.Feint.Target == id && p.guards[actor] == id
+		if exposesFeintGuard(origin, margin.Amount, continues) {
 			if p.guards == nil {
 				p.guards = make(map[uuid.UUID]uuid.UUID)
 			}

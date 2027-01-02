@@ -2447,6 +2447,10 @@ golpe compatível.
   a diferença e a brecha. Se o movimento já estava na fila antes da finta,
   abri-lo interrompe a sequência. Na prévia, o agendador indica a interrupção
   com `ProjectFeint(nil, next)` e a simulação retira a diferença e a Guarda.
+  Depois do movimento vinculado, a brecha pode continuar sem sucessora na fila
+  (`MarginOnly`). Nesse caso, `ProjectFeint` só conserva a Guarda anterior se a
+  nova Finta herdou a margem do par (`Chain.Feint.Target`). Uma Finta independente
+  que perde por 9 encerra a sequência anterior e não abre outra brecha.
 - A sequência termina no consumo, na perda da sucessora ou da oportunidade,
   na interrupção por status ou por outro gasto de ação, e nas pausas do duelo.
   Uma reação paga pode encerrar a sequência sem retirar a Guarda particular

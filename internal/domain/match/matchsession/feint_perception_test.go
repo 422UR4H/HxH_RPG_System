@@ -174,6 +174,20 @@ func TestFeintGuardProjectionAcrossMove(t *testing.T) {
 	}
 }
 
+func sequenceRigWithVision32(t *testing.T) *duelRig {
+	t.Helper()
+	r := sequenceRig(t)
+	sheet, err := r.s.GetCharSheet(r.y)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Visão passiva 32. A progressão também soma 4 à Finta de B.
+	if err := sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(2704), enum.Vision); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
 func TestFeintGuardProjectionAcrossIndependentSequences(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -183,15 +197,10 @@ func TestFeintGuardProjectionAcrossIndependentSequences(t *testing.T) {
 		{"30 declared first", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := sequenceRig(t)
-			sheet, err := r.s.GetCharSheet(r.y)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Visão passiva 32. A progressão também soma 4 à Finta de B.
-			if err := sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(2704), enum.Vision); err != nil {
-				t.Fatal(err)
-			}
+			r := sequenceRigWithVision32(t)
+			// A terceira ficha fixa o preço antes de os golpes de 75 entrarem na fila.
+			opening := r.enqueue(t, r.pz, sequenceAction(r.z, r.x, 10, true))
+			openSequence(t, r, opening)
 			f22 := sequenceAction(r.x, r.y, 22, true)
 			f30 := sequenceAction(r.x, r.y, 30, true)
 			order := []*action.Action{f22, f30}
@@ -224,6 +233,68 @@ func TestFeintGuardProjectionAcrossIndependentSequences(t *testing.T) {
 			vision := r.s.Chain(reply.GetID()).FeintChecks[0].Outcome.Total
 			if vision != 7 || follow.Speed.Result != 14 {
 				t.Fatalf("vision %d, speed %d, want 7 and 14", vision, follow.Speed.Result)
+			}
+		})
+	}
+}
+
+func TestFeintGuardProjectionAfterLinkedMove(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		linked                        bool
+		feint, pending, vision, speed int
+	}{
+		{"independent feint loses the old guard", false, 23, 10, 11, 10},
+		{"continuation keeps the old guard", true, 35, 11, 7, 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := sequenceRigWithVision32(t)
+			second := sequenceAction(r.x, r.y, tc.feint, true)
+			declarePair := func() {
+				r.enqueue(t, r.px, second)
+				r.enqueue(t, r.px, sequenceAction(r.x, r.y, 39, false))
+			}
+			if !tc.linked {
+				declarePair()
+			}
+			first := r.enqueue(t, r.px, sequenceAction(r.x, r.y, 30, true))
+			move := r.enqueue(t, r.px, dashBy(r.x))
+			reply := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 10-4, true))
+			follow := r.enqueue(t, r.py, sequenceAction(r.y, r.x, 11-4, true))
+			openSequence(t, r, first)
+			check := r.s.Chain(first.GetID()).FeintChecks[0]
+			if _, _, err := r.s.EditChainTest(check.ID, matchsession.ChainTestEdit{Modifier: intPtr(10)}); err != nil {
+				t.Fatal(err)
+			}
+			assertFeintEdge(t, r, -12, true)
+			if tc.linked {
+				declarePair()
+			}
+
+			// Só a Finta declarada depois do movimento herda −12. Ambas abrem
+			// em 23 contra 32, mas a falta de 9 só conserva uma Guarda da própria sequência.
+			dice := &scriptedFaces{faces: []int{3, 4, 9, 6, 6, 6, 6}}
+			r.s.SetRollSource(dice)
+			checkPreview := func(view matchsession.BarsView) {
+				t.Helper()
+				pending := charView(t, view, r.y).Action.Pending
+				if !slices.Equal(pending, []int{10, tc.pending}) || dice.i != 0 {
+					t.Errorf("preview %v, %d dice, want [10 %d] and no dice", pending, dice.i, tc.pending)
+				}
+			}
+			checkPreview(r.s.BarsView(true))
+			openSequence(t, r, move)
+			view := r.s.BarsView(true)
+			if len(view.Order) == 0 || view.Order[0].Key != 16.5 {
+				t.Fatalf("order %v, want priority 16.5 for the second feint", view.Order)
+			}
+			checkPreview(view)
+			openSequence(t, r, second)
+			assertFeintEdge(t, r, -9, tc.linked)
+			openSequence(t, r, reply)
+			vision := r.s.Chain(reply.GetID()).FeintChecks[0].Outcome.Total
+			if vision != tc.vision || follow.Speed.Result != tc.speed {
+				t.Fatalf("vision %d, speed %d, want %d and %d", vision, follow.Speed.Result, tc.vision, tc.speed)
 			}
 		})
 	}
