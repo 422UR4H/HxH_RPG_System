@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -242,7 +243,7 @@ func TestTurnResolver_Resolve_WallTargets(t *testing.T) {
 		in.InteractionsAtOpen = opening.WallResults[1:]
 		in.Targets = reader
 		got := resolver.Resolve(in).WallResults
-		if len(got) != 2 || got[0].Kind != service.WallResultKindAttack || got[0].UpdatedWall.Locked || got[1] != opening.WallResults[1] {
+		if len(got) != 2 || got[0].Kind != service.WallResultKindAttack || got[0].UpdatedWall.Locked || !reflect.DeepEqual(got[1], opening.WallResults[1]) {
 			t.Errorf("expected attack on unlocked door and original failure, got %+v", got)
 		}
 	})
@@ -303,10 +304,10 @@ func TestTurnResolver_OpeningInteractionsByOccurrence(t *testing.T) {
 			opening := []service.WallResult{doorB, first, doorC, second}
 			in.InteractionsAtOpen = slices.Clone(opening)
 			got := service.TurnResolver{}.Resolve(in).WallResults
-			if !slices.Equal(got, tc.want) {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("walls = %+v, want %+v", got, tc.want)
 			}
-			if !slices.Equal(in.InteractionsAtOpen, opening) {
+			if !reflect.DeepEqual(in.InteractionsAtOpen, opening) {
 				t.Fatal("reading the turn changed the opening interactions")
 			}
 		})

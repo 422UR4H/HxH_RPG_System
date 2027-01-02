@@ -208,13 +208,17 @@ jogador e continua a ser enviada mesmo depois que ele sai da linha de visão. A 
 registra a parede observada (por id), não a região do mapa: um modelo por célula gerava
 falso negativo (parede vista cujo centro de célula nunca entrou no polígono era
 esquecida) e falso positivo (trecho ocluído numa célula iluminada era lembrado). Em modo
-`live` não há memória — a parede some ao sair da visão.
+`live` a parede some ao sair da visão. Nos dois modos, quem vê uma
+[porta secreta aberta](maps.md#máscara-de-porta-secreta-não-revelada) durante
+a partida continua reconhecendo a porta mesmo depois que ela fecha.
+No lobby, os jogadores não descobrem portas.
 
 Ao reabrir uma partida em andamento, se só a leitura da exploração falhar,
 a sala mantém o mapa e a visão atual. O jogador segue vendo as paredes
 descobertas desde a reabertura. A próxima conexão de mestre ou jogador tenta
-recuperar as anteriores. Quem já está na mesa e recupera paredes recebe outro
-`map_full_state`, sem reiniciar o combate. O mestre já vê o mapa completo.
+recuperar as anteriores. Quem já está na mesa e recupera paredes ou portas
+descobertas recebe outro `map_full_state`, sem reiniciar o combate.
+O mestre já vê o mapa completo.
 
 **O teste que revela é o teste que grava** (desenho aprovado em 2026-08-05; por que foi decidido: `docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md`): `FilterMapState` e `SeenWalls` usam a
 mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há

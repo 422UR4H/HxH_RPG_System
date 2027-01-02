@@ -302,9 +302,9 @@ type TurnResolutionResponse struct {
 	// the swap went away may say "Grab" or "None", returned as stored). Absent on a turn with no attack.
 	DamageSkill      string                    `json:"damageSkill,omitempty"`
 	PendingReactions []PendingReactionResponse `json:"pendingReactions,omitempty"`
-	// Walls is what the turn did to each wall it targeted — the blow's effective damage, or why
-	// an interact changed nothing. The row keeps the wall's id only (its HP lives in the map
-	// tables), so no hp here. An unrevealed secret door is withheld by ProjectResolution.
+	// Dano do golpe ou falha da interação por parede. O registro guarda o id,
+	// sem os PV que ficam no mapa. ProjectResolution mascara a porta para
+	// quem ainda não a conhecia.
 	Walls []WallResultResponse `json:"walls,omitempty"`
 	// Errors is every engine fault hit while computing this resolution — a target the engine
 	// could not classify, a character on the board whose sheet it was not handed. Absent on a

@@ -86,6 +86,12 @@ Não restaure uma finta de uma batalha anterior ao desfazer um status.
    A sessão resolve o turno uma última vez e aplica os danos. O comando
    `close_turn` termina aí, sem selecionar outra ação nem fechar o round.
 
+Uma ação com interação e ataque pode ter dois grupos de leitores da mesma
+porta secreta. A sala registra quem a conhecia após a interação da abertura.
+A sessão registra quem a conhecia quando o golpe caiu. A [projeção por
+leitor](combat-engine.md#visibilidade) mantém essa diferença nos três comandos
+de fechamento.
+
 ## Quando o ciclo termina
 
 No disputado, se nenhuma ação puder abrir, inclusive com a fila vazia,

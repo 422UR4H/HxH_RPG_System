@@ -1802,6 +1802,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// peça, as paredes ou a Furtividade que o remetente pode desconhecer.
 		if r.ownerOfLocked(a.GetActorID()) == client.userUUID {
 			refusalCode, refusal = r.enqueueRefusalLocked(session, a)
+			if a.Interact != nil && payload.Confirm && r.IsMaster(client.userUUID) {
+				id := r.mapUUID
+				a.Interact.ConfirmedMap = &id
+			}
 		}
 		var errEnqueue error
 		var errText string
@@ -3796,7 +3800,7 @@ func (r *Room) viewerFor(playerID uuid.UUID, isMaster bool) domainservice.Viewer
 		}
 	}
 	v := domainservice.Viewer{
-		IsMaster: isMaster, Owns: owns, Hidden: r.hiddenCharsForLocked(playerID),
+		IsMaster: isMaster, PlayerID: playerID, Owns: owns, Hidden: r.hiddenCharsForLocked(playerID),
 		PerceivedFeints: r.perceivedFeintsLocked(playerID),
 	}
 	if !isMaster && r.session != nil {
@@ -4005,34 +4009,28 @@ func barsViewKey(p BarsUpdatedPayload) []byte {
 	return key
 }
 
-func (r *Room) broadcastWallStateChanged(state WallStateChangedPayload, masterOnly bool) {
-	msg := NewServerMessage(MsgTypeWallStateChanged, state)
-	r.dispatchMapChange(func(_ uuid.UUID, master bool) *Message {
-		if masterOnly && !master {
+// O histórico da mão do mestre e o aviso usam os mesmos leitores. O
+// recálculo seguinte guarda também quem passou a enxergar a porta aberta.
+func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) map[uuid.UUID]masteraction.View {
+	r.mu.RLock()
+	w := r.walls[wallID]
+	private := domainservice.PrivateDoor(w)
+	var views map[uuid.UUID]masteraction.View
+	if r.session != nil {
+		views = r.sessionPlayerViewsLocked(uuid.Nil, func(pid uuid.UUID) (masteraction.View, bool) {
+			return masteraction.ViewFull, r.session.KnowsDoor(pid, w) ||
+				(open && domainservice.IsWallInSight(w, r.session.GetVisibility(pid)))
+		})
+	}
+	r.mu.RUnlock()
+	msg := NewServerMessage(MsgTypeWallStateChanged, WallStateChangedPayload{WallID: wallID, Open: open, Locked: locked})
+	r.dispatchMapChange(func(pid uuid.UUID, master bool) *Message {
+		if private && !master && views[pid] != masteraction.ViewFull {
 			return nil
 		}
 		return &msg
 	})
-}
-
-// broadcastWallStateChangedGated sends wall_state_changed to everyone, except that an
-// unrevealed secret door's open/locked change goes to the master only. Players see such a
-// door as a plain wall, and a plain wall has no open/locked state — broadcasting it would
-// leak the door's identity. Mirrors the WallResultKindInteract gate in broadcastWallResults.
-//
-// It returns what each player of the session saw of it (spec §4.8), by that same criterion:
-// everyone for a wall that went to everyone, nobody for one that went to the master alone.
-// nil in the lobby.
-func (r *Room) broadcastWallStateChangedGated(wallID string, open, locked bool) map[uuid.UUID]masteraction.View {
-	r.mu.RLock()
-	w, ok := r.walls[wallID]
-	r.mu.RUnlock()
-	masterOnly := ok && w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed
-	r.broadcastWallStateChanged(WallStateChangedPayload{WallID: wallID, Open: open, Locked: locked}, masterOnly)
-	if masterOnly {
-		return r.sessionViews(seenByNone)
-	}
-	return r.sessionViews(seenByAll)
+	return views
 }
 
 // broadcastWallHpChanged dispatches wall_hp_changed only to clients who can see the wall.
@@ -5155,7 +5153,7 @@ func (r *Room) applyMove(a action.Action, move *action.Move, relative bool, turn
 	origin := [3]int{oa, ob, 0}
 	if relative {
 		r.session.ProjectMove(move, &origin)
-		if move.Unplaced || r.pathBlockedLocked(origin, move.Position) {
+		if move.Unplaced || r.movementBlockedLocked(actor, origin, move.Position) {
 			// TODO(colisão): decidir rompimento, dano, atraso, parada intermediária,
 			// Acrobacia e interrupção. Até lá só o deslocamento fica sem efeito.
 			move.Unplaced = true
@@ -5235,7 +5233,23 @@ func (r *Room) boardGeometryLocked() (mapentity.GridShape, []mapentity.WallSegme
 const wallBlockedMessage = "Uma parede bloqueia o movimento."
 
 func (r *Room) pathBlockedLocked(from, to [3]int) bool {
+	return r.movementBlockedLocked(uuid.Nil, from, to)
+}
+
+// A trajetória de um PJ usa a parede que ele conhece. A geometria real
+// continua valendo para NPCs e para o alcance de golpes (sem ator).
+func (r *Room) movementBlockedLocked(actor uuid.UUID, from, to [3]int) bool {
 	grid, walls := r.boardGeometryLocked()
+	if actor != uuid.Nil && r.session != nil {
+		owner := r.ownerOfLocked(actor)
+		if owner != r.masterUUID {
+			for i, w := range walls {
+				if w.Open && !r.session.KnowsDoor(owner, w) {
+					walls[i].Open = false
+				}
+			}
+		}
+	}
 	fx, fy := mapservice.SlotCenterToLocal(from[0], from[1], grid)
 	tx, ty := mapservice.SlotCenterToLocal(to[0], to[1], grid)
 	return mapservice.IsPathBlocked([2]float64{fx, fy}, [2]float64{tx, ty}, walls)
@@ -5244,7 +5258,7 @@ func (r *Room) pathBlockedLocked(from, to [3]int) bool {
 // O escape parte da peça, mesmo que o personagem tenha movimentos na fila.
 func (r *Room) escapeBlockedLocked(actorID uuid.UUID, to [3]int) bool {
 	from, ok := r.pieceSlotOf(actorID.String())
-	return ok && r.pathBlockedLocked(*from, to)
+	return ok && r.movementBlockedLocked(actorID, *from, to)
 }
 
 func (r *Room) escapeLandingBlockedLocked(p EditActionPayload) bool {
@@ -5297,7 +5311,7 @@ func (r *Room) enqueueRefusalLocked(session *matchsession.MatchSession, a *actio
 			if tail := session.MoveChainTail(a.GetActorID()); tail != nil {
 				origin = tail.Move.Position
 			}
-			if r.pathBlockedLocked(origin, a.Move.Position) {
+			if r.movementBlockedLocked(a.GetActorID(), origin, a.Move.Position) {
 				return "move_blocked", wallBlockedMessage
 			}
 		}
@@ -5629,10 +5643,8 @@ func (r *Room) broadcastWallResults(session *matchsession.MatchSession, res *dom
 			session.UpdateWall(wr.UpdatedWall)
 			r.mirrorWallLocked(wr.UpdatedWall)
 			r.mu.Unlock()
-			// Unrevealed secret doors must not leak their open/locked state to players.
 			w := wr.UpdatedWall
-			r.broadcastWallStateChanged(WallStateChangedPayload{WallID: w.ID, Open: w.Open, Locked: w.Locked},
-				w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed)
+			r.broadcastWallStateChangedGated(w.ID, w.Open, w.Locked)
 			changed = true
 		default:
 			continue
@@ -5640,5 +5652,10 @@ func (r *Room) broadcastWallResults(session *matchsession.MatchSession, res *dom
 	}
 	if changed {
 		r.pushVisibilityUpdates()
+	}
+	if kind == domainservice.WallResultKindInteract && len(res.WallResults) != 0 {
+		r.mu.Lock()
+		session.RecordInteractionReaders()
+		r.mu.Unlock()
 	}
 }

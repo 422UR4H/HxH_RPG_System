@@ -49,6 +49,14 @@ Se o `toggle` abriu a porta e o mestre a fechou depois, o resultado da interaç�
 `open: true` e o tabuleiro gravado traz a porta fechada. O golpe continua a ser
 recalculado sobre o tabuleiro atual.
 
+Para uma porta secreta sem revelação pública, a sala fixa os leitores
+da interação depois de atualizar a visão na abertura. A sessão fixa os
+do golpe no fechamento. O JSONB de `turns.resolution` guarda
+`hiddenSecretDoor` e, quando há leitores, `doorReaders` por resultado.
+Esses campos internos permitem ao [histórico](../../api/match-history.md)
+preservar o que cada jogador sabia, sem consultar o mapa atual. A ausência
+da lista em uma porta ainda secreta significa que só o mestre a conhecia.
+
 Após uma edição, `TurnResolver` percorre os alvos na ordem atual de `targetId`.
 Para cada ocorrência de uma parede, lista o ataque se ela ainda estiver de pé.
 Em seguida inclui a interação daquela ocorrência na abertura, mesmo que a
@@ -96,7 +104,7 @@ encerra a pendência do vínculo anterior.
 | `Action.Interact` e `Action.SystemBias` | ❌ | **sem coluna** — ver `05-lacunas.md` |
 | `visCache` (polígonos de LOS) | ❌ | recalculado |
 | Peças no tabuleiro | ✅ | `match_boards` guarda o último retrato gravado. `match_maps` identifica o anexo do lobby. |
-| `PlayerMemory` (névoa `explored`) | ✅ | `player_memories`, por partida, mapa e jogador. A sala carrega a memória com o tabuleiro e grava as descobertas do turno no fechamento. |
+| `PlayerMemory` | ✅ | `player_memories`, por partida, mapa e jogador. Guarda a geometria vista em `explored` e a descoberta de portas nos dois modos. A sala carrega a memória com o tabuleiro e grava as descobertas do turno no fechamento. |
 
 > **A resolução persistida é a do fechamento.** Ela é recalculada a cada reaction e a cada
 > edição do mestre; a que vale é a que teve o dano aplicado, nunca um dry-run.

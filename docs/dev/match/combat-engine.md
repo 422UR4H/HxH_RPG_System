@@ -2009,6 +2009,22 @@ decidem o eixo CLASSE — mestre, dono, ou todo o resto — pela mesma política
 funções para projetar o histórico já assentado por destinatário; não existe um segundo filtro
 duplicado no caminho REST.
 
+### Porta secreta e resultado de parede
+
+`Viewer.PlayerID` identifica o jogador em ambas as leituras. O dono do
+personagem pode desconhecer a porta que mirou. Na abertura, o resolvedor
+consulta `CanUseSecretDoor` e entrega a `ApplyWallInteract` a parede como
+o personagem a conhece. A abertura por NPC exige a confirmação do mestre
+quando nenhum jogador conhece a passagem. A mão direta do mestre usa o
+tabuleiro real e continua ignorando a tranca.
+
+Cada `WallResult` de uma porta sem revelação pública guarda os
+[leitores daquele instante](flows/04-estado-e-persistencia.md).
+`ProjectResolution` mantém o id e o dano, mascara o estado para o jogador
+que ainda não a conhecia e apresenta a mesma falha de uma parede comum.
+Omitir o resultado entregaria a passagem. Veja o [contrato da
+resolução](../api/match-combat-ws.md#resolution_updated).
+
 ### O rótulo é o vazamento
 
 `publicKind` rebaixa `closedDodge`→`dodge` e `closedEscape`→`escape` para quem não é dono nem

@@ -267,11 +267,13 @@ func (r *Room) publishWallSight() {
 	changed := make(map[uuid.UUID]bool)
 	for _, pid := range r.session.PlayerIDs() {
 		before := r.session.GetVisibility(pid)
+		known := r.session.RememberedFeatures(pid)
 		after, err := r.session.RecomputeVisibility(pid)
 		if err != nil {
 			continue
 		}
-		if r.clients[pid] != nil && r.wallSightChangedLocked(pid, before, after) {
+		// A parede pode continuar na mesma visão, mas agora ser uma porta.
+		if r.clients[pid] != nil && (r.session.RememberedFeatures(pid) != known || r.wallSightChangedLocked(pid, before, after)) {
 			changed[pid] = true
 		}
 	}

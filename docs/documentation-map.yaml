@@ -1847,6 +1847,36 @@ mappings:
       to seed a session's fog memory instead of starting empty.
 
   # ─── Fog of War / Visibility (Phase 10-D, revised Phase 10-E) ───
+  - code_path: internal/domain/match/matchsession/secret_door.go
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: Descoberta por leitor, confirmação do NPC e leitores do resultado na abertura e no fechamento.
+
+  - code_path: internal/domain/match/entity/action/interact.go
+    dev_docs:
+      - path: docs/dev/match/actions.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: Verbos do personagem e mapa em que o mestre confirmou a tentativa do NPC.
+
   - code_path: internal/domain/match/entity/fog/
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -1855,11 +1885,14 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: possibly_affected
     notes: >-
-      FogMode e PlayerMemory registram a exploração por parede observada.
+      PlayerMemory separa paredes observadas em explored de portas
+      descobertas em ambos os modos de FogMode.
       A marca Partial acompanha apenas a cópia para gravação quando a
       memória anterior ainda não foi recuperada.
 
@@ -1884,10 +1917,14 @@ mappings:
     dev_docs:
       - path: docs/dev/api/maps.md
         confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
     game_docs:
       - path: docs/game/combate/paredes.md
         confidence: directly_affected
-    notes: MaskSecretDoorForPlayer — maps secret_door → plain wall for non-master; field-level masking documented in maps.md fog section
+    notes: WallForPlayer mascara a porta como parede comum até a descoberta pelo jogador ou a revelação para todos.
 
   - code_path: internal/application/fog/
     dev_docs:
@@ -2556,6 +2593,7 @@ mappings:
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
+      As interações usam a descoberta de cada jogador para os avisos de porta e o movimento.
       pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
       masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
       empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu
@@ -3013,6 +3051,8 @@ mappings:
     game_docs:
       - path: docs/game/combate/acoes.md
         confidence: directly_affected
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
     dev_docs:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
@@ -3033,6 +3073,7 @@ mappings:
       A finta fica restrita ao mestre, ao dono e a quem a percebeu até a liquidação.
       O alvo enganado vê a ação imitada. O histórico já recebe o turno fechado.
       A brecha particular só é indicada ao alvo e ao mestre durante a sequência.
+      ProjectResolution usa os leitores da porta em cada resultado para mascará-la sem omitir dano ou falha da parede.
       Alvo Escondido atingido (D2): o alvo que o leitor não percebe continua cortado por
       inteiro, mas TurnResolution.HiddenTargetsHit conta os golpes que acertaram (não
       esquivou, aparou nem foi barrado) — só o número, na cópia projetada; wire
@@ -3396,6 +3437,7 @@ mappings:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
     notes: >-
+      resolution_record.go registra os leitores da porta secreta por resultado na resolução do turno.
       EnsureSceneAndRound (os dois inserts idempotentes de cena e rodada, também
       chamados de dentro da transação do PersistTurnClose; spec §4.5/§4.8). O mesmo
       upsert é o SQL de fechar um round (COALESCE do finished_at): PersistRoundClose

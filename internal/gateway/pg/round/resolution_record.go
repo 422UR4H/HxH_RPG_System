@@ -222,10 +222,10 @@ type wallResultRecord struct {
 	ReboundDamage   int    `json:"reboundDamage"`
 	Kind            string `json:"kind"`
 	Failure         string `json:"failure,omitempty"`
-	// HiddenSecretDoor: the wall was a secret door nobody but the master had been shown when
-	// the turn closed. Kept so the history's projection can still withhold it — the row has the
-	// id only, not the wall.
-	HiddenSecretDoor bool `json:"hiddenSecretDoor,omitempty"`
+	// O histórico só guarda o id da parede e a leitura do instante.
+	// Sem lista na porta secreta antiga, os jogadores leem parede.
+	HiddenSecretDoor bool        `json:"hiddenSecretDoor,omitempty"`
+	DoorReaders      []uuid.UUID `json:"doorReaders,omitempty"`
 }
 
 // encodeResolution returns nil (SQL NULL) for a nil resolution. A turn that resolved nothing
@@ -313,7 +313,8 @@ func encodeResolution(res *service.TurnResolution, reactions ...action.Action) (
 		rec.WallResults = append(rec.WallResults, wallResultRecord{
 			WallID: wr.UpdatedWall.ID, EffectiveDamage: wr.EffectiveDamage,
 			ReboundDamage: wr.ReboundDamage, Kind: string(wr.Kind), Failure: wr.Failure,
-			HiddenSecretDoor: wr.UpdatedWall.WallType == mapentity.WallTypeSecretDoor && !wr.UpdatedWall.Revealed,
+			HiddenSecretDoor: service.PrivateDoor(wr.UpdatedWall),
+			DoorReaders:      wr.DoorReaders,
 		})
 	}
 	return json.Marshal(rec)
@@ -403,7 +404,7 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 	for _, wr := range rec.WallResults {
 		wall := mapentity.WallSegment{ID: wr.WallID}
 		if wr.HiddenSecretDoor {
-			wall.WallType = mapentity.WallTypeSecretDoor // unrevealed: ProjectResolution withholds it
+			wall.WallType = mapentity.WallTypeSecretDoor
 		}
 		out.WallResults = append(out.WallResults, service.WallResult{
 			UpdatedWall:     wall,
@@ -411,6 +412,7 @@ func DecodeResolution(raw []byte) *service.TurnResolution {
 			ReboundDamage:   wr.ReboundDamage,
 			Kind:            service.WallResultKind(wr.Kind),
 			Failure:         wr.Failure,
+			DoorReaders:     wr.DoorReaders,
 		})
 	}
 	return out

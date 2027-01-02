@@ -97,6 +97,9 @@ type WallResult struct {
 	// not run yet), "notApplicable" for anything else. UpdatedWall is then the wall as it was.
 	// Only the result's readers see it; nothing is applied to the board.
 	Failure string
+	// Leitores da porta secreta na abertura da interação ou na queda do golpe.
+	// O registro é interno e não acompanha a projeção entregue aos jogadores.
+	DoorReaders []uuid.UUID
 }
 
 // ResolveInput is everything a resolution reads. It is a struct rather than a parameter
@@ -122,6 +125,7 @@ type ResolveInput struct {
 	// Com nil, calcula a interação na abertura. Uma lista vazia registra que não houve
 	// interação, por exemplo se a corrente pulou o passo ou a parede já caiu.
 	InteractionsAtOpen []WallResult
+	CanUseSecretDoor   func(*action.Action, mapentity.WallSegment) bool
 	Rules              match.MatchRules
 	Weapons            *item.WeaponsManager
 	// Effects são os efeitos de status de cada personagem, pela mesma chave de Sheets. Pesam
@@ -467,13 +471,7 @@ func (tr TurnResolver) Resolve(in ResolveInput) *TurnResolution {
 					})
 				}
 				if in.InteractionsAtOpen == nil && a.Interact != nil && !a.Chain.InteractSkipped {
-					updated, ok := ApplyWallInteract(wall, a.Interact, false)
-					wr := WallResult{UpdatedWall: updated, Kind: WallResultKindInteract}
-					if !ok {
-						wr.UpdatedWall = wall
-						wr.Failure = interactFailure(wall, a.Interact)
-					}
-					res.WallResults = append(res.WallResults, wr)
+					res.WallResults = append(res.WallResults, in.resolveInteraction(&a, wall))
 				}
 
 			case TargetKindUnknown:

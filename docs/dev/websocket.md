@@ -129,7 +129,9 @@ gravação termina.
 
 Depois dos avisos de parede, `publishWallSight` toma `mapPublishMu` para
 escrita. Sob `r.mu`, recalcula a visão dos participantes e identifica quem
-ganhou ou perdeu a visão de peças ou paredes. Solta `r.mu` e mantém a trava
+ganhou ou perdeu a visão de peças ou paredes. A descoberta de uma
+[porta secreta](api/maps.md#máscara-de-porta-secreta-não-revelada) também
+exige novo mapa, mesmo se a parede já estava à vista. Solta `r.mu` e mantém a trava
 de publicação até enfileirar os [polígonos e mapas filtrados](api/maps.md#visibility_updated).
 Um aviso de movimento aguarda o mapa que ainda mostra a posição anterior.
 A sala libera a trava antes de gravar o tabuleiro.

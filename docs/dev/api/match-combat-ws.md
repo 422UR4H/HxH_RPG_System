@@ -228,6 +228,7 @@ Para declarar uma finta, use [o exemplo próprio](#finta).
 | `move.from` | **Ignorado** (B6, spec §4.3 "B5, B6 e B10"). O servidor é dono do tabuleiro: a origem que ele checa é a **posição da PRÓPRIA peça do ator**, lida do board no instante do enfileiramento — nunca o que o payload manda aqui. Sem peça no tabuleiro, não há origem e não há checagem nenhuma. **Movimento empilhado** (2026-11-06, D3): se o personagem já tem um movimento na fila, a origem é o **destino do último deles** — ver [Movimentos empilhados](#movimentos-empilhados) logo abaixo. |
 | `move.position` | Convenção de coordenada, igual em `move.from`: `[a, b, z]`, com `(a, b) = (col, row)` numa grade quadrada ou `(q, r)` axial numa hexagonal. `z` **não é lido** pelo servidor (ver a nota de `Z` mais abaixo, em `piece_moved`). |
 | `interact.kind` | `open` · `close` · `toggle` · `lockpick` · `examine`. Qualquer outro valor é `invalid_action` — `reveal`, `lock`, `unlock` e `destroy` são **do mestre**, por [`enqueue_master_action`](#enqueue_master_action). Ver [Interagir com parede](#interagir-com-parede-alcance-e-tranca) logo abaixo. |
+| `confirm` | Opcional. O mestre envia `true` em `enqueue_action` para confirmar que o NPC vai tentar abrir uma porta secreta que nenhum jogador conhece. |
 | `dodge.category` | **Descartado pelo mapper** — o campo existe no payload e nada o lê. Só `dodge.rollCheck` importa. |
 | `attack.weapon`, `defense.weapon` | Nome do catálogo (`enum.WeaponName`). Ausente = desarmado. |
 | `attack.hit.skillName` | **O servidor usa `Accuracy` ou, no agarrão simples, `Quickness`.** O que o payload mandar é **validado** (nome desconhecido é recusado na fronteira, como sempre foi) e depois **substituído** — o jogador escolhe arma e alvo, nunca a perícia que lê o acerto. O front **não precisa mandar** nome de perícia aqui; mandar um não muda nada. A arma escolhida entra pela **proficiência**, não pela perícia — ver abaixo. |
@@ -322,10 +323,32 @@ A sala só confere o trajeto e o alcance de uma ação para o dono da ficha ou
 para o mestre pelo NPC. Tentar enviar por outra ficha produz a recusa de autoria
 independentemente das paredes e da posição da peça.
 
-**Tranca.** `open` (e `toggle` que abriria) de um **personagem** numa passagem **trancada** não
-abre: o turno resolve sem mudar a parede — sem `wall_state_changed`. Não é recusado no
-enfileiramento de propósito: quem tenta abrir descobre que está trancada **tentando**. `close`
-fecha sempre, trancada ou não. A mão do mestre ignora a tranca.
+**Porta secreta.** Para o PJ que ainda não a descobriu, a porta funciona como uma
+parede comum. A tentativa ao alcance entra na fila e fica sem efeito se o
+jogador ainda desconhece a passagem quando o turno abre.
+O trajeto de movimento ou escape, inclusive a casa de queda, encontra essa
+parede mesmo se a passagem estiver aberta fora da visão do jogador.
+Depois da [descoberta](maps.md#máscara-de-porta-secreta-não-revelada),
+valem as regras da porta comum, inclusive a tranca.
+
+Se nenhum jogador conhece a porta fechada, `open` e `toggle` do NPC pedem
+confirmação antes de entrar na fila, mesmo com a porta trancada. Só o mestre
+recebe `secret_door_unconfirmed`. Para prosseguir, ele reenvia a declaração
+com `confirm: true` na raiz do payload, como neste exemplo.
+
+```json
+{"type":"enqueue_action","payload":{"actorId":"11111111-1111-4111-8111-111111111111","targetId":["22222222-2222-4222-8222-222222222222"],"interact":{"kind":"open"},"confirm":true}}
+```
+
+O aviso não cobra a ação. A confirmação vale para a ação naquele mapa.
+Fechar dispensa confirmação. Se a porta fechar enquanto o `toggle` espera
+na fila e nenhum jogador a conhecer, a tentativa sem confirmação fica sem
+efeito (`notApplicable`). A confirmação de um PJ não autoriza a abertura.
+
+**Tranca.** Em uma passagem conhecida e **trancada**, o personagem pode
+declarar `open` ou `toggle` para tentar abrir. O turno resolve sem mudar a
+parede e sem `wall_state_changed`. Quem conhece a porta vê `locked` na falha.
+`close` fecha mesmo com tranca. A mão do mestre ignora a tranca.
 
 **`lockpick` e `examine` não mudam nada ainda**: exigem um teste de perícia: o jogador pode mandá-lo junto em `tests`
 ([corrente](match-skill-tests.md#16-a-corrente--testes-dentro-da-ação-e-da-reação)), mas o **sucesso da
@@ -354,6 +377,7 @@ em geral, nada (a ação pendente é segredo do mestre).
 | `match_not_started` | `"A partida ainda não começou."` — sessão ainda não existe. |
 | `move_blocked` | `"Uma parede bloqueia o movimento."` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
 | `out_of_reach` | `"wall <id> is out of reach: the actor must stand next to it"` · `"the actor has no piece on the board to reach the wall from"` — `interact` numa parede que a casa final do ator não toca (ver acima). |
+| `secret_door_unconfirmed` | `Nenhum jogador conhece esta porta.` Só para o mestre pelo NPC, antes de enfileirar a abertura. |
 | `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.` · `Só é possível fintar no round disputado.` · `Escolha um único outro personagem para fintar.` · `A finta só pode imitar um ataque comum, um movimento ou os dois juntos.`. |
 
 A tabela está na ordem em que as checagens rodam: o primeiro erro encontrado é o que volta. Desde
@@ -1373,10 +1397,12 @@ Esta mensagem tem **quatro destinos possíveis**, decididos nesta ordem:
    não um ataque): `hp` 0, `destroyed`, sem resistência nem rebote. A destruição sai como
    `wall_hp_changed` (com o gate de linha de visão dele), não `wall_state_changed`. Parede já
    destruída não aceita nada. O mestre pode agir de qualquer distância.
-   `wall_state_changed` chega à mesa, exceto para uma porta secreta ainda
-   não revelada, quando só o mestre recebe o aviso. Depois dos avisos das
-   paredes, cada jogador recebe [`visibility_updated`](maps.md#visibility_updated)
-   e, se ganhou ou perdeu a visão de uma peça ou parede, `map_full_state`. Também
+   A mão direta dispensa confirmação. Para uma porta secreta sem revelação
+   pública, [`wall_state_changed`](maps.md#wall_state_changed) chega ao mestre,
+   a quem já a descobriu e a quem a vê abrir. Depois dos avisos das
+   paredes, cada jogador recebe [`visibility_updated`](maps.md#visibility_updated).
+   Quem descobriu uma porta ou passou a ver um conjunto diferente de peças
+   e paredes recebe também `map_full_state`. Essa interação
    **retorna sem ack**. Um `targetId` que EXISTE no tabuleiro mas cujo `interact.kind` não se
    aplica a ele (`lockpick`/`examine` — exigem rolagem, ainda não implementado) é ignorado em
    silêncio; um `targetId` que o servidor não conhece de jeito nenhum responde `unknown_wall`
@@ -2087,6 +2113,10 @@ velocidades mostram o mesmo total. Aguarde `piece_moved` para mover a peça.
 
 #### O corte de `action` (design spec §4.1)
 
+Quem percebe o ator recebe o alvo e o verbo da tentativa sobre uma parede,
+inclusive uma porta ainda mascarada. A declaração não indica se funcionou.
+O aviso e a confirmação do NPC ficam fora de `action`, também na reconexão.
+
 `action` nunca sai no nível `Declaration` aqui — só existem dois destinatários possíveis para
 esta mensagem, e nenhum deles é "alguém que só viu a própria declaração sem rolar nada":
 
@@ -2479,7 +2509,7 @@ junto é de turno aberto.
 | `pendingReactions[].arrival` | A ordem em que a reação foi anexada neste turno (`1` = a primeira), contando as já abertas. |
 | `pendingReactions[].systemBias` | Como `reaction.systemBias`, para a reação ainda não aberta. |
 | `pendingReactions[].speed` | A **chave** da reação: o resultado da velocidade de ação dela — o mesmo número que ordena a fila de ações. **Ausente** numa reação que não rola velocidade (esquiva, esquiva fechada, não fazer nada). A ordem de abrir continua sendo do mestre; isto é o que ele lê para decidir. |
-| `walls` | O que o turno fez a **cada parede** que mirou, na ordem de `targetId`. **Ausente** sem parede. Projeção como `targets`: com o turno aberto, só o mestre; fechado, todos — menos uma `secret_door` não revelada, que só o mestre vê. Ver abaixo. |
+| `walls` | O que o turno fez a **cada parede** que mirou, na ordem de `targetId`. **Ausente** sem parede. Com o turno aberto, só o mestre recebe a prévia. No fechamento, cada leitor recebe o resultado conforme o que sabia no instante da interação ou do golpe. |
 | `errors` | **Sempre master-only.** Faltas do **motor**, não do jogo — ver abaixo. Ausente numa resolução limpa. |
 | `hiddenTargetsHit` | Quantos golpes **acertaram** um alvo Escondido que **este destinatário não percebe** (dono do produto, D2). **Só o número**: nenhum id, valor, reação ou posição — o alvo segue fora de `targets` e de `targetId`. O front mostra "Desconhecido 1..N" a partir da contagem (dois alvos anônimos no mesmo turno = "Desconhecido 1" e "Desconhecido 2"). Um alvo que esquivou, aparou ou foi barrado antes na cadeia **não conta**: a mesa não pode saber que havia alguém ali. **Ausente** (`omitempty`) = nenhum; o mestre e o dono do alvo **nunca** o recebem (percebem o alvo e veem o resultado real). Depois da revelação do mestre o destinatário percebe o alvo: o resultado real volta e a contagem cai. Segue o eixo do TEMPO de `targets` (turno aberto: só o mestre recebe a resolução; assentado: todos). |
 | `damageSkill` | A perícia que mediu o dano: `Force` no golpe comum e `Grab` no agarrão (somente leitura). **Ausente** sem ataque. Segue o eixo de `rawDamage`: com o turno aberto, só o mestre; fechado, todos. |
@@ -2499,6 +2529,14 @@ junto é de turno aberto.
   tentou abrir passagem trancada), `"noRoll"` (`lockpick`/`examine`: nenhuma regra liga
   o teste de perícia ao desfecho da parede), `"notApplicable"` (o resto).
 - Parede **destruída** não entra: um golpe ou uma interação nela não produz resultado.
+- Uma porta secreta desconhecida dá o mesmo resultado de uma parede comum.
+  O leitor recebe o mesmo `wallId`, dano, vida e destruição, com `open: false`.
+  Em `open`, `close` e `toggle` recebe `notApplicable` mesmo quando o NPC
+  conseguiu abrir ou encontrou a tranca. `lockpick` e `examine` mantêm `noRoll`.
+  O mestre e quem conhecia a porta leem o resultado real. Quem viu a porta
+  abrir já vê o resultado da interação. Quem chegou depois pode ver a
+  passagem aberta quando o golpe cair sem saber quem a abriu.
+  O [histórico](match-history.md) conserva os dois instantes.
 
 **Um `payout` é um modificador acumulado no personagem**, escrito na ficha dele no fechamento
 do turno. Os campos:

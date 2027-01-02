@@ -509,6 +509,8 @@ type CloseTurnPayload struct {
 // The presence of ReactToID determines routing: non-zero means it is a reaction.
 // The presence of sub-fields (Dodge, Attack, etc.) describes the action composition.
 type ActionPayload struct {
+	// O mestre confirma a intenção de abrir uma passagem desconhecida pelo NPC.
+	Confirm         bool       `json:"confirm,omitempty"`
 	Stealth         bool       `json:"stealth,omitempty"`
 	Search          string     `json:"search,omitempty"`
 	GrabResistance  string     `json:"grabResistance,omitempty"`
@@ -877,9 +879,8 @@ type ResolutionUpdatedPayload struct {
 	// strips it for anyone else, and the resolver does not fill it once the turn is settled.
 	// Absent = nothing edited.
 	Conditions []ConditionPayload `json:"conditions,omitempty"`
-	// Walls is what the turn did to each wall it targeted, in targetId order. Projected like
-	// the targets (master while open, everyone once settled), minus an unrevealed secret door
-	// for anyone but the master. Absent when the action targets no wall.
+	// Resultado por parede na ordem dos alvos. Na prévia, só o mestre.
+	// Na liquidação, porta ainda desconhecida recebe resultado de parede.
 	Walls []WallResultPayload `json:"walls,omitempty"`
 	// HiddenTargetsHit é quantos golpes acertaram um alvo Escondido que este destinatário não
 	// percebe — só o número: nenhum id, valor, reação ou posição, e o alvo segue fora de Targets

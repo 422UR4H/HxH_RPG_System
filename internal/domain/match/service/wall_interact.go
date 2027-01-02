@@ -19,7 +19,8 @@ import (
 //   - lockpick / examine need a roll check that is not built yet: they change nothing. The master
 //     reads the declared attempt and unlocks the door by hand when it succeeds.
 func ApplyWallInteract(w mapentity.WallSegment, interact *action.Interact, byMaster bool) (mapentity.WallSegment, bool) {
-	if w.Destroyed {
+	// Para o personagem, o chamador passa a parede como ele a conhece.
+	if w.Destroyed || (!byMaster && PrivateDoor(w)) {
 		return w, false
 	}
 	switch interact.Kind {
@@ -54,6 +55,23 @@ func ApplyWallInteract(w mapentity.WallSegment, interact *action.Interact, byMas
 		return w, false
 	}
 	return w, true
+}
+
+func (in ResolveInput) resolveInteraction(a *action.Action, w mapentity.WallSegment) WallResult {
+	visible := w
+	if PrivateDoor(w) {
+		visible = WallForPlayer(w, in.CanUseSecretDoor != nil && in.CanUseSecretDoor(a, w))
+	}
+	result := WallResult{Kind: WallResultKindInteract, UpdatedWall: w}
+	updated, ok := ApplyWallInteract(visible, a.Interact, false)
+	if !ok {
+		result.Failure = interactFailure(visible, a.Interact)
+		return result
+	}
+	// A interação do personagem não revela a porta para a mesa.
+	updated.Revealed = w.Revealed
+	result.UpdatedWall = updated
+	return result
 }
 
 func isPassage(w mapentity.WallSegment) bool {

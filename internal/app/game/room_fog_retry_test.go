@@ -308,7 +308,7 @@ func testStopDuringFogRetry(t *testing.T, who string) {
 }
 
 func TestFirstMasterMapBeforeSecretDoorChange(t *testing.T) {
-	r, playerID, id := fogTestRoom(t)
+	r, playerID, id := rememberedSecretRoom(t)
 	r.state, r.boardLoaded = RoomStatePlaying, true
 	old := NewClient(r.masterUUID, nil, "anterior")
 	master := NewClient(r.masterUUID, nil, "mestre")

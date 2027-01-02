@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
-	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/battle"
@@ -18,6 +17,7 @@ import (
 // feint — privileging the target would delete the feint from the game.
 type Viewer struct {
 	IsMaster bool
+	PlayerID uuid.UUID
 	// HideHitTotal: o acerto levou uma penalidade cuja CD este leitor não vê
 	// (skilltest.HidesFinalTotal). HideReactionTotals é o mesmo para cada reação, pelo id dela.
 	HideHitTotal       bool
@@ -280,14 +280,19 @@ func ProjectResolution(res *TurnResolution, v Viewer) *TurnResolution {
 	if len(cutTargets) > 0 {
 		out.ActionResult.Margin = nil
 	}
-	// A wall the table cannot see as itself — an unrevealed secret door — leaves no result for
-	// anyone but the master: naming its id, or its damage, would give the door away.
+	// A ausência de resultado também identificaria a porta. Quem não sabia
+	// dela vê o golpe na parede ou a tentativa sem efeito, inclusive na tranca.
 	if !v.IsMaster && len(res.WallResults) > 0 {
 		out.WallResults = make([]WallResult, 0, len(res.WallResults))
 		for _, wr := range res.WallResults {
-			if wr.UpdatedWall.WallType == mapentity.WallTypeSecretDoor && !wr.UpdatedWall.Revealed {
-				continue
+			if PrivateDoor(wr.UpdatedWall) {
+				knows := slices.Contains(wr.DoorReaders, v.PlayerID)
+				wr.UpdatedWall = WallForPlayer(wr.UpdatedWall, knows)
+				if !knows && wr.Kind == WallResultKindInteract && wr.Failure != "noRoll" {
+					wr.Failure = "notApplicable"
+				}
 			}
+			wr.DoorReaders = nil
 			out.WallResults = append(out.WallResults, wr)
 		}
 	}

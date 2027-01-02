@@ -102,6 +102,12 @@ entre as barras que a ação cobra). Nos dois, um movimento empilhado num penden
 **Velocity** — vetor de velocidade:
 - `Speed float64`, `DirectionPlan float64`, `DirectionAlt float64`
 
+**Interact** guarda em `Kind` a tentativa do personagem. O servidor confere
+o alcance na declaração e usa a parede que o dono do PJ conhece para resolver
+a interação. No caso do NPC, `ConfirmedMap` guarda o mapa em que o mestre
+[confirmou a tentativa](../api/match-combat-ws.md#interagir-com-parede-alcance-e-tranca)
+de abrir uma porta secreta. A confirmação não acompanha a ação no fio.
+
 **Battle/Blow** — golpe resolvido entre dois personagens:
 - `actorID`, `targetID`, `attack Attack`, `attackSkills/defenseSkills *Skill`, `defense Defense`
 
@@ -111,6 +117,7 @@ entre as barras que a ação cobra). Nos dois, um movimento empilhado num penden
 |---------------------------|-------------------------------------------------|
 | `action/action.go`        | Struct `Action` (TODO: I_ACTION interface)      |
 | `action/action_speed.go`  | `ActionSpeed` (Bar + RollCheck)                 |
+| `action/interact.go`      | `Interact` e os verbos de personagem             |
 | `action/roll_check.go`    | `RollCheck`                                     |
 | `action/roll_context.go`  | `RollContext` (Dice, Condition, Result)          |
 | `action/roll_condition.go`| `RollCondition` (Bias, Modifier)                |

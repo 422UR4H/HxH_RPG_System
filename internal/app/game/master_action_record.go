@@ -74,9 +74,6 @@ func seenWall(w mapentity.WallSegment) viewGate {
 	}
 }
 
-// seenByNone is the gate of what reaches the master alone (an unrevealed secret door changing).
-func seenByNone([]domainservice.VisibilityPolygon) (masteraction.View, bool) { return "", false }
-
 // sessionViews runs gate over EVERY player of the session — connected or not: what counts is
 // their fog at this instant, read from the visibility cache the session keeps for all of them
 // (spec §4.8). The master is not a player of the session and has no entry; the master sees

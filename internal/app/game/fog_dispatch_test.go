@@ -18,6 +18,11 @@ import (
 // player has line of sight to it. Returns the room and the secret door's wall ID.
 func fogTestRoom(t *testing.T) (*Room, uuid.UUID, string) {
 	t.Helper()
+	return fogDoorRoom(t, true)
+}
+
+func fogDoorRoom(t *testing.T, open bool) (*Room, uuid.UUID, string) {
+	t.Helper()
 
 	matchUUID := uuid.New()
 	masterUUID := uuid.New()
@@ -50,7 +55,7 @@ func fogTestRoom(t *testing.T) (*Room, uuid.UUID, string) {
 		Material:    mapentity.WallMaterialStone,
 		DoorSubtype: &sub,
 		Sense:       mapentity.SenseNone,
-		Open:        true,
+		Open:        open,
 		Locked:      true,
 		HP:          80,
 		MaxHP:       100,
@@ -75,6 +80,20 @@ func fogTestRoom(t *testing.T) (*Room, uuid.UUID, string) {
 	}
 
 	return room, playerUUID, door.ID
+}
+
+// O jogador viu a parede e saiu. Quando a porta abre, só a geometria
+// permanece na memória. A máscara ainda deve ocultar a tranca e a abertura.
+func rememberedSecretRoom(t *testing.T) (*Room, uuid.UUID, string) {
+	t.Helper()
+	room, pid, id := fogDoorRoom(t, false)
+	delete(room.pieces, "p1")
+	door := room.walls[id]
+	door.Open = true
+	room.walls[id] = door
+	room.session.UpdateWall(door)
+	recompute(t, room, pid)
+	return room, pid, id
 }
 
 func squareSlot(col, row int) SlotPayload {
@@ -102,7 +121,7 @@ func decodeMapFull(t *testing.T, msg *Message) MapFullStatePayload {
 }
 
 func TestBuildMapFullState_MasksSecretDoorForPlayer(t *testing.T) {
-	room, playerUUID, doorID := fogTestRoom(t)
+	room, playerUUID, doorID := rememberedSecretRoom(t)
 
 	playerView := decodeMapFull(t, room.buildMapFullState(playerUUID, false))
 	masterView := decodeMapFull(t, room.buildMapFullState(uuid.New(), true))
@@ -117,7 +136,7 @@ func TestBuildMapFullState_MasksSecretDoorForPlayer(t *testing.T) {
 	if masterWall == nil {
 		t.Fatal("master must see the secret door")
 	}
-	if masterWall.WallType != string(mapentity.WallTypeSecretDoor) {
+	if masterWall.WallType != string(mapentity.WallTypeSecretDoor) || !masterWall.Open || !masterWall.Locked {
 		t.Fatalf("master must see real type secret_door, got %s", masterWall.WallType)
 	}
 

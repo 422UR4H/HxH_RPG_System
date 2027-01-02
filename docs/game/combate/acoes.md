@@ -234,7 +234,7 @@ atingidos. Cada jogador fica sabendo disso conforme o que percebe:
 | só o atacante | que o golpe parou antes de chegar, sem saber o que o parou |
 | nenhum dos dois | nada: para ele, o golpe não saiu do esconderijo, e os alvos seguintes não foram mirados |
 
-A linha do meio é uma pista, como a da [porta secreta](paredes.md#tipos-de-parede): quem vê o golpe
+A linha do meio é uma pista, como a da [porta secreta](paredes.md#porta-secreta): quem vê o golpe
 parar no ar sabe que há algo ali. A última vale também para o próprio alvo seguinte, que não fica
 sabendo que foi mirado. Quando o mestre revela o atacante ou quem repeliu, o jogador passa a ver o
 que esse personagem permite.
