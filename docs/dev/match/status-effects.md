@@ -606,6 +606,14 @@ com o que cada um recebeu da última vez (`statusViews`, por jogador e personage
 cache tocado (fica com o último estado visto). Lista vazia e sem entrada no cache valem o mesmo
 (não há o que apagar).
 
+Se a cobrança e uma corrente mudam a mesma ficha, a projeção já enxerga o
+resultado da corrente. `beforeChains` identifica as fichas que a sala vai
+anunciar depois de `action_chain_updated`. A cobrança e a retirada de âncoras
+no fechamento usam `syncStatusViewsExcept` para aguardar esse anúncio sem
+atualizar o cache dessas fichas. Se um teste automático depende dessa lista,
+a leva inteira espera a última lista que precisa sair. A sala ainda verifica
+o fim da partida antes de enviá-la. A gravação da cobrança não muda.
+
 **`syncSight`** é o ponto de reacerto depois de tudo que pode mudar a visão (peça que andou ou
 saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogador, a vista dele) +
 `syncStatusSight`. É adiado no fim de `relayPieceMove`/`relayPieceRemoved` e chamado em

@@ -26,6 +26,11 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 		{"failure audience", "status_effect_invalid"},
 		{"apply audience", "status_effect_invalid"},
 		{"edit audience", "status_effect_invalid"},
+		{"closed turn", "game_error"},
+		{"empty queue after close", "game_error"},
+		{"open main action as reaction", "game_error"},
+		{"wrong treatment target", "skill_test_invalid"},
+		{"too many reaction tests", "skill_test_invalid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newElapsedTable(t)
@@ -35,6 +40,32 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 			audience := map[string]any{"mode": "players", "playerIds": []uuid.UUID{uuid.New()}}
 			status := map[string]any{"kind": "restrained", "visibility": audience, "params": map[string]any{"difficulty": map[string]any{"dice": []int{10}}}}
 			switch tc.name {
+			case "closed turn", "empty queue after close", "open main action as reaction":
+				f.openAttackTurn(t, f.masterConn, f.playerConn, f.master)
+				awaitClockChanged(t, f.owner, 1)
+				if tc.name != "open main action as reaction" {
+					verb, payload = "close_turn", map[string]any{"confirm": true}
+					sendWS(t, sender, verb, payload)
+					if !f.master.await(game.MsgTypeTurnClosed, 2*time.Second) {
+						t.Fatal("turn did not close")
+					}
+					if tc.name == "empty queue after close" {
+						verb, payload = "open_next_action", nil
+					}
+				} else {
+					id := lastTurnOpened(t, f.master).ActionID
+					sendWS(t, sender, "add_chain_test", map[string]any{"actionId": id, "subject": map[string]any{"skill": "Force"}, "position": 0})
+					awaitChainCount(t, "master", f.master, 1)
+					verb, payload = "open_reaction", map[string]any{"reactionId": id}
+				}
+			case "wrong treatment target", "too many reaction tests":
+				prone, action := f.openDefaultForBleeding(t)
+				target, count := prone, 1
+				if tc.name == "too many reaction tests" {
+					target, count = bleeding, 11
+				}
+				sender, recipient = f.playerConn, f.owner
+				verb, payload = "attach_reaction", f.dodgeWithTests(action, target, count)
 			case "missing batch":
 				verb, payload = "conclude_skill_test_batch", map[string]any{"batchId": uuid.New(), "rollMissing": true}
 			case "swap not requested", "wrong owner":
@@ -114,6 +145,51 @@ func TestE2E_ElapsedRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func (f *elapsedTable) openDefaultForBleeding(t *testing.T) (prone, action uuid.UUID) {
+	t.Helper()
+	sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "prone"})
+	awaitStatusCount(t, "master", f.master, 2)
+	prone = lastEffectID(t, f.master, f.attackerID, "prone")
+	f.enqueueAttackAt(t, f.playerConn, f.victimID, f.attackerID)
+	if !f.master.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("no attack against the bleeding character")
+	}
+	openNext(t, f.masterConn, f.master)
+	awaitClockChanged(t, f.owner, 1)
+	if !f.master.await(game.MsgTypeResolutionUpdate, 2*time.Second) {
+		t.Fatal("no opening resolution")
+	}
+	id := lastResolutionUpdated(t, f.master).Targets[0].Reaction.ReactionID
+	sendWS(t, f.masterConn, "open_reaction", map[string]any{"reactionId": id})
+	if !f.master.await(game.MsgTypeReactionOpened, 2*time.Second) {
+		t.Fatal("default reaction did not open")
+	}
+	return prone, lastTurnOpened(t, f.master).ActionID
+}
+
+func (f *elapsedTable) dodgeWithTests(action, target uuid.UUID, count int) map[string]any {
+	tests := make([]map[string]any, count)
+	for i := range tests {
+		tests[i] = map[string]any{"skill": "Force", "against": target}
+	}
+	return map[string]any{"actorId": f.attackerID, "reactToId": action, "reactionKind": "dodge", "dodge": map[string]any{}, "tests": tests}
+}
+
+func TestE2E_ElapsedValidReplacement(t *testing.T) {
+	f := newElapsedTable(t)
+	bleeding := f.bleed(t)
+	_, action := f.openDefaultForBleeding(t)
+	f.betweenTicks(t)
+	sendWS(t, f.playerConn, "attach_reaction", f.dodgeWithTests(action, bleeding, 1))
+	chatBarrier(t, f.playerConn, f.master, f.owner)
+	f.checkElapsed(t, 1, 1)
+	for _, c := range []*collector{f.master, f.owner} {
+		if c.count(game.MsgTypeReactionAttached) != 1 || c.count(game.MsgTypeActionChainUpdated) == 0 || c.count(game.MsgTypeStatusEffectsUpdated) != 3 {
+			t.Errorf("missing replacement or treatment: %v, errors %v", messageTypes(c.snapshotMessages()), errorCodes(t, c))
+		}
 	}
 }
 

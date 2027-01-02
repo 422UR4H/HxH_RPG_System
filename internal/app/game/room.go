@@ -1324,7 +1324,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var pendingChains, closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
-			if session.CurrentTurnID() != uuid.Nil || len(session.PendingActions()) > 0 {
+			if r.openTurnIDLocked() != uuid.Nil || len(session.PendingActions()) > 0 {
 				paid = r.chargeElapsedLocked(session, r.now())
 			}
 			// O que sobrou de outro comando aconteceu no turno que vai fechar.
@@ -1362,6 +1362,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		paid.beforeChains(&closedChains, &openedChains)
 		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
@@ -1406,7 +1407,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// left that can pay its price: the session's active round is then already its
 				// successor, the turn belongs to the round it closed in, and the round's end and
 				// the successor's birth go in the turn's transaction.
-				r.persistClosedTurn(session, closedTurn, result.ClosedResolution, result.ClosedRound, result.Damaged)
+				r.persistClosedTurn(session, closedTurn, result.ClosedResolution, result.ClosedRound, result.Damaged, paid.laterStatus)
 				// The HP the close applied, to the master and to each damaged sheet's owner.
 				// After the write, so nobody is told a number the database does not hold yet,
 				// and before turn_closed: both are on the direct per-client lane now
@@ -1653,6 +1654,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		paid.beforeChains(&closedChains, &openedChains)
 		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
@@ -1677,7 +1679,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				// turn's own transaction (spec §4.3, "Quando persiste"; owner decision 2026-10-01):
 				// the board on disk and the turns on disk never disagree. Before announceOpenedTurn
 				// below, so the next turn's opened move is not in this turn's board.
-				r.persistClosedTurn(session, closedTurn, result.ClosedResolution, nil, result.Damaged)
+				r.persistClosedTurn(session, closedTurn, result.ClosedResolution, nil, result.Damaged, paid.laterStatus)
 				// The HP the close applied, to the master and to each damaged sheet's owner.
 				// After the write, so nobody is told a number the database does not hold yet,
 				// and before turn_closed: both are on the direct per-client lane now
@@ -1904,7 +1906,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		}
 		r.mu.Lock()
 		var paid elapsedCharge
-		if session.Chain(payload.ReactionID) != nil && session.IsOpenTurnAction(payload.ReactionID) {
+		if session.Chain(payload.ReactionID) != nil && session.ValidateOpenReaction(payload.ReactionID) == nil {
 			paid = r.chargeElapsedLocked(session, r.now())
 		}
 		result, err := r.deps.OpenReactionUC.Execute(context.Background(), session, client.userUUID, payload.ReactionID)
@@ -1925,6 +1927,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// leitores e action_chain_updated, anunciados depois do reaction_opened.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		paid.beforeChains(&chains)
 		r.finishElapsed(session, paid)
 		if err != nil {
 			r.announceChainNews(chains)
@@ -2049,7 +2052,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var pendingChains, closedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
-			if session.CurrentTurnID() != uuid.Nil && (payload.Confirm || len(session.ReactionsAwaitingTheFloor()) == 0) {
+			if r.openTurnIDLocked() != uuid.Nil && (payload.Confirm || len(session.ReactionsAwaitingTheFloor()) == 0) {
 				paid = r.chargeElapsedLocked(session, r.now())
 			}
 			// O que sobrou de outro comando aconteceu no turno que vai fechar.
@@ -2075,6 +2078,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		paid.beforeChains(&closedChains)
 		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
@@ -2116,7 +2120,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.broadcastWallResults(session, result.Resolution, domainservice.WallResultKindAttack)
 		// Same as the two implicit closes: the board — the escape's piece included — is written
 		// by persistClosedTurn, in the turn's own transaction (spec §4.3).
-		r.persistClosedTurn(session, closedTurn, result.Resolution, nil, result.Damaged)
+		r.persistClosedTurn(session, closedTurn, result.Resolution, nil, result.Damaged, paid.laterStatus)
 
 		// Same place in the sequence the two implicit closes put it: after the write, before
 		// turn_closed. See the comment there for why the order matters.
@@ -3223,15 +3227,15 @@ func (r *Room) announceOpenedTurn(
 // decision, 2026-10-02).
 func (r *Room) persistClosedTurn(
 	session *matchsession.MatchSession, t *turnentity.Turn, res *domainservice.TurnResolution,
-	closedIn *roundentity.Round, damaged []matchsession.DamagedCharacter,
+	closedIn *roundentity.Round, damaged []matchsession.DamagedCharacter, laterStatus []uuid.UUID,
 ) {
 	act := t.GetAction()
 	// O turnActionId e o cancelledActionIds que o mestre vê somem com o fechamento: depois de
 	// soltar persistMu, a vista dele é refeita para os personagens com mudança ancorada ou com
 	// registro do desfazer no turno (registrado antes do Unlock abaixo, os defers rodam ao
-	// contrário).
+	// contrário). A ficha que a corrente ainda vai anunciar espera por ela.
 	var anchored []uuid.UUID
-	defer func() { r.syncStatusViews(anchored) }()
+	defer func() { r.syncStatusViewsExcept(anchored, laterStatus) }()
 	if before := r.deps.beforeTurnWrite; before != nil {
 		before()
 	}
@@ -3498,18 +3502,8 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	reaction.ReactToID = r.resolveReactionParentLocked(client.userUUID, reaction.GetActorID(), reaction.ReactToID)
 	var paid elapsedCharge
 	// A substituta de uma reação já aberta resolve os testes na hora.
-	if chain != nil && r.ownerOfLocked(reaction.GetActorID()) == client.userUUID && session.IsOpenTurnAction(reaction.ReactToID) {
-		turn := session.GetActiveRound().CurrentTurn()
-		if seated := turn.SeatedForParent(reaction.GetActorID(), reaction.ReactToID); seated != nil {
-			if _, open := turn.ReactionOpenedAt(seated.GetID()); open {
-				for _, id := range chain.Against {
-					if id != uuid.Nil && (chain.CanSee == nil || chain.CanSee(id)) {
-						paid = r.chargeElapsedLocked(session, r.now())
-						break
-					}
-				}
-			}
-		}
+	if session.Clock().Running() && session.ReplacesOpenReactionAgainstStatus(client.userUUID, reaction, chain) {
+		paid = r.chargeElapsedLocked(session, r.now())
 	}
 	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID(), reaction.ReactToID)
 	// A reação enviada gasta as mecânicas do fluxo disputado do reator: a fila de antes, para
@@ -3578,8 +3572,9 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		news.deliveries = nil
 	}
 	r.mu.Unlock()
+	paid.beforeChains(&news)
 	r.finishElapsed(session, paid)
-	r.syncStatusViews(followed)
+	r.syncStatusViewsExcept(followed, paid.laterStatus)
 	defer r.announceChainNews(news)
 	if err != nil {
 		client.SendMessage(NewErrorMessage(actionErrorCode(err), errText))

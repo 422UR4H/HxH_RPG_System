@@ -242,6 +242,7 @@ func (r *Room) runChainCommand(
 		ownerClient = r.clients[deniedOwner]
 	}
 	r.mu.Unlock()
+	paid.beforeChains(&news)
 	r.finishElapsed(session, paid)
 
 	// Fora de turno o cancelamento é gravado antes de avisar, como o cancel_action.

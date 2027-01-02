@@ -1,6 +1,7 @@
 package game_test
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -44,7 +45,12 @@ func newElapsedTable(t *testing.T, opts ...combatOpt) *elapsedTable {
 
 func (f *elapsedTable) bleed(t *testing.T) uuid.UUID {
 	t.Helper()
-	sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "bleeding", "params": map[string]any{"intensity": 10}})
+	return f.bleedWithIntensity(t, 10)
+}
+
+func (f *elapsedTable) bleedWithIntensity(t *testing.T, intensity int) uuid.UUID {
+	t.Helper()
+	sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "bleeding", "params": map[string]any{"intensity": intensity}})
 	awaitStatusCount(t, "master", f.master, 1)
 	return lastEffectID(t, f.master, f.attackerID, "bleeding")
 }
@@ -213,11 +219,99 @@ func TestE2E_ElapsedBeforeStatusChange(t *testing.T) {
 	}
 }
 
+// A reserva muda no mesmo segundo que a falha do lote ou o tratamento.
+// A lista com a consequência só pode sair depois do que a causou.
+func (f *elapsedTable) checkStatusOrder(t *testing.T, want ...game.MessageType) func() {
+	t.Helper()
+	chatBarrier(t, f.masterConn, f.master, f.owner)
+	start := map[*collector]int{f.master: len(f.master.snapshotMessages()), f.owner: len(f.owner.snapshotMessages())}
+	return func() {
+		t.Helper()
+		for _, c := range []*collector{f.master, f.owner} {
+			var order []game.MessageType
+			for _, m := range c.snapshotMessages()[start[c]:] {
+				if !slices.Contains(want, m.Type) {
+					continue
+				}
+				if m.Type == game.MsgTypeStatusEffectsUpdated {
+					u := decodeStatusUpdate(t, m)
+					if u.CharacterID != f.attackerID {
+						continue
+					}
+					// Só a reserva mudou. A consequência ainda não apareceu.
+					if len(u.StatusEffects) == 1 && u.StatusEffects[0].Kind == "bleeding" &&
+						*u.StatusEffects[0].Params.Intensity == 11 {
+						continue
+					}
+				}
+				order = append(order, m.Type)
+			}
+			if !slices.Equal(order, want) {
+				t.Errorf("master=%t: got %v, want %v", c == f.master, order, want)
+			}
+		}
+	}
+}
+
+func TestE2E_ElapsedBatchBeforeFailureStatus(t *testing.T) {
+	t.Run("reserve", func(t *testing.T) { testElapsedBatchOrder(t, false, false) })
+	t.Run("recovery", func(t *testing.T) { testElapsedBatchOrder(t, true, false) })
+	t.Run("damage", func(t *testing.T) { testElapsedBatchOrder(t, false, true) })
+}
+
+func testElapsedBatchOrder(t *testing.T, recovery, damage bool) {
+	f := newElapsedTable(t)
+	f.bleedWithIntensity(t, 11)
+	req := skillRequest(999, f.attackerID)
+	failure := map[string]any{"statuses": []map[string]any{{"kind": "prone"}}}
+	req["failure"] = failure
+	want := []game.MessageType{game.MsgTypeSkillTestBatchUpdated, game.MsgTypeStatusEffectsUpdated}
+	lost := 1
+	if damage {
+		failure["damage"] = map[string]any{"value": 2, "defendable": false}
+		want = []game.MessageType{game.MsgTypeSkillTestBatchUpdated, game.MsgTypeCharacterHpChanged, game.MsgTypeStatusEffectsUpdated}
+		lost += 2
+	}
+	sendRequestSkillTest(t, f.masterConn, req)
+	awaitSkillTestCount(t, "owner", f.owner, 1)
+	batch := lastSkillTestUpdate(t, "owner", f.owner)
+	if recovery {
+		sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "stunned", "params": map[string]any{"points": 1}})
+		awaitStatusCount(t, "master", f.master, 2)
+		want = append(want, game.MsgTypeAutomaticTests)
+	}
+	f.betweenTicks(t)
+	check := f.checkStatusOrder(t, want...)
+	sendRollSkillTest(t, f.playerConn, batch.Batch.Tests[0].ID)
+	chatBarrier(t, f.playerConn, f.master, f.owner, f.bystander)
+	check()
+	f.checkElapsed(t, 1, lost)
+	for _, c := range []*collector{f.master, f.owner} {
+		lastEffectID(t, c, f.attackerID, "prone")
+	}
+}
+
 func TestE2E_ElapsedBeforeTreatment(t *testing.T) {
-	for _, verb := range []string{"open_next_action", "pull_action", "add_chain_test", "open_reaction", "close_turn", "attach_reaction"} {
+	testElapsedTreatment(t, 10, false)
+}
+
+func TestE2E_ElapsedChainBeforeTreatmentStatus(t *testing.T) {
+	testElapsedTreatment(t, 11, false)
+}
+
+func TestE2E_ElapsedTreatmentWithRecovery(t *testing.T) {
+	testElapsedTreatment(t, 11, true)
+}
+
+func testElapsedTreatment(t *testing.T, intensity int, recovery bool) {
+	verbs := []string{"open_next_action", "pull_action", "add_chain_test", "open_reaction", "close_turn", "attach_reaction"}
+	if recovery {
+		verbs = []string{"open_reaction", "close_turn"}
+	}
+	for _, verb := range verbs {
 		t.Run(verb, func(t *testing.T) {
 			f := newElapsedTable(t)
-			effect := f.bleed(t)
+			effect := f.bleedWithIntensity(t, intensity)
 			sender := f.masterConn
 			var payload any = struct{}{}
 			if verb == "open_next_action" || verb == "pull_action" {
@@ -257,14 +351,48 @@ func TestE2E_ElapsedBeforeTreatment(t *testing.T) {
 					}
 				}
 			}
+			want := []game.MessageType{game.MsgTypeActionChainUpdated, game.MsgTypeStatusEffectsUpdated}
+			if recovery {
+				sendApplyStatus(t, f.masterConn, map[string]any{"characterIds": []uuid.UUID{f.attackerID}, "kind": "stunned", "params": map[string]any{"points": 1}})
+				awaitStatusCount(t, "master", f.master, 2)
+				want = append(want, game.MsgTypeAutomaticTests)
+			}
 			chatBarrier(t, f.masterConn, f.master, f.owner)
 			f.betweenTicks(t)
+			switch verb {
+			case "open_next_action", "pull_action":
+				want = append([]game.MessageType{game.MsgTypeTurnOpened}, want...)
+			case "open_reaction":
+				want = append([]game.MessageType{game.MsgTypeReactionOpened}, want...)
+			case "close_turn":
+				want = append(want, game.MsgTypeTurnClosed)
+			case "attach_reaction":
+				want = append([]game.MessageType{game.MsgTypeReactionAttached}, want...)
+			}
+			check := f.checkStatusOrder(t, want...)
+			retry := recovery && verb == "open_reaction"
+			f.repo.setFail(retry)
 			sendWS(t, sender, verb, payload)
 			chatBarrier(t, sender, f.master, f.owner, f.bystander)
 			if codes := errorCodes(t, f.master); len(codes) != 0 {
 				t.Fatalf("treatment failed: %v", codes)
 			}
-			if f.master.count(game.MsgTypeStatusEffectsUpdated) != 2 {
+			check()
+			f.checkElapsed(t, 1, 1)
+			if retry {
+				if len(f.repo.chargeWrites()) != 0 {
+					t.Fatal("failed save recorded a charge")
+				}
+				f.repo.setFail(false)
+				sendWS(t, f.masterConn, "pause_clock", struct{}{})
+				chatBarrier(t, f.masterConn, f.master, f.owner)
+				w := f.repo.chargeWrites()
+				if len(w) != 1 || len(w[0].Automatic.Charges) != 1 || len(w[0].Automatic.Tests) != 1 {
+					t.Fatal("pause did not save the charge and recovery once")
+				}
+				check()
+			}
+			if intensity == 10 && f.master.count(game.MsgTypeStatusEffectsUpdated) != 2 {
 				t.Fatal("treatment did not change bleeding")
 			}
 			f.room.ChargeRealTimeForTest()

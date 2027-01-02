@@ -655,8 +655,8 @@ func (s *MatchSession) EnqueueMasterAction(ma *action.MasterAction) error {
 	return nil
 }
 
-// CurrentTurnID reads the open turn's ID, or uuid.Nil when there is none. Read by the
-// delivery layer (which used to keep its own copy of this exact walk) and by ApplyMasterAction.
+// CurrentTurnID devolve o ID do último turno do round, mesmo depois do fechamento.
+// A sala e ApplyMasterAction o usam. Para saber se há turno aberto, consulte HasOpenTurn.
 func (s *MatchSession) CurrentTurnID() uuid.UUID {
 	if s.activeRound == nil {
 		return uuid.Nil
@@ -2050,9 +2050,9 @@ func (s *MatchSession) AttachReactionWithCancels(playerUUID uuid.UUID, r *action
 	return s.AttachReactionWithChain(playerUUID, r, nil)
 }
 
-// AttachReactionWithChain é AttachReactionWithCancels com a corrente de testes que o jogador
-// mandou junto (chain.go): os testes vêm antes da reação. spec nil = sem corrente.
-func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.Action, spec *ChainSpec) (*service.TurnResolution, []*action.Action, error) {
+// checkReactionDeclaration confere quem responde, a qual golpe e com quais
+// componentes, antes de ler os impedimentos do reator ou consumir a fila.
+func (s *MatchSession) checkReactionDeclaration(playerUUID uuid.UUID, r *action.Action, spec *ChainSpec) (*action.Action, *action.Action, error) {
 	owner, ok := s.charToPlayer[r.GetActorID().String()]
 	if !ok || owner != playerUUID {
 		return nil, nil, ErrReactionActorMismatch
@@ -2127,6 +2127,45 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 			return nil, nil, ErrReactorAlreadyReacted
 		}
 	}
+	return parent, seated, nil
+}
+
+func (s *MatchSession) seatedTests(id uuid.UUID) int {
+	if c := s.chains[id]; c != nil {
+		return len(c.Tests)
+	}
+	return 0
+}
+
+// ReplacesOpenReactionAgainstStatus identifica o tratamento ou a saída que a
+// substituta pode resolver já na chegada. Valida a declaração e a corrente sem
+// rolar. Os impedimentos por status e a fila ainda podem mudar com a cobrança.
+func (s *MatchSession) ReplacesOpenReactionAgainstStatus(playerUUID uuid.UUID, r *action.Action, spec *ChainSpec) bool {
+	if spec == nil || !slices.ContainsFunc(spec.Against, func(id uuid.UUID) bool { return id != uuid.Nil }) {
+		return false
+	}
+	_, seated, err := s.checkReactionDeclaration(playerUUID, r, spec)
+	if err != nil || seated == nil || !s.activeRound.CurrentTurn().IsOpened(seated.GetID()) {
+		return false
+	}
+	_, err = s.planChain(r, spec, s.seatedTests(seated.GetID()))
+	return err == nil
+}
+
+// AttachReactionWithChain é AttachReactionWithCancels com a corrente de testes que o jogador
+// mandou junto (chain.go): os testes vêm antes da reação. spec nil = sem corrente.
+func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.Action, spec *ChainSpec) (*service.TurnResolution, []*action.Action, error) {
+	parent, seated, err := s.checkReactionDeclaration(playerUUID, r, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	t := s.activeRound.CurrentTurn()
+	act := *parent
+	grab := act.Attack != nil && act.Attack.Grab != ""
+	var seatedID uuid.UUID
+	if seated != nil {
+		seatedID = seated.GetID()
+	}
 	// Os status do reator, pela mesma regra de validar antes de mutar: nada é cobrado nem
 	// consumido de uma reação que eles proíbem. As passivas que sobram ficam marcadas nela.
 	if err := s.StatusRefusal(r); err != nil {
@@ -2136,10 +2175,7 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		return nil, nil, err
 	}
 	// A corrente é validada com o resto, antes de qualquer dado cair ou barra ser cobrada.
-	inherited := 0
-	if c := s.chains[seatedID]; c != nil {
-		inherited = len(c.Tests)
-	}
+	inherited := s.seatedTests(seatedID)
 	// Selecionar uma vez, antes de rolar. A Carga compatível também ocupa
 	// uma vaga enquanto fica guardada no repelir.
 	pending := s.pendingFor(r)
@@ -2505,22 +2541,32 @@ func (s *MatchSession) OpenReaction(reactionID uuid.UUID) (*action.Action, *serv
 	return r, res, err
 }
 
+// ValidateOpenReaction verifica se a reação pode receber a palavra sem
+// reconciliar o turno, mudar a ordem das aberturas ou rolar dados.
+func (s *MatchSession) ValidateOpenReaction(reactionID uuid.UUID) error {
+	t := s.activeRound.CurrentTurn()
+	if t == nil {
+		return service.ErrNoCurrentTurn
+	}
+	if t.GetFinishedAt() != nil {
+		return ErrTurnAlreadyClosed
+	}
+	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || s.surprises[surpriseKey{r.ReactToID, r.GetActorID()}] == surprisePending || !s.activeParent(t, r.ReactToID) {
+		return ErrReactionNotFound
+	}
+	return nil
+}
+
 // OpenReactionWithChain é OpenReaction que devolve também o que a corrente da reação fez ao
 // acontecer: a Guarda aberta posta, a corrente a anunciar e os testes contra a finta que
 // passaram. Só a primeira abertura faz a corrente acontecer.
 func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Action, *service.TurnResolution, ChainHappening, error) {
+	if err := s.ValidateOpenReaction(reactionID); err != nil {
+		return nil, nil, ChainHappening{}, err
+	}
 	t := s.activeRound.CurrentTurn()
-	if t == nil {
-		return nil, nil, ChainHappening{}, service.ErrNoCurrentTurn
-	}
-	if t.GetFinishedAt() != nil {
-		return nil, nil, ChainHappening{}, ErrTurnAlreadyClosed
-	}
 	// Reconciliar antes de marcar a abertura. A corrente que abre agora
 	// deve devolver seus efeitos ao chamador, sem passar pela retomada.
-	if r := t.ReactionRef(reactionID); r == nil || !t.CanOpenReaction(r) || s.surprises[surpriseKey{r.ReactToID, r.GetActorID()}] == surprisePending || !s.activeParent(t, r.ReactToID) {
-		return nil, nil, ChainHappening{}, ErrReactionNotFound
-	}
 	s.reconcileStrikes(t)
 	if !t.OpenReactionAt(reactionID, s.now().Truncate(time.Microsecond)) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound

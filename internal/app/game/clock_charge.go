@@ -353,6 +353,11 @@ func (r *Room) chargeRealTime() {
 }
 
 func (r *Room) announceElapsedIfActive(sess *matchsession.MatchSession, paid elapsedCharge) {
+	r.announceClockIfActive(func() { r.announceElapsed(sess, paid) })
+}
+
+// A mesma proteção vale para os testes automáticos que esperaram a corrente.
+func (r *Room) announceClockIfActive(send func()) {
 	// N-2: o end_match pode ter tomado a vez entre a cobrança e aqui (a cobrança foi com o fim):
 	// nada depois do match_ended. A decisão espera o desfecho do fim: o end_match segura
 	// clockPersistMu do "encerrando" até o match_ended (ou até a falha), então, com ela, a partida
@@ -364,7 +369,7 @@ func (r *Room) announceElapsedIfActive(sess *matchsession.MatchSession, paid ela
 	if r.endingOrEnded() {
 		return
 	}
-	r.announceElapsed(sess, paid)
+	send()
 }
 
 // announceDyingPause manda a pausa antes da morte: o clock_changed com o motivo projetado (dying

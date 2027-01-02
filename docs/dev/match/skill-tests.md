@@ -54,6 +54,13 @@ pedido antes desse acerto, pelas mesmas verificações da aplicação e da sess�
 troca pendente e `OpenSkillTestBatch` localiza o lote a concluir. Nenhuma
 dessas verificações consome dados da sessão.
 
+A sala grava o acerto antes dos envios e separa a gravação do anúncio.
+Após `skill_test_batch_updated`, a primeira cobrança anuncia também as
+consequências da falha. A projeção já lê a ficha com todos os efeitos.
+Assim, o dano da falha precede a lista atualizada e os testes automáticos
+de recuperação vêm depois dela, mesmo quando a reserva de Sangrando mudou
+na mesma ficha. Ver a [ordem das mensagens](../api/match-skill-tests.md#11-ordem-das-mensagens).
+
 A sessão usa `r.mu` da sala. A gravação e o envio ocorrem fora dela.
 `flushSkillTests` e `persistClock` seguem a
 [ordem de travas do relógio](clock.md#cadeia-de-trava-e-latência).
@@ -533,6 +540,12 @@ Ao acrescentar um teste com `against`, a sala usa `ValidateChainTestAddition`
 antes de acertar o tempo real. Um passo em posição inválida deixa a marca
 intacta. `AddChainTest` usa o mesmo plano para conferir a corrente e o alvo
 que restaram após a cobrança.
+
+A substituição de uma reação padrão já aberta pode resolver o tratamento
+na chegada. Antes de cobrar, `ReplacesOpenReactionAgainstStatus` confere
+a declaração e usa `planChain` para validar o alvo visível, o tipo de efeito
+e o limite de dez testes, incluindo os herdados. A execução volta a validar
+a corrente e verifica os impedimentos e a fila com os efeitos já atualizados.
 
 ### No histórico
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
+	"github.com/google/uuid"
 )
 
 // elapsedCharge separa o que o relógio já deve do que o comando ainda vai mudar.
@@ -15,6 +16,8 @@ type elapsedCharge struct {
 	chains  chainNews
 	pause   *clock.Pause
 	warning *DyingWarningPayload
+	// A corrente ainda vai anunciar a lista final destas fichas.
+	laterStatus []uuid.UUID
 }
 
 // chargeElapsedLocked acerta o trecho já vencido, inclusive sem efeitos. O tick e
@@ -69,6 +72,7 @@ func (r *Room) persistElapsed(sess *matchsession.MatchSession, paid elapsedCharg
 
 func (r *Room) announceElapsed(sess *matchsession.MatchSession, paid elapsedCharge) {
 	for _, news := range paid.news {
+		news.laterStatus = paid.laterStatus
 		r.announceCharge(news)
 	}
 	r.announceChainNews(paid.chains)

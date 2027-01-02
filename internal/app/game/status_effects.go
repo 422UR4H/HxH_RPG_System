@@ -999,10 +999,20 @@ var emptyStatusList = []byte("[]")
 // muda de status. O movimento de peça chega pelo syncSight, que já reprojeta todo personagem com
 // efeitos (o preso incluído).
 func (r *Room) syncStatusViews(chars []uuid.UUID) {
+	r.syncStatusViewsExcept(chars, nil)
+}
+
+// A projeção lê o estado atual. Se o mesmo comando ainda vai anunciar a causa
+// de uma mudança, deixe a ficha para esse anúncio, sem adiantar o cache.
+// O filtro vem depois de incluir os Presos de quem mudou.
+func (r *Room) syncStatusViewsExcept(chars, later []uuid.UUID) {
 	r.mu.RLock()
 	chars = r.withHeldLocked(chars)
 	r.mu.RUnlock()
 	for _, charID := range chars {
+		if slices.Contains(later, charID) {
+			continue
+		}
 		r.dispatchPerPlayer(func(pid uuid.UUID, isMaster bool) *Message {
 			r.mu.Lock()
 			defer r.mu.Unlock()

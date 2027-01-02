@@ -251,6 +251,11 @@ em 01 e nada em 02. Ao editar a intensidade, o valor anterior vale até 01.
   Um lote inexistente, por exemplo, devolve o erro ao remetente e deixa o
   segundo para o próximo tick. O caso de uso ainda lê o estado após a
   cobrança, que pode encerrar um efeito ou alterar a corrente.
+- Um turno encerrado ainda tem `CurrentTurnID`. A sala confere
+  `HasOpenTurn` antes de cobrar pelo fechamento. Sem turno aberto nem ação
+  na fila, `open_next_action` no Livre também deixa o segundo para o tick.
+  Para abrir uma reação com corrente, a sala usa `ValidateOpenReaction`.
+  O ID da ação principal do turno não identifica uma reação.
 - Se o acerto chegar à pausa antes da morte, o ajuste usa a hora parada como
   origem. O mestre ainda recebe a prévia para avançar ou a pergunta para
   devolver Vida, se couber. O salto final de `end_match` continua sem cobrança.

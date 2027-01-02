@@ -456,7 +456,7 @@ func (r *Room) runSkillTestChange(
 	// O status da falha pode quebrar a corrente do turno aberto: a Guarda é deste turno.
 	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
-	r.finishElapsed(session, paid)
+	r.persistElapsed(session, paid)
 
 	if flush {
 		r.flushSkillTests()
@@ -464,7 +464,17 @@ func (r *Room) runSkillTestChange(
 	for _, d := range deliveries {
 		d.client.SendMessage(d.msg)
 	}
-	r.announceStatusChange(settled)
+	// A cobrança projeta a lista de status já com os efeitos da falha.
+	// O lote chega primeiro e a primeira projeção entrega as consequências.
+	if len(paid.news) > 0 {
+		paid.news[0].batchStatus = &settled
+		r.announceElapsedIfActive(session, paid)
+	} else {
+		if paid.pause != nil {
+			r.announceElapsedIfActive(session, paid)
+		}
+		r.announceStatusChange(settled)
+	}
 	// Depois do skill_test_batch_updated e da lista nova de status: o teste do atordoamento.
 	r.sendAutomaticTests(stunTests, uuid.Nil)
 	r.announceChainNews(chains)
