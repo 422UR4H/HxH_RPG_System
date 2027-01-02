@@ -114,6 +114,10 @@ type IEditAction = appmatch.IEditAction
 type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
+	// Protegido por transitionMu. Enquanto a confirmação não chega, a sala
+	// usa as mesmas recusas de um início gravado que aguarda a sessão.
+	startUnconfirmed bool
+
 	// A reconexão troca o socket sem interromper o comando em curso.
 	// Mudar de turno e encerrar a partida excluem os demais comandos do
 	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
@@ -121,11 +125,7 @@ type Room struct {
 	masterTurnMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
-	transitionMu sync.RWMutex
-	// Protegido por transitionMu. Enquanto a confirmação não chega, a sala
-	// usa as mesmas recusas de um início gravado que aguarda a sessão.
-	startUnconfirmed bool
-
+	transitionMu    sync.RWMutex
 	lobbyAttachedAt time.Time
 	mapRevision     int64
 	visitedMaps     []uuid.UUID
