@@ -2148,6 +2148,10 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 	if err != nil {
 		return nil, nil, err
 	}
+	// A casa da fuga precisa existir antes de rolar a corrente ou consumir a fila e as barras.
+	if r.ReactionKind.Displaces() && r.Move != nil && !cellInGrid(s.grid, r.Move.Position) {
+		return nil, nil, ErrLandingOutOfGrid
+	}
 	s.applyStatusPassives(r)
 	r.Chain.Tests = plan.testCount() + inherited
 	chain := s.buildChain(r, plan)

@@ -783,3 +783,44 @@ func TestE2E_BlockedEscapeLandingKeepsThePreviousChoice(t *testing.T) {
 		t.Fatalf("a recusa alterou a queda anterior: %v", got)
 	}
 }
+
+func TestE2E_EscapeOutsideGridIsRefused(t *testing.T) {
+	for _, verb := range []string{"attach_reaction", "enqueue_action"} {
+		t.Run(verb, func(t *testing.T) {
+			f := newCombatFixture(t, withVictimPiece)
+			f.seedBoard(t)
+			master, player := f.connect(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			mc, pc := collectFrom(master), collectFrom(player)
+			parent := f.openAttackOn(t, player, master, mc)
+			sendWS(t, player, verb, game.ActionPayload{
+				ActorID: f.victimID, ReactToID: parent, ReactionKind: "escape",
+				Dodge: &game.DodgePayload{},
+				Move:  &game.MovePayload{Category: string(enum.Dash), From: escapeFrom, Position: [3]int{30, 6}},
+			})
+			refusal := awaitErrorWithCode(t, pc, "game_error", 2*time.Second)
+			if !strings.Contains(refusal.Message, "fora do mapa") {
+				t.Fatalf("unexpected refusal: %+v", refusal)
+			}
+
+			sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+			for _, c := range []*collector{mc, pc} {
+				if !c.await(game.MsgTypeTurnClosed, 3*time.Second) {
+					t.Fatal("turn never closed")
+				}
+				if c.count(game.MsgTypeReactionAttached) != 0 || c.count(game.MsgTypePieceMoved) != 0 {
+					t.Fatalf("refusal announced a reaction or move: %v", messageTypes(c.snapshotMessages()))
+				}
+			}
+			board, err := f.boards.Load(t.Context(), f.matchUUID)
+			if err != nil || board == nil {
+				t.Fatalf("loading closed board: %v", err)
+			}
+			col, row := squareColRow(t, findPiece(t, board.Pieces, victimPieceID))
+			if col != 6 || row != 6 {
+				t.Fatalf("refused escape moved the piece to (%d,%d)", col, row)
+			}
+		})
+	}
+}

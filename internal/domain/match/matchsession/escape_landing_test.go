@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	csSheet "github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/sheet"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/character_sheet/status"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match"
@@ -30,9 +31,9 @@ type escapeFixture struct {
 	reactionID uuid.UUID // the victim's escape, attached and opened
 }
 
-// newEscapeFixture opens an attack from attacker on victim and attaches and opens the
-// victim's Dash escape from (6,6) to (8,6), on the given board. The attached escape is left to the
-// dice; each test puts the master's own condition on its moveSpeed and dodge to decide it.
+// newEscapeFixture abre o ataque e a fuga com Dash. Cada teste decide
+// o resultado pelas condições de acerto e movimento.
+// (6,6) e (5,6) cabem também na grade hexagonal de 10 colunas (colunas 9 e 8).
 func newEscapeFixture(t *testing.T, grid mapentity.GridShape) *escapeFixture {
 	t.Helper()
 	matchUUID := uuid.New()
@@ -67,7 +68,7 @@ func newEscapeFixture(t *testing.T, grid mapentity.GridShape) *escapeFixture {
 		&action.Move{
 			Category: enum.Dash,
 			From:     &[3]int{6, 6, 0},
-			Position: [3]int{8, 6, 0},
+			Position: [3]int{5, 6, 0},
 			Speed:    &action.RollCheck{SkillName: enum.Accelerate.String()},
 		},
 		nil, nil, &action.Dodge{}, nil, nil,
@@ -303,5 +304,89 @@ func TestMatchSession_TheSettledResolutionCarriesTheLanding(t *testing.T) {
 				t.Fatalf("Landing = %v, want present=%v", esc.Landing, c.wantLanding)
 			}
 		})
+	}
+}
+
+func TestMatchSession_EscapeGridAtDeclaration(t *testing.T) {
+	hex := mapentity.GridShape{Kind: mapentity.GridKindHex, Cols: 10, Rows: 10, CellSize: 64, SkewRatio: 1}
+	for _, tc := range []struct {
+		name string
+		grid mapentity.GridShape
+		kind action.ReactionKind
+		to   [3]int
+		want error
+	}{
+		{"last square", escapeGrid, action.ReactEscape, [3]int{29, 29}, nil},
+		{"past last row", escapeGrid, action.ReactEscapeGuard, [3]int{2, 30}, matchsession.ErrLandingOutOfGrid},
+		{"negative column", escapeGrid, action.ReactClosedEscape, [3]int{-1, 6}, matchsession.ErrLandingOutOfGrid},
+		{"hex first column", hex, action.ReactEscape, [3]int{-2, 5}, nil},
+		{"hex last column", hex, action.ReactClosedEscape, [3]int{7, 5}, nil},
+		{"hex past last column", hex, action.ReactClosedEscape, [3]int{8, 5}, matchsession.ErrLandingOutOfGrid},
+		{"zero columns", mapentity.GridShape{Rows: 10}, action.ReactEscapeGuard, [3]int{2, 11}, nil},
+		{"zero rows", mapentity.GridShape{Cols: 10}, action.ReactEscapeGuard, [3]int{11, 2}, nil},
+		{"no dimensions", mapentity.GridShape{}, action.ReactEscapeGuard, [3]int{500, -3}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			f.s.SyncMapState(nil, tc.grid)
+			parent, _ := f.reactionRig(t)
+			r := reactionBy(f.chars[1], parent, tc.kind)
+			r.Move.Position = tc.to
+			if _, err := f.s.AttachReaction(f.players[1], r); !errors.Is(err, tc.want) {
+				t.Fatalf("AttachReaction(%v) = %v, want %v", tc.to, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMatchSession_EscapeOutOfGridPreservesCosts(t *testing.T) {
+	f := newChainFixture(t)
+	f.s.SyncMapState(nil, escapeGrid)
+	if _, err := f.s.SetRoundMode(enum.Race); err != nil {
+		t.Fatal(err)
+	}
+	parent, _ := f.reactionRig(t)
+	player, actor := f.players[1], f.chars[1]
+	turn := f.s.GetActiveRound().CurrentTurn()
+	seated := turn.SeatedForParent(actor, parent)
+	pending := mustEnqueue(t, f.s, player, dashBy(actor))
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+	sp := f.sheets[actor].GetAllStatusBar()[enum.Stamina].(*status.StaminaPoints)
+	sp.Bar = status.ReconstructBar(0, 25, 40)
+	before, rolls := sp.GetCurrent(), f.src.rolls
+	r := reactionBy(actor, parent, action.ReactEscape)
+	r.Move.Position = [3]int{30, 6}
+
+	// A autoria continua sendo conferida antes do destino.
+	if _, err := f.s.AttachReaction(f.players[0], r); !errors.Is(err, matchsession.ErrReactionActorMismatch) {
+		t.Fatalf("other player: %v", err)
+	}
+	if _, _, err := f.s.AttachReactionWithChain(player, r, spec); !errors.Is(err, matchsession.ErrLandingOutOfGrid) {
+		t.Errorf("off-grid escape: got %v, want ErrLandingOutOfGrid", err)
+	}
+	if f.src.rolls != rolls || f.s.Chain(r.GetID()) != nil || sp.GetCurrent() != before {
+		t.Errorf("refusal rolled %d dice, chain=%t, stamina=%d (was %d)", f.src.rolls-rolls, f.s.Chain(r.GetID()) != nil, sp.GetCurrent(), before)
+	}
+	if seated == nil || !turn.IsSeated(seated.GetID()) || !f.s.IsQueued(pending.GetID()) {
+		t.Errorf("the refusal replaced the default reaction or consumed the pending move")
+	}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		if _, speeds := f.s.BarState(actor, bar); len(speeds) != 0 {
+			t.Errorf("bar %v charged on refusal: %v", bar, speeds)
+		}
+	}
+
+	// O mesmo pedido para uma casa existente deve rolar e pagar uma única vez.
+	r.Move.Position = [3]int{29, 6}
+	if _, _, err := f.s.AttachReactionWithChain(player, r, spec); err != nil {
+		t.Fatal(err)
+	}
+	if f.src.rolls <= rolls || f.s.Chain(r.GetID()) == nil || f.s.IsQueued(pending.GetID()) {
+		t.Fatal("the valid escape should roll its tests and consume the pending move")
+	}
+	for _, bar := range []action.Bar{action.BarAction, action.BarMove} {
+		if _, speeds := f.s.BarState(actor, bar); len(speeds) != 1 {
+			t.Fatalf("bar %v after retry: %v", bar, speeds)
+		}
 	}
 }

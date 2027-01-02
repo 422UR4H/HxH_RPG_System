@@ -631,6 +631,14 @@ a peça de uma reação que não custa nada. O fechamento do turno, único momen
 desloca, também não depende só da recusa do mapper: ele lê o veredito `escape` da resolução, e
 esse veredito só existe para os `reactionKind` com `Displaces()`.
 
+**Destino da fuga.** Para `escape`, `escapeGuard` e `closedEscape`, `move.position` precisa
+caber na grade no momento do pedido, inclusive em `enqueue_action` com `reactToId`.
+Em quadrados, use `[col, row, z]`. Em hexágonos, use `[q, r, z]` com coluna
+`q + floor(r/2)` e linha `r`. As duas começam em zero. A conferência ignora `z` e só
+se aplica quando a grade tem linhas e colunas. Vale mesmo para uma ficha sem peça.
+Se a casa estiver fora, o servidor mantém a reação padrão e a fila, sem rolar testes,
+gastar Stamina ou cobrar barras. O jogador pode escolher outra casa.
+
 Uma reação **livre** (as que não cobram barra) não consome a ação que o personagem tinha na
 fila e não rola em Desvantagem. Uma reação **cobrada** consome a ação enfileirada daquele
 personagem em cada barra que cobra — e, se consumiu algo, a troca custa **Desvantagem**
@@ -695,6 +703,7 @@ de que alguém reagiu.
 | `invalid_action` | `O contra-ataque exige só um ataque comum.` · `Só o contra-ataque leva um ataque.` |
 | `match_not_started` | Sessão inexistente. |
 | `move_blocked` | O caminho da peça até `move.position` cruza uma parede que bloqueia movimento. A recusa ocorre antes de rolar, cobrar barras ou substituir a reação padrão. Vale também para `enqueue_action` com `reactToId`. |
+| `game_error` | `Esse pouso fica fora do mapa.` — o destino da fuga já está fora da grade no pedido. |
 | `game_error` | `Esse personagem não é seu.` · `Não há turno neste round.` · `O turno já fechou, então não dá para reagir.` · `Só quem é alvo da ação aberta pode reagir a ela.` · `Essa reação não é para a ação atual.` · `Essa reação não está disponível para este golpe.` · `Não é possível contra-atacar agora.` · `Só é possível contra-atacar o autor da ação.` · `A finta só pode ser declarada como ação.` · `Esse personagem já reagiu à ação aberta.` (segundo `attach_reaction` do mesmo personagem para o mesmo `reactToId`, de qualquer tipo, aberta ou não — a reação padrão sentada não conta, ela é substituída. Recusado antes de rolar ou cobrar: a fila e as barras não mudam). |
 
 ### `open_next_action`
@@ -947,8 +956,8 @@ O fechamento lê o veredito `escape` da própria resolução, que só existe par
 com `Displaces()` — uma segunda checagem, redundante com a recusa do `attach_reaction`, para o
 caso de um `Move` chegar a outra reação por qualquer outro caminho.
 
-- **Um ator sem peça no tabuleiro é no-op silencioso**, como no lado da ação: nada é emitido,
-  nenhum erro sai.
+- **Sem peça no tabuleiro**, o servidor resolve a fuga aceita na ficha. O fechamento não emite
+  `piece_moved` nem erro pela ausência da peça.
 - **`Z` e o `Kind` do slot** (quadrado/hex) são **preservados**, pela mesma razão documentada em
   [`piece_moved`](#piece_moved-servidor) para o movimento de ação — no destino e na queda
   escolhida pelo mestre. É o mesmo `applyMove` da ação do turno, não um segundo caminho.

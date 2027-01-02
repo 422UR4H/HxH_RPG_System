@@ -657,3 +657,45 @@ func TestE2E_WallBlowAndAnotherPlayersMove(t *testing.T) {
 		}
 	})
 }
+
+// O destino cabia na grade ao entrar na fila. O arrasto posterior leva o
+// passo além da borda, mas a barra continua pagando quando o turno abre.
+func TestE2E_AQueuedMoveBeyondTheEdgeAfterADragStillCostsMovement(t *testing.T) {
+	f := newCombatFixture(t)
+	f.seedBoardWith(t)
+	master, player := f.connect(t)
+	defer master.Close() //nolint:errcheck
+	defer player.Close() //nolint:errcheck
+	mc := collectFrom(master)
+	sendWS(t, master, "change_round_mode", game.ChangeRoundModePayload{Mode: string(enum.Race)})
+	if !mc.await(game.MsgTypeRoundModeChanged, 2*time.Second) {
+		t.Fatal("could not enter race mode")
+	}
+	f.enqueueDash(t, player, [3]int{4, 4}, [3]int{5, 4})
+	if !mc.await(game.MsgTypeActionQueued, 2*time.Second) {
+		t.Fatal("valid move not queued")
+	}
+	sendMasterMove(t, master, f.attackerID, [3]int{29, 4})
+	sendWS(t, master, "open_next_action", struct{}{})
+	if !mc.await(game.MsgTypeTurnOpened, 2*time.Second) {
+		t.Fatal("the move never opened")
+	}
+	sendWS(t, master, "close_turn", game.CloseTurnPayload{Confirm: true})
+	if !mc.await(game.MsgTypeTurnClosed, 2*time.Second) {
+		t.Fatal("the move never closed")
+	}
+	if got := barsByChar(lastBarsUpdated(t, mc))[f.attackerID].MoveSpeeds; len(got) != 1 {
+		t.Fatalf("expected one movement charge: %v", got)
+	}
+	if n := mc.count(game.MsgTypePieceMoved); n != 1 {
+		t.Fatalf("expected only the master's drag, got %d moves", n)
+	}
+	board, err := f.boards.Load(t.Context(), f.matchUUID)
+	if err != nil || board == nil {
+		t.Fatalf("loading closed board: %v", err)
+	}
+	col, row := squareColRow(t, findPiece(t, board.Pieces, attackerPieceID))
+	if col != 29 || row != 4 {
+		t.Fatalf("unexpected destination: (%d,%d)", col, row)
+	}
+}

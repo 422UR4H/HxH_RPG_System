@@ -109,13 +109,22 @@ declarados no meio não entram na sequência nem a interrompem.
 
 ### Se o mapa ou a posição mudar
 
-Cada trecho mantém a direção e o deslocamento declarados. Se você pediu três casas à direita
+**Ao declarar uma fuga, escolha uma casa dentro da grade.** Se a casa já estiver fora,
+a fuga é recusada antes de qualquer teste. Você não gasta Stamina nem paga nas barras.
+Os movimentos na fila continuam disponíveis e você pode escolher outra casa.
+
+Cada trecho da fila mantém a direção e o deslocamento declarados. Se você pediu três casas à direita
 e depois duas para baixo, a peça faz esses passos a partir de onde estiver quando chegar a vez
 de cada movimento. Ao mudar entre quadrados e hexágonos, o destino é aproximado para uma casa
 da nova grade. A troca preserva a fila, as rolagens e os custos.
 
 Se faltar a peça, o destino ficar fora do mapa ou uma parede bloquear a passagem, o personagem
 fica onde está. O restante da ação, como um ataque, segue as regras normais.
+
+Por exemplo, você está na última coluna do mapa e tenta fugir uma casa à direita.
+A fuga é recusada sem custo. Agora imagine que você tinha espaço e colocou um passo à
+direita na fila. Se o mestre levar sua peça até a última coluna antes da sua vez, você
+fica ali e paga pelo movimento.
 
 ## A corrente de testes
 
