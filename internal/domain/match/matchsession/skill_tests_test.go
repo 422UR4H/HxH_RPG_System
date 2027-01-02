@@ -851,6 +851,64 @@ func TestDamageFromSkillTest(t *testing.T) {
 	})
 }
 
+func TestDamageFromSkillTest_DefenseRestrictions(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		status                statuseffect.Kind
+		openGuard, defendable bool
+		defense, final        int
+		dice                  []int
+	}{
+		{"passive defense", "", false, true, 11, 0, nil},
+		{"open guard rolls", "", true, true, 10, 0, []int{4, 6}},
+		{"stupefied", statuseffect.KindStupefied, false, true, 0, 5, nil},
+		{"stupefied with open guard", statuseffect.KindStupefied, true, true, 0, 5, nil},
+		{"paralyzed defense", statuseffect.KindParalyzed, false, true, 0, 5, nil},
+		{"stunned", statuseffect.KindStunned, false, true, 0, 5, nil},
+		{"unconscious", statuseffect.KindUnconscious, false, true, 0, 5, nil},
+		{"undefendable with open guard", "", true, false, 0, 5, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, 4, 6, 8, 9)
+			id := f.chars[0]
+			var effects []statuseffect.Effect
+			switch tc.status {
+			case statuseffect.KindParalyzed:
+				effects = append(effects, paralyzedIn(id, statuseffect.DomainDefense))
+			case statuseffect.KindStupefied, statuseffect.KindStunned, statuseffect.KindUnconscious:
+				effects = append(effects, kindOnly(id, tc.status))
+			}
+			if tc.openGuard {
+				effects = append(effects, kindOnly(id, statuseffect.KindOpenGuard))
+			}
+			setEffects(f.s, id, effects...)
+			res, dc, err := f.s.DamageFromSkillTest(id, 5, tc.defendable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Raw != 5 || res.Defense != tc.defense || res.Final != tc.final || res.NewHP != 20-tc.final ||
+				currentHP(t, f.sheets[id]) != 20-tc.final {
+				t.Fatalf("damage = %+v, want defense %d, final %d and HP %d", res, tc.defense, tc.final, 20-tc.final)
+			}
+			if tc.final == 0 {
+				if dc != nil || res.DefenseRoll == nil || res.DefenseRoll.Total != tc.defense || !slices.Equal(res.DefenseRoll.Dice, tc.dice) {
+					t.Fatalf("damage = %+v, roll = %+v, want no HP loss and defense dice %v", dc, res.DefenseRoll, tc.dice)
+				}
+				return
+			}
+			if dc == nil || dc.CharacterID != id || dc.Delta != -5 || dc.NewHP != 15 || res.DefenseRoll != nil {
+				t.Fatalf("damage = %+v, roll = %+v, want -5 HP without defense", dc, res.DefenseRoll)
+			}
+			// Sem Defesa, os primeiros dados da sessão ainda são os da Tenacidade.
+			stun, _, err := f.s.StunFromSkillTest(id, res.Final, uuid.New(), skillTestNow)
+			if err != nil || stun == nil || stun.Subject.Skill != enum.Tenacity || stun.Difficulty.Value != 5 ||
+				stun.Outcome == nil || !slices.Equal(stun.Outcome.Dice, []int{4, 6}) {
+				t.Fatalf("stun = %+v (%v), want Tenacity against 5 with [4 6]", stun, err)
+			}
+		})
+	}
+}
+
 func TestDeathBySystem(t *testing.T) {
 	f := newSkillTestFixture(t)
 	bar := f.sheets[f.chars[0]].GetAllStatusBar()[enum.Health]

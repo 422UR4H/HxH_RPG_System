@@ -2197,7 +2197,7 @@ Os dados que a defesa e o reflexo da reação padrão rolam por viés também mo
 por alvo (`DefaultDefenseRef`, `DefaultDodgeRef`): trocar a reação e voltar não os rola de novo.
 
 `ResolveGrab` compara os totais. No empate há vitória sem dano. Apenas a diferença
-positiva pede Defesa, inclusive se o alvo escolheu não reagir. `defenseBlocked`
+positiva pede Defesa, inclusive se o alvo escolheu não reagir. `statuseffect.Summary.DefenseBlocked`
 confere também `CannotReact`. Se o teste que derrubou a reação compromete o corpo, a prévia
 já considera a Guarda aberta. Uma queda mental por si só preserva a Defesa passiva. Em golpes comuns,
 `deriveDefaultDefense` também confere o bloqueio por status se a reação caiu.

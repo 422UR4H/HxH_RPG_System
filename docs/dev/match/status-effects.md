@@ -54,6 +54,11 @@ motor de cobrança (`statuseffect.LosesHP`, `RecoveryOf`; ver
 **declaradas e testadas, e ainda não lidas** pelo motor. `testPenalty`, `autoFail` e as `reactionRestricted` de
 **desvantagem** e **só rolada** são lidas, desde a fase 2, por `RollEffectOf` ([Rolagens](#rolagens-fase-2)).
 
+`Summary.DefenseBlocked` verifica se a ficha não pode reagir, se o domínio de Defesa está
+travado ou se a reação de Defesa está proibida. O esmagamento, o dano devolvido, a Defesa
+quando a corrente da reação cai e o [dano da falha de teste](skill-tests.md#d7--como-a-defesa-reduz-o-dano-da-falha)
+usam essa regra. A Guarda aberta só exige rolagem quando a Defesa está disponível.
+
 Mapa reação ↔ peça (decisão 9 do plano): `default` = esquiva por reflexo + defesa padrão;
 `dodge` = esquiva por reflexo; `closedDodge` = reflexo + evasão; `escape`/`escapeGuard` = fuga;
 `closedEscape` = fuga + evasão; `repel` = repelir; `nothing` sempre. Domínios (os conjuntos

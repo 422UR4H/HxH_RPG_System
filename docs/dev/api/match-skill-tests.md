@@ -608,10 +608,11 @@ status que ele já tem; o lote nunca é abortado. (A corrente não tem falha: a 
 **Dano.** `final = max(0, raw − defense)`. Quando há teste de Defesa, `defenseRoll.total` registra
 o resultado e `defense = max(0, defenseRoll.total)` dá o desconto. Por exemplo, com Defesa base 11,
 penalidade 14 e dano bruto 5, `defenseRoll.total` é −3, `defense` é 0 e `final` é 5.
-A defesa só conta se `defendable` é `true`: é a
-**Defesa passiva** (o valor base do conjunto + a perícia Defesa, a mesma da defesa padrão); a **Guarda
-aberta obriga a rolar**, e os dados caem ali, uma vez (`consequence.damage.defenseRoll`); um status que
-tira a defesa padrão leva o bruto inteiro. Sem `defendable`, `defense` é 0. O HP desce pelo mesmo
+Com `defendable: true` e Defesa disponível, vale a **Defesa passiva** (valor base do conjunto
+mais a perícia Defesa). A **Guarda aberta obriga a rolar** uma vez. Se o dano é indefensável ou
+um status impede a Defesa, `defense` é 0 e `consequence.damage.defenseRoll` fica ausente.
+Isso vale para Atônito (`stupefied`) mesmo com Guarda aberta ou quando a própria falha
+aplica o status. O HP desce pelo mesmo
 caminho do dano de turno. Contra um soco, o mesmo total reduz o dano quando a defesa teve
 sucesso. Dano de teste não tem atacante e nunca gera [dano que volta](match-combat-ws.md#o-dano-que-volta).
 

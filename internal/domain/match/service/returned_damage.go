@@ -24,8 +24,7 @@ type ReturnResult struct {
 // Cada origem lê seus próprios dados. A ordem de abertura só muda o residual.
 func returnedDamage(in ResolveInput, actionID, actorID, sourceID uuid.UUID, raw int) *ReturnedDamage {
 	effects := in.Effects[actorID]
-	sum := statuseffect.Summarize(effects)
-	blocked := defenseBlocked(sum)
+	blocked := statuseffect.Summarize(effects).DefenseBlocked()
 	status := StatusRollOf(effects, statuseffect.Test{Skill: enum.Defense, Domains: []statuseffect.Domain{statuseffect.DomainDefense}, Reaction: statuseffect.ReactionDefense})
 	status.AutoFail = status.AutoFail || blocked
 	defense := RollCalculator{}.Derive(in.Rules, in.Turn.DiceFor(actionID).ReturnDefense(sourceID), RollInput{

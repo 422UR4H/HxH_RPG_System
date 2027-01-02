@@ -141,10 +141,15 @@ segura não pode estar entre os que testam); o pulo é a defesa em profundidade.
 
 ### D7 — Como a Defesa reduz o dano da falha
 
-Quando o dano é defensável, `DefenseRoll.Total` guarda o total da Defesa e
+Para dano defensável, `DamageFromSkillTest` consulta `statuseffect.Summary.DefenseBlocked`,
+a mesma regra do esmagamento. Quem está Atônito não pode reagir e perde a Defesa mesmo
+com a Guarda aberta. Com a Defesa bloqueada ou dano indefensável, `DefenseRoll` fica
+`nil` e o desconto é zero.
+
+Com a Defesa disponível, vale a perícia Defesa mais o valor base do conjunto. A Guarda aberta
+obriga a rolar. `DefenseRoll.Total` guarda o total, inclusive quando negativo, e
 `Defense = max(0, DefenseRoll.Total)` é o desconto. O dano final é `max(0, bruto − Defense)`.
-A Defesa segue a regra da defesa padrão (perícia Defesa + valor base do conjunto). **Guarda aberta
-obriga a rolar**. Um status que retira a defesa padrão ou um dano indefensável deixa o desconto em zero.
+
 Na fase 4, PR 1, o soco também desconta o total
 da Defesa quando ela vence. Só o soco pode devolver o excedente. A falha de lote permanece
 sem atacante. Ver [o cálculo do retorno](combat-engine.md#o-dano-que-volta-ao-atacante).
