@@ -358,7 +358,9 @@ a tentativa anterior não remove o vínculo atual. A sala (`applyAgainstLocked`)
 fechamento, com o turno que fechou).
 Se o tratamento acontece na abertura seguinte, a sala separa
 [a Vida de cada turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos)
-mesmo quando os dois alteram a mesma ficha.
+mesmo quando os dois alteram a mesma ficha. Um teste de lote que tira
+mais Vida durante a gravação do turno anterior fica com o tratamento
+no novo turno.
 
 ### Sala: anúncio e gravação
 

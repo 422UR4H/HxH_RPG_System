@@ -106,18 +106,24 @@ Vida da ficha atingida em A. A sessão guarda em `DamagedCharacter.PreviousHP`
 o valor lido antes de cada desconto. Se vários testes de B tiraram Vida da
 mesma ficha, vale o valor anterior ao primeiro deles para gravar A.
 
-Em `transitionChainsLocked`, a sala guarda em `turnWrites.openingSheets` de A
-esse valor e as marcas de gravação da ficha antes e depois da abertura de B.
-Sob `persistMu` e `r.mu`, `closedSheetsLocked` confere se a marca de B ainda
-é a atual. Nesse caso considera só as pendências anteriores e o dano de A.
-O ajuste de Stamina ou Aura em A vai junto, mesmo quando B mudou a Vida.
-Se uma [cobrança do relógio](../clock.md#gravação) já substituiu a marca ou
-a gravou, o fechamento respeita a barra atual.
+Em `transitionChainsLocked`, a sala inicia `Room.openingSheets` antes de
+registrar a corrente de B. Até o banco responder sobre A, a primeira mudança
+de Vida de cada ficha em B guarda a Vida e a marca de gravação anteriores.
+Mesmo que a corrente não tire Vida, um jogador pode rolar um
+[teste de lote](../skill-tests.md#gravação) nesse intervalo. Os próximos
+descontos em B renovam a marca da ficha sem perder o primeiro valor.
 
-Depois de gravar A, a sala descarta só as marcas que gravou. Se a mesma
-ficha tinha uma pendência anterior que A quitou, o desconto de B passa a
-aguardar apenas o fechamento de B. O teste `TestTreatmentOnTurnChange`
-confere os valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
+Sob `persistMu` e `r.mu`, `closedSheetsLocked` copia as pendências anteriores
+e o dano de A. O ajuste de Stamina ou Aura em A vai junto, mesmo quando B
+mudou a Vida. Uma [cobrança do relógio](../clock.md#gravação) na mesma ficha
+retira a entrada dela de `openingSheets`, para o fechamento respeitar a
+cobrança mais recente.
+
+A sala solta `r.mu` para gravar e descarta só as marcas que o banco confirmou.
+Se A quitou uma pendência anterior, as mudanças de B na mesma ficha esperam
+o fechamento de B. `TestTurnCloseKeepsNextTurnRolls` confere as rolagens
+antes da cópia e durante a gravação. `TestTreatmentOnTurnChange` confere os
+valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
 
 ## As flags de persistência
 

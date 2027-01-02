@@ -45,14 +45,8 @@ type StatusEffectChange struct {
 	HP []HPChange
 }
 
-// HPChange é o HP que uma mudança de status deixou numa ficha. Delta é a variação
-// com o sinal natural (NewHP − HP de antes): positivo quando o HP subiu, como na volta do Morto.
-type HPChange struct {
-	CharacterID uuid.UUID
-	Sheet       *csSheet.CharacterSheet
-	NewHP       int
-	Delta       int
-}
+// HPChange preserva a Vida anterior lida na sessão, inclusive se o dano veio de um teste de lote.
+type HPChange = matchsession.DamagedCharacter
 
 type StatusEffectsUC struct {
 	newID func() uuid.UUID
@@ -279,7 +273,7 @@ func (uc *StatusEffectsUC) Edit(
 		// Morto entra na hora (D8), depois da remoção. A fila do morto sai pela sala, como em toda
 		// mudança de status (o personagem já está em Characters).
 		if dc, death := s.LoseHPBySystem(cur.CharacterID, lastDiscount, now); dc != nil {
-			change.HP = []HPChange{{CharacterID: dc.CharacterID, Sheet: dc.Sheet, NewHP: dc.NewHP, Delta: dc.Delta}}
+			change.HP = []HPChange{*dc}
 			if death != nil {
 				change.Writes = append(change.Writes, *death)
 			}
@@ -348,7 +342,7 @@ func (uc *StatusEffectsUC) Remove(
 			return StatusEffectChange{}, fmt.Errorf("set revive hp of %s: %w", cur.CharacterID, err)
 		}
 		change.HP = []HPChange{{
-			CharacterID: cur.CharacterID, Sheet: revive.sheet, NewHP: revive.hp, Delta: revive.hp - old,
+			CharacterID: cur.CharacterID, Sheet: revive.sheet, PreviousHP: old, NewHP: revive.hp, Delta: revive.hp - old,
 		}}
 	}
 	return change, nil

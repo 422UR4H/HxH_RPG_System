@@ -670,6 +670,10 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
 - **Reinício do servidor:** o lote gravado fora de turno e **ainda aberto** volta quando a sessão
   nasce, **com os dados já caídos** (o clique não re-rola nada). Um lote criado com turno aberto que não
   fechou some com o turno.
+  Por exemplo, com o relógio parado e um lote gravado fora de turno, o
+  mestre fecha A e abre B no mesmo comando. O jogador rola em B enquanto
+  a sala ainda grava A. Se o servidor reiniciar depois de gravar A e antes
+  de fechar B, o teste volta a `awaiting` e a ficha recupera a Vida que A deixou.
 - **Fim da partida com lote aberto:** o lote fica como está (**não** é concluído); o `end_match` grava
   os pendentes.
 - Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.

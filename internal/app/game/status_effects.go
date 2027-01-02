@@ -457,7 +457,7 @@ func (r *Room) settleStatusChangeLocked(
 	// O HP que a mudança moveu (a volta do Morto) é gravado como o de um fechamento falho: fica
 	// em unwrittenSheets e vai com a próxima gravação — fora de turno, o flushStatusEffects
 	// logo abaixo, na mesma transação das gravações de status; dentro de um turno, o fechamento.
-	out := settledStatus{session: session, before: before.pieces, hpChanged: hpChangesOf(change.HP)}
+	out := settledStatus{session: session, before: before.pieces, hpChanged: change.HP}
 	if r.openTurnIDLocked() != uuid.Nil {
 		// Dentro de um turno, o HP vai com o fechamento dele (turnSheets: o relógio não o leva).
 		r.markTurnSheetsUnwrittenLocked(out.hpChanged)
@@ -1510,21 +1510,6 @@ func (r *Room) announceDeaths(d closedDeaths) {
 	if len(d.chars) > 0 {
 		r.syncStatusViews(d.chars)
 	}
-}
-
-// hpChangesOf traduz o HP que uma mudança de status moveu para o formato do dano do fechamento:
-// o mesmo caminho de gravação (markSheetsUnwrittenLocked) e de aviso (broadcastHpChanges).
-func hpChangesOf(changes []appmatch.HPChange) []matchsession.DamagedCharacter {
-	if len(changes) == 0 {
-		return nil
-	}
-	out := make([]matchsession.DamagedCharacter, 0, len(changes))
-	for _, c := range changes {
-		out = append(out, matchsession.DamagedCharacter{
-			CharacterID: c.CharacterID, Sheet: c.Sheet, Delta: c.Delta, NewHP: c.NewHP,
-		})
-	}
-	return out
 }
 
 // announceTurnCloseTests manda os testes do atordoamento do golpe de um fechamento, depois de

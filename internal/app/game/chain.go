@@ -742,22 +742,12 @@ func (r *Room) transitionChainsLocked(
 		if _, hidden := r.hiddenEffectOfLocked(a.GetActorID()); hidden || a.Stealth {
 			r.pendingSight = a.GetID()
 		}
-		var changes map[uuid.UUID]*openingSheet
-		if closed != nil && len(openedH.AgainstHP) > 0 {
-			changes = make(map[uuid.UUID]*openingSheet)
-			// A sessão já aplicou os descontos. O primeiro de cada ficha guarda a Vida
-			// que o turno anterior deixou. As marcas dele ainda estão na sala.
-			for _, d := range openedH.AgainstHP {
-				if changes[d.CharacterID] == nil {
-					changes[d.CharacterID] = &openingSheet{before: r.unwrittenSheets[d.CharacterID], hp: d.PreviousHP}
-				}
-			}
-			r.turnWritesLocked(closed.GetID()).openingSheets = changes
+		if closed != nil {
+			// Até a confirmação de A, tanto a corrente de B quanto o jogador que rola
+			// um teste de lote em B podem mudar a Vida pela primeira vez.
+			r.openingSheets = make(map[uuid.UUID]openingSheet)
 		}
 		openedNews = r.applyChainHappeningLocked(openedH, nil)
-		for id, change := range changes {
-			change.after = r.unwrittenSheets[id]
-		}
 		openedNews = openedNews.merge(r.drainChainHappeningLocked())
 		return
 	}
@@ -878,12 +868,8 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 	}
 	before := r.statusBeforeLocked(s, nil)
 	before.instant.keepActionID = true
-	hp := make([]appmatch.HPChange, 0, len(h.AgainstHP))
-	for _, d := range h.AgainstHP {
-		hp = append(hp, appmatch.HPChange{CharacterID: d.CharacterID, Sheet: d.Sheet, NewHP: d.NewHP, Delta: d.Delta})
-	}
 	settled := r.settleStatusChangeLocked(s, before,
-		appmatch.StatusEffectChange{Characters: chars, Writes: writes, HP: hp}, statusUndo{allowed: false})
+		appmatch.StatusEffectChange{Characters: chars, Writes: writes, HP: h.AgainstHP}, statusUndo{allowed: false})
 	// Uma reação do turno aberto trocada pelo Morto muda o cálculo: o mestre recebe o novo.
 	if len(h.DeathSwaps) > 0 && settled.res == nil && r.openTurnIDLocked() != uuid.Nil {
 		settled.res = s.ResolveOpenTurn()

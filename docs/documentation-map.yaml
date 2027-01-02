@@ -480,6 +480,8 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -528,6 +530,8 @@ mappings:
     notes: Recusas por status, reação padrão sentada que segue os status, DropRefusedByStatus
   - code_path: internal/application/match/status_effects.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -828,6 +832,8 @@ mappings:
     notes: 'Os lotes na sessão: pedir, rolar, decidir a troca, concluir; dano da falha com defesa passiva (D7); frases de erro em error.go'
   - code_path: internal/application/match/skill_tests.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
@@ -2186,13 +2192,17 @@ mappings:
 
   - code_path: internal/app/game/status_write_order_test.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
-    notes: Mudanças na mesma ficha enquanto o fechamento espera ou grava.
+    notes: Cobrança e rolagens na mesma ficha ou em outra antes da cópia do turno e durante a gravação.
 
   - code_path: internal/app/game/turn_writes.go
     dev_docs:

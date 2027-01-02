@@ -41,22 +41,18 @@ type pendingSheet struct {
 	sheet *csSheet.CharacterSheet
 }
 
-// openingSheet delimita as mudanças na mesma ficha entre fechar um turno e abrir o próximo.
+// openingSheet guarda a marca e a Vida anteriores à primeira mudança da ficha no novo turno.
 type openingSheet struct {
-	before, after *pendingSheet
-	hp            int
-}
-
-func (s *openingSheet) isPending(mark *pendingSheet) bool {
-	return s != nil && mark != nil && mark == s.after
+	before *pendingSheet
+	hp     int
 }
 
 // sheetsToWriteLocked copia as marcas pendentes sob r.mu. No fechamento, deixa de fora
-// as da abertura seguinte. Uma cobrança que já substituiu a marca leva a barra atual.
-func (r *Room) sheetsToWriteLocked(opening map[uuid.UUID]*openingSheet) map[uuid.UUID]*pendingSheet {
+// as do novo turno. Uma cobrança que já substituiu a marca leva a barra atual.
+func (r *Room) sheetsToWriteLocked(opening map[uuid.UUID]openingSheet) map[uuid.UUID]*pendingSheet {
 	out := make(map[uuid.UUID]*pendingSheet, len(r.unwrittenSheets))
 	for id, sh := range r.unwrittenSheets {
-		if change := opening[id]; change.isPending(sh) {
+		if change, ok := opening[id]; ok {
 			sh = change.before
 		}
 		if sh != nil {
@@ -67,11 +63,11 @@ func (r *Room) sheetsToWriteLocked(opening map[uuid.UUID]*openingSheet) map[uuid
 }
 
 // closedSheetsLocked junta o dano do fechamento às pendências e copia as três barras.
-// A abertura só altera a Vida. Se outra gravação já levou a marca, vale a ficha atual.
+// Enquanto o mestre fecha um turno, a corrente e os jogadores só podem alterar a Vida.
 func (r *Room) closedSheetsLocked(
-	damaged []matchsession.DamagedCharacter, opening map[uuid.UUID]*openingSheet,
+	damaged []matchsession.DamagedCharacter,
 ) (map[uuid.UUID]*pendingSheet, []appmatch.SheetStatusBars) {
-	sheets := r.sheetsToWriteLocked(opening)
+	sheets := r.sheetsToWriteLocked(r.openingSheets)
 	for _, d := range damaged {
 		if d.Sheet != nil && sheets[d.CharacterID] == nil {
 			sheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
@@ -79,7 +75,7 @@ func (r *Room) closedSheetsLocked(
 	}
 	bars := statusBarsLocked(sheets)
 	for i, b := range bars {
-		if change := opening[b.CharacterID]; change.isPending(r.unwrittenSheets[b.CharacterID]) {
+		if change, ok := r.openingSheets[b.CharacterID]; ok {
 			bars[i].Health = status.ReconstructBar(b.Health.GetMin(), change.hp, b.Health.GetMax())
 		}
 	}
@@ -99,6 +95,7 @@ func (r *Room) markSheetsUnwrittenLocked(damaged []matchsession.DamagedCharacter
 		r.unwrittenSheets[d.CharacterID] = &pendingSheet{sheet: d.Sheet}
 		// Pendente por uma unidade de fora do turno: as barras vão com ela (N-1).
 		delete(r.turnSheets, d.CharacterID)
+		delete(r.openingSheets, d.CharacterID)
 	}
 }
 
@@ -113,7 +110,10 @@ func (r *Room) markTurnSheetsUnwrittenLocked(damaged []matchsession.DamagedChara
 		if d.Sheet == nil {
 			continue
 		}
-		_, pending := r.unwrittenSheets[d.CharacterID]
+		before, pending := r.unwrittenSheets[d.CharacterID]
+		if _, seen := r.openingSheets[d.CharacterID]; r.openingSheets != nil && !seen {
+			r.openingSheets[d.CharacterID] = openingSheet{before: before, hp: d.PreviousHP}
+		}
 		otherUnit := pending && !r.turnSheets[d.CharacterID]
 		if r.unwrittenSheets == nil {
 			r.unwrittenSheets = make(map[uuid.UUID]*pendingSheet)
@@ -132,15 +132,16 @@ func (r *Room) holdSheetForTurnLocked(id uuid.UUID) {
 	r.turnSheets[id] = true
 }
 
-// Se o fechamento levou uma sobra de falha na mesma ficha, só a abertura
+// Se o fechamento levou uma sobra de falha na mesma ficha, só o novo turno
 // continua pendente. Uma cobrança posterior tem marca própria e vai com o relógio.
-func (r *Room) forgetClosedSheetsLocked(written map[uuid.UUID]*pendingSheet, opening map[uuid.UUID]*openingSheet) {
+func (r *Room) forgetClosedSheetsLocked(written map[uuid.UUID]*pendingSheet) {
 	r.forgetSheetsWrittenLocked(written)
-	for id, change := range opening {
-		if change.before != nil && change.isPending(r.unwrittenSheets[id]) {
+	for id, change := range r.openingSheets {
+		if change.before != nil && change.before == written[id] {
 			r.holdSheetForTurnLocked(id)
 		}
 	}
+	r.openingSheets = nil
 }
 
 // forgetSheetsWrittenLocked drops the sheets a successful close just wrote. The caller must hold
@@ -151,6 +152,7 @@ func (r *Room) forgetSheetsWrittenLocked(written map[uuid.UUID]*pendingSheet) {
 	for id, mark := range written {
 		if r.unwrittenSheets[id] == mark {
 			delete(r.unwrittenSheets, id)
+			delete(r.openingSheets, id)
 			delete(r.turnSheets, id)
 		}
 	}

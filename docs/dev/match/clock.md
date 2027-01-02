@@ -284,8 +284,9 @@ fica só com o `round`.
   do turno junto: a barra é um retrato da ficha e não se separa. Raro; a Vida do turno é gravada antes.
   Se o fechamento anterior ainda espera para gravar, ele
   [respeita a cobrança mais recente](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
-  Depois que esse fechamento quita uma pendência antiga da ficha, a mudança
-  da abertura seguinte fica só com o turno dela até nova cobrança na mesma ficha.
+  Depois que esse fechamento quita uma pendência antiga da ficha, a Vida
+  perdida no novo turno espera o fechamento dele, salvo nova cobrança na
+  mesma ficha. Isso vale para o tratamento e para a rolagem do jogador.
 - **Tempo real, a cadência.** Um segundo em que algo aconteceu (Vida, efeito, teste, morte) grava **na
   hora**, pelo `persistClock`, relógio e cobrança numa transação; a pausa `dying` grava o
   `clockRealTime` dela junto. A marca **sozinha** (segundos sem nada) vai com o checkpoint de 60 s: um

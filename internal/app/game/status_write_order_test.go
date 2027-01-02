@@ -68,10 +68,9 @@ func TestTurnCloseKeepsTheLatestCharge(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.markSheetsUnwrittenLocked(change)
-			before := r.unwrittenSheets[id]
+			r.openingSheets = make(map[uuid.UUID]openingSheet)
 			hp.DecreaseAt(1)
 			r.markTurnSheetsUnwrittenLocked(change)
-			opened := map[uuid.UUID]*openingSheet{id: {before: before, after: r.unwrittenSheets[id], hp: 0}}
 			if tc.charge {
 				hp.DecreaseAt(1)
 				r.markSheetsUnwrittenLocked(change)
@@ -80,12 +79,12 @@ func TestTurnCloseKeepsTheLatestCharge(t *testing.T) {
 					r.forgetRoundCloseWritesLocked(charge, marks)
 				}
 			}
-			written, bars := r.closedSheetsLocked(nil, opened)
+			written, bars := r.closedSheetsLocked(nil)
 			if tc.duringWrite {
 				hp.DecreaseAt(1)
 				r.markSheetsUnwrittenLocked(change)
 			}
-			r.forgetClosedSheetsLocked(written, opened)
+			r.forgetClosedSheetsLocked(written)
 			if tc.saved {
 				if len(bars) != 0 {
 					t.Fatal("o fechamento recolocou uma cobrança já gravada")
@@ -111,9 +110,80 @@ func TestTurnCloseKeepsTheLatestCharge(t *testing.T) {
 			if len(clock.StatusBars) != 0 {
 				t.Fatal("o relógio levou o desconto pendente de B")
 			}
-			_, bars = r.closedSheetsLocked(nil, nil)
+			_, bars = r.closedSheetsLocked(nil)
 			if len(bars) != 1 || bars[0].Health.GetCurrent() != -1 {
 				t.Fatalf("o fechamento de B perdeu o desconto: %+v", bars)
+			}
+		})
+	}
+}
+
+// O jogador pode rolar um lote em B antes da cópia de A ou enquanto o banco a grava.
+func TestTurnCloseKeepsNextTurnRolls(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		treatment, prior, duringWrite bool
+	}{
+		{name: "roll alone"},
+		{name: "roll after treatment", treatment: true},
+		{name: "roll after a prior change", prior: true},
+		{name: "roll after treatment and a prior change", treatment: true, prior: true},
+		{name: "roll during write", treatment: true, prior: true, duringWrite: true},
+		{name: "first roll during write", prior: true, duringWrite: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, other := racingSessionWithTwoActors(t)
+			r := &Room{session: s}
+			sheet, _ := s.GetCharSheet(id)
+			before := sheet.GetAllStatusBar()[enum.Health].GetCurrent()
+			if tc.prior {
+				r.markSheetsUnwrittenLocked([]matchsession.DamagedCharacter{{CharacterID: id, Sheet: sheet}})
+			}
+			tr, err := s.OpenNextAction()
+			if err != nil {
+				t.Fatal(err)
+			}
+			damage := func(char uuid.UUID, points int) matchsession.DamagedCharacter {
+				_, d, err := s.DamageFromSkillTest(char, points, false)
+				if err != nil || d == nil {
+					t.Fatalf("dano de %d em %s: %v", points, char, err)
+				}
+				return *d
+			}
+			if tc.treatment {
+				tr.OpenedChain.AgainstHP = []matchsession.DamagedCharacter{damage(id, 1)}
+			}
+			r.transitionChainsLocked(tr.Closed, tr.ClosedChains, tr.Opened, tr.OpenedChain)
+			roll := func() {
+				r.markTurnSheetsUnwrittenLocked([]matchsession.DamagedCharacter{damage(id, 2), damage(other, 2)})
+			}
+			if !tc.duringWrite {
+				roll()
+			}
+			written, bars := r.closedSheetsLocked(nil)
+			if tc.duringWrite {
+				roll()
+			}
+			r.forgetClosedSheetsLocked(written)
+			if tc.prior {
+				if len(bars) != 1 || bars[0].CharacterID != id || bars[0].Health.GetCurrent() != before {
+					t.Errorf("A perdeu a Vida anterior à rolagem: %+v", bars)
+				}
+			} else if len(bars) != 0 {
+				t.Errorf("A levou %d ficha(s) de B", len(bars))
+			}
+			if clock, _ := r.pendingClockChargeWritesLocked(); len(clock.StatusBars) != 0 {
+				t.Error("o relógio levou uma alteração de B")
+			}
+			_, bars = r.closedSheetsLocked(nil)
+			if len(bars) != 2 {
+				t.Fatalf("B recebeu %d fichas, esperava 2", len(bars))
+			}
+			for _, b := range bars {
+				live, _ := s.GetCharSheet(b.CharacterID)
+				if b.Health.GetCurrent() != live.GetAllStatusBar()[enum.Health].GetCurrent() {
+					t.Error("B perdeu a Vida após a rolagem")
+				}
 			}
 		})
 	}
