@@ -360,7 +360,7 @@ func newClosingRollTable(t *testing.T, pool *pgxpool.Pool) *closingRollTable {
 	t.Cleanup(f.resume)
 	second := pgtest.InsertTestUser(t, pool, "other", "other@test.com", "pass")
 	f.owner = uuid.MustParse(second)
-	f.otherPC = f.character(t, &f.owner, nil, "Aliado")
+	f.otherPC = f.character(t, &f.owner, nil, "Aliado").UUID
 	pgtest.InsertTestEnrollment(t, pool, f.match.String(), f.otherPC.String(), "accepted")
 	f.prepareBars(t)
 	f.masterConn, f.first, f.other = f.lobby(t, f.master), f.lobby(t, f.player), f.lobby(t, f.owner)

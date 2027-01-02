@@ -138,8 +138,8 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool, options ...fu
 		pool: pool, master: uuid.MustParse(master), player: uuid.MustParse(player),
 		campaign: uuid.MustParse(campaign), match: uuid.MustParse(id),
 	}
-	f.pc = f.character(t, &f.player, nil, "Vigia")
-	f.npc = f.character(t, nil, &f.master, "Sigiloso")
+	f.pc = f.character(t, &f.player, nil, "Vigia").UUID
+	f.npc = f.character(t, nil, &f.master, "Sigiloso").UUID
 	pgtest.InsertTestEnrollment(t, pool, id, f.pc.String(), "accepted")
 	addParticipant(t, pool, f.match, f.npc)
 	effects := pgstatuseffect.NewRepository(pool)
@@ -156,7 +156,7 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool, options ...fu
 	return f
 }
 
-func (f *openingTable) character(t *testing.T, owner, gm *uuid.UUID, name string) uuid.UUID {
+func (f *openingTable) character(t *testing.T, owner, gm *uuid.UUID, name string) *cssheet.CharacterSheet {
 	t.Helper()
 	profile := cssheet.CharacterProfile{
 		NickName: name, FullName: name, Alignment: "Neutral",
@@ -173,7 +173,7 @@ func (f *openingTable) character(t *testing.T, owner, gm *uuid.UUID, name string
 	if err = pgsheet.NewRepository(f.pool).CreateCharacterSheet(t.Context(), sheet); err != nil {
 		t.Fatal(err)
 	}
-	return sheet.UUID
+	return sheet
 }
 
 type openingDice struct{}
