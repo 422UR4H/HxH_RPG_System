@@ -320,7 +320,10 @@ func TestMatchSession_EscapeGridAtDeclaration(t *testing.T) {
 		{"past last row", escapeGrid, action.ReactEscapeGuard, [3]int{2, 30}, matchsession.ErrLandingOutOfGrid},
 		{"negative column", escapeGrid, action.ReactClosedEscape, [3]int{-1, 6}, matchsession.ErrLandingOutOfGrid},
 		{"hex first column", hex, action.ReactEscape, [3]int{-2, 5}, nil},
+		{"hex last column", hex, action.ReactClosedEscape, [3]int{7, 5}, nil},
 		{"hex past last column", hex, action.ReactClosedEscape, [3]int{8, 5}, matchsession.ErrLandingOutOfGrid},
+		{"zero columns", mapentity.GridShape{Rows: 10}, action.ReactEscapeGuard, [3]int{2, 11}, nil},
+		{"zero rows", mapentity.GridShape{Cols: 10}, action.ReactEscapeGuard, [3]int{11, 2}, nil},
 		{"no dimensions", mapentity.GridShape{}, action.ReactEscapeGuard, [3]int{500, -3}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
