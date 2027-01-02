@@ -9,6 +9,7 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	turnentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/turn"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
@@ -169,6 +170,13 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 	return out
 }
 
+// chainClose identifica o turno em que a corrente aconteceu. Se open_next_action
+// também encerrou o round, a sessão já está no sucessor e precisamos do anterior.
+type chainClose struct {
+	turnID, actionID uuid.UUID
+	round            *roundentity.Round
+}
+
 // applyChainHappeningLocked aplica o que uma corrente fez:
 //   - as escritas de status (a Guarda aberta) vão pelo caminho dos status: com closed (as
 //     correntes que aconteceram no fechamento), carimbadas e guardadas no turno que fechou, como
@@ -182,7 +190,7 @@ func (r *Room) drainChainHappeningLocked() chainNews {
 //     autor na abertura recebe também feint_perceived (feintsPassedLocked).
 //
 // O chamador segura r.mu (escrita) e r.session não é nil.
-func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
+func (r *Room) applyChainHappeningLocked(h matchsession.ChainHappening, closed *chainClose) chainNews {
 	return r.applyChainHappeningReadersLocked(h, closed, nil)
 }
 
@@ -217,7 +225,7 @@ func (r *Room) chainReadersLocked() chainReaders {
 // applyChainHappeningReadersLocked é o applyChainHappeningLocked que também leva os leitores de
 // antes da mudança (prev, pode ser nil) ao action_chain_updated.
 func (r *Room) applyChainHappeningReadersLocked(
-	h matchsession.ChainHappening, closed *turnentity.Turn, prev chainReaders,
+	h matchsession.ChainHappening, closed *chainClose, prev chainReaders,
 ) chainNews {
 	var out chainNews
 	s := r.session
@@ -347,18 +355,15 @@ func eraseAppliedPairs(writes []statuseffect.Write) []statuseffect.Write {
 // fechamento (a reação que ninguém abriu) no turno que fechou, com a action dele como causa, e as
 // guarda nos turnWrites desse turno — o persistClosedTurn as leva na transação dele. Devolve os
 // personagens tocados. O chamador segura r.mu (escrita).
-func (r *Room) holdClosedChainWritesLocked(closed *turnentity.Turn, writes []statuseffect.Write) []uuid.UUID {
-	turnID := closed.GetID()
-	act := closed.GetAction()
-	actionID := act.GetID()
+func (r *Room) holdClosedChainWritesLocked(closed *chainClose, writes []statuseffect.Write) []uuid.UUID {
 	instant := statusInstant{
-		at: r.now().Truncate(time.Microsecond), actionID: &actionID,
+		at: r.now().Truncate(time.Microsecond), actionID: &closed.actionID,
 		sight: r.sessionSightLocked(), hidden: r.sessionHiddenFromLocked(),
-		turnID: &turnID,
+		turnID: &closed.turnID, round: closed.round,
 	}
 	writes = append([]statuseffect.Write(nil), writes...)
 	r.stampStatusEventsLocked(writes, instant)
-	w := r.turnWritesLocked(turnID)
+	w := r.turnWritesLocked(closed.turnID)
 	w.statusEffects = append(w.statusEffects, writes...)
 	var chars []uuid.UUID
 	for _, op := range writes {
@@ -716,13 +721,15 @@ func (r *Room) drainChainsAfterCommand() {
 // que fechou (nunca fora de turno: tudo isso aconteceu dentro dele). O chamador segura r.mu
 // (escrita), na seção crítica do Execute.
 func (r *Room) transitionChainsLocked(
-	closed *turnentity.Turn, closedH matchsession.ChainHappening,
+	closed *turnentity.Turn, closedIn *roundentity.Round, closedH matchsession.ChainHappening,
 	opened *turnentity.Turn, openedH matchsession.ChainHappening,
 ) (closedNews, openedNews chainNews) {
 	if r.session == nil {
 		return
 	}
+	var origin *chainClose
 	if closed != nil {
+		origin = &chainClose{turnID: closed.GetID(), actionID: closed.ActionRef().GetID(), round: closedIn}
 		// O turno fechou: o card "configurando a reação" some, sem mensagem (turn_closed).
 		r.clearAllConfiguringLocked()
 		// Uma reação que não abriu acontece agora. Fixar os leitores antes de
@@ -739,7 +746,7 @@ func (r *Room) transitionChainsLocked(
 			}
 			r.recordReactionSightLocked(closed.GetID(), a)
 		}
-		closedNews = closedNews.merge(r.applyChainHappeningLocked(closedH, closed))
+		closedNews = closedNews.merge(r.applyChainHappeningLocked(closedH, origin))
 		closedNews.settled.chains = r.closedTurnChainsLocked(closed)
 		if w := r.pendingTurns[closed.GetID()]; w != nil {
 			closedNews.settled.hiddenAtOpen = w.actionHiddenFrom
@@ -772,7 +779,7 @@ func (r *Room) transitionChainsLocked(
 			if h.Empty() {
 				break
 			}
-			closedNews = closedNews.merge(r.applyChainHappeningLocked(h, closed))
+			closedNews = closedNews.merge(r.applyChainHappeningLocked(h, origin))
 		}
 	}
 	return
@@ -838,7 +845,7 @@ func (r *Room) goneSeatedChainLocked(ch *skilltest.Chain, readers []uuid.UUID) [
 // turno que fechou, como o Morto do fechamento; sem ele, pela mudança de status do sistema
 // (settleStatusChangeLocked, sem desfazer): turno aberto, guardado para o fechamento; fora de
 // turno, gravado antes do aviso. O chamador segura r.mu (escrita) e r.session não é nil.
-func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnentity.Turn) chainNews {
+func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *chainClose) chainNews {
 	var out chainNews
 	if len(h.AgainstWrites) == 0 && len(h.AgainstHP) == 0 && len(h.DeathDrops) == 0 && len(h.DeathSwaps) == 0 {
 		return out
@@ -863,12 +870,11 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 		r.clearClockMergeLocked()
 	}
 	if closed != nil {
-		turnID := closed.GetID()
 		r.stampStatusEventsLocked(writes, statusInstant{
 			at: r.now().Truncate(time.Microsecond), sight: r.sessionSightLocked(),
-			hidden: r.sessionHiddenFromLocked(), turnID: &turnID, keepActionID: true,
+			hidden: r.sessionHiddenFromLocked(), turnID: &closed.turnID, round: closed.round, keepActionID: true,
 		})
-		w := r.turnWritesLocked(turnID)
+		w := r.turnWritesLocked(closed.turnID)
 		w.statusEffects = append(w.statusEffects, writes...)
 		r.markTurnSheetsUnwrittenLocked(h.AgainstHP)
 		out.closedHP = h.AgainstHP
@@ -876,7 +882,7 @@ func (r *Room) applyAgainstLocked(h matchsession.ChainHappening, closed *turnent
 		for i, a := range acts {
 			owner := owners[a.GetActorID().String()]
 			cause := r.statusCauseLocked(a.GetActorID(), owner, h.DeathDrops[i].Kinds)
-			r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, turnID, nil)
+			r.holdCancelledActionInLocked(a, r.masterUUID, cause, false, closed.turnID, closed.round)
 			out.closedCancelled = append(out.closedCancelled, cancelledNotice{id: a.GetID(), owner: owner, cause: *cause})
 		}
 		return out

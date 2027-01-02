@@ -516,6 +516,12 @@ ela **não existe** — nem o `actorId`. O Escondido do ator não entra na regra
 enxergam através dele, então a entrada vai a eles Escondido ou não, e para os demais já não vai
 nunca (não há revelação que a abra).
 
+Se o tratamento de uma reação ainda fechada mata um aliado e cancela a última
+ação da fila, `open_next_action` pode encerrar o round nesse mesmo comando.
+O mestre e o dono do aliado recebem uma única `actionCancelled` em `events`
+do round do ataque. A remoção do efeito e Morto ficam em `turns[].statusEffects`
+do turno que fechou, com o `actionId` da reação para quem vê essa âncora.
+
 | Leitor | Recebe |
 |---|---|
 | mestre | `actorId` + `action` inteira (o corte do resto do histórico: dados, totais e velocidades) |

@@ -1390,7 +1390,10 @@ a falta de 4. Se o total for 20, o teste passa e a CD pode ser deduzida.
   `character_hp_changed` se o último desconto tirou Vida. O evento do histórico (`edited` ou `removed`)
   leva o `actionId` da ação ou da reação dona do teste.
 - **Gravação do tratamento.** A remoção e o último desconto pertencem ao turno
-  em que a corrente acontece. Se o mestre abre a ação ao
+  em que a corrente acontece. Se a reação acontece só no fechamento e o
+  último desconto mata o aliado, [o histórico](match-history.md) registra
+  o cancelamento no round desse turno, mesmo que a fila esvazie e o round acabe.
+  Se o mestre abre a ação ao
   [fechar o turno anterior](match-combat-ws.md#reinício-recarga-queda),
   o tratamento aparece na hora e fica para o fechamento do novo turno.
 - **Na volta:** o teste projetado leva **`against`** (o id do efeito) a **todo leitor dele** — no

@@ -153,7 +153,7 @@ func TestTurnCloseKeepsNextTurnRolls(t *testing.T) {
 			if tc.treatment {
 				tr.OpenedChain.AgainstHP = []matchsession.DamagedCharacter{damage(id, 1)}
 			}
-			r.transitionChainsLocked(tr.Closed, tr.ClosedChains, tr.Opened, tr.OpenedChain)
+			r.transitionChainsLocked(tr.Closed, nil, tr.ClosedChains, tr.Opened, tr.OpenedChain)
 			roll := func() {
 				r.markTurnSheetsUnwrittenLocked([]matchsession.DamagedCharacter{damage(id, 2), damage(other, 2)})
 			}
@@ -186,5 +186,33 @@ func TestTurnCloseKeepsNextTurnRolls(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Guarda aberta que vem da corrente segue a ação do turno, mesmo depois da virada.
+func TestClosedReactionGuardKeepsTurnRound(t *testing.T) {
+	s, _, actor := racingSessionWithTwoActors(t)
+	r := &Room{session: s}
+	tr, err := s.CloseOpenTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin, err := s.CloseRound()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.ClosedChains.Writes = []statuseffect.Write{{
+		Effect: statuseffect.Effect{ID: uuid.New(), CharacterID: actor, Kind: statuseffect.KindOpenGuard},
+		Event:  &statuseffect.Event{Change: statuseffect.ChangeApplied},
+	}}
+	r.transitionChainsLocked(tr.Closed, origin, tr.ClosedChains, nil, matchsession.ChainHappening{})
+	writes := r.takeTurnWritesLocked(tr.Closed.GetID()).statusEffects
+	if len(writes) != 1 || writes[0].Event == nil {
+		t.Fatalf("Guarda aberta do turno = %+v", writes)
+	}
+	ev := writes[0].Event
+	if ev.RoundID != origin.GetID() || ev.TurnID == nil || *ev.TurnID != tr.Closed.GetID() ||
+		ev.ActionID == nil || *ev.ActionID != tr.Closed.ActionRef().GetID() {
+		t.Errorf("Guarda aberta no round %s, esperava %s da ação %s", ev.RoundID, origin.GetID(), tr.Closed.ActionRef().GetID())
 	}
 }
