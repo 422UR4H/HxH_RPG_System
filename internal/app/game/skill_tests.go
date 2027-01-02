@@ -412,6 +412,11 @@ func (r *Room) runSkillTestChange(
 	flush := settled.flushNow
 	settled.flushNow = false
 	if r.holdSkillTestWriteLocked(change.Batch) {
+		// Sem o gravador avulso de status, ainda há uma transação de lote
+		// ou um fechamento que pode levar as consequências.
+		if r.deps.StatusEffectRepo == nil && len(change.Status.Writes) > 0 {
+			r.appendPendingEffectsLocked(change.Status.Writes)
+		}
 		flush = true
 	}
 	deliveries := r.skillTestDeliveriesLocked(&change.Batch, opts.onlyCheck)
@@ -635,8 +640,8 @@ func orderedSkillTests(m map[uuid.UUID]skilltest.Batch) []skilltest.Batch {
 }
 
 // holdSkillTestWriteLocked guarda o retrato do lote pela regra da casa e diz se ele deve ser
-// gravado já: turno aberto → turnWrites.skillTests (com o fechamento); fora de turno, com
-// repositório → unwrittenSkillTests, e o chamador, sem r.mu, chama flushSkillTests. Nos dois
+// gravado já: turno aberto → turnWrites.skillTests (com o fechamento); fora de turno →
+// unwrittenSkillTests, e o chamador, sem r.mu, chama flushSkillTests. Nos dois
 // mapas fica o retrato de maior Version. O chamador segura r.mu (escrita).
 func (r *Room) holdSkillTestWriteLocked(b skilltest.Batch) (flushNow bool) {
 	if turnID := r.openTurnIDLocked(); turnID != uuid.Nil {
@@ -644,29 +649,24 @@ func (r *Room) holdSkillTestWriteLocked(b skilltest.Batch) (flushNow bool) {
 		w.skillTests = keepNewestSkillTest(w.skillTests, b)
 		return false
 	}
-	if r.deps.SkillTestRepo == nil {
-		return false
-	}
 	r.unwrittenSkillTests = keepNewestSkillTest(r.unwrittenSkillTests, b)
 	return true
 }
 
-// flushSkillTests grava, fora de turno e numa chamada só (uma transação), os lotes pendentes, os
-// efeitos de status pendentes e as barras das fichas de unwrittenSheets. persistMu é segurado da
-// cópia ao descarte, como no flushStatusEffects: descarta o prefixo de status copiado, as fichas
-// copiadas e cada lote copiado que ainda está pendente com a mesma Version (um mais novo que
-// chegou depois fica). Uma falha vai para o log e tudo continua pendente. Sem SkillTestRepo, cai
-// no flushStatusEffects. A cobrança pendente leva a marca "cobrado até" junto do livro
-// (WriteAutomaticWritesTx a sobe no banco), mesmo sem gravar o retrato do relógio.
-//
-// O chamador NÃO segura nenhuma trava.
+// flushSkillTests tenta gravar fora de turno. O chamador não segura nenhuma trava.
 func (r *Room) flushSkillTests() {
-	if r.deps.SkillTestRepo == nil {
-		r.flushStatusEffects()
-		return
-	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
+	r.flushSkillTestsLocked()
+}
+
+// flushSkillTestsLocked grava os lotes, efeitos, barras e cobranças numa só
+// transação. Sem gravador para o conjunto ou em caso de falha, tudo fica
+// pendente. O chamador segura persistMu da cópia ao descarte, sem r.mu.
+func (r *Room) flushSkillTestsLocked() {
+	if r.deps.SkillTestRepo == nil {
+		return
+	}
 	// O fim da partida espera por persistMu. O preparo das linhas de cena
 	// e round e a gravação do teste compartilham um único prazo.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -674,28 +674,20 @@ func (r *Room) flushSkillTests() {
 	if !r.chargeRoundRowsReadyContext(ctx) {
 		return
 	}
-	r.mu.Lock()
-	batches := orderedSkillTests(r.unwrittenSkillTests)
-	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
-	sheets := r.sheetsToWriteLocked(nil)
-	bars := statusBarsLocked(sheets)
-	// A cobrança pendente vai inteira com os efeitos dela (os que estão em pending).
-	auto := r.automaticToWriteLocked()
-	r.mu.Unlock()
-	if len(batches) == 0 && len(pending) == 0 && len(bars) == 0 && auto.Empty() {
+	r.mu.RLock()
+	w, sheets := r.pendingWritesLocked(true)
+	r.mu.RUnlock()
+	if len(w.SkillTests) == 0 && len(w.StatusEffects) == 0 && len(w.StatusBars) == 0 && w.Automatic.Empty() {
 		return
 	}
-	if err := r.deps.SkillTestRepo.Write(ctx, batches, pending, bars, auto); err != nil {
+	if err := r.deps.SkillTestRepo.Write(ctx, w.SkillTests, w.StatusEffects, w.StatusBars, w.Automatic); err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
-			r.matchUUID, len(batches), len(pending), len(bars), err)
+			r.matchUUID, len(w.SkillTests), len(w.StatusEffects), len(w.StatusBars), err)
 		return
 	}
 	r.mu.Lock()
-	r.dropWrittenStatusEffectsLocked(len(pending))
-	r.forgetSheetsWrittenLocked(sheets)
-	r.forgetSkillTestsWrittenLocked(batches)
-	r.forgetAutomaticWrittenLocked(auto)
+	r.forgetRoundCloseWritesLocked(w, sheets)
 	r.mu.Unlock()
 }
 
@@ -721,11 +713,11 @@ func (r *Room) keepSkillTestsUnwrittenLocked(inTurn map[uuid.UUID]skilltest.Batc
 	}
 }
 
-// forgetSkillTestsWrittenLocked tira dos pendentes cada lote gravado, só se o pendente ainda é o
-// mesmo retrato (mesma Version). O chamador segura persistMu e r.mu (escrita).
+// forgetSkillTestsWrittenLocked descarta as versões já cobertas pela gravação.
+// Uma mudança posterior fica pendente. O chamador segura persistMu e r.mu (escrita).
 func (r *Room) forgetSkillTestsWrittenLocked(written []skilltest.Batch) {
 	for _, b := range written {
-		if cur, ok := r.unwrittenSkillTests[b.ID]; ok && cur.Version == b.Version {
+		if cur, ok := r.unwrittenSkillTests[b.ID]; ok && cur.Version <= b.Version {
 			delete(r.unwrittenSkillTests, b.ID)
 		}
 	}

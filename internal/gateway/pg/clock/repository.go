@@ -10,7 +10,6 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	pgmatchevent "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/matchevent"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
-	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -161,20 +160,13 @@ func (r *Repository) Save(
 	return nil
 }
 
-// WriteChargeTx grava, na transação tx, uma cobrança dos status (RoundCloseWrites): os efeitos e
-// seus eventos com as barras das fichas (pgstatuseffect.Write, em savepoint) e depois o livro, os
-// testes automáticos e as canceladas (o teste mora na linha do livro, que vem antes). Vazio =
-// nada. Usado pelo Save do relógio e pelo fechamento da troca de cena.
+// WriteChargeTx leva na transação do comando os efeitos e as barras, os lotes
+// que os causaram e a cobrança. Write abre um savepoint sobre tx. A partida
+// das escritas automáticas vem do comando, inclusive no fechamento de turno.
 func WriteChargeTx(ctx context.Context, tx pgx.Tx, matchUUID uuid.UUID, w appmatch.RoundCloseWrites) error {
-	if len(w.StatusEffects) > 0 || len(w.StatusBars) > 0 {
-		if err := pgstatuseffect.NewRepository(tx).Write(ctx, w.StatusEffects, w.StatusBars); err != nil {
-			return fmt.Errorf("charge status effects: %w", err)
-		}
-	}
-	if !w.Automatic.Empty() {
-		if err := pgskilltest.WriteAutomaticWritesTx(ctx, tx, matchUUID, w.Automatic); err != nil {
-			return fmt.Errorf("charge: %w", err)
-		}
+	w.Automatic.MatchID = matchUUID
+	if err := pgskilltest.NewRepository(tx).Write(ctx, w.SkillTests, w.StatusEffects, w.StatusBars, w.Automatic); err != nil {
+		return fmt.Errorf("charge: %w", err)
 	}
 	return nil
 }

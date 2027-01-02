@@ -3177,6 +3177,9 @@ func (r *Room) persistClosedTurn(
 	// contrário).
 	var anchored []uuid.UUID
 	defer func() { r.syncStatusViews(anchored) }()
+	if before := r.deps.beforeTurnWrite; before != nil {
+		before()
+	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	// Write lock, not read: TakeOverridesFor DRAINS two maps on the session, it does not just

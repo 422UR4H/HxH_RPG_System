@@ -36,7 +36,9 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
 	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
+	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgstatuseffect "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
+	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
 	"github.com/422UR4H/HxH_RPG_System/pkg/auth"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -122,7 +124,7 @@ type openingTable struct {
 	pc, npc, board  uuid.UUID
 }
 
-func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable {
+func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool, options ...func(*game.RoomDeps)) *openingTable {
 	t.Helper()
 	pgtest.TruncateAll(t, pool)
 	master := pgtest.InsertTestUser(t, pool, "gm", "gm@test.com", "pass")
@@ -166,7 +168,7 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool) *openingTable
 	}}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.serve(t)
+	f.serve(t, options...)
 	if board {
 		f.attach(t)
 	}
@@ -188,7 +190,7 @@ func (s openingSession) Init(ctx context.Context, match uuid.UUID) (*matchsessio
 }
 
 // Um novo processo abre a mesma partida sem reaproveitar a sala anterior.
-func (f *openingTable) serve(t *testing.T) {
+func (f *openingTable) serve(t *testing.T, options ...func(*game.RoomDeps)) {
 	t.Helper()
 	f.hub = game.NewHub()
 	pool := f.pool
@@ -200,11 +202,16 @@ func (f *openingTable) serve(t *testing.T) {
 	load := matchboarduc.NewLoadMatchBoardUC(boards, pgmatchmap.NewRepository(pool), pgmap.NewRepository(pool))
 	f.reads = &openingReads{IRoundRepository: rounds, IStatusEffectReader: effects, LoadMatchBoardUC: load}
 	roster := appmatch.NewAddMatchNPCUC(matches, sheets, matches)
+	tests := pgskilltest.NewRepository(pool)
 	init := appmatch.NewInitMatchSessionUC(matches, sheets, f.reads, openingScan{f.reads}, roster, clocks).
-		WithStatusEffects(f.reads).WithVitalViewers(matches).WithPerceptionRules(matches)
+		WithStatusEffects(f.reads).WithVitalViewers(matches).WithPerceptionRules(matches).
+		WithSkillTests(tests).WithStatusTicks(pgstatustick.NewRepository(pool))
 	deps := game.RoomDeps{
-		KickPlayerUC: enrollment.NewKickPlayerUC(matches, enrollments),
-		StartMatchUC: appmatch.NewStartMatchUC(matches), InitSessionUC: openingSession{init},
+		SkillTestsUC: appmatch.NewSkillTestsUC(), SkillTestRepo: tests, StatusEffectsUC: appmatch.NewStatusEffectsUC(),
+		ClockUC: appmatch.NewClockCommandsUC(matches), ChangeSceneUC: appmatch.NewChangeSceneUC(),
+		ChangeRoundModeUC: appmatch.NewChangeRoundModeUC(),
+		KickPlayerUC:      enrollment.NewKickPlayerUC(matches, enrollments),
+		StartMatchUC:      appmatch.NewStartMatchUC(matches), InitSessionUC: openingSession{init},
 		LoadBoardUC: f.reads, SaveBoardUC: matchboarduc.NewSaveMatchBoardUC(boards, memories),
 		MemoryLoader: memories, MapDestination: f.reads, MapWriter: rounds,
 		MasterActionRepo: pgmasteraction.NewRepository(pool),
@@ -216,6 +223,9 @@ func (f *openingTable) serve(t *testing.T) {
 		AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets), SheetOwnership: sheets, StatusEffectRepo: effects,
 		RoundRepo: rounds, MatchEndRepo: rounds, ClockRepo: clocks, EventRepo: pgmatchevent.NewRepository(pool),
 		RealTimeChargeEvery: time.Hour, ClockCheckpointEvery: time.Hour,
+	}
+	for _, option := range options {
+		option(&deps)
 	}
 	f.wait = deps.ObserveMasterWait()
 	handler := game.NewHandler(f.hub, matches, enrollments, deps)

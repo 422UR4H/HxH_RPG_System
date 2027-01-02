@@ -799,7 +799,7 @@ func cloneUUIDPtr(p *uuid.UUID) *uuid.UUID {
 //
 //   - Turno aberto: vão para turnWrites.statusEffects e o persistClosedTurn as leva no
 //     PersistTurnClose, na transação do turno — com ou sem StatusEffectRepo.
-//   - Fora de turno, sem repositório: nada é gravado nem acumulado.
+//   - Sem repositório de status, o lote guarda as próprias consequências.
 //   - Fora de turno: entram no fim de unwrittenStatusEffects (atrás do que uma gravação
 //     anterior não gravou) e o chamador, já sem r.mu, chama flushStatusEffects.
 //
@@ -816,11 +816,17 @@ func (r *Room) holdStatusEffectWritesLocked(ops []statuseffect.Write) (flushNow 
 	if r.deps.StatusEffectRepo == nil {
 		return false
 	}
+	r.appendPendingEffectsLocked(ops)
+	return true
+}
+
+// appendPendingEffectsLocked preserva a ordem entre o fechamento e as mudanças
+// posteriores. O chamador segura r.mu para escrita.
+func (r *Room) appendPendingEffectsLocked(ops []statuseffect.Write) {
 	// Um turno que já fechou e ainda espera o banco é gravado depois destas: o que ele tem do
 	// mesmo efeito é mais velho e deixa só o evento.
 	r.preserveTurnEventsLocked(ops)
 	r.unwrittenStatusEffects = append(r.unwrittenStatusEffects, ops...)
-	return true
 }
 
 // flushStatusEffects grava, fora de turno, tudo o que está em unwrittenStatusEffects, numa
@@ -836,32 +842,19 @@ func (r *Room) flushStatusEffects() {
 	if r.deps.StatusEffectRepo == nil {
 		return
 	}
-	r.mu.RLock()
-	charged := !r.unwrittenAutomatic.Empty()
-	r.mu.RUnlock()
-	if charged {
-		// Uma cobrança pendente: os efeitos dela nunca vão sem o livro e os testes. O gravador dos
-		// lotes leva tudo numa transação (flushSkillTests); sem ele, tudo fica pendente para a
-		// próxima gravação de round, de turno ou o end_match.
-		if r.deps.SkillTestRepo != nil {
-			r.flushSkillTests()
-		}
-		return
-	}
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
-	r.mu.Lock()
-	if !r.unwrittenAutomatic.Empty() {
-		// Uma cobrança entrou entre a olhada e a trava: fica para o próximo gravador inteiro.
-		r.mu.Unlock()
+	r.mu.RLock()
+	// Decidir sob a mesma trava da cópia. Uma rolagem pode ter chegado
+	// enquanto o gravador de status esperava a transação anterior.
+	if len(r.unwrittenSkillTests) > 0 || !r.unwrittenAutomatic.Empty() {
+		r.mu.RUnlock()
+		r.flushSkillTestsLocked()
 		return
 	}
-	pending := append([]statuseffect.Write(nil), r.unwrittenStatusEffects...)
-	// As barras pendentes (ajuste manual, volta do Morto ou fechamento falho) vão
-	// na mesma transação, copiadas na mesma seção crítica.
-	sheets := r.sheetsToWriteLocked(nil)
-	bars := statusBarsLocked(sheets)
-	r.mu.Unlock()
+	w, sheets := r.pendingWritesLocked(true)
+	r.mu.RUnlock()
+	pending, bars := w.StatusEffects, w.StatusBars
 	if len(pending) == 0 && len(bars) == 0 {
 		return
 	}
@@ -872,9 +865,7 @@ func (r *Room) flushStatusEffects() {
 		return
 	}
 	r.mu.Lock()
-	r.dropWrittenStatusEffectsLocked(len(pending))
-	// Uma rolagem do jogador pode ter marcado essa mesma ficha de novo.
-	r.forgetSheetsWrittenLocked(sheets)
+	r.forgetRoundCloseWritesLocked(w, sheets)
 	r.mu.Unlock()
 }
 

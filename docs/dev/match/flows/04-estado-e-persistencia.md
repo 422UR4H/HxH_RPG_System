@@ -125,6 +125,15 @@ o fechamento de B. `TestTurnCloseKeepsNextTurnRolls` confere as rolagens
 antes da cópia e durante a gravação. `TestTreatmentOnTurnChange` confere os
 valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
 
+Uma cobrança em outra ficha pode recuperar uma pendência anterior a A.
+Por exemplo, o mestre baixou a Stamina de 110 para 109 e a gravação falhou.
+A fecha sem dano. O tratamento de Sangrando em B leva a Vida de 30 para 29.
+Antes de gravar A, o relógio cobra o NPC de 20 para 19. Essa transação
+grava o NPC e recupera a Stamina 109 do jogador com a Vida 30 e Sangrando
+ativo. Se a sala reiniciar antes do fechamento de B, repetir o tratamento
+leva a Vida a 29 uma única vez. `TestClockRecoversStaminaBeforeTurnClose`
+confere os dois verbos de abertura com e sem reinício.
+
 ## As flags de persistência
 
 `scenePersisted` e `roundPersisted` indicam se a cena e o round criados em

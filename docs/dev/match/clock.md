@@ -262,23 +262,28 @@ fica só com o `round`.
   **antes** das mensagens (`persistClock` → `ClockRepo.Save(..., RoundCloseWrites)`; na troca de cena,
   `closeSceneWithCharge` → `CloseSceneAndRound(..., w)`, sob `persistMu`, depois do par fechado e
   antes do relógio; na troca de mapa, `PersistMapChange` com `MapChangeData.Charge`, depois das linhas
-  de cena e round e antes do relógio). O gateway é um só, `pgclock.WriteChargeTx`: efeitos e barras
-  (`pgstatuseffect.Write`), depois livro com as devoluções, testes automáticos e canceladas
-  (`pgskilltest.WriteAutomaticWritesTx`). Depois, o anúncio: a cobrança (`announceCharge`) e o
-  `clock_changed`.
+  de cena e round e antes do relógio). `pgclock.WriteChargeTx` usa
+  `pgskilltest.Repository.Write` dentro da transação do comando. Grava os efeitos,
+  as barras, os [lotes pendentes](skill-tests.md#gravação) e o livro com as
+  devoluções, os testes automáticos e as canceladas. Depois, a sala anuncia a
+  cobrança (`announceCharge`) e o `clock_changed`.
 - **Com turno aberto (decisão deliberada).** O comando de relógio grava a cobrança **na hora**, não no
   fechamento do turno — uma exceção à regra "nada antes do fechamento". Por quê: a marca mora no
   retrato do relógio, que o comando grava; separar marca e livro seria pior. O comando leva **tudo o
-  que está pendente como unidade** (a cobrança e as sobras de uma gravação que falhou: efeitos, livro e
-  fichas juntos) **menos o que é só do turno** (`pendingClockChargeWritesLocked`): as fichas cujo HP
+  que está pendente como unidade** (a cobrança, os lotes, os efeitos, o livro e as fichas
+  de uma gravação que falhou) **menos o que é só do turno** (`pendingClockChargeWritesLocked`): as fichas cujo HP
   pendente é de dentro do turno (`turnSheets`, marcadas por `markTurnSheetsUnwrittenLocked`: a remoção
   do Morto no turno, o dano de uma corrente no fechamento) ficam para o fechamento, e os efeitos e
-  eventos do turno moram no `turnWrites`, nunca no pendente. Uma ficha que fica pendente por uma
-  unidade de fora do turno perde a marca (`markSheetsUnwrittenLocked`): as barras dela vão sempre com o
-  livro dela. Um fechamento de turno que falha transforma as fichas dele em sobras. Os eventos da
+  eventos do turno moram no `turnWrites`, assim como os lotes do turno.
+  Um fechamento de turno que falha transforma as fichas dele em sobras. Os eventos da
   cobrança e da devolução **não levam `TurnID`** (`statusInstant.noTurn`: só round e `TickID`): a
   cobrança não é do turno, e o turno pode nunca virar linha. `unwrittenStatusEffects` vai inteiro (a
   ordem de prefixo pede).
+- **Pendência anterior ao turno.** `markSheetsUnwrittenLocked` guarda uma
+  cópia das barras. Se o turno mudar a mesma ficha, `pendingSheet.prior`
+  conserva a marca anterior. Ao cobrar outra ficha, o relógio recupera
+  essa cópia e deixa a mudança do turno para o fechamento. Ver o
+  [exemplo com Stamina e tratamento](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
 - **Mesma ficha, cobrança e Vida do turno (aceito).** Se uma ficha leva uma cobrança do relógio e uma
   mudança de Vida dentro do turno aberto, o `Save` do relógio grava a barra **atual** dela, com a Vida
   do turno junto: a barra é um retrato da ficha e não se separa. Raro; a Vida do turno é gravada antes.

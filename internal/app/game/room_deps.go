@@ -144,8 +144,8 @@ type RoomDeps struct {
 	// nil: a sala recusa esses comandos (game_error).
 	StatusEffectsUC appmatch.IStatusEffects
 	// StatusEffectRepo grava as mudanças de efeitos de status feitas fora de um turno e lê os de
-	// um NPC que entra ao vivo. nil: nada é gravado fora de turno nem acumulado para depois (as
-	// mudanças com turno aberto seguem com o fechamento do mesmo jeito, pelo RoundRepo).
+	// um NPC que entra ao vivo. Sem ele, o lote ainda leva seus próprios efeitos
+	// e as mudanças dentro de um turno vão com o fechamento pelo RoundRepo.
 	StatusEffectRepo IStatusEffectRepo
 	VitalViewersRepo IVitalViewersWriter
 	// SkillTestsUC são os comandos dos testes de perícia e de atributo (pedir, rolar, decidir a
@@ -157,8 +157,8 @@ type RoomDeps struct {
 	// (editar, tirar, acrescentar, reordenar). nil: a sala recusa esses comandos (game_error).
 	ChainTestsUC appmatch.IChainTests
 	// SkillTestRepo grava, fora de turno, os lotes de testes com os status e as barras do mesmo
-	// comando (uma transação). nil: a sala cai no flushStatusEffects e não grava os lotes fora de
-	// turno (com turno aberto, eles seguem com o fechamento pelo RoundRepo).
+	// comando (uma transação). Sem ele, tudo fica pendente até que outro
+	// gravador possa levar o conjunto, como no fechamento de turno.
 	SkillTestRepo ISkillTestRepo
 	// UserPrefRepo guarda as preferências do mestre (o "rolar quem falta"). nil: vale o padrão.
 	UserPrefRepo IUserPrefRepo
@@ -172,6 +172,8 @@ type RoomDeps struct {
 	RealTimeChargeEvery time.Duration
 	// Barreira de integração na chegada de um comando ou da retomada do mestre.
 	beforeMasterLock func(*sync.RWMutex, bool)
+	// Barreira de integração antes de o fechamento tomar persistMu.
+	beforeTurnWrite func()
 	// Barreira de teste na entrada sob r.mu e na saída do comando.
 	observeSkillTestChange func() func()
 }
