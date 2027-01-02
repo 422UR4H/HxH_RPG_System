@@ -499,6 +499,11 @@ mappings:
         confidence: directly_affected
         reason: Aviso de efeito exclusivo para o jogador
     notes: Comandos do mestre, status_effects_updated, onlyYou, projeção, momento da gravação, blocked_by_status, statusNotes
+  - code_path: internal/app/game/status_views_test.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Descarte das listas vazias no cache e preservação da última lista de quem perdeu a visão.
   - code_path: internal/app/game/sight.go
     dev_docs:
       - path: docs/dev/api/match-npcs.md

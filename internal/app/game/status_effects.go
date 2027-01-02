@@ -965,8 +965,8 @@ func (r *Room) statusSubjectLocked(charID uuid.UUID) (statuseffect.Subject, bool
 
 // ─── envio ──────────────────────────────────────────────────────────────────
 
-// emptyStatusList é como uma lista vazia sai no fio; um personagem sem entrada no cache vale
-// por ela (o jogador nunca recebeu nada dele, então não há o que apagar).
+// emptyStatusList é a lista vazia no fio. Sem entrada no cache, o jogador
+// nunca recebeu a lista dessa ficha ou já recebeu []. Não há o que apagar.
 var emptyStatusList = []byte("[]")
 
 // syncStatusViews manda, a cada conectado (o mestre incluído), a lista nova de cada personagem
