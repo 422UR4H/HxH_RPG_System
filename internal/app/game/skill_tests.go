@@ -224,7 +224,7 @@ func (r *Room) handleRollSkillTest(client *Client, raw json.RawMessage) {
 	}
 	r.runSkillTestChange(client, func(s *matchsession.MatchSession, now time.Time) (appmatch.SkillTestChange, error) {
 		return r.deps.SkillTestsUC.Roll(s, client.userUUID, p.TestID, swapTo, now)
-	}, skillTestRun{})
+	}, skillTestRun{rollID: p.TestID})
 }
 
 // handleDecideSkillTestSwap é a decisão do mestre sobre a troca pedida. O teste resolve aqui: o
@@ -376,8 +376,19 @@ func (r *Room) runSkillTestChange(
 		done := observe()
 		defer done()
 	}
-	// O jogador pode rolar durante a gravação do turno anterior. Só o fim
-	// da partida exige esperar antes de gastar dados, inclusive na troca.
+	// Fora de turno, a nova gravação pode incluir um resultado de A
+	// no retrato do lote ou o dano de A na Vida da mesma ficha. Antes
+	// de rolar, deixe o fechamento reunir o teste e as consequências.
+	for {
+		ready := r.closingSkillTestLocked(opts.rollID)
+		if ready == nil {
+			break
+		}
+		r.mu.Unlock()
+		<-ready
+		r.mu.Lock()
+	}
+	// Confira o fim antes de gastar dados, inclusive na troca.
 	if r.ending {
 		r.mu.Unlock()
 		r.persistMu.Lock()
@@ -482,6 +493,9 @@ func (r *Room) fixSkillTestStunViewersLocked(
 
 // skillTestRun ajusta o runSkillTestChange de um comando.
 type skillTestRun struct {
+	// Só a rolagem pode concorrer com o fechamento. Os comandos do mestre
+	// já passam por masterTurnMu.
+	rollID uuid.UUID
 	// onlyCheck, se não Nil, limita os jogadores que recebem o lote aos leitores desse teste (a
 	// decisão de troca muda só ele; o mestre recebe sempre).
 	onlyCheck uuid.UUID
@@ -637,6 +651,45 @@ func orderedSkillTests(m map[uuid.UUID]skilltest.Batch) []skilltest.Batch {
 		return out[i].ID.String() < out[j].ID.String()
 	})
 	return out
+}
+
+// closingSkillTestLocked só faz esperar uma rolagem fora de turno que
+// depende de um fechamento. Se B já abriu, a rolagem vai com B e pode seguir.
+// O chamador segura r.mu para escrita e refaz a consulta após esperar.
+func (r *Room) closingSkillTestLocked(testID uuid.UUID) <-chan struct{} {
+	if testID == uuid.Nil || len(r.pendingTurns) == 0 || r.session == nil || r.openTurnIDLocked() != uuid.Nil {
+		return nil
+	}
+	for _, b := range r.session.SkillTestBatches() {
+		check := b.Check(testID)
+		if check == nil {
+			continue
+		}
+		for _, w := range r.pendingTurns {
+			if !w.affectsSkillTest(b.ID, check.CharacterID) {
+				continue
+			}
+			if w.skillTestsTaken == nil {
+				w.skillTestsTaken = make(chan struct{})
+			}
+			return w.skillTestsTaken
+		}
+	}
+	return nil
+}
+
+func (w *turnWrites) affectsSkillTest(batchID, characterID uuid.UUID) bool {
+	if _, ok := w.skillTests[batchID]; ok {
+		return true
+	}
+	for _, b := range w.skillTests {
+		for _, c := range b.Checks {
+			if c.CharacterID == characterID && c.Consequence != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // holdSkillTestWriteLocked guarda o retrato do lote pela regra da casa e diz se ele deve ser

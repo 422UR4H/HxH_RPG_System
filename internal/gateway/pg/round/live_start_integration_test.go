@@ -138,27 +138,8 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool, options ...fu
 		pool: pool, master: uuid.MustParse(master), player: uuid.MustParse(player),
 		campaign: uuid.MustParse(campaign), match: uuid.MustParse(id),
 	}
-	sheets := pgsheet.NewRepository(pool)
-	character := func(owner, gm *uuid.UUID, name string) uuid.UUID {
-		profile := cssheet.CharacterProfile{
-			NickName: name, FullName: name, Alignment: "Neutral",
-			Birthday: time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC),
-		}
-		sheet, err := cssheet.NewCharacterSheetFactory().Build(owner, gm, &f.campaign, profile, nil, nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sheet.UUID = uuid.New()
-		if err = sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(10_000), enum.Energy); err != nil {
-			t.Fatal(err)
-		}
-		if err = sheets.CreateCharacterSheet(t.Context(), sheet); err != nil {
-			t.Fatal(err)
-		}
-		return sheet.UUID
-	}
-	f.pc = character(&f.player, nil, "Vigia")
-	f.npc = character(nil, &f.master, "Sigiloso")
+	f.pc = f.character(t, &f.player, nil, "Vigia")
+	f.npc = f.character(t, nil, &f.master, "Sigiloso")
 	pgtest.InsertTestEnrollment(t, pool, id, f.pc.String(), "accepted")
 	addParticipant(t, pool, f.match, f.npc)
 	effects := pgstatuseffect.NewRepository(pool)
@@ -173,6 +154,26 @@ func newOpeningTable(t *testing.T, pool *pgxpool.Pool, board bool, options ...fu
 		f.attach(t)
 	}
 	return f
+}
+
+func (f *openingTable) character(t *testing.T, owner, gm *uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+	profile := cssheet.CharacterProfile{
+		NickName: name, FullName: name, Alignment: "Neutral",
+		Birthday: time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	sheet, err := cssheet.NewCharacterSheetFactory().Build(owner, gm, &f.campaign, profile, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet.UUID = uuid.New()
+	if err = sheet.IncreaseExpForSkill(experience.NewUpgradeCascade(10_000), enum.Energy); err != nil {
+		t.Fatal(err)
+	}
+	if err = pgsheet.NewRepository(f.pool).CreateCharacterSheet(t.Context(), sheet); err != nil {
+		t.Fatal(err)
+	}
+	return sheet.UUID
 }
 
 type openingDice struct{}

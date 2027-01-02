@@ -125,6 +125,17 @@ o fechamento de B. `TestTurnCloseKeepsNextTurnRolls` confere as rolagens
 antes da cópia e durante a gravação. `TestTreatmentOnTurnChange` confere os
 valores na mesa e no PostgreSQL, inclusive após reiniciar a sala.
 
+Se A fecha **sem abrir B**, a próxima [rolagem de lote](../skill-tests.md#gravação)
+pode repetir no retrato do lote o resultado de A ou somar dano à mesma ficha
+em outro lote. A sala ordena essas gravações antes de aplicar a nova rolagem.
+Em `TestRollBetweenTurnCloseAndWrite`, a cobrança de um NPC ainda passa antes
+da cópia de A. Os dois jogadores continuam com Vida 30 e 20 no banco e o lote
+em v1. Se A gravar sozinho, ficam com 28 e 20 na v3. A v5 inclui os dois
+resultados, os dois efeitos Caído e as Vidas 28 e 18, mesmo se o banco
+recusou A e a gravação seguinte recuperou a primeira rolagem.
+`TestSeparateBatchesDuringTurnClose` cobre a soma de dois danos na mesma
+ficha e a gravação independente quando mudam tanto o lote quanto a ficha.
+
 Uma cobrança em outra ficha pode recuperar uma pendência anterior a A.
 Por exemplo, o mestre baixou a Stamina de 110 para 109 e a gravação falhou.
 A fecha sem dano. O tratamento de Sangrando em B leva a Vida de 30 para 29.

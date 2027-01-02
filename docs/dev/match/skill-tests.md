@@ -210,6 +210,18 @@ A **regra da casa** (a mesma dos status e das master actions):
   o jogador pode rolar enquanto a sala grava o turno anterior. `SkillTestsUC`
   preserva a Vida lida antes do dano para a sala gravar a rolagem e a perda
   de Vida juntas no fechamento do turno em que o jogador rolou.
+- **Entre o fechamento em memória e a gravação**, se não há outro turno aberto,
+  `closingSkillTestLocked` confere se o turno que fechou alterou o lote ou
+  se os testes dele têm consequências na mesma ficha. Nesses dois casos,
+  o novo `roll_skill_test` solta `r.mu` e espera antes de gastar dados.
+  `takeTurnWritesLocked` sinaliza pelo canal `skillTestsTaken` quando o
+  fechamento já tem `persistMu`. A sala retoma `r.mu` e confere a situação
+  de novo. O jogador pode rolar durante a escrita no banco, pois o próximo
+  gravador só fará sua cópia depois da confirmação ou da devolução das
+  pendências. O prazo de 15 segundos do próprio lote continua contando
+  a partir do momento em que seu gravador obtém `persistMu`.
+  Uma rolagem em outro lote de uma ficha independente pode seguir desde
+  o início, assim como a cobrança do relógio.
 - **Se a gravação falhar**, a sala mantém o lote, os efeitos e as barras
   pendentes até conseguir gravar o conjunto. A próxima edição de status
   ou de barra usa `flushSkillTestsLocked` se houver lote ou cobrança na

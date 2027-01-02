@@ -671,6 +671,10 @@ recuperada de um lote ainda aberto continua em `rolled`. Nova tentativa
 de rolar o mesmo teste devolve `skill_test_state`.
 
 - Cada mudança grava o **retrato inteiro do lote**; um retrato velho nunca sobrescreve um novo.
+- Se o turno acabou de fechar e nenhum outro abriu, a sala dá prioridade
+  à gravação do turno antes de aceitar outra rolagem do mesmo lote. O mesmo
+  vale para outro lote se um teste daquele turno afetou a mesma ficha.
+  Assim, na recarga, o resultado de cada rolagem acompanha seus efeitos e dano.
 - **Reinício do servidor:** o lote gravado fora de turno e **ainda aberto** volta quando a sessão
   nasce, **com os dados já caídos** (o clique não re-rola nada). Um lote criado com turno aberto que não
   fechou some com o turno.

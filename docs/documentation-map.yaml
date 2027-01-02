@@ -871,7 +871,7 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, rolagem durante o encerramento (D11), match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre, códigos e frases de erro'
+    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, espera do lote ou da ficha pelo fechamento pendente, rolagem durante o encerramento (D11), match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre, códigos e frases de erro'
   - code_path: internal/app/game/skill_tests_e2e_test.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -2243,6 +2243,8 @@ mappings:
 
   - code_path: internal/app/game/turn_writes.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
@@ -2260,8 +2262,9 @@ mappings:
       actions, as ações canceladas com o turno aberto (spec 2026-10-10 §8.1 P7) e moveViews (o que cada jogador da sessão viu do movimento aberto, pelo
       mesmo gate do turn_opened — openedMoveViewLocked em room.go; o GET /history
       projeta o move por ele); um dado novo do turno entra como campo aqui e em
-      TurnCloseData. A sala
-      fechar com turno aberto o perde inteiro, como um reinício (logDroppedTurn).
+      TurnCloseData. O fechamento avisa as rolagens que dependem das escritas
+      desse turno quando já tem persistMu. Se a sala fechar com turno aberto,
+      o turno se perde inteiro, como num reinício (logDroppedTurn).
 
   - code_path: internal/app/game/history_record.go
     dev_docs:
@@ -2430,11 +2433,13 @@ mappings:
 
   - code_path: internal/app/game/turn_integration.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Barreira para a cobrança entre a abertura do próximo turno e a gravação do anterior.
+    notes: Barreiras para a cobrança e para a rolagem entre o fim do turno e a cópia do fechamento.
   - code_path: internal/gateway/pg/round/live_recovery_integration_test.go
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2447,7 +2452,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
-    notes: Falha real da rolagem ou do fechamento do turno, recuperação no primeiro commit e retorno do jogador à partida ativa ou encerrada.
+    notes: Rolagens no mesmo lote ou na mesma ficha durante o fechamento, falha real de uma ou das duas gravações, recuperação no primeiro commit e retorno à partida ativa ou encerrada.
   - code_path: internal/gateway/pg/round/live_turn_integration_test.go
     dev_docs:
       - path: docs/dev/match/clock.md
