@@ -206,6 +206,13 @@ func TestDeathRevive(t *testing.T) {
 			t.Fatalf("writes=%d attempts=%d, want one failed attempt", len(writes), attempts)
 		}
 
+		// O aviso de Vida chega antes da lista de efeitos. Se ela ainda estiver a caminho,
+		// applyProneAndWait pode contar a remoção do Morto como a aplicação de Caído.
+		awaitStatusCount(t, "master", mc, 1)
+		if p := lastStatusUpdate(t, mc); p.CharacterID != f.npcID || p.StatusEffects == nil || len(p.StatusEffects) != 0 {
+			t.Fatalf("master: got %+v, want the NPC with [] after removing dead", p)
+		}
+
 		store.setFail(nil)
 		applyProneAndWait(t, master, mc, f.victimID)
 		writes, _ := store.snapshot()
