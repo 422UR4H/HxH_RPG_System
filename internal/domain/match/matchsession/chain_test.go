@@ -296,6 +296,26 @@ func TestChainRederivesOnStatusChange(t *testing.T) {
 	}
 }
 
+func TestChainAutoFailChangesWithTheReading(t *testing.T) {
+	f := newChainFixture(t)
+	a := bareAction(f.chars[0])
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, &matchsession.ChainSpec{Tests: f.subjects(enum.Hearing)}); err != nil {
+		t.Fatal(err)
+	}
+	ck := f.s.Chain(a.GetID()).Tests[0]
+	rolls := f.src.rolls
+	cause := effectOf(f.chars[0], statuseffect.KindSense, statuseffect.Params{Level: statuseffect.SenseNullified})
+	cause.Sense = statuseffect.SenseHearing
+	changeStatus(f.s, f.chars[0], cause)
+	if !ck.Outcome.AutoFailed || !slices.Equal(ck.AutoFailEffectIDs, []uuid.UUID{cause.ID}) {
+		t.Errorf("causes = %v, want hearing %s", ck.AutoFailEffectIDs, cause.ID)
+	}
+	changeStatus(f.s, f.chars[0])
+	if ck.Outcome.AutoFailed || len(ck.AutoFailEffectIDs) != 0 || len(ck.AutoFailKinds) != 0 || f.src.rolls != rolls {
+		t.Fatalf("expected the original roll without causes, got %+v (%d new rolls)", ck, f.src.rolls-rolls)
+	}
+}
+
 func TestChainDroppedWithCancel(t *testing.T) {
 	f := newChainFixture(t)
 	a := bareAction(f.chars[0])

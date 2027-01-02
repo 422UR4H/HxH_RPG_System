@@ -590,30 +590,25 @@ func (r *Room) playerSkillTestBatchLocked(b *skilltest.Batch, pid uuid.UUID) (Pl
 		if !ok {
 			continue
 		}
-		var kinds []string
-		if v.AutoFailed {
-			kinds = r.visibleKindsLocked(c.CharacterID, pid, v.AutoFailKinds)
-		}
+		kinds := r.visibleAutoFailKindsLocked(c, v, pid)
 		out.Tests = append(out.Tests, skilltestwire.PlayerTestOf(v, kinds))
 	}
 	return out, len(out.Tests) > 0
 }
 
-// visibleKindsLocked filtra kinds pelos efeitos do personagem que pid vê (statuseffect.Listed,
-// a mesma regra da projeção dos status). Nunca nil: vazio = um status que ele não conhece (L8).
-// O chamador segura r.mu.
-func (r *Room) visibleKindsLocked(charID, pid uuid.UUID, kinds []statuseffect.Kind) []string {
+// visibleAutoFailKindsLocked usa a visão e a lista de status de agora, mas só
+// aceita efeitos que causaram esta falha. Sem a identidade gravada, a causa
+// fica desconhecida (L8). O chamador segura r.mu (leitura basta).
+func (r *Room) visibleAutoFailKindsLocked(c *skilltest.Check, v skilltest.CheckView, pid uuid.UUID) []string {
 	out := []string{}
-	if r.session == nil {
+	if !v.AutoFailed || len(c.AutoFailEffectIDs) == 0 {
 		return out
 	}
-	subject, pcPublic := r.statusSubjectLocked(charID)
-	viewer := statuseffect.Viewer{UserID: pid}
-	effects := r.session.StatusEffectsOf(charID)
-	for _, k := range kinds {
+	effects, _ := r.projectStatusEffectsLocked(c.CharacterID, pid, false)
+	for _, k := range v.AutoFailKinds {
 		for _, e := range effects {
-			if e.Kind == k && statuseffect.Listed(e, viewer, subject, pcPublic) {
-				out = append(out, string(k))
+			if e.Kind == string(k) && e.ID != uuid.Nil && slices.Contains(c.AutoFailEffectIDs, e.ID) {
+				out = append(out, e.Kind)
 				break
 			}
 		}

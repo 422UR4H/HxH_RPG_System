@@ -442,10 +442,7 @@ func (s *MatchSession) walkChainOn(id uuid.UUID, a *action.Action) ChainHappenin
 		if contest {
 			s.recordEscape(t, out)
 		}
-		t.AutoFailKinds = nil
-		if out.AutoFailed {
-			t.AutoFailKinds = statuseffect.RollEffectOf(effects, t.Subject.StatusTest()).AutoFailKinds
-		}
+		recordAutoFailCauses(t, out.AutoFailed, effects)
 		return out
 	}, now)
 	a.Chain = action.ChainEffect{

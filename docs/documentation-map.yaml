@@ -547,6 +547,8 @@ mappings:
     notes: Aplicar, editar, remover (sem I/O); tudo ou nada
   - code_path: internal/domain/statuseffect/roll_effect.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -878,7 +880,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
-    notes: Comandos, leitores, recarga de lotes e recuperação das consequências sem um dos gravadores.
+    notes: Comandos, leitores, visibilidade da causa da falha automática, recarga de lotes e recuperação das consequências sem um dos gravadores.
   - code_path: internal/app/game/skill_tests_end_e2e_test.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -903,7 +905,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: possibly_affected
-    notes: 'skill_test_batches, skill_tests e skill_test_viewers (granted_at); Write em retrato (só sobe a version), LoadOpen, ListForMatch'
+    notes: 'skill_test_batches, skill_tests e skill_test_viewers (granted_at), causas em skill_tests.body.autoFailEffectIds, Write em retrato (só sobe a version), LoadOpen, ListForMatch'
   - code_path: internal/gateway/pg/userpref/
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -1077,6 +1079,7 @@ mappings:
     notes: >-
       TestSkippedMoveSurvivesChainChanges verifica abertura, reconexão, fuga,
       fechamento e declaração gravada após remover ou substituir a corrente.
+      TestChainAutoFailOnlyNamesVisibleCause confere a causa no envio e na reconexão.
   - code_path: internal/app/game/chain_ledger.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -1794,6 +1797,12 @@ mappings:
       components by bare Go type name across every registered package and
       internal/app/api/sheet already has an unrelated Skill DTO — see
       api/routes_registration_test.go's own doc for that collision class.
+
+  - code_path: internal/app/api/match/get_match_history_skill_tests_test.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+    notes: Lotes e correntes no histórico, com a causa da falha automática oculta para jogadores.
 
   - code_path: internal/app/api/match/get_match_history.go
     dev_docs:

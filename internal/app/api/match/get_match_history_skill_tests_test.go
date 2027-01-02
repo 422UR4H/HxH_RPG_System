@@ -31,8 +31,8 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 		Difficulty: skilltest.Difficulty{Value: 15}, Condition: action.RollCondition{Bias: 1},
 		Producer: skilltest.ProducerPlayer, State: skilltest.StateRolled,
 		Outcome:       &service.RollOutcome{Total: 12, Dice: []int{4, 5}, AutoFailed: true},
-		AutoFailKinds: []statuseffect.Kind{statuseffect.KindProne},
-		Consequence:   &skilltest.Consequence{Died: false},
+		AutoFailKinds: []statuseffect.Kind{statuseffect.KindProne}, AutoFailEffectIDs: []uuid.UUID{uuid.New()},
+		Consequence: &skilltest.Consequence{Died: false},
 	}
 	batch := skilltest.Batch{
 		ID: uuid.New(), Display: skilltest.DisplayAfterRoll, Public: true, Passive: false,
@@ -44,7 +44,12 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 
 	tree := func(master bool) []match.HistoryScene {
 		hb := match.HistorySkillTestBatch{Batch: batch, Master: true}
+		chain := match.HistoryChain{
+			Chain:  skilltest.Chain{ActionID: act.GetID(), Origin: skilltest.OriginAction, Tests: []*skilltest.Check{check}},
+			Master: master,
+		}
 		if !master {
+			chain.Tests = []skilltest.ChainTest{{Check: check, View: view}}
 			hb = match.HistorySkillTestBatch{Batch: header, Views: []skilltest.CheckView{view}}
 		}
 		return []match.HistoryScene{{
@@ -53,7 +58,7 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 				UUID: uuid.New(), Mode: "Race", CreatedAt: now,
 				Turns: []match.HistoryTurn{
 					{UUID: turnUUID, CreatedAt: now, FinishedAt: now, Action: *act, Reactions: []action.Action{},
-						SkillTestBatches: []match.HistorySkillTestBatch{hb}},
+						ActionChain: &chain, SkillTestBatches: []match.HistorySkillTestBatch{hb}},
 					// Antes do caso de uso (nil): ainda [] no fio.
 					{UUID: uuid.New(), CreatedAt: now, FinishedAt: now, Action: *act, Reactions: []action.Action{}},
 				},
@@ -66,6 +71,7 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 		Scenes []struct {
 			Rounds []struct {
 				Turns []struct {
+					Action           struct{ Chain map[string]any }
 					SkillTestBatches []map[string]any `json:"skillTestBatches"`
 				} `json:"turns"`
 				Events []struct {
@@ -79,6 +85,9 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 	}
 	decode := func(t *testing.T, body []byte) wire {
 		t.Helper()
+		if strings.Contains(string(body), check.AutoFailEffectIDs[0].String()) {
+			t.Fatalf("history exposed a cause id: %s", body)
+		}
 		var w wire
 		if err := json.Unmarshal(body, &w); err != nil {
 			t.Fatalf("unmarshal: %v\n%s", err, body)
@@ -139,6 +148,13 @@ func TestGetMatchHistoryCarriesSkillTestBatches(t *testing.T) {
 			if _, has := b[k]; has {
 				t.Fatalf("a player's batch carries %q: %s", k, body)
 			}
+		}
+		chain := testsOf(t, ro.Turns[0].Action.Chain)
+		if len(chain) != 1 || chain[0]["autoFailed"] != true {
+			t.Fatalf("player missing the automatic failure in the chain: %v", chain)
+		}
+		if causes, ok := chain[0]["autoFailedBy"].([]any); !ok || len(causes) != 0 {
+			t.Fatalf("player must see an unknown cause in the chain: %v", chain)
 		}
 		if b["displayMode"] != "afterRoll" {
 			t.Fatalf("player batch = %+v", b)

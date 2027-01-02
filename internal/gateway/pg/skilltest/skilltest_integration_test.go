@@ -138,7 +138,7 @@ func fullCheck(batch, sheet, viewer uuid.UUID, at time.Time) *skilltest.Check {
 			Passive: true, Total: 16, IsCritical: true, IsCriticalFailure: true,
 			Rolled: []int{3, 9, 12}, AutoFailed: true,
 		},
-		AutoFailKinds: []statuseffect.Kind{statuseffect.KindStunned},
+		AutoFailKinds: []statuseffect.Kind{statuseffect.KindStunned}, AutoFailEffectIDs: []uuid.UUID{uuid.New()},
 		Consequence: &skilltest.Consequence{
 			Applied: []uuid.UUID{uuid.New()}, Skipped: []statuseffect.Kind{statuseffect.KindProne},
 			Damage: &skilltest.DamageResult{
@@ -208,6 +208,30 @@ func TestSkillTestRepository(t *testing.T) {
 		all, err := repo.ListForMatch(ctx, fx.match)
 		if err != nil || len(all) != 1 || !reflect.DeepEqual(all[0], b) {
 			t.Fatalf("list for match = %+v (%v), want the same batch", all, err)
+		}
+	})
+
+	t.Run("legacy auto failure retains kinds without effect ids", func(t *testing.T) {
+		pgtest.TruncateAll(t, pool)
+		fx := seed(t, pool)
+		b := newBatch(fx, 1, now(), fx.sheetA)
+		c := b.Checks[0]
+		c.Subject = skilltest.Subject{Skill: enum.Hearing}
+		c.State, c.Outcome = skilltest.StateRolled, &service.RollOutcome{AutoFailed: true}
+		c.AutoFailKinds = []statuseffect.Kind{statuseffect.KindSense}
+		c.AutoFailEffectIDs = []uuid.UUID{uuid.New()}
+		if err := repo.Write(ctx, []skilltest.Batch{b}, nil, nil, appmatch.AutomaticWrites{}); err != nil {
+			t.Fatal(err)
+		}
+		tag, err := pool.Exec(ctx, `UPDATE skill_tests SET body = body - 'autoFailEffectIds'
+			WHERE uuid = $1 AND body ? 'autoFailEffectIds'`, c.ID)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("expected a persisted cause to remove: %v (%v)", tag, err)
+		}
+		c.AutoFailEffectIDs = nil
+		got, err := repo.LoadOpen(ctx, fx.match)
+		if err != nil || !reflect.DeepEqual(got, []skilltest.Batch{b}) {
+			t.Fatalf("legacy batch lost the recorded failure or inferred a new cause: %+v (%v)", got, err)
 		}
 	})
 

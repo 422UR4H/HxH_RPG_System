@@ -574,11 +574,19 @@ func (s *MatchSession) resolveSkillTest(
 	if producer != "" {
 		c.Producer = producer
 	}
-	if out.AutoFailed {
-		c.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[c.CharacterID], c.Subject.StatusTest()).AutoFailKinds
-	}
+	recordAutoFailCauses(c, out.AutoFailed, s.statusEffects[c.CharacterID])
 	at := now
 	c.ResolvedAt = &at
+}
+
+// recordAutoFailCauses guarda a leitura que deu o resultado do lote ou da corrente.
+// Uma nova leitura da corrente substitui a anterior, inclusive quando deixa de falhar.
+func recordAutoFailCauses(c *skilltest.Check, failed bool, effects []statuseffect.Effect) {
+	var roll statuseffect.RollEffect
+	if failed {
+		roll = statuseffect.RollEffectOf(effects, c.Subject.StatusTest())
+	}
+	c.AutoFailKinds, c.AutoFailEffectIDs = roll.AutoFailKinds, roll.AutoFailEffectIDs
 }
 
 // leaveSkillTestUnrolled fecha o teste sem rolar: não há dados, total, nem consequência, e

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
+	"github.com/google/uuid"
 )
 
 // Test descreve um teste de dados para a leitura dos status: o que ele é, não como rola.
@@ -31,6 +32,8 @@ type RollEffect struct {
 	// AutoFailKinds são só os efeitos cuja peça de falha automática alcançou o teste (ordenados e
 	// sem repetição): quem causou o "falhou automaticamente", sem os que só pesam no teste.
 	AutoFailKinds []Kind
+	// AutoFailEffectIDs identifica cada efeito causador, mesmo quando vários têm o mesmo tipo.
+	AutoFailEffectIDs []uuid.UUID
 }
 
 // RollEffectOf soma as peças de todos os efeitos que alcançam o teste. Não lê as restrições
@@ -78,6 +81,9 @@ func RollEffectOf(effects []Effect, t Test) RollEffect {
 					r.AutoFail = true
 					r.Kinds = addKind(r.Kinds, e.Kind)
 					r.AutoFailKinds = addKind(r.AutoFailKinds, e.Kind)
+					if e.ID != uuid.Nil {
+						r.AutoFailEffectIDs = append(r.AutoFailEffectIDs, e.ID)
+					}
 				}
 			case PieceReactionRestricted:
 				if t.Reaction == "" || p.Reaction != t.Reaction {

@@ -537,6 +537,13 @@ e **não entra** na lista (não é linha). Para os jogadores:
 (sai o Escondido, a peça entra na visão) **não** passa a ver o teste, e quem deixa de enxergar continua
 a ver o que já era dele.
 
+**A causa da falha automática** segue a visibilidade do efeito a cada envio, inclusive na
+reconexão. Nos lotes e nas correntes, o jogador só recebe o tipo em `autoFailedBy` se enxerga
+o personagem e vê o efeito que causou aquela falha. Ver a Visão anulada não explica uma falha
+de Audição. Remover a Audição anulada e aplicar outra também não explica o resultado anterior.
+Sem uma causa identificável e visível, o teste continua com `autoFailed: true` e
+`autoFailedBy: []`. No [histórico](match-history.md), a lista do jogador fica sempre vazia.
+
 **O padrão de `public` quando o pedido não a traz** (`skilltest.PublicByDefault`, o servidor decide):
 
 1. Se a falha aplica **qualquer** status que **não** é público por padrão (a coluna "Padrão de quem vê"

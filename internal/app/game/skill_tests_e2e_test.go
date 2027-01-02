@@ -127,7 +127,8 @@ type stTestMsg struct {
 	AutoFailed   bool            `json:"autoFailed"`
 	AutoFailedBy *[]string       `json:"autoFailedBy"`
 	Outcome      *struct {
-		Total int `json:"total"`
+		Total      int  `json:"total"`
+		AutoFailed bool `json:"autoFailed"`
 	} `json:"outcome"`
 	Consequence json.RawMessage `json:"consequence"`
 }
@@ -1185,6 +1186,152 @@ func TestSkillTestRecoveryWithMissingWriter(t *testing.T) {
 			assertOps(t, "falha", w.ops, op(f.victimID, "prone"))
 			if _, ok := barsOf(w.bars, f.victimID); !ok {
 				t.Error("o dano ficou de fora da recuperação")
+			}
+		})
+	}
+}
+
+// A Visão e a Audição anuladas têm o mesmo tipo, mas só uma causa a falha.
+func (h *hiddenTable) nullifySense(t *testing.T, char uuid.UUID, sense, audience string) uuid.UUID {
+	t.Helper()
+	p := applyAndWait(t, h.master, h.mc, map[string]any{
+		"characterIds": []uuid.UUID{char}, "kind": "sense", "sense": sense,
+		"params": map[string]any{"level": "nullified"}, "visibility": map[string]any{"mode": audience},
+	})
+	for _, e := range p.StatusEffects {
+		if e.Sense == sense && e.ID != uuid.Nil {
+			return e.ID
+		}
+	}
+	t.Fatalf("missing %s in %+v", sense, p)
+	return uuid.Nil
+}
+
+// O teste continua visível. Só a explicação varia entre leitores e entre envios.
+func assertHearingFailure(t *testing.T, who string, payload any, testID, cause uuid.UUID, want string) {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct{ Tests []stTestMsg }
+	if err := json.Unmarshal(raw, &p); err != nil || len(p.Tests) != 1 {
+		t.Fatalf("%s: expected one test, got %s (%v)", who, raw, err)
+	}
+	c := p.Tests[0]
+	failed := c.AutoFailed && c.Total != nil && *c.Total == 0
+	if who == "master" {
+		failed = c.Outcome != nil && c.Outcome.AutoFailed
+	}
+	if c.ID != testID || c.Subject.Skill != "Hearing" || c.State != "rolled" || !failed {
+		t.Fatalf("%s: expected the failed Hearing check %s, got %s", who, testID, raw)
+	}
+	if strings.Contains(string(raw), cause.String()) || strings.Contains(string(raw), "autoFailEffectIds") {
+		t.Errorf("%s: test exposed the effect id: %s", who, raw)
+	}
+	if got, _ := json.Marshal(c.AutoFailedBy); string(got) != want {
+		t.Errorf("%s: autoFailedBy = %s, want %s", who, got, want)
+	}
+}
+
+func TestE2E_SkillTestAutoFailNeedsCurrentSight(t *testing.T) {
+	for _, tc := range []struct {
+		name, audience string
+		hidden         bool
+		want           string
+	}{
+		{"public hearing in sight", "public", false, `["sense"]`},
+		{"public hearing out of sight", "public", true, `[]`},
+		{"private hearing beside public vision", "owner", false, `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, &fakeSkillTestStore{}, &fakeStatusEffectStore{})
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			req := skillRequest(5, f.victimID)
+			req["subject"], req["public"] = map[string]any{"skill": "Hearing"}, true
+			sendRequestSkillTest(t, m, req)
+			awaitSkillTestCount(t, "bystander", bc, 1)
+			start := lastSkillTestUpdate(t, "bystander", bc).Batch.Tests[0]
+			if start.State != "awaiting" {
+				t.Fatalf("test already resolved at request: %+v", start)
+			}
+
+			if tc.hidden {
+				h.hide(t, f.victimID, nil)
+			}
+			h.nullifySense(t, f.victimID, "vision", "public")
+			cause := h.nullifySense(t, f.victimID, "hearing", tc.audience)
+			sendRollSkillTest(t, p, start.ID)
+			for who, reader := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+				awaitSkillTestCount(t, who, reader, 2)
+				want := `["sense"]`
+				if who == "bystander" {
+					want = tc.want
+				}
+				assertHearingFailure(t, who, rawLast(t, who, reader, game.MsgTypeSkillTestBatchUpdated)["batch"], start.ID, cause, want)
+			}
+			full := reconnectMatchFullState(t, f, b, f.bystanderUUID)
+			if len(full.SkillTestBatches) != 1 {
+				t.Fatalf("bystander lost the open batch: %+v", full.SkillTestBatches)
+			}
+			assertHearingFailure(t, "bystander on reconnect", full.SkillTestBatches[0], start.ID, cause, tc.want)
+		})
+	}
+}
+
+func TestE2E_SkillTestAutoFailRechecksOriginalEffect(t *testing.T) {
+	for _, change := range []string{"share", "revoke", "remove", "replace", "legacy"} {
+		t.Run(change, func(t *testing.T) {
+			f := newSkillTestFixture(t, &fakeSkillTestStore{}, &fakeStatusEffectStore{})
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			cause := h.nullifySense(t, f.victimID, "hearing", "owner")
+			req := skillRequest(5, f.victimID)
+			req["subject"], req["public"] = map[string]any{"skill": "Hearing"}, true
+			sendRequestSkillTest(t, m, req)
+			awaitSkillTestCount(t, "owner", pc, 1)
+			id := lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID
+			assertHearingFailure(t, "owner", rawLast(t, "owner", pc, game.MsgTypeSkillTestBatchUpdated)["batch"], id, cause, `["sense"]`)
+
+			want := `[]`
+			switch change {
+			case "remove", "replace":
+				sendWS(t, m, "remove_status_effect", map[string]any{"statusEffectId": cause})
+				awaitStatusCount(t, "master", mc, 2)
+				if change == "replace" && h.nullifySense(t, f.victimID, "hearing", "public") == cause {
+					t.Fatal("reapplication must create a distinct effect")
+				}
+			case "share", "revoke":
+				visibility := map[string]any{"mode": "players", "playerIds": []uuid.UUID{}}
+				if change == "share" {
+					visibility, want = map[string]any{"mode": "public"}, `["sense"]`
+				}
+				sendWS(t, m, "edit_status_effect", map[string]any{"statusEffectId": cause, "visibility": visibility})
+				awaitStatusCount(t, "master", mc, 2)
+			case "legacy":
+				// O registro antigo só conhecia o tipo, mesmo quando o efeito atual parece ser o mesmo.
+				f.inRoomLock(t, func() {
+					f.session.SkillTestBatches()[0].Checks[0].AutoFailEffectIDs = nil
+				})
+			}
+			for who, reader := range map[string]struct {
+				old *websocket.Conn
+				id  uuid.UUID
+			}{
+				"owner": {p, f.playerUUID}, "bystander": {b, f.bystanderUUID}, "master": {m, f.masterUUID},
+			} {
+				full := reconnectMatchFullState(t, f, reader.old, reader.id)
+				if len(full.SkillTestBatches) != 1 {
+					t.Fatalf("%s lost the open batch: %+v", who, full.SkillTestBatches)
+				}
+				expected := want
+				if who == "master" {
+					expected = `["sense"]`
+				}
+				assertHearingFailure(t, who, full.SkillTestBatches[0], id, cause, expected)
 			}
 		})
 	}

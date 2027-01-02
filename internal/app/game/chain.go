@@ -556,10 +556,7 @@ func (r *Room) playerChainFormLocked(
 	}
 	out := skilltestwire.PlayerChainHeader(ch, proj.Steps)
 	for _, ct := range proj.Tests {
-		var kinds []string
-		if ct.View.AutoFailed {
-			kinds = r.visibleKindsLocked(ct.Check.CharacterID, pid, ct.View.AutoFailKinds)
-		}
+		kinds := r.visibleAutoFailKindsLocked(ct.Check, ct.View, pid)
 		out.Tests = append(out.Tests, skilltestwire.PlayerCheckOf(ct.Check, ct.View, kinds))
 	}
 	return ActionChainUpdatedPayload{ActionID: ch.ActionID, TurnID: r.chainTurnIDLocked(ch.ActionID), Chain: out}, true
