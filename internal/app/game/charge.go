@@ -36,6 +36,8 @@ type chargeNews struct {
 	laterStatus []uuid.UUID
 	batchStatus *settledStatus
 	tests       []*skilltest.Check
+	// Fichas da cobrança cujas listas podem esperar uma corrente.
+	related []uuid.UUID
 	// O acerto da fila e do turno aberto (settleChargeLocked, I-1 da revisão final): as canceladas
 	// a gravar já (fora de turno), a fila re-descrita ao mestre, as âncoras que seguiram uma
 	// reação refeita e a resolução nova do turno aberto.
@@ -134,6 +136,15 @@ func (r *Room) recordChargeLocked(
 	// pelo comando que fechou o round; as outras podem correr com um turno aberto.
 	if res.Charge.Cause != matchsession.ChargeRound {
 		r.settleChargeLocked(&out, writes, res.DeathSwaps, queuedBefore)
+	}
+	if res.Charge.Cause == matchsession.ChargeRealTime && len(out.tests) > 0 {
+		// Inclua quem rolou sem mudar pontos, as âncoras que seguiram
+		// a reação e o Preso cujo aviso de soltar depende de outra ficha.
+		ids := append(chargedCharacters(res), out.followed...)
+		for _, ck := range out.tests {
+			ids = append(ids, ck.CharacterID)
+		}
+		out.related = r.withHeldLocked(ids)
 	}
 	return out
 }

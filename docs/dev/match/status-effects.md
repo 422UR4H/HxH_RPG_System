@@ -610,9 +610,12 @@ Se a cobrança e uma corrente mudam a mesma ficha, a projeção já enxerga o
 resultado da corrente. `beforeChains` identifica as fichas que a sala vai
 anunciar depois de `action_chain_updated`. A cobrança e a retirada de âncoras
 no fechamento usam `syncStatusViewsExcept` para aguardar esse anúncio sem
-atualizar o cache dessas fichas. Se um teste automático depende dessa lista,
-a leva inteira espera a última lista que precisa sair. A sala ainda verifica
-o fim da partida antes de enviá-la. A gravação da cobrança não muda.
+atualizar o cache dessas fichas. Para saber até quando os testes automáticos
+esperam, a sala considera todas as fichas da cobrança em `chargeNews.related`.
+Essa lista inclui quem perdeu Vida, mudou de status ou rolou, as fichas cujas
+âncoras mudaram e quem está Preso a uma delas. A última corrente que atualiza uma
+dessas listas envia a leva inteira, depois de conferir o fim da partida.
+A gravação e a seleção dos leitores continuam no momento da cobrança.
 
 **`syncSight`** é o ponto de reacerto depois de tudo que pode mudar a visão (peça que andou ou
 saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogador, a vista dele) +

@@ -102,8 +102,8 @@ func (n chainNews) merge(o chainNews) chainNews {
 }
 
 // beforeChains deixa a projeção final das fichas para depois das correntes.
-// Quando a cobrança tem um teste automático de uma delas, a leva inteira
-// espera pela última lista de que depende, sem mudar a gravação.
+// A leva de testes espera a última lista da cobrança, mesmo que uma ficha
+// tenha rolado e outra tenha mudado só a reserva. A gravação não espera.
 func (p *elapsedCharge) beforeChains(groups ...*chainNews) {
 	for _, group := range slices.Backward(groups) {
 		start := len(p.laterStatus)
@@ -114,7 +114,7 @@ func (p *elapsedCharge) beforeChains(groups ...*chainNews) {
 		}
 		chars := p.laterStatus[start:]
 		for i, news := range p.news {
-			if slices.ContainsFunc(news.tests, func(ck *skilltest.Check) bool { return slices.Contains(chars, ck.CharacterID) }) {
+			if len(news.tests) > 0 && slices.ContainsFunc(chars, func(id uuid.UUID) bool { return slices.Contains(news.related, id) }) {
 				group.elapsedTests = append(group.elapsedTests, news.tests)
 				p.news[i].tests = nil
 			}
