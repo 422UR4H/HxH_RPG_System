@@ -413,6 +413,10 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
     notes: end_match, match_ended, fechamento 4002
@@ -845,17 +849,34 @@ mappings:
     notes: 'SkillTestsUC aplica os status da falha antes de calcular a Defesa e o dano (D6–D7). Um status posterior preserva esse resultado. Morte em D8.'
   - code_path: internal/app/game/skill_tests.go
     dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: possibly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: possibly_affected
     game_docs:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre; códigos e frases de erro'
+    notes: 'Os quatro comandos WS, leitores fixados no pedido (D3), projeção por destinatário, regra da casa de gravação, rolagem durante o encerramento (D11), match_full_state (skillTestBatches, skillTestRollMissing, skillTestPrivateByDefault), preferência do mestre, códigos e frases de erro'
+  - code_path: internal/app/game/skill_tests_end_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: Rolagem com e sem troca durante o encerramento, prazo comum ao preparo das linhas de cena e round e à escrita do lote, recuperação da finta cancelada, do lote, dos efeitos e da Vida no fim.
   - code_path: internal/app/wire/skilltestwire/
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -2331,7 +2352,7 @@ mappings:
     dev_docs:
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Dependências da sala e barreira de integração dos comandos e da retomada do mestre.
+    notes: Dependências da sala e barreiras dos testes de rolagem, comandos e retomada do mestre.
 
   - code_path: internal/app/game/room_stop_test.go
     dev_docs:

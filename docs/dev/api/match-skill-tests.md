@@ -674,8 +674,14 @@ pendente e vai na próxima (outra mudança de teste ou status, próximo fechamen
   mestre fecha A e abre B no mesmo comando. O jogador rola em B enquanto
   a sala ainda grava A. Se o servidor reiniciar depois de gravar A e antes
   de fechar B, o teste volta a `awaiting` e a ficha recupera a Vida que A deixou.
-- **Fim da partida com lote aberto:** o lote fica como está (**não** é concluído); o `end_match` grava
-  os pendentes.
+- **O [encerramento](match-clock.md#end_match) preserva os lotes abertos.** Se o
+  servidor já aceitou a rolagem, grava o que faltar do lote, dos efeitos e da Vida.
+  Se `roll_skill_test` chegar durante a gravação do fim, mesmo com `swapTo`, o
+  servidor espera o resultado da gravação antes de rolar. Com o fim confirmado,
+  o teste que aguardava o jogador continua em `awaiting` e a conexão recebe
+  `match_ended` e fechamento **4002**. Se a gravação falhar e a partida
+  continuar aberta, o servidor processa o mesmo clique uma vez e recusa o
+  reenvio com `skill_test_state`.
 - Os leitores (quem vê cada teste) são gravados com o lote, com o instante em que cada um passou a ver.
 
 ## Furtividade e busca

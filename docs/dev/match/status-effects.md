@@ -373,8 +373,8 @@ no novo turno.
   `unwrittenStatusEffects` + `unwrittenSheets` + `unwrittenAutomatic` (`AutomaticWrites`: `MatchID`,
   livro, `Refunded`/`RefundedAt`, testes, `CancelledActions`), e **todo gravador** leva a unidade inteira
   na sua transação: `PersistRoundClose`, `PersistTurnClose`, `flushSkillTests` (`SkillTestRepo.Write(...,
-  auto)`, com `chargeRoundRowsReady` antes: garante as linhas do round, porque as canceladas apontam para
-  ele), `end_match` (`MatchEndData.Automatic`), `persistClock` e `CloseSceneAndRound`. O gateway é um só,
+  auto)`, após `chargeRoundRowsReadyContext` garantir as linhas do round das canceladas
+  [dentro do mesmo prazo](skill-tests.md#gravação)), `end_match` (`MatchEndData.Automatic`), `persistClock` e `CloseSceneAndRound`. O gateway é um só,
   `pgclock.WriteChargeTx` (efeitos e barras, depois livro, testes, canceladas). O `flushStatusEffects`
   **nunca grava** com uma cobrança pendente: delega ao `flushSkillTests` ou deixa para o próximo gravador.
 - **Com o fechamento do turno no mesmo comando**, a cobrança do round vai no `turnWrites` do turno que

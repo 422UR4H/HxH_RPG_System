@@ -172,4 +172,6 @@ type RoomDeps struct {
 	RealTimeChargeEvery time.Duration
 	// Barreira de integração na chegada de um comando ou da retomada do mestre.
 	beforeMasterLock func(*sync.RWMutex, bool)
+	// Barreira de teste na entrada sob r.mu e na saída do comando.
+	observeSkillTestChange func() func()
 }

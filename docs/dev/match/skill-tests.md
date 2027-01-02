@@ -173,16 +173,37 @@ precisa de perícia por personagem: a corrente tem a sua lista própria de `Chec
 
 ### D11 — Fim de partida com lote aberto: o lote fica como está
 
-Não é concluído (nem rola por quem falta). `end_match` grava os retratos pendentes
-(`MatchEndData.SkillTests`) e só. **Por quê:** concluir rolaria dados e aplicaria falhas depois que a mesa
-parou; o histórico mostra o lote aberto como estava.
+O fim preserva o lote aberto no histórico. Concluí-lo poderia rolar por quem falta e
+aplicar consequências depois que a mesa parou.
+
+O que decide se o clique vale é a ordem em que a sala toma `r.mu` para aplicar a
+rolagem ou copiar o estado final.
+
+- Se o jogador rolar primeiro, a sessão já guarda o resultado. O `end_match` leva
+  as escritas ainda pendentes de lote, efeitos e Vida na transação do fim
+  (`MatchEndData.SkillTests`, `StatusEffects` e `StatusBars`).
+- Se o fim já tirou o retrato, `runSkillTestChange` encontra `r.ending` antes
+  de rolar, inclusive com `swapTo`. Solta `r.mu`, espera `persistMu` e retoma
+  `r.mu` antes de liberar `persistMu`. Com `endedMsg` definido, o comando termina
+  sem sortear dados, gravar ou avisar. Se o fim falhou, o clique pode prosseguir.
+  Uma nova tentativa de encerrar só verá a rolagem se o jogador retomar `r.mu`
+  antes da nova cópia. Se outro encerramento passar à frente, o clique também
+  espera o resultado dele.
 
 ## Gravação
 
 A **regra da casa** (a mesma dos status e das master actions):
 
-- **Fora de turno**, grava **na hora**, antes de avisar, **numa transação só** com os status e as barras
-  de HP que o comando mudou (`flushSkillTests`, `SkillTestRepo.Write`): um comando, uma transação.
+- **Fora de turno**, `flushSkillTests` grava **na hora**, antes de avisar, **numa
+  transação só** com os status e as barras de HP que o comando mudou.
+  O prazo de **15 segundos** começa quando a sala obtém `persistMu`, a trava
+  que o encerramento também precisa tomar. Se uma ação cancelada ainda precisa
+  das linhas de cena e round, a sala prepara essas linhas e passa o tempo
+  restante a `SkillTestRepo.Write`. As duas etapas usam o mesmo contexto.
+  Se o preparo falhar, o lote, os efeitos, as barras, a ação cancelada e o fim
+  de round continuam pendentes para a próxima gravação, inclusive o `end_match`.
+  Se a escrita do lote falhar, a nova tentativa usa a mesma versão do lote, os
+  mesmos identificadores de efeitos e eventos e os valores absolutos das barras.
 - **Com turno aberto**, o lote vale **ao vivo** e vai em `turnWrites.skillTests`, gravado no fechamento
   (`TurnCloseData.SkillTests`, na transação do turno). Reiniciar no meio do turno o perde, de propósito.
   Na [troca de turno](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos),

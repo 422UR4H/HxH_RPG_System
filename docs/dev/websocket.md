@@ -60,6 +60,11 @@ da ação do mestre. A trava vem antes de `transitionMu` e das
 [travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
 confere `client.done` e descarta comandos de uma conexão que já fechou.
 
+O jogador pode [rolar um teste](api/match-skill-tests.md#roll_skill_test) enquanto
+a sala grava o turno anterior. Durante a gravação do fim da partida, a rolagem
+[espera o desfecho](match/skill-tests.md#d11--fim-de-partida-com-lote-aberto-o-lote-fica-como-está)
+sem segurar `r.mu`. Assim, a sala continua atendendo conexões.
+
 Ao esvaziar, `Room.Run` só fecha a sala se `masterTurnMu.TryLock` conseguir a
 trava. Enquanto um comando da conexão substituída ainda a segura, a sala
 continua atendendo registros e envios. Toda `ReadPump` que executa um comando
