@@ -353,7 +353,8 @@ em geral, nada (a ação pendente é segredo do mestre).
 | `invalid_action` | `interact kind "X" is not a character action` — `lock`, `unlock`, `reveal` ou um valor desconhecido. |
 | `match_not_started` | `"A partida ainda não começou."` — sessão ainda não existe. |
 | `move_blocked` | `"Uma parede bloqueia o movimento."` — o caminho em linha reta entre os **centros** da casa da peça (num [movimento empilhado](#movimentos-empilhados), do destino do anterior da cadeia) e de `move.position`, medido no espaço **local** da grade (o das paredes), cruza uma parede com `move` e fechada. |
-| `out_of_reach` | `"wall <id> is out of reach: the actor must stand next to it"` · `"the actor has no piece on the board to reach the wall from"` — `interact` numa parede que a casa final do ator não toca (ver acima). |
+| `out_of_reach` | `"O personagem precisa de uma peça no mapa."` — o personagem tenta `interact` sem `move` e não tem peça no mapa. |
+| `out_of_reach` | `"A parede está fora de alcance."` — a casa final do personagem não toca a parede de `interact`. |
 | `game_error` | `Você não participa desta partida.` · `Essa ação não é sua.` · `Só é possível fintar no round disputado.` · `Escolha um único outro personagem para fintar.` · `A finta só pode imitar um ataque comum, um movimento ou os dois juntos.`. |
 
 A tabela está na ordem em que as checagens rodam: o primeiro erro encontrado é o que volta. Desde
