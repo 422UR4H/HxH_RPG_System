@@ -64,12 +64,12 @@ func writeChainCheck(
 	if tag.RowsAffected() == 0 { // ficha apagada: o teste é pulado
 		return nil
 	}
-	if c.Hold != nil && len(c.Hold.Viewers) > 0 {
+	if readers := c.OppositionViewers(); len(readers) > 0 {
 		// A oposição tem leitores próprios. O teste pode ser público e a CD secreta.
 		if _, err := tx.Exec(ctx, `INSERT INTO skill_hold_viewers(test_uuid,match_uuid,player_uuid,granted_at,ordinal)
 			SELECT $1,$2,p,COALESCE($3,a.opened_at,t.finished_at),pos FROM actions a JOIN turns t ON t.uuid=a.turn_uuid
 			CROSS JOIN unnest($4::uuid[]) WITH ORDINALITY readers(p,pos)
-			WHERE a.uuid=$5 ON CONFLICT(test_uuid,player_uuid) DO NOTHING`, c.ID, matchUUID, c.ResolvedAt, c.Hold.Viewers, ch.ActionID); err != nil {
+			WHERE a.uuid=$5 ON CONFLICT(test_uuid,player_uuid) DO NOTHING`, c.ID, matchUUID, c.ResolvedAt, readers, ch.ActionID); err != nil {
 			return fmt.Errorf("gravar leitores da disputa %s: %w", c.ID, err)
 		}
 	}
@@ -142,8 +142,12 @@ func (r *Repository) ListChainsForMatch(ctx context.Context, matchUUID uuid.UUID
 		if err := decodeCheck(body, c); err != nil {
 			return nil, fmt.Errorf("decode chain skill test %s: %w", c.ID, err)
 		}
-		if c.Hold != nil && len(readers) > 0 {
-			c.Hold.Viewers = readers
+		if len(readers) > 0 {
+			if c.Hold != nil {
+				c.Hold.Viewers = readers
+			} else if c.Against != nil && !c.NoDifficulty {
+				c.ThingViewers = readers
+			}
 		}
 		c.Origin.ActionID = actionID
 		ch := out[actionID]

@@ -1050,9 +1050,11 @@ fechada, o dono também recebe a declaração original.
 
 #### A CD oculta na corrente
 
-Vale para toda CD que o leitor não vê: teste em modo `hidden`, teste `secret`, teste que não é dele e
-oposição do agarrão que ele não pode ler. Vale para **todo jogador**, não só para o dono do personagem,
-no `action_chain_updated`, no `match_full_state` e no histórico. O mestre recebe tudo.
+A regra vale para qualquer CD que o jogador não possa ver. Isso inclui os modos
+`hidden` e `secret`, testes fora da sua lista de leitura e a oposição do Preso
+(por coisa ou por personagem) sem permissão de leitura. O corte vale para
+**todo jogador**, inclusive o dono do personagem, no `action_chain_updated`,
+no `match_full_state` e no histórico. O mestre recebe tudo.
 
 | Como foi o teste de CD oculta | O que o leitor recebe |
 |---|---|
@@ -1352,7 +1354,19 @@ rolar no chão com Acrobacia…).
 |---|---|---|
 | Sangrando, Queimando, Envenenado (**tratar**) | o total **sai da `intensity`**; zerou, o efeito sai (com o último desconto: `reserve` 5–9 → −1 de Vida) | **sem CD** (`noDifficulty: true`): não passa margem e não derruba |
 | Preso **por personagem** ([sair de um agarrão](#sair-de-um-agarrão)) | só sai com `total > CD` | novo total de Agarrar de quem segura, apenas em ação |
-| Preso **por coisa** (**sair**) | passou (`total >= CD`) → o Preso sai | a CD **guardada no efeito no instante em que a corrente acontece**; o modo de mostrar é o `difficultyDisplayMode` do efeito (o `explicit` também, porque o jogador já vê a CD no status). CD não definida nesse instante = teste **sem CD**, e o Preso fica. Passa margem e derruba como todo teste com CD |
+| Preso **por coisa** (**sair**) | passou (`total >= CD`) → o Preso sai | A CD **guardada no efeito quando a corrente acontece** segue o modo `difficultyDisplayMode` para quem via o efeito nesse instante. CD não definida nesse instante = teste **sem CD**, e o Preso fica. Passa margem e derruba como todo teste com CD |
+
+O **Preso por coisa** e o teste para sair têm leitores próprios. Para ver a CD na
+corrente, o jogador precisa ler o teste, estar na lista do efeito e enxergar a
+ficha presa quando a tentativa acontece. Isso vale inclusive se um aliado fizer o teste.
+Para esses leitores, `explicit` e `afterRoll` mostram a CD no teste resolvido.
+Para os outros leitores do teste, e no modo `hidden`, vale a [regra da CD oculta](#a-cd-oculta-na-corrente).
+Uma remoção ou mudança de visibilidade posterior preserva essa leitura.
+
+Por exemplo, se Forçar público dá 16 contra CD 20 visível só ao dono do Preso,
+um terceiro que lê o teste recebe `against`, `dice`, `total: 16` e `passed: false`.
+Ficam de fora `difficulty`, `margin`, `breaks` e os totais que permitiriam calcular
+a falta de 4. Se o total for 20, o teste passa e a CD pode ser deduzida.
 
 - **Quando pesa:** **uma vez**, quando a corrente acontece (o mestre abre a ação ou a reação, ou o turno
   fecha sem ela ter sido aberta). Mudar a corrente depois (editar, tirar, desligar a queda) **não desfaz**:

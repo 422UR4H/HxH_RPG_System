@@ -453,3 +453,32 @@ func TestFailedHiddenDifficultyCannotBeWorkedOut(t *testing.T) {
 		t.Fatalf("too few comparable tables: %d compared, %d hiding the final total", compared, hidFinal)
 	}
 }
+
+// Trocar a CD do Preso sem mudar os desfechos mantém idêntica a corrente
+// inteira do terceiro, inclusive quando o segundo teste passou.
+func TestPrivateRestraintCannotBeWorkedOut(t *testing.T) {
+	owner, other, effect := uuid.New(), uuid.New(), uuid.New()
+	for _, final := range []skilltest.StepKind{skilltest.StepAttack, skilltest.StepReaction} {
+		w := newChainWorld(final)
+		first := w.add(skilltest.DisplayExplicit, 20, 16, owner, other)
+		first.Against = &effect
+		first.ThingViewers = []uuid.UUID{owner}
+		w.add(skilltest.DisplayAfterRoll, 10, 18, owner, other)
+		for _, history := range []bool{false, true} {
+			first.Difficulty.Value = 20
+			w.walk()
+			_, private, hidden := w.read(t, other, history)
+			_, authorized, visibleCut := w.read(t, owner, history)
+			first.Difficulty.Value = 22
+			w.walk()
+			_, again, stillHidden := w.read(t, other, history)
+			_, ownerAgain, cutAgain := w.read(t, owner, history)
+			if !hidden || !stillHidden || private != again {
+				t.Errorf("history=%t %s: private difficulty was distinguishable:\n%s\n%s", history, final, private, again)
+			}
+			if visibleCut || cutAgain || authorized == ownerAgain {
+				t.Errorf("history=%t %s: the authorized reader lost the calculation", history, final)
+			}
+		}
+	}
+}

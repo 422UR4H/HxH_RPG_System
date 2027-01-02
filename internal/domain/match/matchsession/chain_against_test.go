@@ -472,3 +472,49 @@ func TestChainTreatCounterattackChoiceSuspendedEdit(t *testing.T) {
 		})
 	}
 }
+
+// A tentativa pode remover o Preso. O mestre pode editar a margem em seguida.
+// A sala ainda precisa da lista da disputa para ler essa nova falha.
+func TestRestraintAudienceAtSettlement(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[1], intp(20), statuseffect.DisplayExplicit)
+	setEffects(f.s, f.chars[1], held)
+	a, ck := f.enqueueAgainst(t, held.ID)
+	totalTo(t, f, ck, 20)
+	held.Audience = &statuseffect.Audience{Players: []uuid.UUID{f.players[1]}}
+	setEffects(f.s, f.chars[1], held)
+	mustOpenNext(t, f.s)
+	totalTo(t, f, ck, 16)
+	if _, ok := effectByID(f.s, f.chars[1], held.ID); ok {
+		t.Fatal("the restraint returned after an edit")
+	}
+	if e := ck.ThingRestraint; e == nil || e.CharacterID != f.chars[1] || e.Audience == nil || len(e.Audience.Players) != 1 || e.Audience.Players[0] != f.players[1] {
+		t.Fatalf("the audience at settlement was lost: %+v", e)
+	}
+	ck.ThingViewers = []uuid.UUID{f.players[1]}
+	frozen := f.s.Chain(a.GetID()).Clone()
+	ck.ThingViewers[0] = uuid.Nil
+	ck.ThingRestraint.Audience.Players[0] = uuid.Nil
+	if c := frozen.Tests[0]; c.ThingViewers[0] != f.players[1] || c.ThingRestraint.Audience.Players[0] != f.players[1] {
+		t.Fatal("the frozen chain shares the live audience")
+	}
+}
+
+// Toda a corrente lê a CD antes de aplicar qualquer remoção.
+func TestRestraintChecksShareTheOpeningAudience(t *testing.T) {
+	f := newChainFixture(t)
+	held := restrainedByThing(f.chars[1], intp(20), statuseffect.DisplayExplicit)
+	setEffects(f.s, f.chars[1], held)
+	a := bareAction(f.chars[0])
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Force, enum.Acrobatics), Against: []uuid.UUID{held.ID, held.ID}}
+	if err := f.s.EnqueueActionWithChain(f.players[0], a, spec); err != nil {
+		t.Fatal(err)
+	}
+	checks := f.s.Chain(a.GetID()).Tests
+	totalTo(t, f, checks[0], 20)
+	totalTo(t, f, checks[1], 16)
+	mustOpenNext(t, f.s)
+	if !checks[0].Passed() || checks[1].Passed() || checks[1].ThingRestraint == nil || checks[1].ThingRestraint.ID != held.ID {
+		t.Fatal("the first removal erased the second check's difficulty audience")
+	}
+}

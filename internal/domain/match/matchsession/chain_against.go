@@ -89,6 +89,11 @@ func escapeDifficultyFrom(ck *skilltest.Check, e statuseffect.Effect) {
 		ck.NoDifficulty = true
 		return
 	}
+	// A sala decide quem lê a CD pela mesma cópia do efeito, antes que um passo
+	// da corrente o remova. A prévia da fila é substituída na abertura.
+	if e.Params.DisplayMode != statuseffect.DisplayHidden {
+		ck.ThingRestraint = &e
+	}
 	ck.Difficulty = skilltest.Difficulty{Value: e.Params.Difficulty.Value}
 	ck.NoDifficulty = false
 	switch e.Params.DisplayMode {
@@ -103,12 +108,13 @@ func escapeDifficultyFrom(ck *skilltest.Check, e statuseffect.Effect) {
 
 // syncEscapeDifficulties relê, no instante em que a corrente acontece, a CD de cada teste
 // contra um Preso por coisa: vale a CD guardada no efeito agora (o mestre pode tê-la mudado
-// depois do envio). Efeito que já saiu: o teste fica como estava.
+// depois do envio). Se o efeito já saiu, fica o cálculo da prévia, sem prova de leitura da CD.
 func (s *MatchSession) syncEscapeDifficulties(c *skilltest.Chain) {
 	for _, ck := range c.Tests {
 		if ck.Hold != nil || ck.Against == nil || ck.AgainstSettled {
 			continue
 		}
+		ck.ThingRestraint = nil
 		if e, ok := s.FindStatusEffect(*ck.Against); ok {
 			escapeDifficultyFrom(ck, e)
 		}

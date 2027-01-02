@@ -144,6 +144,10 @@ type Check struct {
 	// Against é o efeito de status contra o qual o teste é (a corrente contra um status, E12, ou
 	// o efeito que pediu o teste automático, E9); nil = contra nenhum.
 	Against *uuid.UUID
+	// ThingRestraint é o Preso por coisa na disputa, antes de uma possível remoção.
+	// Só em memória, até a sala fixar os leitores da CD. A lista vazia não dá acesso.
+	ThingRestraint *statuseffect.Effect
+	ThingViewers   []uuid.UUID
 	// AgainstSettled: só em memória (não é gravado). O teste da corrente contra um status já
 	// passou pelo instante em que a corrente aconteceu: pesou no efeito (ou não pesou, porque
 	// foi pulado, não rolou ou o efeito já tinha saído). Nunca pesa duas vezes, e mudar a
@@ -154,6 +158,14 @@ type Check struct {
 	// Leftover é a sobra de uma recuperação que zerou os pontos na cobrança do round disputado
 	// (E4); 0 = não vale.
 	Leftover int
+}
+
+// OppositionViewers separa os leitores da oposição dos leitores do próprio teste.
+func (c *Check) OppositionViewers() []uuid.UUID {
+	if c.Hold != nil {
+		return c.Hold.Viewers
+	}
+	return c.ThingViewers
 }
 
 // Resolved diz se o teste já tem desfecho: rolou ou ficou sem rolar.

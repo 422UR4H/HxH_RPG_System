@@ -348,7 +348,9 @@ antes): nem Atordoado nem teste; o `Stun` fica na resolução do mestre. Na falh
 `ChainSpec.Against` (paralelo a `Tests`) e `CanSee` (o corte da sala: lista + visão; nil = o mestre);
 `ChainTestEdit.Against` só no `AddChainTest`. O tratar é `NoDifficulty` (o `Walk` já zera a margem e
 ignora "derruba"). A CD de sair do Preso por coisa é **relida quando a corrente acontece**
-(`syncEscapeDifficulties`), com o modo do efeito. Todo teste `against` de uma corrente que aconteceu é
+(`syncEscapeDifficulties`), com o modo e a lista do efeito. A sala
+[fixa os leitores da CD](skill-tests.md#visibilidade-da-disputa) pela visão da ficha presa.
+Todo teste `against` de uma corrente que aconteceu é
 marcado `AgainstSettled` (em memória) na hora, pesando ou não: mudar a corrente depois nunca o faz pesar
 nem desfaz. Um teste acrescentado pelo mestre a uma corrente que já aconteceu pesa na hora, uma vez. O
 efeito pode ser de qualquer personagem, então as gravações vão em `ChainHappening.AgainstWrites` (com

@@ -528,10 +528,21 @@ quando o mestre edita a corrente.
 
 ### Visibilidade da disputa
 
-`grantChainViewersLocked` fixa em `Hold.Viewers` apenas os leitores do teste
+A oposição do Preso tem seus próprios leitores. Para o **Preso por coisa**,
+`syncEscapeDifficulties` atualiza a CD e a cópia do efeito (`Check.ThingRestraint`)
+antes da remoção. Uma CD indefinida ou em modo `hidden` não concede leitura.
+Na disputa, `grantChainViewersLocked` guarda em `ThingViewers`
+os leitores do teste que passam por `statuseffect.Listed` e `seesCharacterLocked`
+para a ficha presa. Ela pode ser diferente da ficha que testa. A sala descarta
+a cópia depois de fixar a lista. A lista do teste e o modo da CD continuam valendo.
+Uma corrente antiga sem registro da oposição recebe o corte de CD oculta para
+todo jogador, inclusive o dono. O sucesso permite a dedução habitual.
+
+Para o **Preso por personagem**, a sala fixa em `Hold.Viewers` apenas os leitores do teste
 que estão na lista do Preso e para quem quem segura não está Escondido
 (`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O corpo guarda a oposição.
-`skill_hold_viewers` guarda os leitores com o instante da resolução. No legado sem
+`skill_hold_viewers` guarda os leitores de ambos os tipos de oposição
+(`Check.OppositionViewers`) com o instante da resolução. No legado sem
 `resolvedAt` vale a abertura registrada ou, se não houve abertura, o fechamento.
 As listas de `failure.statuses[].audience` são instruções para efeitos futuros e
 continuam no rascunho. A consequência contém os ids dos efeitos e o resultado do

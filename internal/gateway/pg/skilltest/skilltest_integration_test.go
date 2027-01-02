@@ -5,14 +5,19 @@ package pgskilltest_test
 import (
 	"context"
 	"math"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/422UR4H/HxH_RPG_System/internal/app/api/auth"
+	apiMatch "github.com/422UR4H/HxH_RPG_System/internal/app/api/match"
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
@@ -23,8 +28,10 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statustick"
+	pgmatch "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/pgtest"
 	roundrepo "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/round"
+	pgsheet "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/sheet"
 	pgskilltest "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/skilltest"
 	pgse "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statuseffect"
 	pgstatustick "github.com/422UR4H/HxH_RPG_System/internal/gateway/pg/statustick"
@@ -926,4 +933,88 @@ func TestPhase4HistoryChargedStrike(t *testing.T) {
 	if len(ck.Viewers) != 1 || ck.Viewers[0].PlayerID != fx.player || !ck.Viewers[0].GrantedAt.Equal(at) {
 		t.Fatalf("wrong viewers: %+v", ck.Viewers)
 	}
+}
+
+// O GET relê as duas permissões do banco. A declaração do teste público e a revelação
+// posterior do efeito não provam que o jogador podia ler a CD quando tentou sair.
+func TestRestraintDifficultyInMatchHistory(t *testing.T) {
+	pool := pgtest.SetupTestDB(t)
+	defer pool.Close()
+	fx := seed(t, pool)
+	ctx := t.Context()
+	at := now()
+	other := uuid.MustParse(pgtest.InsertTestUser(t, pool, "other", "other@test.com", "pass"))
+	pgtest.InsertTestMatchParticipant(t, pool, fx.match.String(), fx.sheetA.String(), at)
+	if _, err := pool.Exec(ctx, "UPDATE matches SET is_public=true WHERE uuid=$1", fx.match); err != nil {
+		t.Fatal(err)
+	}
+
+	act := action.NewAction(fx.sheetA, nil, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, nil, nil, nil, nil, nil)
+	effect := uuid.New()
+	ck := &skilltest.Check{
+		ID: uuid.New(), CharacterID: fx.sheetA, Origin: skilltest.Origin{Kind: skilltest.OriginAction, ActionID: act.GetID()},
+		Subject: skilltest.Subject{Skill: enum.Force}, Against: &effect, Difficulty: skilltest.Difficulty{Value: 20},
+		Public: true, Display: skilltest.DisplayExplicit, Producer: skilltest.ProducerPlayer, State: skilltest.StateRolled,
+		Outcome: &service.RollOutcome{SkillName: "Force", Total: 16, Dice: []int{8, 8}}, ResolvedAt: &at,
+		Viewers:      []skilltest.Viewer{{PlayerID: fx.player, GrantedAt: at}, {PlayerID: other, GrantedAt: at}},
+		ThingViewers: []uuid.UUID{fx.player},
+	}
+	turn := turnentity.NewTurn(*act)
+	turn.Close(at)
+	rounds := roundrepo.NewRepository(pool)
+	if err := rounds.PersistTurnClose(ctx, appmatch.TurnCloseData{
+		Scene: sceneentity.NewScene(enum.Battle, "Arena"), Round: roundentity.NewRound(enum.Free),
+		Turn: turn, Action: act, MatchUUID: fx.match,
+		Resolution: &service.TurnResolution{IsSettled: true, ActionResult: service.RollResult{SkillName: "Accuracy", Total: 13, DiceRolled: []int{6, 7}, Margin: intPtr(2)}},
+		Chains: []skilltest.Chain{{
+			ActionID: act.GetID(), ActorID: fx.sheetA, Origin: skilltest.OriginAction,
+			Tests: []*skilltest.Check{ck}, Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: ck.ID}, {Kind: skilltest.StepAttack}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	effects := pgse.NewRepository(pool)
+	uc := appmatch.NewGetMatchHistoryUC(pgmatch.NewRepository(pool), rounds, pgsheet.NewRepository(pool), nil, nil, nil).
+		WithChains(pgskilltest.NewRepository(pool)).WithStatusEffectEvents(effects).WithStatusEffectReveals(effects)
+	_, api := humatest.New(t)
+	huma.Register(api, huma.Operation{Method: http.MethodGet, Path: "/matches/{uuid}/history"}, apiMatch.GetMatchHistoryHandler(uc))
+	check := func(label string, player uuid.UUID, visible bool) {
+		t.Helper()
+		resp := api.GetCtx(context.WithValue(ctx, auth.UserIDKey, player), "/matches/"+fx.match.String()+"/history")
+		body := resp.Body.String()
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: HTTP %d: %s", label, resp.Code, body)
+		}
+		for _, field := range []string{`"against":"` + effect.String() + `"`, `"total":16`, `"passed":false`, `"dice":[8,8]`, `"diceRolled":[6,7]`} {
+			if !strings.Contains(body, field) {
+				t.Errorf("%s: missing %s: %s", label, field, body)
+			}
+		}
+		for _, field := range []string{`"difficulty":`, `"margin":-4`, `"breaks":false`, `"total":13`, `"margin":2`} {
+			if strings.Contains(body, field) != visible {
+				t.Errorf("%s: expected visible=%t for %s", label, visible, field)
+			}
+		}
+	}
+	check("master", fx.master, true)
+	check("owner", fx.player, true)
+	var readers int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM skill_hold_viewers WHERE test_uuid=$1 AND player_uuid=$2 AND granted_at=$3`, ck.ID, fx.player, at).Scan(&readers); err != nil || readers != 1 {
+		t.Errorf("missing reader at settlement: %d, %v", readers, err)
+	}
+	check("other", other, false)
+	if err := effects.InsertReveal(ctx, fx.match, effect, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	check("after reveal", other, false)
+	if _, err := pool.Exec(ctx, `INSERT INTO skill_hold_viewers(test_uuid,match_uuid,player_uuid,granted_at,ordinal)
+        VALUES ($1,$2,$3,$4,2)`, ck.ID, fx.match, other, at.Add(time.Microsecond)); err != nil {
+		t.Fatal(err)
+	}
+	check("late grant", other, false)
+	if _, err := pool.Exec(ctx, `DELETE FROM skill_hold_viewers WHERE test_uuid=$1`, ck.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("legacy", fx.player, false)
 }
