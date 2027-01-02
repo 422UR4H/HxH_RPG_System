@@ -296,8 +296,9 @@ func TestRequestSkillTests_AutoFail(t *testing.T) {
 // AutoFailKinds nomeia só quem causou a falha automática, não os que apenas pesam no teste.
 func TestRequestSkillTests_AutoFailKindsNamesOnlyTheCause(t *testing.T) {
 	f := newSkillTestFixture(t)
+	cause := effectOf(f.chars[0], statuseffect.KindUnconscious, statuseffect.Params{})
 	f.s.ReplaceStatusEffects(f.chars[0], []statuseffect.Effect{
-		effectOf(f.chars[0], statuseffect.KindUnconscious, statuseffect.Params{}),
+		cause,
 		{ID: uuid.New(), CharacterID: f.chars[0], Kind: statuseffect.KindSense, Sense: statuseffect.SenseVision,
 			Params: statuseffect.Params{Level: statuseffect.SenseImpaired, Penalty: 2}},
 	})
@@ -307,6 +308,9 @@ func TestRequestSkillTests_AutoFailKindsNamesOnlyTheCause(t *testing.T) {
 	c := b.Checks[0]
 	if c.Outcome == nil || !c.Outcome.AutoFailed {
 		t.Fatalf("check = %+v, want an auto-failed outcome", c)
+	}
+	if !slices.Equal(c.AutoFailEffectIDs, []uuid.UUID{cause.ID}) {
+		t.Errorf("causes = %v, want unconscious %s only", c.AutoFailEffectIDs, cause.ID)
 	}
 	if want := []statuseffect.Kind{statuseffect.KindUnconscious}; !slices.Equal(c.AutoFailKinds, want) {
 		t.Errorf("AutoFailKinds = %v, want exactly %v", c.AutoFailKinds, want)

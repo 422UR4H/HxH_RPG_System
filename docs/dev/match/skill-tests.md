@@ -261,9 +261,20 @@ só vai ao log.
 
 **Um lugar só decide o que o jogador vê de um teste:** `skilltest.ViewFor(check, modo, éDono)`. A sala (WS,
 `match_full_state`) e o histórico (REST) chamam o mesmo, e a forma do fio mora em `skilltestwire`, também
-única. **Por quê:** duas cópias do corte divergem e vazam. O que a sala acrescenta é só o filtro de
-`autoFailedBy` pelos status que aquele jogador vê (`visibleKindsLocked`); o histórico não tem o estado
-vivo e manda `[]` (falha fechada).
+única. **Por quê:** duas cópias do corte divergem e vazam.
+
+Nos lotes e nas correntes, `recordAutoFailCauses` guarda no `Check` os tipos para o mestre
+(`AutoFailKinds`) e os identificadores dos efeitos que causaram a falha (`AutoFailEffectIDs`).
+A corrente atualiza ambos quando recalcula o resultado. O lote conserva a leitura da resolução.
+O campo opcional `autoFailEffectIds` em `skill_tests.body` permite recuperar a causa ao recarregar
+um lote aberto. Os identificadores ficam no servidor.
+
+Em cada envio ao jogador, inclusive na reconexão, `visibleAutoFailKindsLocked` compara esses
+identificadores com os de `projectStatusEffectsLocked`, que já verifica a visão da ficha e a
+lista de cada efeito. Uma nova aplicação do mesmo sentido tem outro identificador e não
+explica a falha anterior. Sem os identificadores, como nos registros antigos, o jogador recebe
+`autoFailedBy: []`. O histórico do jogador sempre usa `[]` porque não registra quais efeitos
+ele via quando o teste aconteceu.
 
 ## O que as fases seguintes herdam
 

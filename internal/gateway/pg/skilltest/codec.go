@@ -163,6 +163,8 @@ type checkBody struct {
 	Consequence   *consequenceBody `json:"consequence,omitempty"`
 	ResolvedAt    *time.Time       `json:"resolvedAt,omitempty"`
 
+	AutoFailEffectIDs []uuid.UUID `json:"autoFailEffectIds,omitempty"`
+
 	// Campos do teste de corrente (zeros num teste de lote, por isso omitempty).
 	NoDifficulty   bool   `json:"noDifficulty,omitempty"`
 	Display        string `json:"display,omitempty"`
@@ -248,7 +250,7 @@ func encodeCheck(c *skilltest.Check) ([]byte, error) {
 		Primary: nilIfEmpty(c.Attempts.Primary), Extra: nilIfEmpty(c.Attempts.Extra),
 		Producer: string(c.Producer), State: string(c.State),
 		Outcome: encodeOutcome(c.Outcome), Consequence: encodeConsequence(c.Consequence),
-		ResolvedAt:   utcPtr(c.ResolvedAt),
+		ResolvedAt: utcPtr(c.ResolvedAt), AutoFailEffectIDs: c.AutoFailEffectIDs,
 		NoDifficulty: c.NoDifficulty, Display: string(c.Display), Public: c.Public, Bonus: c.Bonus,
 		BreaksOverride: c.BreaksOverride, Breaks: c.Breaks,
 		ChargePoints: c.ChargePoints, ChargeBonus: c.ChargeBonus,
@@ -297,6 +299,7 @@ func decodeCheck(raw []byte, c *skilltest.Check) error {
 		c.SwapTo = &s
 	}
 	c.Outcome = decodeOutcome(body.Outcome)
+	c.AutoFailEffectIDs = body.AutoFailEffectIDs
 	for _, k := range body.AutoFailKinds {
 		c.AutoFailKinds = append(c.AutoFailKinds, statuseffect.Kind(k))
 	}

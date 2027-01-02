@@ -129,6 +129,10 @@ type Check struct {
 	Viewers         []Viewer
 	ResolvedAt      *time.Time
 
+	// Em lotes e correntes, só estes efeitos podem explicar a falha ao jogador.
+	// Registros antigos guardam apenas AutoFailKinds, suficientes para o mestre.
+	AutoFailEffectIDs []uuid.UUID `json:"-"`
+
 	// Campos de teste fora de lote (corrente); zerados num teste de lote.
 	NoDifficulty   bool        // o mestre ainda não deu a CD (§17.2)
 	Display        DisplayMode // só fora de lote (no lote vale Batch.Display)

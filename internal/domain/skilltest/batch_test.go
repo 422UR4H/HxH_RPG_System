@@ -78,7 +78,7 @@ func fullBatch() *skilltest.Batch {
 		State:         skilltest.StateRolled,
 		SwapTo:        &skilltest.Subject{Skill: enum.Feint},
 		Outcome:       &service.RollOutcome{Total: 12, Dice: []int{4}, Rolled: []int{4, 6}},
-		AutoFailKinds: []se.Kind{se.KindStunned},
+		AutoFailKinds: []se.Kind{se.KindStunned}, AutoFailEffectIDs: []uuid.UUID{uuid.New()},
 		Consequence: &skilltest.Consequence{
 			Applied: []uuid.UUID{uuid.New()}, Skipped: []se.Kind{se.KindProne},
 			Damage: &skilltest.DamageResult{Raw: 6, DefenseRoll: &service.RollOutcome{Total: 2, Dice: []int{2}}},
@@ -123,6 +123,7 @@ func TestBatchCloneIsDeep(t *testing.T) {
 	cc.Outcome.Dice[0] = 99
 	cc.Outcome.Rolled[0] = 99
 	cc.AutoFailKinds[0] = se.KindDead
+	cc.AutoFailEffectIDs[0] = uuid.Nil
 	cc.Consequence.Applied[0] = uuid.Nil
 	cc.Consequence.Skipped[0] = se.KindDead
 	cc.Consequence.Damage.Raw = 99
@@ -156,6 +157,8 @@ func TestBatchCloneIsDeep(t *testing.T) {
 		t.Error("Outcome aliased")
 	case oc.AutoFailKinds[0] != se.KindStunned:
 		t.Error("AutoFailKinds aliased")
+	case oc.AutoFailEffectIDs[0] == uuid.Nil:
+		t.Error("AutoFailEffectIDs aliased")
 	case oc.Consequence.Applied[0] == uuid.Nil || oc.Consequence.Skipped[0] != se.KindProne:
 		t.Error("Consequence slices aliased")
 	case oc.Consequence.Damage.Raw != 6 || oc.Consequence.Damage.DefenseRoll.Total != 2 ||

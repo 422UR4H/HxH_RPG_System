@@ -169,7 +169,9 @@ reflexo e repelir e deixa a defesa padrão só rolada.
 
 **Falha automática.** `autoFail` por sentido (Atordoado, Inconsciente, Morto; sentido anulado) faz
 `Derive` devolver `Total 0`, `AutoFailed`, sem dados e sem crítico: **nada é rolado** e o teste não
-pede dados.
+pede dados. `RollEffectOf` identifica os efeitos cujas peças de falha atingiram o teste.
+Nos [lotes e correntes](skill-tests.md), a sala usa esses identificadores para mostrar a cada
+jogador só as causas que ele vê.
 
 **Mudou um status → re-deriva.** `MatchSession.rederiveForStatus` (chamado ao fim de
 `SetStatusEffects`/`ReplaceStatusEffects`) refaz as velocidades das ações **na fila** do

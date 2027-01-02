@@ -1261,3 +1261,38 @@ func checkSkippedMoveClose(t *testing.T, f *combatFixture, master *websocket.Con
 		t.Fatal("piece did not stay at the origin")
 	}
 }
+
+func TestChainAutoFailOnlyNamesVisibleCause(t *testing.T) {
+	for _, tc := range []struct{ audience, want string }{
+		{"owner", `[]`}, {"public", `["sense"]`},
+	} {
+		t.Run(tc.audience, func(t *testing.T) {
+			f := newSkillTestFixture(t, &fakeSkillTestStore{}, &fakeStatusEffectStore{})
+			m, p, b, mc, pc, bc := f.connectNoBoard(t)
+			defer func() { _ = m.Close(); _ = p.Close(); _ = b.Close() }()
+			h := hiddenTable{f, m, p, b, mc, pc, bc}
+			h.nullifySense(t, f.attackerID, "vision", "public")
+			cause := h.nullifySense(t, f.attackerID, "hearing", tc.audience)
+			h.openPCAttackOnNPC(t)
+			sendWS(t, m, "add_chain_test", map[string]any{
+				"actionId": lastTurnOpened(t, mc).ActionID, "position": 0,
+				"subject": map[string]any{"skill": "Hearing"}, "public": true,
+			})
+			awaitChainCount(t, "master", mc, 1)
+			id := lastChainUpdate(t, "master", mc).Chain.Tests[0].ID
+			for who, reader := range map[string]*collector{"master": mc, "owner": pc, "bystander": bc} {
+				awaitChainCount(t, who, reader, 1)
+				want := `["sense"]`
+				if who == "bystander" {
+					want = tc.want
+				}
+				assertHearingFailure(t, who, rawLast(t, who, reader, game.MsgTypeActionChainUpdated)["chain"], id, cause, want)
+			}
+			full := reconnectMatchFullState(t, f, b, f.bystanderUUID)
+			if len(full.Chains) != 1 {
+				t.Fatalf("bystander lost the open chain: %+v", full.Chains)
+			}
+			assertHearingFailure(t, "bystander on reconnect", full.Chains[0].Chain, id, cause, tc.want)
+		})
+	}
+}

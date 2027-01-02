@@ -6,6 +6,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	se "github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
+	"github.com/google/uuid"
 )
 
 func weakened(a se.Aptitude, dis int, pen int) se.Effect {
@@ -15,6 +16,16 @@ func weakened(a se.Aptitude, dis int, pen int) se.Effect {
 func sense(s se.Sense, lvl se.SenseLevel, dis int, pen int, faces ...se.TouchFace) se.Effect {
 	return se.Effect{Kind: se.KindSense, Sense: s,
 		Params: se.Params{Level: lvl, Disadvantage: dis, Penalty: pen, Faces: faces}}
+}
+
+func TestRollEffectOfAutoFailKeepsExactEffects(t *testing.T) {
+	vision, hearing := sense(se.SenseVision, se.SenseNullified, 0, 0), sense(se.SenseHearing, se.SenseNullified, 0, 0)
+	vision.ID, hearing.ID = uuid.New(), uuid.New()
+	stunned := se.Effect{Kind: se.KindStunned, ID: uuid.New()}
+	got := se.RollEffectOf([]se.Effect{vision, stunned, hearing}, se.Test{Skill: enum.Hearing})
+	if ids := got.AutoFailEffectIDs; len(ids) != 2 || !slices.Contains(ids, hearing.ID) || !slices.Contains(ids, stunned.ID) {
+		t.Fatalf("causes = %v, want hearing %s and stunned %s", ids, hearing.ID, stunned.ID)
+	}
 }
 
 func TestRollEffectOf(t *testing.T) {

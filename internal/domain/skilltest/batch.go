@@ -84,6 +84,7 @@ func (c *Check) clone() *Check {
 		out.Hold = &h
 	}
 	out.AutoFailKinds = slices.Clone(c.AutoFailKinds)
+	out.AutoFailEffectIDs = slices.Clone(c.AutoFailEffectIDs)
 	if c.Consequence != nil {
 		q := *c.Consequence
 		q.Applied = slices.Clone(q.Applied)
