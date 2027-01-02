@@ -687,12 +687,27 @@ A tentativa encerrada que perdeu os vínculos de turno e ação recebe
 após reidratar e distingue o caso de um empurrão realizado entre turnos.
 Ocorrências antigas sem esses vínculos nem a marca seguem o tratamento legado.
 
-Entre turnos, o empurrão acrescenta uma tentativa às pendências.
-`flushPendingObservations` conserva a ordem com `persistMu` e solta a trava da sala
-durante a escrita. A gravação do tabuleiro e a troca de mapa tentam recuperar
-as pendências. Se ainda faltar gravar a tentativa ou o efeito Escondido, a
-posição nova não substitui a antiga no banco. Isso evita reabrir uma posição
-nova para leitores antigos após reiniciar.
+Entre turnos, `request_search`, `edit_stealth` e `set_perception_viewers` levam
+as pendências junto com o pedido. Sob `persistMu` e `r.mu`, a sala copia as
+observações com `Observation.Clone` e substitui na cópia a tentativa de mesmo
+id. Mantém `persistMu` e solta `r.mu` para chamar `SaveObservations` com prazo
+de 15 segundos. Enquanto o banco responde, o chat continua e a reconexão
+mostra a tentativa vigente, sem antecipar o pedido. Em erro ou prazo vencido,
+a sala preserva as pendências e recusa o pedido com `game_error`.
+
+Ao voltar a `r.mu` após o sucesso, a sala descarta só o prefixo que copiou.
+Um empurrão em outra aba pode ter acrescentado uma tentativa ao fim da fila
+e reutilizado o mesmo efeito. Antes de instalar a edição ou os leitores, a sala
+confere a sessão, o turno e o **id da tentativa vigente**. Se a tentativa saiu
+ou mudou, a sala recusa o comando com `skill_test_invalid`. Para entregar ou retirar peças,
+compara a visão de quem está conectado imediatamente antes e depois da troca
+de leitores. Assim a revogação alcança quem entrou durante a gravação.
+
+O empurrão usa `flushPendingObservations` com as mesmas travas e o mesmo prazo.
+A gravação do tabuleiro e a troca de mapa tentam recuperar as pendências.
+Se ainda faltar gravar a tentativa ou o efeito Escondido, a posição nova
+não substitui a antiga no banco. Isso evita reabrir uma posição nova para
+leitores antigos após reiniciar.
 
 O contrato de [Furtividade e busca](../api/match-skill-tests.md#furtividade-e-busca)
 descreve a lista atual. No [histórico](../api/match-history.md#furtividade-e-percepção-no-histórico--observations)

@@ -659,6 +659,12 @@ junto do relógio; ver [`clock.md`](clock.md#cadeia-de-trava-e-latência)): os d
 checkpoint). Nunca se segura
 `r.mu` durante I/O nem ao chamar `dispatchPerPlayer` (que toma `r.mu`).
 
+Ao [gravar a percepção entre turnos](skill-tests.md#tentativas-busca-e-leitores-na-sala),
+a sala mantém `persistMu` enquanto libera `r.mu` para o chat e o registro de
+conexões. O comando continua com a leitura de `transitionMu` até entregar os
+avisos da visão. A troca de mapa espera essa entrega. O registro usa
+`mapPublishMu` para ordenar o retrato inicial com a entrada ou saída da peça.
+
 ## Modo dono, pontos não definidos, `blockedBy` e cards de NPC
 
 Contrato: [`../api/match-status-effects.md`](../api/match-status-effects.md). Spec §16.9/§16.10.

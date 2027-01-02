@@ -711,7 +711,9 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
+    notes: >-
+      Geometria por ficha, entrega privada, renovação e leitores da surpresa na abertura e na edição dos alvos.
+      Entre turnos, a sala grava sem reter r.mu e confere a tentativa antes de mudar a visão.
   - code_path: internal/app/wire/skilltestwire/stealth.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md
@@ -799,7 +801,7 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
-    notes: Tentativa de Furtividade, busca e emboscada
+    notes: Tentativa de Furtividade, busca e emboscada. Observation.Clone separa os testes e as permissões para a gravação.
   - code_path: internal/gateway/pg/skilltest/observation.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md

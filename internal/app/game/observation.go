@@ -150,22 +150,46 @@ func putObservation(list []skilltest.Observation, o skilltest.Observation) []ski
 	return append(list, o)
 }
 
+// O chamador segura persistMu e r.mu. Enquanto o banco trabalha sem r.mu,
+// um empurrão pode acrescentar outra tentativa ao fim da fila.
+func (r *Room) pendingObservationsLocked() []skilltest.Observation {
+	pending := make([]skilltest.Observation, len(r.unwrittenObservations))
+	for i, o := range r.unwrittenObservations {
+		pending[i] = o.Clone()
+	}
+	return pending
+}
+
+func writeObservations(repo observationWriter, pending []skilltest.Observation) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return repo.SaveObservations(ctx, pending)
+}
+
 // Escreve na transação do turno que causou o teste, inclusive na fuga que acaba de pousar.
 // Entre turnos, um comando do mestre só instala a nova lista se a gravação funcionar.
+// O chamador segura persistMu e r.mu para escrita. Ao voltar, deve conferir
+// se a tentativa ainda vale, pois só persistMu cobre a gravação inteira.
 func (r *Room) saveObservationLocked(o skilltest.Observation, turn uuid.UUID) error {
 	if turn != uuid.Nil {
 		w := r.turnWritesLocked(turn)
 		w.observations = putObservation(w.observations, o)
 		return nil
 	}
-	if repo, ok := r.deps.SkillTestRepo.(observationWriter); ok {
-		pending := putObservation(slices.Clone(r.unwrittenObservations), o)
-		if err := repo.SaveObservations(context.Background(), pending); err != nil {
-			return err
-		}
-		r.unwrittenObservations = nil
+	repo, ok := r.deps.SkillTestRepo.(observationWriter)
+	if !ok {
+		return nil
 	}
-	return nil
+	pending := r.pendingObservationsLocked()
+	n := len(pending)
+	pending = putObservation(pending, o.Clone())
+	r.mu.Unlock()
+	err := writeObservations(repo, pending)
+	r.mu.Lock()
+	if err == nil {
+		r.unwrittenObservations = slices.Clone(r.unwrittenObservations[n:])
+	}
+	return err
 }
 
 // O empurrão entre turnos cria uma tentativa nova. Ela só acrescenta à fila,
@@ -179,12 +203,12 @@ func (r *Room) flushPendingObservations() {
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
-	pending := slices.Clone(r.unwrittenObservations)
+	pending := r.pendingObservationsLocked()
 	r.mu.RUnlock()
 	if len(pending) == 0 {
 		return
 	}
-	if err := repo.SaveObservations(context.Background(), pending); err != nil {
+	if err := writeObservations(repo, pending); err != nil {
 		log.Printf("Não foi possível salvar a percepção da partida %s: %v", r.matchUUID, err)
 		return
 	}
@@ -266,9 +290,6 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 			return change, e
 		}
 		o, err = appmatch.PerceptionReaders(s, r.masterUUID, p.AttemptID, a, r.now())
-		if err == nil {
-			change.before = r.pieceSightLocked()
-		}
 	}
 	if err != nil {
 		return change, err
@@ -276,7 +297,18 @@ func (r *Room) perceptionCommandLocked(kind MessageType, p perceptionCommand) (p
 	if err = r.saveObservationLocked(o, turn); err != nil {
 		return change, err
 	}
+	if r.session != s || r.openTurnIDLocked() != turn {
+		return change, matchsession.ErrSkillTestInvalid
+	}
 	if kind == MsgTypeEditStealth || kind == MsgTypeSetPerceptionViewers {
+		// Outra aba pode ter removido Escondido ou renovado a Furtividade
+		// com o mesmo efeito. A visão anterior também precisa ser a de agora.
+		if _, err := s.StealthAttempt(o.ID); err != nil {
+			return change, err
+		}
+		if kind == MsgTypeSetPerceptionViewers {
+			change.before = r.pieceSightLocked()
+		}
 		s.RememberObservation(o)
 	}
 	if kind == MsgTypeSetPerceptionViewers {

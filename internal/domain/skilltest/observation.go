@@ -1,6 +1,8 @@
 package skilltest
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,4 +30,15 @@ type Reading struct {
 	TargetID uuid.UUID
 	Check    Check
 	Grade    string
+}
+
+// Clone separa o retrato de gravação das permissões e dos testes em uso na sala.
+func (o Observation) Clone() Observation {
+	o.Grants = maps.Clone(o.Grants)
+	o.Stealth = o.Stealth.clone()
+	o.Readings = slices.Clone(o.Readings)
+	for i := range o.Readings {
+		o.Readings[i].Check = *o.Readings[i].Check.clone()
+	}
+	return o
 }
