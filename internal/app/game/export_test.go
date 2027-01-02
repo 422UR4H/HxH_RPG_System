@@ -11,6 +11,20 @@ func (r *Room) WithSessionLockForTest(fn func()) {
 	fn()
 }
 
+// ObserveNextSkillTestForTest sinaliza a entrada sob r.mu e o retorno, mesmo
+// quando o fim já fechou o socket e não há outra mensagem a esperar.
+func (r *Room) ObserveNextSkillTestForTest() (arrived, done <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	start, finish := make(chan struct{}), make(chan struct{})
+	r.deps.observeSkillTestChange = func() func() {
+		close(start)
+		r.deps.observeSkillTestChange = nil
+		return func() { close(finish) }
+	}
+	return start, finish
+}
+
 // SetAfterTickChargeForTest instala o gancho que o tick do tempo real chama logo depois da
 // cobrança, já fora de r.mu.
 func (r *Room) SetAfterTickChargeForTest(fn func()) {

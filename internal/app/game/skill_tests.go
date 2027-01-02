@@ -372,6 +372,24 @@ func (r *Room) runSkillTestChange(
 		return false
 	}
 	r.mu.Lock()
+	if observe := r.deps.observeSkillTestChange; observe != nil {
+		done := observe()
+		defer done()
+	}
+	// O jogador pode rolar durante a gravação do turno anterior. Só o fim
+	// da partida exige esperar antes de gastar dados, inclusive na troca.
+	if r.ending {
+		r.mu.Unlock()
+		r.persistMu.Lock()
+		// Retome a sessão antes de liberar a gravação. Se o fim falhou,
+		// outra tentativa só poderá copiar o estado depois desta rolagem.
+		r.mu.Lock()
+		r.persistMu.Unlock()
+		if r.endedMsg != nil {
+			r.mu.Unlock()
+			return false
+		}
+	}
 	session := r.session
 	if session == nil {
 		r.mu.Unlock()

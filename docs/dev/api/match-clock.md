@@ -279,6 +279,10 @@ Mesmo após reconexão, `end_match` espera os comandos do mestre em curso. Isso 
 for gravado primeiro, a nova conexão recebe `match_ended` e fecha com **4002** sem
 aceitar a inscrição pendente.
 
+Uma [rolagem de perícia](match-skill-tests.md#12-quando-é-gravado) que chega
+durante a gravação do fim só prossegue se essa gravação falhar. O fim preserva
+os lotes abertos e leva as rolagens já aceitas com seus efeitos e mudanças de Vida.
+
 **Sucesso:** o servidor grava tudo numa transação ([§7](#o-que-persiste-em-qual-transação)),
 **e só então** aplica o fim na sessão, manda [`match_ended`](#match_ended) à mesa inteira, fecha
 **toda** conexão com o código **4002** (`"match ended"`) e para a sala. Fila e reações em
@@ -520,7 +524,7 @@ chegam também em `open_next_action`, `pull_action`, `change_round_mode` e `chan
 | `play_clock`, checkpoint | só o estado do relógio |
 | fechamento de turno / fim de round | a do turno: `turns.story_at` (instante da **abertura**), `rounds.counted`/`drained` e o relógio, juntos (regra "um comando do mestre, uma transação"). **Abrir** um turno sobe o limite só em memória; um reinício com turno aberto o perde junto e o limite volta ao último gravado. |
 | `change_scene` | fechamento do par antigo (cena com `briefFinalDescription` e `storyFinishedAt`, round com `counted`/`drained`) + relógio, numa transação; depois o par novo (com `storyStartedAt`) e o `clockRealTime` da pausa |
-| `end_match` | **uma** transação: `matches.game_end_at` (real) / `story_end_at` (data) / `brief_final_description`; cena e round fechados; relógio parado no instante final; `clockRealTime` da pausa `end`; as barras de HP ainda não gravadas (`MatchEndData.StatusBars`, fichas de um fechamento de turno que falhou); `campaigns.story_current_at` = `GREATEST(atual, instante final)`; `character_sheets.story_current_at` (data) de **todas** as fichas de `match_participants` (jogadores e NPCs), mesma regra de nunca regredir. Recusa partida já encerrada. |
+| `end_match` | **Uma transação** grava `matches.game_end_at` (real), `story_end_at` (data) e `brief_final_description`. Fecha cena e round, para o relógio no instante final e registra `clockRealTime` da pausa `end`. Inclui as barras, efeitos e lotes de testes pendentes (`MatchEndData.StatusBars`, `StatusEffects` e `SkillTests`). Atualiza `campaigns.story_current_at` com `GREATEST(atual, instante final)` e `character_sheets.story_current_at` (data) de **todas** as fichas de `match_participants` (jogadores e NPCs) com a mesma regra de nunca regredir. Recusa partida já encerrada. |
 
 ## 8. Histórico e campos REST
 
