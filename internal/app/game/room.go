@@ -331,8 +331,8 @@ type Room struct {
 	// não cobra (chargeRealTime). Protegido por mu.
 	ending bool
 	// A saída do mestre durante a gravação só gera pausa própria se o
-	// fim falhar. O comando em curso recolhe a pausa sob r.mu.
-	pauseOnEndFailure *clock.Pause
+	// fim falhar. O comando em curso recolhe o instante da saída sob r.mu.
+	pauseOnEndFailure *time.Time
 	// afterTickCharge, só em teste: roda no tick do tempo real logo depois da cobrança, já fora
 	// de mu (a janela da N-2). nil em produção.
 	afterTickCharge func()
@@ -1320,9 +1320,13 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var resAge uint64
 		var deaths closedDeaths
 		var charge chargeNews
+		var paid elapsedCharge
 		var pendingChains, closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			if session.CurrentTurnID() != uuid.Nil || len(session.PendingActions()) > 0 {
+				paid = r.chargeElapsedLocked(session, r.now())
+			}
 			// O que sobrou de outro comando aconteceu no turno que vai fechar.
 			pendingChains = r.drainChainHappeningLocked()
 			// A fila como o mestre a tem: o fechamento e a abertura mexem nas mecânicas do fluxo
@@ -1358,6 +1362,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
@@ -1509,6 +1514,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var modeScene *sceneentity.Scene
 		var modeRound *roundentity.Round
 		var modePause *clock.Pause
+		var paid elapsedCharge
 		var battleEnd settledStatus
 		var battleEnded bool
 		var feints []cancelledNotice
@@ -1517,13 +1523,24 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		if session != nil {
 			modeScene, modeRound = session.GetActiveScene(), session.GetActiveRound()
 			oldMode = modeRound.GetMode()
+			// O tempo real só corre no Livre. Acerte e pause no mesmo
+			// instante, antes que a troca suba o limite do relógio.
+			if session.Clock().Running() && enum.RoundMode(payload.Mode) == enum.Race && oldMode != enum.Race && !modeRound.HasOpenTurn() {
+				real := r.now()
+				paid = r.chargeElapsedLocked(session, real)
+				modePause = session.Clock().Pause(clock.PauseRoundMode, real)
+			}
 			// O fim da batalha (Race → Free) derruba as mecânicas do fluxo disputado: a fila de antes,
 			// para re-descrever ao mestre a ação que perdeu o bônus ou a penalidade.
 			queuedBefore := r.queuedSnapshotLocked(session)
-			modePause, err = r.deps.ChangeRoundModeUC.Execute(
+			var pause *clock.Pause
+			pause, err = r.deps.ChangeRoundModeUC.Execute(
 				context.Background(), session, r.masterUUID, client.userUUID,
 				enum.RoundMode(payload.Mode),
 			)
+			if pause != nil {
+				modePause = pause
+			}
 			if err == nil {
 				requeued = r.requeuedByLedgerLocked(session, queuedBefore, nil)
 				newMode = session.GetActiveRound().GetMode()
@@ -1559,8 +1576,14 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// mestre são serializados pela leitura única dele.
 		// A troca de regime pausa o relógio (clockRealTime) e sobe o limite; sem pausa, o
 		// limite novo é gravado e anunciado sozinho (kind limit).
+		if paid.pause != nil {
+			r.finishElapsed(session, paid)
+		}
 		clockData := r.announceClockPause(session, modePause, nil, "change_round_mode")
-		if clockData == nil {
+		if modePause != nil {
+			r.announceElapsed(session, paid)
+		}
+		if clockData == nil && paid.pause == nil {
 			r.persistClock(session, nil, "change_round_mode")
 			clockData = r.clockChangedData(session, ClockChangePayload{Kind: "limit"})
 		}
@@ -1592,9 +1615,13 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var err error
 		var resAge uint64
 		var deaths closedDeaths
+		var paid elapsedCharge
 		var pendingChains, closedChains, openedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			if session.IsQueued(payload.ActionID) {
+				paid = r.chargeElapsedLocked(session, r.now())
+			}
 			// O que sobrou de outro comando aconteceu no turno que vai fechar.
 			pendingChains = r.drainChainHappeningLocked()
 			// Como no open_next_action: a fila de antes, para re-descrever o que o comando mudou.
@@ -1602,6 +1629,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			result, err = r.deps.PullActionUC.Execute(context.Background(), session, r.masterUUID, client.userUUID, payload.ActionID)
 			if err != nil {
 				r.mu.Unlock()
+				r.finishElapsed(session, paid)
 				r.announceChainNews(pendingChains)
 				client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
 				return
@@ -1625,6 +1653,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
@@ -1874,6 +1903,10 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			return
 		}
 		r.mu.Lock()
+		var paid elapsedCharge
+		if session.Chain(payload.ReactionID) != nil && session.IsOpenTurnAction(payload.ReactionID) {
+			paid = r.chargeElapsedLocked(session, r.now())
+		}
 		result, err := r.deps.OpenReactionUC.Execute(context.Background(), session, client.userUUID, payload.ReactionID)
 		resAge := r.stampResolutionLocked()
 		turnID := session.CurrentTurnID()
@@ -1892,6 +1925,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		// leitores e action_chain_updated, anunciados depois do reaction_opened.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		if err != nil {
 			r.announceChainNews(chains)
 			client.SendMessage(NewErrorMessage("game_error", gameErrorText(err)))
@@ -2011,9 +2045,13 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var turnID uuid.UUID
 		var resAge uint64
 		var deaths closedDeaths
+		var paid elapsedCharge
 		var pendingChains, closedChains chainNews
 		var requeued []ActionQueuedPayload
 		if session != nil {
+			if session.CurrentTurnID() != uuid.Nil && (payload.Confirm || len(session.ReactionsAwaitingTheFloor()) == 0) {
+				paid = r.chargeElapsedLocked(session, r.now())
+			}
 			// O que sobrou de outro comando aconteceu no turno que vai fechar.
 			pendingChains = r.drainChainHappeningLocked()
 			turnID = session.CurrentTurnID()
@@ -2037,6 +2075,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			}
 		}
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.announceChainNews(pendingChains)
 		if session == nil {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
@@ -2148,6 +2187,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		var newRound *roundentity.Round
 		var oldEnd *appmatch.RoundEnd
 		var scenePause *clock.Pause
+		var paid elapsedCharge
 		// O relógio antes do comando (o from do clock_changed kind scene) e o retrato depois
 		// dele — gravado junto do fechamento do par antigo, na mesma transação.
 		var clockFrom, clockTo time.Time
@@ -2167,12 +2207,22 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		if session != nil {
 			// Captured BEFORE ChangeScene resets it.
 			sceneWasPersisted = session.IsScenePersisted()
-			clockFrom = session.Clock().Now(r.now())
+			real := r.now()
+			if payload.ConfirmPreview == nil {
+				paid = r.chargeBeforeTransitionLocked(session, matchsession.MapChange{Category: &category, SceneClose: sceneClose}, real)
+				if paid.pause != nil {
+					r.mu.Unlock()
+					r.finishElapsed(session, paid)
+					paid = elapsedCharge{}
+					r.mu.Lock()
+				}
+			}
+			clockFrom = session.Clock().Now(real)
 			// A troca de cena derruba as mecânicas do fluxo disputado: a fila de antes, para
 			// re-descrever ao mestre a ação que perdeu o bônus ou a penalidade.
 			queuedBefore := r.queuedSnapshotLocked(session)
 			var plan *matchsession.ChargePlan
-			plan, hold, err = r.sceneChargeLocked(client, session, sceneClose, payload.ConfirmPreview)
+			plan, hold, err = r.sceneChargeLocked(client, session, sceneClose, payload.ConfirmPreview, real)
 			var res *matchsession.ChargeResult
 			if err == nil && hold == nil {
 				oldScene, oldRound, scenePause, res, err = r.deps.ChangeSceneUC.Execute(
@@ -2231,6 +2281,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 			return
 		}
+		if err != nil {
+			r.finishElapsed(session, paid)
+		}
 		if errors.Is(err, matchsession.ErrBriefFinalTooLong) {
 			client.SendMessage(NewErrorMessage("invalid_payload", "O resumo final deve ter no máximo 255 caracteres."))
 			return
@@ -2244,6 +2297,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			return
 		}
 		if hold != nil {
+			hold.elapsed = paid
 			r.deliverClockOutcome(client, session, clockOutcome{hold: hold})
 			return
 		}
@@ -2289,6 +2343,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		out := NewServerMessage(MsgTypeSceneChanged, scenePayload)
 		data, _ := json.Marshal(out)
 		// A cobrança já foi gravada (no fechamento do par antigo) ou ficou pendente.
+		r.announceElapsed(session, paid)
 		r.announceCharge(charge)
 		r.announceBattleFeints(feints)
 		r.broadcastInOrder(data, pauseData, sceneData)
@@ -3441,6 +3496,21 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 	// A corrente da reação sentada do reator, se houver: a reação declarada a leva (os testes do
 	// mestre seguem para ela) e a sentada sai — quem a via recebe a forma "sumida".
 	reaction.ReactToID = r.resolveReactionParentLocked(client.userUUID, reaction.GetActorID(), reaction.ReactToID)
+	var paid elapsedCharge
+	// A substituta de uma reação já aberta resolve os testes na hora.
+	if chain != nil && r.ownerOfLocked(reaction.GetActorID()) == client.userUUID && session.IsOpenTurnAction(reaction.ReactToID) {
+		turn := session.GetActiveRound().CurrentTurn()
+		if seated := turn.SeatedForParent(reaction.GetActorID(), reaction.ReactToID); seated != nil {
+			if _, open := turn.ReactionOpenedAt(seated.GetID()); open {
+				for _, id := range chain.Against {
+					if id != uuid.Nil && (chain.CanSee == nil || chain.CanSee(id)) {
+						paid = r.chargeElapsedLocked(session, r.now())
+						break
+					}
+				}
+			}
+		}
+	}
 	seatedChain, seatedReaders := r.seatedChainLocked(reaction.GetActorID(), reaction.ReactToID)
 	// A reação enviada gasta as mecânicas do fluxo disputado do reator: a fila de antes, para
 	// re-descrever ao mestre a outra ação dele que perdeu o bônus ou a penalidade.
@@ -3508,6 +3578,7 @@ func (r *Room) handleReaction(client *Client, session *matchsession.MatchSession
 		news.deliveries = nil
 	}
 	r.mu.Unlock()
+	r.finishElapsed(session, paid)
 	r.syncStatusViews(followed)
 	defer r.announceChainNews(news)
 	if err != nil {

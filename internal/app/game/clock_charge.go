@@ -58,8 +58,9 @@ type dyingWarning struct {
 // clockHold é a resposta de um comando que NÃO moveu o relógio: a prévia ou a pergunta (só ao
 // mestre) e, com o tempo real ligado, a pausa awaitingMaster.
 type clockHold struct {
-	msg   Message
-	pause *clock.Pause
+	elapsed elapsedCharge
+	msg     Message
+	pause   *clock.Pause
 }
 
 // clockOutcome é o que o lado da cobrança decidiu sob a trava: um erro ao mestre, uma espera
@@ -100,6 +101,18 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 		client.SendMessage(NewErrorMessage(clockErrorCode(err), gameErrorText(err)))
 		return
 	}
+	var paid elapsedCharge
+	if confirm == nil {
+		paid = r.chargeElapsedLocked(sess, real)
+		if paid.pause != nil {
+			// O aviso antecede o comando. O destino relativo e as
+			// recusas agora partem do último segundo em vida.
+			r.mu.Unlock()
+			r.finishElapsed(sess, paid)
+			r.handleClockMove(client, kind, plan, confirm, refundHp)
+			return
+		}
+	}
 	var o clockOutcome
 	if to.After(from) {
 		o = r.chargeForwardLocked(sess, kind, to, confirm, real)
@@ -108,6 +121,11 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 	}
 	if o.errCode != "" || o.hold != nil {
 		r.mu.Unlock()
+		if o.hold != nil {
+			o.hold.elapsed = paid
+		} else {
+			r.finishElapsed(sess, paid)
+		}
 		r.deliverClockOutcome(client, sess, o)
 		return
 	}
@@ -118,7 +136,7 @@ func (r *Room) handleClockMove(client *Client, kind string, plan clockPlanFn, co
 	mv := r.noteClockMoveLocked(from, to, real)
 	r.dyingWarning, r.deathAllowedAt = nil, nil
 	r.mu.Unlock()
-	r.finishClockMove(sess, kind, from, to, mv, o.news)
+	r.finishClockMove(sess, kind, from, to, mv, paid, o.news)
 }
 
 // deliverClockOutcome manda o erro, ou a espera: grava a pausa (se o tempo real corria), manda a
@@ -133,6 +151,7 @@ func (r *Room) deliverClockOutcome(client *Client, sess *matchsession.MatchSessi
 		r.persistClock(sess, pauseEvent(o.hold.pause), "clock awaiting master")
 		pauseData = r.clockChangedData(sess, pauseChange(o.hold.pause))
 	}
+	r.announceElapsed(sess, o.hold.elapsed)
 	client.SendMessage(o.hold.msg)
 	if pauseData != nil {
 		r.broadcastInOrder(pauseData)
@@ -274,7 +293,7 @@ func (r *Room) recordRefundLocked(
 // pede a prévia (hold) antes de trocar. plan nil sem hold e sem erro = nada a cobrar.
 // O chamador segura r.mu (escrita).
 func (r *Room) sceneChargeLocked(
-	client *Client, sess *matchsession.MatchSession, sc matchsession.SceneClose, confirm *uuid.UUID,
+	client *Client, sess *matchsession.MatchSession, sc matchsession.SceneClose, confirm *uuid.UUID, real time.Time,
 ) (*matchsession.ChargePlan, *clockHold, error) {
 	if confirm != nil {
 		if r.clockPreview.kind != "scene" {
@@ -287,7 +306,7 @@ func (r *Room) sceneChargeLocked(
 		return nil, nil, err
 	}
 	if plan.NeedsPreview() {
-		return nil, r.previewLocked(sess, "scene", plan.To, plan, r.now()), nil
+		return nil, r.previewLocked(sess, "scene", plan.To, plan, real), nil
 	}
 	return plan, nil, nil
 }
@@ -319,51 +338,21 @@ func (r *Room) chargeRealTime() {
 		r.mu.Unlock()
 		return
 	}
-	real := r.now()
-	nowStory := sess.Clock().Now(real)
-	target, stop := nowStory, true
-	if at := r.deathAllowedAt; at != nil && !nowStory.Before(*at) {
-		// O mestre deu ▶ depois do aviso: o segundo da morte acontece (e o resto, no próximo tick).
-		target, stop = *at, false
-		r.deathAllowedAt = nil
-	}
-	plan := sess.SimulateCharge(target, matchsession.ChargeRealTime, stop)
-	queuedBefore := r.queuedForChargeLocked(sess, plan)
-	res, err := sess.ApplyCharge(plan, real.Truncate(time.Microsecond))
-	if err != nil {
-		// Simulado e aplicado sob a mesma trava: velho aqui é um defeito.
-		r.mu.Unlock()
-		log.Printf("real time charge of match %s: %v", r.matchUUID, err)
-		return
-	}
-	news := r.recordChargeLocked(res, sess.GetActiveRound(), nil, queuedBefore)
-	// Um status que saiu na cobrança muda a corrente do turno aberto: o tick não é um comando, e
-	// ninguém a recolheria depois dele.
-	chains := r.drainChainHappeningLocked()
-	var pause *clock.Pause
-	if plan != nil && plan.StoppedBeforeDeath != nil {
-		pause = sess.Clock().PauseAt(clock.PauseDying, *plan.StoppedBeforeDeath, real)
-		if pause != nil {
-			r.clearClockMergeLocked()
-			r.dyingWarning = &dyingWarning{ids: plan.Dying(), at: plan.StoppedBeforeDeath.Add(time.Second)}
-		}
-	}
-	warning := r.dyingWarningPayloadLocked()
+	paid := r.chargeElapsedLocked(sess, r.now())
 	hook, afterPersist := r.afterTickCharge, r.afterTickPersist
 	r.mu.Unlock()
 	if hook != nil {
 		hook()
 	}
 
-	switch {
-	case pause != nil:
-		r.persistClock(sess, pauseEvent(pause), "real time dying")
-	case res != nil:
-		r.persistClock(sess, nil, "real time charge")
-	}
+	r.persistElapsed(sess, paid)
 	if afterPersist != nil {
 		afterPersist()
 	}
+	r.announceElapsedIfActive(sess, paid)
+}
+
+func (r *Room) announceElapsedIfActive(sess *matchsession.MatchSession, paid elapsedCharge) {
 	// N-2: o end_match pode ter tomado a vez entre a cobrança e aqui (a cobrança foi com o fim):
 	// nada depois do match_ended. A decisão espera o desfecho do fim: o end_match segura
 	// clockPersistMu do "encerrando" até o match_ended (ou até a falha), então, com ela, a partida
@@ -375,11 +364,7 @@ func (r *Room) chargeRealTime() {
 	if r.endingOrEnded() {
 		return
 	}
-	r.announceCharge(news)
-	r.announceChainNews(chains)
-	if pause != nil {
-		r.announceDyingPause(sess, pause, warning)
-	}
+	r.announceElapsed(sess, paid)
 }
 
 // announceDyingPause manda a pausa antes da morte: o clock_changed com o motivo projetado (dying

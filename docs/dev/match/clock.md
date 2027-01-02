@@ -16,9 +16,9 @@ Contrato do fio: [`../api/match-clock.md`](../api/match-clock.md). Regra de jogo
 - **Casos de uso:** `application/match/clock_commands.go` (`ClockCommandsUC`: confere o mestre,
   delega; a única regra daqui é `ErrClockPlayInRace`), `combat_summary.go` (`BuildCombatSummary`,
   sem I/O) e `init_match_session.go` (`loadOrCreateClock`).
-- **Sala:** `internal/app/game/clock.go`, `clock_charge.go` (a cobrança dos status pelo relógio) e
-  `end_match.go`. A sala segura `r.mu` para mutar e **grava fora dele**; `clockPersistMu` ordena
-  retrato e escrita. Desde a fase 3 dos testes, PR 2, o `persistClock` segura a cadeia inteira,
+- **Sala:** `internal/app/game/clock.go`, `clock_charge.go` (prévia, devolução e tick),
+  `clock_elapsed.go` (acerto do tempo real) e `end_match.go`. A sala segura `r.mu` para
+  mudar a sessão e **grava fora dele**. `clockPersistMu` ordena retrato e escrita. Desde a fase 3 dos testes, PR 2, o `persistClock` segura a cadeia inteira,
   `clockPersistMu` → `persistMu` → `r.mu`, como o `end_match` (ver
   [Cadeia de trava](#cadeia-de-trava-e-latência)).
 - **Gateway:** `internal/gateway/pg/clock/` (`match_clocks`, upsert de retrato). O fim da partida
@@ -116,15 +116,18 @@ carimba o `story_started_at` da cena ativa quando o relógio fica definido — n
 **substituída** pela mesma conta, que portanto não pausa nada.
 
 Se a conexão nova também sair durante a gravação do fim, a sessão pausa o tempo real
-na saída. Quem volta já vê o relógio parado. `Run` guarda a pausa em `pauseOnEndFailure`
-para continuar atendendo conexões enquanto `end_match` detém as travas de gravação.
+na saída. Quem volta já vê o relógio parado. `Run` guarda o instante da saída em
+`pauseOnEndFailure` para continuar atendendo conexões enquanto `end_match` detém as
+travas de gravação.
 
 - Em caso de sucesso, a transação já gravou a pausa `end`. A sala restaura o relógio
   usado no plano antes de chamar `EndMatchAt`. Assim a saída posterior não aumenta
   o mínimo exigido para o encerramento já gravado.
-- Em caso de falha, o próprio `end_match` grava e anuncia a pausa `masterLeft` depois
-  de liberar `persistMu` e `clockPersistMu`, ainda sob a trava dos comandos do mestre.
-  Se ninguém voltou, a sala só fecha depois dessa tentativa de gravação.
+- Em caso de falha, `end_match` retoma o relógio do plano e cobra até a saída.
+  A espera pela resposta do banco fica de fora. Depois de liberar `persistMu` e
+  `clockPersistMu`, ainda sob a trava dos comandos do mestre, grava e anuncia
+  a pausa `masterLeft` ou a pausa antes da morte, se for o caso. Se ninguém
+  voltou, a sala só fecha depois dessa tentativa de gravação.
 
 ## Duas pistas e o `seq`
 
@@ -164,7 +167,7 @@ depois dela é um round de status; o trecho cobrado é `(From, To]`.
 | `adjust_clock` / `set_clock` para a frente | `handleClockMove` (`clock_charge.go`) | o salto, `cause: clock`; prévia se alguém perde Vida ou morre de frio |
 | `change_scene` | `sceneChargeLocked` + `IChangeScene.Simulate`/`Execute` (`SimulateSceneChange`/`ChangeSceneWithCharge`) | **uma** cobrança `clock` com o segundo do round contado **e** o salto até `storyAt`, ligada ao round que fecha |
 | `change_map` | `mapChargeLocked` (`change_map.go`) + `SimulateMapChange`/`PlanMapChangeWithCharge` | **uma** cobrança `clock` até a hora em que a troca deixa o relógio (com cena nova, o segundo do round contado e o `storyAt`; sem, o `storyAt`), ligada ao round ativo antes da troca; prévia se alguém perde Vida ou morre de frio; nunca recua |
-| tempo real | `chargeRealTime` (ticker `RealTimeChargeEvery`, 1 s, no `Run`) | até o agora, `cause: realTime`, parando antes da morte |
+| tempo real | `chargeElapsedLocked` pelo tick (`RealTimeChargeEvery`, 1 s) ou pelo comando | até o agora, `cause: realTime`, parando antes da morte |
 | `end_match` | — | **nada**: o salto final não cobra |
 
 O `ChangeScene` e o `CloseRound` sem cobrança não têm mais chamador de produção.
@@ -207,9 +210,9 @@ confirmação velha não apaga a prévia. Os dados de uma prévia descartada se 
 de novo (o contrato).
 
 **Prévia velha com o tempo real.** Uma prévia ou pergunta com o relógio rodando pausa com
-`awaitingMaster`. Na troca de cena, `SimulateSceneChange` lê o `now` da sessão e a pausa o da sala
-logo depois: numa virada de segundo entre as duas leituras a confirmação dá `clock_preview_stale`, e
-o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto. A prévia da troca
+`awaitingMaster`. Na troca de cena, a pausa usa o instante do acerto da sala.
+`SimulateSceneChange` lê o `now` da sessão. Numa virada de segundo entre as duas
+leituras a confirmação pode dar `clock_preview_stale` e o mestre pede de novo (aceito). No adjust/set isso não acontece: o destino é absoluto. A prévia da troca
 de mapa guarda o destino (`map:<mapUuid>`): confirmar com outro mapa é `clock_preview_stale`.
 
 ### O recuo e a devolução
@@ -225,10 +228,30 @@ atravessa o `to`: [`status-effects.md`](status-effects.md#a-devolução).
 
 ### Tempo real e a pausa antes da morte
 
-Com o relógio rodando, cada tick chama `SimulateCharge(agora, realTime, stopBeforeDeath=true)` +
-`ApplyCharge`. Sem ninguém a cobrar, o plano vazio **só anda a marca**: ela nunca fica mais de 1 s
-atrás, e um efeito aplicado depois não é cobrado pelo passado. O tick roda numa goroutine com guarda
-atômica e volta na hora enquanto `Room.ending` (sob `r.mu`, posto pelo `end_match` antes de soltar
+Com o relógio rodando, o tick e os comandos usam `chargeElapsedLocked` sob
+`r.mu`. A sala chama `SimulateCharge(agora, realTime, stopBeforeDeath=true)` e
+`ApplyCharge` antes de pausar ou mudar os efeitos. O plano vazio também avança
+a marca. Quem chegar depois só cobra os segundos inteiros além dela.
+
+Se o tick passar em +0,6 s e o mestre aplicar Sangrando 10 em +1,1 s, a sala
+fecha 01 ainda sem o efeito. O tick de +1,6 s não desconta Vida. Em 02, a
+ficha perde 1. Se já sangrava e o mestre tirou o efeito em +1,1 s, perde 1
+em 01 e nada em 02. Ao editar a intensidade, o valor anterior vale até 01.
+
+- A pausa manual, a saída do mestre e a entrada no Disputado usam o mesmo
+  instante para acertar e parar. A pausa grava a cobrança junto com o relógio.
+- Em um salto, recuo ou troca de cena ou mapa, o tempo real vencido já conta
+  quando a sala calcula a prévia ou a devolução. Abandonar a decisão deixa
+  esse trecho cobrado. O salto confirmado cobra só o restante.
+- Aplicação, edição, remoção, entrada de NPC com efeitos, consequência de
+  lote e tratamento em corrente também passam pelo acerto. Com o relógio
+  parado, vale a cobrança já prevista para o comando ou para o fim do round.
+- Se o acerto chegar à pausa antes da morte, o ajuste usa a hora parada como
+  origem. O mestre ainda recebe a prévia para avançar ou a pergunta para
+  devolver Vida, se couber. O salto final de `end_match` continua sem cobrança.
+
+O tick roda numa goroutine com guarda atômica e volta na hora enquanto
+`Room.ending` (sob `r.mu`, posto pelo `end_match` antes de soltar
 `r.mu` para gravar, limpo se a gravação falha) estiver ligado; o `handleClockMove` responde
 `match_already_ended` no mesmo caso. Se o `end_match` toma a vez entre a cobrança de um tick e o
 anúncio dela, o tick decide **depois do desfecho do fim**: ele segura `clockPersistMu` (que o
@@ -242,9 +265,11 @@ Com `StoppedBeforeDeath`: `Clock.PauseAt(dying, segundo anterior)` (pausa no seg
 tick chegou atrasado; nunca adianta, nunca desce do limite), `dyingWarning{ids: plan.Dying(), at}`,
 `clock_changed` com o motivo projetado (`dying` ao mestre, `awaitingMaster` aos jogadores; um retrato
 e um `seq` só, na pista direta), `dying_warning` só ao mestre e `match_full_state.dyingWarning`
-enquanto o aviso dura. O `play_clock` seguinte transforma o aviso em `deathAllowedAt`: o tick que chega
-àquele segundo cobra sem parar, e a morte entra. Ajuste, set e troca de cena limpam os dois. O evento
-`clockRealTime` grava `reason: dying`; o histórico o corta para `awaitingMaster` ao jogador.
+enquanto o aviso dura. O `play_clock` seguinte transforma o aviso em `deathAllowedAt`.
+O tick ou comando que alcançar aquele segundo cobra sem parar e a morte entra.
+Se já houver outros segundos vencidos, a proteção volta a valer para eles.
+Ajuste, set e troca de cena limpam os dois. O evento `clockRealTime` grava
+`reason: dying`. O histórico o corta para `awaitingMaster` ao jogador.
 `announce_dying` (`handleAnnounceDying`) manda `character_dying` a cada jogador que vê o personagem
 (`seesCharacterLocked`), não grava nada.
 

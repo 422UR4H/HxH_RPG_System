@@ -408,11 +408,20 @@ func (r *Room) runSkillTestChange(
 		client.SendMessage(NewErrorMessage("match_not_started", "A partida ainda não começou."))
 		return false
 	}
+	if opts.rollID != uuid.Nil {
+		if _, _, err := session.PendingSkillTest(client.userUUID, opts.rollID); err != nil {
+			r.mu.Unlock()
+			r.refuseSkillTest(client, err)
+			return false
+		}
+	}
+	paid := r.chargeElapsedLocked(session, r.now())
 	// O retrato de antes, ANTES do caso de uso: a falha pode aplicar um Escondido.
 	before := r.statusBeforeLocked(session, nil)
 	change, err := op(session, before.instant.at)
 	if err != nil {
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.refuseSkillTest(client, err)
 		return false
 	}
@@ -438,6 +447,7 @@ func (r *Room) runSkillTestChange(
 	// O status da falha pode quebrar a corrente do turno aberto: a Guarda é deste turno.
 	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
+	r.finishElapsed(session, paid)
 
 	if flush {
 		r.flushSkillTests()

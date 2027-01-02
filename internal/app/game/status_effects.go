@@ -265,7 +265,19 @@ func (r *Room) handleApplyStatusEffect(client *Client, raw json.RawMessage) {
 		CharacterIDs: p.CharacterIDs, Draft: draft,
 		SetAlias: p.Alias != nil, SetAudience: p.Visibility != nil,
 	}
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	ready := func(s *matchsession.MatchSession) bool {
+		for _, id := range in.CharacterIDs {
+			if _, err := s.GetCharSheet(id); err != nil {
+				return false
+			}
+		}
+		if draft.Params.Difficulty != nil {
+			return draft.Params.Difficulty.Validate() == nil
+		}
+		_, err := statuseffect.Normalize(draft.Kind, draft.Sense, draft.Aptitude, draft.Params)
+		return err == nil && draft.Kind != statuseffect.KindDead
+	}
+	r.runStatusEffectChange(client, p.ActionID, ready, statusUndo{allowed: true}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Apply(s, r.masterUUID, client.userUUID, in, now)
 	})
 }
@@ -285,9 +297,20 @@ func (r *Room) handleEditStatusEffect(client *Client, raw json.RawMessage) {
 		r.refuseStatusEffect(client, err)
 		return
 	}
+	ready := func(s *matchsession.MatchSession) bool {
+		e, ok := s.FindStatusEffect(p.StatusEffectID)
+		if !ok || patch.Params == nil {
+			return ok
+		}
+		if patch.Params.Difficulty != nil {
+			return patch.Params.Difficulty.Validate() == nil
+		}
+		_, err := statuseffect.NormalizeEdit(e.Kind, e.Sense, e.Aptitude, *patch.Params)
+		return err == nil
+	}
 	// A edição para intensidade 0 (E15) é uma remoção com o desconto, nunca o desfazer de uma
 	// aplicação do mesmo turno: o mestre editou, não tirou.
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
+	r.runStatusEffectChange(client, p.ActionID, ready, statusUndo{allowed: false}, func(s *matchsession.MatchSession, now time.Time) (appmatch.StatusEffectChange, error) {
 		if patch.SetAudience {
 			if e, ok := s.FindStatusEffect(p.StatusEffectID); ok && e.Kind == statuseffect.KindHidden {
 				if _, active := s.CurrentStealth(e.CharacterID); active {
@@ -324,7 +347,11 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 		client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para remover o efeito."))
 		return
 	}
-	r.runStatusEffectChange(client, p.ActionID, statusUndo{allowed: true, restore: p.RestoreCancelledActions}, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
+	ready := func(s *matchsession.MatchSession) bool {
+		cur, ok := s.FindStatusEffect(p.StatusEffectID)
+		return ok && (p.HP == nil || cur.Kind == statuseffect.KindDead)
+	}
+	r.runStatusEffectChange(client, p.ActionID, ready, statusUndo{allowed: true, restore: p.RestoreCancelledActions}, func(s *matchsession.MatchSession, _ time.Time) (appmatch.StatusEffectChange, error) {
 		return r.deps.StatusEffectsUC.Remove(s, r.masterUUID, client.userUUID, p.StatusEffectID, p.HP)
 	})
 }
@@ -338,7 +365,7 @@ func (r *Room) handleRemoveStatusEffect(client *Client, raw json.RawMessage) {
 // O que vem depois do caso de uso (settleStatusChangeLocked + announceStatusChange) é o mesmo
 // de uma mudança do sistema sem cliente (o fim da batalha, endBattleStatusEffectsLocked).
 func (r *Room) runStatusEffectChange(
-	client *Client, actionID *uuid.UUID, undo statusUndo,
+	client *Client, actionID *uuid.UUID, ready func(*matchsession.MatchSession) bool, undo statusUndo,
 	op func(*matchsession.MatchSession, time.Time) (appmatch.StatusEffectChange, error),
 ) {
 	if r.deps.StatusEffectsUC == nil {
@@ -357,12 +384,19 @@ func (r *Room) runStatusEffectChange(
 		r.refuseStatusEffect(client, errStatusActionID)
 		return
 	}
+	// Confira alvo e parâmetros sem rolar dados. A recusa continua a
+	// cargo do caso de uso, inclusive quando a cobrança muda o efeito.
+	var paid elapsedCharge
+	if clk, real := session.Clock(), r.now(); clk.Running() && clk.Now(real).After(clk.ChargedThrough()) && ready(session) {
+		paid = r.chargeElapsedLocked(session, real)
+	}
 	before := r.statusBeforeLocked(session, actionID)
 	change, err := op(session, before.instant.at)
 	if err != nil {
 		// Uma falha pode já ter relido uma corrente: o que ela fez sai mesmo assim.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.refuseStatusEffect(client, err)
 		r.announceChainNews(chains)
 		return
@@ -371,6 +405,7 @@ func (r *Room) runStatusEffectChange(
 		// Nada mudou (um lote de aplicar em que todo efeito já existia): a sala fica calada.
 		chains := r.drainChainHappeningLocked()
 		r.mu.Unlock()
+		r.finishElapsed(session, paid)
 		r.announceChainNews(chains)
 		return
 	}
@@ -380,6 +415,7 @@ func (r *Room) runStatusEffectChange(
 	// crítica, anunciados depois da própria mudança.
 	chains := r.drainChainHappeningLocked()
 	r.mu.Unlock()
+	r.finishElapsed(session, paid)
 	r.announceStatusChange(settled)
 	r.announceChainNews(chains)
 }

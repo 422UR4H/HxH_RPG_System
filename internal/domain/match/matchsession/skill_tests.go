@@ -327,13 +327,9 @@ func (s *MatchSession) RequestSkillTests(
 	return b, resolved, nil
 }
 
-// RollSkillTest é o dono do personagem rolando o teste que aguarda. Com swapTo, em vez de
-// resolver os dados caem e o teste fica pedindo a troca de perícia ou de atributo (o mestre
-// decide em DecideSkillTestSwap): nem o jogador vê o total antes disso. Rolou uma vez, nunca de
-// novo: um segundo clique é recusado sem mexer nos dados.
-func (s *MatchSession) RollSkillTest(
-	playerUUID, testID uuid.UUID, swapTo *skilltest.Subject, now time.Time,
-) (*skilltest.Batch, *skilltest.Check, error) {
+// PendingSkillTest confere a autorização e o estado antes de a sala
+// acertar o tempo real. Não gasta dados nem altera o lote.
+func (s *MatchSession) PendingSkillTest(playerUUID, testID uuid.UUID) (*skilltest.Batch, *skilltest.Check, error) {
 	if s.ended {
 		return nil, nil, ErrMatchEnded
 	}
@@ -347,6 +343,20 @@ func (s *MatchSession) RollSkillTest(
 		return nil, nil, ErrSkillTestNotYours
 	case c.State != skilltest.StateAwaiting:
 		return nil, nil, ErrSkillTestAlreadyRolled
+	}
+	return b, c, nil
+}
+
+// RollSkillTest é o dono do personagem rolando o teste que aguarda. Com swapTo, em vez de
+// resolver os dados caem e o teste fica pedindo a troca de perícia ou de atributo (o mestre
+// decide em DecideSkillTestSwap): nem o jogador vê o total antes disso. Rolou uma vez, nunca de
+// novo: um segundo clique é recusado sem mexer nos dados.
+func (s *MatchSession) RollSkillTest(
+	playerUUID, testID uuid.UUID, swapTo *skilltest.Subject, now time.Time,
+) (*skilltest.Batch, *skilltest.Check, error) {
+	b, c, err := s.PendingSkillTest(playerUUID, testID)
+	if err != nil {
+		return nil, nil, err
 	}
 	if swapTo != nil {
 		if err := validSkillTestSubject(*swapTo); err != nil {

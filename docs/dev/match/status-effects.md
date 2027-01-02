@@ -256,6 +256,11 @@ os testes automáticos, em [`skill-tests.md`](skill-tests.md#fase-3-pr-2--testes
 
 ### O motor de cobrança (`matchsession/charge.go`)
 
+A sala [acerta o tempo real](clock.md#tempo-real-e-a-pausa-antes-da-morte)
+com o conjunto de efeitos anterior à mudança. Vale para comandos de status,
+consequências de testes, tratamento em ação ou reação e entrada de NPC com
+efeitos. O acerto e a mudança ocorrem sob a mesma trava da sessão.
+
 - `SimulateCharge(to, cause, stopBeforeDeath) *ChargePlan` simula em **cópias** (efeitos e Vida),
   segundo a segundo, com dados de verdade (`rollSource`); `ApplyCharge(plan, now)` escreve o estado final
   **da própria simulação**: os mesmos testes (mesmos ponteiros), nada re-rola. nil = sem relógio ou

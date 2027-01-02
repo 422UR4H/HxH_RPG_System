@@ -670,6 +670,12 @@ Com o tempo real ligado, a pergunta pausa o relógio como a prévia (`reason: "a
 
 ### Tempo real: a pausa antes da morte
 
+Ao pausar ou alterar um efeito, o servidor cobra os segundos inteiros já
+decorridos com os efeitos que valiam antes da mudança. Se um segundo passou
+antes de aplicar Sangrando 10, o primeiro desconto vem no segundo seguinte.
+Uma prévia de avanço inclui apenas o trecho ainda por confirmar. A pergunta
+de recuo já considera a Vida perdida até a pausa.
+
 Com o relógio rodando e alguém a cobrar, o servidor cobra **segundo a segundo** (as mensagens da cobrança,
 com `cause: "realTime"`, só nos segundos em que algo muda). **Antes do segundo que mataria alguém, inclusive por frio**, o relógio
 **pausa no segundo anterior**:

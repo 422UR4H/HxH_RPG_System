@@ -45,10 +45,14 @@ decide_skill_test_swap      → Session.DecideSkillTestSwap → resolve com os M
 conclude_skill_test_batch   → Session.ConcludeSkillTestBatch → rola por quem falta, ou notRolled
 ```
 
-Os quatro passam por `runSkillTestChange` (`skill_tests.go` da sala): tudo sob `r.mu`, a gravação e o
-envio fora dela. **A sessão não tem trava própria**; cadeia: `persistMu` → `r.mu` (os testes não tomam
-`clockPersistMu`; quem segura a cadeia maior é o `end_match` e o `persistClock`, ver
-[`clock.md`](clock.md#cadeia-de-trava-e-latência)).
+Os quatro passam por `runSkillTestChange` (`skill_tests.go` da sala). Antes da
+consequência, a sala [acerta o tempo real](clock.md#tempo-real-e-a-pausa-antes-da-morte)
+com os efeitos anteriores. Para a rolagem do jogador, `PendingSkillTest`
+confere o dono e o estado do teste antes desse acerto, sem gastar dados.
+
+A sessão usa `r.mu` da sala. A gravação e o envio ocorrem fora dela.
+`flushSkillTests` e `persistClock` seguem a
+[ordem de travas do relógio](clock.md#cadeia-de-trava-e-latência).
 
 ## Decisões (D1–D11)
 

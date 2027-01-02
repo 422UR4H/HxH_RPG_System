@@ -54,9 +54,10 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 	// saída depois de soltar as travas de gravação, ainda no mesmo comando.
 	var sess *matchsession.MatchSession
 	var pause *clock.Pause
+	var paid elapsedCharge
 	defer func() {
-		if pause != nil {
-			r.recordMasterLeftPause(sess, pause)
+		if pause != nil || paid.pause != nil {
+			r.recordMasterLeftPause(sess, pause, paid)
 		}
 	}()
 	// clockPersistMu antes de r.mu (a ordem de persistClock): nenhum checkpoint do relógio
@@ -93,7 +94,14 @@ func (r *Room) handleEndMatch(client *Client, raw json.RawMessage) {
 		log.Printf("end_match FAILED — match %s NOT ended: %v", r.matchUUID, err)
 		r.mu.Lock()
 		r.ending = false
-		pause, r.pauseOnEndFailure = r.pauseOnEndFailure, nil
+		if real := r.pauseOnEndFailure; real != nil {
+			// O fim não valeu. Refaça a pausa com a cobrança até a saída,
+			// sem contar o tempo que o banco ainda levou para responder.
+			*sess.Clock() = clockAtPlan
+			paid = r.chargeElapsedLocked(sess, *real)
+			pause = sess.Clock().Pause(clock.PauseMasterLeft, *real)
+			r.pauseOnEndFailure = nil
+		}
 		r.mu.Unlock()
 		client.SendMessage(NewErrorMessage("game_error", "Não foi possível encerrar a partida."))
 		return

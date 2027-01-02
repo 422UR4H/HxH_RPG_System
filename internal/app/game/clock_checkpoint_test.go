@@ -153,3 +153,41 @@ func TestClockCheckpointTakenDuringMatchEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestElapsedOnMasterExitDuringMatchEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+		want    int
+	}{
+		{name: "committed"},
+		{name: "failed", failure: errors.New("end write failed"), want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &countingClockRepo{}
+			now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+			r := NewRoom(uuid.New(), uuid.New(), RoomDeps{ClockRepo: repo, Now: func() time.Time { return now }})
+			sess := matchsession.NewMatchSession(r.matchUUID, nil, nil)
+			r.session = sess
+			if err := sess.Clock().Play(now); err != nil {
+				t.Fatal(err)
+			}
+			start := sess.Clock().ChargedThrough()
+			r.deps.MatchEndRepo = checkpointDuringEnd(func(data appmatch.MatchEndData) error {
+				now = now.Add(1100 * time.Millisecond)
+				r.pauseClockMasterLeft()
+				if sess.Clock().Running() || !sess.Clock().ChargedThrough().Equal(start) {
+					t.Fatal("exit should pause but defer charging while end_match owns the write")
+				}
+				now = now.Add(2 * time.Second)
+				return tc.failure
+			})
+			master := NewClient(r.masterUUID, nil, "master")
+			r.handleEndMatch(master, []byte(`{"storyAt":"2000-01-01T00:00:00"}`))
+			want := start.Add(time.Duration(tc.want) * time.Second)
+			if got := sess.Clock().ChargedThrough(); !got.Equal(want) || repo.count() != tc.want || sess.Clock().Running() || sess.IsEnded() != (tc.failure == nil) {
+				t.Fatalf("charged through %v, saves %d, ended %t, want %v, %d, %t", got, repo.count(), sess.IsEnded(), want, tc.want, tc.failure == nil)
+			}
+		})
+	}
+}

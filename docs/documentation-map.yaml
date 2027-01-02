@@ -420,7 +420,7 @@ mappings:
     dev_docs:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Validade do checkpoint depois de uma gravação do relógio ou da decisão de encerrar.
+    notes: Validade do checkpoint após gravação e acerto na saída do mestre se o encerramento falhar.
   - code_path: internal/app/game/end_match.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -1087,6 +1087,8 @@ mappings:
     notes: 'A última leitura de cada corrente fica por último em cada conexão (Client.SendMessage)'
   - code_path: internal/app/game/chain_commands.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -1248,6 +1250,26 @@ mappings:
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
     notes: 'Sala: recordChargeLocked/announceCharge, leitores dos automáticos (fixAutomaticViewersLocked, GrantedAt = ResolvedAt), atordoamento do golpe (hitStunViewers, gateSettledStun), unidade de gravação da cobrança'
+  - code_path: internal/app/game/clock_elapsed.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/tempo.md
+        confidence: directly_affected
+        reason: Segundos vencidos e pausa antes da morte.
+    notes: Acerto do tempo real pelo tick e antes de pausar ou mudar efeitos.
+  - code_path: internal/app/game/clock_elapsed_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Pausas e mudanças entre ticks, proteção antes da morte e recuperação de gravação.
   - code_path: internal/app/game/clock_charge.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -2176,6 +2198,8 @@ mappings:
 
   - code_path: internal/app/game/master_board.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
@@ -3492,6 +3516,8 @@ mappings:
 
   - code_path: internal/app/game/change_map.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-maps-live.md
