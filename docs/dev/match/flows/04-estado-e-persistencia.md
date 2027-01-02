@@ -57,6 +57,12 @@ As interações dos alvos retirados vêm no fim, na ordem em que aconteceram.
 Acrescentar um alvo não executa outra interação. A sessão descarta essa lista
 ao fechar o turno, antes de calcular a abertura seguinte.
 
+Quando o mestre arrasta uma peça do jogador, a sala segura `r.mu.Lock()`
+durante `RecomputeVisibility`. O recálculo atualiza os polígonos de visão
+e, em névoa explorada, registra as paredes descobertas em `PlayerMemory.Seen`.
+O teste `TestE2E_PlayerJoinsDuringMasterDragsKeepsFogDiscoveries` cruza esse
+arrasto com entradas pelo WebSocket no passo de CI com `-race`.
+
 Na reconexão, `Room.buildMapFullState` copia `PlayerMemory.Seen` do jogador sob
 `r.mu.RLock()`, na mesma leitura das peças, paredes e polígonos de visão.
 A sala solta a trava antes de filtrar e enviar o [`map_full_state`](../../api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state).
