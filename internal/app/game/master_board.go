@@ -115,6 +115,9 @@ func (r *Room) masterRemovePiece(
 	r.rebaseMovesLocked()
 	r.mu.Unlock()
 
+	if r.afterMasterRemoval != nil {
+		r.afterMasterRemoval()
+	}
 	views := r.relayPieceRemoved(old, true, uuid.Nil)
 	from := slotPosition(old.Slot)
 	return masteraction.KindRemovePiece,

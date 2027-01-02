@@ -52,13 +52,35 @@ suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-a
 O desligamento cancela as leituras pendentes.
 
 Com a sessão pronta, a nova conexão do mestre pode receber o estado enquanto a anterior
-conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
-`close_turn` e [`end_match`](api/match-clock.md#end_match). Os outros comandos do
-mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
-[inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
-da ação do mestre. A trava vem antes de `transitionMu` e das
-[travas de gravação](match/clock.md#cadeia-de-trava-e-latência). Ao obtê-la, a sala
-confere `client.done` e descarta comandos de uma conexão que já fechou.
+conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`,
+`pull_action`, `close_turn` e [`end_match`](api/match-clock.md#end_match).
+Em [`enqueue_master_action`](api/match-combat-ws.md#enqueue_master_action),
+a sala decodifica o pedido uma vez para escolher a trava. Interações com paredes,
+retiradas de peça, empurrões e notas de turno também exigem escrita.
+Um empurrão pode gravar a percepção antes de anunciar a nova posição.
+A nota acrescenta uma ação ao turno sem tomar `r.mu`.
+
+Os demais comandos do mestre tomam `masterTurnMu` para leitura. Só
+[`add_npc`](api/match-combat-ws.md#add_npc) dispensa a segunda trava,
+`masterMoveMu`. Arrastar e colocar uma peça exigem escrita nessa trava.
+Os outros comandos compartilham a leitura. Enquanto a inscrição por
+`add_npc` aguarda o banco, outra aba pode arrastar um PJ. O encerramento
+espera a inscrição inteira, inclusive quando ela faz parte da colocação da peça.
+
+As travas valem até o fim do comando, nas duas ordens de chegada. Se o arrasto
+começa primeiro, o dono recebe o mapa antes do próximo arrasto ou do aviso
+`piece_removed` de um NPC que o mestre escondeu na outra aba. A
+[troca de cena](api/match-combat-ws.md#change_scene) também espera o registro
+do arrasto no histórico, para preservar a cena e o round em que ele ocorreu.
+
+A sala confere `client.done` depois de obter as travas do comando do mestre e
+descarta pedidos de uma conexão já fechada. Essas travas vêm antes de
+`transitionMu` e das [travas de gravação](match/clock.md#cadeia-de-trava-e-latência).
+
+Se uma aba do mestre fecha a porta e outra retira o NPC atrás dela, a
+segunda ação espera os envios da primeira e, fora de turno, sua tentativa de gravação.
+Se a porta fechar primeiro, o mapa filtrado já tira o NPC da tela. Se a peça
+sair primeiro, quem a via recebe `piece_removed` antes do aviso da porta.
 
 Ao esvaziar, `Room.Run` só fecha a sala se `masterTurnMu.TryLock` conseguir a
 trava. Enquanto um comando da conexão substituída ainda a segura, a sala
@@ -98,12 +120,24 @@ de consultar o banco. Depois, retoma `transitionMu` para leitura e toma
 `mapPublishMu` para escrita até incorporar as descobertas e enfileirar os
 mapas dos jogadores afetados que **já estavam conectados**.
 
-A sala toma `mapPublishMu` para leitura ao enviar avisos de peça, parede
-ou visão e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
+A sala toma `mapPublishMu` para leitura ao enviar avisos de peça ou parede
+e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
 conectado se mover durante a recuperação, o último mapa dele inclui a
 posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
+
+Depois dos avisos de parede, `publishWallSight` toma `mapPublishMu` para
+escrita. Sob `r.mu`, recalcula a visão dos participantes e identifica quem
+ganhou ou perdeu a visão de peças ou paredes. Solta `r.mu` e mantém a trava
+de publicação até enfileirar os [polígonos e mapas filtrados](api/maps.md#visibility_updated).
+Um aviso de movimento aguarda o mapa que ainda mostra a posição anterior.
+A sala libera a trava antes de gravar o tabuleiro.
+
+`broadcastBars`, `syncFeintReaderBars` e `syncStatusViews` tomam essa trava
+para leitura antes de consultar a visão sob `r.mu`. Mantêm a leitura até
+enfileirar as mensagens. Assim, mesmo que um PJ enfileire uma ação durante
+o recálculo, o mapa que repõe o NPC chega antes das barras e dos efeitos dele.
 
 Na entrada ou troca de conexão, `Run` consulta o tabuleiro e a preferência
 do mestre, quando necessário, antes de tomar `mapPublishMu` para escrita.

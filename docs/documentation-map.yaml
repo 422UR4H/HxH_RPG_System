@@ -31,6 +31,9 @@ mappings:
         confidence: directly_affected
   - code_path: internal/app/game/feint.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A atualização de barras ao perceber a finta aguarda a publicação do mapa.
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
@@ -480,6 +483,9 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A projeção de status aguarda o mapa que repõe a peça na visão.
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -500,11 +506,15 @@ mappings:
         reason: B11 mantém a peça da ficha fora do elenco só para o mestre.
       - path: docs/dev/api/maps.md
         confidence: directly_affected
+        reason: Após uma mudança de visão, o mapa filtrado repõe peças e paredes antes das barras e dos status.
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+        reason: A visão na hora do pedido também define os leitores ausentes do teste público.
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-        reason: Os avisos de peça por Escondido compartilham a trava de publicação do mapa.
+        reason: Os avisos de peça por Escondido e o reenvio do mapa após uma mudança de visão compartilham a trava de publicação.
       - path: docs/dev/api/match-status-effects.md
         confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
@@ -512,6 +522,32 @@ mappings:
       - path: docs/dev/match/status-effects.md
         confidence: directly_affected
     notes: Visão do jogador, avisos de peça após fuga, barras, recuperação do mapa e npc_added só do mestre.
+  - code_path: internal/app/game/wall_sight_e2e_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: Outra aba do mestre arrasta um PJ durante add_npc.
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/paredes.md
+        confidence: directly_affected
+    notes: Visão ao abrir, fechar e destruir, ação concorrente do PJ, exploração e leitores do teste público na reconexão.
+  - code_path: internal/app/game/wall_sight_order_test.go
+    dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Ordem de arrastos, remoção, mudança da porta, barras e status com comandos concorrentes.
+      O mapa do dono precede a remoção por Escondido e o arrasto fica no histórico da cena original.
   - code_path: internal/app/game/npc_cards.go
     dev_docs:
       - path: docs/dev/api/match-combat-ws.md
@@ -2125,6 +2161,9 @@ mappings:
 
   - code_path: internal/app/game/master_board.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: A remoção de peça e o aviso a quem a via ocorrem na mesma ação exclusiva do mestre.
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
@@ -2222,6 +2261,9 @@ mappings:
 
   - code_path: internal/app/game/message.go
     dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+        reason: masterActionRequest distingue o movimento simples e detecta a chave attack na mesma leitura.
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/match-status-effects.md
@@ -2514,8 +2556,12 @@ mappings:
       Só o registro do mestre com tentativa de carga do tabuleiro reenvia
       match_full_state aos demais, mesmo na falha.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
-      masterTurnMu exclui os demais comandos do mestre nas transições de turno
-      e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
+      pushVisibilityUpdates envia a visão e repõe o mapa dos jogadores afetados antes de syncSight.
+      masterTurnMu exclui os demais comandos do mestre nas interações com paredes, retiradas,
+      empurrões, notas de turno, transições de turno e end_match. Sob leitura, masterMoveMu
+      ordena arrastos e colocações entre abas sem bloquear add_npc. Os demais leitores de
+      masterTurnMu tomam masterMoveMu para leitura, inclusive na troca de cena e nos comandos
+      de status. O fim espera a inscrição do NPC por add_npc ou pela peça.
       A sala vazia continua atendendo enquanto o comando da conexão anterior termina.
       broadcastBars envia bars_updated por destinatário (mestre: tudo; jogador: só se a visão dele
       mudou, então o seq dele pode saltar) — ver match-combat-ws.md § bars_updated.

@@ -252,6 +252,64 @@ func (r *Room) seesPieceLocked(pid uuid.UUID, p PieceMovedPayload) bool {
 	return domainservice.IsVisible(domainservice.Point2D{X: x, Y: y}, r.session.GetVisibility(pid))
 }
 
+// Uma parede muda a visão até de quem saiu da sala. O próximo teste público
+// fixa os leitores pela visão da sessão. Só o envio depende de conexão.
+// Como no registro, nenhum aviso de peça pode ultrapassar a captura do mapa.
+func (r *Room) publishWallSight() {
+	r.mapPublishMu.Lock()
+	defer r.mapPublishMu.Unlock()
+
+	r.mu.Lock()
+	if r.session == nil {
+		r.mu.Unlock()
+		return
+	}
+	changed := make(map[uuid.UUID]bool)
+	for _, pid := range r.session.PlayerIDs() {
+		before := r.session.GetVisibility(pid)
+		after, err := r.session.RecomputeVisibility(pid)
+		if err != nil {
+			continue
+		}
+		if r.clients[pid] != nil && r.wallSightChangedLocked(pid, before, after) {
+			changed[pid] = true
+		}
+	}
+	r.mu.Unlock()
+
+	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
+		if master {
+			return nil
+		}
+		payload := VisibilityUpdatedPayload{VisiblePolygons: polysToPayload(r.visibilityFor(pid))}
+		msg := NewServerMessage(MsgTypeVisibilityUpdated, payload)
+		return &msg
+	})
+	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
+		if master || !changed[pid] {
+			return nil
+		}
+		return r.buildMapFullState(pid, false)
+	})
+}
+
+// Os vértices podem mudar até quando a porta está atrás de outra parede.
+// Reponha o mapa se mudou o que o jogador enxerga. O chamador segura r.mu.
+func (r *Room) wallSightChangedLocked(pid uuid.UUID, before, after []domainservice.VisibilityPolygon) bool {
+	for _, p := range r.pieces {
+		pos := pieceVisibilityOf(p, r.session.GetGrid()).Pos
+		if domainservice.IsVisible(pos, before) != domainservice.IsVisible(pos, after) && !r.pieceHiddenForLocked(pid, p) {
+			return true
+		}
+	}
+	for _, w := range r.walls {
+		if domainservice.IsWallInSight(w, before) != domainservice.IsWallInSight(w, after) {
+			return true
+		}
+	}
+	return false
+}
+
 // syncSight reacerta, depois de tudo o que pode mudar a visão de alguém (uma peça andou ou
 // saiu, uma parede mudou, um NPC entrou, um Escondido mudou), as barras e os status de cada
 // um: broadcastBars (cada jogador só recebe se a vista dele mudou) e syncStatusSight. A pilha compartilhada volta quando a peça reaparece.

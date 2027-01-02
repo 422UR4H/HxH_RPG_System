@@ -1577,10 +1577,7 @@ type RemovePiecePayload struct{}
 // There is no Attack field (B9, spec §2, decided with the product owner): nothing ever read
 // one — what an "attack" master action would even mean is a game rule that was never
 // written — and the master already has a way to attack: through an NPC, with enqueue_action.
-// room.go's enqueue_master_action arm decodes the raw JSON separately to catch and refuse a
-// client that still sends an "attack" key, since an unknown field here would otherwise be
-// dropped silently instead of telling the master the correct path. A master attack as an
-// environment effect (a trap) is future work, not a pending mapping.
+// A master attack as an environment effect (a trap) is future work, not a pending mapping.
 type MasterActionPayload struct {
 	TargetIDs   []uuid.UUID          `json:"targetIds"`
 	Skills      []ActionSkillPayload `json:"skills,omitempty"`
@@ -1588,6 +1585,14 @@ type MasterActionPayload struct {
 	Remove      *RemovePiecePayload  `json:"remove,omitempty"`
 	ActionSpeed *RollCheckPayload    `json:"actionSpeed,omitempty"`
 	Interact    *InteractPayload     `json:"interact,omitempty"`
+}
+
+// A sala lê a chave "attack" junto do pedido para recusar até um valor
+// nulo (B9). O MasterActionPayload sozinho descartaria a chave em silêncio
+// e o mestre não saberia que precisa atacar por um NPC com enqueue_action.
+type masterActionRequest struct {
+	MasterActionPayload
+	Attack json.RawMessage `json:"attack"`
 }
 
 // MasterActionEnqueuedPayload echoes the accepted MasterActionPayload back to the master. No

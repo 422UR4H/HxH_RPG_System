@@ -114,15 +114,24 @@ type IAddLiveNPC = appmatch.IAddLiveNPC
 
 type Room struct {
 	// A reconexão troca o socket sem interromper o comando em curso.
-	// Mudar de turno e encerrar a partida excluem os demais comandos do
-	// mestre. O fim espera a inscrição inteira, inclusive ao pôr uma peça.
+	// Mudar de turno, encerrar a partida, interagir com uma parede e
+	// retirar uma peça excluem os demais comandos do mestre. Outra aba
+	// não pode mudar a visão entre a retirada e o aviso a quem via a peça.
+	// O empurrão pode gravar a percepção antes de anunciar o movimento.
+	// A nota de turno acrescenta uma ação ao turno sem r.mu.
+	// O fim espera a inscrição inteira, inclusive ao pôr uma peça.
 	// Se encerrar primeiro, a conexão já estará fechada ao soltar a trava.
 	masterTurnMu sync.RWMutex
+	// Sob a leitura de masterTurnMu, arrastar ou pôr uma peça toma
+	// masterMoveMu para escrita até gravar o histórico e concluir os envios.
+	// Outra aba não pode trocar a cena antes do registro nem esconder um NPC
+	// entre a captura e a entrega do mapa do dono. Só add_npc passa direto.
+	masterMoveMu sync.RWMutex
 	// O início, sua retomada e a troca de mapa excluem os comandos de jogo e
 	// o registro até entregar os retratos já filtrados. O chat independe do mapa.
 	transitionMu sync.RWMutex
-	// O registro e a recuperação da névoa excluem os avisos que
-	// o mapa capturado poderia desfazer. Ordem de aquisição:
+	// O registro, a recuperação da névoa e a mudança de visão por uma
+	// parede excluem os avisos que dependem do mapa. Ordem de aquisição:
 	// transitionMu, mapPublishMu, r.mu. Nenhum I/O sob mapPublishMu.
 	mapPublishMu    sync.RWMutex
 	lobbyAttachedAt time.Time
@@ -340,6 +349,9 @@ type Room struct {
 	afterTickPersist func()
 	// afterSessionWallUpdate permite pausar o teste entre as duas cópias da parede.
 	afterSessionWallUpdate func()
+	// Barreiras de teste antes do recálculo da visão e do aviso de remoção.
+	afterWallNotice    func()
+	afterMasterRemoval func()
 	// afterMapSnapshot pausa o teste entre a captura sob r.mu e o filtro da névoa.
 	afterMapSnapshot func()
 	// beforeRegister pausa o teste depois que Run aceitou o registro e antes de tomar transitionMu.
@@ -1239,9 +1251,19 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		client.SendMessage(NewErrorMessage("invalid_message", "Não entendi a mensagem. Recarregue a página."))
 		return
 	}
+	var masterAction *masterActionRequest
+	var masterActionErr error
 	if r.IsMaster(client.userUUID) {
 		exclusive := incoming.Type == MsgTypeOpenNextAction || incoming.Type == MsgTypePullAction ||
 			incoming.Type == MsgTypeCloseTurn || incoming.Type == MsgTypeEndMatch
+		if incoming.Type == MsgTypeEnqueueMasterAction {
+			// Arrastar e pôr peças podem avançar durante add_npc. Decodifique
+			// uma vez, mas só recuse depois das verificações comuns da sala.
+			masterAction = new(masterActionRequest)
+			masterActionErr = json.Unmarshal(incoming.Payload, masterAction)
+			exclusive = masterAction.Move == nil || masterAction.Move.Forced ||
+				masterAction.Remove != nil || masterAction.Interact != nil
+		}
 		if observe := r.deps.beforeMasterLock; observe != nil {
 			observe(&r.masterTurnMu, exclusive)
 		}
@@ -1251,6 +1273,13 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		} else {
 			r.masterTurnMu.RLock()
 			defer r.masterTurnMu.RUnlock()
+			if masterAction != nil {
+				r.masterMoveMu.Lock()
+				defer r.masterMoveMu.Unlock()
+			} else if incoming.Type != MsgTypeAddNPC {
+				r.masterMoveMu.RLock()
+				defer r.masterMoveMu.RUnlock()
+			}
 		}
 		select {
 		case <-client.done:
@@ -2417,22 +2446,11 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 			client.SendMessage(NewErrorMessage("forbidden", ErrNotMaster.Error()))
 			return
 		}
-		var payload MasterActionPayload
-		if err := json.Unmarshal(incoming.Payload, &payload); err != nil {
+		if masterActionErr != nil {
 			client.SendMessage(NewErrorMessage("invalid_payload", "Não entendi o pedido para executar a ação do mestre."))
 			return
 		}
-		// MasterActionPayload carries no Attack field (B9, spec §2): a plain Unmarshal above
-		// would just drop an "attack" key silently, which is exactly what must not happen — the
-		// master has a way to attack, through an NPC with enqueue_action, and a client still
-		// sending "attack" here needs to be told so, not ignored. Decoded separately, straight
-		// off the raw JSON, so the refusal does not depend on MasterActionPayload ever having
-		// had the field.
-		var attackProbe struct {
-			Attack json.RawMessage `json:"attack"`
-		}
-		_ = json.Unmarshal(incoming.Payload, &attackProbe)
-		if attackProbe.Attack != nil {
+		if masterAction.Attack != nil {
 			client.SendMessage(NewErrorMessage("invalid_action",
 				"O mestre ataca por meio de um NPC."))
 			return
@@ -2440,6 +2458,7 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 		r.mu.RLock()
 		session := r.session
 		r.mu.RUnlock()
+		payload := masterAction.MasterActionPayload
 		ma := buildMasterAction(client.userUUID, payload)
 		// Every branch below that ACCEPTS the master action records it, the instant it is
 		// applied, with what each player saw of it (spec §4.8, recordMasterAction). A refused one
@@ -2507,6 +2526,9 @@ func (r *Room) handleClientMessage(client *Client, rawMsg []byte) {
 				changed = append(changed, wallRecord{wallID: wallID, views: views})
 			}
 			r.refreshStrikeReach()
+			if r.afterWallNotice != nil {
+				r.afterWallNotice()
+			}
 			// Wall geometry may have changed (open/close) → recompute and push LOS.
 			r.pushVisibilityUpdates()
 			r.persistBoardOutsideTurn("wall_interact")
@@ -3900,6 +3922,10 @@ func (r *Room) broadcastBars(session *matchsession.MatchSession) {
 	if session == nil {
 		return
 	}
+	// Até uma ação de PJ pode ser a primeira a projetar as barras com a
+	// nova visão. Espere o mapa antes de comparar e gravar a vista enviada.
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
 	// Write-locked, not read-locked: the sequence counter is bumped in the same critical
 	// section that reads the state, so the number and the snapshot it stamps cannot disagree —
 	// and every view is built in it, so the master's copy and each player's copy of one seq
@@ -4083,30 +4109,11 @@ func (r *Room) revealSecretDoors(client *Client, targetIDs []uuid.UUID) ([]strin
 	return revealed, r.sessionViews(seenByAll)
 }
 
-// pushVisibilityUpdates recomputes each player's LOS and sends them a visibility_updated.
+// O aviso da parede já saiu. O mapa atualizado precisa chegar antes das barras e dos status.
 func (r *Room) pushVisibilityUpdates() {
-	r.dispatchMapChange(func(pid uuid.UUID, isMaster bool) *Message {
-		if isMaster {
-			return nil
-		}
-		polys, err := func() ([]domainservice.VisibilityPolygon, error) {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			if r.session == nil {
-				return nil, nil
-			}
-			return r.session.RecomputeVisibility(pid)
-		}()
-		if err != nil || polys == nil {
-			return nil
-		}
-		payload := VisibilityUpdatedPayload{VisiblePolygons: polysToPayload(polys)}
-		msg := NewServerMessage(MsgTypeVisibilityUpdated, payload)
-		return &msg
-	})
+	r.publishWallSight()
 	// O que mudou a visão dos jogadores (uma parede, uma revelação) muda a da peça observada também.
 	r.pushMasterPieceView()
-	// E muda quem cada um vê: barras e status reacertados, depois do visibility_updated.
 	r.syncSight()
 }
 

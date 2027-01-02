@@ -461,6 +461,13 @@ e depois [`piece_moved`](match-combat-ws.md#piece_moved-servidor) com a coluna 3
 O jogador dono da peça também recebe o mapa da nova posição quando a sala
 recalcula a visão dele.
 
+Abrir ou fechar uma porta e derrubar uma parede podem mudar o que o jogador
+enxerga. Quem ganha ou perde a visão de uma peça ou parede recebe outro mapa depois de
+[`visibility_updated`](#visibility_updated). Substitua as listas de peças e paredes.
+Ao fechar a porta, por exemplo, o NPC do outro lado desaparece. No modo
+`explored`, a parede que o jogador já viu atrás dele continua na lista.
+O mapa preserva o filtro de [Escondido](match-status-effects.md#hidden-escondido).
+
 ##### Máscara de porta secreta não revelada
 
 Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`
@@ -483,11 +490,18 @@ server (`cmd/game`) — nunca pelo processo REST (`cmd/api`), que não tem acess
 
 #### `visibility_updated`
 
-Quando uma parede muda, a sala recalcula a visão de cada jogador e envia
-os polígonos a ele. O envio também ocorre ao revelar uma porta secreta,
-mesmo quando os polígonos permanecem iguais. O mestre não recebe esse
-evento. Quando uma peça de jogador se move, o dono recebe os polígonos
-no `map_full_state`.
+Quando uma parede muda, a sala recalcula a visão de todos os participantes,
+inclusive de quem está desconectado. Um [teste público](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
+pedido em seguida já usa essa visão para definir seus leitores.
+
+Cada jogador conectado recebe os polígonos depois do aviso da parede que lhe
+couber (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`). Se mudou
+quais peças ou paredes ele enxerga, recebe em seguida o [mapa filtrado](#map_full_state)
+antes das atualizações de barras e status. Trancar ou revelar uma porta
+sem mudar a visão mantém o envio dos polígonos e dispensa o reenvio do mapa.
+
+O mestre não recebe `visibility_updated`. Quando uma peça de jogador se move,
+o dono recebe os polígonos no `map_full_state`.
 
 ```json
 {

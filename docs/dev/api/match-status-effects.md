@@ -793,7 +793,9 @@ o mestre sempre. Regras (decisão do dono 4):
 - **Ao sair da visão, o servidor não manda nada.** O jogador **fica com o último estado que
   viu** (não existe "deixou de ver"). Mudanças enquanto está fora **não chegam**.
 - **Ao voltar à visão**, o servidor manda a lista **atual** (um `status_effects_updated`
-  completo), logo depois do `piece_moved` que a trouxe.
+  completo), logo depois do `piece_moved` que a trouxe. Quando a peça volta
+  porque uma porta abriu ou uma parede caiu, ela reaparece no
+  [`map_full_state`](maps.md#visibility_updated) antes das barras e da lista.
 - **Um personagem com lista visível vazia que o jogador nunca recebeu** não gera mensagem (não há
   o que apagar).
 

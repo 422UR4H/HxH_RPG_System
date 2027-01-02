@@ -53,6 +53,9 @@ func (r *Room) syncFeintGuardsLocked() {
 // Quem acabou de adquirir a leitura por edição passa a ver as barras
 // verdadeiras imediatamente, mesmo que a fila não tenha mudado.
 func (r *Room) syncFeintReaderBars(c *Client) {
+	// Esta entrega também atualiza a vista usada por broadcastBars.
+	r.mapPublishMu.RLock()
+	defer r.mapPublishMu.RUnlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	id := c.userUUID

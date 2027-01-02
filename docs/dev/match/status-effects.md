@@ -590,6 +590,14 @@ saiu, parede, NPC que entrou, Escondido que mudou): `broadcastBars` (cada jogado
 (`pieceSightLocked`), e `relayHiddenChange` manda `piece_removed`/`piece_moved` a quem perdeu ou
 ganhou, antes de barras e status.
 
+Na mudança de uma parede, `publishWallSight` atualiza a visão e a memória
+explorada até de quem está fora da sala. Assim, [os leitores de um teste
+público](../api/match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
+refletem a visão no pedido. A sala mantém a tentativa de Furtividade e os
+leitores do Escondido sem rolar de novo. Os jogadores conectados recebem os
+[polígonos e, se necessário, o mapa](../api/maps.md#visibility_updated)
+antes de `syncSight`.
+
 Barras também são por jogador (`BarsViewFor(isMaster, sees)`; cache de dedupe por jogador) e
 `npc_added` vai só ao mestre (decisão 3).
 
@@ -705,10 +713,17 @@ Só recebe `piece_moved` quem agora enxerga a peça. Na colocação normal a pe�
 ainda não existe nessa etapa e o próprio movimento a anuncia.
 
 Mesmo que o mestre troque de conexão, a [sala](../websocket.md#arquitetura) mantém
-`masterTurnMu` para leitura até o comando inteiro terminar. Se o NPC entrar, o
-`end_match` seguinte já encontra a remoção em `DeadMarks` e limpa `dead_at` se a
-ficha continuar viva. Se o fim for gravado primeiro, a inscrição pendente nem chega
-a escrever em `match_participants`.
+`masterTurnMu` até o comando inteiro terminar. A inscrição por `add_npc` e
+a colocação da peça por `enqueue_master_action` tomam a trava para leitura.
+Arrastar e colocar também tomam `masterMoveMu` para escrita. Os comandos
+de status tomam essa segunda trava para leitura. Se o mestre aplicar
+Escondido em outra aba durante um arrasto, o aviso `piece_removed` espera
+o mapa do dono. Se o efeito entrar primeiro, esse mapa já omite a peça
+para quem deixou de vê-la. O `add_npc` dispensa a segunda trava.
+Editar uma parede e encerrar a partida exigem `masterTurnMu` para escrita.
+Se o NPC entrar, o `end_match` seguinte já encontra a remoção em `DeadMarks`
+e limpa `dead_at` se a ficha continuar viva. Se o fim for gravado primeiro,
+a inscrição pendente nem chega a escrever em `match_participants`.
 
 ## Histórico: eventos, listas, revelações e âncoras
 
