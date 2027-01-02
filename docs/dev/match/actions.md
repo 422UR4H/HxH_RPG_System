@@ -15,6 +15,7 @@
 | `TargetID`  | `[]uuid.UUID`     | Alvos (pode ser múltiplos)                  |
 | `ReactToID` | `uuid.UUID`       | Id da ação ou do contra-ataque que recebe a reação |
 | `Speed`     | `ActionSpeed`     | Velocidade (determina ordem na fila)        |
+| `PassiveSpeed` | `bool` | A velocidade de ação segue a regra passiva da declaração. Só em memória. |
 | `Skills`    | `[]Skill`         | Perícias usadas na ação                     |
 | `Trigger`   | `*Trigger`        | Gatilho condicional (TODO: criar categorias)|
 | `Feint`     | `*RollCheck`      | Marca a imitação e acompanha o teste de velocidade |

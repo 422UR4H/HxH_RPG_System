@@ -632,8 +632,7 @@ func (s *MatchSession) SetRoundMode(mode enum.RoundMode) (*clock.Pause, error) {
 	}
 	if s.activeRound.GetMode() == enum.Race && mode == enum.Free {
 		// A batalha acabou: o fluxo disputado para (item 2c), e a sobra das recuperações (E4), que
-		// mora no mesmo ledger, se perde com ele. Antes de trocar o regime, para a
-		// re-derivação das ações na fila ler os dados que já caíram, não o valor passivo do livre.
+		// mora no mesmo ledger, se perde com ele. A fila conserva os dados da declaração.
 		s.dropDuelModifiers(true)
 		// A trava do empate também acaba, e não volta se outra batalha começar no mesmo round.
 		clear(s.tiedHolds)
@@ -3016,7 +3015,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 
 	if a.ChargesActionBar() {
 		// A velocidade usa Ligeireza, exceto numa Finta ou quando herdada dela.
-		// No livre é passiva. O movimento puro usa só a velocidade de movimento.
+		// O movimento puro usa só a velocidade de movimento.
 		//
 		// The duel reserve (repel/parry) lives on this dimension and is read here — it is what
 		// makes the repel ladder produce a duel, two characters facing each other speed up
@@ -3035,7 +3034,7 @@ func (s *MatchSession) readSpeeds(a *action.Action, systemBias int, projected *m
 		a.Speed.Result = derive(&a.Speed.RollCheck, service.RollInput{
 			SkillName:  a.Speed.SkillName,
 			SkillValue: a.Speed.SkillValue,
-			Passive:    a.Feint == nil && s.activeRound.GetMode() != enum.Race,
+			Passive:    a.PassiveSpeed,
 			Condition:  a.Speed.Context.Condition,
 			Ledger:     ledger,
 			Dimension:  match.DimActionSpeed,
@@ -3217,23 +3216,22 @@ func (s *MatchSession) rederiveForStatus(charID uuid.UUID) {
 	}
 }
 
-// rollActionDice drops the dice for every test the action carries, once, the moment it
-// arrives. Derive is then free to run again on every master edit and on every colliding
-// reaction without a single new die — "the master never re-rolls a player's die".
-//
-// A RollCheck whose dice already fell is left alone, so calling this twice is harmless.
+// rollActionDice roda uma vez por declaração, quando a ação ou reação chega.
+// Preserva os dados já lançados. As releituras passam por deriveSpeeds e
+// só completam dados que faltarem, por exemplo, após um novo viés.
 func (s *MatchSession) rollActionDice(a *action.Action) {
 	if a == nil {
 		return
 	}
 	test := s.rollCheckOnce
 
-	// No livre a velocidade é passiva. No disputado, test preserva os dados
-	// herdados pelo repelir. O movimento puro nunca rola velocidade de ação.
+	// A declaração fixa a leitura mesmo que o regime mude antes da abertura.
+	// Ao converter em repelir, a reação herda os dados e só rola se faltarem.
+	a.PassiveSpeed = s.activeRound.GetMode() == enum.Free
 	if a.Feint != nil {
 		a.Speed.RollCheck = *a.Feint
 	}
-	if s.activeRound.GetMode() == enum.Race && a.ChargesActionBar() {
+	if !a.PassiveSpeed && a.ChargesActionBar() {
 		test(&a.Speed.RollCheck)
 	}
 	for i := range a.Skills {

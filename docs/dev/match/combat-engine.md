@@ -67,8 +67,8 @@ salvo numa cena de Roleplay. Pedir iniciativa **força** `Race`.
     cadeia **não** é dobrado: cada alvo dobra o que ele mesmo toma. Nada disto vale para o dano da
     arma, que não é teste de acerto (rola um conjunto só e não tem viés).
 - **Passivo vs. ativo.** Testes passivos usam o **valor médio do conjunto de dados** em vez de
-  rolar: **11** para 2 D10, **10** para D20. Usado em: actionSpeed (de quem a tem) com `RoundMode == Free`,
-  esquiva por reflexo (`Reflexo + 11`), defesa à mão livre, deslocamento Shift.
+  rolar. A média é **11** para 2 D10 e **10** para D20. Vale para a velocidade de ação
+  declarada em `Free`, a esquiva por reflexo (`Reflexo + 11`), a defesa à mão livre e o Shift.
   > O passivo ser exatamente a média é intencional: rolar tem expectativa **zero** de ganho,
   > então o jogador só arrisca quando precisa de sorte acima da média.
 - **Vantagem/desvantagem (spec §16.4 item 28).** Cada **nível** acrescenta **um dado extra** do
@@ -817,8 +817,15 @@ confirmado pelo dono): quem ganha no último turno, que fecha o round no mesmo `
 janela. O que fica zera a marca e conta o round seguinte do começo.
 
 **Sumir de vez (`DropOwnAct`).** Fim da batalha (`SetRoundMode` de `Race` para `Free`), troca de
-cena e fim da partida (`dropDuelModifiers`). A fila é re-derivada **antes** de trocar o regime, para
-as velocidades guardarem os dados que já caíram (depois, viraria o valor passivo do livre).
+cena e fim da partida (`dropDuelModifiers`). A fila perde o ajuste de duelo. A remoção
+da Guarda aberta depois da troca também pode recalcular a velocidade.
+
+**Velocidade na troca de regime.** Na chegada, `rollActionDice` fixa em
+`Action.PassiveSpeed` como ler a velocidade de ação. `readSpeeds` usa essa marca na fila,
+na projeção e no turno. Uma ação declarada em `Race` conserva os dados ao passar para
+`Free`. As condições e os status continuam valendo a cada leitura. O movimento segue
+sua categoria, com Shift passivo e Dash rolado. A marca vive só na sessão. O histórico
+recebe os dados e o resultado do fechamento.
 
 **O mestre vê.** Todo comando que faz nascer, gastar ou sumir (`open_next_action`, `pull_action`,
 `close_turn`, `attach_reaction`, `change_round_mode`, `change_scene`) re-descreve ao mestre, em
@@ -944,8 +951,11 @@ a média enxerga.
 velocidade em cada barra que ela cobra. Para repelir, a sessão seleciona a pendente
 da barra de ação antes de descartar edições e corrente. Conserva os dados e a condição de
 velocidade, recalcula o viés de troca e os modificadores para o oponente e arma atuais.
-Só completa dados faltantes. Sem pendente, usa Ligeireza. Um movimento puro fica na fila. Reação grátis não deriva nada
-e não registra nada.
+Ao passar de `Free` para `Race`, a pendente conserva a velocidade passiva na abertura,
+inclusive se a falha da Carga abrir a Guarda. Se ela virar um repelir em `Race`,
+`inheritStrikeSpeed` copia dados e condição. A reação segue o regime da conversão e só
+completa dados faltantes. Sem pendente, usa Ligeireza. Um movimento puro fica na fila.
+Reação grátis não deriva nada e não registra nada.
 
 #### (b) O porteiro NÃO se aplica à reação
 

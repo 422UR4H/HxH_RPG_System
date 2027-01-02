@@ -310,6 +310,14 @@ func TestDuelFlowStop_BattleEnds(t *testing.T) {
 		if changed := r.s.TakeLedgerChanged(); !slices.Contains(changed, r.x) {
 			t.Errorf("TakeLedgerChanged = %v, want X", changed)
 		}
+		editCheck(t, r.s, xAtk, action.FieldHit, action.RollCondition{Modifier: 1})
+		if xAtk.Speed.Result != 4 || !slices.Equal(xAtk.Speed.Attempts.Primary, []int{2, 2}) {
+			t.Fatalf("speed after hit edit = %+v, want the original 2 + 2 without the duel bonus", xAtk.Speed)
+		}
+		other := r.enqueue(t, r.py, bareAction(r.y))
+		if mustOpen(t, r.s).ActionRef().GetID() != other.GetID() {
+			t.Fatal("the new passive 11 must open before the rolled 4")
+		}
 	})
 
 	t.Run("Free → Race keeps it", func(t *testing.T) {
