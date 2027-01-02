@@ -120,21 +120,39 @@ de consultar o banco. Depois, retoma `transitionMu` para leitura e toma
 `mapPublishMu` para escrita até incorporar as descobertas e enfileirar os
 mapas dos jogadores afetados que **já estavam conectados**.
 
-A sala toma `mapPublishMu` para leitura ao enviar avisos de peça ou parede
-e ao enviar o mapa ao dono da peça. Se a peça de um jogador já
+A sala toma `mapPublishMu` para leitura ao enviar avisos de peça,
+`wall_revealed` e o mapa do dono da peça. Se a peça de um jogador já
 conectado se mover durante a recuperação, o último mapa dele inclui a
 posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
 
-Depois dos avisos de parede, `publishWallSight` toma `mapPublishMu` para
-escrita. Sob `r.mu`, recalcula a visão dos participantes e identifica quem
-ganhou ou perdeu a visão de peças ou paredes. Solta `r.mu` e mantém a trava
-de publicação até enfileirar os [polígonos e mapas filtrados](api/maps.md#visibility_updated).
-Um aviso de movimento aguarda o mapa que ainda mostra a posição anterior.
-A sala libera a trava antes de gravar o tabuleiro.
+Nos lotes de interação da mão direta e da abertura do turno, `beginWallSight`
+toma `mapPublishMu` para escrita antes da primeira mudança. Uma conexão
+que entra no meio do lote já recebe o mapa final. Cada mudança gera o aviso da parede
+para os leitores daquele instante. Sob `r.mu`, `wallSightBatch.update`
+recalcula a visão de todos, inclusive de quem está desconectado, antes da
+próxima interação. No fechamento, os avisos dos golpes precedem um único
+recálculo.
 
-`broadcastBars`, `syncFeintReaderBars` e `syncStatusViews` tomam essa trava
+`wallSightBatch.finish` enfileira os [polígonos finais e mapas filtrados](api/maps.md#visibility_updated).
+O mapa depende da diferença entre a visão inicial e a final ou de novas
+descobertas. Mesmo que uma [porta secreta](api/maps.md#máscara-de-porta-secreta-não-revelada)
+abra e feche no mesmo lote, quem a viu abrir recebe o mapa com a passagem
+identificada. Um aviso de movimento aguarda o mapa que ainda mostra a
+posição anterior. A sala solta a trava de publicação antes de sincronizar
+barras e status e de gravar o tabuleiro.
+
+Em uma interação com porta secreta sem revelação pública, a sala marca
+o turno em `doorPreview` sob `r.mu` assim que ele abre. Enquanto a idade
+da primeira prévia válida for zero, o mestre aguarda o cálculo até na
+[reconexão](api/match-combat-ws.md#match_full_state). Depois de aplicar as
+interações e registrar os leitores, a sala relê o turno e registra a idade
+na mesma seção crítica. Sob `resolutionSendMu`, descarta as prévias
+anteriores a essa leitura, mesmo se o envio atrasar. A resolução liquidada
+do turno anterior e as reações posteriores seguem a ordem habitual.
+
+`broadcastBars`, `syncFeintReaderBars` e `syncStatusViews` tomam `mapPublishMu`
 para leitura antes de consultar a visão sob `r.mu`. Mantêm a leitura até
 enfileirar as mensagens. Assim, mesmo que um PJ enfileire uma ação durante
 o recálculo, o mapa que repõe o NPC chega antes das barras e dos efeitos dele.

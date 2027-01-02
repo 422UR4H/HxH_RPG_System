@@ -315,18 +315,18 @@ partida continua preso a ela.
 | `p1`, `p2` | `[number, number]` | Endpoints em coordenadas LOCAIS da grade (pré-transform); `p1 ≠ p2` |
 | `wallType` | enum | Comportamento funcional |
 | `material` | enum | Propriedades físicas (HP, resistência, cor) |
-| `doorSubtype` | enum? | Presente apenas quando `wallType = "door"` |
+| `doorSubtype` | enum? | Subtipo de `door` ou `secret_door`. Ausente na porta mascarada. |
 | `windowSubtype` | enum? | Presente apenas quando `wallType = "window"` |
 | `move` | bool | Bloqueia movimento físico |
 | `sense` | enum | O que bloqueia em termos de percepção |
 | `direction` | enum | Direção de bloqueio (both = nos dois sentidos) |
-| `open` | bool | Porta/janela está aberta (só relevante para door/window) |
+| `open` | bool | Porta, porta secreta ou janela aberta. |
 | `locked` | bool | Porta trancada |
 | `hp` | int | Pontos de vida atuais (≥ 0) |
 | `maxHp` | int | Pontos de vida máximos |
 | `resistance` | int | Dano absorvido por ataque |
 | `destroyed` | bool | Segmento destruído (visual alterado) |
-| `revealed` | bool | Porta secreta já revelada pelo master (sempre `false` para paredes que não são `secret_door`) — ver seção Fog of War abaixo |
+| `revealed` | bool | No tabuleiro e para o mestre, indica revelação pública. No mapa de cada jogador, indica que ele conhece a porta por revelação ou descoberta. |
 
 ### Espaço LOCAL da grade
 
@@ -378,9 +378,11 @@ O `TacticalMap` possui o campo `fog_mode`, persistido no banco, que controla o c
 | Valor | Comportamento |
 |---|---|
 | `"explored"` | Paredes já vistas continuam visíveis (mesmo fora do LOS atual), gravadas na memória do jogador por id de parede. **Default** quando o campo está vazio no banco. |
-| `"live"` | Apenas o LOS do turno atual é visível; nenhuma memória de exploração. |
+| `"live"` | Só aparecem paredes na visão atual. A descoberta de uma porta continua valendo quando a parede reaparece. |
 
-O campo é enviado pelo servidor no payload WS `map_full_state` como `fogMode` (ver abaixo). Ele não é exposto na resposta REST de `GET /maps/:id` atualmente — apenas o WebSocket o carrega para o cliente.
+O WS informa o modo usado em `map_full_state.fogMode`. A sala ainda usa
+`explored` em partida e `live` no lobby, sem ler a configuração do mapa.
+O REST `GET /maps/:id` não expõe o campo.
 
 ---
 
@@ -440,7 +442,7 @@ Vale para mestre e jogador, na mesa e no lobby: os dois desenham a grade e o fun
 | Campo | Tipo | Descrição |
 |---|---|---|
 | `pieces` | `PieceMovedPayload[]` | Peças visíveis pelo receptor. Para o master, todas. Para jogador, apenas as em LOS ou próprias com `visible=true`. Peças nunca entram na memória do jogador — personagens se movem livremente, então a última posição vista informaria mal. Cada peça inclui `z` (elevação em metros, 0 = chão, omitido quando 0). |
-| `walls` | `WallSegment[]` | Paredes visíveis. Para jogador, qualquer parede em LOS agora, mais (em modo `explored`) qualquer parede já vista antes — gravada na memória do jogador por id, não por região do mapa. No lobby (sem partida, sem LOS) o jogador recebe todas as paredes do tabuleiro, que o lobby desenha. Portas secretas não reveladas mascaradas como `"wall"`, na partida e no lobby. |
+| `walls` | `WallSegment[]` | Na partida, paredes na visão do jogador e, em `explored`, as que já viu. A memória identifica cada parede pelo id. No lobby o jogador recebe todas as paredes. As portas secretas ainda desconhecidas aparecem como `"wall"`. |
 | `visiblePolygons` | `[{x,y}][]` | Polígonos de visibilidade atuais do jogador em coordenadas LOCAIS da grade (pré-transform, o mesmo espaço de `p1`/`p2` das paredes); o cliente aplica o transform da grade (rotação, achatamento, origem) a cada vértice para desenhar. Omitido para o master e no lobby (sem partida ativa). O cliente usa este polígono como máscara de stencil: nítido dentro dele, esmaecido fora — não há dado de memória separado no payload. |
 | `fogMode` | `string` | `"live"` ou `"explored"`. Sempre presente. No lobby (sem sessão ativa), o valor enviado é `"live"` como placeholder. |
 
@@ -470,9 +472,21 @@ O mapa preserva o filtro de [Escondido](match-status-effects.md#hidden-escondido
 
 ##### Máscara de porta secreta não revelada
 
-Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`
-e `revealed = false`, o game server substitui os campos identificadores da porta pelo
-equivalente de uma parede comum, preservando todos os campos de combate:
+Na partida, o jogador descobre uma porta secreta em pé quando uma peça
+dele vê qualquer trecho dela aberta. Vale para a abertura por um NPC,
+por outro PJ ou pela mão direta do mestre. Se chegar depois, o jogador
+a descobre se ainda estiver aberta. Ver a parede fechada ou lembrar a
+parede fora da visão não identifica a passagem. No lobby não há descoberta.
+
+A descoberta pertence ao jogador naquela partida e naquele mapa. A sala
+considera a visão das peças mesmo se ele estiver desconectado. Fechar a porta
+mantém a descoberta. Na cópia do jogador,
+`wallType: "secret_door"` e `revealed: true` passam a acompanhar o estado
+real da porta. O tabuleiro do mestre conserva a marca pública anterior.
+Só a [revelação do mestre](#wall_revealed) gera `wall_revealed` para todos.
+
+Para quem ainda não conhece a porta, o servidor envia os campos de uma
+parede comum.
 
 | Campo | Valor mascarado |
 |---|---|
@@ -481,10 +495,11 @@ equivalente de uma parede comum, preservando todos os campos de combate:
 | `windowSubtype` | ausente (`null` / omitido) |
 | `open` | `false` |
 | `locked` | `false` |
+| `revealed` | `false` |
 | `id`, `p1`, `p2`, `material`, `hp`, `maxHp`, `resistance`, `move`, `sense`, `direction`, `destroyed` | preservados sem alteração |
 
-Aplicado por `MaskSecretDoorForPlayer`, chamado pelo `FilterMapState` do processo do game
-server (`cmd/game`) — nunca pelo processo REST (`cmd/api`), que não tem acesso a esse estado.
+O servidor de jogo aplica a máscara em `FilterMapState`. O [histórico
+REST](match-history.md) usa os leitores gravados na resolução de cada turno.
 
 ---
 
@@ -494,11 +509,18 @@ Quando uma parede muda, a sala recalcula a visão de todos os participantes,
 inclusive de quem está desconectado. Um [teste público](match-skill-tests.md#7-quem-vê-o-teste-e-a-marca-público)
 pedido em seguida já usa essa visão para definir seus leitores.
 
-Cada jogador conectado recebe os polígonos depois do aviso da parede que lhe
-couber (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`). Se mudou
-quais peças ou paredes ele enxerga, recebe em seguida o [mapa filtrado](#map_full_state)
-antes das atualizações de barras e status. Trancar ou revelar uma porta
-sem mudar a visão mantém o envio dos polígonos e dispensa o reenvio do mapa.
+Cada jogador conectado recebe os polígonos depois dos avisos de parede que
+lhe couberem (`wall_state_changed`, `wall_hp_changed` ou `wall_revealed`).
+A sala envia um único `visibility_updated` com os polígonos finais do lote.
+Isso vale tanto para a mão direta do mestre quanto para as interações
+aplicadas na abertura do turno.
+
+Quem passou a ver um conjunto diferente de peças ou paredes entre o início
+e o fim do lote recebe em seguida um [mapa filtrado](#map_full_state), antes
+das atualizações de barras e status. Quem descobriu uma porta ou explorou
+uma parede nova também recebe o mapa, mesmo que a visão volte à inicial.
+Trancar ou revelar uma porta sem mudar a visão mantém o envio dos polígonos
+e dispensa o reenvio do mapa.
 
 O mestre não recebe `visibility_updated`. Quando uma peça de jogador se move,
 o dono recebe os polígonos no `map_full_state`.
@@ -619,17 +641,16 @@ notícia que mudou a visão depende da fila dessa notícia:
 
 - depois de `piece_moved`, `piece_removed` e `map_full_state`, o `piece_view` chega
   **garantidamente depois** — mesma fila direta, mesma goroutine;
-- já `wall_revealed` e o `wall_state_changed` do fechamento de turno saem pela fila de
-  broadcast, sem ordem garantida em relação à fila direta: o `piece_view` pode chegar antes
-  ou depois deles. O front recalcula a visão nos dois casos.
+- `wall_revealed` e `wall_state_changed` entram na fila direta antes do
+  `piece_view` gerado pelo recálculo da visão. A interação do turno ocorre na abertura.
 
 Momentos do reenvio:
 
 - na resposta ao `watch_piece_view`;
 - depois de cada `piece_moved`/`piece_removed` (qualquer peça — inclusive NPC, movimento do
   turno, fuga, arrasto do mestre);
-- depois de cada recálculo de visão dos jogadores (`visibility_updated`): porta aberta/fechada,
-  parede derrubada, porta secreta revelada;
+- depois de `visibility_updated`, ao fim do lote de interações, da derrubada de
+  uma parede ou da revelação de uma porta secreta.
 - depois de cada `map_full_state` que reenvia o tabuleiro inteiro (início da partida,
   recarga do tabuleiro).
 
@@ -647,9 +668,18 @@ Enviado apenas aos clientes que conseguem **ver** a parede afetada — qualquer 
 
 #### `wall_state_changed`
 
-Para uma `secret_door` **não revelada**, o evento é enviado **apenas ao master**. Para paredes reveladas ou outros tipos, é broadcast normal a todos.
+Numa `secret_door` sem revelação pública, recebem o aviso o mestre, os
+jogadores que já a descobriram e quem a vê abrir. No lobby, só o mestre.
+Uma passagem comum ou revelada pelo mestre continua a avisar todos.
 
-**Vazamento conhecido (adiado):** como vai a todos, um jogador que lembra de uma porta fica
+Entre interações do mesmo lote, a sala atualiza a visão. Por exemplo, o
+mestre abre uma porta secreta e fecha a porta comum que permitia vê-la.
+O jogador que a viu abrir conserva a descoberta. Na ordem inversa, ele só
+vê a porta comum fechar. Se a mão do mestre abre e fecha a própria porta
+secreta no mesmo lote, quem a viu recebe os dois avisos. Depois chegam os
+polígonos finais e o mapa com a porta já conhecida e fechada.
+
+**Vazamento conhecido (adiado):** um jogador que já conhece uma porta fica
 sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
 parede, não o *estado* visto; guardar o estado é evolução futura (o valor de `Seen` em
 `PlayerMemory` passaria a carregar o retrato). Por que foi adiado:

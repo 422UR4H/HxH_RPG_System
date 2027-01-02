@@ -1,12 +1,14 @@
 package game
 
 import (
+	"log"
+	"slices"
+
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	mapservice "github.com/422UR4H/HxH_RPG_System/internal/domain/map/service"
 	domainservice "github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
-	"slices"
 )
 
 // seesCharacterLocked é a resposta ÚNICA a "este jogador vê este personagem agora" (decisão do
@@ -252,31 +254,72 @@ func (r *Room) seesPieceLocked(pid uuid.UUID, p PieceMovedPayload) bool {
 	return domainservice.IsVisible(domainservice.Point2D{X: x, Y: y}, r.session.GetVisibility(pid))
 }
 
-// Uma parede muda a visão até de quem saiu da sala. O próximo teste público
-// fixa os leitores pela visão da sessão. Só o envio depende de conexão.
-// Como no registro, nenhum aviso de peça pode ultrapassar a captura do mapa.
-func (r *Room) publishWallSight() {
-	r.mapPublishMu.Lock()
-	defer r.mapPublishMu.Unlock()
+// O registro e a recuperação da névoa devem ver o lote inteiro. Os avisos
+// de parede saem na ordem das interações, cada um para os leitores da vez.
+// Os polígonos e o mapa só saem no fim, já com as descobertas do caminho.
+type wallSightBatch struct {
+	room   *Room
+	before map[uuid.UUID]wallSight
+}
 
+type wallSight struct {
+	polys []domainservice.VisibilityPolygon
+	known int
+}
+
+// Parear com finish antes de gravar. Os avisos deste lote usam
+// dispatchPerPlayer diretamente, pois a publicação já está reservada.
+func (r *Room) beginWallSight() wallSightBatch {
+	r.mapPublishMu.Lock()
+	return wallSightBatch{room: r}
+}
+
+// Uma parede muda a visão até de quem saiu da sala. A próxima interação
+// e o próximo teste público já usam essa visão. Só o envio depende de conexão.
+func (b *wallSightBatch) update() {
+	r := b.room
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.session == nil {
-		r.mu.Unlock()
 		return
 	}
-	changed := make(map[uuid.UUID]bool)
+	first := b.before == nil
+	if first {
+		b.before = make(map[uuid.UUID]wallSight)
+	}
 	for _, pid := range r.session.PlayerIDs() {
-		before := r.session.GetVisibility(pid)
-		after, err := r.session.RecomputeVisibility(pid)
-		if err != nil {
-			continue
+		if first && r.clients[pid] != nil {
+			// RecomputeVisibility substitui os polígonos, sem alterar os anteriores.
+			b.before[pid] = wallSight{
+				polys: r.session.GetVisibility(pid),
+				known: r.session.RememberedFeatures(pid),
+			}
 		}
-		if r.clients[pid] != nil && r.wallSightChangedLocked(pid, before, after) {
-			changed[pid] = true
+		if _, err := r.session.RecomputeVisibility(pid); err != nil {
+			log.Printf("Falha ao recalcular a visão de %s após mudar uma parede: %v", pid, err)
 		}
 	}
-	r.mu.Unlock()
+}
 
+func (b *wallSightBatch) needsMap(pid uuid.UUID) bool {
+	before, ok := b.before[pid]
+	if !ok {
+		return false
+	}
+	r := b.room
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	// A visão pode voltar ao ponto de partida e a descoberta permanecer.
+	return r.session.RememberedFeatures(pid) != before.known ||
+		r.wallSightChangedLocked(pid, before.polys, r.session.GetVisibility(pid))
+}
+
+func (b *wallSightBatch) finish() {
+	r := b.room
+	if b.before == nil {
+		r.mapPublishMu.Unlock()
+		return
+	}
 	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
 		if master {
 			return nil
@@ -286,11 +329,16 @@ func (r *Room) publishWallSight() {
 		return &msg
 	})
 	r.dispatchPerPlayer(func(pid uuid.UUID, master bool) *Message {
-		if master || !changed[pid] {
+		if master || !b.needsMap(pid) {
 			return nil
 		}
 		return r.buildMapFullState(pid, false)
 	})
+	r.mapPublishMu.Unlock()
+
+	// O que mudou a visão dos jogadores muda a da peça observada também.
+	r.pushMasterPieceView()
+	r.syncSight()
 }
 
 // Os vértices podem mudar até quando a porta está atrás de outra parede.

@@ -141,6 +141,7 @@ internal/domain/match/
 ├── character_status.go                  ResourceBar · ModifierLedger · Stance
 ├── matchsession/
 │   ├── match_session.go     ← O estado vivo + fachada
+│   ├── secret_door.go       ← Descoberta, confirmação e leitores da porta
 │   └── session_data.go      ← ActiveSessionData (DTO de hidratação do DB)
 ├── entity/
 │   ├── action/    Action, MasterAction, ActionSpeed, RollCheck, RollContext,
@@ -159,7 +160,7 @@ internal/domain/match/
     ├── wall_interact.go        abrir/fechar/trancar
     ├── visibility.go           LOS por varredura angular
     ├── filter_map_state.go     política de visibilidade
-    └── mask_secret_door.go     máscara de porta secreta
+    └── mask_secret_door.go     projeção da porta por jogador
 
 internal/application/match/
 ├── i_repository.go        IRepository + IRoundRepository

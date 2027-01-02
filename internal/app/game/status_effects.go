@@ -1148,10 +1148,12 @@ func (r *Room) statusEffectsForLocked(pid uuid.UUID, isMaster bool) (map[uuid.UU
 // ─── bloqueios (decisões 8 e 9) ─────────────────────────────────────────────
 
 // actionErrorCode traduz o erro de enqueue_action/attach_reaction: a recusa de um status vira
-// blocked_by_status; uma corrente de testes inválida, skill_test_invalid; o resto continua
-// game_error.
+// blocked_by_status, uma corrente inválida vira skill_test_invalid e a
+// confirmação de porta do NPC recebe um código próprio.
 func actionErrorCode(err error) string {
 	switch {
+	case errors.Is(err, matchsession.ErrSecretDoorUnconfirmed):
+		return "secret_door_unconfirmed"
 	case errors.Is(err, matchsession.ErrBlockedByStatus):
 		return "blocked_by_status"
 	case errors.Is(err, matchsession.ErrChainInvalid), errors.Is(err, skilltest.ErrInvalidSubject):

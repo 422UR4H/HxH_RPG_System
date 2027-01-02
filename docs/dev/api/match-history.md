@@ -294,8 +294,16 @@ Notas sobre `resolution`:
 - `walls[]` — `{ wallId, kind, effectiveDamage, failure? }`: o que o turno fez a cada parede que
   mirou (`kind` `attack`: o dano depois da resistência; `interact`: `failure` quando nada mudou —
   `locked`, `noRoll`, `notApplicable`). Sem `hp`: a vida da parede mora nas tabelas do mapa, não no
-  turno. Uma porta secreta que ninguém tinha visto quando o turno fechou só aparece para o mestre.
-  **Ausente** sem parede e em turnos gravados antes deste campo.
+  turno. **Ausente** sem parede e em turnos gravados antes deste campo.
+  Quem desconhecia uma porta secreta recebe o resultado de uma parede comum,
+  com o mesmo id e dano. Para esse leitor, abrir, fechar ou alternar produz
+  `notApplicable`, inclusive se a porta estava trancada. Examinar e arrombar
+  mantêm `noRoll`. O mestre e os leitores da porta recebem o resultado real.
+  Cada interação considera quem conhecia a porta ou a viu abrir naquele
+  instante, mesmo que o alvo seguinte mude a visão no mesmo turno.
+  O golpe considera quem a conhecia no fechamento. Descobrir ou revelar depois
+  não reescreve esses resultados. Para uma porta ainda secreta em registros
+  antigos sem leitores, todos os jogadores recebem o resultado de parede.
 - `action.margin` é **omitido** para o leitor que não percebe algum alvo Escondido do ataque (`total - margin` entregaria a esquiva dele, e a presença da margem diz que havia um só alvo); o mestre e quem percebe o alvo a mantêm. Igual ao `resolution_updated`.
 - `hiddenTargetsHit` é a contagem anônima de golpes que acertaram um alvo Escondido que este
   leitor não percebe (ver "Ações de quem estava Escondido"). Ausente quando nenhum.
@@ -499,6 +507,9 @@ naquele instante —, e o histórico devolve a cada um exatamente aquilo:
 | não recebeu nada | **nada** — a entrada não existe para ele, nem dentro do turno nem em `events` |
 
 O mestre vê todas, inteiras. Revelar parede vai a todos ao vivo, então vai a todos aqui.
+Uma interação direta do mestre com porta secreta sem revelação pública chega
+a quem já a descobriu e a quem a vê abrir. A sala grava os leitores de cada
+ocorrência da parede no lote pelo critério de [`wall_state_changed`](maps.md#wall_state_changed).
 `turnNote` não chega à mesa ao vivo (pendura-se no turno e não emite nada), então é só do
 mestre. **O registro de quem viu o quê nunca sai no wire** — para ninguém, nem para o mestre:
 é como a projeção é decidida, não dado de mesa.

@@ -16,6 +16,9 @@ type FeatureKind string
 
 const (
 	FeatureWall FeatureKind = "wall"
+	// Ver uma parede fechada não identifica uma porta secreta. A descoberta
+	// continua valendo mesmo no modo sem memória da geometria.
+	FeatureSecretDoor FeatureKind = "secret_door"
 )
 
 // FeatureRef is a stable reference to one static map object.

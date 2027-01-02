@@ -549,7 +549,8 @@ func (f *combatFixture) seedBoardWithDoors(t *testing.T) {
 }
 
 // Interagir com parede grava wallInteract, e as views são quem recebeu wall_state_changed ao
-// vivo: a mesa inteira para uma porta; ninguém (só o mestre) para uma porta secreta não revelada.
+// vivo. A tranca da secreta é só do mestre. A abertura alcança o observador
+// no mesmo lado da divisória, mesmo que o mestre abra a porta trancada.
 func TestMasterBoard_WallInteractIsRecorded(t *testing.T) {
 	f := newCombatFixture(t, withBystander)
 	f.seedBoardWithDoors(t)
@@ -585,17 +586,22 @@ func TestMasterBoard_WallInteractIsRecorded(t *testing.T) {
 	})
 
 	sendWS(t, master, string(game.MsgTypeEnqueueMasterAction), map[string]any{
-		"targetIds": []string{secretDoorID.String()}, "interact": map[string]any{"kind": "open"},
+		"targetIds": []string{secretDoorID.String()}, "interact": map[string]any{"kind": "lock"},
 	})
 	recs = f.masterActions.await(t, 2, 2*time.Second)
 	if recs[1].Kind != masteraction.KindWallInteract {
 		t.Fatalf("kind = %q, want wallInteract", recs[1].Kind)
 	}
 	assertViews(t, recs[1].Views, map[uuid.UUID]masteraction.View{})
+	sendWS(t, master, string(game.MsgTypeEnqueueMasterAction), map[string]any{
+		"targetIds": []string{secretDoorID.String()}, "interact": map[string]any{"kind": "open"},
+	})
+	recs = f.masterActions.await(t, 3, 2*time.Second)
+	assertViews(t, recs[2].Views, map[uuid.UUID]masteraction.View{f.bystanderUUID: masteraction.ViewFull})
 }
 
-// Um lote com uma porta comum (vista pela mesa) e uma porta secreta não revelada (vista por
-// ninguém) grava UMA master action por parede, cada uma com as próprias views: misturadas num
+// Um lote com uma porta comum e uma porta secreta (vista por um só jogador)
+// grava UMA master action por parede, cada uma com as próprias views. Misturadas num
 // registro só, o jogador que viu a porta comum receberia no histórico o id da porta secreta.
 func TestMasterBoard_WallInteractBatchRecordsOneActionPerWall(t *testing.T) {
 	f := newCombatFixture(t, withBystander)
@@ -650,7 +656,10 @@ func TestMasterBoard_WallInteractBatchRecordsOneActionPerWall(t *testing.T) {
 		t.Errorf("the player's history lacks the ordinary door they saw open")
 	}
 	if playerSaw[secretDoorID.String()] {
-		t.Errorf("the player's history carries the unrevealed secret door %s — nobody saw it", secretDoorID)
+		t.Errorf("the player's history carries the unseen secret door %s", secretDoorID)
+	}
+	if got := historyOf(false, f.bystanderUUID); !got[doorID.String()] || !got[secretDoorID.String()] {
+		t.Errorf("the observer's history = %v, want both doors", got)
 	}
 	masterSaw := historyOf(true, f.masterUUID)
 	if !masterSaw[doorID.String()] || !masterSaw[secretDoorID.String()] {

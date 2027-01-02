@@ -103,3 +103,25 @@ func TestPublishResolution_TheSettledResolutionAlwaysGoesOutAndRetiresOlderOpenO
 		t.Fatalf("the master got %v after the close, want nothing — that calculation is older than the close", got)
 	}
 }
+
+// A reação provisória tenta sair entre o cálculo da chegada e o envio
+// dessa leitura. Uma segunda reação, já da porta aplicada, sai primeiro.
+func TestPublishResolution_SecretDoorPreviewBetweenCalculationAndSend(t *testing.T) {
+	r := &Room{clients: map[uuid.UUID]*Client{}, masterUUID: uuid.New()}
+	master := barsRecipient(r, r.masterUUID)
+	turnID := uuid.New()
+	r.doorPreview.turnID, r.doorPreview.age = turnID, 3
+	open := &domainservice.TurnResolution{}
+	r.publishResolution(turnID, open, 2)
+	if got := resolutionTypes(t, master); len(got) != 0 {
+		t.Fatalf("provisional reaction reached the master: %v", got)
+	}
+	r.publishResolution(turnID, open, 4)
+	if got := resolutionTypes(t, master); len(got) != 1 || got[0] != "open" {
+		t.Fatalf("newer reaction missing: %v", got)
+	}
+	r.publishResolution(turnID, open, 3)
+	if got := resolutionTypes(t, master); len(got) != 0 {
+		t.Fatalf("arrival overwrote the newer reaction: %v", got)
+	}
+}

@@ -41,6 +41,10 @@ usa `mapPublishMu` sem aguardar a gravação de um movimento.
 
 Na troca, a ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
 
+Cada mapa conserva as [portas secretas descobertas](match-maps.md#o-tabuleiro-da-partida)
+por jogador. Se o destino reutilizar o id de uma parede, nem a descoberta
+nem a confirmação de abertura de uma ação do NPC se transferem para ele.
+
 ## Mudanças da fase 3, PR 2
 
 Resumo para o front (2026-12-22): a troca de mapa que **move o relógio** cobra os status do trecho, como o

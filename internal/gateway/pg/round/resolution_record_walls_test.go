@@ -7,8 +7,8 @@ import (
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 )
 
-// A wall's outcome survives the row — and a secret door nobody had been shown comes back as one,
-// so the history's projection still withholds it from the players.
+// Mesmo o registro antigo, sem leitores, guarda o dano e o id da parede
+// sem entregar a porta secreta na projeção dos jogadores.
 func TestResolutionRecord_WallResultsRoundTrip(t *testing.T) {
 	res := &service.TurnResolution{
 		IsSettled: true,
@@ -29,7 +29,9 @@ func TestResolutionRecord_WallResultsRoundTrip(t *testing.T) {
 		t.Errorf("outcomes lost: %+v", got.WallResults)
 	}
 	player := service.ProjectResolution(got, service.Viewer{})
-	if len(player.WallResults) != 1 || player.WallResults[0].UpdatedWall.ID != "door" {
-		t.Errorf("a player's history shows %+v, want only the door", player.WallResults)
+	if len(player.WallResults) != 2 || player.WallResults[0].UpdatedWall.ID != "door" ||
+		player.WallResults[1].UpdatedWall != (mapentity.WallSegment{ID: "secret", WallType: mapentity.WallTypeWall}) ||
+		player.WallResults[1].EffectiveDamage != 4 || got.WallResults[1].UpdatedWall.WallType != mapentity.WallTypeSecretDoor {
+		t.Errorf("a player's history shows %+v, want a door and the damaged plain wall", player.WallResults)
 	}
 }

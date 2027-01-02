@@ -188,6 +188,10 @@ linha de onde o `INSERT … SELECT` ainda vai ler.
 
 A herança exige que o mapa escolhido seja o último ativo da origem. No lobby vale o anexo com retrato já salvo. A transação trava o destino e revalida a origem, substitui **todos** os retratos do destino e copia apenas as memórias de mapas com retrato, sem copiar o histórico. Uma falha desfaz também a anexação. As partidas continuam independentes.
 
+A cópia expressa da memória inclui as portas secretas que cada jogador
+descobriu. Cada um retoma as suas quando a partida começa. Anexar o mesmo
+mapa a outra partida sem herança não transfere descobertas.
+
 Durante a partida, a [troca de mapa](match-maps-live.md) grava origem, destino, memórias, relógio, cenas, rounds e eventos numa transação. Só ela avança `matches.map_revision` e altera `matches.active_map_uuid` após o início. Uma gravação comum de outro mapa não altera o ativo. A migração `20261221174500` descarta retratos e memórias órfãos de anexos antigos e recusa downgrade após trocas.
 
 Uma gravação do lobby confere o mapa e o instante do anexo sob a mesma trava da partida. Depois de uma substituição, o lobby antigo não sobrescreve a herança. A tela recebe o novo tabuleiro na reconexão do mestre ou na abertura da partida.
@@ -216,7 +220,11 @@ tabuleiro e o fog vão na transação do `PersistTurnClose`, com o turno); fora 
 valendo, só a gravação que se perde (mesma política de `persistClosedTurn`).
 
 **Exploração por jogador.** Com a sessão ativa, a sala grava em `player_memories`
-as [paredes já vistas](maps.md#map_full_state) por partida, mapa e jogador. Se a consulta não
+as [paredes já vistas](maps.md#map_full_state) por partida, mapa e jogador.
+Uma segunda referência, `secret_door`, registra que o jogador viu aquela
+passagem aberta. A posição lembrada da parede sozinha não basta.
+Remover a peça do mapa mantém a descoberta. Em `match_boards`, a marca
+`revealed` da parede continua reservada à revelação para todos. Se a consulta não
 encontrar uma linha ou trouxer uma lista vazia, o jogador começa com o que vê
 agora. Se a consulta falhar, o [início aguarda nova tentativa](game-lobby.md#start_match).
 

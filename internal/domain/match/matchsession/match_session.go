@@ -1804,6 +1804,7 @@ func (s *MatchSession) closeOpenTurn() *TurnTransition {
 	// A corrente da reação que ninguém abriu acontece agora, antes da resolução final.
 	tr.ClosedChains = s.happenClosingChains(tr.Closed)
 	tr.ClosedResolution = s.ResolveTurn(tr.Closed)
+	s.recordDoorReaders(tr.ClosedResolution.WallResults, service.WallResultKindAttack)
 	s.interactionsAtOpen = nil
 	s.dropIdleDefenses(tr.Closed)
 	s.strikes = nil
@@ -1919,6 +1920,7 @@ func (s *MatchSession) resolveOnce(t *turn.Turn) *service.TurnResolution {
 		ActLedgers:         s.spent,
 		Targets:            s,
 		InteractionsAtOpen: s.interactionsAtOpen,
+		CanUseSecretDoor:   s.canUseSecretDoor,
 		Rules:              s.rules,
 		Weapons:            s.weapons,
 		// Lido, nunca escrito: a resolução roda sob a trava da sala (ResolveTurn na de escrita,
@@ -2712,6 +2714,9 @@ func (s *MatchSession) EnqueueActionWithChain(playerUUID uuid.UUID, a *action.Ac
 		}
 		return ErrActionActorMismatch
 	}
+	if err := s.checkDoorConfirmation(owner, a); err != nil {
+		return err
+	}
 	if err := s.validateSenses(a, spec); err != nil {
 		return err
 	}
@@ -3352,6 +3357,10 @@ func (s *MatchSession) SyncPlayerMemories(mems []fog.PlayerMemory, mode fog.FogM
 	s.memories = make(map[uuid.UUID]*fog.PlayerMemory, len(mems))
 	for i := range mems {
 		m := mems[i]
+		// Uma parede pode ter o mesmo id em tabuleiros diferentes.
+		if m.MatchID != s.matchUUID || m.MapID != s.mapUUID {
+			continue
+		}
 		s.memories[m.PlayerID] = &m
 	}
 	s.visCache = make(map[uuid.UUID][]service.VisibilityPolygon)
@@ -3413,6 +3422,7 @@ func (s *MatchSession) RecomputeVisibility(playerID uuid.UUID) ([]service.Visibi
 	if s.fogMode == fog.FogModeExplored {
 		s.memoryFor(playerID).Remember(service.SeenWalls(walls, polys))
 	}
+	s.rememberDoors(playerID, walls, polys)
 
 	if s.visCache == nil {
 		s.visCache = make(map[uuid.UUID][]service.VisibilityPolygon)

@@ -213,7 +213,7 @@ func (uc *GetMatchHistoryUC) Get(
 			owns[p.Sheet.UUID] = true
 		}
 	}
-	viewer := service.Viewer{IsMaster: viewerIsMaster, Owns: owns}
+	viewer := service.Viewer{IsMaster: viewerIsMaster, PlayerID: userUUID, Owns: owns}
 
 	scenes, err := uc.roundRepo.FindMatchHistory(ctx, matchUUID)
 	if err != nil {

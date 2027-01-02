@@ -125,11 +125,7 @@ func FilterMapState(
 		if !seen {
 			continue
 		}
-		if w.WallType == mapentity.WallTypeSecretDoor && !w.Revealed {
-			walls = append(walls, MaskSecretDoorForPlayer(w))
-		} else {
-			walls = append(walls, w)
-		}
+		walls = append(walls, WallForPlayer(w, memory.Has(fog.FeatureSecretDoor, w.ID)))
 	}
 	return walls, visiblePieceIDs
 }

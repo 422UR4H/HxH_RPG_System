@@ -1,5 +1,7 @@
 package action
 
+import "github.com/google/uuid"
+
 type InteractKind string
 
 const (
@@ -32,4 +34,7 @@ func (k InteractKind) IsCharacterInteract() bool {
 
 type Interact struct {
 	Kind InteractKind
+	// A confirmação do mestre vale só no mapa da declaração. A fila pode
+	// mudar de mapa. Este detalhe não vai para o histórico da ação.
+	ConfirmedMap *uuid.UUID `json:"-"`
 }

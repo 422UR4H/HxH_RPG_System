@@ -308,7 +308,7 @@ func testStopDuringFogRetry(t *testing.T, who string) {
 }
 
 func TestFirstMasterMapBeforeSecretDoorChange(t *testing.T) {
-	r, playerID, id := fogTestRoom(t)
+	r, playerID, id := rememberedSecretRoom(t)
 	r.state, r.boardLoaded = RoomStatePlaying, true
 	old := NewClient(r.masterUUID, nil, "anterior")
 	master := NewClient(r.masterUUID, nil, "mestre")
@@ -339,7 +339,9 @@ func TestFirstMasterMapBeforeSecretDoorChange(t *testing.T) {
 	started, sent := make(chan struct{}), make(chan struct{})
 	go func() {
 		close(started)
-		r.broadcastWallStateChangedGated(id, false, door.Locked)
+		sight := r.beginWallSight()
+		sight.broadcastWallStateChangedGated(id, false, door.Locked)
+		sight.finish()
 		close(sent)
 	}()
 	<-started

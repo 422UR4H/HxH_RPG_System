@@ -9,7 +9,7 @@ As paredes do mapa tático são alvos válidos para ações de jogadores. Toda a
 | `wall` / `terrain` | Parede sólida ou terreno. Pode ser atacada (se tiver HP). |
 | `door` | Porta. Pode ser aberta, fechada ou atacada. |
 | `window` | Janela. Comporta-se como porta para fins de ação. |
-| `secret_door` | Porta secreta. Para os jogadores, é uma **parede comum** até o mestre revelá-la: mesma vida, mesmo material, e pode ser atacada como parede. Revelada (para todos de uma vez), é uma porta como as outras (abrir, fechar, trancar, arrombar). |
+| `secret_door` | Porta secreta. Para os jogadores, é uma **parede comum** até ser descoberta: mesma vida, mesmo material, e pode ser atacada como parede. Descoberta, é uma porta como as outras (abrir, fechar, trancar, arrombar). Ver [Porta secreta](#porta-secreta). |
 
 ## Ações Disponíveis por Tipo
 
@@ -39,6 +39,23 @@ Uma habilidade que permita agir numa parede de longe passa pela mão do mestre.
   deu certo e, em caso de sucesso, destranca a passagem.
 - O **mestre** abre e fecha qualquer passagem, trancada ou não, e **tranca e destranca** portas
   e janelas.
+
+## Porta secreta
+
+- **O mestre revela** a porta para todos de uma vez, com a própria mão.
+- **Um NPC pode abri-la** [dono, 2026-12-29]. Quem age pelo NPC é o mestre, e o sistema o avisa
+  antes que nenhum jogador conhece aquela porta. Se ele segue em frente, quem enxerga a porta naquele
+  instante descobre que ela existe e que o NPC a abriu. Quem não a enxerga (pela névoa, por estar em
+  outra sala) não descobre nada.
+  - Se o NPC a deixa **aberta**, quem passar a enxergá-la depois a vê aberta e a descobre.
+  - Se o NPC a **fecha** antes de alguém mais a ver, ela continua secreta para quem não viu.
+  - Quem descobriu continua sabendo, mesmo depois de ela fechar, e pode abri-la como qualquer porta.
+  - **Exemplo:** o guarda foge por uma passagem secreta. O Gon, na mesma sala, vê a parede se abrir.
+    O Killua, no corredor, não vê nada; se o guarda fecha a passagem, para o Killua ali continua
+    sendo parede.
+- **Atacar uma porta secreta não descoberta** dá o mesmo resultado de uma parede comum
+  [dono, 2026-12-30]: para o jogador, ela é parede. O golpe não entrega a porta. Para descobri-la,
+  o jogador investiga, e o mestre decide.
 
 ## A mão do mestre
 
