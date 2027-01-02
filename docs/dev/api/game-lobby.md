@@ -17,10 +17,13 @@ Quando o mestre [cancela o lobby](#cancel_lobby), cada conexão ativa recebe
 { "type": "lobby_closed", "payload": {} }
 ```
 
-A sala também avisa quem já teve a entrada aceita. Se a aba nova ainda
-aguardava o primeiro estado, recebe só `lobby_closed` antes do fechamento.
-Se a sala já enfileirou `room_state`, ele chega antes do aviso. O mapa
-só chega se também entrou na fila antes do cancelamento.
+A sala também avisa quem já teve a entrada aceita. Com a fila de envio
+vazia, a aba nova recebe só `lobby_closed` antes do fechamento. As mensagens
+já enfileiradas chegam na ordem, antes de `lobby_closed`. Por exemplo, a
+expulsão de outro jogador pode enfileirar `player_kicked` antes do primeiro
+`room_state`. Nesse caso, se o estado chegar, a lista `players` já exclui o
+expulso. Depois do cancelamento, o servidor não enfileira novos estados
+da sala ou do mapa.
 
 Na [troca de aba](#connection_replaced), se o cancelamento ocorrer antes
 da substituição, as duas abas recebem `lobby_closed`. Se a anterior já
