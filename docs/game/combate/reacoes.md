@@ -243,6 +243,19 @@ A média já paga fica como estava. A posição na fila, o atraso da Carga, a ve
 movimento e a velocidade do golpe carregado não entram nessa diferença. Um movimento sozinho
 continua na fila. No round livre vale a Ligeireza normalmente passiva e não se ganha saldo de duelo.
 
+**Quando um repelir volta ao turno.** Você usa sua ação de velocidade **18** para
+repelir um ataque de velocidade **16**. Antes de abrir a reação, o mestre aplica
+Atordoado por engano e o repelir sai do turno. Enquanto a reação está fora, você fica
+Lento. O mestre desfaz o Atordoado e devolve a reação. Os dados que já caíram ficam.
+Neste exemplo, um nível de Lento pede um dado a mais em Ligeireza e outro em Repelir.
+A barra continua com **18**.
+
+Com o dado extra, sua velocidade cai para **12**. A diferença de velocidades é
+**−4** (12 − 16). Some a margem do teste de Repelir à parte. Se você aparou com 10
+contra um acerto de 12, a margem é −2 e o saldo é **−6**. Mudar o Paladar não altera
+essa conta. Se o mestre também desfizer o Lento, a velocidade volta a **18** e a
+diferença a **+2**. Se o Repelir volta a 17, a margem é +5 e o saldo é **+7**.
+
 **O bônus vale para a próxima ação, seja ela um ataque ou outro repelir** (dono, 2026-12-23).
 Como ele é de velocidade, ele entra no repelir seguinte pela perda: o Killua leva +7 para um ataque
 de velocidade 18, que fica com 25; se o Gon ainda vier com 27, o Killua perde só por 2, e não por

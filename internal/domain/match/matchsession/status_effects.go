@@ -511,8 +511,8 @@ func (s *MatchSession) DropRefusedByStatusWithReactions(charID uuid.UUID) ([]Sta
 		s.dropFromQueue(a)
 	}
 	swapped := s.reseatForStatus(charID)
-	// O que fica pendente lê o conjunto novo: velocidades (a fila se reordena) e skills[]. Depois
-	// do retrato e da saída: o desfazer devolve as que saíram com os valores de antes.
+	// O que fica pendente relê as velocidades e skills[] depois do retrato e da saída.
+	// Uma reação que saiu só relê as velocidades se voltar ao turno.
 	s.rederiveForStatus(charID)
 	return drops, swapped
 }
@@ -664,8 +664,8 @@ func (s *MatchSession) snapshotEdits(a *action.Action) editSnapshot {
 }
 
 // reapplyEdits desfaz o discardEdits de uma ação que volta: o valor editado de cada campo, as
-// capturas, a decisão sobre Escondido e os dados retirados voltam. As velocidades não são derivadas aqui: restoreDerived
-// as escreve como estavam antes da saída.
+// capturas, a decisão sobre Escondido e os dados retirados voltam. Quem devolve a ação ou
+// a reação cuida das velocidades depois de restaurar as edições.
 func (s *MatchSession) reapplyEdits(a *action.Action, snap editSnapshot) {
 	id := a.GetID()
 	// A escolha só volta com a própria ação, depois de todas as recusas.
@@ -832,12 +832,11 @@ type ReactionRefusal struct {
 //   - o reator não mandou outra reação depois (a que ele mandou fica: é a última palavra dele),
 //     e a sentada que ficou no lugar não foi aberta pelo mestre (o que foi narrado fica).
 //
-// A aceita volta como estava — o mesmo id, os dados, as velocidades, o que ela consumiu, o lugar
-// entre as reações, sentada ou não, o pouso e as edições do mestre — no lugar da sentada que
-// está lá (que sai, com as edições dela, e cujas âncoras passam para a devolvida: noteAnchorMove);
-// só as passivas são recalculadas para o conjunto de agora. Nada é cobrado de novo: a barra que
-// ela cobrou na chegada (RecordSecretSpeed, pelo id dela) ficou cobrada e volta a corresponder a
-// uma reação do turno. A recusada volta com o motivo e continua fora do turno.
+// A aceita mantém o id, os dados, o que consumiu, o lugar entre as reações, a condição de
+// sentada ou não, o pouso e as edições do mestre. A sentada que estava no lugar sai com as
+// edições dela e passa as âncoras para a devolvida (noteAnchorMove). As passivas e as velocidades
+// leem os status atuais. A barra conserva a cobrança da chegada (RecordSecretSpeed, pelo id da
+// reação). A recusada volta com o motivo e continua fora do turno.
 func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored []RestoredReaction, refused []ReactionRefusal) {
 	for _, d := range drops {
 		reason, kinds := s.reactionRestoreRefusal(d)
@@ -862,6 +861,10 @@ func (s *MatchSession) RestoreSwappedReactions(drops []ReactionDrop) (restored [
 		s.applyStatusPassives(live)
 		s.storeChainAt(d.chain, d.chainIndex)
 		s.unparkChainTests(live, d.chain)
+		if !live.ReactionKind.IsFree() {
+			// A reação estava fora na releitura dos status. Só rolam os dados que faltam.
+			s.deriveSpeeds(live, live.SystemBias)
+		}
 		if replaced != uuid.Nil {
 			s.noteAnchorMove(t.GetID(), replaced, live.GetID())
 		}

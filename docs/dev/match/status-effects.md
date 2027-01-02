@@ -816,15 +816,22 @@ nunca repete**: o turno dela ainda é o aberto; o reator ainda está na partida 
 ação do turno; nenhuma reação com esse id no turno (idempotente); `statusBlock` dos status de
 agora (`ReactionRefusal.BlockedBy`, passado ao outro efeito do turno por
 `passReactionToBlockerLocked`, como as ações); o reator não mandou outra reação depois (a dele é a
-última palavra) e a sentada que ficou no lugar não foi aberta (o narrado fica). A aceita volta
-como estava (`Turn.RestoreUnopened`: mesmo id, mesmo lugar, sentada ou não, pouso; `reapplyEdits`
-para as capturas; só as passivas recalculadas), no lugar da sentada que está lá — que sai, com as
-edições dela, e passa as âncoras para a devolvida (`noteAnchorMove`, aplicado pelo
-`followAnchorsLocked` na mesma seção crítica): a âncora que tinha seguido a reação para a sentada
-volta com ela. **A barra fica coerente:** a reação cobrou na chegada (`RecordSecretSpeed`, pelo id
-dela) e o status nunca devolveu; com a mesma reação de volta, a cobrança volta a corresponder a
-uma reação do turno. A recusada (ou sem o pedido) fica como o status deixou: fora do turno, com a
-barra cobrada. O anúncio é `reaction_restored` ao mestre (com `replacedReactionId`) e ao dono só
+última palavra) e a sentada que ficou no lugar não foi aberta (o narrado fica).
+
+Na devolução, `Turn.RestoreUnopened` preserva id, lugar, pouso e se era sentada. A sentada
+substituta sai com as edições dela. As âncoras voltam para a devolvida por `noteAnchorMove`
+e `followAnchorsLocked`, na mesma seção crítica. A sessão repõe as edições do mestre
+(`reapplyEdits`) e atualiza as passivas.
+
+A reação estava fora do turno quando `rederiveForStatus` releu os status. Por isso,
+`RestoreSwappedReactions` chama `deriveSpeeds` para a reação que cobra barra, depois de
+repor a corrente. Mantém o `SystemBias` e os dados, e completa só o que faltar para o
+viés atual. Assim, Lento já pesa na velocidade do duelo na primeira prévia. O teste de
+Repelir recebe seus próprios dados extras em `ResolveOpenTurn`. A barra conserva a
+cobrança original (`RecordSecretSpeed`), mesmo se a reação ficar fora do turno por recusa
+ou por falta do pedido de devolução.
+
+O anúncio é `reaction_restored` ao mestre (com `replacedReactionId`) e ao dono só
 quando a reação é dele (uma sentada, `RestoredReaction.Seated`, nunca está em `ownReactions`) e o
 efeito desfeito era visível a ele (`statuseffect.Listed`: a troca só chegou a ele por esse
 efeito, §9); nunca `reaction_attached`, que o front casa com o envio pendente do mesmo personagem
