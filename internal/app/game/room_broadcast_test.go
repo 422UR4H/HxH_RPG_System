@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -192,6 +193,99 @@ func TestChatStopsWaitingWhenRoomExits(t *testing.T) {
 		default:
 			<-r.broadcast
 			t.Error("o chat continuou esperando a sala encerrada")
+		}
+	})
+}
+
+func TestRoomBroadcastsAfterExit(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		send func(*Room)
+	}{
+		{"single", func(r *Room) { r.Broadcast([]byte("late")) }},
+		{"ordered", func(r *Room) { r.broadcastInOrder([]byte("late")) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := NewRoom(uuid.New(), uuid.New(), RoomDeps{})
+				go r.Run()
+				r.Stop()
+				<-r.done
+				r.Stop()
+				for range cap(r.broadcast) {
+					r.broadcast <- []byte("queued")
+				}
+				go tc.send(r)
+				synctest.Wait()
+
+				// Se sobrou um produtor bloqueado, ele ocupa a vaga assim
+				// que tiramos uma mensagem, mesmo na goroutine da sequência.
+				<-r.broadcast
+				synctest.Wait()
+				if len(r.broadcast) == cap(r.broadcast) {
+					t.Fatal("o envio só terminou quando a fila ganhou uma vaga")
+				}
+			})
+		})
+	}
+}
+
+func TestOrderedBroadcastDuringExit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A última conexão sai. Run já aceitou a saída e vai fechar
+		// done sem ler mais nada da fila e sem passar por Stop.
+		release := make(chan struct{})
+		r := NewRoom(uuid.New(), uuid.New(), RoomDeps{Now: func() time.Time {
+			<-release
+			return time.Now()
+		}})
+		r.broadcast = make(chan []byte, 1)
+		r.session = matchsession.NewMatchSession(r.matchUUID, nil, nil)
+		r.state = RoomStatePlaying
+		master := NewClient(r.masterUUID, nil, "")
+		r.clients[r.masterUUID] = master
+		go r.Run()
+		r.unregister <- master
+
+		r.broadcastInOrder([]byte("first"), nil, []byte("second"))
+		synctest.Wait()
+		full := len(r.broadcast) == cap(r.broadcast)
+		close(release)
+		<-r.done
+		synctest.Wait()
+		if !full || string(<-r.broadcast) != "first" {
+			t.Fatal("a primeira mensagem deveria ocupar a única vaga antes da saída")
+		}
+		synctest.Wait()
+		if len(r.broadcast) != 0 {
+			t.Fatal("a segunda mensagem continuou esperando depois da saída de Run")
+		}
+	})
+}
+
+func TestOrderedBroadcastWaitsForSpace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRoom(uuid.New(), uuid.New(), RoomDeps{})
+		r.broadcast = make(chan []byte, 1)
+		master := NewClient(r.masterUUID, nil, "")
+		r.clients[r.masterUUID] = master
+		r.Broadcast([]byte("queued"))
+		r.broadcastInOrder(nil, []byte("first"), nil, []byte("second"))
+		synctest.Wait()
+
+		go r.Run()
+		defer r.Stop()
+		synctest.Wait()
+		for _, want := range []string{"queued", "first", "second"} {
+			if len(master.send) == 0 {
+				t.Fatalf("perdeu %q com a sala ativa", want)
+			}
+			if got := string(<-master.send); got != want {
+				t.Errorf("recebi %q, esperava %q", got, want)
+			}
+		}
+		if len(master.send) != 0 {
+			t.Fatal("mensagem extra na fila do mestre")
 		}
 	})
 }

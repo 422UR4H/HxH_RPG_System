@@ -401,7 +401,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint, broadcastInOrder e actionKind (inclui release)
   - code_path: internal/app/game/clock_checkpoint_test.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -2346,7 +2348,11 @@ mappings:
     dev_docs:
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: >-
+      Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
+      Ordem de broadcastInOrder e retorno dos envios pendentes quando Run sai com a fila cheia.
 
   - code_path: internal/app/game/room_fog_retry_test.go
     dev_docs:
@@ -2521,6 +2527,7 @@ mappings:
     notes: >-
       transitionMu coordena a troca de mapa, o início e a retomada.
       O chat espera uma vaga na fila sem tomar a trava da transição.
+      Room.Broadcast libera os envios à fila da sala quando Run fecha done.
       No registro, o primeiro aviso final vale para a conexão anterior.
       CloseLobby guarda lobby_closed para o registro já aceito.
       KickPlayer remove o expulso e avisa as conexões que continuam abertas.

@@ -131,8 +131,11 @@ para continuar atendendo conexões enquanto `end_match` detém as travas de grav
 
 ## Duas pistas e o `seq`
 
-As mensagens de relógio saem por `broadcastInOrder` (uma goroutine, ordem dada), mas a pista de
-`broadcast` e a direta não têm ordem entre si. Por isso o `seq`: `clockChangedData` incrementa
+Cada chamada de `broadcastInOrder` usa uma goroutine para enfileirar as mensagens na
+ordem dada, pulando as ausentes (`nil`). Se a fila encher no meio da sequência,
+[`Room.Broadcast`](../websocket.md) espera uma vaga. A saída de `Run` libera essa espera.
+
+A pista de `broadcast` e a direta não têm ordem entre si. Por isso o `seq`: `clockChangedData` incrementa
 `clockSeq` e tira o retrato na **mesma** seção crítica, então o número ordena retratos. O contador
 parte de `time.Now().UnixMicro()` ao nascer a sala, para nunca recuar entre salas da mesma partida
 (abaixo de 2^53, exato em JS).
