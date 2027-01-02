@@ -1086,32 +1086,79 @@ func TestRepelRecordsOnlyEditsOfItsOwnRolls(t *testing.T) {
 // O repelir aberto fica como está sob um status posterior. Se o mestre derruba o golpe e desfaz
 // a edição, ele volta a valer: o desfecho não depende do caminho.
 func TestOpenedRepelReturnsWithTheBlow(t *testing.T) {
-	f := newChainFixture(t)
-	parent, ck, _ := incomingBlow(t, f, false)
-	low := ck.Outcome.Total
-	setChainCD(t, f, ck.ID, low)
-	actor := f.chars[0]
-	re := repelTo(actor, parent.GetID(), [2]int{9, 9})
-	if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.s.OpenReaction(re.GetID()); err != nil {
-		t.Fatal(err)
-	}
-	changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
-	outcome := func() (bool, int) {
-		cr := f.s.ResolveOpenTurn().CharacterResults[0]
-		return cr.Avoided, cr.EffectiveDamage
-	}
-	avoided, damage := outcome()
-	if !avoided || damage != 0 {
-		t.Fatalf("a reação aberta não ficou: evitou = %t, dano = %d", avoided, damage)
-	}
-	setChainCD(t, f, ck.ID, low+10)
-	f.s.ResolveOpenTurn()
-	setChainCD(t, f, ck.ID, low)
-	if avoided, damage = outcome(); !avoided || damage != 0 {
-		t.Fatalf("depois de cair e voltar: evitou = %t, dano = %d", avoided, damage)
+	for _, tc := range []struct {
+		name            string
+		replace, repeat bool
+	}{
+		{"opened once", false, false},
+		{"replaces opened default", true, false},
+		{"opened again while paralyzed", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChainFixture(t)
+			parent, ck, _ := incomingBlow(t, f, false)
+			low, actor := ck.Outcome.Total, f.chars[0]
+			setChainCD(t, f, ck.ID, low)
+			if _, err := f.s.ApplyMasterAction(conditionOn(parent.GetID(), action.FieldHit, action.RollCondition{Modifier: 7}), f.master); err != nil {
+				t.Fatal(err)
+			}
+			seat := f.s.ResolveOpenTurn().CharacterResults[0]
+			if seat.Hit.Total != 17 || seat.Dodge.Total != 11 || seat.EffectiveDamage != 12 {
+				t.Fatalf("default: hit %d, reflex %d, damage %d", seat.Hit.Total, seat.Dodge.Total, seat.EffectiveDamage)
+			}
+			open := func(id uuid.UUID) {
+				t.Helper()
+				if _, _, err := f.s.OpenReaction(id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.replace {
+				open(seat.ReactionID)
+			}
+			re := repelTo(actor, parent.GetID(), [2]int{9, 9})
+			if _, err := f.s.AttachReaction(f.players[0], re); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.replace {
+				open(re.GetID())
+			}
+			rolls := f.src.rolls
+			changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+			if tc.repeat {
+				open(re.GetID())
+			}
+			assertRepel := func(stage string, res *service.TurnResolution) {
+				t.Helper()
+				if len(res.CharacterResults) != 2 {
+					t.Fatalf("%s: got %d targets, want 2", stage, len(res.CharacterResults))
+				}
+				cr, next := res.CharacterResults[0], res.CharacterResults[1]
+				if cr.ReactionID != re.GetID() || !cr.ReactionOpened || cr.ReactionKind != string(action.ReactRepel) ||
+					cr.Hit.Total != 17 || cr.ReactionTotal != 18 || !cr.Avoided || cr.EffectiveDamage != 0 {
+					t.Errorf("%s: %s (opened=%t), hit %d vs %d, avoided %t, damage %d",
+						stage, cr.ReactionKind, cr.ReactionOpened, cr.Hit.Total, cr.ReactionTotal, cr.Avoided, cr.EffectiveDamage)
+				}
+				if !next.AttackStopped || next.EffectiveDamage != 0 {
+					t.Errorf("%s: second target stopped=%t, damage %d", stage, next.AttackStopped, next.EffectiveDamage)
+				}
+			}
+			assertRepel("before edit", f.s.ResolveOpenTurn())
+			setChainCD(t, f, ck.ID, low+10)
+			f.s.ResolveOpenTurn()
+			if !parent.Chain.Skipped {
+				t.Fatal("attack still standing")
+			}
+			setChainCD(t, f, ck.ID, low)
+			assertRepel("after restoring difficulty", f.s.ResolveOpenTurn())
+			tr, err := f.s.CloseOpenTurn()
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertRepel("settled", tr.ClosedResolution)
+			if len(tr.Damaged) != 0 || f.src.rolls != rolls {
+				t.Fatalf("damage %+v, new rolls %d", tr.Damaged, f.src.rolls-rolls)
+			}
+		})
 	}
 }
 
@@ -1142,6 +1189,19 @@ func TestOpeningBlockedStrikeDoesNotFreeTheRepel(t *testing.T) {
 		setChainCD(t, f, ck.ID, low)
 		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; (cr.ReactionKind == string(action.ReactRepel)) != openFirst {
 			t.Errorf("aberto antes do status = %t: reação %s", openFirst, cr.ReactionKind)
+		}
+		if openFirst {
+			continue
+		}
+
+		// Reabrir sem o bloqueio também não muda o que valia na primeira abertura.
+		setChainCD(t, f, ck.ID, low+10)
+		changeStatus(f.s, actor)
+		open()
+		changeStatus(f.s, actor, paralyzedIn(actor, statuseffect.DomainAttack))
+		setChainCD(t, f, ck.ID, low)
+		if cr := f.s.ResolveOpenTurn().CharacterResults[0]; cr.ReactionKind != string(action.ReactDefault) {
+			t.Errorf("reopened without the block: got %s, want default", cr.ReactionKind)
 		}
 	}
 }

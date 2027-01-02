@@ -2514,6 +2514,8 @@ mappings:
       match_session.go resolve testes na reação que herdou a abertura,
       aplica a surpresa na primeira inclusão de cada alvo e anuncia
       releituras da corrente quando um status muda o resultado.
+      AttachReactionWithChain e OpenReactionWithChain registram a permissão de
+      Repelir na primeira abertura, herdada da padrão ou dada pelo mestre.
       bars_view.go monta a visão das barras por papel (BarsView(isMaster)); contrato em
       match-combat-ws.md § bars_updated, regra em combat-engine.md.
       MatchSession é o único estado vivo da partida e a fachada sobre os domain

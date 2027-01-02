@@ -2224,8 +2224,11 @@ func (s *MatchSession) AttachReactionWithChain(playerUUID uuid.UUID, r *action.A
 		// Inherited edits were moved to r already; anything left under the seated ID was the
 		// master's edit on a reading the target just replaced with one of their own.
 		s.dropEdits(seatedID)
-		if chain != nil && t.IsOpened(r.GetID()) {
-			s.resumeChain(t.ReactionRef(r.GetID()), chain)
+		if t.IsOpened(r.GetID()) {
+			s.noteStrikeOpening(t.ActionRef(), r)
+			if chain != nil {
+				s.resumeChain(t.ReactionRef(r.GetID()), chain)
+			}
 		}
 	}
 	return s.ResolveTurn(s.activeRound.CurrentTurn()), cancelled, nil
@@ -2521,11 +2524,14 @@ func (s *MatchSession) OpenReactionWithChain(reactionID uuid.UUID) (*action.Acti
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	s.reconcileStrikes(t)
+	wasOpen := t.IsOpened(reactionID)
 	if !t.OpenReactionAt(reactionID, s.now().Truncate(time.Microsecond)) {
 		return nil, nil, ChainHappening{}, ErrReactionNotFound
 	}
 	if r := t.ReactionRef(reactionID); r != nil {
-		s.noteStrikeOpening(t.ActionRef(), r)
+		if !wasOpen {
+			s.noteStrikeOpening(t.ActionRef(), r)
+		}
 		if status, ok := s.statuses[r.GetActorID()]; ok {
 			status.BarFor(action.BarAction).Reveal(reactionID)
 			status.BarFor(action.BarMove).Reveal(reactionID)
