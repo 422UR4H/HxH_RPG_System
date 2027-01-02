@@ -687,6 +687,10 @@ Antes da entrada, `readLiveNPCStatusEffects` consulta os efeitos da ficha (`List
 as remoções de Morto dessa ficha na partida (`ListDeathRemovals`). Ambas as leituras ocorrem
 sem `r.mu`. Se uma falhar, a sala registra o erro e recusa a entrada.
 
+Se o [primeiro mapa](../websocket.md#máquina-de-estados) já foi capturado
+sem a peça do NPC, a sala enfileira os retratos iniciais antes do anúncio
+da peça para quem passa a enxergá-la.
+
 Depois que `AddNPC` aceita a ficha, a sala chama `ReplaceStatusEffects`, `LoadDeathRemovals` e
 `refreshNPCCardsLocked` na mesma seção de escrita. Assim o card do NPC fica protegido de quem
 não percebe o Escondido dele, e o [encerramento](#morte-fase-2) reconhece a remoção de Morto

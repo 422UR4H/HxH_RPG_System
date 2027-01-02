@@ -241,8 +241,16 @@ func (s *heldFogBoardSave) Save(ctx context.Context, b *matchboard.Board, _ []fo
 }
 
 func TestRoomStopDuringFogRetryWithPendingBoardSave(t *testing.T) {
+	for _, who := range []string{"new player", "owner", "master"} {
+		t.Run(who, func(t *testing.T) {
+			testStopDuringFogRetry(t, who)
+		})
+	}
+}
+
+func testStopDuringFogRetry(t *testing.T, who string) {
 	read := make(chan struct{})
-	r, master, _, raw := newFogRetryRoom(t, read)
+	r, master, player, raw := newFogRetryRoom(t, read)
 	save := &heldFogBoardSave{started: make(chan struct{}), release: make(chan struct{})}
 	r.deps.SaveBoardUC = save
 	hub := NewHub()
@@ -259,7 +267,14 @@ func TestRoomStopDuringFogRetryWithPendingBoardSave(t *testing.T) {
 	release := sync.OnceFunc(func() { close(save.release) })
 	defer release()
 	withinTimeout(t, 2*time.Second, "início da gravação", func() { <-save.started })
-	joined := NewClient(uuid.New(), nil, "outro")
+	id := uuid.New()
+	switch who {
+	case "owner":
+		id = player.userUUID
+	case "master":
+		id = master.userUUID
+	}
+	joined := NewClient(id, nil, who)
 	if err := r.Register(joined); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +289,12 @@ func TestRoomStopDuringFogRetryWithPendingBoardSave(t *testing.T) {
 	if r.partialMemory {
 		t.Fatal("a sala não incorporou a memória recuperada")
 	}
+	if who != "new player" {
+		view := drainMapFullState(t, joined)
+		if view == nil || len(view.Pieces) != 1 || len(view.Walls) != 2 || slotPosition(view.Pieces[0].Slot) != [3]int{3, 2, 0} {
+			t.Fatalf("o primeiro mapa deveria incluir o movimento e as duas paredes: %+v", view)
+		}
+	}
 
 	release()
 	withinTimeout(t, 2*time.Second, "fim da gravação", func() { <-moved })
@@ -283,5 +304,70 @@ func TestRoomStopDuringFogRetryWithPendingBoardSave(t *testing.T) {
 	p, err := pieceToPayload(save.saved.Pieces[0])
 	if err != nil || slotPosition(p.Slot) != [3]int{3, 2, 0} {
 		t.Fatalf("peça gravada = %+v, erro = %v", p, err)
+	}
+}
+
+func TestFirstMasterMapBeforeSecretDoorChange(t *testing.T) {
+	r, playerID, id := fogTestRoom(t)
+	r.state, r.boardLoaded = RoomStatePlaying, true
+	old := NewClient(r.masterUUID, nil, "anterior")
+	master := NewClient(r.masterUUID, nil, "mestre")
+	player := NewClient(playerID, nil, "jogador")
+	r.clients[old.userUUID], r.clients[playerID] = old, player
+
+	// O comando aceito no socket anterior fecha a porta quando o
+	// mapa do substituto já mostra a porta aberta.
+	captured, resume := make(chan struct{}), make(chan struct{})
+	r.afterMapSnapshot = func() {
+		close(captured)
+		<-resume
+	}
+	go r.Run()
+	defer r.Stop()
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	if err := r.Register(master); err != nil {
+		t.Fatal(err)
+	}
+	withinTimeout(t, 2*time.Second, "captura do mestre", func() { <-captured })
+	r.mu.Lock()
+	door := r.walls[id]
+	door.Open = false
+	r.walls[id] = door
+	r.session.UpdateWall(door)
+	r.mu.Unlock()
+	started, sent := make(chan struct{}), make(chan struct{})
+	go func() {
+		close(started)
+		r.broadcastWallStateChangedGated(id, false, door.Locked)
+		close(sent)
+	}()
+	<-started
+	// Sem a exclusão do registro o aviso pode completar antes do mapa.
+	if r.mapPublishMu.TryRLock() {
+		r.mapPublishMu.RUnlock()
+		withinTimeout(t, 2*time.Second, "aviso da porta", func() { <-sent })
+	}
+	release()
+	withinTimeout(t, 2*time.Second, "entrada e aviso da porta", func() {
+		<-master.roomReady
+		<-sent
+	})
+	got := drainAll(t, master)
+	var kinds []MessageType
+	for _, msg := range got {
+		kinds = append(kinds, msg.Type)
+	}
+	want := []MessageType{MsgTypeRoomState, MsgTypeMapFullState, MsgTypeMatchFullState, MsgTypeWallStateChanged}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("o mestre recebeu %v, esperava %v", kinds, want)
+	}
+	if walls := decodeMapFull(t, &got[1]).Walls; len(walls) != 1 || !walls[0].Open {
+		t.Fatalf("o mapa do mestre perdeu a porta aberta: %+v", walls)
+	}
+	for _, msg := range drainAll(t, player) {
+		if msg.Type == MsgTypeWallStateChanged {
+			t.Fatal("o jogador soube da porta secreta")
+		}
 	}
 }

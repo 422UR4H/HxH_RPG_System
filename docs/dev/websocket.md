@@ -107,9 +107,33 @@ posição nova e as paredes recuperadas. A gravação do movimento fica fora
 dessa trava, por isso a sala pode atender à parada do Hub enquanto a
 gravação termina.
 
-A entrega inicial de quem entra segue a ordem normal do registro.
-Um aviso de movimento pode chegar antes do primeiro mapa, que ainda
-mostra a posição no instante da captura.
+Na entrada ou troca de conexão, `Run` consulta o tabuleiro e a preferência
+do mestre, quando necessário, antes de tomar `mapPublishMu` para escrita.
+Sob `r.mu`, confere o fim da partida e inclui a conexão em `clients`.
+Mantém a trava de publicação até enfileirar os [retratos iniciais](api/maps.md#map_full_state),
+inclusive os reenvios a quem já estava na mesa. Se o mestre arrastar
+uma peça após a captura, a sala pode calcular a nova visão enquanto
+filtra o mapa anterior. O aviso do arrasto e o mapa do dono entram na
+fila depois dos retratos. O envio de `match_ended` independe dessa trava.
+
+No lobby, os avisos de movimento e remoção pulam a conta de origem.
+Quando o comando muda o tabuleiro e a conexão que o enviou já fechou,
+`sendReplacementLobbyMap` toma `mapPublishMu` para escrita e confere
+em `clients` se há outra conexão da mesma conta. Nesse caso, enfileira
+para ela um novo mapa com os filtros do destinatário. A sala solta a
+trava antes de gravar o tabuleiro.
+
+A conexão substituta já pode editar o lobby durante a atualização.
+O mesmo vale para cada jogador que continua conectado enquanto `Run`
+reenvia o mapa após a recarga do tabuleiro na reconexão do mestre.
+
+Nos dois casos, `sendUpdatedMap` confere as edições do destinatário.
+Cada arrasto aplicado ou peça removida incrementa `Client.lobbyChanges`
+na mesma escrita de `r.mu` que altera o tabuleiro. A sala lê esse contador
+antes da captura e o confere de novo sob a mesma trava de leitura que
+protege o enfileiramento. Se o próprio destinatário editou o tabuleiro,
+a sala descarta a captura e refaz o mapa uma vez. A `ReadPump` dele só lê
+o comando seguinte depois de publicar a edição, que aguarda `mapPublishMu`.
 
 Se a carga do próprio mapa falhar, vale
 [`board_unavailable`](api/match-combat-ws.md#board_unavailable).

@@ -61,7 +61,9 @@ Na reconexão, `Room.buildMapFullState` copia `PlayerMemory.Seen` do jogador sob
 `r.mu.RLock()`, na mesma leitura das peças, paredes e polígonos de visão.
 A sala solta a trava antes de filtrar e enviar o [`map_full_state`](../../api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state).
 Se a peça se move depois da captura, a parede descoberta nesse movimento
-só aparece a partir do retrato da nova posição.
+só aparece a partir do retrato da nova posição. A [trava de publicação](../../websocket.md#máquina-de-estados)
+mantém o primeiro mapa à frente do aviso do movimento e do novo mapa do dono,
+mesmo na troca de conexão.
 
 ## O que sobrevive a um restart
 

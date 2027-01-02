@@ -139,9 +139,12 @@ cliente:
   `match_full_state` mesmo se a leitura falhar. A do jogador não reenvia
   esse retrato. Um tabuleiro instalado nunca é recarregado por jogador.
 
-O `map_full_state` que cada cliente recebe ao se conectar (ver `piece_moved`/`piece_removed`
-em [`match-combat-ws.md`](match-combat-ws.md)) já reflete esse tabuleiro, filtrado por LOS do
-mesmo jeito de sempre — completo para o mestre, recortado por linha de visão para o jogador.
+Quando há tabuleiro, tanto na entrada quanto na troca de conexão, o
+[mapa](maps.md#map_full_state) chega depois de `room_state` e, com sessão
+ativa, antes de [`match_full_state`](match-combat-ws.md#match_full_state).
+O mestre vê o tabuleiro completo. Na partida, cada jogador recebe o recorte
+da sua visão. Os avisos de movimento posteriores à captura chegam depois
+desses retratos.
 
 #### `piece_moved` / `piece_removed` são só do lobby (B14)
 
@@ -149,6 +152,16 @@ Quem move ou remove uma peça pelo socket, e o que o servidor valida, mudou de "
 decide" para o servidor ser a autoridade — inclusive recusando os dois verbos por completo
 fora do lobby. Contrato completo (tabela mestre/jogador × lobby/partida, payloads, mensagens
 de erro) em [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server).
+
+Se um comando da conexão anterior mover ou remover uma peça depois
+da captura do primeiro mapa, a nova conexão recebe outro `map_full_state`.
+Esse mapa inclui também a edição que a própria conexão nova fizer antes
+do envio. A conta de origem continua sem eco dos comandos.
+
+Quando o mestre reconecta e a sala já recarregou o tabuleiro, cada jogador
+que permaneceu no lobby recebe um novo mapa. Se ele arrastar a própria
+peça durante a captura desse mapa, o reenvio já mostra a posição nova.
+Os demais participantes recebem o aviso do arrasto.
 
 #### `map_state_sync` (obsoleto desde B14)
 

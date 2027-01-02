@@ -46,6 +46,8 @@ type Client struct {
 	// Barras compartilhadas já enviadas a esta conexão. false indica perda de visão,
 	// sem revogação. Somente sob a trava da sala.
 	vitalSight map[uuid.UUID]bool
+	// Mudanças de peça aplicadas por esta conexão no lobby. Sob r.mu.
+	lobbyChanges uint64
 }
 
 func NewClient(userUUID uuid.UUID, conn *websocket.Conn, nickname string) *Client {

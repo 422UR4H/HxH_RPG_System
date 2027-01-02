@@ -2348,8 +2348,9 @@ mappings:
         confidence: directly_affected
     notes: >-
       Ordem dos mapas recebidos quando a recuperação da exploração e
-      o movimento da peça do jogador concorrem. Parada da sala com
-      o registro aceito e a gravação do movimento ainda em curso.
+      o movimento da peça do jogador concorrem. Ordem da porta secreta no
+      primeiro mapa do mestre. Parada da sala com o registro aceito e a
+      gravação do movimento ainda em curso.
 
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
@@ -2381,7 +2382,8 @@ mappings:
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
       B11 cruza inscrição e leitura auxiliar, com e sem Escondido, e verifica
-      a recuperação na reabertura e na inscrição ao vivo.
+      a recuperação na reabertura e na inscrição ao vivo, com card, peça
+      e barras nessa ordem para quem passa a enxergar o NPC.
 
   - code_path: internal/gateway/pg/round/live_fog_integration_test.go
     dev_docs:
@@ -2423,13 +2425,48 @@ mappings:
       Reinscrição por add_npc ou pela peça em concorrência com end_match.
       Prova o resultado no WS e no PostgreSQL depois do DELETE e da reconexão.
 
+  - code_path: internal/app/game/export_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Permite pausar o registro e a remoção no lobby, conferir a peça sob a
+      trava da sala e acompanhar a captura do mapa nos testes do WebSocket.
+
+  - code_path: internal/app/game/lobby_board_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Comandos do lobby, posse da peça e substituição da conexão antes
+      ou depois do arrasto do jogador e da remoção pelo mestre.
+      Confere a ausência de eco, os filtros do mapa atualizado, as edições
+      da nova conexão e a falha de carga ao remover uma peça ausente.
+      Na reconexão do mestre, dois jogadores arrastam as próprias peças
+      durante o reenvio dos mapas.
+
   - code_path: internal/app/game/fog_e2e_test.go
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
-        confidence: possibly_affected
-    notes: Visão do mestre e do jogador no WebSocket e memória de paredes na reconexão durante um movimento.
+        confidence: directly_affected
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      Posições e memória de paredes no primeiro mapa e na reconexão.
+      Ordem dos avisos de movimento, da entrada de NPC e do fim da partida
+      durante a captura do mapa.
 
   - code_path: internal/app/game/room.go
     dev_docs:
@@ -2525,8 +2562,18 @@ mappings:
       memória dos jogadores sem alterar as posições nem a visão atual.
       Depois da consulta, o registro retoma a leitura de transitionMu.
       mergePlayerMemories toma mapPublishMu para escrita até enfileirar
-      os mapas dos jogadores afetados já conectados. Os avisos de mapa
-      e o mapa do dono da peça usam a leitura, sem incluir a gravação.
+      os mapas dos jogadores afetados já conectados. Run também toma essa
+      trava para escrita antes de incluir a conexão e a solta depois dos
+      retratos iniciais. Os avisos de dispatchMapChange, inclusive os de
+      porta secreta só para o mestre, e o mapa do dono usam a leitura.
+      No lobby, sendReplacementLobbyMap usa a escrita para atualizar o
+      mapa da conexão substituta após uma mudança pela conexão anterior.
+      Tanto nessa atualização quanto no reenvio de Run após a recarga,
+      sendUpdatedMap confere lobbyChanges e refaz a captura uma vez
+      se o próprio destinatário editou o tabuleiro. A remoção de peça
+      ausente dispensa a atualização.
+      Os avisos de movimento e remoção continuam pulando a conta de origem.
+      Consultas e gravações ficam fora da trava de publicação.
       MatchSession.SetMapUUID resolves the mapUUID-stuck-at-uuid.Nil TODO that used
       to sit in memoryFor.
       Task 4 (B14, spec §4.3 "Quem move o quê"): piece_moved/piece_removed are
@@ -2558,7 +2605,12 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
-    notes: WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      WS read/write pumps and frame limits — maxMessageSize must fit the master's full map_state_sync (board grows with wall/piece count)
+      No lobby, lobbyChanges identifica as edições feitas pela própria conexão
+      enquanto a sala prepara um mapa atualizado para ela.
 
   - code_path: internal/app/api/
     dev_docs:

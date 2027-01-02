@@ -269,6 +269,25 @@ Hex slot:
 { "type": "piece_removed", "payload": { "pieceId": "uuid-string" } }
 ```
 
+A conta de origem não recebe de volta `piece_moved` nem `piece_removed`.
+Só a conexão que enviou o comando já desenhou o resultado. Se o jogador
+trocar de conexão durante a consulta de posse, por exemplo, o primeiro
+mapa pode mostrar a peça na coluna 2. Quando o servidor aplicar o arrasto
+para a coluna 3, enviará à nova conexão outro [mapa](maps.md#map_full_state)
+com a posição atual. Se a nova conexão já tiver movido a peça para a
+coluna 4 antes do envio, esse segundo mapa mostra a coluna 4. O mesmo
+vale para o mestre ao mover ou remover uma peça durante a troca de
+conexão. Cada mapa preserva os filtros de quem o recebe.
+
+Quando o mestre reconecta e a recarga do tabuleiro dá certo, a sala
+reenvia o mapa aos jogadores que já estavam no lobby. Se a sala capturou
+a peça na coluna 2 e o próprio jogador a moveu para a 3 antes do envio,
+o mapa dele mostra a coluna 3. O jogador continua sem eco de `piece_moved`.
+
+Se o mestre pedir a remoção de uma peça ausente, os demais participantes
+ainda recebem o aviso. A sala dispensa a atualização do mapa do mestre,
+pois o tabuleiro ficou igual.
+
 **Relayed to other clients** (same shape, `senderId` is the mover's own UUID — see
 [`match-combat-ws.md`](match-combat-ws.md#piece_moved-servidor) for the full per-recipient
 table, which is shared with the combat engine's own server-authored moves):

@@ -453,6 +453,14 @@ Ao reabrir uma partida, se faltar a [memória da exploração](game-lobby.md#par
 leitura se recuperar, outro `map_full_state` inclui também as paredes lembradas.
 As peças e os polígonos continuam refletindo a posição atual.
 
+Na [entrada ou reconexão](game-lobby.md), o primeiro mapa conserva as peças,
+a visão e as paredes conhecidas no instante da captura. Por exemplo, se
+o mestre mover uma peça da coluna 2 para a 3 durante o envio e as duas
+posições estiverem à vista, o jogador recebe o mapa com a peça na coluna 2
+e depois [`piece_moved`](match-combat-ws.md#piece_moved-servidor) com a coluna 3.
+O jogador dono da peça também recebe o mapa da nova posição quando a sala
+recalcula a visão dele.
+
 ##### Máscara de porta secreta não revelada
 
 Quando um jogador recebe, dentro de `walls`, um `WallSegment` com `wallType = "secret_door"`

@@ -63,3 +63,17 @@ func (r *Room) SetAfterMapSnapshotForTest(fn func()) {
 	defer r.mu.Unlock()
 	r.afterMapSnapshot = fn
 }
+
+func (r *Room) SetLobbyHooksForTest(beforeRegister, beforeRemove func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.beforeRegister = beforeRegister
+	r.beforeLobbyRemove = beforeRemove
+}
+
+func (r *Room) LobbyPieceForTest(id string) (PieceMovedPayload, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.pieces[id]
+	return p, ok
+}

@@ -3137,6 +3137,13 @@ ver a linha da peça oculta.
 | Jogador, peça visível, só enxergava a **origem** (a peça "saiu de vista") | `piece_removed`. Uma peça que não estava no tabuleiro antes não tem origem: aí não há metade `piece_removed`, só a metade `piece_moved` para quem enxerga o destino. |
 | Jogador, peça visível, não enxergava nem origem nem destino | nada |
 
+A primeira linha trata do aviso da peça. Na [troca de conexão no lobby](game-lobby.md),
+se o comando anterior mudar o tabuleiro depois da captura do primeiro mapa,
+a sala atualiza a conexão nova com outro `map_full_state`. A conta continua
+sem receber o aviso do próprio arrasto ou remoção. Quando o mestre reconecta
+e a sala reenvia o mapa aos jogadores que ficaram no lobby, esse reenvio
+também preserva o arrasto que o próprio destinatário fez durante a captura.
+
 O **dono** da peça movida é julgado pela linha de visão **nova**, não pela antiga: o servidor
 recomputa a visão dele antes do despacho. Sem isso, uma peça que anda para fora do próprio
 campo de visão anterior faria o dono receber `piece_removed` da própria peça.
@@ -3309,6 +3316,10 @@ os demais recebem `map_full_state` e saem do estado de falha. Se a nova
 tentativa falhar, a sala não reenvia o mapa. A tentativa do mestre com
 sessão ativa reenvia `match_full_state` aos demais mesmo na falha.
 A tentativa do jogador nunca reenvia esse retrato aos demais.
+
+Se a recarga do mestre falhar no lobby e a conexão anterior terminar
+uma remoção de peça ausente, o mestre continua com `board_unavailable`.
+O aviso aos demais participantes não gera um mapa vazio para o mestre.
 
 **O que o cliente faz:** mostrar que o carregamento do mapa falhou e sugerir recarregar a
 página. Recarregar = reconectar, e a reconexão tenta carregar de novo.
