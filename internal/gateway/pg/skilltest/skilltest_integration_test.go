@@ -938,6 +938,15 @@ func TestPhase4HistoryChargedStrike(t *testing.T) {
 // O GET relê as duas permissões do banco. A declaração do teste público e a revelação
 // posterior do efeito não provam que o jogador podia ler a CD quando tentou sair.
 func TestRestraintDifficultyInMatchHistory(t *testing.T) {
+	testRestraintHistory(t, false)
+}
+
+func TestRestraintDifficultyInCounterattackHistory(t *testing.T) {
+	testRestraintHistory(t, true)
+}
+
+func testRestraintHistory(t *testing.T, counterattack bool) {
+	t.Helper()
 	pool := pgtest.SetupTestDB(t)
 	defer pool.Close()
 	fx := seed(t, pool)
@@ -960,15 +969,38 @@ func TestRestraintDifficultyInMatchHistory(t *testing.T) {
 		ThingViewers: []uuid.UUID{fx.player},
 	}
 	turn := turnentity.NewTurn(*act)
+	final := skilltest.StepAttack
+	res := &service.TurnResolution{IsSettled: true, ActionResult: service.RollResult{SkillName: "Accuracy", Total: 13, DiceRolled: []int{6, 7}, Margin: intPtr(2)}}
+	totals := []string{`"total":13`, `"margin":2`}
+	if counterattack {
+		// A reação abriu antes de o mestre acrescentar Forçar durante a suspensão.
+		act = action.NewAction(fx.sheetB, []uuid.UUID{fx.sheetA}, uuid.Nil, nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+		strike := action.NewAction(fx.sheetA, []uuid.UUID{fx.sheetB}, act.GetID(), nil, action.ActionSpeed{}, nil, nil, &action.Attack{}, nil, nil, nil, nil)
+		strike.ReactionKind = action.ReactCounterattack
+		turn = turnentity.NewTurn(*act)
+		turn.AddReaction(strike)
+		if !turn.OpenReactionAt(strike.GetID(), at.Add(-time.Second)) {
+			t.Fatal("counterattack never opened")
+		}
+		ck.Origin = skilltest.Origin{Kind: skilltest.OriginReaction, ActionID: strike.GetID()}
+		ck.Display = skilltest.DisplayAfterRoll
+		final = skilltest.StepReaction
+		res.ActionResult = service.RollResult{SkillName: "Accuracy", Total: 11, DiceRolled: []int{6, 7}}
+		res.Counterattacks = []service.CounterattackResult{{
+			ActionID: strike.GetID(), ActorID: fx.sheetA,
+			Result: service.CharacterResult{TargetID: fx.sheetB, Hit: service.RollOutcome{Total: 13}},
+		}}
+		totals = []string{`"hitTotal":13`}
+	}
 	turn.Close(at)
 	rounds := roundrepo.NewRepository(pool)
 	if err := rounds.PersistTurnClose(ctx, appmatch.TurnCloseData{
 		Scene: sceneentity.NewScene(enum.Battle, "Arena"), Round: roundentity.NewRound(enum.Free),
 		Turn: turn, Action: act, MatchUUID: fx.match,
-		Resolution: &service.TurnResolution{IsSettled: true, ActionResult: service.RollResult{SkillName: "Accuracy", Total: 13, DiceRolled: []int{6, 7}, Margin: intPtr(2)}},
+		Resolution: res,
 		Chains: []skilltest.Chain{{
-			ActionID: act.GetID(), ActorID: fx.sheetA, Origin: skilltest.OriginAction,
-			Tests: []*skilltest.Check{ck}, Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: ck.ID}, {Kind: skilltest.StepAttack}},
+			ActionID: ck.Origin.ActionID, ActorID: fx.sheetA, Origin: ck.Origin.Kind,
+			Tests: []*skilltest.Check{ck}, Steps: []skilltest.Step{{Kind: skilltest.StepTest, TestID: ck.ID}, {Kind: final}},
 		}},
 	}); err != nil {
 		t.Fatal(err)
@@ -991,7 +1023,7 @@ func TestRestraintDifficultyInMatchHistory(t *testing.T) {
 				t.Errorf("%s: missing %s: %s", label, field, body)
 			}
 		}
-		for _, field := range []string{`"difficulty":`, `"margin":-4`, `"breaks":false`, `"total":13`, `"margin":2`} {
+		for _, field := range append([]string{`"difficulty":`, `"margin":-4`, `"breaks":false`}, totals...) {
 			if strings.Contains(body, field) != visible {
 				t.Errorf("%s: expected visible=%t for %s", label, visible, field)
 			}

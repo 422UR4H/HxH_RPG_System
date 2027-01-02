@@ -80,7 +80,15 @@ func (s *MatchSession) resumeChain(a *action.Action, c *skilltest.Chain) {
 		return
 	}
 	s.syncEscapeDifficulties(c)
-	s.addChainHappening(s.walkChainOn(c.ActionID, a))
+	h := s.walkChainOn(c.ActionID, a)
+	// Se o mestre acrescentou o teste durante a suspensão, a sala já fixou
+	// os leitores do teste. Falta fixar os da CD, mesmo sem mudança na Guarda.
+	if slices.ContainsFunc(c.Tests, func(ck *skilltest.Check) bool {
+		return !ck.AgainstSettled && ck.ThingRestraint != nil
+	}) {
+		h.Chains = append(h.Chains, c.ActionID)
+	}
+	s.addChainHappening(h)
 	s.addChainHappening(s.settleAgainstTests(c, s.now().Truncate(time.Microsecond)))
 }
 

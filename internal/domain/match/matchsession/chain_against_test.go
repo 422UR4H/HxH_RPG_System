@@ -518,3 +518,47 @@ func TestRestraintChecksShareTheOpeningAudience(t *testing.T) {
 		t.Fatal("the first removal erased the second check's difficulty audience")
 	}
 }
+
+// Forçar entrou com o contra-ataque suspenso. A falha sem queda não
+// muda a Guarda nem remove o Preso, mas a sala precisa fixar quem lê a CD.
+func TestRestraintOnResumedCounterattack(t *testing.T) {
+	f := newChainFixture(t)
+	parent, _, reach := incomingBlow(t, f, true)
+	held := restrainedByThing(f.chars[2], intp(20), statuseffect.DisplayAfterRoll)
+	setEffects(f.s, f.chars[2], held)
+	r := counterChoice(f.chars[0], parent.GetID())
+	spec := &matchsession.ChainSpec{Tests: f.subjects(enum.Acrobatics)}
+	if _, _, err := f.s.AttachReactionWithChain(f.players[0], r, spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.OpenReaction(r.GetID()); err != nil {
+		t.Fatal(err)
+	}
+	*reach = false
+	f.s.ResolveOpenTurn()
+	f.s.TakeChainHappening()
+	c, ck, _, err := f.s.AddChainTest(r.GetID(), skilltest.Subject{Skill: enum.Force}, 0, matchsession.ChainTestEdit{Against: held.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	totalTo(t, f, ck, 16)
+	if c.HappenedAt == nil || ck.AgainstSettled {
+		t.Fatal("expected an open chain with a pending contest")
+	}
+	*reach = true
+	f.s.ResolveOpenTurn()
+	h := f.s.TakeChainHappening()
+	if !ck.AgainstSettled || ck.ThingRestraint == nil || ck.Passed() || len(h.Writes) != 0 || len(h.AgainstWrites) != 0 {
+		t.Fatalf("expected a failed contest without status changes: %+v", h)
+	}
+	if len(h.Chains) != 1 || h.Chains[0] != r.GetID() {
+		t.Errorf("missing counterattack on settlement: %v", h.Chains)
+	}
+	*reach = false
+	f.s.ResolveOpenTurn()
+	*reach = true
+	f.s.ResolveOpenTurn()
+	if h := f.s.TakeChainHappening(); !h.Empty() {
+		t.Errorf("unchanged counterattack announced again: %+v", h)
+	}
+}

@@ -538,6 +538,13 @@ a cópia depois de fixar a lista. A lista do teste e o modo da CD continuam vale
 Uma corrente antiga sem registro da oposição recebe o corte de CD oculta para
 todo jogador, inclusive o dono. O sucesso permite a dedução habitual.
 
+Se o mestre acrescentar o teste a uma reação já aberta e suspensa, os leitores
+do teste ficam definidos na inclusão. Os da CD só ficam definidos na retomada.
+Quando há uma CD de Preso por coisa a mostrar e a disputa ainda está pendente,
+`resumeChain` inclui a reação em `ChainHappening.Chains`. Assim a sala fixa a
+lista mesmo se a falha mantiver o Preso e a Guarda ficar igual. Retomadas
+posteriores sem nova disputa preservam a lista sem repetir o aviso.
+
 Para o **Preso por personagem**, a sala fixa em `Hold.Viewers` apenas os leitores do teste
 que estão na lista do Preso e para quem quem segura não está Escondido
 (`hiddenFromLocked`). A névoa não conta, a mesma regra do status. O corpo guarda a oposição.

@@ -1001,7 +1001,10 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
-    notes: 'A corrente acontece na abertura: Guarda aberta (WasBroken, GuardEffectID), movimento pulado, testes contra a finta; TakeChainHappening'
+    notes: >-
+      Abertura da corrente, Guarda aberta (WasBroken, GuardEffectID), movimento pulado,
+      testes contra a finta e TakeChainHappening. Ao retomar uma reação, a sala recebe
+      a corrente para fixar os leitores da CD do Preso por coisa em disputa pendente.
   - code_path: internal/application/match/chain_tests.go
     dev_docs:
       - path: docs/dev/api/match-skill-tests.md

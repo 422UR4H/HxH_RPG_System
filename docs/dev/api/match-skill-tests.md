@@ -1363,6 +1363,13 @@ Para esses leitores, `explicit` e `afterRoll` mostram a CD no teste resolvido.
 Para os outros leitores do teste, e no modo `hidden`, vale a [regra da CD oculta](#a-cd-oculta-na-corrente).
 Uma remoção ou mudança de visibilidade posterior preserva essa leitura.
 
+Se o mestre acrescentar o teste enquanto uma reação já aberta estiver suspensa,
+a sala define quem lê o teste na inclusão. Na **retomada**, verifica a lista
+do efeito e a visão da ficha presa para fixar os leitores da CD. Se a CD estiver
+em `explicit` ou `afterRoll`, a sala envia `action_chain_updated` nesse instante,
+mesmo que o Preso permaneça e a Guarda não mude. A reconexão e o histórico
+preservam essa leitura.
+
 Por exemplo, se Forçar público dá 16 contra CD 20 visível só ao dono do Preso,
 um terceiro que lê o teste recebe `against`, `dice`, `total: 16` e `passed: false`.
 Ficam de fora `difficulty`, `margin`, `breaks` e os totais que permitiriam calcular

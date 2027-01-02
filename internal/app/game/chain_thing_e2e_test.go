@@ -2,11 +2,14 @@ package game_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/422UR4H/HxH_RPG_System/internal/app/game"
+	mapentity "github.com/422UR4H/HxH_RPG_System/internal/domain/map/entity"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/google/uuid"
 )
 
@@ -236,6 +239,128 @@ func TestRestraintAndHelperHaveDifferentOwners(t *testing.T) {
 				}
 			}
 			closeTurnAndWait(t, m, mc)
+		})
+	}
+}
+
+// O terceiro já lê Forçar durante a suspensão. A visão do Preso na
+// retomada é a que vale, mesmo após outra edição do mestre.
+func TestRestraintReadersOnResumedCounterattack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sees bool
+	}{{"lost sight after settlement", true}, {"gained sight after settlement", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			f.setRollSource(faceSource(8))
+			seedGeomBoard(t, f, squareGeomGrid, []mapentity.Piece{
+				squarePiece(attackerPieceID, f.attackerID, 3, 4),
+				squarePiece(victimPieceID, f.victimID, 4, 4),
+				squarePiece(bystanderPieceID, f.bystanderID, 4, 5),
+				squarePiece("prisoner", f.npcID, 3, 5),
+			}, nil)
+			master, player, other, mc, pc, oc := f.connectTable(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer other.Close()  //nolint:errcheck
+			sendApplyStatus(t, master, map[string]any{
+				"characterIds": []uuid.UUID{f.npcID}, "kind": "restrained",
+				"params":     map[string]any{"difficulty": map[string]int{"value": 20}, "difficultyDisplayMode": "afterRoll"},
+				"visibility": map[string]string{"mode": "public"},
+			})
+			awaitStatusCount(t, "master", mc, 1)
+			effect := lastEffectID(t, mc, f.npcID, "restrained")
+			m := openChainSetup(t, f, player, mc, map[string]any{"tests": chainTests("Acrobatics")})
+			chatBarrier(t, master, mc, pc, oc)
+			f.setMargin(t, m, -10)
+			openNext(t, master, mc)
+			sendWS(t, player, "attach_reaction", map[string]any{
+				"actorId": f.victimID, "reactToId": m.ActionID, "reactionKind": "counterattack",
+				"attack": map[string]any{"weapon": "Sword"}, "tests": chainTests("Acrobatics"),
+			})
+			if !pc.await(game.MsgTypeReactionAttached, 2*time.Second) {
+				t.Fatal(errorCodes(t, pc))
+			}
+			rid := lastReactionAttached(t, pc).ReactionID
+			sendWS(t, master, "open_reaction", game.OpenReactionPayload{ReactionID: rid})
+			sendMasterMove(t, master, f.victimID, [3]int{5, 4})
+			sendWS(t, master, "add_chain_test", map[string]any{
+				"actionId": rid, "subject": map[string]string{"skill": "Force"}, "position": 0, "against": effect, "public": true,
+			})
+			chatBarrier(t, master, mc, pc, oc)
+			chain := lastChainUpdate(t, "master", mc)
+			if chain.ActionID != rid || !chain.Chain.Happened || len(chain.Chain.Tests) != 2 {
+				t.Fatalf("expected an open counterattack with two tests: %+v %v", chain, errorCodes(t, mc))
+			}
+			acro, force := chain.Chain.Tests[0], chain.Chain.Tests[1]
+			sendWS(t, master, "edit_chain_test", map[string]any{"testId": force.ID, "modifier": 16 - force.Outcome.Total})
+			hide := func() {
+				sendApplyStatus(t, master, map[string]any{"characterIds": []uuid.UUID{f.npcID}, "kind": "hidden", "visibility": map[string]string{"mode": "owner"}})
+			}
+			if !tc.sees {
+				hide()
+			}
+			chatBarrier(t, master, mc, pc, oc)
+			check := func(where string, visible bool, chains ...game.ActionChainUpdatedPayload) {
+				t.Helper()
+				for _, msg := range chains {
+					if msg.ActionID != rid {
+						continue
+					}
+					for _, raw := range msg.Chain.Tests {
+						p, ok := raw.(map[string]any)
+						if !ok || p["id"] != force.ID.String() {
+							continue
+						}
+						if p["against"] != effect.String() || p["total"] != float64(16) || p["passed"] != false {
+							t.Errorf("%s: lost public Force: %v", where, p)
+						}
+						if visible {
+							if p["difficulty"] != float64(20) || p["margin"] != float64(-4) || p["breaks"] != false {
+								t.Errorf("%s: lost opposition: %v", where, p)
+							}
+						} else if p["difficulty"] != nil || p["margin"] != nil || p["breaks"] != nil {
+							t.Errorf("%s: private opposition: %v", where, p)
+						}
+						return
+					}
+				}
+				t.Errorf("%s: Force absent: %v", where, chains)
+			}
+			check("suspended", false, lastOf[game.ActionChainUpdatedPayload](t, oc, game.MsgTypeActionChainUpdated))
+			before := oc.count(game.MsgTypeActionChainUpdated)
+			sendMasterMove(t, master, f.victimID, [3]int{4, 4})
+			chatBarrier(t, master, mc, pc, oc)
+			if got := oc.count(game.MsgTypeActionChainUpdated) - before; got != 1 {
+				t.Errorf("expected one update at settlement, got %d", got)
+			}
+			check("settled", tc.sees, lastOf[game.ActionChainUpdatedPayload](t, oc, game.MsgTypeActionChainUpdated))
+			first, full, _ := reconnectFullState(t, "other", other, f.server.URL, f.bystanderUUID, f.matchUUID)
+			defer first.Close() //nolint:errcheck
+			check("first reconnect", tc.sees, full.Chains...)
+			if tc.sees {
+				hide()
+			} else {
+				sendWS(t, master, "remove_status_effect", map[string]any{"statusEffectId": lastEffectID(t, mc, f.npcID, "hidden")})
+			}
+			sendWS(t, master, "edit_chain_test", map[string]any{"testId": acro.ID, "modifier": 1})
+			chatBarrier(t, master, mc, pc)
+			second, full, _ := reconnectFullState(t, "other", first, f.server.URL, f.bystanderUUID, f.matchUUID)
+			defer second.Close() //nolint:errcheck
+			check("after sight change and edit", tc.sees, full.Chains...)
+			closeTurnAndWait(t, master, mc)
+			f.awaitPersisted(t)
+			for _, c := range f.roundRepo.closeData()[0].Chains {
+				if c.ActionID != rid {
+					continue
+				}
+				ck := c.Test(force.ID)
+				if ck == nil || !skilltest.SeesInHistory(ck, f.bystanderUUID) || slices.Contains(ck.ThingViewers, f.bystanderUUID) != tc.sees {
+					t.Errorf("wrong history readers: %+v", ck)
+				}
+				return
+			}
+			t.Error("missing persisted reaction")
 		})
 	}
 }
