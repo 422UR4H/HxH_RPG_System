@@ -2311,6 +2311,21 @@ mappings:
         confidence: directly_affected
     notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
 
+  - code_path: internal/app/game/fog_retry.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: >-
+      Os registros compartilham uma releitura da exploração por sala.
+      A nova aba substitui a conexão anterior inclusive durante a leitura.
+      Run continua atendendo a saída do mestre e a pausa do relógio.
+
   - code_path: internal/app/game/room_fog_retry_test.go
     dev_docs:
       - path: docs/dev/api/maps.md
@@ -2370,6 +2385,21 @@ mappings:
     notes: >-
       Verifica a exploração herdada no início, a recuperação em outra conexão,
       a persistência das paredes e a revisão após voltar ao primeiro mapa.
+
+  - code_path: internal/gateway/pg/round/live_fog_clock_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      Verifica a pausa masterLeft no PostgreSQL antes de liberar a leitura,
+      o relógio no retrato do jogador, a troca de abas e a partida encerrada
+      com o registro pendente.
 
   - code_path: internal/gateway/pg/round/live_fog_movement_integration_test.go
     dev_docs:
@@ -2492,6 +2522,8 @@ mappings:
       interact/reveal all call it. RoomDeps.SaveBoardUC/MemoryLoader (nil = no
       persistence capability, same rule as LoadBoardUC).
       Se MemoryLoader falhar, resumeStart aguarda a nova tentativa do mestre.
+      Durante a releitura da exploração, Run atende o chat, as trocas de
+      conexão e as saídas. A última saída do mestre pausa o relógio na hora.
       Com a sessão restaurada, loadBoard mantém o tabuleiro instalado e
       marca a exploração como parcial. Qualquer conexão pode completar a
       memória dos jogadores sem alterar as posições nem a visão atual.

@@ -197,6 +197,11 @@ descobertas desde a reabertura. A próxima conexão de mestre ou jogador tenta
 recuperar as anteriores. Quem já está na mesa e recupera paredes recebe outro
 `map_full_state`, sem reiniciar o combate. O mestre já vê o mapa completo.
 
+Quem entra durante essa consulta compartilha a mesma leitura. Se duas abas
+da mesma conta aguardarem o mapa, só a mais recente recebe os retratos.
+A substituída recebe [`connection_replaced`](#connection_replaced).
+Se o mestre sair durante a consulta, o [relógio pausa na saída](match-clock.md#clock_changed).
+
 **O teste que revela é o teste que grava** (desenho aprovado em 2026-08-05; por que foi decidido: `docs/superpowers/specs/2026-08-05-tactical-map-wall-memory-design.md`): `FilterMapState` e `SeenWalls` usam a
 mesma função `wallInLOS`, no mesmo pacote (`internal/domain/match/service/`), então não há
 caminho em que uma parede apareça para o jogador sem entrar na memória.

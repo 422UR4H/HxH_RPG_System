@@ -144,8 +144,11 @@ no mesmo mapa que recebeu os movimentos.
 Ao recriar a sala de uma partida em andamento, `loadBoard` usa o UUID do
 mapa ativo para ler a exploração. Uma falha só nessa consulta mantém o mapa
 instalado e marca a memória como parcial. O próximo registro consulta apenas
-a exploração, sem reter `transitionMu` ou `r.mu`. Depois da consulta, retoma
-`transitionMu` para leitura e toma `mapPublishMu` para escrita. Sob `r.mu`,
+a exploração em outra goroutine, sem reter `transitionMu` ou `r.mu`.
+Os registros simultâneos aguardam a mesma consulta. Enquanto isso, a sala
+atende as saídas e [pausa o relógio se o mestre sair](../clock.md#mestre-sai).
+Ao retomar os registros, `Run` toma `transitionMu` para leitura e
+`mapPublishMu` para escrita. Sob `r.mu`,
 confere o fim da partida, a sessão, o mapa e a revisão antes de acrescentar
 as paredes recuperadas às descobertas de cada jogador. As peças e os
 polígonos de visão do turno permanecem como estão. A sala solta `r.mu` e

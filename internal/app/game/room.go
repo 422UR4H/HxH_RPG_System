@@ -540,7 +540,16 @@ func (r *Room) Run() {
 	defer checkpoint.Stop()
 	realTime := time.NewTicker(r.realTimeChargeEvery)
 	defer realTime.Stop()
+	var retry fogRetry
 	for {
+		stop := r.stop
+		if retry.ready != nil {
+			// A parada cancela a consulta por contextUntilStop. Resolva os
+			// registros aceitos antes de fechar done, inclusive no end_match.
+			stop = nil
+		}
+		var joining []*Client
+		var resumed *fogRead
 		select {
 		case <-checkpoint.C:
 			r.checkpointClock()
@@ -553,6 +562,65 @@ func (r *Room) Run() {
 		case client := <-r.register:
 			if r.beforeRegister != nil {
 				r.beforeRegister()
+			}
+			joining = []*Client{client}
+
+		case result := <-retry.ready:
+			resumed = &result
+			joining = retry.waiting
+			retry = fogRetry{}
+
+		case client := <-r.unregister:
+			// Só a saída da conexão atual remove o usuário e pausa o relógio.
+			if r.removeClient(client) {
+				r.dropConfiguringOf(client.userUUID)
+				r.broadcastPlayerLeft(client)
+				if r.IsMaster(client.userUUID) {
+					r.pauseClockMasterLeft()
+				}
+			}
+
+			// Uma conexão substituída ainda pode estar executando um comando
+			// do mestre. Run precisa continuar atendendo registros e envios,
+			// sem esperar a trava. Toda ReadPump que começou um comando já
+			// instalou o defer de unregister. Ao soltar a trava e sair, ela
+			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
+			if retry.ready == nil && r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
+				r.mu.Lock()
+				r.state = RoomStateClosed
+				dropped := r.describeDroppedTurnLocked()
+				r.mu.Unlock()
+				r.masterTurnMu.Unlock()
+				logDroppedTurn(r.matchUUID, dropped)
+				return
+			}
+
+		case message := <-r.broadcast:
+			r.mu.RLock()
+			for _, client := range r.clients {
+				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
+				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
+				client.sendData(message)
+			}
+			r.mu.RUnlock()
+
+		case <-stop:
+			r.mu.Lock()
+			r.state = RoomStateClosed
+			for _, client := range r.clients {
+				client.Close()
+			}
+			r.clients = make(map[uuid.UUID]*Client)
+			dropped := r.describeDroppedTurnLocked()
+			r.mu.Unlock()
+			logDroppedTurn(r.matchUUID, dropped)
+			return
+		}
+		for _, client := range joining {
+			select {
+			case <-client.done:
+				continue
+			default:
 			}
 			// Keep both snapshots and the queued projections on the same map revision.
 			r.transitionMu.RLock()
@@ -574,15 +642,15 @@ func (r *Room) Run() {
 				continue
 			}
 			old, hadOld := r.clients[client.userUUID]
-			// B4 (spec §4.6): the same account connecting again — a second tab, a reload that
-			// raced its own close — means the LAST connection wins. The old one is told and
-			// closed BEFORE the new one is written into r.clients. Neither the send nor the
-			// close runs with r.mu held: SendMessage/Close never touch the room's state.
-			// Close() signals `done`, never closes `send` — the old client's own WritePump
-			// flushes this error out before it tears the connection down, and the unregister
-			// its ReadPump sends afterwards cannot remove the user: r.clients[userUUID]
-			// points at the NEW client, so the pointer guard below skips the removal instead
-			// of evicting the connection that replaced it (review focus 5).
+			if pending := retry.previous(client.userUUID); pending != nil {
+				old, hadOld = pending, true
+			}
+			// B4 (spec §4.6). Em outra aba ou na recarga, a última conexão
+			// vence. Avise e feche a anterior fora de r.mu antes de publicar a
+			// nova. Fechar done deixa a WritePump esvaziar send antes de sair.
+			// Quando a ReadPump antiga enviar unregister, clients já aponta
+			// para a nova ou a conta aguarda a exploração fora de clients.
+			// removeClient confere o ponteiro e preserva a substituta (review focus 5).
 			if r.endedMsg == nil && hadOld && old != client {
 				r.mu.Unlock()
 				old.SendMessage(NewErrorMessage(
@@ -593,16 +661,25 @@ func (r *Room) Run() {
 			}
 			// Enquanto a exploração é lida, a mesa pode mover peças ou
 			// trocar de mapa. Confira a revisão depois de voltar à leitura.
-			if r.partialMemory && r.endedMsg == nil {
-				session, mapID, rev := r.session, r.mapUUID, r.mapRevision
+			if resumed == nil && (retry.ready != nil || r.partialMemory) && r.endedMsg == nil {
+				retry.waitLocked(r, client)
 				r.mu.Unlock()
 				r.transitionMu.RUnlock()
-				ctx, cancel := r.contextUntilStop()
-				mems, err := r.readPlayerMemories(ctx, mapID)
-				cancel()
-				r.transitionMu.RLock()
-				if err == nil {
-					r.mergePlayerMemories(session, mapID, rev, client.userUUID, mems)
+				continue
+			}
+			// Se a leitura terminou antes da parada, conclua o registro aceito.
+			// Se foi cancelada, só o aviso final da partida ainda pode sair.
+			if resumed != nil && resumed.canceled && r.endedMsg == nil {
+				r.mu.Unlock()
+				r.transitionMu.RUnlock()
+				client.Close()
+				continue
+			}
+			// A primeira união válida resolve a pendência de toda a fila.
+			if resumed != nil && r.partialMemory {
+				r.mu.Unlock()
+				if !resumed.failed {
+					r.mergePlayerMemories(resumed.session, resumed.mapID, resumed.revision, client.userUUID, resumed.memories)
 				}
 				r.mu.Lock()
 			}
@@ -741,52 +818,6 @@ func (r *Room) Run() {
 			r.transitionMu.RUnlock()
 			r.broadcastPlayerJoined(client)
 			client.SetRoom(r)
-
-		case client := <-r.unregister:
-			// Só a saída da conexão atual remove o usuário e pausa o relógio.
-			if r.removeClient(client) {
-				r.dropConfiguringOf(client.userUUID)
-				r.broadcastPlayerLeft(client)
-				if r.IsMaster(client.userUUID) {
-					r.pauseClockMasterLeft()
-				}
-			}
-
-			// Uma conexão substituída ainda pode estar executando um comando
-			// do mestre. Run precisa continuar atendendo registros e envios,
-			// sem esperar a trava. Toda ReadPump que começou um comando já
-			// instalou o defer de unregister. Ao soltar a trava e sair, ela
-			// volta aqui e reavalia a sala vazia, mesmo se foi substituída.
-			if r.ClientCount() == 0 && r.masterTurnMu.TryLock() {
-				r.mu.Lock()
-				r.state = RoomStateClosed
-				dropped := r.describeDroppedTurnLocked()
-				r.mu.Unlock()
-				r.masterTurnMu.Unlock()
-				logDroppedTurn(r.matchUUID, dropped)
-				return
-			}
-
-		case message := <-r.broadcast:
-			r.mu.RLock()
-			for _, client := range r.clients {
-				// Pelo livro de cards também (sendData): uma anotação de turno pode citar um NPC.
-				// Ordem r.mu → livro, a mesma de refreshNPCCardsLocked.
-				client.sendData(message)
-			}
-			r.mu.RUnlock()
-
-		case <-r.stop:
-			r.mu.Lock()
-			r.state = RoomStateClosed
-			for _, client := range r.clients {
-				client.Close()
-			}
-			r.clients = make(map[uuid.UUID]*Client)
-			dropped := r.describeDroppedTurnLocked()
-			r.mu.Unlock()
-			logDroppedTurn(r.matchUUID, dropped)
-			return
 		}
 	}
 }
@@ -890,7 +921,7 @@ func (r *Room) mergePlayerMemories(
 	r.mapPublishMu.Lock()
 	defer r.mapPublishMu.Unlock()
 	r.mu.Lock()
-	if r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
+	if r.state == RoomStateClosed || r.session != session || r.mapUUID != mapID || r.mapRevision != revision || !r.partialMemory || r.endedMsg != nil {
 		r.mu.Unlock()
 		return
 	}

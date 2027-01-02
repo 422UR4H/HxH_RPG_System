@@ -111,6 +111,7 @@ func (r openingScan) Load(ctx context.Context, id uuid.UUID) (*matchboard.Board,
 
 type openingTable struct {
 	pool   *pgxpool.Pool
+	now    func() time.Time
 	wait   <-chan bool
 	hub    *game.Hub
 	joined chan struct{}
@@ -200,6 +201,7 @@ func (f *openingTable) serve(t *testing.T) {
 		EnqueueActionUC:  appmatch.NewEnqueueActionUC(), CloseTurnUC: appmatch.NewCloseTurnUC(),
 		AddLiveNPCUC: appmatch.NewAddLiveNPCUC(roster, sheets), SheetOwnership: sheets, StatusEffectRepo: effects,
 		RoundRepo: rounds, MatchEndRepo: rounds, ClockRepo: clocks, EventRepo: pgmatchevent.NewRepository(pool),
+		ClockUC: appmatch.NewClockCommandsUC(matches), Now: f.now,
 		RealTimeChargeEvery: time.Hour, ClockCheckpointEvery: time.Hour,
 	}
 	f.wait = deps.ObserveMasterWait()

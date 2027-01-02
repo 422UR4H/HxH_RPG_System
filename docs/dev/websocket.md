@@ -93,10 +93,23 @@ socket da mesma conta ou enviar o mapa. Ver o
 
 Com a sessão já restaurada, uma falha só na leitura da exploração mantém
 o mapa disponível. A próxima conexão tenta [completar a memória](api/game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
-sem recarregar o tabuleiro. A sala solta `transitionMu` e `r.mu` antes
-de consultar o banco. Depois, retoma `transitionMu` para leitura e toma
-`mapPublishMu` para escrita até incorporar as descobertas e enfileirar os
-mapas dos jogadores afetados que **já estavam conectados**.
+sem recarregar o tabuleiro. `fogRetry` captura a sessão, o mapa e a revisão.
+Uma goroutine lê a exploração no banco e devolve o resultado a `Run`.
+Enquanto aguarda, `Run` distribui o chat e atende entradas e saídas,
+inclusive a [pausa imediata se o mestre sair](match/clock.md#mestre-sai).
+
+Cada conta aguarda a consulta em um único lugar na fila, fora de `clients`.
+Uma aba nova substitui a anterior, mesmo na fila. Assim, a saída da aba
+substituída não remove a nova nem pausa o relógio. Um registro pendente
+mantém a sala aberta mesmo quando sai o último cliente de `clients`.
+
+Ao retomar os registros, `Run` verifica se a conexão continua aberta e
+retoma `transitionMu` para leitura. Para incorporar as descobertas, toma
+`mapPublishMu` para escrita, confere a sessão, o mapa e a revisão e enfileira
+os mapas dos jogadores afetados que **já estavam conectados**. Quem aguardava
+recebe os retratos atuais. Se a partida terminou durante a consulta, recebe
+`match_ended` e o fechamento 4002. A parada do hub cancela a leitura pendente.
+Se a leitura já teve sucesso, a sala conclui os registros aceitos antes de parar.
 
 A sala toma `mapPublishMu` para leitura ao enviar avisos de peça, parede
 ou visão e ao enviar o mapa ao dono da peça. Se a peça de um jogador já

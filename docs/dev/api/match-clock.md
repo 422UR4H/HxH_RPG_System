@@ -371,6 +371,10 @@ mestre sai, o relógio **pausa na hora**, sem carência, e os clientes que resta
 *substituída* por outra aba da mesma conta (ver `connection_replaced`): o relógio segue como estava.
 Reconectar não religa nada: o mestre clica em ▶.
 
+A pausa vale mesmo se a sala ainda estiver [recuperando a exploração](game-lobby.md#paredes-que-o-jogador-recebe-em-map_full_state)
+para quem está entrando. Nesse caso, o jogador que aguardava o mapa já recebe
+o relógio parado em `match_full_state`.
+
 #### Fusão de ajustes seguidos no histórico
 
 Cliques seguidos do mestre viram **um** evento de histórico. Um `adjust_clock`/`set_clock` que
