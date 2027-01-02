@@ -498,6 +498,8 @@ mappings:
     notes: Limites individuais, liberação da Aura, prévia desatualizada, bloqueio do Morto e permissão por partida
   - code_path: internal/app/game/status_effects.go
     dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
@@ -2463,6 +2465,17 @@ mappings:
     notes: >-
       WebSocket e PostgreSQL conferem a marca, o livro e a Vida na primeira gravação do play_clock,
       na retomada, na saída do mestre, no segundo vazio e na recuperação após falha.
+  - code_path: internal/gateway/pg/round/live_rewind_integration_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+    notes: >-
+      Recuo parcial, falha de gravação e recarga por WebSocket e PostgreSQL.
+      Confere a marca, a Vida e os segundos cobrados, inclusive durante o fechamento.
   - code_path: internal/gateway/pg/round/live_recovery_integration_test.go
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md

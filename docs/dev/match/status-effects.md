@@ -371,14 +371,15 @@ no novo turno.
 - **Uma cobrança, uma unidade (ruling).** Escritas, eventos, fichas, linha do livro, testes automáticos e
   as ações que ela cancelou viajam juntos e nunca meio gravados. Sem turno, vão para
   `unwrittenStatusEffects` + `unwrittenSheets` + `unwrittenAutomatic` (`AutomaticWrites`: `MatchID`,
-  livro, `Refunded`/`RefundedAt`, testes, `CancelledActions`), e **todo gravador** leva a unidade inteira
-  na sua transação: `PersistRoundClose`, `PersistTurnClose`, `flushSkillTests` (`SkillTestRepo.Write(...,
-  auto)`, após `chargeRoundRowsReadyContext` garantir as linhas do round das canceladas
-  [dentro do mesmo prazo](skill-tests.md#gravação)), `end_match` (`MatchEndData.Automatic`), `persistClock`, `CloseSceneAndRound`
-  e `PersistMapChange`. Na transação do comando, `pgclock.WriteChargeTx` leva
-  também os [lotes de perícia pendentes](skill-tests.md#gravação).
-  Quando há um lote ou uma cobrança na fila, `flushStatusEffects` delega
-  a gravação a `flushSkillTestsLocked` ou aguarda o próximo gravador.
+  livro, `Refunded`/`RefundedAt`, testes, `CancelledActions`). A transação de
+  `PersistRoundClose`, `PersistTurnClose`, `end_match` (`MatchEndData.Automatic`),
+  `persistClock`, `CloseSceneAndRound` e `PersistMapChange` leva a unidade inteira.
+  `pgclock.WriteChargeTx` inclui os [lotes de perícia pendentes](skill-tests.md#gravação).
+  Fora de turno, se há um lote ou uma cobrança na fila, `flushStatusEffects` delega
+  a gravação a `flushSkillTestsLocked`. Depois de `chargeRoundRowsReadyContext`
+  garantir as linhas do round das canceladas, a sala usa `SkillTestRepo.Write`
+  ou, para [recuperar uma devolução](clock.md#gravação), `ClockRepo.Save`.
+  O preparo e a gravação usam o [mesmo prazo](skill-tests.md#gravação).
 - **Com o fechamento do turno no mesmo comando**, a cobrança do round vai no `turnWrites` do turno que
   fechou (`chargeStatus`, `chargeDamaged`, `chargeAuto`), depois das escritas do turno e dos
   `automaticTests` dele, na transação do turno; uma falha devolve tudo, inteiro, ao pendente
@@ -653,16 +654,13 @@ só com o evento (`Write.EventOnly`). O último estado é sempre o que fica na f
 
 ### Cadeia de trava
 
-`persistMu` → `r.mu` é o aninhamento permitido de tudo que grava (tabuleiro, fechamento de
-turno, efeitos de status). A cadeia maior, `clockPersistMu` → `persistMu` → `r.mu`, é segurada pelo
-`end_match` e, desde a fase 3 dos testes (PR 2), pelo **`persistClock`** (que leva a cobrança dos status
-junto do relógio; ver [`clock.md`](clock.md#cadeia-de-trava-e-latência)): os dois precisam de
-`persistMu` para a cópia e o descarte do prefixo de status não correrem contra um
-`flushStatusEffects`. Não há deadlock porque nada que segura `persistMu` toma `clockPersistMu`
-(`persistClosedTurn`, `flushStatusEffects`, `flushSkillTests`, `closeSceneWithCharge`,
-`savePersistedBoard` e o recarregar+salvar do `StartMatch` não chamam `persistClock` nem o
-checkpoint). Nunca se segura
-`r.mu` durante I/O nem ao chamar `dispatchPerPlayer` (que toma `r.mu`).
+O tabuleiro e os fechamentos de turno e de round seguem `persistMu` → `r.mu`.
+`flushStatusEffects` e `flushSkillTests` podem recuperar uma devolução com o
+[relógio](clock.md#cadeia-de-trava-e-latência), por isso seguem
+`clockPersistMu` → `persistMu` → `r.mu`, como `persistClock`, `change_map` e
+`end_match`. A sala mantém `persistMu` da cópia ao descarte das pendências.
+Quem já tem `persistMu` nunca toma `clockPersistMu`. A sala solta `r.mu`
+antes de qualquer I/O ou de chamar `dispatchPerPlayer` (que toma `r.mu`).
 
 ## Modo dono, pontos não definidos, `blockedBy` e cards de NPC
 

@@ -199,7 +199,9 @@ A **regra da casa** (a mesma dos status e das master actions):
   O prazo de **15 segundos** começa quando a sala obtém `persistMu`, a trava
   que o encerramento também precisa tomar. Se uma ação cancelada ainda precisa
   das linhas de cena e round, a sala prepara essas linhas e passa o tempo
-  restante a `SkillTestRepo.Write`. As duas etapas usam o mesmo contexto.
+  restante a `SkillTestRepo.Write` ou, se houver uma
+  [devolução pendente](clock.md#gravação), a `ClockRepo.Save`.
+  As duas etapas usam o mesmo contexto.
   Se o preparo falhar, o lote, os efeitos, as barras, a ação cancelada e o fim
   de round continuam pendentes para a próxima gravação, inclusive o `end_match`.
   Se a escrita do lote falhar, a nova tentativa usa a mesma versão do lote, os
@@ -221,13 +223,18 @@ A **regra da casa** (a mesma dos status e das master actions):
   pendências. O prazo de 15 segundos do próprio lote continua contando
   a partir do momento em que seu gravador obtém `persistMu`.
   Uma rolagem em outro lote de uma ficha independente pode seguir desde
-  o início, assim como a cobrança do relógio.
+  o início, assim como a cobrança do relógio. Se o mesmo comando fechou
+  turno e round e há uma devolução pendente, o fechamento grava a rolagem
+  independente com a cobrança do round. Assim a marca do relógio acompanha
+  o segundo que ele acaba de cobrar.
 - **Se a gravação falhar**, a sala mantém o lote, os efeitos e as barras
   pendentes até conseguir gravar o conjunto. A próxima edição de status
   ou de barra usa `flushSkillTestsLocked` se houver lote ou cobrança na
-  fila. Sem o gravador de lotes, a sala aguarda outra transação capaz de
-  levar tudo. Um novo lote, o fechamento do turno ou do round e o
-  `end_match` também recuperam essas mudanças.
+  fila. Se há uma devolução de Vida pendente após um recuo, `ClockRepo.Save`
+  pode gravar o lote, os efeitos e as barras junto com o relógio e a marca
+  de cobrança, mesmo sem `SkillTestRepo`. Se nenhum gravador disponível puder
+  levar tudo, a sala mantém o conjunto pendente. Um novo lote, o fechamento
+  do turno ou do round e o `end_match` também recuperam essas mudanças.
   Se falhar o fechamento do turno da rolagem, a recuperação usa as
   [barras copiadas para esse fechamento](flows/04-estado-e-persistencia.md#vida-entre-dois-turnos).
   Em `TestFailedTurnRollRecovery`, a Stamina 109 já estava pendente quando

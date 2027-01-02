@@ -13,6 +13,7 @@ import (
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/errtext"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/clock"
 	roundentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/round"
 	sceneentity "github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/scene"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/matchsession"
@@ -708,6 +709,8 @@ func (r *Room) holdSkillTestWriteLocked(b skilltest.Batch) (flushNow bool) {
 
 // flushSkillTests tenta gravar fora de turno. O chamador não segura nenhuma trava.
 func (r *Room) flushSkillTests() {
+	r.clockPersistMu.Lock()
+	defer r.clockPersistMu.Unlock()
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.flushSkillTestsLocked()
@@ -715,11 +718,8 @@ func (r *Room) flushSkillTests() {
 
 // flushSkillTestsLocked grava os lotes, efeitos, barras e cobranças numa só
 // transação. Sem gravador para o conjunto ou em caso de falha, tudo fica
-// pendente. O chamador segura persistMu da cópia ao descarte, sem r.mu.
+// pendente. O chamador segura clockPersistMu → persistMu, sem r.mu.
 func (r *Room) flushSkillTestsLocked() {
-	if r.deps.SkillTestRepo == nil {
-		return
-	}
 	// O fim da partida espera por persistMu. O preparo das linhas de cena
 	// e round e a gravação do teste compartilham um único prazo.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -728,12 +728,40 @@ func (r *Room) flushSkillTestsLocked() {
 		return
 	}
 	r.mu.RLock()
+	var rewind *clock.Snapshot
+	if len(r.unwrittenAutomatic.Refunded) > 0 {
+		// Só o retrato do relógio pode baixar a marca. Depois da espera,
+		// copie-o junto da devolução, sem antecipar as escritas do turno.
+		if r.deps.ClockRepo == nil || r.session == nil || r.chargeNeedsRoundRowsLocked() {
+			r.mu.RUnlock()
+			return
+		}
+		// Se o mesmo comando fechou turno e round, a marca já inclui
+		// o segundo que só o fechamento pode gravar. Ele leva tudo.
+		for _, turn := range r.pendingTurns {
+			if !turn.chargeAuto.Empty() {
+				r.mu.RUnlock()
+				return
+			}
+		}
+		snap := r.clockSnapshotForWriteLocked(r.session)
+		rewind = &snap
+	} else if r.deps.SkillTestRepo == nil {
+		r.mu.RUnlock()
+		return
+	}
 	w, sheets := r.pendingWritesLocked(true)
 	r.mu.RUnlock()
 	if len(w.SkillTests) == 0 && len(w.StatusEffects) == 0 && len(w.StatusBars) == 0 && w.Automatic.Empty() {
 		return
 	}
-	if err := r.deps.SkillTestRepo.Write(ctx, w.SkillTests, w.StatusEffects, w.StatusBars, w.Automatic); err != nil {
+	var err error
+	if rewind != nil {
+		err = r.deps.ClockRepo.Save(ctx, r.matchUUID, *rewind, nil, w)
+	} else {
+		err = r.deps.SkillTestRepo.Write(ctx, w.SkillTests, w.StatusEffects, w.StatusBars, w.Automatic)
+	}
+	if err != nil {
 		log.Printf("gravação de testes de perícia FALHOU na partida %s — %d lote(s), %d gravação(ões) de status e o HP "+
 			"de %d ficha(s) continuam pendentes e vão na próxima gravação ou no próximo fechamento de turno: %v",
 			r.matchUUID, len(w.SkillTests), len(w.StatusEffects), len(w.StatusBars), err)

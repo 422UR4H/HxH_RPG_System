@@ -842,6 +842,8 @@ func (r *Room) flushStatusEffects() {
 	if r.deps.StatusEffectRepo == nil {
 		return
 	}
+	r.clockPersistMu.Lock()
+	defer r.clockPersistMu.Unlock()
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
 	r.mu.RLock()
