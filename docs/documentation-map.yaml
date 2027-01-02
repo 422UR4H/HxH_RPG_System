@@ -2576,6 +2576,14 @@ mappings:
       DamageSkill.
 
 
+  - code_path: internal/app/game/fog_register_e2e_test.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: possibly_affected
+    notes: Entradas pelo WebSocket durante arrastos do mestre exercitam a leitura e o recálculo da visão sob -race.
+
   - code_path: internal/app/game/combat_e2e_test.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
