@@ -66,7 +66,9 @@ func TestWallSightMapBeforeConcurrentEnqueueBars(t *testing.T) {
 		t.Fatalf("action was not accepted during the snapshot: %v", messageTypes(pc.snapshotMessages()[start:]))
 	}
 	release()
+	// A abertura e a ação do jogador podem publicar as barras. Espere os dois comandos.
 	chatBarrier(t, master, mc, pc)
+	chatBarrier(t, player, mc, pc)
 	ack := firstIndexAfter(pc, game.MsgTypeActionEnqueued, start)
 	board := firstIndexAfter(pc, game.MsgTypeMapFullState, start)
 	bars := -1
@@ -241,7 +243,7 @@ func TestWallSightOfflinePublicTestReaders(t *testing.T) {
 			sendRollSkillTest(t, player, testID)
 			awaitSkillTestCount(t, "master", mc, 2)
 			awaitSkillTestCount(t, "owner", pc, 2)
-			chatBarrier(t, master, mc, pc, back)
+			chatBarrier(t, player, mc, pc, back)
 			if visible {
 				assertTestCharacters(t, "observer", lastSkillTestUpdate(t, "observer", back), f.victimID)
 			} else {
