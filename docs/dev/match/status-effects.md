@@ -267,6 +267,13 @@ exigindo a própria tentativa. Uma recusa nessa etapa deixa o relógio e a
 Vida para o próximo tick. Para conferir uma CD em dados, `ForValidation`
 usa uma cópia com faces provisórias. Só a aplicação efetiva gasta a rolagem.
 
+Na edição, `statuseffect.ValidateEdit` confere os parâmetros, o apelido e a
+audiência. Só `Edit` lê o progresso atual do Congelando. Com intervalo de 1 s
+e barra vazia, um pedido de aquecimento em +1,1 s já encontra o primeiro ponto.
+Com intervalo de 2 s, o acerto guarda um segundo parcial e a edição recusa o
+aquecimento porque a barra segue vazia. Um apelido inválido impede o acerto
+nos dois casos.
+
 - `SimulateCharge(to, cause, stopBeforeDeath) *ChargePlan` simula em **cópias** (efeitos e Vida),
   segundo a segundo, com dados de verdade (`rollSource`); `ApplyCharge(plan, now)` escreve o estado final
   **da própria simulação**: os mesmos testes (mesmos ponteiros), nada re-rola. nil = sem relógio ou

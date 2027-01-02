@@ -152,3 +152,86 @@ func TestE2E_ElapsedPreflightConsumesNoDice(t *testing.T) {
 	awaitSkillTestCount(t, "owner", f.owner, 1)
 	check(3)
 }
+
+// O aquecimento depende da barra depois do segundo vencido. O apelido, não.
+func TestE2E_ElapsedWarming(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		interval            int
+		tickFirst, badAlias bool
+	}{
+		{"first point", 1, false, false},
+		{"first point after tick", 1, true, false},
+		{"invalid alias", 1, false, true},
+		{"still empty", 2, false, false},
+		{"still empty after tick", 2, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newElapsedTable(t)
+			sendApplyStatus(t, f.masterConn, map[string]any{
+				"characterIds": []uuid.UUID{f.attackerID}, "kind": "freezing",
+				"params": map[string]any{"cold": map[string]any{"mode": "cold", "intervalSeconds": tc.interval}},
+			})
+			awaitStatusCount(t, "master", f.master, 1)
+			id := lastEffectID(t, f.master, f.attackerID, "freezing")
+			f.betweenTicks(t)
+			if tc.tickFirst {
+				f.room.ChargeRealTimeForTest()
+			}
+			payload := map[string]any{"statusEffectId": id, "params": map[string]any{"cold": map[string]any{"mode": "warmed"}}}
+			if tc.badAlias {
+				payload["alias"] = strings.Repeat("x", 200)
+			}
+			sendWS(t, f.masterConn, "edit_status_effect", payload)
+			chatBarrier(t, f.masterConn, f.master, f.owner, f.bystander)
+			codes := errorCodes(t, f.master)
+			if tc.badAlias || tc.interval == 2 {
+				if len(codes) != 1 || codes[0] != "status_effect_invalid" {
+					t.Fatalf("expected a refused edit, got %v", codes)
+				}
+			} else if len(codes) != 0 {
+				t.Errorf("warming failed: %+v", lastError(t, f.master))
+			}
+			if tc.badAlias {
+				f.checkElapsed(t, 0, 0)
+				if len(f.repo.chargeWrites()) != 0 {
+					t.Error("invalid alias triggered a charge")
+				}
+			} else {
+				f.checkElapsed(t, 1, 0)
+			}
+			f.now.advance(500 * time.Millisecond)
+			f.room.ChargeRealTimeForTest()
+			chatBarrier(t, f.masterConn, f.master, f.owner, f.bystander)
+			f.checkElapsed(t, 1, 0)
+			if got := len(f.repo.chargeWrites()); got != 1 {
+				t.Errorf("writes = %d, want one charge", got)
+			}
+
+			mode, bar, elapsed := "warmed", 1, 0
+			if tc.badAlias {
+				mode = "cold"
+			} else if tc.interval == 2 {
+				mode, bar, elapsed = "cold", 0, 1
+			}
+			f.inRoomLock(t, func() {
+				e, ok := f.session.FindStatusEffect(id)
+				c := e.Params.Cold
+				if !ok || c.Mode != mode || c.Bar != bar || c.Elapsed != elapsed {
+					t.Errorf("cold = %+v, want %s bar %d elapsed %d", c, mode, bar, elapsed)
+				}
+			})
+			for _, c := range []*collector{f.master, f.owner} {
+				es := lastStatusUpdateFor(t, c, f.attackerID).StatusEffects
+				if len(es) != 1 || es[0].Params.Cold == nil || es[0].Params.Cold.Mode != mode || es[0].Params.Cold.Bar != bar {
+					t.Errorf("cold on wire = %+v, want %s bar %d", es, mode, bar)
+				}
+			}
+			for _, m := range f.bystander.snapshotMessages() {
+				if m.Type == game.MsgTypeStatusEffectsUpdated && len(decodeStatusUpdate(t, m).StatusEffects) != 0 {
+					t.Error("observer saw private cold")
+				}
+			}
+		})
+	}
+}

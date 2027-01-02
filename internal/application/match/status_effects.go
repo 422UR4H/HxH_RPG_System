@@ -249,8 +249,8 @@ func applicationWrites(next, added []statuseffect.Effect, merged *statuseffect.E
 	return next, append(writes, children...)
 }
 
-// ValidateStatusEdit usa a edição pura do domínio em uma cópia. A aplicação
-// efetiva relê o efeito, que pode ter mudado durante a cobrança.
+// ValidateStatusEdit só confere o pedido. A execução decide se o efeito
+// pode mudar com o progresso que já inclui o tempo vencido.
 func ValidateStatusEdit(s *matchsession.MatchSession, masterUUID, id uuid.UUID, p statuseffect.Patch, now time.Time) error {
 	cur, err := checkEditTarget(s, masterUUID, id, p, now)
 	if err != nil {
@@ -263,8 +263,7 @@ func ValidateStatusEdit(s *matchsession.MatchSession, masterUUID, id uuid.UUID, 
 		}
 		p.Params = &params
 	}
-	_, _, _, _, err = statuseffect.Edit([]statuseffect.Effect{cur}, id, p, now)
-	return err
+	return statuseffect.ValidateEdit(cur, p)
 }
 
 func checkEditTarget(s *matchsession.MatchSession, masterUUID, id uuid.UUID, p statuseffect.Patch, now time.Time) (statuseffect.Effect, error) {
