@@ -373,6 +373,11 @@ oposto ao da margem da Visão, alimenta a ação seguinte. Falha automática da
 Visão mantém o blefe e não cria diferença numérica. Ver
 [regras da sequência](../../game/testes.md#a-finta).
 
+`readFeintCheck` passa o autor da finta a `rollPerception`. Se o alvo tinha
+deixado a Guarda aberta contra esse autor, a Visão recebe uma desvantagem.
+Com Finta 20 e Visão +10, os dados 3, 4 e 9 dão 17. A margem do teste é −3
+e o autor ganha +3 na sequência. Editar o modificador reaproveita os dados.
+
 Em `feintsPassedLocked`, o dono do alvo que passou vira leitor do teste
 desde `ResolvedAt`, mesmo desconectado ou sem ver o autor. O aviso
 `feint_perceived` identifica a ação e usa `viewerFor`, como a reconexão.
@@ -601,6 +606,11 @@ final da Furtividade. `ResolvePerception` recebe a geometria da sala em `Percept
 `CanSee` indica a visão da casa pela ficha, ignorando a ocultação do próprio alvo.
 A dificuldade é o total da Furtividade mais o ajuste de parede e
 `floor(log2(max(1, casas))) × passo`. A percepção é secreta. A habitual é passiva. A busca e a surpresa são roladas.
+
+Em cada comparação, `observeHidden` e `Search` preenchem `PerceptionTarget.CharacterID`
+com a ficha escondida. A escolha do sentido e a rolagem usam `defenseEffects` do
+observador contra essa ficha. Assim a Guarda particular da finta só pesa
+contra quem a leu, mesmo quando uma busca compartilha dados entre vários alvos.
 
 `SelectPerception` não rola. Uma escolha explícita da busca precede a preferência do
 mestre por ficha. Sem ambas, vale Visão. `best` compara o valor efetivo da perícia

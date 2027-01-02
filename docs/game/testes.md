@@ -380,8 +380,9 @@ Uma penalidade geral de velocidade continua valendo.
 
 #### Quem vê através da finta
 
-O alvo resiste com a **Visão** (o valor base, sem rolar), tendo o total da Finta
-como dificuldade; o mestre pode trocar a perícia desse teste.
+O alvo faz um teste passivo de **Visão** contra o total da Finta. Usa o valor
+base, a menos que tenha vantagem ou desvantagem. O mestre pode trocar a perícia
+desse teste.
 
 - Se o alvo **passa**, ele vê no card da ação **que ela é uma finta**, e não pode repelir um golpe que sabe ser falso. No empate ele percebe, e a diferença é zero.
 - Se **não passa**, ele vê só o golpe e reage ao **acerto falso** como a um golpe de verdade, com tudo
@@ -486,6 +487,17 @@ Uma brecha que ainda existe em −9 continua limitando a defesa contra aquele al
 oferece outro contra-ataque. Só outra finta de ataque que falhe por 10 ou mais dá nova oportunidade.
 Uma finta de movimento que alcance zero também fecha a brecha. A Guarda aberta que todos veem
 continua independente.
+
+**Se o alvo fintar de volta.** Gon tira 30 numa Finta de ataque e Hisoka a lê
+com Visão 42. Enquanto o próximo golpe de Gon espera, Hisoka finta com 20.
+Gon está de [Guarda aberta](combate/efeitos-de-status.md#o-que-pesa-nos-testes)
+contra Hisoka. Com Visão +10, rola 3, 4 e 9 pela desvantagem. Fica com 3 e 4,
+total **17**. Hisoka leva **+3** para a própria sequência. Contra a finta de
+um terceiro, sem outros efeitos, Gon usaria o valor base de 21.
+
+A mesma brecha pesa na [surpresa](combate/reacoes.md#surpresa). Por exemplo,
+quem tem Visão +0 e rola 9, 7 e 8 contra a Furtividade 16 de quem leu sua
+finta fica com 7 e 8. Com **15**, é surpreendido.
 
 **Quanto dura.** A vez de outra pessoa, uma reação neutra ou a tentativa de contra-atacar você
 não interrompem a sequência por si sós. Ela acaba quando você usa a diferença, perde a ação

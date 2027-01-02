@@ -91,6 +91,11 @@ func (s *MatchSession) FeintAgainst(actorID, targetID uuid.UUID) (FeintEdge, boo
 	return v.edge, true
 }
 
+// A diferença é Finta menos Visão. A brecha anterior só fecha no empate ou sucesso.
+func exposesFeintGuard(a *action.Action, margin int, exposed bool) bool {
+	return (a.Attack != nil && margin <= -10) || (margin < 0 && exposed)
+}
+
 // Cada edição parte da última finta fechada. A prévia anterior nunca
 // sustenta uma Guarda que só chegou a abrir durante a própria edição.
 func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
@@ -107,7 +112,7 @@ func (s *MatchSession) previewFeint(a *action.Action, ck *skilltest.Check) {
 	if margin, ok := ck.Margin(); ok {
 		v.edge.Margin = -margin
 		old := s.feintEdges[v.actor]
-		v.edge.Exposed = (a.Attack != nil && margin >= 10) || (margin > 0 && old.target == v.target && old.edge.Exposed)
+		v.edge.Exposed = exposesFeintGuard(a, v.edge.Margin, old.target == v.target && old.edge.Exposed)
 	}
 	if seq := s.feintSequences[v.actor]; seq != nil && seq.origin == a.GetID() {
 		seq.link.Speed = a.Speed.Result
@@ -229,18 +234,36 @@ func (s *MatchSession) scheduleFeints() map[uuid.UUID]service.FeintLink {
 // Se o status exigir dados, só na abertura teremos a diferença.
 func (p *queueProjection) ProjectFeint(origin, next *action.Action) *action.Action {
 	var margin action.FeintMargin
-	if origin != nil && origin.Feint == nil {
+	if origin == nil {
+		// A ação que interrompeu a sequência também encerrou a Guarda.
+		delete(p.guards, next.GetActorID())
+	} else if origin.Feint == nil {
 		margin = origin.Chain.Feint
-	} else if origin != nil {
+	} else {
 		s := p.session
-		id := origin.TargetID[0]
+		actor, id := origin.GetActorID(), origin.TargetID[0]
+		effects := s.statusEffects[id]
+		if p.guards[id] == actor {
+			effects = withOpenGuard(effects, id)
+		}
 		sub := skilltest.Subject{Skill: enum.Vision}
 		out := service.RollCalculator{}.Derive(s.rules, action.RollAttempts{}, service.RollInput{
 			SkillName: sub.Name(), SkillValue: skillValueOn(s.charSheets[id], enum.Vision), Passive: true,
-			Status: s.statusRoll(id, sub.StatusTest()),
+			Status: service.StatusRollOf(effects, sub.StatusTest()),
 		})
 		if !out.AutoFailed && out.Short == 0 {
 			margin = action.FeintMargin{Target: id, Amount: origin.Speed.Result - out.Total}
+		}
+		// Depois de um movimento, a Guarda pode estar aberta sem sucessora.
+		// Só a finta que herdou a margem do par pode conservar essa brecha.
+		continues := origin.Chain.Feint.Target == id && p.guards[actor] == id
+		if exposesFeintGuard(origin, margin.Amount, continues) {
+			if p.guards == nil {
+				p.guards = make(map[uuid.UUID]uuid.UUID)
+			}
+			p.guards[actor] = id
+		} else {
+			delete(p.guards, actor)
 		}
 	}
 	return p.projectSpeed(next, margin)
