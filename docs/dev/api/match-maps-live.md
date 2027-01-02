@@ -26,7 +26,9 @@ A primeira entrada por troca usa grade, fundo e paredes do cadastro sem peças. 
 
 `matches.active_map_uuid` é o mapa vigente. A troca aumenta `map_revision` com verificação da origem e da revisão esperada. Em `match_boards` a chave é o par partida e mapa. `player_memories` separa também por jogador. A migração 20261221174500 remove retratos e memórias legados sem anexo correspondente e recusa a reversão depois de uma troca. Faça backup antes de migrar.
 
-Na sala, `transitionMu` deixa comandos comuns compartilharem a leitura e reserva a escrita para a troca. A ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
+Na sala, `transitionMu` deixa comandos comuns compartilharem a leitura. A troca de mapa,
+o [início e sua retomada](game-lobby.md#start_match) tomam a trava para escrita.
+Na troca, a ordem interna é `clockPersistMu`, `persistMu`, `mu`. A sala prepara a pausa, o par cena e round e os eventos. A transação guarda ambos os retratos, a exploração de saída, o ponteiro ativo, o relógio, os fins de round pendentes, a cena e os eventos. A exploração do destino já gravada permanece lá. Só depois do commit a sala troca o estado em memória e recalcula a visão. Um reinício ainda perde a fila e o turno aberto. O fechamento do turno continua sendo o ponto de gravação das alterações durante o turno.
 
 ## Mudanças da fase 3, PR 2
 

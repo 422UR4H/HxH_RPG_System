@@ -129,7 +129,7 @@ deferred), as do the shared `enum/` and `die/`.
 ### WebSocket Game Server (`cmd/game/main.go`)
 - Real-time match/combat flow via WebSocket
 - Hub/Room/Client architecture (one room per match)
-- Lobby → Playing → Closed state machine
+- [Estados da sala](websocket.md#máquina-de-estados) com início recuperável entre o lobby e a partida
 - Round/Turn orchestration and Action/Reaction dispatching (`MatchSession`, see
   `match/combat-engine.md`)
 

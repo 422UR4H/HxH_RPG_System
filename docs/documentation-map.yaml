@@ -2080,11 +2080,17 @@ mappings:
 
   - code_path: internal/app/game/board.go
     dev_docs:
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: possibly_affected
       - path: docs/dev/match/skill-tests.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: possibly_affected
     notes: >-
+      No início, persistBoardLocked usa o contexto da transição para que a
+      parada do Hub possa cancelar a gravação.
       pieceToPayload/payloadToPiece — the board's own entity<->wire conversion
       (spec 2026-09-27-combat-closure-back §4.3, B14). pieceToPayload reads
       Piece.Coord.Slot (any: SquareCoord/HexCoord or a map[string]any from a JSON
@@ -2173,11 +2179,15 @@ mappings:
 
   - code_path: internal/app/game/history_record.go
     dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: possibly_affected
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     notes: >-
-      B15 (spec §4.5): cena e round viram linha quando nascem — ensureActiveSceneAndRound,
-      chamado no start_match, na reidratação e depois do change_scene; o round que nasce
+      A cena e o round viram linha ao nascer. ensureActiveSceneAndRound usa o contexto
+      do início ou da reidratação. change_scene também assegura o par novo. O round que nasce
       quando outro acaba (nenhuma ação na fila consegue mais pagar o preço) vira linha junto
       com o fim do anterior, na transação do turno (persistClosedTurn) ou na de
       persistRoundClose/writeRoundClose — e a troca de regime é gravada em match_events (recordRoundModeChanged,
@@ -2248,15 +2258,49 @@ mappings:
         confidence: directly_affected
     notes: Releitura antes de recriar uma sala e fechamento 4002 se o fim já foi gravado.
 
+  - code_path: internal/domain/repository/errors.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: ErrMatchStartUncertain distingue uma resposta perdida de uma falha anterior ao COMMIT.
+
+  - code_path: internal/gateway/pg/match/start_match.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Início e elenco na mesma transação, com resultado incerto se o COMMIT retornar erro.
+
+  - code_path: internal/gateway/pg/match/is_match_started.go
+    dev_docs:
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Aguarda a escrita anterior antes de conferir game_start_at.
+
+  - code_path: internal/app/game/start_confirmation.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/02-ciclo-de-vida-da-partida.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: A sala aguarda a decisão do banco antes de liberar o lobby ou retomar a sessão.
+
   - code_path: internal/app/game/handler.go
     dev_docs:
+      - path: docs/dev/match/flows/02-ciclo-de-vida-da-partida.md
+        confidence: directly_affected
       - path: docs/dev/api/match-clock.md
         confidence: directly_affected
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Só publicar a sala com sessão recuperada ou lobby confirmado. Erro de retomada e fechamento 1013.
+    notes: >-
+      Só publicar a sala com sessão recuperada ou lobby confirmado.
+      Retomar o início pendente na mesma sala. Erro de retomada e fechamento 1013.
   - code_path: internal/app/game/hub.go
     dev_docs:
       - path: docs/dev/websocket.md
@@ -2264,11 +2308,58 @@ mappings:
       - path: docs/dev/api/game-lobby.md
         confidence: directly_affected
     notes: Espera pela inicialização da mesma partida e cancelamento de leituras no desligamento.
+  - code_path: internal/app/game/room_deps.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Dependências da sala e barreira de integração dos comandos e da retomada do mestre.
+
+  - code_path: internal/app/game/room_stop_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Desligamento e entrega de um registro aceito pela sala pronta.
+
+  - code_path: internal/app/game/room_broadcast_test.go
+    dev_docs:
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: Fila cheia durante o início ou a troca de mapa, ordem do chat e registro de uma nova conexão.
+
   - code_path: internal/app/game/roster_integration.go
     dev_docs:
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Barreira do teste de integração na chegada do comando à trava do mestre.
+    notes: Barreira na chegada dos comandos do mestre e na tentativa de tomar a trava da retomada.
+
+  - code_path: internal/gateway/pg/round/start_confirmation_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: Perda da resposta do COMMIT, releitura, mapa filtrado, névoa e turnos após retomada.
+
+  - code_path: internal/gateway/pg/round/live_start_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/api/game-lobby.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
+    notes: >-
+      O handler real e o PostgreSQL verificam a espera por filtros e mapa, as
+      recusas por permissão, as retomadas, a gravação de turnos e névoa e a
+      reabertura após a parada entre as escritas de cena e round.
 
   - code_path: internal/gateway/pg/round/live_npc_end_integration_test.go
     dev_docs:
@@ -2294,6 +2385,12 @@ mappings:
 
   - code_path: internal/app/game/room.go
     dev_docs:
+      - path: docs/dev/overview.md
+        confidence: possibly_affected
+      - path: docs/dev/match/flows/02-ciclo-de-vida-da-partida.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-maps-live.md
+        confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
       - path: docs/dev/api/match-clock.md
@@ -2326,6 +2423,10 @@ mappings:
       - path: docs/game/combate/barra-de-acao.md
         confidence: possibly_affected
     notes: >-
+      transitionMu coordena a troca de mapa, o início e a retomada.
+      O chat espera uma vaga na fila sem tomar a trava da transição.
+      Depois de gravar o início, resumeStart relê o mapa ativo e instala a
+      sessão com os filtros antes de admitir novos registros ou enviar o mapa.
       buildMapFullState copia PlayerMemory.Seen sob a trava da sala antes de filtrar o mapa de cada jogador.
       masterTurnMu exclui os demais comandos do mestre nas transições de turno
       e no end_match, inclusive ao inscrever NPC por add_npc ou pela peça.
@@ -3133,6 +3234,14 @@ mappings:
       overridden_action_values.
 
   # ─── Match: Persistência de turno (gateway) ───
+  - code_path: internal/gateway/pg/round/ensure_scene_and_round.go
+    dev_docs:
+      - path: docs/dev/api/match-history.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: A transação grava o par de cena e round por inteiro, inclusive na retomada da sala.
+
   - code_path: internal/gateway/pg/round/
     dev_docs:
       - path: docs/dev/api/match-history.md

@@ -66,5 +66,9 @@ func (r *Repository) StartMatch(
 		return fmt.Errorf("failed to register match participants: %w", err)
 	}
 
-	return tx.Commit(ctx)
+	// Uma falha ao receber a resposta não garante que o banco desfez a transação.
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("%w: %w", repository.ErrMatchStartUncertain, err)
+	}
+	return nil
 }

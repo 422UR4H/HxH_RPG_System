@@ -177,14 +177,14 @@ func (r *Room) savePersistedBoard(reason string, outsideTurnOnly bool) {
 	r.retryBoardSight()
 	r.persistMu.Lock()
 	defer r.persistMu.Unlock()
-	r.persistBoardLocked(reason, outsideTurnOnly)
+	r.persistBoardLocked(context.Background(), reason, outsideTurnOnly)
 }
 
 // persistBoardLocked is persistBoard for a caller that already holds persistMu — StartMatch,
 // which keeps it from its board reload's read through this save. outsideTurnOnly skips the save
 // when a turn is open (persistBoardOutsideTurn). The caller must hold persistMu and must NOT
 // hold r.mu.
-func (r *Room) persistBoardLocked(reason string, outsideTurnOnly bool) {
+func (r *Room) persistBoardLocked(ctx context.Context, reason string, outsideTurnOnly bool) {
 	if r.deps.SaveBoardUC == nil {
 		return
 	}
@@ -203,7 +203,7 @@ func (r *Room) persistBoardLocked(reason string, outsideTurnOnly bool) {
 	if b == nil {
 		return
 	}
-	if err := r.deps.SaveBoardUC.Save(context.Background(), b, mems); err != nil {
+	if err := r.deps.SaveBoardUC.Save(ctx, b, mems); err != nil {
 		log.Printf("persistBoard(%s) FAILED — board of match %s was NOT saved: %v", reason, r.matchUUID, err)
 	}
 }

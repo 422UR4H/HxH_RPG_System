@@ -9,6 +9,7 @@ var (
 	ErrMapNotFound            = errors.New("map not found")
 	ErrMapInUse               = errors.New("mapa em uso por uma partida")
 	ErrMatchNotFound          = errors.New("match not found in database")
+	ErrMatchStartUncertain    = errors.New("resultado da gravação do início desconhecido")
 	ErrNPCAlreadyInMatch      = errors.New("npc already in match")
 	ErrNPCNotInMatch          = errors.New("npc not found in match")
 	ErrSheetNotEligibleNPC    = errors.New("character sheet is not an npc")

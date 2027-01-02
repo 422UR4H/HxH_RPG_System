@@ -1474,7 +1474,7 @@ de Morto dessa ficha na partida, o NPC não entra na sessão. Só o mestre receb
 envia `npc_added`. Reenviar `add_npc` repete a leitura. Assim um NPC guardado como Escondido
 nunca entra visível.
 
-**Sem sessão viva (partida ainda no lobby):** só a escrita no banco acontece. `npc_added`
+**No lobby aberto**, só a escrita no banco acontece. `npc_added`
 ainda sai, só para o mestre, mas não há barras para publicar — nenhum `bars_updated` é emitido. O
 NPC entra em jogo quando a sala nascer: `InitMatchSessionUC` o carrega do banco junto com o
 resto do roster.
@@ -1488,29 +1488,15 @@ partida e precisa que a sala viva alcance o banco. O verbo segue e injeta do mes
 Quem recusa é a SESSÃO, quando o NPC já está nela (`statuses[sheetUUID]` já existe) — aí o
 mestre recebe `npc_already_in_match` e nenhum `npc_added` sai.
 
-> ⚠️ **Na virada lobby→partida, QUALQUER ack de `add_npc` pode enganar — em dois sentidos
-> opostos.** `StartMatch` chama `InitMatchSessionUC.Init` (lê `match_participants` do banco,
-> SEM segurar `r.mu`) e só depois toma `r.mu.Lock()` para publicar `r.session`. Isso abre uma
-> janela onde a leitura do roster e a escrita do `add_npc` podem se intercalar dos dois jeitos:
->
-> - **Falso `npc_already_in_match`.** A partida começa e o `Init` já leu a linha nova ANTES de
->   a sessão publicada pegar o lock que a injeção de `add_npc` também disputa. O mestre recebe
->   `npc_already_in_match` sem nunca ter recebido `npc_added` para aquele NPC — mas o NPC ESTÁ
->   na sessão, carregado pelo próprio `Init`. O estado está correto; só o ack é que engana.
-> - **Falso `npc_added` (o espelho).** O `Init` lê o roster ANTES do INSERT do `add_npc`
->   confirmar, e o braço `add_npc` pega `r.mu.Lock()` ANTES de `StartMatch` publicar `r.session`
->   — nesse instante `r.session` ainda é `nil`, então o braço aplica a semântica de lobby: grava
->   no banco, responde `npc_added`, sem `bars_updated` nenhum (parece o caminho feliz do §3 da
->   Decisão 3). Mas a sessão que nasce um instante depois foi montada a partir de uma leitura
->   ANTERIOR ao INSERT — ela nasce SEM o NPC, apesar do ack de sucesso.
->
-> As duas corridas exigem DOIS sockets de mestre concorrentes (uma segunda aba, ou uma
-> reconexão que se sobrepõe à sessão anterior) — um único socket processa suas próprias
-> mensagens em ordem, então não colide consigo mesmo. **O front deve tratar QUALQUER ack de
-> `add_npc` na virada lobby→partida como não-definitivo, e reenviar `add_npc` é sempre
-> seguro:** a duplicata do banco é tolerada (Decisão 2) e a duplicata da sessão responde
-> `npc_already_in_match` — que, pelo caso acima, significa "o NPC está na partida" nos dois
-> sentidos em que pode aparecer.
+**Na passagem do lobby para a partida**, o servidor ordena `add_npc` e
+[`start_match`](game-lobby.md#start_match) mesmo com dois sockets do mestre.
+Se a inscrição termina primeiro, o início lê o elenco atualizado. Se a sessão
+fica pronta primeiro, o comando segue as regras da partida em andamento.
+Se o início foi gravado e a sessão ainda precisa ser recuperada, `add_npc`
+recebe `game_error` (“Esta partida não aceita NPCs agora.”), sem inscrever ou
+anunciar o NPC. O mestre pode reenviar o comando depois da recuperação.
+Essa coordenação vale para comandos da sala. O [POST por REST](match-npcs.md)
+continua escrevendo apenas no banco.
 
 **O mesmo caminho serve o "pôr" da master action de peça** ([`enqueue_master_action`](#enqueue_master_action)
 com `move` para um NPC que ainda não participa, spec §4.3 B11): mesma inscrição, mesmo
@@ -2838,11 +2824,11 @@ por cima e apagar o NPC da tela. `bars_updated` é o caminho documentado para "q
 que mexe nas barras", e é o único que incrementa `seq`. Mesmo assim `bars_updated.characters` já basta para
 desenhar o NPC nas barras, então o front não precisa esperar o `npc_added`.
 
-**Sem sessão viva (lobby), não há `bars_updated` nenhum atrás** — não existem barras para
-publicar. `npc_added` ainda sai, como confirmação de que o roster no banco mudou; o NPC só
-entra em combate quando a sala nascer (ver [`add_npc`](#add_npc)).
-
-**Disparado por:** [`add_npc`](#add_npc) aceito — com sessão viva ou não.
+**No lobby aberto**, o [`add_npc`](#add_npc) aceito confirma a inscrição no
+banco com `npc_added`. As barras só chegam ao iniciar a partida. Se o início
+já foi gravado e a sessão ainda precisa de recuperação, o comando do mestre
+recebe `game_error` e não emite `npc_added`. O jogador continua recebendo
+`forbidden` com “Só o mestre pode fazer isso.”
 
 ### `npc_cards`
 
@@ -3283,12 +3269,16 @@ nova recebe normalmente tudo que se passar dali em diante.
 }
 ```
 
-**Quando vem:** a sala não tem tabuleiro agora (sem `mapUUID`, peça nem parede — inclui um tabuleiro de lobby limpo por desanexar o mapa) e a última tentativa de carregá-lo
-(leitura do banco) falhou. Qualquer conexão — mestre ou jogador — dispara uma nova tentativa ao
-se registrar; só se ela também falhar a mensagem é enviada. Uma partida sem mapa anexado não é
-falha: o carregamento "volta vazio" e nada é enviado. Uma sala que tem tabuleiro agora nunca manda
-isto, mesmo que uma recarga posterior (reconexão do mestre no lobby, `start_match`) falhe: ela
-segue com o que tem, e uma conexão de jogador jamais recarrega um tabuleiro instalado.
+A sala envia esse erro quando está sem tabuleiro (sem `mapUUID`, peça ou
+parede) e falha a leitura no registro. Isso inclui um lobby cujo anexo foi
+removido. Enquanto a sala continuar sem tabuleiro depois da falha, cada
+conexão tenta carregar de novo. Uma leitura que confirma a ausência de
+mapa é um sucesso. Um jogador nunca recarrega um tabuleiro instalado.
+
+Se já havia tabuleiro e falha a recarga ao reconectar o mestre no lobby,
+a sala conserva o tabuleiro. Já o [`start_match`](game-lobby.md#start_match)
+exige a leitura do mapa ativo antes de publicar o início. Nessa etapa, a
+recusa vai ao mestre que enviou o comando.
 
 Durante `board_unavailable`, apenas mestre e dono recebem as barras da ficha.
 Faltam as posições para comparar percepções. Quando o mapa volta, quem já tinha
@@ -3479,7 +3469,7 @@ a CD oculta impedir a leitura. Não deduza o valor por outras parcelas.
 | `invalid_payload` | O `payload` não casa com a struct daquele `type`. A mensagem nomeia qual. | Todas. |
 | `forbidden` | `"Só o mestre pode fazer isso."` | `open_next_action`, `pull_action`, `open_reaction`, `edit_action`, `close_turn`, `change_round_mode`, `change_scene`, `enqueue_master_action`, `add_npc`, `adjust_status_bar`, `set_vital_viewers`, `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |
 | `forbidden` | `"Durante a partida o mestre move as peças pela ação do mestre."` (mestre) / `"Os jogadores movem pelas ações do personagem."` (jogador) — com sessão viva, os dois papéis são recusados sem excecão (B14, spec §4.3, "Quem move o quê"). No lobby, o jogador ainda pode ser recusado por não ser dono da peça, ela não existir, ou tentar remover (só o mestre remove) — mensagens específicas, ver [`match-maps.md`](match-maps.md#websocket-piece_moved--piece_removed-client--server). | `piece_moved`, `piece_removed`. |
-| `match_not_started` | `"A partida ainda não começou."` — a partida não foi iniciada. | Todas as de partida (exceto `add_npc`) — na sala sem sessão, `add_npc` é caminho de sucesso (Decisão 3), não erro. |
+| `match_not_started` | `"A partida ainda não começou."` | Comandos que exigem sessão. O mestre pode enviar [`add_npc`](#add_npc) no lobby aberto. Se o início aguarda recuperação, esse comando recebe `game_error`. |
 | `blocked_by_status` | `"<nick> não pode <o que> porque está <estado>."` — um efeito de status do ator recusa a ação ou a reação (não ataca/defende/esquiva, não age/não reage, sem deslocamento, reação proibida). O estado nomeia só os tipos que o remetente pode ver; senão `"Você não pode <o que> devido a um status desconhecido."`. Nada muda na fila nem nas barras. Ver [`match-status-effects.md`](match-status-effects.md#blocked_by_status). | `enqueue_action`, `attach_reaction`. |
 | `invalid_status_bar` · `stale_status_bar` | [Ajustes das barras da ficha](match-status-effects.md#adjust_status_bar). | `adjust_status_bar` |
 | `status_effect_invalid` · `status_effect_exists` · `status_effect_not_found` · `unknown_character` · `restore_refused` | Comandos de efeitos de status (`restore_refused`: uma ação ou reação que o desfazer não pôde devolver, só ao mestre) — gatilhos em [`match-status-effects.md` §13](match-status-effects.md#13-catálogo-de-erros-desta-feature). | `apply_status_effect`, `edit_status_effect`, `remove_status_effect`. |

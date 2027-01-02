@@ -51,8 +51,8 @@ recebe `match_ended` e fechamento 4002. Falha ao reler o fim ou recuperar
 suas permissões [fecha a conexão do mestre com 1013](api/game-lobby.md#falha-ao-retomar-a-partida).
 O desligamento cancela as leituras pendentes.
 
-A nova conexão do mestre pode receber o estado enquanto a anterior conclui um
-comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
+Com a sessão pronta, a nova conexão do mestre pode receber o estado enquanto a anterior
+conclui um comando. A sala toma `masterTurnMu` para escrita em `open_next_action`, `pull_action`,
 `close_turn` e [`end_match`](api/match-clock.md#end_match). Os outros comandos do
 mestre tomam a mesma trava para leitura. Assim o fim espera inclusive a
 [inscrição do NPC](api/match-combat-ws.md#add_npc) e, ao pôr uma peça, a conclusão
@@ -70,12 +70,37 @@ não se aplica ao desligamento pelo Hub.
 ## Máquina de Estados
 
 ```
-Lobby → Playing → Closed
+Lobby → Starting (interno) → Playing → Closed
 ```
 
-- **Lobby** → **Playing**: Apenas o mestre pode iniciar (`StartMatch`). Valida `userUUID == masterUUID` e `state == RoomStateLobby`. Chama `StartMatchUC.Start` que persiste `game_start_at` no banco e rejeita enrollments pendentes.
+- **Lobby** → **Starting** quando a gravação do início e do elenco é confirmada
+  ou a resposta do `COMMIT` se perde. Uma falha anterior ao `COMMIT` mantém
+  o lobby aberto.
+- **Starting** → **Lobby** se a [conferência do início](match/flows/04-estado-e-persistencia.md)
+  mostrar que a transação foi desfeita. Se a leitura falhar, `startUnconfirmed`
+  permanece ativo sob `transitionMu`. A repetição e a reconexão do mestre
+  tentam a leitura de novo antes de liberar o mapa.
+- **Starting** → **Playing** quando `resumeStart` instala a sessão, o mapa ativo
+  e os filtros. O estado interno `roomStateStarting` nunca sai em `room_state`.
+  Se a recarga do mapa ou `Init` falhar, o mestre pode repetir
+  [`start_match`](api/game-lobby.md#start_match) ou reconectar. Ambos retomam
+  a preparação da sessão a partir do início gravado.
 - **Playing** → **Closed** quando a sala fica sem clientes e sem comandos do mestre em curso, quando o `end_match` é gravado (`match_ended` e fechamento 4002) ou via `Hub.Stop()`.
 - Só a conexão do **mestre** cria a sala (abre o lobby). O jogador que conecta sem sala recebe `lobby_not_open` + close 4001; o mestre pode cancelar o lobby (`cancel_lobby` → `lobby_closed`). Contrato: [`api/game-lobby.md`](api/game-lobby.md).
+
+O início e a retomada de uma sala sem sessão tomam `transitionMu` para escrita.
+O registro em `Run` e os comandos comuns aguardam com a trava de leitura. Assim,
+só uma chamada a `Init` consulta o par de cena e round por vez. A trava de escrita
+cobre também a gravação do par e os envios iniciais. O I/O fica fora de `r.mu`.
+Ao registrar, a sala confere se o início continua pendente antes de substituir um
+socket da mesma conta ou enviar o mapa. Ver o
+[ciclo da partida](match/flows/02-ciclo-de-vida-da-partida.md).
+
+O chat independe do mapa. A `ReadPump` de cada remetente aguarda uma vaga
+em `broadcast` sem tomar `transitionMu` e preserva a ordem das mensagens.
+Assim `Run` pode concluir um registro, entregar os retratos e voltar a
+distribuir a fila às conexões que estiverem na sala. Se `Run` sair, o
+fechamento de `done` libera o chat que ainda aguardava uma vaga.
 
 Fechar o lobby ou encerrar a partida pode coincidir com a parada do hub. Todas essas
 chamadas a `Room.Stop` fecham o canal `stop` uma única vez (`sync.Once`). O pedido
@@ -85,8 +110,6 @@ As tabelas abaixo são o núcleo original do protocolo. As mensagens do lobby, d
 estão nos contratos: [`api/game-lobby.md`](api/game-lobby.md), [`api/maps.md`](api/maps.md)
 (névoa e paredes), [`api/match-maps.md`](api/match-maps.md) e
 [`api/match-combat-ws.md`](api/match-combat-ws.md).
-
-Estados definidos como `RoomState string`: `"lobby"`, `"playing"`, `"closed"`.
 
 ## Protocolo de Mensagens
 
@@ -189,10 +212,16 @@ type IKickPlayer interface {
 }
 ```
 
-- **StartMatch**: Valida permissões localmente (mestre + estado lobby), depois chama `StartMatchUC.Start` que persiste `game_start_at` e rejeita todos os enrollments pendentes. Apenas após sucesso no banco a sala transiciona para `Playing`.
+- **StartMatch** verifica se o remetente é o mestre. Só chama `StartMatchUC.Start`
+  no lobby. Um início já confirmado segue direto para `resumeStart`.
 - **KickPlayer**: Valida permissão de mestre, chama `KickPlayerUC.Kick` que rejeita o enrollment no banco, depois desconecta o client e envia `player_kicked` para todos.
 
-Chamadas ao banco usam `context.Background()` dentro das goroutines da Room (o `r.Context()` do HTTP já foi encerrado no momento da chamada).
+Depois do registro, as goroutines da sala não dependem do contexto HTTP.
+O contexto de `StartMatch` é cancelado por `Room.Stop`, inclusive com um registro
+à espera de `transitionMu`. A desconexão do mestre por si só deixa o comando
+terminar. A retomada durante a conexão usa o contexto reservado por `Hub.lockEntry`,
+inclusive ao gravar a cena e o round em uma sala recriada. Assim a parada pode
+interromper a gravação antes mesmo de o Hub publicar a sala.
 
 ## Referências de Código
 

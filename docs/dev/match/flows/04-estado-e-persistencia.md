@@ -106,10 +106,10 @@ vazia e sem turno aberto. É aceitável hoje; vira problema quando a fila tiver 
 
 ## As flags de persistência
 
-`scenePersisted` / `roundPersisted` resolvem um problema específico: a cena e o round são
-criados **em memória primeiro** e só chegam ao banco quando o primeiro turno fecha
-(`PersistTurnClose` grava cena+round+turno+ação numa transação). Antes disso, tentar um
-`UPDATE ... SET finished_at` falharia — a linha não existe.
+`scenePersisted` e `roundPersisted` indicam se a cena e o round criados em
+memória já têm linhas no banco. No início, a sala tenta gravar o par antes
+de anunciar a partida, mesmo que nenhum turno venha a fechar. Se essa escrita
+falhar, `PersistTurnClose` pode gravar o par com o turno e a ação.
 
 ```mermaid
 stateDiagram-v2
@@ -133,7 +133,27 @@ fora de `r.mu`:
 | turno fecha (`close_turn`, `open_next_action`, `pull_action`) — com o HP aplicado e, se o mesmo comando acabou o round, o fim dele e o round seguinte | `IRoundRepository.PersistTurnClose` (uma transação) | `Room` |
 | `change_scene` | `IRoundRepository.CloseSceneAndRound` | `Room` |
 | round acaba sem turno fechado no mesmo comando (nenhuma ação na fila consegue mais pagar o preço) | `IRoundRepository.PersistRoundClose` (fim + round seguinte, uma transação) | `Room` |
-| `start_match` | `IRepository.StartMatch` | `StartMatchUC` |
+| `start_match` no lobby | `IRepository.StartMatch` (início e participantes na mesma transação) | `StartMatchUC` |
+| início confirmado, inclusive na retomada | `IRoundRepository.EnsureSceneAndRound` (uma transação se o par ainda não estiver gravado) | `Room` |
+
+Se o `COMMIT` do início retornar erro, o gateway sinaliza
+`ErrMatchStartUncertain`. Sob `transitionMu`, `confirmStart` chama `IsStarted`.
+A consulta por UUID toma `FOR SHARE` na linha de `matches`, espera o `UPDATE`
+anterior terminar e só então decide pelo valor de `game_start_at`. Uma leitura
+comum poderia ver o valor nulo anterior. Uma sala nova usa a mesma consulta
+antes de abrir o lobby. Se a leitura falhar, a sala existente mantém o início
+pendente até o mestre repetir o comando ou reconectar.
+
+Uma parada entre os dois comandos `INSERT` desfaz a cena e permite à próxima sala
+abrir um único par de cena e round. Os fechamentos de turno, de round, de
+cena e de partida e a troca de mapa usam o mesmo gravador dentro das suas
+próprias transações.
+
+Se a recarga do tabuleiro ou a criação da sessão falhar depois de confirmar
+o início, a [retomada](02-ciclo-de-vida-da-partida.md) preserva o horário e
+o elenco. A sala relê o mapa ativo e associa seu UUID à sessão antes de
+calcular a visão. Assim o fechamento do turno grava a memória da névoa
+no mesmo mapa que recebeu os movimentos.
 
 Erros de persistência durante o jogo são **logados e ignorados** — a partida em memória é a
 autoridade em runtime. É uma escolha consciente (não travar a mesa por causa do banco), mas

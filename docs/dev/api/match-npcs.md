@@ -144,8 +144,9 @@ montar a sessão. Para cada peça cujo personagem ainda não é participante, el
   **pulada**, com log. Uma peça de personagem de jogador que nunca foi inscrito (`ErrSheetNotNPC`)
   fica no tabuleiro mas o personagem **não** entra na sessão — o Init nunca aborta por causa de
   uma peça que não devia estar ali.
-- Qualquer erro ao ler o tabuleiro ou o mestre da partida também é logado e engolido: a sessão
-  tem que nascer de qualquer jeito, o B11 é uma conveniência, não uma precondição.
+- Se falhar a leitura auxiliar do tabuleiro ou do mestre para inscrever NPCs, o
+  servidor registra o erro e segue. A [recarga do mapa ativo](match-maps.md)
+  feita pela sala antes de chamar `Init` no início da partida continua obrigatória.
 
 **É idempotente.** Chamar `Init` de novo sobre o mesmo estado (uma reidratação, por exemplo)
 não gera uma segunda inscrição: a peça do NPC já enrolado aparece na primeira leitura de

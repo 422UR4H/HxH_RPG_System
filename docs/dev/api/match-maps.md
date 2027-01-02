@@ -171,6 +171,11 @@ mapa nenhum e **esvazia** o tabuleiro da sala — peças, paredes, grade, fundo 
 tabuleiro vazio (`map_full_state`) a quem está conectado; uma partida iniciada assim não
 grava linha em `match_boards`.
 
+Se a recarga falhar depois de gravar o início, o servidor aguarda a
+[retomada pelo mestre](game-lobby.md#start_match). A nova tentativa relê o
+mapa ativo e instala o UUID dele antes de calcular a visão e a memória da
+névoa. Escritas com o carimbo de anexo do lobby continuam sendo recusadas.
+
 **Herdar de outra partida (B16).** `POST /matches/{match_uuid}/map` aceita
 `inheritBoardFromMatchUuid`: em vez de começar de um retrato fresco do mapa, a partida herda
 o tabuleiro — posições, estado das paredes e fog — de uma partida de origem **diferente desta

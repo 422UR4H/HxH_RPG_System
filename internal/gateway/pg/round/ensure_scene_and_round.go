@@ -11,8 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// execer is the one method ensureSceneAndRound needs, satisfied by the pool AND by a pgx.Tx —
-// which is what lets PersistTurnClose run the very same inserts inside its own transaction.
+// O gravador usa a transação de quem pediu o par, inclusive em PersistTurnClose.
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
@@ -43,7 +42,20 @@ type execer interface {
 func (r *Repository) EnsureSceneAndRound(
 	ctx context.Context, matchUUID uuid.UUID, sc *sceneentity.Scene, rd *roundentity.Round,
 ) error {
-	return ensureSceneAndRound(ctx, r.pool, matchUUID, sc, rd)
+	// A retomada busca uma cena com round aberto. Se a gravação for
+	// interrompida entre os dois INSERTs, uma cena isolada ficaria órfã.
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("EnsureSceneAndRound begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := ensureSceneAndRound(ctx, tx, matchUUID, sc, rd); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("EnsureSceneAndRound commit: %w", err)
+	}
+	return nil
 }
 
 func ensureSceneAndRound(

@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	appmatch "github.com/422UR4H/HxH_RPG_System/internal/application/match"
@@ -68,6 +69,8 @@ type IVitalViewersWriter interface {
 // every new dependency meant editing all three plus every test that builds a handler. A field
 // left nil is a capability the room does not have — the arms that need it check.
 type RoomDeps struct {
+	// O handler fornece a mesma leitura que decide se uma sala nova é um lobby.
+	matchRepo             MatchRepository
 	MapDestination        MapDestination
 	MapWriter             appmatch.IMapChangeRepository
 	StartMatchUC          IStartMatch
@@ -169,6 +172,14 @@ type RoomDeps struct {
 	// RealTimeChargeEvery é o intervalo do tick que cobra os status com o relógio rodando; 0 =
 	// 1 s. Testes põem um valor alto e chamam o tick à mão (ChargeRealTimeForTest).
 	RealTimeChargeEvery time.Duration
-	// Barreira do teste de integração entre a inscrição e o fim da partida.
-	beforeMasterLock func(*Room, bool)
+	// Barreiras de integração dos comandos do mestre e da trava da retomada.
+	beforeMasterLock func(*sync.RWMutex, bool)
+	observeResume    func(*sync.RWMutex) sync.Locker
+}
+
+func (r *Room) resumeLock() sync.Locker {
+	if observe := r.deps.observeResume; observe != nil {
+		return observe(&r.transitionMu)
+	}
+	return &r.transitionMu
 }

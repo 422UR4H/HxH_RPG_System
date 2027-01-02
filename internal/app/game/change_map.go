@@ -37,7 +37,7 @@ func arrival(match, scene, round, id uuid.UUID, name string, at time.Time, story
 	return matchevent.Event{UUID: uuid.New(), MatchUUID: match, SceneUUID: scene, RoundUUID: round, Kind: matchevent.KindMapEntered, CreatedAt: at.UTC(), Payload: payload}
 }
 
-// Called only by StartMatch, never by registration or rehydration.
+// O início inclui a retomada pendente pelo mestre. Recriar a sala não repete essa chegada.
 func (r *Room) recordInitialMap(ctx context.Context, id uuid.UUID) {
 	if id == uuid.Nil || r.deps.EventRepo == nil || r.deps.MapDestination == nil {
 		return

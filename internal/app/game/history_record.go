@@ -66,6 +66,12 @@ func snapshotSceneAndRound(sc *sceneentity.Scene, rd *roundentity.Round) (*scene
 func (r *Room) ensureSceneAndRoundRows(
 	sess *matchsession.MatchSession, sc *sceneentity.Scene, rd *roundentity.Round, why string,
 ) bool {
+	return r.ensureSceneAndRoundRowsContext(context.Background(), sess, sc, rd, why)
+}
+
+func (r *Room) ensureSceneAndRoundRowsContext(
+	ctx context.Context, sess *matchsession.MatchSession, sc *sceneentity.Scene, rd *roundentity.Round, why string,
+) bool {
 	if sc == nil || rd == nil {
 		return false
 	}
@@ -89,9 +95,9 @@ func (r *Room) ensureSceneAndRoundRows(
 	r.mu.RUnlock()
 	var err error
 	if len(ends) == 0 {
-		err = r.deps.RoundRepo.EnsureSceneAndRound(context.Background(), r.matchUUID, sc, rd)
+		err = r.deps.RoundRepo.EnsureSceneAndRound(ctx, r.matchUUID, sc, rd)
 	} else {
-		err = r.deps.RoundRepo.PersistRoundClose(context.Background(), r.matchUUID, ends, sc, rd, clk, appmatch.RoundCloseWrites{})
+		err = r.deps.RoundRepo.PersistRoundClose(ctx, r.matchUUID, ends, sc, rd, clk, appmatch.RoundCloseWrites{})
 	}
 	if err != nil {
 		log.Printf("%s FAILED — scene %s / round %s of match %s NOT written, nor the %d round end(s) still waiting: %v",
@@ -117,7 +123,7 @@ func (r *Room) ensureSceneAndRoundRows(
 // A pair the session already knows to be rows (rehydrated from them, or ensured already) is
 // not written again. The pair is read under r.mu; the write is not — the caller must NOT hold
 // r.mu.
-func (r *Room) ensureActiveSceneAndRound(why string) {
+func (r *Room) ensureActiveSceneAndRound(ctx context.Context, why string) {
 	r.mu.RLock()
 	sess := r.session
 	if sess == nil {
@@ -130,7 +136,7 @@ func (r *Room) ensureActiveSceneAndRound(why string) {
 	if persisted {
 		return
 	}
-	r.ensureSceneAndRoundRows(sess, sc, rd, why)
+	r.ensureSceneAndRoundRowsContext(ctx, sess, sc, rd, why)
 }
 
 // persistRoundClose writes a round that ended with no turn closing in the same command (an

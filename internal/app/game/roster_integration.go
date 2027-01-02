@@ -2,28 +2,52 @@
 
 package game
 
-// ObserveMasterWait informa se o comando chegou à trava do mestre
+import "sync"
+
+// ObserveMasterWait informa se o comando ou a retomada chegou à trava
 // enquanto outro comando o impedia de prosseguir. A prova de integração
 // solta a transação de controle só depois dessa chegada.
 func (d *RoomDeps) ObserveMasterWait() <-chan bool {
 	waits := make(chan bool, 1)
-	d.beforeMasterLock = func(r *Room, exclusive bool) {
-		var available bool
-		if exclusive {
-			available = r.masterTurnMu.TryLock()
-			if available {
-				r.masterTurnMu.Unlock()
-			}
-		} else {
-			available = r.masterTurnMu.TryRLock()
-			if available {
-				r.masterTurnMu.RUnlock()
-			}
-		}
+	notify := func(blocked bool) {
 		select {
-		case waits <- !available:
+		case waits <- blocked:
 		default:
 		}
 	}
+	d.observeResume = func(lock *sync.RWMutex) sync.Locker {
+		return observedResumeLock{RWMutex: lock, notify: notify}
+	}
+	d.beforeMasterLock = func(lock *sync.RWMutex, exclusive bool) {
+		var available bool
+		if exclusive {
+			available = lock.TryLock()
+			if available {
+				lock.Unlock()
+			}
+		} else {
+			available = lock.TryRLock()
+			if available {
+				lock.RUnlock()
+			}
+		}
+		notify(!available)
+	}
 	return waits
+}
+
+// O teste só pode liberar o início quando a retomada tentou mesmo tomar
+// a trava. Uma sondagem antes de Lock também daria sinal sem o Lock.
+type observedResumeLock struct {
+	*sync.RWMutex
+	notify func(bool)
+}
+
+func (l observedResumeLock) Lock() {
+	if l.TryLock() {
+		l.notify(false)
+		return
+	}
+	l.notify(true)
+	l.RWMutex.Lock()
 }

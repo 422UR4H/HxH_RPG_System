@@ -8,6 +8,30 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestRoomStopFinishesAcceptedRegistration(t *testing.T) {
+	r := NewRoom(uuid.New(), uuid.New(), RoomDeps{})
+	r.session, _, _ = racingSessionWithTwoActors(t)
+	r.state = RoomStatePlaying
+	c := NewClient(r.masterUUID, nil, "mestre")
+
+	// Run já recebeu o registro, mas ainda não começou a entregar o
+	// retrato. A parada de uma sala pronta preserva essa entrega.
+	r.transitionMu.Lock()
+	go r.Run()
+	err := r.Register(c)
+	r.Stop()
+	r.transitionMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForStoppedRoom(t, r)
+	select {
+	case <-c.roomReady:
+	default:
+		t.Fatal("a sala descartou um registro já aceito")
+	}
+}
+
 func TestRoomStopReservesCloseBeforeSignal(t *testing.T) {
 	hub := NewHub()
 	room := hub.GetOrCreateRoom(uuid.New(), uuid.New(), RoomDeps{})
