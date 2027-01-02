@@ -403,7 +403,19 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/match/clock.md
         confidence: directly_affected
-    notes: Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release)
+    notes: >-
+      Comandos de relógio, clock_changed, combat_summary, seq, checkpoint e actionKind (inclui release).
+      Em persistClock, a marca e a cobrança saem da mesma leitura após conferir as linhas de round.
+  - code_path: internal/app/game/clock_integration.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Barreiras antes da cópia do relógio e depois da cobrança em memória.
+  - code_path: internal/app/game/clock_persist_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Virada de round durante a espera pelas linhas das canceladas e nova tentativa.
   - code_path: internal/app/game/clock_checkpoint_test.go
     dev_docs:
       - path: docs/dev/match/clock.md
@@ -2373,7 +2385,9 @@ mappings:
         confidence: directly_affected
       - path: docs/dev/websocket.md
         confidence: directly_affected
-    notes: Dependências da sala e barreiras dos testes de rolagem, comandos e retomada do mestre.
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+    notes: Dependências da sala e barreiras dos testes de rolagem, comandos, relógio e retomada do mestre.
 
   - code_path: internal/app/game/room_stop_test.go
     dev_docs:
@@ -2440,6 +2454,15 @@ mappings:
       - path: docs/dev/match/clock.md
         confidence: directly_affected
     notes: Barreiras para a cobrança e para a rolagem entre o fim do turno e a cópia do fechamento.
+  - code_path: internal/gateway/pg/round/live_clock_integration_test.go
+    dev_docs:
+      - path: docs/dev/match/clock.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-clock.md
+        confidence: directly_affected
+    notes: >-
+      WebSocket e PostgreSQL conferem a marca, o livro e a Vida na primeira gravação do play_clock,
+      na retomada, na saída do mestre, no segundo vazio e na recuperação após falha.
   - code_path: internal/gateway/pg/round/live_recovery_integration_test.go
     dev_docs:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md

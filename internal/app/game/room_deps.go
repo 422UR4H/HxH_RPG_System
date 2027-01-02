@@ -174,6 +174,8 @@ type RoomDeps struct {
 	beforeMasterLock func(*sync.RWMutex, bool)
 	// Barreira de integração antes de o fechamento tomar persistMu.
 	beforeTurnWrite func()
+	// Barreira de integração antes de copiar o relógio para a gravação.
+	beforeClockSnapshot func()
 	// Barreira de teste na entrada sob r.mu e na saída do comando.
 	observeSkillTestChange func() func()
 }

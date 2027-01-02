@@ -226,19 +226,24 @@ func (r *Room) persistClock(sess *matchsession.MatchSession, ev *pendingClockEve
 		r.mu.RUnlock()
 		return false
 	}
-	charged := !r.unwrittenAutomatic.Empty()
+	// Só antecipamos o preparo das linhas das canceladas. Um tick ainda
+	// pode cobrar enquanto o banco grava ou antes da próxima leitura.
+	needRows := r.chargeNeedsRoundRowsLocked()
 	r.mu.RUnlock()
-	// As canceladas da cobrança referenciam o round: as linhas antes (chargeRoundRowsReady).
-	carry := charged && r.chargeRoundRowsReady()
-	if charged && !carry {
-		// M-1: o retrato leva a marca da cobrança (ChargedThrough); gravado sem o livro, a marca
-		// ficaria à frente dele no banco. Nada é gravado: relógio e cobrança ficam pendentes juntos,
-		// como numa falha do Save.
-		log.Printf("%s DEFERRED — clock of match %s NOT written: its charge cannot be written now (kept for the next save)", why, r.matchUUID)
-		return false
+	ready := !needRows || r.chargeRoundRowsReady()
+	if before := r.deps.beforeClockSnapshot; before != nil {
+		before()
 	}
 
 	r.mu.RLock()
+	// M-1: o round pode ter virado durante a espera. Sem as linhas de
+	// todas as canceladas, nem a marca nem o livro podem ir ao banco.
+	if !ready || r.chargeNeedsRoundRowsLocked() {
+		r.mu.RUnlock()
+		log.Printf("%s DEFERRED — clock of match %s NOT written: its charge cannot be written now (kept for the next save)", why, r.matchUUID)
+		return false
+	}
+	carry := !r.unwrittenAutomatic.Empty()
 	snap := r.clockSnapshotForWriteLocked(sess)
 	sc, rd := snapshotSceneAndRound(sess.GetActiveScene(), sess.GetActiveRound())
 	var w appmatch.RoundCloseWrites
