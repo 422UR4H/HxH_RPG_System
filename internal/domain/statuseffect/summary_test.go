@@ -77,3 +77,16 @@ func TestSummarize(t *testing.T) {
 		}
 	})
 }
+
+// O catálogo atual só obriga a rolar a Defesa. Uma proibição explícita
+// também bloqueia a Defesa, mesmo sem impedir todas as outras reações.
+func TestDefenseBlockedBySpecificReaction(t *testing.T) {
+	sum := se.Summary{ForbiddenReactions: map[se.Reaction][]se.Kind{se.ReactionRepel: {se.KindOpenGuard}}}
+	if sum.DefenseBlocked() {
+		t.Fatal("a ban on repelling must not block defense")
+	}
+	sum.ForbiddenReactions[se.ReactionDefense] = []se.Kind{"test"}
+	if !sum.DefenseBlocked() {
+		t.Fatal("a ban on defense must block defense")
+	}
+}

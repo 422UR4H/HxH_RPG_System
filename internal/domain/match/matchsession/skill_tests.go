@@ -604,7 +604,7 @@ func (s *MatchSession) DamageFromSkillTest(
 		return skilltest.DamageResult{}, nil, ErrCharSheetNotFound
 	}
 	res := skilltest.DamageResult{Raw: raw}
-	if _, noDefense := passivesGone(s.StatusSummaryOf(charID)); defendable && !noDefense {
+	if defendable && !s.StatusSummaryOf(charID).DefenseBlocked() {
 		rc := action.RollCheck{}
 		out := s.deriveCheck(&rc, service.RollInput{
 			SkillName:  enum.Defense.String(),

@@ -21,10 +21,6 @@ func ResolveGrab(grab, resistance, defense int) (held bool, damage int) {
 	return grab >= resistance, max(0, grab-resistance-max(0, defense))
 }
 
-func defenseBlocked(sum statuseffect.Summary) bool {
-	return sum.CannotReact || len(sum.LockedDomains[statuseffect.DomainDefense]) > 0 || len(sum.ForbiddenReactions[statuseffect.ReactionDefense]) > 0
-}
-
 func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *CharacterResult, short []DiceShortage) []DiceShortage {
 	id := cr.TargetID
 	g := &GrabOutcome{Contact: !cr.Avoided}
@@ -75,7 +71,7 @@ func resolveGrabStep(in ResolveInput, a action.Action, r *action.Action, cr *Cha
 		return short
 	}
 	cr.RawDamage = max(0, g.Grab.Total-g.Resistance.Total)
-	if cr.RawDamage > 0 && !defenseBlocked(sum) {
+	if cr.RawDamage > 0 && !sum.DefenseBlocked() {
 		var condition *action.RollCondition
 		if r != nil && r.DefaultDefense != nil {
 			condition = r.DefaultDefense.Context.Condition

@@ -441,6 +441,22 @@ mappings:
         confidence: directly_affected
         reason: Catálogo dos status, o que pesa nos testes, crítico e morte, como o jogador lê
     notes: Tipos, parâmetros por tipo (tabela do contrato §4), peças, Summary, quem vê (Listed)
+  - code_path: internal/domain/statuseffect/summary.go
+    dev_docs:
+      - path: docs/dev/match/status-effects.md
+        confidence: directly_affected
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
+      - path: docs/dev/match/combat-engine.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-skill-tests.md
+        confidence: directly_affected
+    game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+    notes: >-
+      Summary.DefenseBlocked reúne os impedimentos de Defesa no esmagamento, no dano
+      devolvido, na queda da corrente da reação e no dano da falha de teste.
   - code_path: internal/app/game/vitals.go
     dev_docs:
       - path: docs/dev/api/match-status-effects.md
@@ -828,7 +844,12 @@ mappings:
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'Os testes que o mestre pede, vistos do lado do jogador (modos de dificuldade, troca, falha, "Rolar por quem falta")'
-    notes: 'Os lotes na sessão: pedir, rolar, decidir a troca, concluir; dano da falha com defesa passiva (D7); frases de erro em error.go'
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
+        reason: Atônito impede a Defesa mesmo com Guarda aberta
+    notes: >-
+      A sessão processa pedidos, rolagens, trocas e conclusões de lotes. DamageFromSkillTest consulta
+      Summary.DefenseBlocked antes da Defesa passiva ou rolada (D7). Frases de erro em error.go.
   - code_path: internal/application/match/skill_tests.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md

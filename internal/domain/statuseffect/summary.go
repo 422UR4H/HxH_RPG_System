@@ -19,6 +19,12 @@ type Summary struct {
 	Notes                                        []Note
 }
 
+// DefenseBlocked inclui o impedimento geral de reagir, mesmo sem paralisia
+// da Defesa. A Guarda aberta apenas obriga a rolar se a Defesa estiver livre.
+func (s Summary) DefenseBlocked() bool {
+	return s.CannotReact || len(s.LockedDomains[DomainDefense]) > 0 || len(s.ForbiddenReactions[ReactionDefense]) > 0
+}
+
 // Summarize lê só as peças que bloqueiam; penalidades, autoFail etc. são ignorados aqui.
 func Summarize(effects []Effect) Summary {
 	var s Summary

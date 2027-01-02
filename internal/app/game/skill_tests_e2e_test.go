@@ -473,6 +473,77 @@ func TestE2E_SkillTestFailureAppliesStatusAndHP(t *testing.T) {
 	}
 }
 
+func TestE2E_SkillTestFailureWhileStupefied(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		before, sameFailure bool
+		defense, final      int
+	}{
+		{"passive defense", false, false, 11, 0},
+		{"already stupefied", true, false, 0, 5},
+		{"stupefied by the failure", false, true, 0, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSkillTestFixture(t, nil, nil)
+			master, player, blind, mc, pc, bc := f.connectNoBoard(t)
+			defer master.Close() //nolint:errcheck
+			defer player.Close() //nolint:errcheck
+			defer blind.Close()  //nolint:errcheck
+
+			if tc.before {
+				sendApplyStatus(t, master, map[string]any{"kind": "stupefied", "characterIds": []string{f.attackerID.String()}})
+				awaitStatusCount(t, "master", mc, 1)
+			}
+			failure := map[string]any{"damage": map[string]any{"value": 5, "defendable": true}}
+			if tc.sameFailure {
+				failure["statuses"] = []map[string]any{{"kind": "stupefied"}}
+			}
+			req := skillRequest(999, f.attackerID)
+			req["failure"] = failure
+			sendRequestSkillTest(t, master, req)
+			awaitSkillTestCount(t, "owner", pc, 1)
+			sendRollSkillTest(t, player, lastSkillTestUpdate(t, "owner", pc).Batch.Tests[0].ID)
+			chatBarrier(t, player, mc, pc, bc)
+			assertSkillTestCount(t, "master", mc, 2)
+			batch := lastSkillTestUpdate(t, "master", mc).Batch
+			var cons skilltestwire.Consequence
+			if err := json.Unmarshal(batch.Tests[0].Consequence, &cons); err != nil {
+				t.Fatal(err)
+			}
+			d := cons.Damage
+			if d == nil || d.Raw != 5 || d.Defense != tc.defense || d.Final != tc.final || d.NewHP != 20-tc.final ||
+				(d.DefenseRoll == nil) != (tc.defense == 0) {
+				t.Fatalf("damage = %s, want defense %d, final %d and HP %d", batch.Tests[0].Consequence, tc.defense, tc.final, 20-tc.final)
+			}
+			if tc.final == 0 {
+				if mc.count(game.MsgTypeAutomaticTests) != 0 || pc.count(game.MsgTypeCharacterHpChanged) != 0 {
+					t.Fatal("absorbed damage must not change HP or trigger Tenacity")
+				}
+				return
+			}
+			assertKinds(t, "owner", lastStatusUpdate(t, pc).StatusEffects, "stupefied")
+			for who, c := range map[string]*collector{"master": mc, "owner": pc} {
+				hp := collectedHpChanges(t, c)
+				if len(hp) != 1 || hp[0].CharacterID != f.attackerID || hp[0].HPChange != -5 || hp[0].HP != 15 {
+					t.Fatalf("%s: HP changes = %+v, want -5 to 15", who, hp)
+				}
+			}
+			var auto struct {
+				Tests []skilltestwire.AutomaticMasterTest
+			}
+			msg := findMessage(t, mc.snapshotMessages(), game.MsgTypeAutomaticTests)
+			if err := json.Unmarshal(msg.Payload, &auto); err != nil || len(auto.Tests) != 1 || mc.count(game.MsgTypeAutomaticTests) != 1 {
+				t.Fatalf("want one automatic test, got %s (%v)", msg.Payload, err)
+			}
+			stun := auto.Tests[0]
+			if stun.CharacterID != f.attackerID || stun.Subject.Skill != "Tenacity" || stun.Difficulty.Value != 5 ||
+				stun.Cause != "skillTest" || stun.BatchID == nil || *stun.BatchID != batch.ID {
+				t.Fatalf("want Tenacity against 5 for the failed batch, got %s", msg.Payload)
+			}
+		})
+	}
+}
+
 func TestE2E_SkillTestFailureAppliesStatusBeforeDamage(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

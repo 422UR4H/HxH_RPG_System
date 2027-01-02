@@ -178,7 +178,7 @@ func deriveDefaultDefense(in ReactionInput, calc RollCalculator, out ReactionOut
 	// A fuga normalmente dispensa a Defesa e por isso pode não trazer
 	// WithoutDefaultDefense. A queda da corrente não remove o bloqueio.
 	if in.Grab || (in.Reaction != nil && in.Reaction.WithoutDefaultDefense) ||
-		(in.Reaction != nil && in.Reaction.Chain.Skipped && defenseBlocked(statuseffect.Summarize(in.Effects))) {
+		(in.Reaction != nil && in.Reaction.Chain.Skipped && statuseffect.Summarize(in.Effects).DefenseBlocked()) {
 		return out
 	}
 	// The master's condition on the default defense lives on the reaction's DefaultDefense
