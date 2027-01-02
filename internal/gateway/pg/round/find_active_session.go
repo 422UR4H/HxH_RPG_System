@@ -18,6 +18,7 @@ func (r *Repository) FindActiveSession(ctx context.Context, matchUUID uuid.UUID)
 	row := r.pool.QueryRow(ctx,
 		`SELECT s.uuid, s.category, s.brief_initial_description, s.created_at,
 		        ro.uuid, ro.mode, ro.created_at, ro.counted, ro.drained, s.story_started_at,
+		        (SELECT count(*) FROM turns t WHERE t.round_uuid = ro.uuid),
 		        (SELECT jsonb_agg(tie)
 		         FROM turns t CROSS JOIN LATERAL jsonb_array_elements(t.tied_holds) AS tie
 		         WHERE t.round_uuid = ro.uuid)
@@ -35,7 +36,7 @@ func (r *Repository) FindActiveSession(ctx context.Context, matchUUID uuid.UUID)
 	err := row.Scan(
 		&data.SceneID, &data.Category, &data.BriefInitDesc, &data.SceneCreatedAt,
 		&data.RoundID, &data.Mode, &data.RoundCreatedAt, &data.RoundCounted, &data.RoundDrained,
-		&data.SceneStoryStartedAt, &data.TiedHolds,
+		&data.SceneStoryStartedAt, &data.RoundTurns, &data.TiedHolds,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

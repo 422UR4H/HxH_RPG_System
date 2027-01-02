@@ -7,8 +7,16 @@ Se outro ataque abrir no mesmo round, começa o segundo turno desse ciclo.
 Em `internal/domain/match/`, a `matchsession.MatchSession` mantém a fila, o round
 ativo e as barras dos personagens. O `service.RoundOrchestrator` extrai a ação,
 cria um `turn.Turn` e o acrescenta ao `round.Round`. `Round.Turns()` devolve os
-turnos na ordem de abertura. `CurrentTurn()` devolve o último mesmo depois de
-fechado. Para saber se ainda aceita reações, consulte `HasOpenTurn()`.
+turnos desse round abertos na sessão atual, na ordem de abertura. `CurrentTurn()`
+devolve o último deles mesmo depois de fechado. Para saber se ainda aceita
+reações, consulte `HasOpenTurn()`.
+
+Para saber quantos turnos houve no round, use `Round.TurnCount()`. Na
+[retomada da sala](flows/04-estado-e-persistencia.md), a sessão recupera a
+quantidade de turnos já gravados. Se dois fecharam antes da saída de todos,
+`TurnCount()` vale 2 e `CurrentTurn()` devolve `nil`. O próximo que abrir será o
+terceiro. A marca `IsCounted()` decide se o fechamento soma um segundo, inclusive
+quando o mestre muda de regime no mesmo round.
 
 ## Como a próxima ação é escolhida
 

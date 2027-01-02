@@ -13,6 +13,7 @@ type Round struct {
 	id            uuid.UUID
 	mode          enum.RoundMode
 	turns         []*turn.Turn
+	priorTurns    int
 	masterActions []action.MasterAction //nolint:unused // WIP: match system under development // think more about this field and its usage
 	events        []GameEvent
 	// prices are the frozen round prices, one per bar. An absent entry means that bar has
@@ -52,6 +53,10 @@ func ReconstructRound(id uuid.UUID, mode enum.RoundMode, createdAt time.Time, co
 	}
 }
 
+// RestoreTurnCount registra na retomada quantos turnos deste round já fecharam
+// em sessões anteriores. As ações e reações deles ficam no histórico.
+func (r *Round) RestoreTurnCount(n int) { r.priorTurns = n }
+
 // MarkCounted registra que o round foi disputado (um turno abriu nele em Race).
 func (r *Round) MarkCounted() { r.counted = true }
 
@@ -81,14 +86,14 @@ func (r *Round) CurrentTurn() *turn.Turn {
 	return r.turns[len(r.turns)-1]
 }
 
-// Turns são os turnos abertos neste round, na ordem, fechados ou não (cópia da lista).
+// Turns copia os turnos deste round abertos na sessão atual, em ordem de abertura.
 func (r *Round) Turns() []*turn.Turn {
 	return append([]*turn.Turn(nil), r.turns...)
 }
 
-// TurnCount is how many turns opened in this round, closed or not.
+// TurnCount soma os turnos gravados antes da retomada aos abertos na sessão atual.
 func (r *Round) TurnCount() int {
-	return len(r.turns)
+	return r.priorTurns + len(r.turns)
 }
 
 func (r *Round) HasOpenTurn() bool {
@@ -140,8 +145,7 @@ func (r *Round) FreezePrice(bar action.Bar, price int) {
 	r.prices[bar] = price
 }
 
-// HasOpenedAction reports whether an action with this ID has already been given a turn in this
-// round.
+// HasOpenedAction consulta os turnos deste round abertos na sessão atual.
 //
 // It has no production caller, and the design it was built for was DISCARDED. It was meant to
 // carry the dependency edge of a split combined action — the attack half waiting for the move

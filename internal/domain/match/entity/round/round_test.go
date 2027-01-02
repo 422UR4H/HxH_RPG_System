@@ -97,6 +97,19 @@ func TestReconstructRound(t *testing.T) {
 	}
 }
 
+func TestRoundRestoresCountWithoutReplayingTurns(t *testing.T) {
+	r := round.ReconstructRound(uuid.New(), enum.Free, time.Now(), false, false)
+	r.RestoreTurnCount(2)
+	if r.TurnCount() != 2 || r.CurrentTurn() != nil || r.HasOpenTurn() || len(r.Turns()) != 0 || r.IsCounted() {
+		t.Fatal("restoring two free turns must only restore their count")
+	}
+	next := turn.NewTurn(makeAction())
+	r.AppendTurn(next)
+	if r.TurnCount() != 3 || r.CurrentTurn() != next || !r.HasOpenTurn() || len(r.Turns()) != 1 {
+		t.Fatal("the new turn must be the third and the only one in memory")
+	}
+}
+
 func TestRound_Prices(t *testing.T) {
 	t.Run("a fresh round has no price on either bar", func(t *testing.T) {
 		r := round.NewRound(enum.Race)

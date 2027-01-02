@@ -360,6 +360,8 @@ mappings:
   # ─── Match: Rounds ───
   - code_path: internal/domain/match/entity/round/
     dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
       - path: docs/dev/match/turns-rounds.md
         confidence: directly_affected
     game_docs:
@@ -1720,6 +1722,7 @@ mappings:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
     notes: >-
+      Na retomada, Init recupera a quantidade de turnos já gravados no round ativo.
       Init lê os efeitos atuais e as remoções de Morto da própria partida para as fichas participantes.
       B11 (spec §4.3): before building the session, Init reads the match's board and calls
       the SAME AddMatchNPCUC.Add for every piece whose character is not yet a participant
@@ -2388,6 +2391,18 @@ mappings:
       recusas por permissão, as retomadas, a gravação de turnos e névoa e a
       reabertura após a parada entre as escritas de cena e round. Os testes
       podem cancelar só a leitura da revisão e dos mapas visitados.
+
+  - code_path: internal/gateway/pg/round/live_round_integration_test.go
+    dev_docs:
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+      - path: docs/dev/match/turns-rounds.md
+        confidence: directly_affected
+      - path: docs/dev/match/flows/04-estado-e-persistencia.md
+        confidence: directly_affected
+    notes: >-
+      A sala reaberta recupera roundTurns. O teste confere o sucessor, o
+      avanço do relógio e a cobrança de Sangrando no WebSocket e no banco.
 
   - code_path: internal/gateway/pg/round/live_turn_integration_test.go
     dev_docs:
@@ -3315,6 +3330,7 @@ mappings:
       - path: docs/dev/match/flows/04-estado-e-persistencia.md
         confidence: directly_affected
     notes: >-
+      FindActiveSession conta os turnos da rodada ativa e lê os empates de Agarrar separadamente.
       EnsureSceneAndRound (os dois inserts idempotentes de cena e rodada, também
       chamados de dentro da transação do PersistTurnClose; spec §4.5/§4.8). O mesmo
       upsert é o SQL de fechar um round (COALESCE do finished_at): PersistRoundClose

@@ -4143,12 +4143,16 @@ func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
 	write(nil, a, b)
 	write(nil)
 	write(nil, c)
+	write(nil)
 	data, err := repo.FindActiveSession(ctx, fx.matchUUID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if data == nil || len(data.TiedHolds) != 3 || !slices.Contains(data.TiedHolds, a) || !slices.Contains(data.TiedHolds, b) || !slices.Contains(data.TiedHolds, c) {
 		t.Fatalf("restored wrong ties: %+v", data)
+	}
+	if data.RoundTurns != 4 {
+		t.Errorf("got %d turns, want 4 regardless of hold ties", data.RoundTurns)
 	}
 	// A batalha acaba e outra começa no mesmo round: a trava não volta com o servidor.
 	for _, mode := range []enum.RoundMode{enum.Free, enum.Race} {
@@ -4159,6 +4163,9 @@ func TestFindActiveSessionRestoresOnlyCurrentRoundHoldTies(t *testing.T) {
 	}
 	if data, err = repo.FindActiveSession(ctx, fx.matchUUID); err != nil || data == nil || len(data.TiedHolds) != 0 {
 		t.Fatalf("the ended battle still locks after a restart: %+v, %v", data, err)
+	}
+	if data.RoundTurns != 4 {
+		t.Errorf("clearing ties changed the turn count to %d, want 4", data.RoundTurns)
 	}
 }
 

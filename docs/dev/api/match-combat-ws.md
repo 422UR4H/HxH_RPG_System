@@ -1900,7 +1900,13 @@ Na prática o jogador nem receberia este exemplo: a visão dele não mudou com e
 | `provisionalPrices` | sim | **omitido** | Preço que cada barra **ainda não congelada** congelaria agora (a menor velocidade pendente naquela barra). Só no regime disputado; **omitido (`omitempty`) quando vazio** — toda barra com trabalho já congelou. |
 | `characters` | sim | sim | Todo personagem em combate (NPCs inclusos), **ordenado por `characterId`** — a ordem é estável entre atualizações. Nunca `null`. |
 | `order` | sim | **sempre `[]`** | Projeção de quem age em seguida, **maior `key` primeiro**. Carrega quem e em qual barra, e **nada que identifique a ação**. Para o jogador a chave seria o canal por onde a velocidade rolada vazaria, por isso ele recebe vazio (nunca `null`, nunca ausente). |
-| `roundTurns` | sim | sim | Quantos turnos abriram na rodada atual. `0` = nada aconteceu ainda: `open_next_action` não encerra essa rodada. |
+| `roundTurns` | sim | sim | Quantos turnos abriram na rodada atual, inclusive o que ainda está aberto. Com `0`, `open_next_action` não encerra a rodada. |
+
+Quando a sala é recriada, `match_full_state.bars.roundTurns` informa quantos
+turnos foram gravados na rodada. A fila e o turno que ficou aberto se perdem. Por exemplo,
+se o mestre fechou dois turnos com `close_turn`, a sala volta com `roundTurns: 2`.
+No Disputado, com a fila vazia, `open_next_action` encerra essa rodada. Se uma
+nova ação abrir antes do encerramento, `bars_updated.roundTurns` passa a 3.
 
 **Campos de `characters[]`**
 
