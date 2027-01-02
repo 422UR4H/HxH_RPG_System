@@ -168,6 +168,11 @@ ao vivo. Se a sala for recriada, `Init` tenta inscrevê-lo de novo. Confirmados 
 status, cada jogador só recebe a peça se a enxergar, respeitando inclusive
 [Escondido](match-status-effects.md#hidden-escondido).
 
+Se a peça já estava no tabuleiro, a confirmação ao vivo também atualiza a
+[perspectiva observada pelo mestre](maps.md#piece_view-servidor--mestre).
+Se o movimento de um PJ gerar um novo mapa para o dono, esse mapa chega
+antes do aviso da peça do NPC ou já considera a inscrição e a visão do PJ.
+
 ### Nova tentativa
 
 **É idempotente.** Chamar `Init` de novo sobre o mesmo estado (uma reidratação, por exemplo)

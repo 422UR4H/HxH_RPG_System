@@ -2121,8 +2121,24 @@ mappings:
       failing the whole board. payloadToPiece is the reverse, for persistBoard
       (Task 3) — never errors, defaults an unrecognized kind to square.
 
+  - code_path: internal/app/game/add_npc_e2e_test.go
+    dev_docs:
+      - path: docs/dev/api/match-npcs.md
+        confidence: directly_affected
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/api/match-combat-ws.md
+        confidence: directly_affected
+    notes: >-
+      Inscrição de NPC no lobby e na partida, perspectiva observada pelo
+      mestre e ordem da confirmação em relação ao mapa do dono.
+
   - code_path: internal/app/game/master_board.go
     dev_docs:
+      - path: docs/dev/api/maps.md
+        confidence: directly_affected
+      - path: docs/dev/websocket.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/api/match-npcs.md
@@ -2136,7 +2152,9 @@ mappings:
       master_action_enqueued só para o mestre. enrollLiveNPC é o corpo do add_npc,
       chamado também pelo "pôr" de um NPC que ainda não participa (npc_added igual).
       Recupera os efeitos atuais e as remoções de Morto da ficha nesta partida.
-      Se a peça já existia, envia a posição atual aos jogadores que a enxergam.
+      Sob a escrita de mapPublishMu, envia a peça preexistente aos jogadores
+      que a enxergam. Depois de soltar as travas, atualiza a perspectiva
+      observada pelo mestre mesmo se o dono do PJ estiver desconectado.
 
   - code_path: internal/app/game/master_action_record.go
     dev_docs:

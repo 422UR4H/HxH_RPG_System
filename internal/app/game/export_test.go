@@ -49,6 +49,15 @@ func (r *Room) TryWallCopiesForTest(id string) (board, session mapentity.WallSeg
 	return r.walls[id], session, true
 }
 
+// Com o mapa do dono suspenso, uma escrita pendente impede novas leituras.
+func (r *Room) MapWriterWaitingForTest() bool {
+	if !r.mapPublishMu.TryRLock() {
+		return true
+	}
+	r.mapPublishMu.RUnlock()
+	return false
+}
+
 func (r *Room) SetAfterMapSnapshotForTest(fn func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

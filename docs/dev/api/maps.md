@@ -592,24 +592,25 @@ nem erro depois disso).
 | `wallIds` | `string[]` | IDs das paredes à vista da peça agora, pelo mesmo teste do `map_full_state` do jogador (`IsWallInSight` — qualquer trecho da parede). Só IDs: o front já tem as paredes. Uma porta secreta **não revelada** à vista entra pelo ID; quem a mascara é o front, pela mesma tabela de [máscara de porta secreta](#máscara-de-porta-secreta-não-revelada). Nunca `null` (`[]` quando vazio). Ordenado. |
 | `pieceIds` | `string[]` | IDs das peças à vista. Peças com `visible: false` ficam de fora, **exceto a própria peça observada**, que sempre entra. Nunca `null`. Ordenado. |
 
-**Quando o servidor reenvia** (sempre pela fila direta do mestre). A ordem em relação à
-notícia que mudou a visão depende da fila dessa notícia:
+O mestre recebe `piece_view` pela fila direta.
+As mensagens `piece_moved`, `piece_removed`, `map_full_state`, `wall_revealed`
+e `wall_state_changed` também seguem por essa fila. Quando a mesma goroutine
+envia um desses avisos e recalcula a perspectiva, o aviso chega primeiro.
+Envios de goroutines diferentes podem se intercalar.
 
-- depois de `piece_moved`, `piece_removed` e `map_full_state`, o `piece_view` chega
-  **garantidamente depois** — mesma fila direta, mesma goroutine;
-- já `wall_revealed` e o `wall_state_changed` do fechamento de turno saem pela fila de
-  broadcast, sem ordem garantida em relação à fila direta: o `piece_view` pode chegar antes
-  ou depois deles. O front recalcula a visão nos dois casos.
+**Quando o servidor envia a perspectiva**
 
-Momentos do reenvio:
-
-- na resposta ao `watch_piece_view`;
-- depois de cada `piece_moved`/`piece_removed` (qualquer peça — inclusive NPC, movimento do
-  turno, fuga, arrasto do mestre);
-- depois de cada recálculo de visão dos jogadores (`visibility_updated`): porta aberta/fechada,
-  parede derrubada, porta secreta revelada;
-- depois de cada `map_full_state` que reenvia o tabuleiro inteiro (início da partida,
-  recarga do tabuleiro).
+- Ao responder ao `watch_piece_view`.
+- Depois de cada `piece_moved` ou `piece_removed`, inclusive movimento do
+  turno, fuga e arrasto do mestre.
+- Ao confirmar por [`add_npc`](match-combat-ws.md#add_npc) uma ficha que já
+  tinha peça no tabuleiro. Se o mestre observa um PJ, vale a visão do dono
+  desse PJ mesmo quando ele está desconectado. O NPC Escondido desse
+  jogador continua fora de `pieceIds`.
+- Depois de recalcular a visão dos jogadores (`visibility_updated`) ao abrir
+  ou fechar uma porta, derrubar uma parede ou revelar uma porta secreta.
+- Depois de reenviar o tabuleiro inteiro por `map_full_state` no início da
+  partida ou na recarga do tabuleiro.
 
 Pode chegar repetido sem mudança — o front substitui o anterior.
 
@@ -625,7 +626,7 @@ Enviado apenas aos clientes que conseguem **ver** a parede afetada — qualquer 
 
 #### `wall_state_changed`
 
-Para uma `secret_door` **não revelada**, o evento é enviado **apenas ao master**. Para paredes reveladas ou outros tipos, é broadcast normal a todos.
+Para uma `secret_door` **não revelada**, só o mestre recebe o evento. Nos demais casos, a sala o envia diretamente a cada conexão.
 
 **Vazamento conhecido (adiado):** como vai a todos, um jogador que lembra de uma porta fica
 sabendo que ela abriu ou fechou mesmo sem estar vendo. A memória guarda só a *existência* da
@@ -642,5 +643,5 @@ parede, não o *estado* visto; guardar o estado é evolução futura (o valor de
    Revelar a porta retira sua máscara e preserva a geometria. Se a recuperação
    da exploração enviar um `map_full_state` nesse intervalo, o jogador mantém
    os polígonos de visão e as peças que já enxergava.
-3. Servidor emite `wall_revealed` (broadcast a todos) com o `WallSegment` completo e real.
+3. O servidor envia `wall_revealed` a cada conexão pela fila direta, com o `WallSegment` completo e real.
 4. Servidor recalcula o LOS de cada jogador e emite `visibility_updated` por jogador.
