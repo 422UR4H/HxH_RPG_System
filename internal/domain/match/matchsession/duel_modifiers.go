@@ -86,14 +86,31 @@ func (s *MatchSession) spendOwnAct(a *action.Action) {
 type queueProjection struct {
 	session *MatchSession
 	ledgers map[uuid.UUID]*match.ModifierLedger
+	guards  map[uuid.UUID]uuid.UUID
 }
 
 func (s *MatchSession) newQueueProjection() service.QueueProjection {
-	return &queueProjection{session: s, ledgers: make(map[uuid.UUID]*match.ModifierLedger)}
+	guards := s.OpenFeintGuards()
+	for actor := range guards {
+		// Sem continuação, a próxima abertura já encerra a janela.
+		if seq := s.feintSequences[actor]; !seq.link.MarginOnly && !s.IsQueued(seq.next) {
+			delete(guards, actor)
+		}
+	}
+	return &queueProjection{session: s, ledgers: make(map[uuid.UUID]*match.ModifierLedger), guards: guards}
 }
 
 func (p *queueProjection) SpendOwnAct(opened *action.Action, remaining []*action.Action) {
 	actor := opened.GetActorID()
+	// O movimento puro conserva a brecha. Com outra finta ligada,
+	// ProjectFeint decide se ela continua após a nova leitura.
+	if p.guards[actor] != uuid.Nil && opened.ChargesActionBar() {
+		link := p.session.feintNext[opened.GetID()]
+		// O vínculo conserva o id mesmo quando a sucessora já saiu da fila.
+		if link == nil || !slices.ContainsFunc(remaining, func(a *action.Action) bool { return a.GetID() == link.next }) {
+			delete(p.guards, actor)
+		}
+	}
 	ledger := p.ledgers[actor]
 	if ledger == nil {
 		status := p.session.statuses[actor]

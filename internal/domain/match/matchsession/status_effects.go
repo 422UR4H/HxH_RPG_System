@@ -134,8 +134,8 @@ func (s *MatchSession) StatusSummaryOf(charID uuid.UUID) statuseffect.Summary {
 	return statuseffect.Summarize(s.statusEffects[charID])
 }
 
-// A Guarda de uma finta existe apenas nesta leitura da defesa. Ela não
-// entra no livro de status, nos cancelamentos nem nos eventos da mesa.
+// A Guarda da finta vale na defesa e na percepção contra quem a leu.
+// Ela não entra no livro de status, nos cancelamentos nem nos eventos da mesa.
 func (s *MatchSession) defenseEffects(actor, attacker uuid.UUID) []statuseffect.Effect {
 	return s.withFeintGuard(s.statusEffects[actor], actor, attacker)
 }
@@ -146,7 +146,14 @@ func (s *MatchSession) withFeintGuard(es []statuseffect.Effect, actor, attacker 
 		edge = p.edge
 	}
 	saved, ok := s.feintGuards[actor]
-	if (!edge.Exposed && (!ok || saved != attacker)) || slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
+	if !edge.Exposed && (!ok || saved != attacker) {
+		return es
+	}
+	return withOpenGuard(es, actor)
+}
+
+func withOpenGuard(es []statuseffect.Effect, actor uuid.UUID) []statuseffect.Effect {
+	if slices.ContainsFunc(es, func(e statuseffect.Effect) bool { return e.Kind == statuseffect.KindOpenGuard }) {
 		return es
 	}
 	return append(slices.Clip(es), statuseffect.Effect{CharacterID: actor, Kind: statuseffect.KindOpenGuard})

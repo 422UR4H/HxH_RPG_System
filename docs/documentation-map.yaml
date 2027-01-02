@@ -62,13 +62,15 @@ mappings:
       - path: docs/dev/api/match-history.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
       - path: docs/game/combate/barra-de-acao.md
         confidence: directly_affected
-    notes: Finta, ordem e margem até a ação real.
+    notes: Finta, ordem, Guarda particular na previsão da fila e margem até a ação real.
   - code_path: internal/domain/match/service/counterattack.go
     dev_docs:
       - path: docs/dev/match/combat-engine.md
@@ -511,6 +513,8 @@ mappings:
     notes: npc_cards — livro de cards de NPC por conexão (Client.SendMessage), catálogo e Escondidos refeitos pela sala
   - code_path: internal/domain/match/matchsession/status_effects.go
     dev_docs:
+      - path: docs/dev/match/skill-tests.md
+        confidence: directly_affected
       - path: docs/dev/api/match-combat-ws.md
         confidence: directly_affected
       - path: docs/dev/match/status-effects.md
@@ -520,6 +524,8 @@ mappings:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
       - path: docs/game/combate/o-mestre.md
         confidence: directly_affected
       - path: docs/game/combate/efeitos-de-status.md
@@ -667,7 +673,7 @@ mappings:
         confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: Furtividade, busca e rolagem secreta por alvo com liberação por jogador em keep.
+    notes: Furtividade, busca e surpresa com rolagem secreta por alvo, Guarda particular e liberação por jogador em keep.
   - code_path: internal/application/match/observation.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -755,11 +761,13 @@ mappings:
       - path: docs/dev/api/match-skill-tests.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
       - path: docs/game/ficha-de-personagem/pericias.md
         confidence: possibly_affected
-    notes: Furtividade, distância, parede, escolha de sentido por ficha e escala de percepção.
+    notes: Furtividade, distância, parede, escolha de sentido por ficha, escala de percepção e Guarda particular.
   - code_path: internal/gateway/pg/match/perception_rules.go
     dev_docs:
       - path: docs/dev/match/skill-tests.md
@@ -995,6 +1003,8 @@ mappings:
       - path: docs/dev/match/combat-engine.md
         confidence: possibly_affected
     game_docs:
+      - path: docs/game/combate/efeitos-de-status.md
+        confidence: directly_affected
       - path: docs/game/testes.md
         confidence: directly_affected
         reason: 'A corrente: testes dentro da ação, a margem que passa, o patamar do 10, o mestre na corrente, a finta e a leitura do alvo'
@@ -1603,9 +1613,11 @@ mappings:
       - path: docs/dev/match/combat-engine.md
         confidence: directly_affected
     game_docs:
+      - path: docs/game/testes.md
+        confidence: directly_affected
       - path: docs/game/combate/reacoes.md
         confidence: directly_affected
-    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida
+    notes: modificadores do duelo na sessão — gastar no ato (abrir/anexar), carregar na fila (re-derivar velocidades), sumir no fim do round disputado e no fim da batalha/cena/partida. A prévia acompanha a Guarda da finta.
 
   - code_path: internal/domain/match/match_rules.go
     dev_docs:

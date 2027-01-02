@@ -140,13 +140,11 @@ func (s *MatchSession) newFeintChecks(a *action.Action, now time.Time) []*skillt
 
 // readFeintCheck relê o teste contra a finta, passivo, com os mesmos dados.
 func (s *MatchSession) readFeintCheck(a *action.Action, ck *skilltest.Check) {
-	out := s.deriveSkillTest(ck, true)
-	ck.Outcome = &out
-	ck.State = skilltest.StateRolled
-	ck.AutoFailKinds = nil
-	if out.AutoFailed {
-		ck.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[ck.CharacterID], ck.Subject.StatusTest()).AutoFailKinds
+	var opponent uuid.UUID
+	if a != nil {
+		opponent = a.GetActorID()
 	}
+	s.rollPerception(ck, opponent, true)
 	s.previewFeint(a, ck)
 }
 

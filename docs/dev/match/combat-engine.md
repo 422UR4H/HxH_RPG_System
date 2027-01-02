@@ -2397,8 +2397,9 @@ já tinha suspendido não o libera.
 `HasCounterattackOpeningFor` distingue a Guarda pública da finta em que o alvo
 venceu por pelo menos 10. Só uma imitação de ataque abre nova oportunidade.
 Uma falta de 9 depois da falta de 12 mantém a Guarda particular, sem oferecer
-outro golpe. A limitação da defesa existe só contra aquele alvo e não soma
-desvantagem à de uma Guarda pública simultânea. Não há um segundo status na ficha.
+outro golpe. A brecha limita a defesa e a [percepção](skill-tests.md#percepção-por-ficha)
+só contra aquele alvo. `withOpenGuard` evita somar a desvantagem duas vezes
+quando há Guarda pública. A ficha continua sem um segundo status.
 
 ### Como a fila resolve a continuação
 
@@ -2413,6 +2414,11 @@ a próxima ação. Um turno de terceiro durante o atraso não rompe um vínculo 
 mestre e a consulta à fila para reagir usam a mesma prioridade. Na simulação,
 a Visão passiva permite prever a próxima diferença. Se a leitura precisar de
 uma rolagem, o valor só fica conhecido na abertura. Simular não sorteia dados.
+A prévia do mestre acompanha os pares de Guarda em `queueProjection.guards`.
+O golpe que gasta a diferença encerra a brecha na simulação. Uma nova Finta
+com leitura conhecida pode mantê-la, abri-la ou fechá-la. A simulação deixa
+intactos os pares da sessão e as barras dos jogadores.
+
 A simulação também precisa acompanhar os modificadores já gastos. Por exemplo,
 uma Finta de 27 com penalidade de 3 abre em 24. O golpe de 31 espera 7 e
 entra em 17. Descontar 3 também do golpe o faria passar indevidamente à

@@ -6,6 +6,7 @@ import (
 
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/entity/enum"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/entity/action"
+	"github.com/422UR4H/HxH_RPG_System/internal/domain/match/service"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/skilltest"
 	"github.com/422UR4H/HxH_RPG_System/internal/domain/statuseffect"
 	"github.com/google/uuid"
@@ -13,7 +14,9 @@ import (
 
 // PerceptionTarget descreve a casa vista por uma ficha. CanSee ignora o próprio
 // Escondido. Difficulty é o total da Furtividade, antes da distância e da parede.
+// A sessão inclui a ficha observada para considerar a Guarda particular.
 type PerceptionTarget struct {
+	CharacterID          uuid.UUID
 	Difficulty, Distance int
 	Wall, CanSee         bool
 	Active, Best         bool
@@ -82,6 +85,7 @@ func (s *MatchSession) SelectPerception(id uuid.UUID, target PerceptionTarget, c
 	if sight && !target.Best && preferred != skilltest.BestSense {
 		return locatingSubject(preferred), nil
 	}
+	effects := s.defenseEffects(id, target.CharacterID)
 	var best, first skilltest.Subject
 	var value, disadvantage int
 	for _, sense := range skilltest.LocatingSenses() {
@@ -92,7 +96,7 @@ func (s *MatchSession) SelectPerception(id uuid.UUID, target PerceptionTarget, c
 		if first.Skill == "" {
 			first = sub
 		}
-		effect := statuseffect.RollEffectOf(s.statusEffects[id], sub.StatusTest())
+		effect := statuseffect.RollEffectOf(effects, sub.StatusTest())
 		if effect.AutoFail {
 			continue
 		}
@@ -122,7 +126,7 @@ func (s *MatchSession) ResolvePerception(c *skilltest.Check, target PerceptionTa
 	c.Difficulty = skilltest.Difficulty{Value: target.Difficulty + s.perceptionRules.Increase(sub.Skill, target.Distance, target.Wall)}
 	c.Display = skilltest.DisplaySecret
 	c.Public = false
-	s.readPerceptionCheck(c, !target.Active, now)
+	s.readPerceptionCheck(c, target.CharacterID, !target.Active, now)
 	return perceptionGrade(c, s.perceptionRules.Cuts), nil
 }
 
@@ -147,11 +151,11 @@ func (s *MatchSession) ResolveStealth(c *skilltest.Check, now time.Time) error {
 	c.Difficulty = skilltest.Difficulty{}
 	c.Display = skilltest.DisplayAfterRoll
 	c.Public = false
-	s.readPerceptionCheck(c, false, now)
+	s.readPerceptionCheck(c, uuid.Nil, false, now)
 	return nil
 }
 
-func (s *MatchSession) readPerceptionCheck(c *skilltest.Check, passive bool, now time.Time) {
+func (s *MatchSession) readPerceptionCheck(c *skilltest.Check, opponent uuid.UUID, passive bool, now time.Time) {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
 	}
@@ -162,11 +166,19 @@ func (s *MatchSession) readPerceptionCheck(c *skilltest.Check, passive bool, now
 	if c.Producer == "" {
 		c.Producer = skilltest.ProducerSystem
 	}
-	out := s.deriveSkillTest(c, passive)
+	s.rollPerception(c, opponent, passive)
+}
+
+// A leitura da finta e a de quem se esconde usam os efeitos do mesmo par.
+// A própria Furtividade não tem oponente.
+func (s *MatchSession) rollPerception(c *skilltest.Check, opponent uuid.UUID, passive bool) {
+	effects := s.defenseEffects(c.CharacterID, opponent)
+	test := c.Subject.StatusTest()
+	out := s.deriveSkillTestReading(c, passive, 0, service.StatusRollOf(effects, test))
 	c.Outcome = &out
 	c.State = skilltest.StateRolled
 	c.AutoFailKinds = nil
 	if out.AutoFailed {
-		c.AutoFailKinds = statuseffect.RollEffectOf(s.statusEffects[c.CharacterID], c.Subject.StatusTest()).AutoFailKinds
+		c.AutoFailKinds = statuseffect.RollEffectOf(effects, test).AutoFailKinds
 	}
 }

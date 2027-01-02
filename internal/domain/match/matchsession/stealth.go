@@ -181,7 +181,7 @@ func (s *MatchSession) observeHidden(o *skilltest.Observation, observers []uuid.
 		if !ok {
 			continue
 		}
-		t.Difficulty = dc
+		t.CharacterID, t.Difficulty = o.ActorID, dc
 		// A surpresa é automática como a observação habitual, mas usa dados
 		// próprios de cada alvo, sem comparar a rolagem ao valor passivo.
 		t.Active = o.Kind == "ambush"
@@ -299,7 +299,7 @@ func (s *MatchSession) Search(actor, turn, act uuid.UUID, sense enum.SkillName, 
 		if !ok {
 			continue
 		}
-		t.Difficulty, t.Active, t.Sense = hidden.Stealth.Outcome.Total, true, sense
+		t.CharacterID, t.Difficulty, t.Active, t.Sense = id, hidden.Stealth.Outcome.Total, true, sense
 		c := skilltest.Check{CharacterID: actor, Attempts: dice}
 		g, err := s.ResolvePerception(&c, t, o.At)
 		if err != nil {
